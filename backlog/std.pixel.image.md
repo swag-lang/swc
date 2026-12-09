@@ -23,21 +23,7 @@ ships; history lives in Git, not here.
 - Done when: a caller can probe and decode from file, memory, or a bounded sequential source;
   incremental-capable codecs report incomplete input without losing state; codecs that require
   random access state that requirement explicitly.
-- Related: std.pixel.image.037, std.pixel.image.039, std.pixel.019
-
-### std.pixel.image.037 — Automatic codec selection trusts the filename extension
-
-- Evidence: `ImageFormat.matches`, `Image.load`, and the filename overload of `Image.decode`
-  choose a decoder from a suffix, so a renamed file is sent to the wrong codec. The explicit
-  `Image.decode(decoderType, bytes)` overload accepts unnamed input when the caller already knows
-  its decoder; no format-neutral content probe makes that choice.
-  Skia and libvips select buffer/source loaders by inspecting their signatures.
-- Next: add a bounded probe contract to `IImageDecoder`, keep an explicit format hint as an
-  optimization or disambiguator, and make the filename overload forward to content detection.
-- Done when: file, memory, and data-URI input decode correctly without a trustworthy extension,
-  malformed and ambiguous signatures fail deterministically, and codec registration order does not
-  silently change the selected format.
-- Related: std.pixel.image.038
+- Related: std.pixel.image.039, std.pixel.019
 
 ### std.pixel.image.008 — Radial gradients lose their focus and elliptical space
 
@@ -60,8 +46,8 @@ ships; history lives in Git, not here.
   uploads linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks directly when S3TC is available. Unsupported color,
   alpha, orientation, and backend combinations take the decoded-image path. DDS DXT1/DXT3/DXT5 and
   non-supercompressed KTX2 BC1/BC2/BC3 are currently exposed by `ImageReader.readCompressedTexture`.
-- Next: add runtime coverage for direct and fallback uploads, then expand the source and renderer
-  contract to additional block formats and choose a Basis Universal transcoder from the target matrix.
+- Next: expand the source and renderer contract to additional block formats, then choose a Basis
+  Universal transcoder from the target matrix.
 - Done when: a KTX2 Basis or supported native-block fixture uploads without an RGBA expansion,
   chooses a supported target deterministically, preserves mip levels, and has an explicit CPU
   fallback.
@@ -113,11 +99,14 @@ ships; history lives in Git, not here.
 - Evidence: static PNG now samples noninterlaced 8-bit, non-palette images without `tRNS` into a
   reduced output while retaining only one reconstructed row. It still inflates the complete zlib
   scanline stream; APNG, Adam7, palette, `tRNS`, and other sample depths use the normal fallback.
+- Evidence: uncompressed BMP now uses its native region decoder for quarter-scale `ImageReader`
+  previews; region-capable TIFF still falls back because its region result does not carry metadata.
 - Evidence: `Svg.ParseOptions.rasterPreviewMaxSide` opts SVG raster placements into
   `ImageReader.readPreview`; zero keeps full-resolution loading. Larger later rasterization scales
   the bounded preview up, and unsupported codecs still decode fully before resizing.
-- Next: add native preview capabilities for other codecs, profile the embedded JPEG decode separately
-  from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
+- Next: add native preview capabilities for other codecs, preserve TIFF metadata through a native
+  region preview, profile the embedded JPEG decode separately from SVG parsing, then evaluate
+  independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.
@@ -540,7 +529,7 @@ ships; history lives in Git, not here.
   encoded orientation and density, and decide whether load applies orientation or only reports it.
 - Done when: JPEG, PNG, WebP, and TIFF fixtures expose the same normalized property vocabulary,
   unknown metadata still round-trips where supported, and orientation is applied exactly once.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.image.037
+- Related: std.pixel.001, std.pixel.image.019
 
 ### std.pixel.image.010 — SVG masks are not parsed
 
@@ -927,25 +916,3 @@ ships; history lives in Git, not here.
   transparent artwork, and long-duration captures.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
-
-### std.pixel.image.061 — JPEG XL decode test panics in a native Linux build
-
-- Evidence: `src/tests/cases/functional/image.jxl.swg:83` fails with the Linux Release compiler in
-  native execution, `devmode` program configuration: `Image.init` panics with "invalid image
-  dimensions" from `Pixel.Jxl.decodeImage` (`jxl.swg:367`). The other 492 Pixel tests pass.
-- Next: run the same test under JIT and on Windows to tell a decoder defect from a native Linux
-  code generation defect, then reduce the failing packet.
-- Done when: the test passes natively on Linux, or the compiler defect it exposes is recorded and
-  fixed in its own entry.
-
-### std.pixel.image.062 — TIFF grayscale-alpha samples are unsupported
-
-- Evidence: a 640 × 512 8-bit grayscale-alpha TIFF with two samples per pixel, four LZW strips,
-  and horizontal Predictor=2 is rejected with `unsupported samples per pixel`. ImageMagick
-  identifies the generated fixture as `graya`; its 8,146-byte compressed file expands to 640 KiB.
-  The decoder currently accepts one, three, or four samples per pixel.
-- Next: expand grayscale and alpha into RGBA8 for full images and regions, honoring WhiteIsZero,
-  predictor reconstruction, and associated versus unassociated alpha metadata.
-- Done when: uncompressed, LZW, and PackBits grayscale-alpha fixtures preserve their alpha and
-  match independent decoded rasters, including odd widths, multiple strips, regions, and both
-  byte orders.

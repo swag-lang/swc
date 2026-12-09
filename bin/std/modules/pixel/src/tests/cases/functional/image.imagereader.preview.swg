@@ -40,6 +40,18 @@ using Swag, Core, Core.Errors
     Swag.require(Slice.equals(fallback.image.pixels.toSlice(), expected.pixels.toSlice()))
 }
 
+// Uncompressed BMP previews sample their rows directly through the native region path.
+#test
+{
+    var reader = expect ImageReader.load(getTestDataPath("rgb.bmp"))
+    Swag.require(reader.canReadRegion(0))
+    let preview = expect reader.readPreview(0, 165)
+    let region  = expect reader.readRegion(0, 0, 0, 660, 441, 4)
+    Swag.require(preview.decodeKind == .NativeReduced)
+    Swag.require(preview.image.width == 165 and preview.image.height == 111)
+    Swag.require(Slice.equals(preview.image.pixels.toSlice(), region.pixels.toSlice()))
+}
+
 // Static lossy VP8 WebP has a native reduced preview; lossless and animated inputs fall back.
 #test
 {

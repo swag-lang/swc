@@ -97,12 +97,67 @@ public interface IImageDecoder
     mtd decode(buf: [..] const u8, opt: DecodeOptions)->Image fail
 }
 
+// Built-in entries are immutable and can be dropped with the extension-based API.
+// Read the format directly at compile time. Building an interface table here would
+// also need the codec's methods, which can call back into the registry.
+#[Swag.Compiler]
+private func builtinDecoderFormat!{T}()->ImageFormat
+{
+    var codec: T
+    return codec.IImageDecoder.format()
+}
+
+#[Swag.Macro]
+private func builtinDecoder!{T}()->ImageDecoder =>
+    {#run builtinDecoderFormat!{T}(), #typeof(T), true}
+
+private const BuiltinDecoders = [
+    builtinDecoder!{Bmp.Decoder}(),
+    builtinDecoder!{Tga.Decoder}(),
+    builtinDecoder!{Jpg.Decoder}(),
+    builtinDecoder!{Png.Decoder}(),
+    builtinDecoder!{Gif.SetDecoder}(),
+    builtinDecoder!{Tiff.Decoder}(),
+    builtinDecoder!{Ico.Decoder}(),
+    builtinDecoder!{Webp.Decoder}(),
+    builtinDecoder!{Qoi.Decoder}(),
+    builtinDecoder!{Wbmp.Decoder}(),
+    builtinDecoder!{Xbm.Decoder}(),
+    builtinDecoder!{Sgi.Decoder}(),
+    builtinDecoder!{Xwd.Decoder}(),
+    builtinDecoder!{Fits.Decoder}(),
+    builtinDecoder!{Mng.Decoder}(),
+    builtinDecoder!{Jng.Decoder}(),
+    builtinDecoder!{Dpx.Decoder}(),
+    builtinDecoder!{Cineon.Decoder}(),
+    builtinDecoder!{Rla.Decoder}(),
+    builtinDecoder!{Xpm.Decoder}(),
+    builtinDecoder!{Pes.Decoder}(),
+    builtinDecoder!{Pict.Decoder}(),
+    builtinDecoder!{Pcd.Decoder}(),
+    builtinDecoder!{Wpg.Decoder}(),
+    builtinDecoder!{Jp2.Decoder}(),
+    builtinDecoder!{Jxr.Decoder}(),
+    builtinDecoder!{Jxl.Decoder}(),
+    builtinDecoder!{Xcf.Decoder}(),
+    builtinDecoder!{Sfw.Decoder}(),
+    builtinDecoder!{Pnm.Decoder}(),
+    builtinDecoder!{Pcx.Decoder}(),
+    builtinDecoder!{Ras.Decoder}(),
+    builtinDecoder!{Hdr.Decoder}(),
+    builtinDecoder!{Psd.Decoder}(),
+    builtinDecoder!{Dds.Decoder}(),
+    builtinDecoder!{Ktx2.Decoder}(),
+    builtinDecoder!{Exr.Decoder}(),
+    builtinDecoder!{Raw.Decoder}(),
+]
+
 impl Image
 {
-    var decoders: Array!{ImageDecoder}
+    private var customDecoders: Array!{ImageDecoder}
 
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
-    func getDecoder(fileName: string)->maybe *ImageDecoder
+    func getDecoder(fileName: string)->maybe *const ImageDecoder
     {
         var storage: String
         let ext = normalizedImageExtension(fileName, ref storage)
@@ -111,7 +166,12 @@ impl Image
             return null
         }
 
-        for ref decoder in decoders where decoder.format.matchesLowercaseExtension(ext)
+        for ref decoder in BuiltinDecoders where decoder.format.matchesLowercaseExtension(ext)
+        {
+            return decoder
+        }
+
+        for ref decoder in customDecoders where decoder.format.matchesLowercaseExtension(ext)
         {
             return decoder
         }
@@ -119,24 +179,26 @@ impl Image
         return null
     }
 
-    func registerDecoderEntry(type: *const TypeInfoStruct, checksGeometry: bool)
+    private func registerCustomDecoder(type: *const TypeInfoStruct)
     {
-        for ref decoder in decoders where decoder.type == type
+        for ref decoder in BuiltinDecoders where decoder.type == type
+        {
+            return
+        }
+
+        for ref decoder in customDecoders where decoder.type == type
         {
             return
         }
 
         let itf = unwrap Swag.makeInterface(null, type, IImageDecoder)
-        decoders.add(ImageDecoder{itf.format(), type, checksGeometry})
+        customDecoders.add(ImageDecoder{itf.format(), type, false})
     }
 
     // Decodes a buffer with one registered decoder type, enforcing the limits of `options`.
     func decode(decoderType: *const TypeInfoStruct, bytes: [..] const u8, options: DecodeOptions, checksGeometry: bool)->Image fail
     {
-        if options.maxInputBytes and bytes.count > options.maxInputBytes
-        {
-            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
-        }
+        try checkDecodeInput(bytes, options)
 
         // Custom decoders may need a separate probe before they allocate pixels.
         if not checksGeometry and
@@ -162,9 +224,31 @@ impl Image
             Memory.free(ptrDecoder, cast(u64, decoderType.sizeof))
         }
 
-        // Decode
         // The registry only ever holds types that implement the interface, so the table resolves.
-        let itf    = unwrap Swag.makeInterface(ptrDecoder, decoderType, IImageDecoder)
+        let itf = unwrap Swag.makeInterface(ptrDecoder, decoderType, IImageDecoder)
+        return try decodeUsing(itf, bytes, options)
+    }
+
+    // Decodes with a selected codec that checks geometry before allocating.
+    internal func decodeWith!{T}(bytes: [..] const u8, options: DecodeOptions)->Image fail
+    {
+        try checkDecodeInput(bytes, options)
+        let decoder = Memory.new!{T}()
+        defer Memory.delete(decoder)
+        let itf: IImageDecoder = decoder
+        return try decodeUsing(itf, bytes, options)
+    }
+
+    private func checkDecodeInput(bytes: [..] const u8, options: DecodeOptions) fail
+    {
+        if options.maxInputBytes and bytes.count > options.maxInputBytes
+        {
+            fail UnsupportedFormatError{"image exceeds the encoded byte limit"}
+        }
+    }
+
+    private func decodeUsing(itf: IImageDecoder, bytes: [..] const u8, options: DecodeOptions)->Image fail
+    {
         var result = #move try itf.decode(bytes, options)
         try options.checkImage(result.width, result.height, result.pixelFormat)
         if options.decodePixels and not result.isValid()
@@ -193,7 +277,7 @@ public impl Image
     // a decoding already in progress keeps using its selected type, including its metadata probe.
     func registerDecoder(type: *const TypeInfoStruct)
     {
-        registerDecoderEntry(type, false)
+        registerCustomDecoder(type)
     }
 
     // Returns the format read by each registered decoder, in registration order.
@@ -203,8 +287,13 @@ public impl Image
     func decodableFormats()->Array!{ImageFormat}
     {
         var result: #returntype
-        result.reserve(decoders.count)
-        for ref decoder in decoders
+        result.reserve(BuiltinDecoders.count + customDecoders.count)
+        for ref decoder in BuiltinDecoders
+        {
+            result.add(decoder.format)
+        }
+
+        for ref decoder in customDecoders
         {
             result.add(decoder.format)
         }
@@ -303,47 +392,4 @@ public impl Image
         var result   = #move try decode(fileName.toString(), bytes.toSlice(), options)
         return #move result
     }
-}
-
-// Initialize predefined decoders
-#init
-{
-    Image.registerDecoderEntry(#typeof(Bmp.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Tga.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Jpg.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Png.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Gif.SetDecoder), true)
-    Image.registerDecoderEntry(#typeof(Tiff.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Ico.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Webp.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Qoi.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Wbmp.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Xbm.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Sgi.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Xwd.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Fits.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Mng.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Jng.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Dpx.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Cineon.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Rla.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Xpm.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Pes.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Pict.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Pcd.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Wpg.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Jp2.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Jxr.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Jxl.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Xcf.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Sfw.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Pnm.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Pcx.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Ras.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Hdr.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Psd.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Dds.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Ktx2.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Exr.Decoder), true)
-    Image.registerDecoderEntry(#typeof(Raw.Decoder), true)
 }

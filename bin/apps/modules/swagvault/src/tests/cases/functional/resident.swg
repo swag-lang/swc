@@ -90,7 +90,7 @@ using Core, Gui
     let window = testSetupMainWindow(ref host)
     window.resident.running = true
     window.resident.settings.enabled = true
-    window.resident.icon    = expect Pixel.Image.decode(".png", AppIcon)
+    window.resident.icon    = expect Pixel.Png.decode(AppIcon)
     window.resident.refreshTray()
     Swag.require(not host.surface.hasTrayIcon() and not host.surface.isHidden)
     Swag.require(window.statusDetail.text() == appStrings().msg_TrayUnavailable)

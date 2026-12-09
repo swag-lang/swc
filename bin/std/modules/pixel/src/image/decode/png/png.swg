@@ -1112,6 +1112,12 @@ internal func decodeDatastream(buffer: [..] const u8, options: DecodeOptions)->I
     return try decoder.doIt!{false, false}(buffer)
 }
 
+// Decodes PNG bytes using the supplied input and decoded image limits.
+//
+// Malformed or unsupported input fails. The returned image owns its pixel data.
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
+    try Image.decodeWith!{Decoder}(bytes, options)
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"PNG - Portable Network Graphics", ".png;.apng"}

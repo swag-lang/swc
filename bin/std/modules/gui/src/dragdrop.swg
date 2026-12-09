@@ -262,7 +262,7 @@ impl DragData
 
             var opt: Pixel.Png.EncodeOptions
             opt.compressionLevel = .BestSpeed
-            .imageBytes = catch .imageValue.encodeToBytes(.imageName.toString(), opt) orelse {}
+            .imageBytes = catch Pixel.Png.encodeToBytes(.imageValue, opt) orelse {}
         }
 
         return .imageBytes.toSlice()

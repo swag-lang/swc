@@ -818,7 +818,7 @@ namespace LinuxDrag
                             let image = data.image()
                             if image
                             {
-                                content = try image.encodeToBytes("drag.png", Png.EncodeOptions{compressionLevel: .BestSpeed})
+                                content = try Png.encodeToBytes(deref image, Png.EncodeOptions{compressionLevel: .BestSpeed})
                             }
                         }
 
@@ -835,7 +835,7 @@ namespace LinuxDrag
             let image = data.image()
             if image
             {
-                bytes = catch image.encodeToBytes("drag.png", Png.EncodeOptions{compressionLevel: .BestSpeed}) orelse {}
+                bytes = catch Png.encodeToBytes(deref image, Png.EncodeOptions{compressionLevel: .BestSpeed}) orelse {}
             }
         }
         else

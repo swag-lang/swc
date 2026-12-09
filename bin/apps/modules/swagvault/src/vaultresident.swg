@@ -32,7 +32,7 @@ impl VaultResident
     mtd start()
     {
         .running = true
-        .icon    = expect Image.decode(".png", AppIcon)
+        .icon    = expect Png.decode(AppIcon)
         .refreshTray()
         if Env.hasArgument("--hide") and
            not .activationRequested and

@@ -120,20 +120,24 @@ internal impl Image
     func checkRegistryCallback(decoding, failing: bool)
     {
         let backing: IAllocator = ref registryAllocator
-        var oldEncoders         = #move encoders
-        var oldDecoders         = #move decoders
+        var oldEncoders         = #move customEncoders
+        var oldDecoders         = #move customDecoders
         defer
         {
-            encoders = #move oldEncoders
-            decoders = #move oldDecoders
+            customEncoders = #move oldEncoders
+            customDecoders = #move oldDecoders
         }
 
-        encoders.allocator = backing
-        decoders.allocator = backing
+        customEncoders.allocator = backing
+        customDecoders.allocator = backing
+        registerEncoder!{Png.Encoder}()
+        registerDecoder!{Png.Decoder}()
+        Swag.require(customEncoders.isEmpty() and customDecoders.isEmpty())
+
         registerEncoder!{RegistryEncoder}()
         registerDecoder!{RegistryDecoder}()
-        let encoderStorage = encoders.buffer
-        let decoderStorage = decoders.buffer
+        let encoderStorage = customEncoders.buffer
+        let decoderStorage = customDecoders.buffer
         registryEncoderDrops, registryDecoderDrops = 0
 
         if decoding
@@ -168,9 +172,9 @@ internal impl Image
             Swag.require(registryEncoderDrops == 1)
         }
 
-        Swag.require(encoders.buffer != encoderStorage)
-        Swag.require(decoders.buffer != decoderStorage)
-        Swag.require(encoders.count == 33 and decoders.count == 33)
+        Swag.require(customEncoders.buffer != encoderStorage)
+        Swag.require(customDecoders.buffer != decoderStorage)
+        Swag.require(customEncoders.count == 33 and customDecoders.count == 33)
     }
 }
 

@@ -1105,7 +1105,7 @@ namespace Clipboard
 
         catch
         {
-            let bytes = try image.encodeToBytes("clipboard.png", Png.EncodeOptions{compressionLevel: .BestSpeed})
+            let bytes = try Png.encodeToBytes(image, Png.EncodeOptions{compressionLevel: .BestSpeed})
             LinuxSelection.mutex.lock()
             defer LinuxSelection.mutex.unlock()
             try LinuxSelection.ensure()
@@ -1131,7 +1131,7 @@ namespace Clipboard
             let value = LinuxSelection.read(LinuxSelection.service.clipboard, try LinuxSelection.atom("image/png"))
             if value.valid and value.format == 8 and value.type == try LinuxSelection.atom("image/png")
             {
-                return try Image.decode("clipboard.png", value.bytes.toSlice(), {})
+                return try Png.decode(value.bytes.toSlice(), {})
             }
         }
 

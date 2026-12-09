@@ -113,7 +113,7 @@ public impl AnimationWriter
             fail InvalidFormatError{"MNG animation frame does not match the canvas"}
         }
 
-        let png = try image.encode("frame.png", .options.png)
+        let png = try image.encodeWith!{Png.Encoder}(.options.png)
 
         // Refresh the transparent canvas before this single image and apply its own delay.
         var framing: [10] u8 = [3, 0, 1, 0, 0, 0, 0, 0, 0, 0]
@@ -177,7 +177,7 @@ internal impl IImageEncoder for Encoder
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
     {
-        let png        = try image.encode("frame.png", options)
+        let png        = try image.encodeWith!{Png.Encoder}(options)
         var sink       = ByteSink.createMemory(result)
         let simplicity = image.pixelFormat.hasAlpha() ? 9_u32 : 1_u32
         try writeHeader(ref sink, image.width, image.height, 0, simplicity)

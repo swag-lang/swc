@@ -375,6 +375,12 @@ func readLayout(buffer: [..] const u8)->Layout fail
     return {bh, height, format, masks, palette, paletteEntrySize, paletteCount, pixelData, last}
 }
 
+// Decodes BMP or packed DIB bytes using the supplied input and decoded image limits.
+//
+// Malformed or unsupported input fails. The returned image owns its pixel data.
+public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
+    try Image.decodeWith!{Decoder}(bytes, options)
+
 internal impl IImageDecoder for Decoder
 {
     mtd impl format()->ImageFormat => {"BMP - Windows Bitmap", ".bmp;.dib"}

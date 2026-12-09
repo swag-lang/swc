@@ -52,8 +52,8 @@ internal impl IImageEncoder for Encoder
             fail UnsupportedFormatError{"JNG encoder supports eight-bit grayscale and RGB images with optional alpha"}
         }
 
-        let color = image.pixelFormat == .GrayAlpha8 ? try image.convertedTo(.Gray8).encode("color.jpg", settings.jpeg) :
-                    try image.encode("color.jpg", settings.jpeg)
+        let color = image.pixelFormat == .GrayAlpha8 ? try image.convertedTo(.Gray8).encodeWith!{Jpg.Encoder}(settings.jpeg) :
+                    try image.encodeWith!{Jpg.Encoder}(settings.jpeg)
         try Png.validateChunkLength(color.count())
 
         var sink = ByteSink.createMemory(result)

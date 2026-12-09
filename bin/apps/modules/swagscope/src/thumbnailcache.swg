@@ -288,7 +288,7 @@ impl ThumbnailCache
     }
 
     // Publish only complete PNGs. A competing process may already have published the same key.
-    func write(path: string, image: *const Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: maybe any = null) fail
+    func write(path: string, image: *const Image, source: string = "", privacy: File.MountPrivacy = {}, pngOptions: Png.EncodeOptions = {}) fail
     {
         if not path.count
         {
@@ -310,7 +310,7 @@ impl ThumbnailCache
         let activation = policy.activation
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
         let temporary     = Path.combine(unwrap Path.directoryName(path), Format.toString("%.png", Guid64.random()))
-        let encoded       = try image.encodeToBytes(temporary, pngOptions)
+        let encoded       = try Png.encodeToBytes(deref image, pngOptions)
         var ownsTemporary = false
         defer
         {

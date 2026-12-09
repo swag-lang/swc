@@ -419,13 +419,19 @@ public struct EncodeOptions
     }
 }
 
-// Encodes an image as PNG and returns the encoded bytes in one owned buffer.
+// Encodes an image as PNG and returns an owned, segmented [[Core.ConcatBuffer]].
 //
 // Premultiplied images are converted to straight alpha. Invalid images and PNG
 // encoding errors are reported through `fail`.
+public func encode(image: Image, options: EncodeOptions = {})->ConcatBuffer fail
+    => try image.encodeWith!{Encoder}(options)
+
+// Encodes an image as PNG and returns the encoded bytes in one owned block.
+//
+// Uses the same alpha conversion and error behavior as [[Pixel.Png.encode]].
 public func encodeToBytes(image: Image, options: EncodeOptions = {})->Array!{u8} fail
 {
-    var buffer = try image.encodeWith!{Encoder}(options)
+    var buffer = try encode(image, options)
     return buffer.moveToArray()
 }
 

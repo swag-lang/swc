@@ -69,7 +69,7 @@ impl Panel
                 return image
             }
 
-            let encoded = try image.encode(path)
+            let encoded = try Png.encode(image)
             if Swag.isCancelled()
             {
                 return {}

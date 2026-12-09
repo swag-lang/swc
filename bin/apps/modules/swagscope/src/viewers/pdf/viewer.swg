@@ -149,7 +149,7 @@ private func writePageImage(image: *const Image, target: string, refuseExisting 
     let folder    = Path.directoryName(target) orelse "."
     let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp.png", Guid128.random()))
     defer discard catch File.delete(temporary)
-    let encoded = try image.encode(temporary)
+    let encoded = try Png.encode(deref image)
     try File.writeAllBytes(temporary, encoded)
     try File.move(target, temporary)
 }

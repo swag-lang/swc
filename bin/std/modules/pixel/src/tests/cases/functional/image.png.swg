@@ -18,6 +18,26 @@ using Swag, Core
     Swag.require(Memory.compare(source.pixels.storage(), decoded.pixels.storage(), source.byteCount) == 0)
 }
 
+// The direct PNG encoder preserves the bytes produced by extension-based encoding.
+#test
+{
+    var source = Image.create(9, 7, .RGBA8)
+    source.fill(Color.fromArgb(200_u8, 10_u8, 20_u8, 30_u8))
+    let premultiplied = source.convertedAlphaTo(.Premultiplied)
+    let options       = Png.EncodeOptions{compressionLevel: .BestSpeed, filtering: false, interlace: true}
+
+    var direct  = expect Png.encode(premultiplied, options)
+    let generic = expect premultiplied.encodeToBytes("memory.png", options)
+    direct.makeLinear()
+    let bytes = nnBytes(direct.toSlice())
+    Swag.require(bytes.count == generic.count)
+    Swag.require(Memory.compare(bytes.buffer, generic.storage(), bytes.count) == 0)
+
+    var errorOutcome: Swag.Error
+    catch { discard try Png.encode(Image{}) } into errorOutcome
+    Swag.require(errorOutcome.value() is Core.Errors.InvalidFormatError)
+}
+
 // Released or truncated public pixel storage is rejected before PNG row traversal.
 #test
 {

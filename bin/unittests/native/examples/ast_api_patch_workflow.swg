@@ -44,16 +44,19 @@ func appendPatchFields(buffer: [*] u8, start: u64, type: typeinfo)->u64
 
     for field in typeStruct.fields
     {
+        let name      = unwrap field.name()
+        let fieldType = unwrap field.pointedType()
+
         len = appendAst(buffer, len, "has_")
-        len = appendAst(buffer, len, unwrap field.name())
+        len = appendAst(buffer, len, name)
         len = appendAst(buffer, len, ": bool\n")
-        len = appendAst(buffer, len, field.name())
+        len = appendAst(buffer, len, name)
         len = appendAst(buffer, len, ": ")
-        if field.pointedType() == string
+        if fieldType == string
         {
             len = appendAst(buffer, len, "maybe ")
         }
-        len = appendAst(buffer, len, unwrap field.pointedType()!.name)
+        len = appendAst(buffer, len, unwrap fieldType.name)
         len = appendAst(buffer, len, "\n")
     }
 
@@ -104,13 +107,14 @@ func capturePatch!{T}(patch: *ApiPatch!{T}, value: T)
         let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
+            let name = unwrap field.name()
             len = appendAst(ref buffer[0], len, "patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, " = true\n")
             len = appendAst(ref buffer[0], len, "patch.")
-            len = appendAst(ref buffer[0], len, field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, " = value.")
-            len = appendAst(ref buffer[0], len, field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, "\n")
         }
         if len == 0
@@ -181,11 +185,12 @@ func applyPatch!{T}(patch: ApiPatch!{T}, base: T)->T
         let typeStruct = cast(*const Swag.TypeInfoStruct, #typeof(T))
         for field in typeStruct.fields
         {
+            let name = unwrap field.name()
             len = appendAst(ref buffer[0], len, "if patch.has_")
-            len = appendAst(ref buffer[0], len, unwrap field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, " {\n")
             len = appendAst(ref buffer[0], len, "    result.")
-            len = appendAst(ref buffer[0], len, field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, " = ")
             // A 'maybe string' field needs the assertion on the generated read.
             if field.pointedType() == string
@@ -193,7 +198,7 @@ func applyPatch!{T}(patch: ApiPatch!{T}, base: T)->T
                 len = appendAst(ref buffer[0], len, "unwrap ")
             }
             len = appendAst(ref buffer[0], len, "patch.")
-            len = appendAst(ref buffer[0], len, field.name())
+            len = appendAst(ref buffer[0], len, name)
             len = appendAst(ref buffer[0], len, "\n    }\n")
         }
         if len == 0

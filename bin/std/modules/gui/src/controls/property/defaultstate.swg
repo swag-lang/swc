@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Core, Pixel
 
 // "Reset to default" feature of the property grid, modeled on the inspectors of Unity/Godot/

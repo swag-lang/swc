@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: MPEG-1, MPEG-2, and MPEG-2.5 Layer III packet decoder component.
 //! Supported: Layer III at every sampling frequency and bit rate of the three versions, mono, dual channel, joint stereo with mid/side and intensity coupling, long, short and mixed blocks, and the bit reservoir.
 //! Not supported: Layer I and Layer II, free-format streams, and the CRC the frame header may carry.

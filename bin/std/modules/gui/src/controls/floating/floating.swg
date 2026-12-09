@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 // Shared drawing of the floating components of the charter: the ground they stand on and the
 // keycaps that teach a key. Their section labels are [[Gui.SectionLabel.paint]].
 

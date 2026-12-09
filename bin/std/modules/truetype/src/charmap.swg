@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Swag, Core
 
 // Describes the Unicode character map selected for a [[TrueType.Face]].

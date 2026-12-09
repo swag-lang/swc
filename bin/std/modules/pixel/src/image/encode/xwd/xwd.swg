@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: X11 X Window Dump encoder.
 //! Supported: Gray8, RGB8, and BGR8 written as 32-bit TrueColor ZPixmap.
 //! Not supported: Alpha, indexed images, and encoder options.

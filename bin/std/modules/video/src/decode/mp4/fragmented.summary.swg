@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: ISO Base Media File Format (MP4) fragmented recording summary.
 //! Supported: Bounded H.264 and AAC-LC fragments, including a partially written final box.
 //! Not supported: Classic sample tables and files changing during the scan.

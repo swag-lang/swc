@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global if #os == Swag.TargetOs.Windows
 
 using Core, Core.Errors, Pixel, Win32, Win32.Gdi32

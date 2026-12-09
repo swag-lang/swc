@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: ISO Base Media File Format (MP4) interrupted fragmented recording recovery.
 //! Supported: Completed H.264 and AAC-LC fragments with an incomplete final box or index.
 //! Not supported: Classic sample tables, encrypted tracks, and files changing during recovery.

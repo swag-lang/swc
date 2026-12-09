@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global public
 
 // Fonts that represent the regular, bold, italic, and bold-italic faces of one family.

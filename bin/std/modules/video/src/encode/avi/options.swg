@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 //! Format: Audio Video Interleave (AVI/RIFF) encoder component.
 //! Supported: Motion JPEG in classic AVI or an OpenDML stream with RIFF AVIX continuations.
 //! Not supported: Audio tracks and uncompressed output.

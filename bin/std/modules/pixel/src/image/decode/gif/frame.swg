@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: Graphics Interchange Format (GIF87a/GIF89a) decoder component.
 //! Supported: Global/local palettes, transparency, interlacing, disposal, timing, loops, and sequential animation frames.
 //! Not supported: Unknown extension labels and malformed or truncated sub-block streams.

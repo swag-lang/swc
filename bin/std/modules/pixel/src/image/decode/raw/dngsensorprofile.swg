@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 //! Format: DNG embedded SDR color profiles with linear hue/saturation maps and tone curves.
 //! Role: Applies profile rendering in linear ProPhoto RGB before converting to display sRGB.
 

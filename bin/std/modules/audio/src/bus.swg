@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Core, Core.Errors
 
 // Groups voices in a controllable submix.

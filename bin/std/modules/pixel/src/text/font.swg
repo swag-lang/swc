@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Core, TrueType
 
 // Pixel storage for one page of cached glyph bitmaps.

@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 #global public
 
 // Identifies an off-screen color target and its optional depth/stencil surface.

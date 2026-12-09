@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Core, Pixel
 
 // The opener stays on its own surface. A quiet selected ground identifies it without

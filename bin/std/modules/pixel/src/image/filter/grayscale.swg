@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck)]
 using Core
 
 private const GrayChannel0_32 = [0_u8, 4, 8, 12, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128]

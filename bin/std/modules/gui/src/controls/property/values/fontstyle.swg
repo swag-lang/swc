@@ -1,3 +1,4 @@
+#global #[Swag.Proven(.BoundCheck | .Overflow)]
 using Core, Pixel
 
 // Editor of a Pixel.FontFamilyStyle field: the four styles side by side as segments, each one

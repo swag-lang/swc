@@ -308,6 +308,27 @@ is the current scorecard.
   the program in every configuration. Assumed: an explicit `assume` with its `SafetyWhat` class,
   counted. A runtime guard stays what it is today, a diagnostic aid for the assumed and
   not-yet-classified sites; it stops being the thing that makes the code correct.
+- Owner decision: `Swag.Proven` goes. A verdict read off the optimized code of one target is a
+  property of the generated code, not of the program, and the language needs a guarantee that
+  is. The std adoption beyond `std/core` was withdrawn for that reason, and nothing new adopts it.
+  Study of where the verdict diverges. On Windows the `std/core` headers that failed were in
+  `*.win32.swg` files (keyboard and console tables, remote path and mount checks, sandbox
+  argument parsing, the watcher), which a Linux host never compiles, so they were unverifiable
+  there rather than ABI-sensitive; the watcher also inherits an allocator bound check through
+  inlining in `devmode`, so a verdict follows inlining decisions too. The pre-RA micro IR is
+  made of virtual registers before legalization and allocation, but code generation builds it
+  per target (calling convention, by-value aggregates, return registers), so a proof that
+  crosses a call or a parameter can still differ by ABI. Neither a target-neutral IR nor a
+  second lowering exists. Direction: decide the guard where the typed program is still
+  neutral. Sema already hands code generation a per-node runtime safety mask
+  (`CodeGenLoweringPayload::hasRuntimeSafety`); a proof made on the typed function (ranges from
+  types and constants, dominating tests, loop bounds, compiler.safety.038's index-to-extent
+  fact) clears the bit, so the guard is never emitted, in every configuration, at every
+  optimization level, with no second compile. The optimizer keeps removing what it can prove
+  and never decides acceptance. A rejection, where one is wanted, comes from the typed analysis
+  with the missing fact named, and its rules are stated in the reference
+  (compiler.safety.034). A per-module budget of residual sites from `--guard-report` can
+  replace the per-file headers as a regression signal.
 - Function contract: `#[Swag.Proven(what)]` turns the named classes on for one function in every
   configuration and rejects it with `sanity_err_unproven_guard` when a guard of those classes
   survives the passes; such a function is always lowered at `O2` and never taken from the code
@@ -340,11 +361,6 @@ is the current scorecard.
   covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,
   so a file calling an unproven function of another file fails with an error located in that
   other file; the adoption script maps the error back through the function name.
-- Other modules: `audio`, `net`, `truetype`, `screen`, `video`, `pixel` and `gui` were given the same
-  header (215 files, `.BoundCheck | .Overflow` or `.BoundCheck`) on branch
-  `ccr-145082e0-0olhk1`, validated on Linux in `devmode`, `release`, `release-safe` and each module's
-  tests. It is not on `master`: the Windows builds of `std/core` needed thirteen of the Linux-proven
-  headers trimmed, so the branch needs the same Windows pass before it merges.
   `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
   count against it.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid
@@ -498,6 +514,11 @@ is the current scorecard.
   at a callee's entry and 1,900 at a call. The proofs reach their limit here: core declares
   about 1,100 locals of a borrowable type whose initializer is not blind (310 inline results,
   330 direct calls, 210 `try` calls, 60 casts), far fewer than the write checks left.
+- Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
+  caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
+  function summaries the compiler computes, let a call to a function that has it register
+  nothing, and keep the annotation for callees the compiler cannot inspect (foreign, interface,
+  indirect). A wrong annotation is caught by the guard in the configurations that keep it.
 - Owner decision: run-time performance is never traded for a compiler gap or a missing
   annotation, not even a little. A copy inserted because a proof failed is therefore ruled out,
   and so is any residual guard that costs in `release`. The cost of a missing fact is paid by

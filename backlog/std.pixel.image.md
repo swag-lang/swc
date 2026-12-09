@@ -498,7 +498,10 @@ ships; history lives in Git, not here.
   in 30.16 ms versus 438.58 ms for libwebp preset 0, with 18.5% fewer bytes.
   The 16.1 MP GrayAlpha8 case goes from 50.10 to 34.20 ms wall time on
   three workers. Process CPU rises by 11.8% and peak RSS by 972 KiB.
-- Next: reduce VP8 file size for UI pictures and expose metadata controls.
+  The still encoder preserves ICC, EXIF and XMP metadata in VP8L/VP8 output.
+  Combined metadata round-trips across lossless/lossy and RGB/RGBA inputs;
+  odd ICC and XMP payloads exercise RIFF padding.
+- Next: reduce VP8 file size for UI pictures and measure bounded quality tradeoffs.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

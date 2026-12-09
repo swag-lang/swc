@@ -531,6 +531,21 @@ func assertEncodedWebpRoundtrip(source: Image)
         metadata.value.add(profile.toSlice())
         image.metadata.add(#move metadata)
 
+        var exif = ImageMetadata{signature: 1}
+        exif.tag.add('E')
+        exif.tag.add('x')
+        exif.tag.add('i')
+        exif.tag.add('f')
+        exif.value.add("Exif bytes")
+        image.metadata.add(#move exif)
+
+        var xmp = ImageMetadata{signature: 0}
+        xmp.tag.add('X')
+        xmp.tag.add('M')
+        xmp.tag.add('P')
+        xmp.value.add("xmp")
+        image.metadata.add(#move xmp)
+
         for lossy in [false, true]
         {
             var settings: Webp.EncodeOptions
@@ -545,10 +560,15 @@ func assertEncodedWebpRoundtrip(source: Image)
                          encoded[12] == 'V' and encoded[13] == 'P' and encoded[14] == '8' and encoded[15] == 'X' and
                          encoded[30] == 'I' and encoded[31] == 'C' and encoded[32] == 'C' and encoded[33] == 'P')
             Swag.require((encoded[20] & 0x20) != 0 and ((encoded[20] & 0x10) != 0) == withAlpha)
+            Swag.require((encoded[20] & 0x0C) == 0x0C)
             let decoded = expect Image.decode("profile.webp", encoded.toSlice())
             Swag.require(decoded.width == image.width and decoded.height == image.height and
-                         decoded.metadata.count == 1 and decoded.metadata[0].isTag("ICC") and
-                         Slice.equals(decoded.metadata[0].value.toSlice(), profile.toSlice()))
+                         decoded.metadata.count == 3 and decoded.metadata[0].isTag("ICC") and
+                         Slice.equals(decoded.metadata[0].value.toSlice(), profile.toSlice()) and
+                         decoded.metadata[1].isTag("Exif") and decoded.metadata[1].signature == 1 and
+                         Slice.equals(decoded.metadata[1].value.toSlice(), "Exif bytes") and
+                         decoded.metadata[2].isTag("XMP") and
+                         Slice.equals(decoded.metadata[2].value.toSlice(), "xmp"))
             if not lossy
             {
                 for y in image.height
@@ -578,6 +598,28 @@ func assertEncodedWebpRoundtrip(source: Image)
     let oddDecoded = expect Image.decode("odd-profile.webp", oddEncoded.toSlice())
     Swag.require(oddDecoded.metadata.count == 1 and
                  Slice.equals(oddDecoded.metadata[0].value.toSlice(), oddProfile.toSlice()))
+
+    var metadataOnlyImage = Image.create(2, 2, .RGB8)
+    var exifOnly = ImageMetadata{signature: 1}
+    exifOnly.tag.add('E')
+    exifOnly.tag.add('x')
+    exifOnly.tag.add('i')
+    exifOnly.tag.add('f')
+    exifOnly.value.add("Exif")
+    metadataOnlyImage.metadata.add(#move exifOnly)
+    var xmpOnly = ImageMetadata{signature: 0}
+    xmpOnly.tag.add('X')
+    xmpOnly.tag.add('M')
+    xmpOnly.tag.add('P')
+    xmpOnly.value.add("odd")
+    metadataOnlyImage.metadata.add(#move xmpOnly)
+    let metadataOnlyEncoded = expect metadataOnlyImage.encodeToBytes("metadata-only.webp")
+    Swag.require((metadataOnlyEncoded[20] & 0x2C) == 0x0C)
+    let metadataOnlyDecoded = expect Image.decode("metadata-only.webp", metadataOnlyEncoded.toSlice())
+    Swag.require(metadataOnlyDecoded.metadata.count == 2 and
+                 metadataOnlyDecoded.metadata[0].isTag("Exif") and
+                 metadataOnlyDecoded.metadata[1].isTag("XMP") and
+                 Slice.equals(metadataOnlyDecoded.metadata[1].value.toSlice(), "odd"))
 }
 
 // The encoder rejects source samples wider than eight bits.

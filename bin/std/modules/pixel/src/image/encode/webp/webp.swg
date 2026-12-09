@@ -1,6 +1,6 @@
 //! Format: WebP still-image encoder component.
 //! Supported: VP8L and VP8 from 8-bit RGB, BGR and grayscale with optional alpha.
-//! Supported metadata: ICC profiles. EXIF and XMP chunk writing remain unsupported.
+//! Supported metadata: ICC profiles, EXIF and XMP.
 //! Animations use [[Pixel.Webp.AnimationWriter]].
 //! Role: This file owns shared RIFF chunk emission, VP8L payloads, and encoder dispatch.
 //
@@ -10,7 +10,11 @@ using Core, Core.Errors
 
 const WEBP_ENCODE_MAX_DIMENSION        = 16384
 const WEBP_FOURCC_ICCP                 = 0x50434349_u32
+const WEBP_FOURCC_EXIF                 = 0x46495845_u32
+const WEBP_FOURCC_XMP                  = 0x20504D58_u32
 const WEBP_FEATURE_ICC                 = 0x20_u8
+const WEBP_FEATURE_EXIF                = 0x08_u8
+const WEBP_FEATURE_XMP                 = 0x04_u8
 const WEBP_ENCODE_GREEN_SHORT_SYMBOLS  = 232_u32
 const WEBP_ENCODE_GREEN_LONG_CODE_BASE = 464_u32
 
@@ -563,18 +567,35 @@ impl Encoder
         destination[2] = cast(u8, value >> 16)
     }
 
-    func findIccMetadata(image: *const Image)->maybe *const ImageMetadata
+    func findMetadata(image: *const Image, tag: string, signature: u32)->maybe *const ImageMetadata
     {
         for index in image.metadata.count
         {
             let record = ref image.metadata[index]
-            if record.signature == 0 and record.isTag("ICC") and record.value.count
+            if record.signature == signature and record.isTag(tag) and record.value.count
             {
                 return cast(*const ImageMetadata, record)
             }
         }
 
         return null
+    }
+
+    func metadataChunkSize(metadata: maybe *const ImageMetadata)->u64
+    {
+        if metadata
+        {
+            return riffChunkSize(metadata.value.count)
+        }
+
+        return 0
+    }
+
+    func writeMetadataChunk(destination: [*] u8, chunk: u32, metadata: *const ImageMetadata)->u64
+    {
+        let data = writeRiffChunkHeader(destination, chunk, metadata.value.count)
+        Memory.copy(data, metadata.value.storage(), metadata.value.count)
+        return riffChunkSize(metadata.value.count)
     }
 
     func writeVp8xChunk(destination: [*] u8, image: *const Image, flags: u8)
@@ -587,8 +608,8 @@ impl Encoder
         writeU24(header + 7, heightMinusOne)
     }
 
-    func writeIccMetadata(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image,
-                          profile: *const ImageMetadata) fail
+    func writeMetadataChunks(result: *ConcatBuffer, encoded: *ConcatBuffer, image: *const Image,
+                             icc, exif, xmp: maybe *const ImageMetadata) fail
     {
         let bytes = unwrap encoded.toSlice()
         Swag.assert(bytes.count >= 20 and readU32(bytes.buffer) == WEBP_FOURCC_RIFF and
@@ -601,31 +622,46 @@ impl Encoder
             fail InvalidFormatError{"WebP encoder produced a truncated extended header"}
         }
 
-        let profileSize = profile.value.count
-        if profileSize > Swag.U32.Max - 4
+        if icc and icc.value.count > Swag.U32.Max - 4
         {
             fail UnsupportedFormatError{"WebP ICC profile does not fit in RIFF"}
         }
 
-        let profileChunkSize = riffChunkSize(profileSize)
+        let iccChunkSize     = metadataChunkSize(icc)
+        let exifChunkSize    = metadataChunkSize(exif)
+        let xmpChunkSize     = metadataChunkSize(xmp)
         let imageChunkSize   = bytes.count - 12 - firstChunkSize
-        var chunkBytes       = firstChunkSize + imageChunkSize + profileChunkSize
+        var chunkBytes       = firstChunkSize + imageChunkSize + iccChunkSize + exifChunkSize + xmpChunkSize
         if not hasVp8x
         {
             chunkBytes += riffChunkSize(10)
         }
 
         let output = try reserveRiff(result, chunkBytes)
+        var featureFlags: u8
+        if icc
+        {
+            featureFlags |= WEBP_FEATURE_ICC
+        }
+        if exif
+        {
+            featureFlags |= WEBP_FEATURE_EXIF
+        }
+        if xmp
+        {
+            featureFlags |= WEBP_FEATURE_XMP
+        }
+
         var cursor: [*] u8
         if hasVp8x
         {
             Memory.copy(output, bytes.buffer + 12, firstChunkSize)
-            output[8] |= WEBP_FEATURE_ICC
+            output[8] |= featureFlags
             cursor = output + firstChunkSize
         }
         else
         {
-            var flags = WEBP_FEATURE_ICC
+            var flags = featureFlags
             if readU32(bytes.buffer + 12) == WEBP_FOURCC_VP8L and
                bytes.count > 24 and (bytes[24] & WEBP_FEATURE_ALPHA) != 0
             {
@@ -636,11 +672,23 @@ impl Encoder
             cursor = output + riffChunkSize(10)
         }
 
-        let profileData = writeRiffChunkHeader(cursor, WEBP_FOURCC_ICCP, profileSize)
-        Memory.copy(profileData, profile.value.storage(), profileSize)
-        cursor += profileChunkSize
+        if icc
+        {
+            cursor += writeMetadataChunk(cursor, WEBP_FOURCC_ICCP, icc)
+        }
+
         let imageChunks = hasVp8x ? bytes.buffer + 12 + firstChunkSize : bytes.buffer + 12
         Memory.copy(cursor, imageChunks, imageChunkSize)
+        cursor += imageChunkSize
+
+        if exif
+        {
+            cursor += writeMetadataChunk(cursor, WEBP_FOURCC_EXIF, exif)
+        }
+        if xmp
+        {
+            cursor += writeMetadataChunk(cursor, WEBP_FOURCC_XMP, xmp)
+        }
     }
 
     func riffChunkSize(payloadSize: u64)->u64 => 8 + payloadSize + (payloadSize & 1)
@@ -3103,9 +3151,12 @@ internal impl IImageEncoder for Encoder
             settings = deref cast(*const EncodeOptions, unwrap options.buffer)
         }
 
-        let profile = Encoder.findIccMetadata(ref image)
+        let icc = Encoder.findMetadata(ref image, "ICC", 0)
+        let exif = Encoder.findMetadata(ref image, "Exif", 1)
+        let xmp = Encoder.findMetadata(ref image, "XMP", 0)
+        let hasMetadata = icc != null or exif != null or xmp != null
         var encoded: ConcatBuffer
-        let output: *ConcatBuffer = profile ? ref encoded : result
+        let output: *ConcatBuffer = hasMetadata ? ref encoded : result
         if settings.compression == .Lossy
         {
             try encodeLossyVp8!{true}(output, ref image, settings.quality)
@@ -3150,9 +3201,9 @@ internal impl IImageEncoder for Encoder
             Memory.copy(destination, payload.storage(), payload.count)
         }
 
-        if profile
+        if hasMetadata
         {
-            try Encoder.writeIccMetadata(result, ref encoded, ref image, profile)
+            try Encoder.writeMetadataChunks(result, ref encoded, ref image, icc, exif, xmp)
         }
     }
 }

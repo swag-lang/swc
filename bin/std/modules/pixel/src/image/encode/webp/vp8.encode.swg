@@ -199,10 +199,32 @@ impl Vp8BoolWriter
                 }
                 else
                 {
-                    // HE follows the 1, 1, 1, 0, 0 branch in vp8ReadPredY4.
                     .put(true, probability[2])
-                    .put(false, probability[3])
-                    .put(false, probability[4])
+                    // Follow the VP8 4x4 predictor tree used by the decoder.
+                    switch mode
+                    {
+                    case VP8_PRED_HE:
+                        .put(false, probability[3])
+                        .put(false, probability[4])
+                    case VP8_PRED_RD, VP8_PRED_VR:
+                        .put(false, probability[3])
+                        .put(true, probability[4])
+                        .put(mode == VP8_PRED_VR, probability[5])
+                    case VP8_PRED_LD:
+                        .put(true, probability[3])
+                        .put(false, probability[6])
+                    case VP8_PRED_VL:
+                        .put(true, probability[3])
+                        .put(true, probability[6])
+                        .put(false, probability[7])
+                    case VP8_PRED_HD, VP8_PRED_HU:
+                        .put(true, probability[3])
+                        .put(true, probability[6])
+                        .put(true, probability[7])
+                        .put(mode == VP8_PRED_HU, probability[8])
+                    default:
+                        Swag.assert(false)
+                    }
                 }
             }
         }
@@ -695,7 +717,10 @@ private func encodeVp8Plane!{FastPath: bool, TrackShortcuts: bool, TrackTokenCou
                     let sourceBlock = source + row * 4 * stride + column * 4
                     var bestMode = VP8_PRED_DC
                     var bestError = vp8PredictionError(sourceBlock, stride, y, x, decoder)
-                    const Candidates: [3] u8 = [VP8_PRED_TM, VP8_PRED_VE, VP8_PRED_HE]
+                    const Candidates: [9] u8 = [
+                        VP8_PRED_TM, VP8_PRED_VE, VP8_PRED_HE,
+                        VP8_PRED_RD, VP8_PRED_VR, VP8_PRED_LD,
+                        VP8_PRED_VL, VP8_PRED_HD, VP8_PRED_HU]
                     for mode in Candidates
                     {
                         vp8Predict4(decoder, y, x, mode)

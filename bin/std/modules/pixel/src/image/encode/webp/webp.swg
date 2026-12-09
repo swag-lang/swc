@@ -546,7 +546,7 @@ public struct EncodeOptions
     public quality         = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
     public compactLossless = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
     public compactLossy    = false     // Try smaller VP8 output at extra encode time; decoded pixels stay the same.
-    public adaptiveLossyPrediction = false // Try all ten VP8 4x4 luma predictors; keep smaller output. Slower; pixels may differ.
+    public adaptiveLossyPrediction = false // Try all ten VP8 4x4 luma predictors; keep smaller output. Slower; decoded pixels may differ from default.
 }
 
 // Encodes WebP images in a RIFF container.

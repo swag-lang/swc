@@ -165,6 +165,86 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     Swag.require(Slice.equals(adaptiveDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
 }
 
+// Directional 4x4 predictors keep diagonal artwork within the standard file size.
+#test
+{
+    const Width  = 96
+    const Height = 96
+    var image = Image.create(Width, Height, .RGB8)
+    for y in Height
+    {
+        for x in Width
+        {
+            let offset = cast(u64, (y * Width + x) * 3)
+            let phase  = (((x + y) / 6) + ((x - y + Height) / 6)) & 1
+            image.pixels[offset] = phase ? 240 : 16
+            image.pixels[offset + 1] = phase ? 52 : 214
+            image.pixels[offset + 2] = phase ? 184 : 32
+        }
+    }
+
+    let standard = expect image.encodeToBytes("diagonal-standard.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 80})
+    var searched: ConcatBuffer
+    discard expect Webp.encodeLossyVp8Core!{true, false, false, false, true}(ref searched, ref image, 80)
+    let directional = expect Image.decode("diagonal-directional.webp", searched.toSlice())
+    let adaptive = expect image.encodeToBytes("diagonal-adaptive.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
+    let decoded = expect Image.decode("diagonal-adaptive.webp", adaptive.toSlice())
+    Swag.require(adaptive.count <= standard.count and decoded.width == Width and decoded.height == Height and
+                 directional.width == Width and directional.height == Height)
+
+    let compact = expect image.encodeToBytes("diagonal-adaptive-compact.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
+    let compactDecoded = expect Image.decode("diagonal-adaptive-compact.webp", compact.toSlice())
+    Swag.require(compact.count <= standard.count and
+                 Slice.equals(decoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
+}
+
+// Adaptive and compact prediction preserve alpha on odd RGBA and grayscale-alpha rows.
+#test
+{
+    const Width  = 129
+    const Height = 65
+    for format in [PixelFormat.RGBA8, PixelFormat.GrayAlpha8]
+    {
+        var image = Image.create(Width, Height, format)
+        let channels = image.bytesPerPixel
+        for y in Height
+        {
+            for x in Width
+            {
+                let offset = cast(u64, (y * Width + x)) * channels
+                for channel in channels - 1
+                {
+                    image.pixels[offset + channel] = cast(u8, ((13 * x + 19 * y + 67 * channel) & 255))
+                }
+
+                image.pixels[offset + channels - 1] = cast(u8, (((x / 8 + y / 4) * 47) & 255))
+            }
+        }
+
+        let standard = expect image.encodeToBytes("odd-alpha-standard.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: 80})
+        let adaptive = expect image.encodeToBytes("odd-alpha-adaptive.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true})
+        let decoded = expect Image.decode("odd-alpha-adaptive.webp", adaptive.toSlice())
+        let compact = expect image.encodeToBytes("odd-alpha-adaptive-compact.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: 80, adaptiveLossyPrediction: true, compactLossy: true})
+        let compactDecoded = expect Image.decode("odd-alpha-adaptive-compact.webp", compact.toSlice())
+
+        Swag.require(adaptive.count <= standard.count and compact.count <= standard.count and
+                     decoded.width == Width and decoded.height == Height and
+                     compactDecoded.width == Width and compactDecoded.height == Height)
+        Swag.require(Slice.equals(decoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
+        for pixel in Width * Height
+        {
+            let alpha = image.pixels[cast(u64, pixel * channels + channels - 1)]
+            Swag.require(decoded.pixels[4 * pixel + 3] == alpha and compactDecoded.pixels[4 * pixel + 3] == alpha)
+        }
+    }
+}
+
 // Compact VP8 keeps the same reconstruction on photographic RGB and alpha sources.
 #test
 {

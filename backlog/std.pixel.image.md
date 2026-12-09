@@ -344,7 +344,9 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.026 — Expand native AVIF beyond monochrome still writing
 
-- Evidence: the Swag writer reuses the ISO BMFF item builder and emits an AV1 Main monochrome
+- Evidence: the public AVIF writer and reader are provided by `std.video`; Pixel registers the
+  still-image reader with its raster formats. The Swag writer reuses the ISO BMFF item builder
+  and emits an AV1 Main monochrome
   key image for 1 to 1024 pixels per dimension. Untagged Gray8 blocks with up to eight shades are
   exact. Blocks with more shades use a local palette. Libdav1d, libaom and Pillow/libavif reproduce
   the expected pixels in all 23 cases. The three photos measure 37.03, 39.41 and 42.14 dB PSNR.
@@ -528,8 +530,9 @@ ships; history lives in Git, not here.
   Against Pillow/libwebp method 4 at near-identical PSNR, entropy-only compact output
   is 4.2× and 5.3× larger on the UI at Q80 and Q90. Method 6 makes those photo files
   1.5–1.8× smaller than entropy-only compact output at matched Q80/Q90 PSNR.
-  The opt-in `adaptiveLossyPrediction` path tests DC, TM, VE and HE on each 4×4 luma
-  block and keeps its stream only when the complete VP8 output is smaller. On the
+  The initial four-mode `adaptiveLossyPrediction` experiment tested DC, TM, VE and HE
+  on each 4×4 luma block and kept its stream only when the complete VP8 output was
+  smaller. On the
   800 × 600 UI, Q70/Q80/Q90 sizes fall 66.7/70.0/69.9% to 7,608/8,442/12,318 bytes;
   PSNR rises 1.38/0.27/0.17 dB. On the 1,200 × 704 photo, sizes fall 26.4/28.8/29.8%
   to 63,366/81,702/115,840 bytes and PSNR rises 0.47/0.18/0.01 dB. With
@@ -541,9 +544,25 @@ ships; history lives in Git, not here.
   it now clears those three bytes and the test checks them.
   The mode search is slower: paired Release medians at Q80 were 3.00/9.02/21.06 ms
   for standard/adaptive/adaptive+compact UI encoding and 11.64/26.63/57.60 ms on the photo.
-  DC/TM/VE/HE intra prediction is now selectable; directional modes remain unimplemented.
-- Next: compare the remaining directional modes and coefficient-aware mode costs against
-  the DC/TM/VE/HE path, then complete paired CPU measurements against libwebp.
+  The current opt-in search also evaluates the six directional luma modes (RD, VR, LD,
+  VL, HD, HU) using the same residual-SSE ranking and complete-file size gate. Tests
+  decode a forced directional stream, check adaptive plus compact pixel consistency,
+  and preserve exact alpha on odd 129 × 65 RGBA and GrayAlpha inputs. The measured
+  results above are from the four-mode version; the ten-mode size, distortion and CPU
+  comparison shows changes relative to the four-mode candidate: UI size/PSNR changes are
+  +3.1%/+0.485 dB, +12.7%/−0.069 dB and +2.0%/+0.070 dB at Q70/Q80/Q90. Photo changes
+  are −3.7%/+0.063 dB, −3.5%/+0.006 dB and −4.1%/+0.001 dB. Pillow/libwebp 1.6 decodes
+  all six ten-mode streams. Paired Release medians are 12.55/13.14/13.03 ms on the UI
+  and 29.75/37.00/55.92 ms on the photo; at Q80, the four-mode path measured 9.02 and
+  26.63 ms. The Q80 UI trades 12.7% more bytes for 0.069 dB less PSNR, while photo
+  output is 3.5% smaller at nearly identical PSNR.
+  At Q80, adding `compactLossy` to the ten-mode output preserves its decoded pixels and
+  reduces size by 20.5% on UI (9,518 to 7,566 bytes) and 12.9% on photo (78,842 to
+  68,710 bytes). Pillow/libwebp 1.6 decodes both streams. At matched PSNR, these are
+  0.1% larger than libwebp on UI and 0.6% smaller on photo. The combined encoder takes
+  31.80 ms and 75.62 ms Release median, about twice the ten-mode adaptive-only path.
+- Next: evaluate coefficient-aware mode costs as a separate experiment, then measure
+  the ten-mode tradeoffs on more alpha and odd-dimension photo fixtures.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

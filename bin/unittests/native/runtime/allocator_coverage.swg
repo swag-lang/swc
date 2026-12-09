@@ -479,6 +479,53 @@ func freeOne(itf: IAllocator, address: maybe *void)
 }
 
 // ----------------------------------------------------------------------------
+// Allocation checks on blocks owned by another thread.
+// ----------------------------------------------------------------------------
+#static if #hastag("Swag.AllocatorSafety")
+{
+    #test
+    {
+        var alloc: Allocator
+        let itf = makeAllocator(ref alloc)
+
+        let live    = unwrap allocOne(itf, 64)
+        let sibling = unwrap allocOne(itf, 64)
+        Swag.require(allocatorPageOf(cast(u64, live)) == allocatorPageOf(cast(u64, sibling)))
+        freeOne(itf, sibling)
+
+        // A remote check of a live block races with the owner's reuse of blocks on the same page.
+        var checking: u32
+        var task:     Task
+        task.submit(func|itf, live, ref checking|()
+        {
+            Swag.atomicStore(ref checking, 1)
+            defer Swag.atomicStore(ref checking, 2)
+
+            var request: AllocatorRequest
+            request.address = live
+            request.size    = 64
+            for 50_000
+            {
+                itf.assertAllocated(ref request)
+            }
+        })
+
+        while Swag.atomicLoad(ref checking) == 0 {}
+
+        while Swag.atomicLoad(ref checking) == 1
+        {
+            let block = unwrap allocOne(itf, 64)
+            deref cast(*u64, block) = 1
+            freeOne(itf, block)
+        }
+
+        task.wait()
+        freeOne(itf, live)
+        alloc.releaseAll()
+    }
+}
+
+// ----------------------------------------------------------------------------
 // AssertIsAllocated on a null address is a no-op (must not panic).
 // ----------------------------------------------------------------------------
 #static if #hastag("Swag.AllocatorDiagnostics")

@@ -2287,7 +2287,11 @@ func onEvent(wnd: *Wnd, evt: IEvent)->bool
  */
 func loadBindTextures()
 {
-    func loadAndBindTexture(name: string)->Texture => expect theWnd().app().renderer.addImage(Path.combine(g_DataPath, name))
+    func loadAndBindTexture(name: string)->Texture
+    {
+        let image = expect Image.load(Path.combine(g_DataPath, name))
+        return theWnd().app().renderer.addImage(image)
+    }
 
     // Assets are located in the 'datas/pacman' sub folder
     g_DataPath = Path.directoryName(#curlocation.fileName)

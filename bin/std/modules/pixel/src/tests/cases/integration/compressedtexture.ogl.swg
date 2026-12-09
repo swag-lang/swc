@@ -93,7 +93,7 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
 
             for byte in 6
             {
-                result.addNative(cast(u8, alphaIndices >> (byte * 8)))
+                result.addNative(cast(u8, (alphaIndices >> (byte * 8)) & 0xFF))
             }
         }
 

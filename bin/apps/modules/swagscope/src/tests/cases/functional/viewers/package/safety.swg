@@ -209,8 +209,18 @@ func firstText(source: string)->{ text: String, damaged: bool }
     let halfSized = Package.embeddedImageHtml(jpg.toSlice(), "image/jpeg", 120, 0, "")
     Swag.require(not Utf8.contains(halfSized, "width=\"120\""))
 
+    let gif      = expect File.readAllBytes(scopeTestDataPath("viewer.gif"))
+    let webp     = expect File.readAllBytes(scopeTestDataPath("viewer.webp"))
+    let gifHtml  = Package.embeddedImageHtml(gif.toSlice(), "image/gif", 0, 0, "")
+    let webpHtml = Package.embeddedImageHtml(webp.toSlice(), "image/webp", 0, 0, "")
+    Swag.require(Utf8.contains(gifHtml, "src=\"data:image/gif;base64,"))
+    Swag.require(Utf8.contains(webpHtml, "src=\"data:image/webp;base64,"))
+
     // Bytes of another type, damaged bytes and unsupported types publish nothing.
     Swag.require(Package.embeddedImageHtml(png.toSlice(), "image/jpeg", 10, 10, "").isEmpty())
+    Swag.require(Package.embeddedImageHtml(jpg.toSlice(), "image/png", 10, 10, "").isEmpty())
+    Swag.require(Package.embeddedImageHtml(webp.toSlice(), "image/gif", 10, 10, "").isEmpty())
+    Swag.require(Package.embeddedImageHtml(gif.toSlice(), "image/webp", 10, 10, "").isEmpty())
     Swag.require(Package.embeddedImageHtml("not an image", "image/png", 10, 10, "").isEmpty())
     Swag.require(Package.embeddedImageHtml(png.toSlice(), "image/svg+xml", 10, 10, "").isEmpty())
     Swag.require(Package.embeddedImageHtml(png.toSlice(), "text/html", 10, 10, "").isEmpty())

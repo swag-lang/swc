@@ -131,13 +131,13 @@ impl ImageCatalog
 // Encodes a supported raster only after bounded metadata validation; no external resource is read.
 func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string)->String
 {
-    var hint: string
+    var decoder: ImageFileDecoder
     switch mediaType
     {
-    case "image/png":  hint = "embedded.png"
-    case "image/jpeg": hint = "embedded.jpg"
-    case "image/gif":  hint = "embedded.gif"
-    case "image/webp": hint = "embedded.webp"
+    case "image/png":  decoder = ImageCodecs.pngDecoder()
+    case "image/jpeg": decoder = ImageCodecs.jpgDecoder()
+    case "image/gif":  decoder = ImageCodecs.gifDecoder()
+    case "image/webp": decoder = ImageCodecs.webpDecoder()
     default: return {}
     }
 
@@ -145,7 +145,7 @@ func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u
     options.maxInputBytes   = 2 * 1024 * 1024
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
-    discard catch Image.decode(hint, bytes, options) { return {} }
+    discard catch decoder.decode(bytes, options) { return {} }
     var result: String = "<img style=\"max-width:100%;height:auto\""
     if width and height
     {

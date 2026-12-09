@@ -504,13 +504,13 @@ func loadAssets(wnd: *Wnd) fail
     g_SoundFlap  = Audio.SoundFile.load(Path.combine(dataPath, "flap.wav"))
 
     // Load all textures through the application's selected renderer.
-    g_BirdTexture[0] = render.addImage(Path.combine(dataPath, "yellowbird-upflap.png"))
-    g_BirdTexture[1] = render.addImage(Path.combine(dataPath, "yellowbird-midflap.png"))
-    g_BirdTexture[2] = render.addImage(Path.combine(dataPath, "yellowbird-downflap.png"))
-    g_OverTexture    = render.addImage(Path.combine(dataPath, "gameover.png"))
-    g_BaseTexture    = render.addImage(Path.combine(dataPath, "base.png"))
-    g_BackTexture    = render.addImage(Path.combine(dataPath, "background-day.png"))
-    g_MsgTexture     = render.addImage(Path.combine(dataPath, "message.png"))
+    g_BirdTexture[0] = render.addImage(Image.load(Path.combine(dataPath, "yellowbird-upflap.png")))
+    g_BirdTexture[1] = render.addImage(Image.load(Path.combine(dataPath, "yellowbird-midflap.png")))
+    g_BirdTexture[2] = render.addImage(Image.load(Path.combine(dataPath, "yellowbird-downflap.png")))
+    g_OverTexture    = render.addImage(Image.load(Path.combine(dataPath, "gameover.png")))
+    g_BaseTexture    = render.addImage(Image.load(Path.combine(dataPath, "base.png")))
+    g_BackTexture    = render.addImage(Image.load(Path.combine(dataPath, "background-day.png")))
+    g_MsgTexture     = render.addImage(Image.load(Path.combine(dataPath, "message.png")))
 
     var img = Image.load(Path.combine(dataPath, "pipe-green.png"))
     g_PipeTextureD = render.addImage(img)

@@ -171,8 +171,9 @@ using Core, Gui, Pixel
     let name  = workspace.sceneName(scene)
     let font  = tabs.font()
     let item  = tabs.items[0].rect
-    let width = item.width - SceneTabs.Leading - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing()
-    Swag.require(name == "design")
+    let glyph = SceneTabs.GlyphSize + SceneTabs.GlyphGap
+    let width = item.width - SceneTabs.Leading - glyph - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing()
+    Swag.require(name == "design" and tabs.isExplorerTab(0) and tabs.hasGlyph(0))
     Swag.require(width == Math.ceil(Painter.measureStringSnapped(name, font, deviceScale: tabs.deviceScale())))
     Swag.require(Painter.elideString(name, font, width, tabs.deviceScale()) == name)
     let addRect     = workspace.newTabButton.surfaceRect()
@@ -412,7 +413,9 @@ using Core, Gui, Pixel
     for item in tabs.items where item.scene != workspace.active and item.scene != Swag.U64.Max
     {
         let label = tabs.label(item.scene)
-        let fits  = Painter.elideString(label, tabs.font(), item.rect.width - SceneTabs.Leading - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing(), tabs.deviceScale()) == label
+        let glyph = tabs.hasGlyph(item.scene) ? SceneTabs.GlyphSize + SceneTabs.GlyphGap : 0
+        let width = item.rect.width - SceneTabs.Leading - glyph - SceneTabs.CloseGap - SceneTabs.CloseSize - tabs.closeTrailing()
+        let fits  = Painter.elideString(label, tabs.font(), width, tabs.deviceScale()) == label
         Swag.require(item.rect.width >= SceneTabs.MinWidth - 0.5 or fits)
     }
 
@@ -446,7 +449,7 @@ using Core, Gui, Pixel
     Swag.require(tabs.moreText == "3 / 5")
 }
 
-// A tab shows the glyph of its scene's layout, and none for a single view.
+// File and layout tabs have a glyph. An empty single-view tab has none.
 #test
 {
     var host: Testing.HeadlessHost
@@ -473,8 +476,11 @@ using Core, Gui, Pixel
     for layout, index in want
     {
         Swag.require(tabs.glyphLayout(cast(u64, index)) == layout)
-        Swag.require(tabs.hasGlyph(cast(u64, index)) == (layout != .Single))
+        Swag.require(tabs.hasGlyph(cast(u64, index)))
     }
+
+    workspace.newTab(.Single)
+    Swag.require(tabs.glyphLayout(workspace.active) == .Single and not tabs.hasGlyph(workspace.active))
 
     // A maximized view does not change what the tab says about its scene.
     workspace.scenes[4]!.maximized = true

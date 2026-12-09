@@ -526,7 +526,10 @@ ships; history lives in Git, not here.
   photo, and GPS fields, but callers cannot ask for normalized
   EXIF orientation, pixel density, capture time, textual fields, ICC identity, or a thumbnail.
   Loading a camera image therefore does not say whether its pixel rows are already display-ready.
-- Next: separate normalized cross-format properties from preserved opaque records, beginning with
+- Evidence: TIFF tag 34675 now appears in `Image.metadata` as the shared signature-0 `ICC` record.
+  Full decode, metadata-only decode, and native reduced preview preserve its exact bytes in both
+  byte orders; `decodeMetadata` and `maxRetainedBytes` still apply.
+- Next: define normalized cross-format properties over the preserved opaque records, beginning with
   encoded orientation and density, and decide whether load applies orientation or only reports it.
 - Done when: JPEG, PNG, WebP, and TIFF fixtures expose the same normalized property vocabulary,
   unknown metadata still round-trips where supported, and orientation is applied exactly once.

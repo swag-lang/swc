@@ -22,6 +22,7 @@ const TAG_PLANAR_CONFIG     = 284
 const TAG_PREDICTOR         = 317
 const TAG_COLOR_MAP         = 320
 const TAG_EXTRA_SAMPLES     = 338
+const TAG_ICC_PROFILE       = 34675
 
 // Field types
 const TYPE_BYTE  = 1
@@ -101,7 +102,8 @@ private func readEntry(p: [*] const u8, le: bool)->Entry
 
 private struct Ifd
 {
-    fields: [TAG_EXTRA_SAMPLES - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
+    fields:     [TAG_EXTRA_SAMPLES - TAG_IMAGE_WIDTH + 1] maybe [*] const u8
+    iccProfile: maybe [*] const u8
 }
 
 private impl Ifd
@@ -162,6 +164,30 @@ private func readScalar(base, last: [*] const u8, le: bool, ifd: *const Ifd, tag
 
     let values = try readValues(base, last, field, le)
     return values.count ? values.read(0) : defValue
+}
+
+private func readIccProfile(base, last: [*] const u8, le: bool, field: [*] const u8, options: DecodeOptions)->ImageMetadata fail
+{
+    let entry = readEntry(field, le)
+    if entry.type != 7 or not entry.count
+    {
+        fail InvalidFormatError{"TIFF ICC profile entry is invalid"}
+    }
+
+    let size = cast(u64, entry.count)
+    try options.checkRetainedBytes(0, size)
+
+    var data = entry.fieldAt
+    if size > 4
+    {
+        data = base + entry.valoff
+    }
+    try checkBuffer(data, last, size)
+
+    var profile: ImageMetadata
+    profile.tag = "ICC"
+    profile.value.add(Swag.makeSlice(data, size))
+    return profile
 }
 
 // Decodes literal and repeated PackBits packets. For bottom-up output, packets
@@ -624,6 +650,10 @@ impl Decoder
                     ifd.fields[index] = field
                 }
             }
+            else if tag == TAG_ICC_PROFILE and not ifd.iccProfile
+            {
+                ifd.iccProfile = field
+            }
 
             field += 12
         }
@@ -806,10 +836,20 @@ impl Decoder
                 result.init(cast(s32, width), cast(s32, height), pf, alphaMode)
             }
 
+            if options.decodeMetadata and ifd.iccProfile
+            {
+                result.metadata.add(try readIccProfile(base, last, le, ifd.iccProfile, options))
+            }
+
             return result
         }
 
         result.init(outputWidth, outputHeight, pf, alphaMode)
+
+        if options.decodeMetadata and ifd.iccProfile
+        {
+            result.metadata.add(try readIccProfile(base, last, le, ifd.iccProfile, options))
+        }
 
         // Palette (for photometric=palette)
         var palette: Array!{u32}     // packed RGB byte order

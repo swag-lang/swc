@@ -48,10 +48,16 @@ namespace Runtime
 
     // The runtime's private 'ValueBorrowExtent': the conservative range covering all open borrows.
     // Generated write guards skip the runtime call for a write outside it.
+    constexpr uint32_t K_VALUE_BORROW_BLOCK_SHIFT = 6;
+    constexpr uint32_t K_VALUE_BORROW_BLOCK_CELLS = 65536;
+
     struct ValueBorrowExtent
     {
         uint64_t low;
         uint64_t high; // Zero until the first borrow is published
+        uint64_t wide; // Open borrows too large to be counted per block
+        uint64_t pad;
+        uint64_t blocks[K_VALUE_BORROW_BLOCK_CELLS]; // Open borrows touching a hashed block or the one after it
     };
 
     struct Context

@@ -312,9 +312,9 @@ namespace
         const bool     hasConstantCount = tryIntrinsicInitConstantCount(codeGen, node.nodeCountRef, constantCount);
         const uint64_t elementSize      = codeGen.typeMgr().get(targetInfo.fillTypeRef).sizeOf(codeGen.ctx());
         if (hasConstantCount || node.nodeCountRef.isInvalid())
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, elementSize * (hasConstantCount ? constantCount : targetInfo.implicitCount)));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, dstAddressReg, elementSize * (hasConstantCount ? constantCount : targetInfo.implicitCount), MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         else
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef), elementSize));
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, dstAddressReg, materializeIntrinsicLifecycleCountReg(codeGen, node.nodeCountRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
 
         if (args.empty())
         {
@@ -373,9 +373,9 @@ namespace
         {
             const uint64_t elementSize = codeGen.typeMgr().get(targetTypeRef).sizeOf(codeGen.ctx());
             if (countRef.isValid())
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize));
+                SWC_RESULT(CodeGenSafety::emitValueBorrowWriteElements(codeGen, addressReg, materializeIntrinsicLifecycleCountReg(codeGen, countRef), elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
             else
-                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize));
+                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, addressReg, elementSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Intrinsic)));
         }
 
         if (!hasLifecycle)

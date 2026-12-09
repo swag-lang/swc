@@ -374,7 +374,66 @@ namespace
         insertLabel(storage, operands, at, readyId);
     }
 
-    void insertExtentTest(MicroPassContext& context, const GuardCall& guard, MicroReg extent, MicroReg gap, const MicroRelocation* cacheSource, std::optional<uint64_t> sizeConstant, MicroReg hoistedHigh)
+    void insertShiftImm(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg reg, MicroOp op, uint64_t amount)
+    {
+        MicroInstrOperand ops[4] = {};
+        ops[0].reg               = reg;
+        ops[1].opBits            = MicroOpBits::B64;
+        ops[2].microOp           = op;
+        ops[3].setImmediateValue(ApInt(amount, 64));
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::OpBinaryRegImm, ops);
+    }
+
+    void insertMove(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef beforeRef, MicroReg dst, MicroReg src)
+    {
+        MicroInstrOperand ops[3] = {};
+        ops[0].reg               = dst;
+        ops[1].reg               = src;
+        ops[2].opBits            = MicroOpBits::B64;
+        storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegReg, ops);
+    }
+
+    // The write is inside the extent: the block counts tell whether any open borrow is near it.
+    // A write of at most one block misses them all when the count of its first block is zero.
+    void insertBlockProbe(MicroStorage& storage, MicroOperandStorage& operands, MicroInstrRef at, MicroReg extent, MicroReg cell, MicroReg scratch, MicroReg address, uint64_t checkId, uint64_t doneId)
+    {
+        insertLoad(storage, operands, at, cell, extent, offsetof(Runtime::ValueBorrowExtent, wide));
+        MicroInstrOperand zeroOps[3] = {};
+        zeroOps[0].reg               = cell;
+        zeroOps[1].opBits            = MicroOpBits::B64;
+        zeroOps[2].setImmediateValue(ApInt(0, 64));
+        storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, zeroOps);
+        insertJump(storage, operands, at, MicroCond::NotEqual, checkId);
+
+        insertMove(storage, operands, at, cell, address);
+        insertShiftImm(storage, operands, at, cell, MicroOp::ShiftRight, Runtime::K_VALUE_BORROW_BLOCK_SHIFT);
+        insertMove(storage, operands, at, scratch, cell);
+        insertShiftImm(storage, operands, at, scratch, MicroOp::ShiftRight, 16);
+        MicroInstrOperand xorOps[4] = {};
+        xorOps[0].reg               = cell;
+        xorOps[1].reg               = scratch;
+        xorOps[2].opBits            = MicroOpBits::B64;
+        xorOps[3].microOp           = MicroOp::Xor;
+        storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegReg, xorOps);
+        MicroInstrOperand andOps[4] = {};
+        andOps[0].reg               = cell;
+        andOps[1].opBits            = MicroOpBits::B64;
+        andOps[2].microOp           = MicroOp::And;
+        andOps[3].setImmediateValue(ApInt(Runtime::K_VALUE_BORROW_BLOCK_CELLS - 1, 64));
+        storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegImm, andOps);
+        insertShiftImm(storage, operands, at, cell, MicroOp::ShiftLeft, 3);
+        MicroInstrOperand addOps[4] = {};
+        addOps[0].reg               = cell;
+        addOps[1].reg               = extent;
+        addOps[2].opBits            = MicroOpBits::B64;
+        addOps[3].microOp           = MicroOp::Add;
+        storage.insertDerivedBefore(operands, at, MicroInstrOpcode::OpBinaryRegReg, addOps);
+        insertLoad(storage, operands, at, cell, cell, offsetof(Runtime::ValueBorrowExtent, blocks));
+        storage.insertDerivedBefore(operands, at, MicroInstrOpcode::CmpRegImm, zeroOps);
+        insertJump(storage, operands, at, MicroCond::Equal, doneId);
+    }
+
+    void insertExtentTest(MicroPassContext& context, const GuardCall& guard, MicroReg extent, MicroReg gap, MicroReg scratch, const MicroRelocation* cacheSource, std::optional<uint64_t> sizeConstant, MicroReg hoistedHigh)
     {
         MicroStorage&        storage  = *context.instructions;
         MicroOperandStorage& operands = *context.operands;
@@ -383,6 +442,7 @@ namespace
         const MicroReg       cache    = guard.args[3];
         const uint64_t       checkId  = context.builder->createLabel().get();
         const uint64_t       doneId   = context.builder->createLabel().get();
+        const uint64_t       probeId  = context.builder->createLabel().get();
         const MicroInstrRef  at       = guard.firstRef;
 
         insertLabel(storage, operands, storage.findNextInstructionRef(guard.lastRef), doneId);
@@ -414,7 +474,7 @@ namespace
 
         insertLoad(storage, operands, at, gap, extent, offsetof(Runtime::ValueBorrowExtent, low));
         insertCompare(storage, operands, at, gap, address);
-        insertJump(storage, operands, at, MicroCond::BelowOrEqual, checkId);
+        insertJump(storage, operands, at, MicroCond::BelowOrEqual, probeId);
 
         MicroInstrOperand subOps[4] = {};
         subOps[0].reg               = gap;
@@ -437,6 +497,9 @@ namespace
             insertJump(storage, operands, at, MicroCond::BelowOrEqual, doneId);
         }
 
+        insertLabel(storage, operands, at, probeId);
+        if (sizeConstant && *sizeConstant <= (1u << Runtime::K_VALUE_BORROW_BLOCK_SHIFT))
+            insertBlockProbe(storage, operands, at, extent, gap, scratch, address, checkId, doneId);
         insertLabel(storage, operands, at, checkId);
     }
 }
@@ -485,10 +548,11 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
         GuardCall guard;
         if (!readGuardCall(guard, *context.instructions, *context.operands, callRef))
             continue;
-        if (nextInt > MicroReg::K_MAX_INDEX - 2)
+        if (nextInt > MicroReg::K_MAX_INDEX - 3)
             break;
         const MicroReg extent         = MicroReg::virtualIntReg(nextInt++);
         const MicroReg gap            = MicroReg::virtualIntReg(nextInt++);
+        const MicroReg scratch        = MicroReg::virtualIntReg(nextInt++);
         const auto     locationSource = resolveArgumentSource(context, guard, ssa, argumentSources, 2);
         auto           cacheSource    = resolveArgumentSource(context, guard, ssa, argumentSources, 3);
         if (cacheSource && cacheSource->kind != MicroRelocation::Kind::GlobalZeroAddress)
@@ -517,7 +581,7 @@ Result MicroValueBorrowFastPathPass::run(MicroPassContext& context)
             }
             hoistedHigh = hoisted.high;
         }
-        insertExtentTest(context, guard, extent, gap, cacheSource ? &*cacheSource : nullptr, sizeConstant, hoistedHigh);
+        insertExtentTest(context, guard, extent, gap, scratch, cacheSource ? &*cacheSource : nullptr, sizeConstant, hoistedHigh);
         changed = true;
     }
 

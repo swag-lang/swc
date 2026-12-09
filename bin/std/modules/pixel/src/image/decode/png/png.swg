@@ -362,7 +362,9 @@ impl Decoder
         }
     }
 
-    mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1)->Image fail
+    mtd doIt!{INDEX_FRAMES: bool, Signature: bool = true}(buffer: [..] const u8, selected: s32 = -1,
+                                                          previewFactor: u32 = 1,
+                                                          previewReady: maybe *bool = null)->Image fail
     {
         .stream.reset(buffer)
 
@@ -895,8 +897,45 @@ impl Decoder
         }
 
         .outChannels = outputFormat.channels()
-        let imageWidth  = cast(s32, .header.width)
-        let imageHeight = cast(s32, .header.height)
+        let sourceWidth  = cast(s32, .header.width)
+        let sourceHeight = cast(s32, .header.height)
+        let outputBytes = cast(u64, sourceWidth) * cast(u64, sourceHeight) * cast(u64, outputFormat.bitsPerPixel() / 8)
+        let previewWidth = (cast(u64, sourceWidth) - 1) / previewFactor + 1
+        let previewHeight = (cast(u64, sourceHeight) - 1) / previewFactor + 1
+        let previewBytes = previewWidth * previewHeight * cast(u64, outputFormat.bitsPerPixel() / 8)
+        let rowBytes = cast(u64, sourceWidth) * cast(u64, .inChannels)
+        let nativePreview = previewReady and
+                            previewFactor > 1 and
+                            .animation.frames.isEmpty() and
+                            .header.interlaceMethod == .None and
+                            .header.bitDepth == 8 and
+                            not .seenTRSN and
+                            .inChannels == .outChannels and
+                            (.header.colorType == .Grayscale or
+                             .header.colorType == .Color or
+                             .header.colorType == .Alpha or
+                             .header.colorType == (.Color | .Alpha)) and
+                            rowBytes + previewBytes < outputBytes
+        if previewReady
+        {
+            deref previewReady = nativePreview
+        }
+
+        if previewFactor > 1 and not nativePreview
+        {
+            try .decOptions.checkImage(sourceWidth, sourceHeight, outputFormat)
+            result.init(sourceWidth, sourceHeight, outputFormat)
+            result.metadata = #move metadata
+            return result
+        }
+
+        if nativePreview
+        {
+            try .decOptions.checkImage(sourceWidth, sourceHeight, outputFormat)
+        }
+
+        let imageWidth  = nativePreview ? cast(s32, (cast(u64, sourceWidth) - 1) / previewFactor + 1) : sourceWidth
+        let imageHeight = nativePreview ? cast(s32, (cast(u64, sourceHeight) - 1) / previewFactor + 1) : sourceHeight
         try .decOptions.checkImage(imageWidth, imageHeight, outputFormat)
         let decodedBytes = cast(u64, .header.width) * .header.height * cast(u64, outputFormat.bitsPerPixel() / 8)
         if decodedBytes > 0x7FFFFFFF
@@ -955,7 +994,7 @@ impl Decoder
             }
         }
 
-        try .renderPixels(ref result, compressed)
+        try .renderPixels(ref result, compressed, nativePreview ? previewFactor : 1)
         return result
     }
 
@@ -983,8 +1022,14 @@ impl Decoder
         return next
     }
 
-    mtd renderPixels(result: *Image, compressed: [..] const u8) fail
+    mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
     {
+        if previewFactor > 1
+        {
+            try .renderPreviewRows(result, compressed, previewFactor)
+            return
+        }
+
         let is16Bit = .header.bitDepth == 16
 
         // Native-depth rows can be defiltered in the final pixel buffer. For 16-bit samples,
@@ -1087,6 +1132,59 @@ impl Decoder
         result.allocPixels()
         .convert8(result, .safeDstPixels())
     }
+
+    mtd renderPreviewRows(result: *Image, compressed: [..] const u8, factor: u32) fail
+    {
+        let rowBytes = cast(u64, .header.width) * cast(u64, .inChannels)
+        var dec: Compress.ZLib
+        let hintSize = .getExpectedDecompressedSize()
+        if .decOptions.maxDecodedBytes and hintSize > .decOptions.maxDecodedBytes
+        {
+            fail UnsupportedFormatError{"PNG preview scanlines exceed the decoded byte limit"}
+        }
+
+        .dcmpBuf = try dec.decompress(compressed, hintSize)
+        if .dcmpBuf.count != hintSize
+        {
+            fail InvalidFormatError{"invalid PNG decompressed scanline size"}
+        }
+
+        var current: Array!{u8}
+        current.resize(rowBytes)
+        result.allocPixels()
+
+        let targetStride = cast(u64, result.width) * cast(u64, .inChannels)
+        let target       = cast([*] u8, result.pixels.storage())
+        var input        = .dcmpBuf.storage()
+        var nextOutputY  = 0_u64
+        for sourceY in .header.height
+        {
+            let prior = sourceY ? cast([*] const u8, input - rowBytes) : null
+            if not .defilterRows(1, input, current.storage(), rowBytes, cast(s64, rowBytes), prior)
+            {
+                fail InvalidFormatError{"invalid PNG row filter"}
+            }
+
+            let sampleY = nextOutputY * factor + factor / 2
+            if sourceY == Math.min(sampleY, .header.height - 1)
+            {
+                let source = current.storage()
+                let targetY = cast(u64, result.height - cast(s32, nextOutputY) - 1)
+                let outputRow = target + targetY * targetStride
+                for x in result.width
+                {
+                    let sampleX = Math.min(cast(u64, x) * factor + factor / 2, cast(u64, .header.width - 1))
+                    Memory.copy(outputRow + cast(u64, x) * cast(u64, .inChannels),
+                                source + sampleX * cast(u64, .inChannels), cast(u64, .inChannels))
+                }
+
+                nextOutputY += 1
+            }
+
+            Memory.copy(input + 1, current.storage(), rowBytes)
+            input += rowBytes + 1
+        }
+    }
 }
 
 // JNG supplies trusted geometry and bit depth separately from its noninterlaced PNG alpha payload.
@@ -1126,6 +1224,39 @@ internal impl IImageDecoder for Decoder
     {
         .decOptions = options
         return try .doIt!{false}(buffer)
+    }
+}
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index or maximumSide <= 0
+        {
+            return false
+        }
+
+        let sourceSide  = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        let eighthSide = (sourceSide - 1) / 8 + 1
+        let factor     = eighthSide >= maximumSide ? 8_u32 : 4_u32
+        var decoder: Decoder
+        decoder.decOptions = options
+        var available: bool
+        let image = #move try decoder.doIt!{false}(buffer, previewFactor: factor, previewReady: ref available)
+        if not available
+        {
+            return false
+        }
+
+        deref target = #move image
+        return true
     }
 }
 

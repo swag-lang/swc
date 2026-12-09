@@ -480,8 +480,8 @@ namespace
     Result emitAssignLifecycle(CodeGen& codeGen, AstNodeRef leftRef, const CodeGenNodePayload& originalRightPayload, TypeRef rightTypeRef, TypeRef originalRightTypeRef, TokenId assignOp, AstModifierFlags modifierFlags, AstNodeRef rightRef)
     {
         const AssignEncodeContext encodeCtx = buildAssignEncodeContext(codeGen, leftRef, originalRightPayload, rightTypeRef, assignOp);
-        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef))
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx())));
+        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef) && !CodeGenSafety::isCheckedReturnStorageWrite(codeGen, leftRef))
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx()), CodeGenSafety::borrowWriteClassOfTarget(codeGen, leftRef)));
 
         if (assignOp != TokenId::SymEqual)
             return emitAssignEncoded(codeGen, encodeCtx, assignOp);
@@ -670,8 +670,8 @@ namespace
     Result emitAssignDestructuringField(CodeGen& codeGen, AstNodeRef leftRef, const CodeGenNodePayload& fieldPayload, TypeRef fieldTypeRef, CodeGen::LifecycleKind postKind, AstModifierFlags modifiers)
     {
         AssignEncodeContext encodeCtx = buildAssignEncodeContext(codeGen, leftRef, fieldPayload, fieldTypeRef, TokenId::SymEqual);
-        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef))
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx())));
+        if (encodeCtx.target.payload.isAddress() && !CodeGenSafety::isUnborrowableLocalWrite(codeGen, leftRef) && !CodeGenSafety::isCheckedReturnStorageWrite(codeGen, leftRef))
+            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, encodeCtx.target.payload.reg, codeGen.typeMgr().get(encodeCtx.target.typeRef).sizeOf(codeGen.ctx()), CodeGenSafety::borrowWriteClassOfTarget(codeGen, leftRef)));
 
         const TypeInfo& targetType   = codeGen.typeMgr().get(encodeCtx.target.opTypeRef);
         const TypeInfo& sourceType   = codeGen.typeMgr().get(fieldTypeRef);

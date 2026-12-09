@@ -537,13 +537,19 @@ namespace
                 const auto* payload = codeGen.variablePayload(param);
                 SWC_ASSERT(payload && payload->isAddress());
                 const Utf8 borrower = CodeGenSafety::valueBorrowerName(codeGen, &param, &symbolFunc, "parameter");
-                SWC_RESULT(CodeGenSafety::emitValueBorrowBegin(codeGen, recordOffset, payload->reg, codeGen.typeMgr().get(param.typeRef()).sizeOf(codeGen.ctx()), param.codeRange(codeGen.ctx()), borrower));
+                SWC_RESULT(CodeGenSafety::emitValueBorrowBegin(codeGen, recordOffset, payload->reg, codeGen.typeMgr().get(param.typeRef()).sizeOf(codeGen.ctx()), param.codeRange(codeGen.ctx()), borrower, param.typeRef(), true));
                 recordOffset += sizeof(Runtime::ValueBorrowRecord);
             }
         }
 
         if (normalizedRet.isIndirect)
-            SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, codeGen.ensureCurrentFunctionIndirectReturnReg(callConvKind), normalizedRet.indirectSize));
+        {
+            // A native Swag caller checks the slot it hands over (emitCallerReturnSlotCheck); a
+            // function reachable from foreign code keeps checking at its own entry.
+            if (callConvKind != CallConvKind::Swag)
+                SWC_RESULT(CodeGenSafety::emitValueBorrowWrite(codeGen, codeGen.ensureCurrentFunctionIndirectReturnReg(callConvKind), normalizedRet.indirectSize, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage)));
+            codeGen.returnStorageBorrowChecked = normalizedRet.indirectSize != 0 && CodeGenSafety::hasValueBorrowSafety(codeGen);
+        }
 
         codeGen.registerImplicitParameterDrops(paramInfos);
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "Backend/Micro/MicroGuardReport.h"
 #include "Backend/Micro/MicroReg.h"
 #include "Backend/Micro/MicroTypes.h"
 #include "Compiler/Parser/Ast/Ast.h"
@@ -49,16 +50,27 @@ namespace CodeGenSafety
     Result emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef);
 
     bool isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef);
+    // The kind of value a borrow registers, for the guard report.
+    MicroGuardReport::BorrowValueKind borrowValueKind(CodeGen& codeGen, TypeRef typeRef);
     bool hasValueBorrowSafety(const CodeGen& codeGen);
     bool isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef targetRef);
+    // The caller owns the check of the return slot it hands to a native Swag callee: the slot
+    // must not overlap a borrow that is open at the call. A slot no open local borrow can cover
+    // needs none. 'slotSym' names the variable the result is built in, when there is one.
+    Result emitCallerReturnSlotCheck(CodeGen& codeGen, MicroReg slotReg, uint64_t size, const SymbolVariable* slotSym);
+    // A write into this function's own return slot, which was checked when the slot was handed over.
+    bool isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef targetRef);
 
     Result prepareValueBorrowSafety(CodeGen& codeGen);
     Utf8   valueBorrowerName(CodeGen& codeGen, const SymbolVariable* param, const SymbolFunction* function, std::string_view role);
-    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower);
+    Result emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower, TypeRef borrowedTypeRef, bool atEntry);
     Result emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset);
-    Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size);
-    Result emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size);
-    Result emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize);
+    // 'refinedClass' only names the kind of write in the guard report; it changes no code.
+    Result  emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    Result  emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    Result  emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize, uint8_t refinedClass = MicroGuardReport::K_BORROW_WRITE_CLASS);
+    // The report class of an assignment to 'targetRef', by the root of the path it names.
+    uint8_t borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef targetRef);
 
     bool hasMathRuntimeSafety(const CodeGen& codeGen);
     bool hasOverflowRuntimeSafety(const CodeGen& codeGen);

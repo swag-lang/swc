@@ -707,6 +707,7 @@ namespace
 void CodeGenSafety::configureValueBorrowSites(CodeGen& codeGen, AstNodeRef bodyRef, uint64_t& frameSize)
 {
     codeGen.valueBorrowSites.clear();
+    codeGen.returnStorageBorrowChecked = false;
     codeGen.needsValueBorrowRuntime = hasValueBorrowSafety(codeGen);
 
     RefSet<AstNodeRef> visited;
@@ -892,10 +893,80 @@ Result CodeGenSafety::emitValueBorrowSite(CodeGen& codeGen, AstNodeRef homeRef)
 
         const Utf8       borrower = valueBorrowerName(codeGen, borrow.param, borrow.function, borrow.addressHome ? "parameter" : "the argument for parameter");
         const AstNodeRef rangeRef = borrow.addressHome ? homeRef : borrow.expressionRef;
-        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx()), codeGen.node(rangeRef).codeRangeWithChildren(codeGen.ctx(), codeGen.ast()), borrower));
+        SWC_RESULT(emitValueBorrowBegin(codeGen, borrow.stackOffset, address, codeGen.typeMgr().get(borrow.typeRef).sizeOf(codeGen.ctx()), codeGen.node(rangeRef).codeRangeWithChildren(codeGen.ctx(), codeGen.ast()), borrower, borrow.typeRef, borrow.addressHome));
     }
 
     return Result::Continue;
+}
+
+MicroGuardReport::BorrowValueKind CodeGenSafety::borrowValueKind(CodeGen& codeGen, TypeRef typeRef)
+{
+    const TypeInfo& type = codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef);
+    if (type.isStringOrSlice())
+        return MicroGuardReport::BorrowValueKind::StringOrSlice;
+    if (type.isInterface() || type.isAny() || type.isLambdaClosure())
+        return MicroGuardReport::BorrowValueKind::Descriptor;
+    return MicroGuardReport::BorrowValueKind::Struct;
+}
+
+uint8_t CodeGenSafety::borrowWriteClassOfTarget(CodeGen& codeGen, AstNodeRef targetRef)
+{
+    using Kind = MicroGuardReport::BorrowWriteKind;
+
+    bool throughPointer = false;
+    for (uint32_t depth = 0; depth < 64; ++depth)
+    {
+        targetRef = stripParens(codeGen, targetRef);
+        if (targetRef.isInvalid())
+            break;
+
+        const AstNode& node = codeGen.node(targetRef);
+        const auto     typeOf = [&](AstNodeRef ref) -> const TypeInfo* {
+            const TypeRef typeRef = SemaNodeView(codeGen.sema(), ref, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+            return typeRef.isValid() ? &codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), typeRef) : nullptr;
+        };
+        const auto reachesThroughPointer = [&](const TypeInfo* type) { return type && (type->isPointerOrReference() || type->isSlice() || type->isString()); };
+
+        if (const auto* member = node.safeCast<AstMemberAccessExpr>())
+        {
+            throughPointer |= reachesThroughPointer(typeOf(member->nodeLeftRef));
+            targetRef = member->nodeLeftRef;
+            continue;
+        }
+        if (const auto* index = node.safeCast<AstIndexExpr>())
+        {
+            throughPointer |= reachesThroughPointer(typeOf(index->nodeExprRef));
+            targetRef = index->nodeExprRef;
+            continue;
+        }
+        if (const auto* unary = node.safeCast<AstUnaryExpr>())
+        {
+            throughPointer = true;
+            targetRef      = unary->nodeExprRef;
+            continue;
+        }
+        if (node.is(AstNodeId::AutoMemberAccessExpr))
+            return MicroGuardReport::borrowWriteClass(Kind::ParamPointer);
+
+        if (!node.is(AstNodeId::Identifier))
+            break;
+
+        const Symbol* symbol = codeGen.viewSymbol(targetRef).sym();
+        const auto*   symVar = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+        if (!symVar)
+            break;
+        if (symVar->hasGlobalStorage())
+            return MicroGuardReport::borrowWriteClass(Kind::Global);
+
+        const bool pointerLike = reachesThroughPointer(&codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), symVar->typeRef()));
+        if (symVar->hasExtraFlag(SymbolVariableFlagsE::Parameter))
+            return MicroGuardReport::borrowWriteClass(throughPointer || pointerLike ? Kind::ParamPointer : Kind::Frame);
+        if (symVar->hasExtraFlag(SymbolVariableFlagsE::FunctionLocal))
+            return MicroGuardReport::borrowWriteClass(throughPointer || pointerLike ? Kind::LocalPointer : Kind::Frame);
+        break;
+    }
+
+    return MicroGuardReport::borrowWriteClass(Kind::Other);
 }
 
 bool CodeGenSafety::isBorrowedValueType(CodeGen& codeGen, TypeRef typeRef)
@@ -943,6 +1014,82 @@ bool CodeGenSafety::isUnborrowableLocalWrite(CodeGen& codeGen, AstNodeRef target
     return !codeGen.openLocalValueBorrowMayCover(*symVar);
 }
 
+Result CodeGenSafety::emitCallerReturnSlotCheck(CodeGen& codeGen, MicroReg slotReg, uint64_t size, const SymbolVariable* slotSym)
+{
+    if (!size || !slotReg.isValid() || !hasValueBorrowSafety(codeGen))
+        return Result::Continue;
+
+    // The slot is either storage of this frame, or the slot this function was handed, which was
+    // checked against every borrow open then, the borrows of the call's own arguments included.
+    // Only a borrow this function opened since can cover it. A result built in an inline
+    // expansion's storage has no variable to ask about.
+    const bool mayBeBorrowed = slotSym ? codeGen.openLocalValueBorrowMayCover(*slotSym) : (codeGen.frame().hasCurrentInlineContext() || codeGen.hasOpenLocalValueBorrow());
+    if (!mayBeBorrowed)
+        return Result::Continue;
+
+    return emitValueBorrowWrite(codeGen, slotReg, size, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::ReturnStorage));
+}
+
+// A native Swag function does not check its return slot: the caller did when it handed the slot
+// over, after registering the borrows of the call's own arguments, so no borrow a caller or a
+// parameter holds can cover it. A write
+// inside the slot meets a borrow only if this function opens one over the slot itself, which
+// 'openLocalValueBorrowMayCover' answers like it does for a plain local. The path may cross
+// struct fields and array elements (when the index is bound-checked), never a pointer.
+bool CodeGenSafety::isCheckedReturnStorageWrite(CodeGen& codeGen, AstNodeRef targetRef)
+{
+    if (!codeGen.returnStorageBorrowChecked)
+        return false;
+
+    targetRef = stripParens(codeGen, targetRef);
+    while (targetRef.isValid())
+    {
+        const AstNode& node = codeGen.node(targetRef);
+        if (const auto* member = node.safeCast<AstMemberAccessExpr>())
+        {
+            const AstNodeRef leftRef = stripParens(codeGen, member->nodeLeftRef);
+            if (leftRef.isInvalid() || !isStructValue(codeGen, leftRef))
+                return false;
+            targetRef = leftRef;
+            continue;
+        }
+        if (const auto* index = node.safeCast<AstIndexExpr>())
+        {
+            const AstNodeRef baseRef = stripParens(codeGen, index->nodeExprRef);
+            if (baseRef.isInvalid() || !hasRuntimeSafety(codeGen, Runtime::SafetyWhat::BoundCheck))
+                return false;
+            const TypeRef baseTypeRef = SemaNodeView(codeGen.sema(), baseRef, SemaNodeViewPartE::Type, SemaNodeViewResolveE::Stored).typeRef();
+            if (baseTypeRef.isInvalid() || !codeGen.typeMgr().unwrapAliasEnumTypeOrSelf(codeGen.ctx(), baseTypeRef).isArray())
+                return false;
+            targetRef = baseRef;
+            continue;
+        }
+        break;
+    }
+
+    if (targetRef.isInvalid() || !codeGen.node(targetRef).is(AstNodeId::Identifier))
+        return false;
+
+    const Symbol* symbol = codeGen.viewSymbol(targetRef).sym();
+    const auto*   symVar = symbol ? symbol->safeCast<SymbolVariable>() : nullptr;
+    if (!symVar || symVar->hasGlobalStorage() || symVar->isClosureCapture())
+        return false;
+
+    // The function's own return variable, or a local built in its slot (a local that an inline
+    // expansion builds in the expansion's result is another storage and keeps its check).
+    if (symVar->hasExtraFlag(SymbolVariableFlagsE::RetVal))
+    {
+        if (SemaHelpers::retValStorageOwner(codeGen.sema(), *symVar) || codeGen.isDemotedReturnStorage(*symVar))
+            return false;
+    }
+    else if (!codeGen.isReturnStorageLocal(*symVar) || codeGen.returnStorageLocalContext(*symVar))
+        return false;
+    if (!CodeGenFunctionHelpers::usesCallerReturnStorage(codeGen, *symVar))
+        return false;
+
+    return !codeGen.openLocalValueBorrowMayCover(*symVar);
+}
+
 Result CodeGenSafety::prepareValueBorrowSafety(CodeGen& codeGen)
 {
     if (!codeGen.needsValueBorrowRuntime)
@@ -961,7 +1108,7 @@ Result CodeGenSafety::prepareValueBorrowSafety(CodeGen& codeGen)
 
 namespace
 {
-    Result emitValueBorrowRuntimeCall(CodeGen& codeGen, IdentifierManager::RuntimeFunctionKind kind, SmallVector<MicroReg>& args, bool withLocation, bool frameWriteGuard = false, MicroReg trailingArg = MicroReg{})
+    Result emitValueBorrowRuntimeCall(CodeGen& codeGen, IdentifierManager::RuntimeFunctionKind kind, SmallVector<MicroReg>& args, bool withLocation, bool frameWriteGuard = false, MicroReg trailingArg = MicroReg{}, uint8_t refinedGuardClass = 0)
     {
         const auto* function = codeGen.compiler().runtimeFunctionSymbol(codeGen.idMgr().runtimeFunction(kind));
         SWC_ASSERT(function);
@@ -989,7 +1136,7 @@ namespace
                 // Leaving a borrow closes what entering it opened; only the opening and the
                 // write checks are guards of their own.
                 if (kind != IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave)
-                    instruction->guardClass = MicroGuardReport::guardClass(Runtime::SafetyWhat::ValueBorrow);
+                    instruction->guardClass = refinedGuardClass ? refinedGuardClass : MicroGuardReport::guardClass(Runtime::SafetyWhat::ValueBorrow);
             }
         }
 
@@ -1016,7 +1163,7 @@ Utf8 CodeGenSafety::valueBorrowerName(CodeGen& codeGen, const SymbolVariable* pa
     return name;
 }
 
-Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower)
+Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffset, MicroReg address, uint64_t size, const SourceCodeRange& borrowRange, std::string_view borrower, TypeRef borrowedTypeRef, bool atEntry)
 {
     if (!size)
         return Result::Continue;
@@ -1035,7 +1182,8 @@ Result CodeGenSafety::emitValueBorrowBegin(CodeGen& codeGen, uint32_t recordOffs
     ConstantRef location;
     SWC_RESULT(ConstantHelpers::makeSourceCodeLocation(codeGen.sema(), location, borrowRange, borrower));
     args.push_back(CodeGenConstantHelpers::makeAddressPayloadFromConstant(codeGen, location).reg);
-    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, false));
+    const uint8_t refinedClass = MicroGuardReport::borrowRegistrationClass(atEntry, borrowValueKind(codeGen, borrowedTypeRef));
+    SWC_RESULT(emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowEnter, args, false, false, MicroReg{}, refinedClass));
     codeGen.registerValueBorrowEnd(recordOffset);
     return Result::Continue;
 }
@@ -1049,7 +1197,7 @@ Result CodeGenSafety::emitValueBorrowEnd(CodeGen& codeGen, uint32_t recordOffset
     return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowLeave, args, false);
 }
 
-Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size)
+Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, MicroReg size, uint8_t refinedClass)
 {
     if (!hasValueBorrowSafety(codeGen))
         return Result::Continue;
@@ -1066,17 +1214,17 @@ Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, M
     // Only borrows opened by this function can cover its frame: caller storage
     // predates it and callee borrows end before return. With none open, the backend
     // can discard checks for writes it proves target this frame.
-    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg);
+    return emitValueBorrowRuntimeCall(codeGen, IdentifierManager::RuntimeFunctionKind::ValueBorrowWrite, args, true, !codeGen.hasOpenLocalValueBorrow(), cacheReg, refinedClass);
 }
 
-Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size)
+Result CodeGenSafety::emitValueBorrowWrite(CodeGen& codeGen, MicroReg address, uint64_t size, uint8_t refinedClass)
 {
     if (!size || !hasValueBorrowSafety(codeGen))
         return Result::Continue;
 
     const MicroReg count = codeGen.nextVirtualIntRegister();
     codeGen.builder().emitLoadRegImm(count, ApInt(size, 64), MicroOpBits::B64);
-    return emitValueBorrowWrite(codeGen, address, count);
+    return emitValueBorrowWrite(codeGen, address, count, refinedClass);
 }
 
 bool CodeGenSafety::hasMathRuntimeSafety(const CodeGen& codeGen)
@@ -1100,12 +1248,12 @@ bool CodeGenSafety::hasLifecycleSanity(const CodeGen& codeGen)
     return (mask & static_cast<uint16_t>(Runtime::SafetyWhat::Lifecycle)) != 0;
 }
 
-Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize)
+Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg address, MicroReg count, uint64_t elementSize, uint8_t refinedClass)
 {
     if (!elementSize || !hasValueBorrowSafety(codeGen))
         return Result::Continue;
     if (elementSize == 1)
-        return emitValueBorrowWrite(codeGen, address, count);
+        return emitValueBorrowWrite(codeGen, address, count, refinedClass);
 
     auto&               builder  = codeGen.builder();
     const MicroReg      bytes    = codeGen.nextVirtualIntRegister();
@@ -1123,7 +1271,7 @@ Result CodeGenSafety::emitValueBorrowWriteElements(CodeGen& codeGen, MicroReg ad
     builder.emitOpBinaryRegImm(bytes, ApInt(elementSize, 64), MicroOp::MultiplySigned, MicroOpBits::B64);
 
     builder.placeLabel(ready);
-    return emitValueBorrowWrite(codeGen, address, bytes);
+    return emitValueBorrowWrite(codeGen, address, bytes, refinedClass);
 }
 
 bool CodeGenSafety::hasLifecycleInvalidate(const CodeGen& codeGen)
@@ -1179,7 +1327,7 @@ Result CodeGenSafety::emitLifecycleInvalidate(CodeGen& codeGen, const MicroReg a
     const TypeInfo& type        = codeGen.typeMgr().get(typeRef);
     const uint64_t  sizeInBytes = type.sizeOf(codeGen.ctx());
 
-    SWC_RESULT(emitValueBorrowWrite(codeGen, addrReg, sizeInBytes));
+    SWC_RESULT(emitValueBorrowWrite(codeGen, addrReg, sizeInBytes, MicroGuardReport::borrowWriteClass(MicroGuardReport::BorrowWriteKind::Lifecycle)));
 
     // Runtime poisoning follows Swag.Safety(.Lifecycle).
     if (hasLifecycleRuntimeSafety(codeGen))

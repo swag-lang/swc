@@ -1,6 +1,7 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
 //!            BC1 through BC5 and BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
+//!            Original BC1/BC2/BC3 extraction supports uncompressed levels, BC1 RGB/RGBA variants, sRGB format labels, and DFD alpha association metadata.
 //! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -315,7 +316,7 @@ impl Decoder
 
         if compressedTarget and compressedReady and compressedFrame
         {
-            if blocks == .BC3 and compression == 0
+            if (blocks == .BC1 or blocks == .BC2 or blocks == .BC3) and compression == 0
             {
                 if levelLength != rawLength
                 {
@@ -324,7 +325,19 @@ impl Decoder
 
                 let imageOffset = imageIndex * oneImageLength
                 let level       = buffer[levelOffset until levelOffset + levelLength]
-                try (deref compressedTarget).initialize(deref compressedFrame, vkFormat == 138,
+                var compressedFormat: CompressedTextureFormat
+                switch #complete blocks
+                {
+                case .None: unreachable
+                case .BC1:  compressedFormat = .BC1
+                case .BC2:  compressedFormat = .BC2
+                case .BC3:  compressedFormat = .BC3
+                case .BC4, .BC5, .BC7: return result
+                }
+
+                let isSrgb = vkFormat == 132 or vkFormat == 134 or vkFormat == 136 or vkFormat == 138
+                let hasAlpha = blocks != .BC1 or vkFormat == 133 or vkFormat == 134
+                try (deref compressedTarget).initialize(compressedFormat, deref compressedFrame, isSrgb, hasAlpha,
                                                         alphaMode, sourceTopDown,
                                                         level[imageOffset until imageOffset + oneImageLength])
                 deref compressedReady = true

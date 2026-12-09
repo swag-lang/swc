@@ -189,14 +189,14 @@ func loadTexture(renderer: IRenderer, fileName: string)->Texture fail
     return renderer.addImage(image)
 }
 
-// Optional renderer capability for direct BC3 texture uploads.
+// Optional renderer capability for direct BC1, BC2, and BC3 texture uploads.
 //
 // Backends that do not implement this interface can still accept a
 // [[Pixel.CompressedTextureSource]] through [[Pixel.CompressedTextureSource.upload]], which decodes
 // it to an image and calls [[Pixel.IRenderer.addImage]].
 public interface ICompressedTextureRenderer
 {
-    // Uploads an owned BC3 source, borrowing its blocks for this call.
+    // Uploads an owned BC1, BC2, or BC3 source, borrowing its blocks for this call.
     //
     // Returns an invalid texture when the backend cannot upload the compressed representation.
     mtd addCompressedImage(source: *const CompressedTextureSource)->Texture

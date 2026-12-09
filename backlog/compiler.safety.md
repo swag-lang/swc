@@ -472,6 +472,35 @@ is the current scorecard.
   at a callee's entry and 1,900 at a call. The proofs reach their limit here: core declares
   about 1,100 locals of a borrowable type whose initializer is not blind (310 inline results,
   330 direct calls, 210 `try` calls, 60 casts), far fewer than the write checks left.
+- Write checks (`--guard-report` splits them by kind): on `std/core` built `release-safe`, 6,200
+  of the value-borrow sites involve a write check, 2,110 through a parameter pointer or slice,
+  1,041 of the hidden return slot, 857 through a local pointer, 750 to a frame variable, 652 in
+  lifecycle hooks, 438 in intrinsics. About 600 of the frame ones were `result`, a local that move
+  elision builds in the caller's return slot. The prologue already checks that whole slot against
+  every open borrow, so a write inside it needs no check of its own unless this function opens a
+  borrow over the slot; `isCheckedReturnStorageWrite` states that, through struct fields and
+  bound-checked array elements, never a pointer. Frame sites 750 to 223, `value-borrow` 9,053 to
+  8,542.
+- Return slot: the caller owns the check of the slot it hands to a native Swag callee, and the
+  prologue of a Swag-convention function no longer repeats it (a function reachable from foreign
+  code keeps it). At a call with an indirect result the caller checks the slot only when an open
+  local borrow may cover the variable the result is built in; a fresh temporary or a variable
+  just declared needs none, and the slot the function was itself handed was checked against every
+  borrow open then, the call's own argument borrows included. `write-return-storage` 1,041 to
+  474, `value-borrow` 8,542 to 8,270. Mixed builds lose the second line of defence: a caller built
+  without `.ValueBorrow` no longer has the callee cover it. Windows and `--release` are not yet run.
+  The next blocks are writes through `me` and pointer parameters (2,110), which need the caller to
+  prove disjointness, and the 474 slot checks that remain at calls.
+- Block filter: measured on `std/core` in `release-safe`, the cost of the guard was not the checks
+  or the registrations alone (each removed alone gives about 5.6x on `encode zstd-balanced`, 510 ms
+  to 90 ms) but their interaction: one borrow of static data drags `extent.low` down and the single
+  interval then covers the whole address space, so nearly every write called the slow path. The
+  extent now also holds a process-wide table of 64K counters indexed by a hash of the 64-byte block
+  (a borrow marks its blocks and the one before the first; one of 16 blocks or more, or wrapping,
+  goes to a `wide` counter). After the interval test, a write of at most 64 bytes with a constant
+  size reads `wide` and the counter of its first block and skips the call when both are zero.
+  `encode zstd-balanced` 510 ms to 140 ms; unit tests and the native suite pass in devmode and
+  `release-safe`. Writes of non-constant size still take the slow path inside the interval.
 - Existing fact: `Swag.ReadOnly` already promises that a call writes no memory visible to its
   caller, which is the fact a value argument needs, so no attribute is added. Infer it from the
   function summaries the compiler computes, let a call to a function that has it register

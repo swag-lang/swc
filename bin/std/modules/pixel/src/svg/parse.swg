@@ -43,6 +43,10 @@ struct ParseOptions
         serifFontFileName:    string = "times.ttf"          // Typeface used by a `serif` family; empty selects `fontFileName`.
         monoFontFileName:     string = "consola.ttf"        // Typeface used by a `monospace` family; empty selects `fontFileName`.
         maxImageBytes:        u64    = 16 * 1024 * 1024     // Maximum encoded bytes accepted for each embedded or external image.
+        // Optional source-pixel bound for raster images embedded in the SVG. Zero keeps the full
+        // source; a later larger rasterize() call upscales this preview. Codecs without native
+        // reduction still decode the full source before resizing.
+        rasterPreviewMaxSide: s32 = 0
 
         // Preserves the authored contours of eligible solid paths for scan conversion.
         //
@@ -4318,6 +4322,52 @@ private impl Parser
         }
     }
 
+    mtd decodeRasterPreview(fileName: string, encoded: [..] const u8)->Image fail
+    {
+        var reader = try ImageReader.decode(fileName, encoded, {maxInputBytes: .options.maxImageBytes})
+        var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
+        return #move preview.image
+    }
+
+    mtd loadRasterPreview(fileName: string)->Image fail
+    {
+        var reader = try ImageReader.load(fileName, {maxInputBytes: .options.maxImageBytes})
+        var preview = try reader.readPreview(0, .options.rasterPreviewMaxSide)
+        return #move preview.image
+    }
+
+    mtd decodeRasterPreviewDataUri(uri: string)->Image fail
+    {
+        if not Utf8.startsWith(uri, "data:image/", .Latin1NoCase)
+        {
+            fail UnsupportedFormatError{"not an image data URI"}
+        }
+
+        let marker = Utf8.indexOf(uri, ";base64,")
+        if marker == Swag.U64.Max
+        {
+            fail UnsupportedFormatError{"data URI images must use base64 encoding"}
+        }
+
+        var mediaType = uri[11 until marker]
+        let semicolon = Utf8.indexOf(mediaType, ';'_rune)
+        if semicolon != Swag.U64.Max
+        {
+            mediaType = mediaType[0 until semicolon]
+        }
+
+        var extension = String.from(mediaType).toLower()
+        switch extension.toString()
+        {
+        case "jpeg": extension = "jpg"
+        case "x-icon", "vnd.microsoft.icon": extension = "ico"
+        }
+
+        let fileName = #move Format.toString("embedded.%", extension.toString())
+        let bytes    = #move try Base64.decode(uri[marker + 8 to], .options.maxImageBytes)
+        return try .decodeRasterPreview(fileName.toString(), bytes.toSlice())
+    }
+
     mtd loadRaster(href: string)->u64 fail
     {
         let index = .drawing.rasterImages.count
@@ -4345,7 +4395,16 @@ private impl Parser
             let entry = .embeddedImages.findOrAdd(key)
             if not entry.value
             {
-                var raster = #move try Image.fromDataUri(href)
+                var raster: Image
+                if .options.rasterPreviewMaxSide > 0
+                {
+                    raster = #move try .decodeRasterPreviewDataUri(href)
+                }
+                else
+                {
+                    raster = #move try Image.fromDataUri(href)
+                }
+
                 .drawing.rasterImages.add(#move raster)
                 entry.value = index + 1
             }
@@ -4399,7 +4458,16 @@ private impl Parser
                         return cached.value.index
                     }
 
-                    var raster = #move try Image.decode(fullPath.toString(), encoded)
+                    var raster: Image
+                    if .options.rasterPreviewMaxSide > 0
+                    {
+                        raster = #move try .decodeRasterPreview(fullPath.toString(), encoded)
+                    }
+                    else
+                    {
+                        raster = #move try Image.decode(fullPath.toString(), encoded)
+                    }
+
                     .drawing.rasterImages.add(#move raster)
                     let entry = .externalImages.findOrAdd(key)
                     entry.value.index = index
@@ -4410,7 +4478,16 @@ private impl Parser
             }
         }
 
-        var raster = #move try Image.load(fullPath.toString())
+        var raster: Image
+        if .options.rasterPreviewMaxSide > 0
+        {
+            raster = #move try .loadRasterPreview(fullPath.toString())
+        }
+        else
+        {
+            raster = #move try Image.load(fullPath.toString())
+        }
+
         .drawing.rasterImages.add(#move raster)
         return index
     }

@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 
 // True when the target is big-endian, as selected by the `Swag.Endian` build tag.
 public const BIG_ENDIAN = #gettag("Swag.Endian", string, "little") == "big"

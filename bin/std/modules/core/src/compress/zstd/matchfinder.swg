@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global namespace Compress.Zstd
 #global internal
 

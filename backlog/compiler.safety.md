@@ -308,10 +308,9 @@ is the current scorecard.
   the program in every configuration. Assumed: an explicit `assume` with its `SafetyWhat` class,
   counted. A runtime guard stays what it is today, a diagnostic aid for the assumed and
   not-yet-classified sites; it stops being the thing that makes the code correct.
-- Owner decision: `Swag.Proven` goes. A verdict read off the optimized code of one target is a
+- Owner decision: `Swag.Proven` is removed, with its std headers, tests and diagnostics. A verdict read off the optimized code of one target is a
   property of the generated code, not of the program, and the language needs a guarantee that
-  is. The std adoption beyond `std/core` was withdrawn for that reason, and nothing new adopts it.
-  Study of where the verdict diverges. On Windows the `std/core` headers that failed were in
+  is. The study of where the verdict diverged: on Windows the `std/core` headers that failed were in
   `*.win32.swg` files (keyboard and console tables, remote path and mount checks, sandbox
   argument parsing, the watcher), which a Linux host never compiles, so they were unverifiable
   there rather than ABI-sensitive; the watcher also inherits an allocator bound check through
@@ -329,40 +328,6 @@ is the current scorecard.
   with the missing fact named, and its rules are stated in the reference
   (compiler.safety.034). A per-module budget of residual sites from `--guard-report` can
   replace the per-file headers as a regression signal.
-- Function contract: `#[Swag.Proven(what)]` turns the named classes on for one function in every
-  configuration and rejects it with `sanity_err_unproven_guard` when a guard of those classes
-  survives the passes; such a function is always lowered at `O2` and never taken from the code
-  cache, so the verdict does not depend on the build. Two proofs it exposed are in place: a
-  register-register compare decides a later compare of the same two values on a dominated path,
-  and an incoming argument copied in the entry block is no longer treated as frame-derived when
-  value-borrow calls take its address. `std/core` built `release-safe` is at 14,796 sites
-  (8,832 `value-borrow`, 4,099 `overflow`, 1,305 `bound-check`).
-- Scope contract: `#[Swag.Proven]` is also accepted after `#global` and on a namespace, an `impl`
-  or a struct, and then states the class for every function the file or the scope declares, with
-  the same rejection and the same refusal of `#[Swag.Safety]` turning it off.
-  [proven_file.swg](../bin/unittests/sanity/proven_file.swg) runs the sound side and
-  [proven_file_fault.swg](../bin/unittests/sanity/proven_file_fault.swg) the rejected one. Only a
-  function the program reaches is compiled, and so judged.
-- Adoption: `std/core` uses `#global #[Swag.Proven(.BoundCheck)]` on files whose functions prove
-  their bounds in the workspace builds. `system/system.swg` carries it after the context tests
-  stopped comparing the address of the pushed context. With `.BoundCheck` enabled on
-  `System.pushContext` the by-value
-  `cxt: Swag.Context` stops being the caller's own storage, so an address comparison depended on
-  the configuration. That is what compiler.safety.037 removes by copying every unproven value
-  argument in every configuration. `crypto/hmacsha3.swg` is left out because in `devmode` the
-  guards of the `sha3.swg` code it inlines count against it. The Windows keyboard and console
-  tables, remote path and mount checks, and sandbox argument parsing still need bound proofs.
-  The Windows watcher also inherits an allocator bound check through inlining in `devmode`.
-- Overflow: `std/core` requires `.Overflow` where the Release and DevMode builds can prove it.
-  The remaining Windows arithmetic includes virtual-key conversion, directory and file offsets,
-  gamepad motor scaling, console output, startup registration, and thread waits. Putting a file attribute
-  before `#global export` used to crash the module API export (a symbol with no declaration was
-  asked for its source file) and hid the whole-file export from the exporter; both are fixed and
-  covered by `ModuleApi_InlineBodyExportContract`. A file inherits the guards of what it inlines,
-  so a file calling an unproven function of another file fails with an error located in that
-  other file; the adoption script maps the error back through the function name.
-  `crypto/hmacsha3.swg` is left out too: in `devmode` the guards of the `sha3.swg` code it inlines
-  count against it.
 - Count proofs: a count the program tested now decides the indexes below it. Two things hid
   that test. A chain `a and b and c` gave each link its own exit, so a false first link
   reached the test of the third through a join and the tested count was lost; every link of
@@ -452,20 +417,13 @@ is the current scorecard.
   explicitly enabled ones alone; it does not say which fact the proof lacked; `assume` and
   `Swag.assert` sites, lifecycle poison stores and the `.Bool` and `.Memory` classes are not
   counted; a guard without a source location is skipped.
-- Limits of the contract: turning a proven class off with `#[Swag.Safety(what, false)]`, on the
-  proven declaration or on a scope inside it, is rejected with `sema_err_proven_safety_disabled`
-  (`errors/sema/sema_err_proven_safety_disabled.swg`), so the contract has no opt-out; a callee
-  that is not inlined is outside it; a bound tested whose test and access are separated by a
-  call or a store is not followed, since either may rewrite the count; a by-value parameter
-  cannot be rewritten by its callee's callees, and saying so to the proof is the next step for
-  this class.
-- Next: a whole module still cannot require a class from its build configuration; give
-  `std/core` the file contract class by class where it already holds, and name the missing fact
-  for the two largest classes. In the `crc32` sliced loop the facts exist but the locals live in
-  frame slots the value-borrow write checks call around (compiler.safety.037).
-- Done when: a module can require zero residual guards of a class and be rejected otherwise, the
-  function contract has no vacuous case, the report covers every class, and the reference states
-  the three states. No instruction is added to a guard-free build.
+- Next: decide the guard on the typed function, as the owner decision above describes, and
+  name the missing fact for the two largest classes. In the `crc32` sliced loop the facts exist
+  but the locals live in frame slots the value-borrow write checks call around
+  (compiler.safety.037).
+- Done when: a guard the typed analysis proves is never emitted, in every configuration and at
+  every optimization level, the report covers every class, and the reference states the three
+  states. No instruction is added to a guard-free build.
 - Related: compiler.safety.008, compiler.safety.030, compiler.safety.034.
 
 ### compiler.safety.037 — Value-argument stability is guarded at run time instead of proven at the call

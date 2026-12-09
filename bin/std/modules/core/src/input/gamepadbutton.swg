@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck | .Overflow)]
 #global namespace Input
 
 // Identifies digital buttons and analog controls on a gamepad.

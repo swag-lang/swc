@@ -200,7 +200,6 @@ struct AttrCounterWidget
 |---|---|
 | 'Safety(what: SafetyWhat, value: bool)' | Enable or disable runtime guards |
 | 'Sanity(what: SafetyWhat, value: bool)' | Enable or disable static proven-fault checks |
-| 'Proven(what: SafetyWhat)' | Require the named runtime checks to be proven away in a function, a scope or a file |
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
 

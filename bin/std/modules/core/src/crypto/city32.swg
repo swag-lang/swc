@@ -1,4 +1,3 @@
-#global #[Swag.Proven(.BoundCheck)]
 // @LICENCE: MIT
 // @ORIGIN: CityHash by Geoff Pike and Jyrki Alakuijala, https://github.com/google/cityhash
 // @MODIFIED: Ported and modified for Swag.

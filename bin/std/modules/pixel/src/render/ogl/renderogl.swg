@@ -2010,15 +2010,25 @@ impl RenderOgl
         return result
     }
 
-    // Uploads supported BC3 sources directly, leaving unsupported color, alpha, and orientation
+    // Uploads supported BC1/2/3 sources directly, leaving unsupported color, alpha, and orientation
     // policies to CompressedTextureSource.upload's decoded-image fallback.
     internal mtd addCompressedImageImpl(source: *const CompressedTextureSource)->Texture
     {
-        if source.format != .BC3 or source.isSrgb or source.alphaMode != .Straight or
+        if source.isSrgb or source.alphaMode != .Straight or
+           (source.format == .BC1 and not source.hasAlpha) or
            source.sourceTopDown or source.width <= 0 or source.height <= 0 or
            not hasExtension("GL_EXT_texture_compression_s3tc")
         {
             return {}
+        }
+
+        // GL_EXT_texture_compression_s3tc uses these DXT1/3/5 compressed formats.
+        var internalFormat: GLenum
+        switch #complete source.format
+        {
+        case .BC1: internalFormat = 0x83F1
+        case .BC2: internalFormat = 0x83F2
+        case .BC3: internalFormat = 0x83F3
         }
 
         let blocks = source.data()
@@ -2051,7 +2061,7 @@ impl RenderOgl
 
         glBindTexture(GL_TEXTURE_2D, textureID)
         glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
-        glCompressedTexImage2D(GL_TEXTURE_2D, 0, GL_COMPRESSED_RGBA_S3TC_DXT5_EXT,
+        glCompressedTexImage2D(GL_TEXTURE_2D, 0, internalFormat,
                                cast(GLsizei, source.width), cast(GLsizei, source.height), 0,
                                cast(GLsizei, blocks.count), blocks.buffer)
         if glGetError() != GL_NO_ERROR

@@ -57,9 +57,9 @@ ships; history lives in Git, not here.
   are unsupported; `IRenderer.addImage` accepts decoded `Image` or a planar `YuvPlanarView` (4:2:0 or 4:4:4). KTX2 is designed for
   per-level streaming and Basis Universal transcoding to a GPU-native block format.
 - Evidence: `CompressedTextureSource.upload` offers a CPU decode fallback, while the OpenGL renderer
-  uploads linear straight-alpha BC3/DXT5 blocks directly when S3TC is available. Unsupported color,
-  alpha, orientation, and backend combinations take the decoded-image path. DDS DXT5 and
-  non-supercompressed KTX2 BC3 are currently exposed by `ImageReader.readCompressedTexture`.
+  uploads linear straight-alpha BC1/BC2/BC3 (DXT1/DXT3/DXT5) blocks directly when S3TC is available. Unsupported color,
+  alpha, orientation, and backend combinations take the decoded-image path. DDS DXT1/DXT3/DXT5 and
+  non-supercompressed KTX2 BC1/BC2/BC3 are currently exposed by `ImageReader.readCompressedTexture`.
 - Next: add runtime coverage for direct and fallback uploads, then expand the source and renderer
   contract to additional block formats and choose a Basis Universal transcoder from the target matrix.
 - Done when: a KTX2 Basis or supported native-block fixture uploads without an RGBA expansion,
@@ -107,6 +107,15 @@ ships; history lives in Git, not here.
   sequential scan layouts; other codecs and unsupported JPEG layouts use the full-decode resize path.
 - Evidence: still lossy VP8 WebP now emits native quarter or eighth previews while decoding its
   YUV rows; animation and VP8L continue through the full-decode fallback.
+- Evidence: VP8L reconstructs LZ77-dependent pixels and reverses predictor/color-indexing transforms
+  only after decoding the full raster, so sampling its output would not reduce decode work or peak
+  memory. Keep it reported as `FullDecodeFallback` unless the decoder gains an incremental transform path.
+- Evidence: static PNG now samples noninterlaced 8-bit, non-palette images without `tRNS` into a
+  reduced output while retaining only one reconstructed row. It still inflates the complete zlib
+  scanline stream; APNG, Adam7, palette, `tRNS`, and other sample depths use the normal fallback.
+- Evidence: `Svg.ParseOptions.rasterPreviewMaxSide` opts SVG raster placements into
+  `ImageReader.readPreview`; zero keeps full-resolution loading. Larger later rasterization scales
+  the bounded preview up, and unsupported codecs still decode fully before resizing.
 - Next: add native preview capabilities for other codecs, profile the embedded JPEG decode separately
   from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
@@ -446,7 +455,7 @@ ships; history lives in Git, not here.
   returns decoded pixels. The original compressed block format and payload cannot be obtained for
   one indexed subresource without reparsing the container outside the reader.
 - Evidence: `ImageReader.readCompressedTexture` now returns owned BC3 blocks with dimensions,
-  mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT5 and uncompressed KTX2 BC3
+  mip/layer/face/slice coordinates, sRGB and alpha metadata. DDS DXT1/DXT3/DXT5 and uncompressed KTX2 BC1/BC2/BC3
   use the existing frame index; zlib/supercompressed KTX2 remains on the decoded path.
 - Next: extend the compressed payload path to further supported native block formats while keeping
   ownership and decode fallback explicit.
@@ -544,9 +553,11 @@ ships; history lives in Git, not here.
   alpha coverage and group compositing semantics.
 - Evidence: the parser now retains nested group paint ranges with their first item, item count, and
   parent group. The existing flattened paint order and current rendering behavior are unchanged.
-- Next: let the renderer composite a group range through a bounded off-screen layer, then add
-  `mask-type="alpha"` parsing and apply the mask with `DstIn`. Add luminance resolve and
-  `mask`, `maskUnits`, and `maskContentUnits` parsing after alpha masks work.
+- Next: retain renderable paint-order ranges for mask definitions, parse `mask-type="alpha"` and
+  a mask reference on groups, and apply `DstIn` once to each flattened group. Keep the off-screen
+  target bounded to the current raster tile, add a reference-cycle guard, and define the initial
+  supported mask children and coordinate unit explicitly. Add luminance resolve and
+  `maskUnits`/`maskContentUnits` after alpha masks work.
 - Done when: alpha and luminance masks honor their coordinate systems, black hides, white
   reveals, gradients fade continuously, unresolved references leave content unmasked, and both
   renderers agree.

@@ -1153,6 +1153,7 @@ impl Decoder
         current.resize(rowBytes)
         result.allocPixels()
 
+        let targetHeight = cast(u64, result.height)
         let targetStride = cast(u64, result.width) * cast(u64, .inChannels)
         let target       = cast([*] u8, result.pixels.storage())
         var input        = .dcmpBuf.storage()
@@ -1166,10 +1167,10 @@ impl Decoder
             }
 
             let sampleY = nextOutputY * factor + factor / 2
-            if sourceY == Math.min(sampleY, .header.height - 1)
+            if nextOutputY < targetHeight and sourceY == Math.min(sampleY, .header.height - 1)
             {
                 let source = current.storage()
-                let targetY = cast(u64, result.height - cast(s32, nextOutputY) - 1)
+                let targetY = targetHeight - nextOutputY - 1
                 let outputRow = target + targetY * targetStride
                 for x in result.width
                 {

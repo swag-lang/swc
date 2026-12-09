@@ -318,10 +318,11 @@ impl Decoder
         let canExtractBlocks = blocks == .BC1 or blocks == .BC2 or blocks == .BC3 or
                                blocks == .BC4 or blocks == .BC5 or blocks == .BC7
         let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and canExtractBlocks
+        let needsDecodedLevel = not compressedTarget and options.decodePixels
 
         var inflated: Array!{u8}
         var level = buffer[levelOffset until levelOffset + levelLength]
-        if compression and (needsCompressedLevel or options.decodePixels)
+        if compression and (needsCompressedLevel or needsDecodedLevel)
         {
             if compression == 2
             {

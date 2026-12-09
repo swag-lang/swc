@@ -303,6 +303,30 @@ func ktx2Roundtrip(source: Image)->Image
     Swag.require(failure.value() != null)
 }
 
+// Compressed extraction rejects non-BC KTX2 before inflating its level.
+#test
+{
+    const Bc3: [16] u8 = [255, 0, 0x88, 0xC6, 0xFA, 0, 0, 0,
+                          0, 0xF8, 0xE0, 0x07, 0, 0, 0, 0]
+    var fixture = ktx2BcFixture(137, Bc3)
+    fixture.makeLinear()
+    var header = unwrap fixture.toSlice()
+    deref cast(*u32, header.buffer + 12) = 37 // Uncompressed RGBA8.
+    header[44] = 2
+    deref cast(*u64, header.buffer + 88) = 1
+    deref cast(*u64, header.buffer + 96) = 64
+    var encoded: ConcatBuffer
+    encoded.addBytes(header[until 136])
+    encoded.addNative(0_u8) // Not a valid Zstandard frame.
+
+    var reader = expect ImageReader.decode("non-bc-compressed.ktx2", nnBytes(encoded.toSlice()))
+    var source: CompressedTextureSource
+    var failure: Swag.Error
+    catch { source = try reader.readCompressedTexture(0) } into failure
+    Swag.require(failure.value() is UnsupportedFormatError)
+    reader.close()
+}
+
 // KTX2 decompresses a level under its validated decoded byte count before copying pixels.
 #test
 {

@@ -9,6 +9,12 @@ struct DirectoryCapture
     limit: u64     // Zero accepts every entry; a non-zero value models a full WinFsp buffer.
 }
 
+struct DirectoryInfoBuffer
+{
+    header: WinFsp.FspDirInfo
+    name:   [WinFsp.FspDirInfoNameCapacity] u16
+}
+
 func captureDirectoryEntry(context: maybe *void, name: maybe [*] const u8, _: *const WinFsp.FileInfo)->u8
 {
     let capture = cast(*DirectoryCapture, unwrap context)
@@ -233,6 +239,19 @@ func statusForError(kind: ErrorKind)->s32
 
     callbackStatus = WinFsp.callbackRename(context, fileId, ("\\docs\\data.bin").buffer, ("\\docs\\renamed.bin").buffer, 0)
     Swag.require(callbackStatus == WinFsp.StatusSuccess)
+
+    var mountContext = WinFsp.NativeMountContext{volume: ref volume}
+    var fileSystem   = WinFsp.FspFileSystem{userContext: ref mountContext}
+    var entry: DirectoryInfoBuffer
+    let queryName    = Utf16.toZeroTerminated("RENAMED.BIN")
+    let expectedName = Utf16.fromUtf8("renamed.bin")
+    entry.name[expectedName.count] = 0xFFFF
+    callbackStatus = WinFsp.fspGetDirInfoByName(ref fileSystem, WinFsp.contextFromId(directoryId), queryName.buffer, ref entry.header)
+    Swag.require(callbackStatus == WinFsp.StatusSuccess)
+    Swag.require(entry.header.size == #sizeof(WinFsp.FspDirInfo) + expectedName.count * #sizeof(u16))
+    Swag.require(Slice.equals(entry.name[until expectedName.count], expectedName.toSlice()))
+    Swag.require(entry.name[expectedName.count] == 0xFFFF)
+
     WinFsp.callbackCleanup(context, fileId, WinFsp.CleanupDelete)
     WinFsp.callbackCleanup(context, secondFileId, WinFsp.CleanupDelete)
     WinFsp.callbackCleanup(context, thirdFileId, WinFsp.CleanupDelete)

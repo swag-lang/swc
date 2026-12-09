@@ -97,13 +97,12 @@ ships; history lives in Git, not here.
   Preparing two such drawings takes roughly 1–2 seconds each in devmode even for a 280-pixel
   thumbnail; `Svg.Parser.loadImage` always decodes the photograph at its full resolution.
 - Evidence: `Jpg.decodePreview` exposes a filtered whole-image JPEG preview at quarter or eighth
-  linear scale and reports unsupported scan layouts through `fail`. `ImageReader.readRegion`
-  continues to promise centre-point sampling of a requested rectangle; these operations have
-  distinct pixel contracts.
-- Next: add a format-neutral bounded preview request to `ImageReader`, with a decoder capability
-  for native scale reduction and a full-decode resize fallback. Profile the embedded JPEG decode
-  separately from SVG parsing, then evaluate independently compressed TIFF storage and tiled
-  OpenEXR.
+  linear scale and reports unsupported scan layouts through `fail`. `ImageReader.readPreview`
+  requests a no-upscale maximum side, reports native reduction or full-decode fallback, and preserves
+  `readRegion`'s centre-point sampling contract. JPEG provides native previews for supported
+  sequential scan layouts; other codecs and unsupported JPEG layouts use the full-decode resize path.
+- Next: add native preview capabilities for other codecs, profile the embedded JPEG decode separately
+  from SVG parsing, then evaluate independently compressed TIFF storage and tiled OpenEXR.
 - Done when: a caller can request a bounded thumbnail or region, determine whether the codec
   honored it natively, and receive the same pixels as the defined full-decode fallback within the
   stated resampling tolerance.

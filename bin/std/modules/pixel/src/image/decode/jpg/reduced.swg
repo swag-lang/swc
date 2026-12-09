@@ -296,3 +296,26 @@ internal func decodeReduced(target: *Image, bytes: [..] const u8, factor: u32, o
     deref target = #move result
     return true
 }
+
+internal impl IImagePreviewDecoder for Decoder
+{
+    mtd impl decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                           sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+    {
+        if index != 0
+        {
+            return false
+        }
+
+        let sourceSide = Math.max(sourceWidth, sourceHeight)
+        let quarterSide = (sourceSide - 1) / 4 + 1
+        if quarterSide < maximumSide
+        {
+            return false
+        }
+
+        let eighthSide = (sourceSide - 1) / 8 + 1
+        let factor     = eighthSide >= maximumSide ? 8_u32 : 4_u32
+        return try decodeReduced(target, buffer, factor, options)
+    }
+}

@@ -34,6 +34,23 @@ public enum ImageBlend
     Over        // Composite straight alpha over the preceding canvas.
 }
 
+// Source selected to create a bounded image preview.
+public enum ImagePreviewDecodeKind
+{
+    NativeReduced       // The codec decoded reduced samples before any final resize.
+    FullDecodeFallback  // The codec decoded the full image; a resize may have followed.
+}
+
+// Owns a bounded image preview and reports how the codec produced it.
+public struct ImagePreview
+{
+    public
+    {
+        image:      Image                  // Owned preview pixels and metadata.
+        decodeKind: ImagePreviewDecodeKind // Whether the codec reduced samples before resizing.
+    }
+}
+
 // Describes one image without allocating its pixels.
 public struct ImageFrameInfo
 {
@@ -102,6 +119,13 @@ interface IImageRegionDecoder
 {
     mtd const supportsRegion(buffer: [..] const u8, index: u32)->bool
     mtd const decodeRegion(buffer: [..] const u8, index: u32, region: ImageRegion, options: DecodeOptions)->Image fail
+}
+
+interface IImagePreviewDecoder
+{
+    // Returns false without changing `target` when native preview decoding is unavailable.
+    mtd decodePreview(target: *Image, buffer: [..] const u8, index: u32,
+                      sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
 }
 
 internal func decodedPixelByteCount(width, height: s32, format: PixelFormat)->u64 fail
@@ -796,6 +820,87 @@ public impl ImageReader
         let image = try decoder.decodeRegion(.encoded(), index, {x, y, width, height, step}, .options)
         try .checkDecodedFrame(ref image)
         return image
+    }
+
+    // Decodes an image and fits it inside a square pixel bound without upscaling.
+    //
+    // A codec may decode reduced samples natively; unsupported layouts use a full-decode resize
+    // fallback. The result reports the selected path in `decodeKind`. Native previews may use an
+    // additional resize to fit `maximumSide`, and their pixels need not match a full decode followed
+    // by resizing. This operation is distinct from [[Pixel.ImageReader.readRegion]], which samples
+    // centre pixels from a requested rectangle. Pixel decoding must be enabled in the reader's
+    // [[Pixel.DecodeOptions]]. The result owns its pixels and metadata.
+    mtd readPreview(index: u32, maximumSide: s32, mode = Image.ResizeMode.Bicubic)->ImagePreview fail
+    {
+        if not .decoder or index >= .info.frames.count
+        {
+            fail InvalidFormatError{"image index is outside the open container"}
+        }
+
+        if maximumSide <= 0
+        {
+            fail InvalidFormatError{"preview maximum side must be positive"}
+        }
+
+        if not .options.decodePixels
+        {
+            fail UnsupportedFormatError{"preview decoding requires pixel decoding"}
+        }
+
+        let frame = ref .info.frames[index]
+        var image: Image
+        var decodeKind = ImagePreviewDecodeKind.FullDecodeFallback
+        let previewDecoder = Swag.makeInterface(.decoder, unwrap .decoderType, IImagePreviewDecoder)
+        if previewDecoder
+        {
+            let reducedWidth  = (frame.width - 1) / 4 + 1
+            let reducedHeight = (frame.height - 1) / 4 + 1
+            let reducedBytes  = try decodedPixelByteCount(reducedWidth, reducedHeight, frame.pixelFormat)
+            try .checkAdditionalRetainedBytes(reducedBytes)
+
+            if try previewDecoder.decodePreview(ref image, .encoded(), index,
+                                                frame.width, frame.height, maximumSide, .options)
+            {
+                if not image.isValid() or
+                   image.width > frame.width or
+                   image.height > frame.height or
+                   image.pixelFormat != frame.pixelFormat
+                {
+                    fail InvalidFormatError{"preview decoder returned inconsistent image data"}
+                }
+
+                try .checkDecodedFrame(ref image)
+                decodeKind = ImagePreviewDecodeKind.NativeReduced
+            }
+            else
+            {
+                image = try .readFrame(index, composeAnimation: true)
+            }
+        }
+        else
+        {
+            image = try .readFrame(index, composeAnimation: true)
+        }
+
+        if Math.max(image.width, image.height) > maximumSide
+        {
+            let outputWidth  = image.width >= image.height ? maximumSide :
+                               Math.max(1, cast(s32, cast(s64, image.width) * maximumSide / image.height))
+            let outputHeight = image.height >= image.width ? maximumSide :
+                               Math.max(1, cast(s32, cast(s64, image.height) * maximumSide / image.width))
+            let sourceBytes  = try decodedPixelByteCount(image.width, image.height, image.pixelFormat)
+            let outputBytes  = try decodedPixelByteCount(outputWidth, outputHeight, image.pixelFormat)
+            var additionalBytes = sourceBytes
+            try .addRetainedBytes(ref additionalBytes, outputBytes)
+            try .addRetainedBytes(ref additionalBytes, try .metadataByteCount(image.metadata.toSlice()))
+            try .checkAdditionalRetainedBytes(additionalBytes)
+            image.fitInside(maximumSide, maximumSide, mode)
+        }
+
+        var result: #returntype
+        result.image      = #move image
+        result.decodeKind = decodeKind
+        return result
     }
 
     // Decodes a zero-based image index, failing for a closed reader or an out-of-range index.

@@ -545,6 +545,7 @@ public struct EncodeOptions
     public compression     = Compression.Lossless     // Bitstream selection.
     public quality         = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
     public compactLossless = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
+    public compactLossy    = false     // Try smaller VP8 output at extra encode time; decoded pixels stay the same.
 }
 
 // Encodes WebP images in a RIFF container.
@@ -3159,7 +3160,14 @@ internal impl IImageEncoder for Encoder
         let output: *ConcatBuffer = hasMetadata ? ref encoded : result
         if settings.compression == .Lossy
         {
-            try encodeLossyVp8!{true}(output, ref image, settings.quality)
+            if settings.compactLossy
+            {
+                try encodeLossyVp8Compact!{true}(output, ref image, settings.quality)
+            }
+            else
+            {
+                try encodeLossyVp8!{true}(output, ref image, settings.quality)
+            }
         }
         else
         {

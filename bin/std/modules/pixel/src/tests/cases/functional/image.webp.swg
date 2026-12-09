@@ -553,6 +553,7 @@ func assertEncodedWebpRoundtrip(source: Image)
             {
                 settings.compression = .Lossy
                 settings.quality = 80
+                settings.compactLossy = withAlpha
             }
 
             let encoded = expect image.encodeToBytes("profile.webp", settings)

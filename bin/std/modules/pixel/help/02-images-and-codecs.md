@@ -20,6 +20,9 @@ how well the adaptive codes match the image.
 Still WebP encoding also copies the first `ICC`, `Exif`, and `XMP` metadata
 records into their RIFF chunks; other metadata records are ignored. ICC precedes
 the image chunks, while `Exif` and `XMP` follow them.
+In lossy mode, `compactLossy` evaluates a second coefficient-probability model
+and keeps its VP8 stream only when the complete file is smaller. It costs an
+extra encode pass and preserves the same decoded pixels.
 
 The BMP decoder also accepts packed `.dib` bitmaps. The JPEG decoder accepts `.jpe`,
 `.jfif`, `.jif`, `.jfi`, and `.jps` in addition to `.jpg` and `.jpeg`. A `.jps` file

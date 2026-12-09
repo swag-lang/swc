@@ -525,9 +525,25 @@ ships; history lives in Git, not here.
   larger on the UI and 33–38% larger on high-quality photos. Swag's standard path
   encodes faster at the measured points; compact costs about twice the time. Margin 8
   reduces those larger fixture files by another 0.03–0.24% compared with margin 2.
-  Intra prediction and transform choices remain the next priority.
-- Next: improve VP8's prediction and transform coding for interface-like content, then
-  repeat paired quality/size and CPU comparisons against libwebp on RGB and alpha photos.
+  Against Pillow/libwebp method 4 at near-identical PSNR, entropy-only compact output
+  is 4.2× and 5.3× larger on the UI at Q80 and Q90. Method 6 makes those photo files
+  1.5–1.8× smaller than entropy-only compact output at matched Q80/Q90 PSNR.
+  The opt-in `adaptiveLossyPrediction` path tests DC, TM, VE and HE on each 4×4 luma
+  block and keeps its stream only when the complete VP8 output is smaller. On the
+  800 × 600 UI, Q70/Q80/Q90 sizes fall 66.7/70.0/69.9% to 7,608/8,442/12,318 bytes;
+  PSNR rises 1.38/0.27/0.17 dB. On the 1,200 × 704 photo, sizes fall 26.4/28.8/29.8%
+  to 63,366/81,702/115,840 bytes and PSNR rises 0.47/0.18/0.01 dB. With
+  `compactLossy`, the photo sizes are 56,686/70,260/93,208 bytes at the same adaptive
+  reconstructions. At Q80, the combined UI output is 6,856 bytes versus libwebp method
+  0's 7,562 bytes at matching PSNR; the photo is 70,260 versus 69,090 bytes. Pillow/
+  libwebp 1.6 and Swag both decode the Q90 streams. A metadata
+  round-trip also exposed uninitialized VP8X reserved bytes in the header writer;
+  it now clears those three bytes and the test checks them.
+  The mode search is slower: paired Release medians at Q80 were 3.00/9.02/21.06 ms
+  for standard/adaptive/adaptive+compact UI encoding and 11.64/26.63/57.60 ms on the photo.
+  DC/TM/VE/HE intra prediction is now selectable; directional modes remain unimplemented.
+- Next: compare the remaining directional modes and coefficient-aware mode costs against
+  the DC/TM/VE/HE path, then complete paired CPU measurements against libwebp.
 - Done when: opaque and alpha photographic fixtures encode at bounded quality settings,
   metadata behavior is explicit, and decoded distortion/size regressions are measured.
 - Related: std.pixel.001

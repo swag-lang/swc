@@ -554,12 +554,14 @@ func assertEncodedWebpRoundtrip(source: Image)
                 settings.compression = .Lossy
                 settings.quality = 80
                 settings.compactLossy = withAlpha
+                settings.adaptiveLossyPrediction = withAlpha
             }
 
             let encoded = expect image.encodeToBytes("profile.webp", settings)
             Swag.require(encoded.count > 38 and
                          encoded[12] == 'V' and encoded[13] == 'P' and encoded[14] == '8' and encoded[15] == 'X' and
                          encoded[30] == 'I' and encoded[31] == 'C' and encoded[32] == 'C' and encoded[33] == 'P')
+            Swag.require(encoded[21] == 0 and encoded[22] == 0 and encoded[23] == 0)
             Swag.require((encoded[20] & 0x20) != 0 and ((encoded[20] & 0x10) != 0) == withAlpha)
             Swag.require((encoded[20] & 0x0C) == 0x0C)
             let decoded = expect Image.decode("profile.webp", encoded.toSlice())

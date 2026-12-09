@@ -546,6 +546,7 @@ public struct EncodeOptions
     public quality         = 75_u8     // Lossy quality in `[0, 100]`. Higher values preserve more detail.
     public compactLossless = false     // Try smaller RGB8/BGR8 VP8L output at additional encode and decode cost.
     public compactLossy    = false     // Try smaller VP8 output at extra encode time; decoded pixels stay the same.
+    public adaptiveLossyPrediction = false // Try DC/TM/VE/HE for 4x4 luma; keep smaller output. Slower encode; pixels may differ.
 }
 
 // Encodes WebP images in a RIFF container.
@@ -603,6 +604,9 @@ impl Encoder
     {
         let header = writeRiffChunkHeader(destination, WEBP_FOURCC_VP8X, 10)
         header[0] = flags
+        header[1] = 0
+        header[2] = 0
+        header[3] = 0
         let widthMinusOne  = cast(u32, image.width - 1)
         let heightMinusOne = cast(u32, image.height - 1)
         writeU24(header + 4, widthMinusOne)
@@ -3160,9 +3164,20 @@ internal impl IImageEncoder for Encoder
         let output: *ConcatBuffer = hasMetadata ? ref encoded : result
         if settings.compression == .Lossy
         {
-            if settings.compactLossy
+            if settings.adaptiveLossyPrediction
             {
-                try encodeLossyVp8Compact!{true}(output, ref image, settings.quality)
+                if settings.compactLossy
+                {
+                    try encodeLossyVp8AdaptiveCompact!{true}(output, ref image, settings.quality)
+                }
+                else
+                {
+                    try encodeLossyVp8AdaptivePrediction!{true}(output, ref image, settings.quality)
+                }
+            }
+            else if settings.compactLossy
+            {
+                try encodeLossyVp8Compact!{true, false}(output, ref image, settings.quality)
             }
             else
             {

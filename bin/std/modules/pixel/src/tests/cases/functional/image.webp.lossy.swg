@@ -116,6 +116,55 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     Swag.require(errors[0] > errors[1] and errors[1] > errors[2])
 }
 
+// Adaptive 4x4 prediction can reduce VP8 size and improve reconstruction on UI art.
+#test
+{
+    let image = makeWebpUiCompressionFixture()
+    const Qualities: [2] u8 = [70, 95]
+    for quality in Qualities
+    {
+        let standard = expect image.encodeToBytes("ui-standard.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: quality})
+        let adaptive = expect image.encodeToBytes("ui-adaptive.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: quality, adaptiveLossyPrediction: true})
+        let standardDecoded = expect Image.decode("ui-standard.webp", standard.toSlice())
+        let adaptiveDecoded = expect Image.decode("ui-adaptive.webp", adaptive.toSlice())
+        let standardError = webpMeanAbsoluteRgbError(ref image, ref standardDecoded)
+        let adaptiveError = webpMeanAbsoluteRgbError(ref image, ref adaptiveDecoded)
+        Swag.require(adaptive.count <= standard.count)
+        Swag.require(adaptiveError <= standardError)
+
+        let compactAdaptive = expect image.encodeToBytes("ui-adaptive-compact.webp",
+            Webp.EncodeOptions{compression: .Lossy, quality: quality,
+                               compactLossy: true, adaptiveLossyPrediction: true})
+        let compactDecoded = expect Image.decode("ui-adaptive-compact.webp", compactAdaptive.toSlice())
+        Swag.require(compactAdaptive.count <= standard.count)
+        Swag.require(Slice.equals(adaptiveDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
+    }
+}
+
+// Adaptive prediction lowers the file size and RGB error on a photographic fixture.
+#test
+{
+    let image = expect Image.load(getTestDataPath("testA.jpg"))
+    let standard = expect image.encodeToBytes("photo-standard.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 90})
+    let adaptive = expect image.encodeToBytes("photo-adaptive.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 90, adaptiveLossyPrediction: true})
+    let standardDecoded = expect Image.decode("photo-standard.webp", standard.toSlice())
+    let adaptiveDecoded = expect Image.decode("photo-adaptive.webp", adaptive.toSlice())
+    Swag.require(adaptive.count < standard.count)
+    Swag.require(webpMeanAbsoluteRgbError(ref image, ref adaptiveDecoded) <
+                 webpMeanAbsoluteRgbError(ref image, ref standardDecoded))
+
+    let compactAdaptive = expect image.encodeToBytes("photo-adaptive-compact.webp",
+        Webp.EncodeOptions{compression: .Lossy, quality: 90,
+                           compactLossy: true, adaptiveLossyPrediction: true})
+    let compactDecoded = expect Image.decode("photo-adaptive-compact.webp", compactAdaptive.toSlice())
+    Swag.require(compactAdaptive.count <= standard.count)
+    Swag.require(Slice.equals(adaptiveDecoded.pixels.toSlice(), compactDecoded.pixels.toSlice()))
+}
+
 // Compact VP8 keeps the same reconstruction on photographic RGB and alpha sources.
 #test
 {
@@ -216,9 +265,9 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     }
 
     var reference, candidate, production: ConcatBuffer
-    discard expect Webp.encodeLossyVp8Core!{false, false, false, false}(ref reference, ref image, 100)
-    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true, false, false}(ref candidate, ref image, 100)
-    discard expect Webp.encodeLossyVp8Core!{true, false, false, false}(ref production, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{false, false, false, false, false}(ref reference, ref image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true, false, false, false}(ref candidate, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false, false, false, false}(ref production, ref image, 100)
 
     Swag.require(shortcutCount > 0)
     Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))
@@ -264,9 +313,9 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
     }
 
     var reference, candidate, production: ConcatBuffer
-    discard expect Webp.encodeLossyVp8Core!{false, false, false, false}(ref reference, ref image, 100)
-    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true, false, false}(ref candidate, ref image, 100)
-    discard expect Webp.encodeLossyVp8Core!{true, false, false, false}(ref production, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{false, false, false, false, false}(ref reference, ref image, 100)
+    let shortcutCount = expect Webp.encodeLossyVp8Core!{true, true, false, false, false}(ref candidate, ref image, 100)
+    discard expect Webp.encodeLossyVp8Core!{true, false, false, false, false}(ref production, ref image, 100)
 
     Swag.require(shortcutCount > 0)
     Swag.require(Slice.equals(reference.toSlice(), candidate.toSlice()))

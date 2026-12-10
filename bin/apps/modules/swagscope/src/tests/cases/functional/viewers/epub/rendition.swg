@@ -82,22 +82,33 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 // Spread preference and reflowable boundaries keep unrelated spine items out of fixed pairs.
 #test
 {
-    var chapters: Array!{Epub.Chapter}
+    var pairChapters: Array!{Epub.Chapter}
     var first: Epub.Chapter
     first.renditionLayout = .PrePaginated
-    chapters.add(#move first)
-    var flow: Epub.Chapter
-    chapters.add(#move flow)
-    var last: Epub.Chapter
-    last.renditionLayout = .PrePaginated
-    chapters.add(#move last)
+    pairChapters.add(#move first)
+    var second: Epub.Chapter
+    second.renditionLayout = .PrePaginated
+    pairChapters.add(#move second)
 
-    let noSpread = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .None, true)
-    Swag.require(noSpread.count == 3 and noSpread[0].single == 0 and
-                 noSpread[1].single == 1 and noSpread[2].single == 2)
-    let portraitOnly = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Portrait, true)
-    Swag.require(portraitOnly.count == 3)
-    let mixed = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Auto, true)
+    let noSpread = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .None, true)
+    Swag.require(noSpread.count == 2 and noSpread[0].single == 0 and noSpread[1].single == 1)
+    let landscape = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Landscape, true)
+    Swag.require(landscape.count == 1 and landscape[0].left == 1 and landscape[0].right == 0)
+    let portrait = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, false)
+    Swag.require(portrait.count == 1 and portrait[0].left == 1 and portrait[0].right == 0)
+    let portraitOnly = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, true)
+    Swag.require(portraitOnly.count == 2 and portraitOnly[0].single == 0)
+
+    var mixedChapters: Array!{Epub.Chapter}
+    var fixed: Epub.Chapter
+    fixed.renditionLayout = .PrePaginated
+    mixedChapters.add(#move fixed)
+    var flow: Epub.Chapter
+    mixedChapters.add(#move flow)
+    var trailing: Epub.Chapter
+    trailing.renditionLayout = .PrePaginated
+    mixedChapters.add(#move trailing)
+    let mixed = Epub.planSpreads(mixedChapters.toSlice(), .LeftToRight, .Auto, true)
     Swag.require(mixed.count == 3 and mixed[1].single == 1)
 }
 

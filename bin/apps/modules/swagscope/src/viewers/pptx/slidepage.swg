@@ -541,6 +541,10 @@ impl SlidePage
                     result += "clip-path:polygon(100% 0,86% 4%,77% 17%,69% 32%,56% 43%,17% 47%,17% 53%,56% 57%,69% 68%,77% 83%,86% 96%,100% 100%,90% 92%,84% 80%,76% 65%,65% 55%,43% 51%,43% 49%,65% 45%,76% 35%,84% 20%,90% 8%);"
                 }
             }
+            else if shape.clipPolygon.count
+            {
+                result += Format.toString("clip-path:polygon(%);", shape.clipPolygon)
+            }
 
             if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
             {

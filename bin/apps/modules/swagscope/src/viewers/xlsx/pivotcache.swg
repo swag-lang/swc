@@ -19,9 +19,15 @@ struct PivotCacheMeasure
 struct PivotCachePlan
 {
     records:   String
+    fieldName: String
+    page:      bool
+    pageCell:  Address
+    savedPageFiltered: bool
+    rowChoices: Array!{PivotCacheChoice}
     fields:    u32
     rowFields: [2] u32
     groups:    Array!{u32}
+    savedGroups: Array!{u32}
     choices:   Array!{PivotCacheChoice}
     measures:  Array!{PivotCacheMeasure}
 }
@@ -32,7 +38,7 @@ struct PivotCacheTotals
     numbers: Array!{f64}
 }
 
-private func readPivotRowItems(source: string, field: u32)->Array!{u32}
+private func readPivotRowItems(source: string, field: u32, allowHidden = false)->Array!{u32}
 {
     var result: #returntype
     var scan   = Package.Scanner.create(source)
@@ -56,10 +62,10 @@ private func readPivotRowItems(source: string, field: u32)->Array!{u32}
             else if items and token.isElement("item")
             {
                 let kind = token.attribute("t") orelse "data"
-                let hidden = token.attribute("h") == "1" or token.attribute("h") == "true" or
-                             token.attribute("m") == "1" or token.attribute("m") == "true"
+                let hidden = not allowHidden and (token.attribute("h") == "1" or token.attribute("h") == "true")
+                let missing = token.attribute("m") == "1" or token.attribute("m") == "true"
                 let item = catch StrConv.toU32(token.attribute("x") orelse "0") orelse Swag.U32.Max
-                result.add(kind == "data" and not hidden ? item : Swag.U32.Max)
+                result.add(kind == "data" and not hidden and not missing ? item : Swag.U32.Max)
             }
         }
         else if token.kind == .End
@@ -79,13 +85,14 @@ private func readPivotRowItems(source: string, field: u32)->Array!{u32}
     return result
 }
 
-private func readPivotCacheChoices(source: string, field: u32, allowed: [..] const u32)->Array!{PivotCacheChoice}
+private func readPivotCacheChoices(source: string, field: u32, allowed: [..] const u32, formats: *const CellFormats)->Array!{PivotCacheChoice}
 {
     var sharedValues: Array!{PivotCacheChoice}
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
     var column = Swag.U32.Max
     var item   = 0_u32
+    var format = 0_u32
     var active = false
     var shared = false
     while scan.next(ref token)
@@ -96,6 +103,10 @@ private func readPivotCacheChoices(source: string, field: u32, allowed: [..] con
             {
                 column += 1
                 active = column == field and not token.empty
+                if active
+                {
+                    format = catch StrConv.toU32(token.attribute("numFmtId") orelse "0") orelse 0
+                }
             }
             else if active and token.isElement("sharedItems")
             {
@@ -110,6 +121,16 @@ private func readPivotCacheChoices(source: string, field: u32, allowed: [..] con
                 else if token.isElement("s")
                 {
                     sharedValues.add({item, String.from(token.attribute("v") orelse "")})
+                }
+                else if token.isElement("d")
+                {
+                    let stored = token.attribute("v") orelse ""
+                    sharedValues.add({item, pivotDateLabel(stored, format, formats)})
+                }
+                else if token.isElement("n")
+                {
+                    let stored = token.attribute("v") orelse ""
+                    sharedValues.add({item, formats.formatId(stored, format).text})
                 }
                 else
                 {
@@ -150,7 +171,36 @@ private func readPivotCacheChoices(source: string, field: u32, allowed: [..] con
     return result
 }
 
-func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedPivot)->PivotCachePlan
+// Cache date members are ISO dates. Display them with the same format as numeric cell dates.
+private func pivotDateLabel(stored: string, format: u32, formats: *const CellFormats)->String
+{
+    var time = String.from(stored)
+    time.replace('T'_rune, " ")
+    let parsed = catch Time.DateTime.parse(time) { return String.from(stored); }
+    if parsed.eat != time.count
+    {
+        return String.from(stored)
+    }
+
+    let epoch = formats.date1904 ? Time.DateTime{year: 1904, month: 1, day: 1} : Time.DateTime{year: 1899, month: 12, day: 31}
+    let start = Time.Timestamp.fromDateTime(epoch).ticks
+    let ticks = Time.Timestamp.fromDateTime(parsed.value).ticks
+    if ticks < start
+    {
+        return String.from(stored)
+    }
+
+    var days = cast(f64, ticks - start) / cast(f64, Time.TicksPerDay)
+    if not formats.date1904 and days >= 60
+    {
+        days += 1
+    }
+
+    let number = generalNumber(days)
+    return formats.formatId(number, format).text
+}
+
+func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot: *const SavedPivot, formats: *const CellFormats)->PivotCachePlan
 {
     var result: #returntype
     var scan = Package.Scanner.create(source)
@@ -158,6 +208,8 @@ func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedP
     var rowFields = false
     var colFields = false
     var colItems  = false
+    var pageFields = false
+    var pageField = Swag.U32.Max
     var rowCount  = 0_u64
     var colCount  = 0_u64
     while scan.next(ref token)
@@ -176,10 +228,29 @@ func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedP
             {
                 colItems = not token.empty
             }
+            else if token.isElement("pageFields")
+            {
+                pageFields = not token.empty
+            }
+            else if pageFields and token.isElement("pageField")
+            {
+                if pageField != Swag.U32.Max
+                {
+                    return {}
+                }
+
+                pageField = catch StrConv.toU32(token.attribute("fld") orelse "") { return {}; }
+                let item = catch StrConv.toU32(token.attribute("item") orelse "") orelse Swag.U32.Max
+                result.savedPageFiltered = item < 1_048_576
+                if pageField >= fields.count
+                {
+                    return {}
+                }
+            }
             else if rowFields and token.isElement("field")
             {
                 let field = catch StrConv.toU32(token.attribute("x") orelse "") { return {}; }
-                if rowCount >= 2 or field >= fields
+                if rowCount >= 2 or field >= fields.count
                 {
                     return {}
                 }
@@ -208,14 +279,14 @@ func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedP
             {
                 let field = catch StrConv.toU32(token.attribute("fld") orelse "") { return {}; }
                 let kind  = token.attribute("subtotal") orelse "sum"
-                if field >= fields or (kind != "sum" and kind != "count")
+                if field >= fields.count or (kind != "sum" and kind != "count")
                 {
                     return {}
                 }
 
                 result.measures.add({field, kind == "count"})
             }
-            else if (token.isElement("pageFields") or token.isElement("filters")) and not token.empty
+            else if token.isElement("filters") and not token.empty
             {
                 return {}
             }
@@ -234,18 +305,20 @@ func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedP
             {
                 colItems = false
             }
+            else if token.isElement("pageFields")
+            {
+                pageFields = false
+            }
         }
     }
 
-    if rowCount != 2 or result.rowFields[0] == result.rowFields[1] or result.measures.isEmpty() or
-       result.measures.count != pivot.range.last.column - pivot.range.first.column or
+    if result.measures.isEmpty() or result.measures.count != pivot.range.last.column - pivot.range.first.column or
        (colCount and colCount != result.measures.count)
     {
         return {}
     }
 
     let primary = readPivotRowItems(source, result.rowFields[0])
-    let allowed = readPivotRowItems(source, result.rowFields[1])
     for group in pivot.groups
     {
         if group.item >= primary.count or primary[group.item] == Swag.U32.Max
@@ -253,17 +326,56 @@ func readPivotCachePlan(source, cache: string, fields: u64, pivot: *const SavedP
             return {}
         }
 
-        result.groups.add(primary[group.item])
+        result.savedGroups.add(primary[group.item])
     }
 
-    result.choices = readPivotCacheChoices(cache, result.rowFields[1], allowed.toSlice())
-    if result.choices.count < 2 or result.choices.count > 256 or
+    if pageField != Swag.U32.Max
+    {
+        if rowCount != 1 or pageField == result.rowFields[0] or pivot.range.first.row < 2
+        {
+            return {}
+        }
+
+        result.page = true
+        result.pageCell = {pivot.range.first.row - 2, pivot.range.first.column + 1}
+        result.rowFields[1] = pageField
+        result.rowChoices = readPivotCacheChoices(cache, result.rowFields[0], primary.toSlice(), formats)
+        for ref choice in result.rowChoices
+        {
+            result.groups.add(choice.item)
+        }
+    }
+    else
+    {
+        if rowCount != 2 or result.rowFields[0] == result.rowFields[1]
+        {
+            return {}
+        }
+
+        result.groups = result.savedGroups
+    }
+
+    let secondary = result.rowFields[1]
+    result.fieldName = fields[secondary]
+    let allowed = readPivotRowItems(source, secondary, allowHidden: result.page)
+    if result.page and not result.savedPageFiltered
+    {
+        let saved = readPivotRowItems(source, secondary)
+        for item, index in allowed where item != Swag.U32.Max and saved[index] == Swag.U32.Max
+        {
+            result.savedPageFiltered = true
+            break
+        }
+    }
+
+    result.choices = readPivotCacheChoices(cache, secondary, allowed.toSlice(), formats)
+    if result.groups.isEmpty() or result.choices.count < 2 or result.choices.count > 256 or
        result.groups.count * result.choices.count * result.measures.count > 262_144
     {
         return {}
     }
 
-    result.fields = cast(u32, fields)
+    result.fields = cast(u32, fields.count)
     return result
 }
 

@@ -37,11 +37,54 @@ impl SlideTable
         var cellStartColumn          = 0_u64
         var nextColumn               = 0_u64
         var inCellProperties         = false
+        var rowHeights: Array!{u64}
+        var totalRowHeight = 0_u64
         var columnWidths: Array!{u64}
         var coveredRows:  Array!{u64}
         for TableColumnLimit
         {
             coveredRows.add(0)
+        }
+
+        // DrawingML row heights are authored in EMUs and must be retained for tables
+        // whose rows intentionally fill only part of their graphic-frame bounds.
+        var heightScan = Package.Scanner.create(source)
+        var heightToken: Package.Token
+        var inHeightTable = false
+        while heightScan.next(ref heightToken)
+        {
+            if heightToken.kind == .Start and heightToken.isElement("tbl")
+            {
+                inHeightTable = not heightToken.empty
+            }
+            else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("tr")
+            {
+                if rowHeights.count == TableRowLimit
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                }
+
+                let rowHeight = catch StrConv.toU64(heightToken.attribute("h") orelse "") orelse 0
+                if not rowHeight or rowHeight > 100_000_000
+                {
+                    rowHeights.add(1)
+                    totalRowHeight += 1
+                }
+                else
+                {
+                    rowHeights.add(rowHeight)
+                    totalRowHeight += rowHeight
+                }
+            }
+            else if heightToken.kind == .End and heightToken.isElement("tbl")
+            {
+                inHeightTable = false
+            }
+        }
+
+        if heightScan.damaged or rowHeights.count != 0 and not totalRowHeight
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
         func cellFill(source: string, theme: *const SlideTheme)->String fail
@@ -135,7 +178,8 @@ impl SlideTable
                         result.plainText += "\n"
                     }
 
-                    result.html += "<tr>"
+                    let rowHeight = rowHeights[rowCount]
+                    result.html += Format.toString("<tr style=\"height:%{f4}%%\">", cast(f32, rowHeight) / totalRowHeight * 100)
                 }
                 else if inTable and token.isElement("gridCol")
                 {
@@ -180,7 +224,7 @@ impl SlideTable
                             rowColumns = nextColumn
                         }
 
-                        result.html += "<td style=\"border:1px solid #808080;padding:0.25em;overflow-wrap:anywhere;"
+                        result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
                         result.html += "\"></td>"
                     }
                     else
@@ -343,7 +387,7 @@ impl SlideTable
                         if not inferredVerticalContinue and coveredRows[cellStartColumn] == 0
                         {
                             result.requiresSimplified = true
-                            result.html += "<td style=\"border:1px solid #808080;padding:0.25em;overflow-wrap:anywhere;\">"
+                            result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;\">"
                             result.html += cellText.html.toString()
                             result.html += "</td>"
                         }
@@ -377,7 +421,7 @@ impl SlideTable
                             result.html += Format.toString(" rowspan=\"%\"", cellRowSpan)
                         }
 
-                        result.html += " style=\"border:1px solid #808080;padding:0.25em;overflow-wrap:anywhere;"
+                        result.html += " style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
                         if not fill.isEmpty()
                         {
                             result.html += Format.toString("background-color:#%;", fill)

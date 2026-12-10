@@ -96,6 +96,10 @@ inherited title bounds, static master decoration, theme colors, text boxes and a
 Its embedded photograph is reused unchanged from `viewer.pictures.pptx` and retains that
 fixture's recorded provenance and licence. No external resources are included.
 
+`viewer.chap2-data.pptx` is an unmodified 71-slide Michael Hahsler lecture deck under CC BY 4.0.
+It adds repeated DrawingML tables and inert embedded OLE previews to the PowerPoint comparisons;
+its 19 tables and 8 OLE frames are documented in `THIRDPARTY.md` with source and attribution.
+
 `viewer.chart.pptx` is a repository-authored one-slide presentation with a cached two-series
 bar chart, direct RGB series colors and three shared categories. It exercises a relationship-resolved
 chart part without an embedded workbook or external resources.

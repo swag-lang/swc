@@ -587,15 +587,27 @@ private impl Panel
     mtd applyPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
     {
         let sheet = ref .workbook.sheets[sheetIndex]
-        if sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
+        let pivot = ref sheet.pivots[pivotIndex]
+        let page = pivot.cache.page
+        let address = page ? pivot.cache.pageCell : pivot.filterHeader
+        if not sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
         {
-            let address = sheet.pivots[pivotIndex].filterHeader
-            if .sheet == sheetIndex
+            .refreshNavigation()
+            if page and .sheet == sheetIndex
             {
-                .revealCell(address)
-                .grid?.invalidate()
+                MessageDlg.ok(unwrap .surface, texts().ui_PivotNeedsSpace)
             }
 
+            return
+        }
+
+        if .sheet == sheetIndex
+        {
+            .revealCell(address)
+            .grid?.refreshPivotProjection(address)
+        }
+        else
+        {
             .services.searchChanged(me)
         }
     }
@@ -662,7 +674,7 @@ private impl Panel
                     entry.lead = address.label()
                 }
 
-                for _, groupIndex in pivot.groups
+                for _, groupIndex in pivot.groups where pivot.groups.count > 1
                 {
                     let group = cast(u32, groupIndex)
                     let label = pivot.groupLabel(sheet, group)
@@ -707,7 +719,7 @@ private impl Panel
                 {
                     let status = cast(u32, statusIndex)
                     let label  = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-                    let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.rows[1], label)
+                    let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
                     entries.add(title, .Filter,
                                 func|view = me, index, pivotIndex, status|() { view.requestPivotStatus(index, pivotIndex, status) },
                                 checked: pivot.status == status, disabled: .pivotLoad.started)
@@ -715,7 +727,9 @@ private impl Panel
 
                 if pivot.status != Swag.U32.Max
                 {
-                    entries.add(Format.toString(texts().ui_ResetPivotStatus, pivot.rows[1]), .Filter,
+                    let reset = pivot.cache.page ? String.from(texts().ui_RestorePivotPage) :
+                                                   Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)
+                    entries.add(reset, .Filter,
                                 func|view = me, index, pivotIndex|() { view.requestPivotStatus(index, pivotIndex, Swag.U32.Max) },
                                 disabled: .pivotLoad.started)
                 }
@@ -785,6 +799,14 @@ impl Panel
             for ref pivot in .workbook.sheets[.sheet].pivots
             {
                 data.addText(texts().ui_PivotTable, Format.toString("% · %–%", pivot.name, pivot.range.first.label(), pivot.range.last.label()))
+                let style = ref pivot.appearance.style
+                if not style.name.isEmpty()
+                {
+                    let caption = style.elements.isEmpty() ? Format.toString(texts().ui_PivotStyleOmitted, style.name) :
+                                  style.limited ? Format.toString(texts().ui_PivotStyleLimited, style.name) : style.name
+                    data.addText(texts().ui_PivotStyle, caption.toString())
+                }
+
                 for field in pivot.rows
                 {
                     data.addText(texts().ui_PivotRow, field.toString())

@@ -29,12 +29,51 @@ impl SlidePage
         var groupName: String
         var groupDepth   = 0_u32
         var inBackground = false
+        var insideAlternateContent = false
+        var skippingAlternateChoice = false
+        var alternateChoiceDepth   = 0_u32
         while true
         {
             let at = scan.offset
             if not scan.next(ref token)
             {
                 break
+            }
+
+            if skippingAlternateChoice
+            {
+                if token.kind == .Start and not token.empty
+                {
+                    alternateChoiceDepth += 1
+                }
+                else if token.kind == .End
+                {
+                    alternateChoiceDepth -= 1
+                    if not alternateChoiceDepth
+                    {
+                        skippingAlternateChoice = false
+                    }
+                }
+
+                continue
+            }
+
+            if token.kind == .Start and token.isElement("AlternateContent")
+            {
+                insideAlternateContent = not token.empty
+            }
+
+            if insideAlternateContent and token.kind == .Start and token.isElement("Choice") and not token.empty
+            {
+                // This viewer does not implement optional extension namespaces; use their Fallback branch.
+                skippingAlternateChoice = true
+                alternateChoiceDepth   = 1
+                continue
+            }
+
+            if token.kind == .End and token.isElement("AlternateContent")
+            {
+                insideAlternateContent = false
             }
 
             if token.kind == .Start

@@ -16,7 +16,10 @@ EPUB book navigation, layout, and reading position.
   expression choices apply to either scope. Search jumps within the current chapter now add the
   passage left behind to Back/Forward history, just as cross-chapter jumps do. Chapters larger
   than 32 MiB or unreadable chapters are skipped with an explanation. The reader plays
-  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments. A single
+  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments, but does
+  not paint an active-cue highlight. Thorium 3.5.0 release notes list configurable highlight styles
+  for authored Media Overlays; Swag's open gap is that visual cue marking, without synthesized
+  speech. A single
   return bookmark and the Back/Forward history last only while the book is open. EPUB 3 landmarks
   now appear separately from the table of contents in the book outline and open bound spine
   destinations. Marked local footnote and endnote references open only manifest-listed non-spine
@@ -36,9 +39,12 @@ EPUB book navigation, layout, and reading position.
   outline and open their spine fragments; the outline's generic fragment matching can mark them
   while reading. EPUB 2/3 parser tests cover labels, local and external destinations and chapter
   binding; a complete EPUB viewer fixture covers the labels and destination. The EPUB declarations
-  do not currently drive a dedicated print-page control.
-- Next: compare the print-page list and active marking against competing readers and decide whether
-  the existing outline is sufficient or a dedicated navigation affordance is needed.
+  do not currently drive a dedicated print-page control. Thorium's reading-location events also
+  report the nearest `epub:type="pagebreak"` or `role="doc-pagebreak"`; Swag currently relies on
+  `page-list` entries and does not read those inline page-break markers.
+- Next: compare the print-page list, inline page-break markers and active marking against competing
+  readers and decide whether the existing outline is sufficient or a dedicated navigation
+  affordance is needed.
   Visually track the active text fragment during authored Media Overlay playback. Investigate
   resource-aware lazy extraction separately; only defer package members after relative CSS, image,
   font and footnote dependencies can be resolved safely.

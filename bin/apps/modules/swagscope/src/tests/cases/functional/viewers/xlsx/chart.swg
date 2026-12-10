@@ -141,3 +141,70 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let expenses = frame.pixelColor(cast(s32, point.x + 360), cast(s32, point.y + 225))
     Swag.require(income.argb == series.pointColors[0] and expenses == light)
 }
+
+// A horizontal chart keeps its cached title, category order and overlapping series.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart>
+          <c:title><c:tx><c:strRef><c:f>'County Ranking'!$B$7</c:f><c:strCache>
+            <c:pt idx="0"><c:v>County ranking</c:v></c:pt>
+          </c:strCache></c:strRef></c:tx></c:title>
+          <c:plotArea>
+            <c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>
+              <c:ser>
+                <c:spPr><a:solidFill><a:srgbClr val="195A82"/></a:solidFill></c:spPr>
+                <c:cat><c:strLit><c:pt idx="0"><c:v>North</c:v></c:pt><c:pt idx="1"><c:v>South</c:v></c:pt></c:strLit></c:cat>
+                <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+              </c:ser>
+              <c:ser>
+                <c:spPr><a:solidFill><a:srgbClr val="FFF78C"/></a:solidFill></c:spPr>
+                <c:val><c:numLit><c:pt idx="0"><c:v>4</c:v></c:pt></c:numLit></c:val>
+              </c:ser>
+              <c:gapWidth val="25"/><c:overlap val="100"/>
+            </c:barChart>
+            <c:catAx><c:scaling><c:orientation val="maxMin"/></c:scaling></c:catAx>
+            <c:valAx><c:axPos val="t"/><c:majorGridlines/></c:valAx>
+          </c:plotArea>
+        </c:chart></c:chartSpace>
+        """
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.horizontal and chart.reverseCategories and chart.valueAxisTop and chart.overlap == 100)
+    Swag.require(chart.title == "County ranking" and chart.categories[0] == "North" and chart.categories[1] == "South")
+    Swag.require(chart.series.count == 2 and chart.series[1].values[0] == 4)
+    Swag.require(chart.series[0].color == 0xFF195A82 and chart.series[1].color == 0xFFFFF78C)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    let picture = ref sheet.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let first = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+    let last  = grid.localToSurface(Math.Point{bounds.right(), bounds.bottom()})
+    let frame = host.render(window)
+
+    var sameRow = false
+    var upperHighlight = false
+    var lowerBlue = false
+    for y in cast(s32, Math.max(first.y, 0)) until cast(s32, Math.min(last.y, cast(f32, frame.height)))
+    {
+        var blue = false
+        var yellow = false
+        for x in cast(s32, Math.max(first.x, 0)) until cast(s32, Math.min(last.x, cast(f32, frame.width)))
+        {
+            let color = frame.pixelColor(x, y).argb
+            blue   = blue or color == 0xFF195A82
+            yellow = yellow or color == 0xFFFFF78C
+        }
+
+        sameRow = sameRow or (blue and yellow)
+        upperHighlight = upperHighlight or (yellow and cast(f32, y) < (first.y + last.y) * 0.5)
+        lowerBlue = lowerBlue or (blue and not yellow and cast(f32, y) > (first.y + last.y) * 0.5)
+    }
+
+    Swag.require(sameRow and upperHighlight and lowerBlue)
+}

@@ -190,9 +190,23 @@ html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
-    let html = unwrap panel.view
+    var html = unwrap panel.view
     Swag.require(html.layoutViewport().x == 1440 and html.layoutViewport().y == 1920 and
                  html.documentStyle.maxContentWidth == 0)
+
+    Swag.require(html.findText("Continue"))
+    var target: Math.Rectangle
+    Swag.require(html.searchMatchRect(ref target))
+    var click = Math.Point{target.horzCenter(), target.vertCenter()}
+    panel.surface!.surfaceToScreen(ref click)
+    host.click(click)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1)
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0)
+    html = panel.view
+
     window.captureResume()
     let resume = window.resumePoint(fileName)
     Swag.require(resume != null)

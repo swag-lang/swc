@@ -66,7 +66,8 @@ EPUB book navigation, layout, and reading position.
   Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
   Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
   reflowable chapters keep the existing typography zoom. Their authored CSS width is no longer
-  capped at the reflowable text measure; a 1440 × 1920 positioned-page golden covers this case.
+  capped at the reflowable text measure; a 1440 × 1920 positioned-page golden and a real pointer
+  click on a link beyond 680 px cover this case.
   EPUB-local stylesheets and images are confined to the extracted package root, with a sentinel test
   for a stylesheet attempting to read a neighboring file. The document point at the center remains
   stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements

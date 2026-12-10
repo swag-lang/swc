@@ -24,8 +24,13 @@ struct WorksheetChart
     legend:     bool
     gridLines:  bool
     columns:    bool
+    horizontal: bool
+    reverseCategories: bool
+    reverseValues: bool
+    valueAxisTop: bool
     transparent: bool
     gapWidth:   u32 = 150
+    overlap:    s32
     axisFormat: NumberFormat
     private cachedText = ConcatBuffer{granularity: 4096}
 }
@@ -112,11 +117,90 @@ private func chartColor(value: string)->u32
     return 0xFF000000 | (catch StrConv.toU32(Format.toString("0x%", value)) orelse 0)
 }
 
+private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+{
+    var color = 0_u32
+    var lightnessMultiplier = 1.0_f32
+    var lightnessOffset = 0.0_f32
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .End and token.isElement("solidFill")
+        {
+            break
+        }
+
+        if token.kind != .Start
+        {
+            continue
+        }
+
+        let value = token.attribute("val") orelse ""
+        if token.isElement("srgbClr")
+        {
+            color = chartColor(value)
+        }
+        else if token.isElement("schemeClr")
+        {
+            color = chartColor(theme.color(value))
+        }
+        else if token.isElement("sysClr")
+        {
+            color = chartColor(token.attribute("lastClr") orelse "")
+        }
+        else if token.isElement("lumMod")
+        {
+            lightnessMultiplier = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
+        }
+        else if token.isElement("lumOff")
+        {
+            lightnessOffset = cast(f32, (catch StrConv.toU32(value) orelse 0)) / 100_000
+        }
+    }
+
+    if color and (lightnessMultiplier != 1 or lightnessOffset != 0)
+    {
+        let hsl = Color.fromArgb(color).toHsl()
+        color = Color.fromHsl(hsl.h, hsl.s, Math.saturate(hsl.l * lightnessMultiplier + lightnessOffset)).argb
+    }
+
+    return color
+}
+
+private func readChartShapeFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+{
+    var color = 0_u32
+    var depth = 1_u32
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .End
+        {
+            depth -= 1
+            if not depth
+            {
+                break
+            }
+        }
+        else if token.kind == .Start and not token.empty
+        {
+            if depth == 1 and token.isElement("solidFill")
+            {
+                color = readChartSolidFill(scan, theme)
+            }
+            else
+            {
+                depth += 1
+            }
+        }
+    }
+
+    return color
+}
+
 private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32}
 {
     var result = {index: MaxChartPoints, color: 0_u32}
-    var lightnessMultiplier = 1.0_f32
-    var lightnessOffset = 0.0_f32
     var token: Package.Token
     while scan.next(ref token)
     {
@@ -130,33 +214,14 @@ private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.O
             continue
         }
 
-        let value = token.attribute("val") orelse ""
         if token.isElement("idx")
         {
-            result.index = catch StrConv.toU32(value) orelse MaxChartPoints
+            result.index = catch StrConv.toU32(token.attribute("val") orelse "") orelse MaxChartPoints
         }
-        else if token.isElement("srgbClr")
+        else if token.isElement("spPr") and not token.empty
         {
-            result.color = chartColor(value)
+            result.color = readChartShapeFill(scan, theme)
         }
-        else if token.isElement("schemeClr")
-        {
-            result.color = chartColor(theme.color(value))
-        }
-        else if token.isElement("lumMod")
-        {
-            lightnessMultiplier = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
-        }
-        else if token.isElement("lumOff")
-        {
-            lightnessOffset = cast(f32, (catch StrConv.toU32(value) orelse 0)) / 100_000
-        }
-    }
-
-    if result.color and (lightnessMultiplier != 1 or lightnessOffset != 0)
-    {
-        let hsl = Color.fromArgb(result.color).toHsl()
-        result.color = Color.fromHsl(hsl.h, hsl.s, Math.saturate(hsl.l * lightnessMultiplier + lightnessOffset)).argb
     }
 
     return result
@@ -169,6 +234,7 @@ private struct ChartReferences
     values:     ChartData
     marker:     bool
     labels:     bool
+    fill:       u32
     pointColors: Array!{u32}
 }
 
@@ -208,6 +274,10 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         {
             result.labels = (token.attribute("val") orelse "1") != "0"
         }
+        else if token.isElement("spPr") and not token.empty
+        {
+            result.fill = readChartShapeFill(scan, theme)
+        }
         else if token.isElement("dPt") and not token.empty
         {
             let style = readChartPointStyle(scan, theme)
@@ -246,9 +316,13 @@ impl WorksheetChart
         let values = catch chartRange(Latin1.trim(references.values.formula), sheets, sheetIndex) orelse {}
         var entry = WorksheetChartSeries{marker: references.marker, labels: references.labels}
         entry.pointColors = #move references.pointColors
-        if .columns and .series.isEmpty()
+        if .columns or .horizontal
         {
-            entry.color = chartColor(theme.color("accent1"))
+            entry.color = references.fill
+            if not entry.color and .series.isEmpty()
+            {
+                entry.color = chartColor(theme.color("accent1"))
+            }
         }
 
         let name = catch chartRange(Latin1.trim(references.name.formula), sheets, sheetIndex) orelse {}
@@ -327,6 +401,7 @@ impl WorksheetChart
         var line      = false
         var bar       = false
         var valueAxis = false
+        var categoryAxis = false
         var afterChart = false
         var background = false
         var showLabels = false
@@ -346,14 +421,17 @@ impl WorksheetChart
                 }
                 else if bar and token.isElement("barDir")
                 {
-                    result.columns = token.attribute("val") == "col"
+                    let direction     = token.attribute("val")
+                    result.columns    = direction == "col"
+                    result.horizontal = direction == "bar"
                 }
                 else if bar and token.isElement("grouping") and token.attribute("val") != "clustered"
                 {
                     result.columns = false
+                    result.horizontal = false
                     bar = false
                 }
-                else if (line or (bar and result.columns)) and token.isElement("ser") and not token.empty and result.series.count < MaxChartSeries
+                else if (line or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and not token.empty and result.series.count < MaxChartSeries
                 {
                     var references = readChartSeries(ref scan, theme)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
@@ -362,7 +440,7 @@ impl WorksheetChart
                 {
                     title = not token.empty
                 }
-                else if title and token.isElement("t")
+                else if title and (token.isElement("t") or token.isElement("v"))
                 {
                     titleText = not token.empty
                 }
@@ -374,6 +452,10 @@ impl WorksheetChart
                 {
                     result.gapWidth = Math.min(500, catch StrConv.toU32(token.attribute("val") orelse "") orelse 150)
                 }
+                else if bar and token.isElement("overlap")
+                {
+                    result.overlap = Math.clamp(catch StrConv.toS32(token.attribute("val") orelse "") orelse 0, -100, 100)
+                }
                 else if bar and token.isElement("showVal")
                 {
                     showLabels = (token.attribute("val") orelse "1") != "0"
@@ -381,6 +463,22 @@ impl WorksheetChart
                 else if token.isElement("valAx")
                 {
                     valueAxis = not token.empty
+                }
+                else if token.isElement("catAx")
+                {
+                    categoryAxis = not token.empty
+                }
+                else if categoryAxis and token.isElement("orientation")
+                {
+                    result.reverseCategories = token.attribute("val") == "maxMin"
+                }
+                else if valueAxis and token.isElement("orientation")
+                {
+                    result.reverseValues = token.attribute("val") == "maxMin"
+                }
+                else if valueAxis and token.isElement("axPos")
+                {
+                    result.valueAxisTop = token.attribute("val") == "t"
                 }
                 else if valueAxis and token.isElement("numFmt")
                 {
@@ -422,11 +520,15 @@ impl WorksheetChart
                 {
                     valueAxis = false
                 }
+                else if token.isElement("catAx")
+                {
+                    categoryAxis = false
+                }
                 else if token.isElement("title")
                 {
                     title = false
                 }
-                else if token.isElement("t")
+                else if token.isElement("t") or token.isElement("v")
                 {
                     titleText = false
                 }
@@ -487,7 +589,7 @@ impl WorksheetChart
             painter.drawRect(bounds, border)
         }
 
-        if not .title.isEmpty()
+        if not .horizontal and not .title.isEmpty()
         {
             painter.drawStringCenter(bounds.x + bounds.width * 0.5, bounds.y + Math.min(bounds.height * 0.13, 36), .title, titleFont, ink)
         }
@@ -522,6 +624,12 @@ impl WorksheetChart
         let high = Math.max(low + step, Math.ceil(maximum / step) * step)
         if not Math.isFinite(high - low)
         {
+            return
+        }
+
+        if .horizontal
+        {
+            .paintHorizontalBars(painter, bounds, labelFont, titleFont, count, low, high, step, legendWidth)
             return
         }
 
@@ -647,6 +755,118 @@ impl WorksheetChart
             }
         }
     }
+
+    private mtd const paintHorizontalTitle(painter: *Painter, bounds: Math.Rectangle, font: *Font, ink: Color)->f32
+    {
+        if .title.isEmpty()
+        {
+            return 10
+        }
+
+        let width  = bounds.width - 16
+        let lines  = Painter.measureStringSnapped(.title, font) > width ? 2 : 1
+        let height = Math.min(cast(f32, lines) * font.height + 5, bounds.height * 0.32)
+        var title: RichString
+        title.set(.title)
+        var format: RichStringFormat
+        format.font.regular = font
+        format.palette[0] = ink
+        format.flags = .WordWrap | .Clip
+        format.horzAlignment = .Center
+        format.vertAlignment = .Center
+        format.maxLines = cast(u32, lines)
+        painter.drawRichString({bounds.x + 8, bounds.y + 4, width, height}, ref title, format)
+        return height + 10
+    }
+
+    private mtd const paintHorizontalBars(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font,
+                                         count: u64, low, high, step: f64, legendWidth: f32)
+    {
+        let ink = Color.fromArgb(0xFF3F3F3F)
+        let rule = Color.fromArgb(0xFFD9D9D9)
+        var categoryWidth = 0_f32
+        for category, index in .categories where index < count
+        {
+            categoryWidth = Math.max(categoryWidth, Painter.measureStringSnapped(category, labelFont))
+        }
+
+        let leftMargin   = Math.min(categoryWidth + 18, bounds.width * 0.4)
+        let titleSpace   = .paintHorizontalTitle(painter, bounds, titleFont, ink)
+        let tickSpace    = labelFont.height + 13
+        let topMargin    = titleSpace + (.valueAxisTop ? tickSpace : 0)
+        let bottomMargin = .valueAxisTop ? 12.0_f32 : tickSpace + 4
+        let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
+                                  bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
+                                  bounds.height - topMargin - bottomMargin}
+        if plot.isEmpty()
+        {
+            return
+        }
+
+        let divisions = cast(u32, Math.max(Math.min(24.0, Math.round((high - low) / step)), 1.0))
+        let labelY = .valueAxisTop ? plot.y - 12 : plot.bottom() + 13
+        for tick in 0 until divisions + 1
+        {
+            let ratio = cast(f32, tick) / cast(f32, divisions)
+            let x = plot.x + plot.width * (.reverseValues ? 1 - ratio : ratio)
+            if .gridLines
+            {
+                painter.drawLine(x, plot.y, x, plot.bottom(), rule)
+            }
+
+            painter.drawStringCenter(x, labelY, .valueLabel(low + cast(f64, tick) * step), labelFont, ink)
+        }
+
+        let slot = plot.height / cast(f32, count)
+        let labelEvery = cast(u64, Math.max(Math.ceil(labelFont.height / slot), 1))
+        painter.pushClippingRect({bounds.x, plot.y, leftMargin, plot.height})
+        for category, index in .categories where index < count and index % labelEvery == 0
+        {
+            let row = .reverseCategories ? index : count - index - 1
+            let y = plot.y + (cast(f32, row) + 0.5) * slot
+            let width = Painter.measureStringSnapped(category, labelFont)
+            painter.drawString(plot.x - width - 8, labelFont.opticalLineTop(y), category, labelFont, ink)
+        }
+        painter.popClippingRect()
+
+        const Colors = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
+                        0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
+        let spacing = 1 - cast(f32, .overlap) / 100
+        let cluster = 1 + cast(f32, .series.count - 1) * spacing
+        let thickness = slot / (cluster + cast(f32, .gapWidth) / 100)
+        let zero = cast(f32, -low / (high - low))
+        let baseline = plot.x + plot.width * (.reverseValues ? 1 - zero : zero)
+        for ref series, seriesIndex in .series
+        {
+            let color = Color.fromArgb(series.color ? series.color : Colors[seriesIndex])
+            let verticalOffset = (cast(f32, seriesIndex) * spacing - cluster * 0.5) * thickness
+            for value, index in series.values where Math.isFinite(value)
+            {
+                let row = .reverseCategories ? index : count - index - 1
+                let y = plot.y + (cast(f32, row) + 0.5) * slot + verticalOffset
+                let ratio = cast(f32, (value - low) / (high - low))
+                let x = plot.x + plot.width * (.reverseValues ? 1 - ratio : ratio)
+                let fill = index < series.pointColors.count and series.pointColors[index] ?
+                           Color.fromArgb(series.pointColors[index]) : color
+                painter.fillRect(Math.min(x, baseline), y, Math.abs(x - baseline), thickness, fill)
+                if series.labels
+                {
+                    let label = .valueLabel(value)
+                    let labelX = x >= baseline ? x + 3 : x - Painter.measureStringSnapped(label, labelFont) - 3
+                    painter.drawString(labelX, labelFont.opticalLineTop(y + thickness * 0.5), label, labelFont, ink)
+                }
+            }
+
+            if .legend
+            {
+                let x = plot.right() + 12
+                let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16
+                painter.fillRect(x, y - 4, 12, 8, color)
+                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+            }
+        }
+    }
+
 }
 
 private func chartTickStep(span: f64)->f64

@@ -618,3 +618,60 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[0].curveMarker.kind == .Square and chart.series[1].curveMarker.kind == .None)
     Swag.require(not chart.series[1].curveVisible and chart.series[1].color == 0xFF4F81BD)
 }
+
+// A three-dimensional pie retains themed gradient stops and paints the shaded front wall.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart>
+          <c:view3D><c:rotX val="30"/><c:rotY val="35"/><c:depthPercent val="120"/></c:view3D>
+          <c:plotArea>
+            <c:pie3DChart><c:varyColors val="1"/><c:ser>
+              <c:dPt><c:idx val="0"/><c:spPr>
+                <a:gradFill><a:gsLst>
+                  <a:gs pos="0"><a:srgbClr val="A02020"><a:tint val="75000"/></a:srgbClr></a:gs>
+                  <a:gs pos="50000"><a:srgbClr val="A02020"/></a:gs>
+                  <a:gs pos="100000"><a:srgbClr val="A02020"><a:shade val="80000"/></a:srgbClr></a:gs>
+                </a:gsLst><a:lin ang="5400000"/></a:gradFill>
+              </c:spPr></c:dPt>
+              <c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="38945C"/></a:solidFill></c:spPr></c:dPt>
+              <c:val><c:numLit><c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>80</c:v></c:pt></c:numLit></c:val>
+            </c:ser></c:pie3DChart>
+          </c:plotArea>
+        </c:chart><c:spPr><a:solidFill><a:srgbClr val="E2EDD5"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.pie == .Depth and chart.depthAngle == 30 and chart.depthRotation == 35 and chart.depthPercent == 120)
+    Swag.require(chart.background == 0xFFE2EDD5 and chart.frame == 0)
+    let gradient = ref chart.series[0].pointGradients[0].gradient
+    Swag.require(gradient.angle == 90 and gradient.stops.count == 3)
+    Swag.require(gradient.stops[0].color.argb != gradient.stops[1].color.argb and gradient.stops[1].color.argb == 0xFFA02020)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let frame = host.render(window)
+
+    let green = Color.fromArgb(0xFF38945C)
+    let shadow = Color.darker(green, 0.21)
+    var top = false
+    var front = false
+    Swag.require(frame.pixelColor(cast(s32, corner.x + 3), cast(s32, corner.y + 3)).argb == 0xFFE2EDD5)
+    for dy in 20 until cast(s32, bounds.height - 20)
+    {
+        for dx in 20 until cast(s32, bounds.width - 20)
+        {
+            let ink = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy)
+            top = top or ink == green
+            front = front or (ink == shadow and cast(f32, dy) > bounds.height * 0.55)
+        }
+    }
+
+    Swag.require(top and front)
+}

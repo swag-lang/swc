@@ -294,3 +294,72 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     Swag.require(not blocked.setPivotStatus(0, 0, ref workbook.formats))
     Swag.require(blocked.cellAt({5, 0})!.text == "Keep" and blocked.cellAt({4, 1})!.text == "33")
 }
+
+// Named workbook pivot styles paint the authored regions even where a result cell is sparse.
+#test
+{
+    let parts: [6] PivotFixturePart = [
+        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
+        {part: "xl/styles.xml", source: """
+            <styleSheet>
+              <fonts><font><sz val='11'/></font></fonts>
+              <fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FFDBF5D0'/></patternFill></fill></fills>
+              <borders><border/></borders>
+              <cellXfs><xf fontId='0' fillId='0' borderId='0'/><xf fontId='0' fillId='1' borderId='0' applyFill='1'/></cellXfs>
+              <dxfs>
+                <dxf><fill><patternFill><bgColor rgb='FFF2F6FB'/></patternFill></fill><border><left style='thin'><color rgb='FF103050'/></left><right style='thin'><color rgb='FF103050'/></right></border></dxf>
+                <dxf><font><b/><color rgb='FFFFFFFF'/></font><fill><patternFill><bgColor rgb='FF204060'/></patternFill></fill></dxf>
+                <dxf><fill><patternFill><bgColor rgb='FFFFE4C0'/></patternFill></fill></dxf>
+                <dxf><fill><patternFill><bgColor rgb='FFD0E4EF'/></patternFill></fill></dxf>
+              </dxfs>
+              <tableStyles defaultPivotStyle='ProjectPivot'>
+                <tableStyle name='ProjectPivot' pivot='1'>
+                  <tableStyleElement type='wholeTable' dxfId='0'/>
+                  <tableStyleElement type='headerRow' dxfId='1'/>
+                  <tableStyleElement type='firstRowStripe' size='1' dxfId='2'/>
+                  <tableStyleElement type='totalRow' dxfId='3'/>
+                </tableStyle>
+              </tableStyles>
+            </styleSheet>"""},
+        {part: "xl/worksheets/summary.xml", source: """
+            <worksheet><sheetData>
+              <row r='1'><c r='A1' t='inlineStr'><is><t>Region</t></is></c><c r='B1' t='inlineStr'><is><t>Total</t></is></c></row>
+              <row r='2'><c r='A2' t='inlineStr'><is><t>East</t></is></c><c r='B2' s='1'><v>33</v></c></row>
+              <row r='3'><c r='A3' t='inlineStr'><is><t>West</t></is></c></row>
+              <row r='4'><c r='A4' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B4'><v>33</v></c></row>
+              <row r='5'><c r='C5'><v>7</v></c></row>
+            </sheetData></worksheet>"""},
+        {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
+        {part: "xl/pivotTables/pivot.xml", source: """
+            <pivotTableDefinition name='Summary'>
+              <location ref='A1:B4' firstDataRow='1'/>
+              <rowItems><i/><i/><i t='grand'/></rowItems>
+              <pivotTableStyleInfo showRowStripes='1' showColHeaders='1'/>
+            </pivotTableDefinition>"""}]
+    let path = writePivotFixture(parts)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap panel.grid
+    let sheet = unwrap grid.sheet
+    let pivot = ref sheet.pivots[0]
+    Swag.require(sheet.hasPivotStyles and pivot.appearance.style.name == "ProjectPivot" and not pivot.appearance.style.limited)
+    Swag.require(not sheet.cellAt({2, 1}))
+    let header = sheet.pivotLook({0, 0}, 0, grid.styles)
+    Swag.require(header.font.bold and header.font.color == 0xFFFFFFFF and header.edges[0].width == 1 and not header.edges[1].width)
+
+    grid.selectAddress({4, 2}, reveal: false)
+    let frame = host.render(window)
+    struct Sample {address: Xlsx.Address; color: u32}
+    let samples = [Sample{{0, 1}, 0xFF204060}, Sample{{1, 0}, 0xFFFFE4C0}, Sample{{1, 1}, 0xFFDBF5D0},
+                   Sample{{2, 1}, 0xFFF2F6FB}, Sample{{3, 0}, 0xFFD0E4EF}, Sample{{4, 0}, 0xFFFFFFFF}]
+    for sample in samples
+    {
+        let rect = grid.cellRect(sample.address, sample.address)
+        let point = grid.localToSurface(Math.Point{rect.right() - 3, rect.y + 3})
+        Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == sample.color)
+    }
+}

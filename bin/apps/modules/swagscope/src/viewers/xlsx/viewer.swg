@@ -799,6 +799,14 @@ impl Panel
             for ref pivot in .workbook.sheets[.sheet].pivots
             {
                 data.addText(texts().ui_PivotTable, Format.toString("% · %–%", pivot.name, pivot.range.first.label(), pivot.range.last.label()))
+                let style = ref pivot.appearance.style
+                if not style.name.isEmpty()
+                {
+                    let caption = style.elements.isEmpty() ? Format.toString(texts().ui_PivotStyleOmitted, style.name) :
+                                  style.limited ? Format.toString(texts().ui_PivotStyleLimited, style.name) : style.name
+                    data.addText(texts().ui_PivotStyle, caption.toString())
+                }
+
                 for field in pivot.rows
                 {
                     data.addText(texts().ui_PivotRow, field.toString())

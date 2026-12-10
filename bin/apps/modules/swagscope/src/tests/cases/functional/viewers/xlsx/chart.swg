@@ -522,3 +522,68 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(purple and green)
 }
+
+// An overlaid area keeps negative values and breaks the fill at missing categories.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:areaChart><c:grouping val="standard"/>
+            <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Front</c:v></c:tx>
+              <c:spPr><a:solidFill><a:srgbClr val="A74453"/></a:solidFill></c:spPr>
+              <c:val><c:numLit><c:ptCount val="5"/>
+                <c:pt idx="0"><c:v>6</c:v></c:pt><c:pt idx="1"><c:v>-4</c:v></c:pt>
+                <c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>7</c:v></c:pt>
+              </c:numLit></c:val>
+            </c:ser>
+            <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Back</c:v></c:tx>
+              <c:spPr><a:solidFill><a:srgbClr val="3C6497"/></a:solidFill></c:spPr>
+              <c:val><c:numLit><c:ptCount val="5"/>
+                <c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt>
+                <c:pt idx="3"><c:v>1</c:v></c:pt><c:pt idx="4"><c:v>1</c:v></c:pt>
+              </c:numLit></c:val>
+            </c:ser>
+          </c:areaChart><c:valAx><c:majorGridlines/></c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.area and chart.stack == .None and chart.series.count == 2)
+    Swag.require(chart.categories.count == 5 and chart.categories[3] == "4")
+    Swag.require(chart.series[0].name == "Front" and not Math.isFinite(chart.series[0].values[2]))
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let frame = host.render(window)
+
+    var above = false
+    var below = false
+    var rearInGap = false
+    var frontInGap = false
+    for dy in 20 until cast(s32, bounds.height - 36)
+    {
+        for dx in 20 until cast(s32, bounds.width - 18)
+        {
+            let color = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy).argb
+            let middle = cast(f32, dx) > bounds.width * 0.45 and cast(f32, dx) < bounds.width * 0.65
+            if middle
+            {
+                rearInGap = rearInGap or color == 0xFF3C6497
+                frontInGap = frontInGap or color == 0xFFA74453
+            }
+            else if color == 0xFFA74453
+            {
+                above = above or cast(f32, dy) < bounds.height * 0.5
+                below = below or cast(f32, dy) > bounds.height * 0.65
+            }
+        }
+    }
+
+    Swag.require(above and below and rearInGap and not frontInGap)
+}

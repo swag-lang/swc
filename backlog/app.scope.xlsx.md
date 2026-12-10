@@ -198,3 +198,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   like Calc, including the Revenue pie with five saved product groups, colors and rotation.
 - The archive regression covers exact paths, unique ASCII case variants and ambiguous variants.
   Line styles and axis titles still differ on the same workbook.
+
+### app.scope.xlsx.014 — Render worksheet area charts
+
+- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) now shows the two area series on Sheet3. Scope and Calc put the red Squares series in front
+  of Base Numbers and use categories 1 through 6. The saved values rise from 25 to 100.
+- The regression covers overlaid areas, signed values and missing points. Scope also supports
+  stacked and percent-stacked areas. Calc uses a gradient and extends this chart axis to 120.

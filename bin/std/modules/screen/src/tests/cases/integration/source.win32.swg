@@ -207,6 +207,12 @@ using Core, Pixel
     expect source.reopen()
     Swag.require(source.lastFrameCaptureMicroseconds() == 0)
     Swag.require(source.lastFramePresentationMicroseconds() == 0)
+
+    // Present on this output after reopening so an idle desktop can supply a fresh frame.
+    var window = expect Env.createWindow({identifier: "screen-readback-frame", title: "Readback frame",
+                                          width: 64, height: 48, stopLoopOnClose: false})
+    expect window.setPosition(cast(s32, center.x), cast(s32, center.y))
+    expect window.show()
     Swag.require(expect native.beginGrab())
     Swag.require(native.pending)
     native.abortGrab()

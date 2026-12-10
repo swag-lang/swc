@@ -28,7 +28,7 @@ func planSpreads(chapters: [..] const Chapter, direction: PageProgressionDirecti
     case .Portrait:  spreadsAllowed = not landscapeViewport
     case .Auto:      spreadsAllowed = landscapeViewport
     }
-    let firstSide = direction == .RightToLeft ? PageSpreadSide.Left : PageSpreadSide.Right
+    let firstSide = direction == .RightToLeft ? PageSpreadSide.Right : PageSpreadSide.Left
     let secondSide = firstSide == .Left ? PageSpreadSide.Right : PageSpreadSide.Left
 
     var result: Array!{PlannedSpread}
@@ -37,7 +37,8 @@ func planSpreads(chapters: [..] const Chapter, direction: PageProgressionDirecti
     for chapter, index in chapters
     {
         let side = chapter.pageSpreadSide
-        if not spreadsAllowed or chapter.renditionLayout != .PrePaginated or side == .Center
+        let offsetCover = index == 0 and chapter.renditionLayout == .PrePaginated and side == .Auto
+        if not spreadsAllowed or chapter.renditionLayout != .PrePaginated or side == .Center or offsetCover
         {
             if pending != Swag.U64.Max
             {
@@ -46,7 +47,8 @@ func planSpreads(chapters: [..] const Chapter, direction: PageProgressionDirecti
                 pendingSide = .Auto
             }
 
-            result.add(PlannedSpread{single: index, singleSide: side})
+            result.add(PlannedSpread{single: index, singleSide: offsetCover ? PageSpreadSide.Center : side,
+                                     centered: offsetCover or side == .Center})
             continue
         }
 

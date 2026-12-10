@@ -3,6 +3,16 @@
 
 using Core
 
+struct SlideParagraphStyle
+{
+    bullet:           String
+    bulletColor:      String
+    marginLeft:       u64
+    hasBulletColor:   bool
+    hasBulletSetting: bool
+    hasMarginLeft:    bool
+}
+
 // One text or picture object, retaining its authored slide-space geometry and placeholder identity.
 struct SlideShape
 {
@@ -18,6 +28,8 @@ struct SlideShape
     placeholder:      bool
     placeholderKind:  String
     placeholderIndex: u32
+    bodyBulletEligible: Array!{bool}
+    paragraphStyle: SlideParagraphStyle
     fontSize:         u32
     textColor:        String
     fill:             String
@@ -87,6 +99,11 @@ impl SlideShape
         var inTextDefaultFill = false
         var inTextDefaultColor = false
         var inExtensionList = false
+        var inParagraph = false
+        var inParagraphProperties = false
+        var inListStyle = false
+        var inParagraphDefaults = false
+        var inBulletColor = false
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -136,11 +153,69 @@ impl SlideShape
                     result.connector = true
                 }
 
-                if token.isElement("ph")
+                if token.isElement("p")
+                {
+                    result.bodyBulletEligible.add(true)
+                    inParagraph = not token.empty
+                }
+                else if token.isElement("ph")
                 {
                     result.placeholder      = true
                     result.placeholderKind  = token.attribute("type") orelse "obj"
                     result.placeholderIndex = catch StrConv.toU32(token.attribute("idx") orelse "0") orelse 0
+                }
+                else if token.isElement("lstStyle")
+                {
+                    inListStyle = not token.empty
+                }
+                else if inListStyle and token.isElement("lvl1pPr")
+                {
+                    inParagraphDefaults = not token.empty
+                    if let marginLeft = token.attribute("marL")
+                    {
+                        result.paragraphStyle.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
+                        result.paragraphStyle.hasMarginLeft = true
+                    }
+                }
+                else if inParagraphDefaults and token.isElement("buChar")
+                {
+                    result.paragraphStyle.hasBulletSetting = true
+                    result.paragraphStyle.bullet = String.from(token.attribute("char") orelse "")
+                }
+                else if inParagraphDefaults and token.isElement("buNone")
+                {
+                    result.paragraphStyle.hasBulletSetting = true
+                    result.paragraphStyle.bullet.clear()
+                }
+                else if inParagraphDefaults and token.isElement("buClr")
+                {
+                    inBulletColor = not token.empty
+                }
+                else if inBulletColor and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                {
+                    let value = token.attribute("val") orelse ""
+                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                    if Package.isRgbHex(color)
+                    {
+                        result.paragraphStyle.bulletColor = color
+                        result.paragraphStyle.hasBulletColor = true
+                    }
+                }
+                else if token.isElement("pPr")
+                {
+                    inParagraphProperties = not token.empty
+                    if inParagraph and token.attribute("lvl") != null and result.bodyBulletEligible.count
+                    {
+                        result.bodyBulletEligible[result.bodyBulletEligible.count - 1] = false
+                    }
+                }
+                else if inParagraphProperties and
+                        (token.isElement("buChar") or token.isElement("buAutoNum") or token.isElement("buNone"))
+                {
+                    if result.bodyBulletEligible.count
+                    {
+                        result.bodyBulletEligible[result.bodyBulletEligible.count - 1] = false
+                    }
                 }
                 else if token.isElement("cNvPr")
                 {
@@ -418,6 +493,10 @@ impl SlideShape
                 {
                     inText = false
                 }
+                else if token.isElement("p")
+                {
+                    inParagraph = false
+                }
                 else if token.isElement("defRPr")
                 {
                     inTextDefaults = false
@@ -459,6 +538,22 @@ impl SlideShape
                 else if token.isElement("fontRef")
                 {
                     inStyleFont = false
+                }
+                else if token.isElement("pPr")
+                {
+                    inParagraphProperties = false
+                }
+                else if token.isElement("lvl1pPr")
+                {
+                    inParagraphDefaults = false
+                }
+                else if token.isElement("lstStyle")
+                {
+                    inListStyle = false
+                }
+                else if token.isElement("buClr")
+                {
+                    inBulletColor = false
                 }
             }
         }
@@ -561,6 +656,61 @@ impl SlideShape
             .fill    = parent.fill
             .hasFill = parent.hasFill
         }
+    }
+
+    mtd inheritBodyBullet(style: *const SlideParagraphStyle, theme: *const SlideTheme)
+    {
+        if style.bullet.isEmpty() or .html.isEmpty()
+        {
+            return
+        }
+
+        let indent = cast(f32, style.marginLeft) / 9_144_000 * 100
+        let bulletColor = style.bulletColor.isEmpty() ? theme.color("accent1") : style.bulletColor
+        let bullet = style.bullet == "§" ? "▪" : style.bullet
+        let source = .html.toString()
+        var html: String
+        var at = 0_u64
+        var paragraphIndex = 0_u64
+        while at < source.count
+        {
+            let paragraph = Utf8.indexOf(source[at to], "<p>")
+            if paragraph == Swag.U64.Max
+            {
+                html += source[at to]
+                break
+            }
+
+            let start = at + paragraph
+            let contentStart = start + 3
+            let end = Utf8.indexOf(source[contentStart to], "</p>")
+            if end == Swag.U64.Max
+            {
+                html += source[at to]
+                break
+            }
+
+            let contentEnd = contentStart + end
+            let shouldInheritBullet = paragraphIndex < .bodyBulletEligible.count and
+                                      .bodyBulletEligible[paragraphIndex] and
+                                      contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
+            html += source[at until start]
+            if shouldInheritBullet
+            {
+                html += Format.toString("<p style=\"margin-left:%{f4}vw;text-indent:-%{f4}vw\"><span style=\"color:#%;\">%</span> ", indent, indent, bulletColor, bullet)
+            }
+            else
+            {
+                html += "<p>"
+            }
+
+            html += source[contentStart until contentEnd]
+            html += "</p>"
+            at = contentEnd + 4
+            paragraphIndex += 1
+        }
+
+        .html = html
     }
 
     mtd const isTitle()->bool => .placeholderKind == "title" or .placeholderKind == "ctrTitle"

@@ -13,6 +13,7 @@ struct SlidePage
     hidden:           bool
     simplified:       bool
     omittedImages:    u64
+    bodyParagraphStyle: SlideParagraphStyle
     showMasterShapes: bool = true
 }
 
@@ -29,6 +30,9 @@ impl SlidePage
         var groupName: String
         var groupDepth   = 0_u32
         var inBackground = false
+        var inBodyStyle = false
+        var inBodyParagraphProperties = false
+        var inBulletColor = false
         var insideAlternateContent = false
         var skippingAlternateChoice = false
         var alternateChoiceDepth   = 0_u32
@@ -78,6 +82,44 @@ impl SlidePage
 
             if token.kind == .Start
             {
+                if token.isElement("bodyStyle")
+                {
+                    inBodyStyle = not token.empty
+                }
+                else if inBodyStyle and token.isElement("lvl1pPr")
+                {
+                    inBodyParagraphProperties = not token.empty
+                    if let marginLeft = token.attribute("marL")
+                    {
+                        result.bodyParagraphStyle.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
+                        result.bodyParagraphStyle.hasMarginLeft = true
+                    }
+                }
+                else if inBodyParagraphProperties and token.isElement("buChar")
+                {
+                    result.bodyParagraphStyle.hasBulletSetting = true
+                    result.bodyParagraphStyle.bullet = String.from(token.attribute("char") orelse "")
+                }
+                else if inBodyParagraphProperties and token.isElement("buNone")
+                {
+                    result.bodyParagraphStyle.hasBulletSetting = true
+                    result.bodyParagraphStyle.bullet.clear()
+                }
+                else if inBodyParagraphProperties and token.isElement("buClr")
+                {
+                    inBulletColor = not token.empty
+                }
+                else if inBulletColor and (token.isElement("srgbClr") or token.isElement("schemeClr"))
+                {
+                    let value = token.attribute("val") orelse ""
+                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                    if Package.isRgbHex(color)
+                    {
+                        result.bodyParagraphStyle.bulletColor = color
+                        result.bodyParagraphStyle.hasBulletColor = true
+                    }
+                }
+
                 if token.isElement("sld")
                 {
                     result.showMasterShapes = token.attribute("showMasterSp") != "0" and token.attribute("showMasterSp") != "false"
@@ -124,6 +166,18 @@ impl SlidePage
             if token.kind == .End and token.isElement("bgPr")
             {
                 inBackground = false
+            }
+            else if token.kind == .End and token.isElement("lvl1pPr")
+            {
+                inBodyParagraphProperties = false
+            }
+            else if token.kind == .End and token.isElement("buClr")
+            {
+                inBulletColor = false
+            }
+            else if token.kind == .End and token.isElement("bodyStyle")
+            {
+                inBodyStyle = false
             }
 
             if groupStart != Swag.U64.Max and
@@ -249,11 +303,30 @@ impl SlidePage
         var layoutImages = try imageCatalog(parts, layoutPath)
         var master       = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
         var layout       = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
+        var bodyParagraphStyle = master.bodyParagraphStyle
         for ref shape in layout.shapes
         {
             if let parent = shape.placeholderIn(master.shapes.toSlice())
             {
                 shape.inherit(parent)
+            }
+
+            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1 and shape.paragraphStyle.hasBulletSetting
+            {
+                let layoutStyle = ref shape.paragraphStyle
+                bodyParagraphStyle.bullet = layoutStyle.bullet
+                bodyParagraphStyle.hasBulletSetting = true
+                if layoutStyle.hasMarginLeft
+                {
+                    bodyParagraphStyle.marginLeft = layoutStyle.marginLeft
+                    bodyParagraphStyle.hasMarginLeft = true
+                }
+
+                if layoutStyle.hasBulletColor
+                {
+                    bodyParagraphStyle.bulletColor = layoutStyle.bulletColor
+                    bodyParagraphStyle.hasBulletColor = true
+                }
             }
         }
 
@@ -290,6 +363,11 @@ impl SlidePage
             if let parent = shape.placeholderIn(master.shapes.toSlice())
             {
                 shape.inherit(parent)
+            }
+
+            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
+            {
+                shape.inheritBodyBullet(ref bodyParagraphStyle, ref theme)
             }
 
             if not shape.fontSize

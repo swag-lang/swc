@@ -86,11 +86,13 @@ using Core, Viewers
                      <c r='C4'><v>31</v></c><c r='F4'><f>SUM(B4:E4)</f><v>100</v></c><c r='H4' t='b'><f>NOT(FALSE)</f><v>1</v></c></row>
                    <row r='5'><c r='A5' t='inlineStr'><is><t>South</t></is></c><c r='B5'><v>50</v></c>
                      <c r='C5'><v>35</v></c><c r='F5'><v>200</v></c><c r='H5' t='b'><v>0</v></c></row>
-                   <row r='6'><c r='A6' t='inlineStr'><is><t>Mixed grain</t></is></c><c r='B6'><v>42</v></c><c r='C6'><v>192</v></c>
+                   <row r='6'><c r='A6' t='inlineStr'><is><t>Mixed grain</t></is></c><c r='B6'><v>42</v></c><c r='C6'><v>192</v></c><c r='D6'><v>10</v></c><c r='E6'><v>10</v></c>
                      <c r='G6' t='inlineStr'><is><t>GrAiN</t></is></c></row>
-                   <row r='7'><c r='A7' t='inlineStr'><is><t>Produce</t></is></c><c r='B7' t='inlineStr'><is><t>42</t></is></c><c r='C7'><v>351</v></c><c r='G7'><v>200</v></c></row>
-                   <row r='8'><c r='A8' t='inlineStr'><is><t>Grain</t></is></c><c r='B8'><v>42</v></c><c r='G8' t='inlineStr'><is><t>grain</t></is></c></row>
+                   <row r='7'><c r='A7' t='inlineStr'><is><t>Produce</t></is></c><c r='B7' t='inlineStr'><is><t>42</t></is></c><c r='C7'><v>351</v></c><c r='D7'><v>20</v></c><c r='E7'><v>20</v></c><c r='G7'><v>200</v></c></row>
+                   <row r='8'><c r='A8' t='inlineStr'><is><t>Grain</t></is></c><c r='B8'><v>42</v></c><c r='D8'><v>30</v></c><c r='E8'><v>30</v></c><c r='G8' t='inlineStr'><is><t>grain</t></is></c></row>
                  </sheetData>
+                 <conditionalFormatting sqref='D6:D8'><cfRule type='top10' dxfId='0' priority='1' percent='1' rank='50'/></conditionalFormatting>
+                 <conditionalFormatting sqref='E6:E8'><cfRule type='aboveAverage' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='B6:B8 G6:G8 G6'><cfRule type='duplicateValues' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='A6'><cfRule type='containsText' dxfId='0' priority='1' text='GRAIN'><formula>ISNUMBER(SEARCH(&quot;GRAIN&quot;,A6))</formula></cfRule></conditionalFormatting>
                  <conditionalFormatting sqref='A7:A8'><cfRule type='cellIs' dxfId='0' priority='1' operator='equal'><formula>$G$6</formula></cfRule></conditionalFormatting>
@@ -119,7 +121,7 @@ using Core, Viewers
     let colors = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
-    Swag.require(sheet.visualRules.count == 8 and sheet.simplifiedStyles)
+    Swag.require(sheet.visualRules.count == 10 and sheet.simplifiedStyles)
 
     let cached = unwrap sheet.cellAt({3, 7})
     Swag.require(cached.boolean and not cached.numeric)
@@ -147,4 +149,9 @@ using Core, Viewers
     Swag.require(sheet.conditionalVisual({5, 6}, Swag.F64.NaN).fill == 0xFFDCE6F1)
     Swag.require(not sheet.conditionalVisual({6, 6}, 200).fill)
     Swag.require(sheet.conditionalVisual({7, 6}, Swag.F64.NaN).fill == 0xFFDCE6F1)
+    Swag.require(not sheet.conditionalVisual({5, 3}, 10).fill)
+    Swag.require(not sheet.conditionalVisual({6, 3}, 20).fill)
+    Swag.require(sheet.conditionalVisual({7, 3}, 30).fill == 0xFFDCE6F1)
+    Swag.require(not sheet.conditionalVisual({6, 4}, 20).fill)
+    Swag.require(sheet.conditionalVisual({7, 4}, 30).fill == 0xFFDCE6F1)
 }

@@ -14,6 +14,8 @@ private enum VisualRuleKind
     CellComparison
     ContainsText
     Duplicate
+    Ranked
+    Average
     Differential
 }
 
@@ -53,6 +55,10 @@ struct VisualRule
     hasStyle: bool
     text: String
     duplicates: HashSet!{u64}
+    rank: u32
+    percentage: bool
+    bottom: bool
+    equalAverage: bool
 }
 
 struct ConditionalVisual
@@ -231,7 +237,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         return false
     }
 
-    var needsSamples = false
+    var needsSamples = rule.kind == .Ranked or rule.kind == .Average
     for limit in limits where limit.kind != "num"
     {
         needsSamples = true
@@ -266,6 +272,42 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         }
 
         values.sort(func(a, b) => a <=> b)
+    }
+
+    if rule.kind == .Ranked or rule.kind == .Average
+    {
+        if values.isEmpty() or not rule.hasStyle
+        {
+            return false
+        }
+
+        if rule.kind == .Ranked
+        {
+            if not rule.rank or (rule.percentage and rule.rank > 100)
+            {
+                return false
+            }
+
+            let count = rule.percentage ? Math.max(values.count * rule.rank / 100, 1) : Math.min(values.count, rule.rank)
+            rule.stops[0] = values[rule.bottom ? count - 1 : values.count - count]
+        }
+        else
+        {
+            var mean = 0.0_f64
+            for value in values
+            {
+                mean += value / cast(f64, values.count)
+            }
+
+            if not Math.isFinite(mean)
+            {
+                return false
+            }
+
+            rule.stops[0] = mean
+        }
+
+        return true
     }
 
     rule.count = cast(u32, limits.count)
@@ -326,6 +368,23 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                         rule.kind = .CellComparison
                         rule.op = token.attribute("operator") orelse ""
                     }
+                case "top10":
+                    rule.kind = .Ranked
+                    rule.rank = catch StrConv.toU32(token.attribute("rank") orelse "") orelse 0
+                    rule.percentage = token.attribute("percent") == "1" or token.attribute("percent") == "true"
+                    rule.bottom = token.attribute("bottom") == "1" or token.attribute("bottom") == "true"
+                case "aboveAverage":
+                    if (token.attribute("stdDev") orelse "0") == "0"
+                    {
+                        rule.kind = .Average
+                        rule.bottom = token.attribute("aboveAverage") == "0" or token.attribute("aboveAverage") == "false"
+                        rule.equalAverage = token.attribute("equalAverage") == "1" or token.attribute("equalAverage") == "true"
+                    }
+                    else
+                    {
+                        sheet.simplifiedStyles = true
+                    }
+
                 case "duplicateValues": rule.kind = .Duplicate
                 case "containsText":
                     rule.kind = .ContainsText
@@ -400,7 +459,8 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
 
         if (token.kind == .End or token.empty) and token.isElement("cfRule") and rule.kind != .None
         {
-            let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate
+            let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate or
+                            rule.kind == .Ranked or rule.kind == .Average
             if usesStyle and styleId < differential.count
             {
                 rule.hasStyle = true
@@ -498,6 +558,10 @@ private impl VisualRule
             }
 
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+        case .Ranked, .Average:
+            return Math.isFinite(number) and
+                   ((number == .stops[0] and (.kind == .Ranked or .equalAverage)) or
+                    (.bottom ? number < .stops[0] : number > .stops[0]))
         case .Duplicate:
             return .duplicates.contains((cast(u64, address.row) << 32) | address.column)
         case .ContainsText:
@@ -534,7 +598,8 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate
+            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate or
+               rule.kind == .Ranked or rule.kind == .Average
             {
                 if rule.matches(address, number, me)
                 {

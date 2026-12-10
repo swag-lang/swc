@@ -14,10 +14,9 @@ struct WorksheetChartSeries
     name:   string = ""
     values: Array!{f64}
     xValues: Array!{f64}
-    scatterMarker: ChartMarker
-    scatterLine: bool
-    scatterLineWidth: f32
-    marker: bool
+    curveMarker: ChartMarker
+    curveVisible: bool
+    curveWidth: f32
     labels: bool
     color:  u32
     outline: u32
@@ -26,6 +25,14 @@ struct WorksheetChartSeries
     explosions: Array!{u32}
     explosion:  u32
     pieLabels:  PieLabels
+}
+
+private enum ChartTitleRole
+{
+    None
+    Chart
+    Category
+    Value
 }
 
 private struct ChartCategoryGroup
@@ -39,6 +46,8 @@ private struct ChartCategoryGroup
 struct WorksheetChart
 {
     title:      String
+    categoryTitle: String
+    valueTitle: String
     series:     Array!{WorksheetChartSeries}
     categories: Array!{string}
     groups:     Array!{ChartCategoryGroup}
@@ -49,6 +58,7 @@ struct WorksheetChart
     columns:    bool
     horizontal: bool
     area:       bool
+    line:       bool
     reverseCategories: bool
     reverseValues: bool
     valueAxisTop: bool
@@ -355,6 +365,7 @@ private func readChartMarker(scan: *Package.Scanner, theme: *const Package.Offic
             switch value
             {
             case "none":     mark.kind = .None
+            case "auto":     mark.kind = .Unspecified
             case "square":   mark.kind = .Square
             case "diamond":  mark.kind = .Diamond
             case "triangle": mark.kind = .Triangle
@@ -511,8 +522,8 @@ impl WorksheetChart
     private mtd appendSeries(references: *ChartReferences, sheets: [..] const Sheet, sheetIndex: u64,
                              theme: *const Package.OfficeTheme)
     {
-        var entry = WorksheetChartSeries{marker: references.marker.kind != .None and references.marker.kind != .Unspecified,
-                                         labels: references.labels}
+        var entry = WorksheetChartSeries{labels: references.labels}
+        let themeIndex = references.themeIndex == Swag.U64.Max ? .series.count : references.themeIndex
         entry.pointColors = #move references.pointColors
         if .pie != .None
         {
@@ -524,15 +535,26 @@ impl WorksheetChart
         else if .scatter != .None
         {
             entry.xValues = chartValues(ref references.xValues, sheets, sheetIndex)
-            entry.scatterMarker = references.marker
-            if entry.scatterMarker.kind == .Unspecified
+            entry.curveMarker = references.marker
+            if entry.curveMarker.kind == .Unspecified
             {
-                entry.scatterMarker.kind = .scatter == .Lines ? .None : .Circle
+                entry.curveMarker.kind = .scatter == .Lines ? .None : .Circle
             }
 
-            entry.scatterLine = .scatter != .Markers and not references.paintStyle.noLine
-            entry.scatterLineWidth = references.paintStyle.lineWidth
+            entry.curveVisible = .scatter != .Markers and not references.paintStyle.noLine
+            entry.curveWidth = references.paintStyle.lineWidth
             entry.color = references.paintStyle.line
+        }
+        else if .line
+        {
+            entry.curveMarker = references.marker
+            entry.curveVisible = not references.paintStyle.noLine
+            entry.curveWidth = references.paintStyle.lineWidth
+            entry.color = references.paintStyle.line
+            if not entry.color and themeIndex < ChartAccents.count
+            {
+                entry.color = drawingHexColor(theme.color(ChartAccents[themeIndex]))
+            }
         }
         else if .columns or .horizontal or .area
         {
@@ -542,10 +564,9 @@ impl WorksheetChart
                 entry.outline = references.paintStyle.line
                 entry.outlineWidth = references.paintStyle.lineWidth
             }
-            let index = references.themeIndex == Swag.U64.Max ? .series.count : references.themeIndex
-            if not entry.color and index < ChartAccents.count
+            if not entry.color and themeIndex < ChartAccents.count
             {
-                entry.color = drawingHexColor(theme.color(ChartAccents[index]))
+                entry.color = drawingHexColor(theme.color(ChartAccents[themeIndex]))
             }
         }
 
@@ -652,7 +673,8 @@ impl WorksheetChart
         var plot = false
         var background = false
         var showLabels = false
-        var title     = false
+        var lineMarkers = false
+        var titleRole: ChartTitleRole
         var titleText = false
         while scan.next(ref token)
         {
@@ -669,6 +691,12 @@ impl WorksheetChart
                 else if token.isElement("lineChart")
                 {
                     line = not token.empty and result.series.isEmpty()
+                    result.line = line
+                }
+                else if line and token.isElement("marker")
+                {
+                    let enabled = token.attribute("val")
+                    lineMarkers = enabled != "0" and enabled != "false"
                 }
                 else if token.isElement("barChart")
                 {
@@ -742,11 +770,11 @@ impl WorksheetChart
                     var references = readChartSeries(ref scan, theme, pie)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
                 }
-                else if token.isElement("title") and result.title.isEmpty()
+                else if token.isElement("title") and not token.empty
                 {
-                    title = not token.empty
+                    titleRole = categoryAxis ? .Category : valueAxis ? .Value : .Chart
                 }
-                else if title and (token.isElement("t") or token.isElement("v"))
+                else if titleRole != .None and (token.isElement("t") or token.isElement("v"))
                 {
                     titleText = not token.empty
                 }
@@ -877,16 +905,22 @@ impl WorksheetChart
                 }
                 else if token.isElement("title")
                 {
-                    title = false
+                    titleRole = .None
                 }
                 else if token.isElement("t") or token.isElement("v")
                 {
                     titleText = false
                 }
             }
-            else if title and titleText
+            else if titleText
             {
-                result.title += token.text
+                switch titleRole
+                {
+                case .Chart:    result.title += token.text
+                case .Category: result.categoryTitle += token.text
+                case .Value:    result.valueTitle += token.text
+                default:        break
+                }
             }
         }
 
@@ -902,8 +936,17 @@ impl WorksheetChart
             }
         }
 
+        if result.line
+        {
+            const DefaultMarkers: [6] ChartMarkerKind = [.Square, .Diamond, .Triangle, .Cross, .X, .Circle]
+            for ref series, index in result.series where series.curveMarker.kind == .Unspecified
+            {
+                series.curveMarker.kind = lineMarkers ? DefaultMarkers[index % DefaultMarkers.count] : .None
+            }
+        }
+
         // The category axis uses ordinal labels when no category range is saved.
-        if (result.columns or result.horizontal or result.area) and result.categories.isEmpty()
+        if (result.columns or result.horizontal or result.area or result.line) and result.categories.isEmpty()
         {
             var count = 0_u64
             for ref series in result.series
@@ -930,7 +973,7 @@ impl WorksheetChart
 
     mtd const retainedBytes()->u64
     {
-        var bytes = .title.count + .axisFormat.code.count + .cachedText.count() + .categories.count * #sizeof(string) + .series.count * #sizeof(WorksheetChartSeries)
+        var bytes = .title.count + .categoryTitle.count + .valueTitle.count + .axisFormat.code.count + .cachedText.count() + .categories.count * #sizeof(string) + .series.count * #sizeof(WorksheetChartSeries)
         bytes += .groups.count * #sizeof(ChartCategoryGroup)
         bytes += .xAxis.title.count + .yAxis.title.count + .xAxis.format.code.count + .yAxis.format.code.count
         for ref series in .series
@@ -1035,12 +1078,14 @@ impl WorksheetChart
 
         let highText = .valueLabel(high)
         let lowText  = .valueLabel(low)
+        let valueTitleSpace = .valueTitle.isEmpty() ? 0 : labelFont.height + 8
+        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 7
         let leftMargin = Math.max(Painter.measureStringSnapped(highText, labelFont),
-                                  Painter.measureStringSnapped(lowText, labelFont)) + 18
+                                  Painter.measureStringSnapped(lowText, labelFont)) + 18 + valueTitleSpace
         let topMargin = .title.isEmpty() ? (.columns ? 32.0_f32 : 14.0_f32) : Math.min(bounds.height * 0.26, 73)
         let groupHeight = labelFont.height + 5
         let groupingSpace = Math.min(cast(f32, .levels) * groupHeight, bounds.height * 0.24)
-        let bottomMargin = .columns ? 32.0_f32 + groupingSpace : .area ? 32.0_f32 : 43.0_f32
+        let bottomMargin = (.columns ? 32.0_f32 + groupingSpace : .area ? 32.0_f32 : 43.0_f32) + categoryTitleSpace
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
                                   bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
                                   bounds.height - topMargin - bottomMargin}
@@ -1094,7 +1139,8 @@ impl WorksheetChart
             }
 
             let x = plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
-            if .area
+            let labelSlot = plot.width / cast(f32, intervals) * cast(f32, labelEvery)
+            if .area or Painter.measureStringSnapped(category, labelFont) + 8 <= labelSlot
             {
                 painter.drawStringCenter(x, plot.bottom() + 13, category, labelFont, ink)
                 continue
@@ -1106,6 +1152,15 @@ impl WorksheetChart
             painter.rotateTransform(Math.Angle.fromDegrees(-45), pivot.x, pivot.y)
             painter.drawStringCenter(center.x, center.y, category, labelFont, ink)
             painter.popTransform()
+        }
+
+        if not .valueTitle.isEmpty()
+        {
+            .paintVerticalAxisTitle(painter, {bounds.x + labelFont.height * 0.75, plot.vertCenter()}, .valueTitle, labelFont, ink)
+        }
+        if not .categoryTitle.isEmpty()
+        {
+            painter.drawStringCenter(plot.horzCenter(), bounds.bottom() - labelFont.height * 0.75, .categoryTitle, labelFont, ink)
         }
 
         if .columns and not .groups.isEmpty()
@@ -1169,14 +1224,15 @@ impl WorksheetChart
                     continue
                 }
 
-                if hasPrevious
+                if hasPrevious and series.curveVisible
                 {
-                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, 2)
+                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
                 }
 
-                if series.marker
+                drawChartMarker(painter, series.curveMarker, point, color)
+                if series.labels
                 {
-                    painter.fillRect(point.x - 2, point.y - 2, 4, 4, color)
+                    painter.drawStringCenter(point.x, point.y - 11, .valueLabel(value), labelFont, ink)
                 }
 
                 previous    = point
@@ -1187,17 +1243,30 @@ impl WorksheetChart
             {
                 let x = plot.right() + 12
                 let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16
-                if .area
+                if .area or .columns
                 {
                     painter.fillRect(x, y - 4, 12, 8, color)
                 }
                 else
                 {
-                    painter.drawLine(x, y, x + 12, y, color, 2)
+                    if series.curveVisible
+                    {
+                        painter.drawLine(x, y, x + 12, y, color, series.curveWidth)
+                    }
+                    drawChartMarker(painter, series.curveMarker, {x + 6, y}, color)
                 }
                 painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
             }
         }
+    }
+
+    private mtd const paintVerticalAxisTitle(painter: *Painter, position: Math.Vector2, title: string, font: *Font, ink: Color)
+    {
+        let pivot = painter.transform().transformPoint(position)
+        painter.pushTransform()
+        painter.rotateTransform(Math.Angle.fromDegrees(-90), pivot.x, pivot.y)
+        painter.drawStringCenter(position.x, position.y, title, font, ink)
+        painter.popTransform()
     }
 
     private mtd const paintColumnGroups(painter: *Painter, plot: Math.Rectangle, labelFont: *Font,
@@ -1256,11 +1325,13 @@ impl WorksheetChart
             categoryWidth = Math.max(categoryWidth, Painter.measureStringSnapped(category, labelFont))
         }
 
-        let leftMargin   = Math.min(categoryWidth + 18, bounds.width * 0.4)
+        let categoryTitleSpace = .categoryTitle.isEmpty() ? 0 : labelFont.height + 8
+        let valueTitleSpace = .valueTitle.isEmpty() ? 0 : labelFont.height + 7
+        let leftMargin   = Math.min(categoryWidth + 18, bounds.width * 0.4) + categoryTitleSpace
         let titleSpace   = .paintWrappedTitle(painter, bounds, titleFont, ink)
         let tickSpace    = labelFont.height + 13
-        let topMargin    = titleSpace + (.valueAxisTop ? tickSpace : 0)
-        let bottomMargin = .valueAxisTop ? 12.0_f32 : tickSpace + 4
+        let topMargin    = titleSpace + (.valueAxisTop ? tickSpace + valueTitleSpace : 0)
+        let bottomMargin = .valueAxisTop ? 12.0_f32 : tickSpace + valueTitleSpace + 4
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
                                   bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
                                   bounds.height - topMargin - bottomMargin}
@@ -1286,6 +1357,16 @@ impl WorksheetChart
             }
 
             painter.drawStringCenter(x, labelY, .valueLabel(low + cast(f64, tick) * step), labelFont, ink)
+        }
+
+        if not .categoryTitle.isEmpty()
+        {
+            .paintVerticalAxisTitle(painter, {bounds.x + labelFont.height * 0.75, plot.vertCenter()}, .categoryTitle, labelFont, ink)
+        }
+        if not .valueTitle.isEmpty()
+        {
+            let y = .valueAxisTop ? bounds.y + titleSpace + labelFont.height * 0.75 : bounds.bottom() - labelFont.height * 0.75
+            painter.drawStringCenter(plot.horzCenter(), y, .valueTitle, labelFont, ink)
         }
 
         let slot = plot.height / cast(f32, count)

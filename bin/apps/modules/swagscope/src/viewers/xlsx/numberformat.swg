@@ -69,6 +69,8 @@ impl NumberFormat
         case 9:  code = "0%"
         case 10: code = "0.00%"
         case 11: code = "0.00E+00"
+        case 12: code = "# ?/?"
+        case 13: code = "# ??/??"
         case 14: code = "m/d/yy"
         case 15: code = "d-mmm-yy"
         case 16: code = "d-mmm"
@@ -522,6 +524,12 @@ impl NumberFormat
         var percent = 0_u32
         for token, index in items where not token.literal
         {
+            if token.value == '/'_u8
+            {
+                let formatted = fractionFormat(items, index, number, decoded.negativeSection)
+                return formatted.omitted ? result : formatted
+            }
+
             if token.value == 'E'_u8 or token.value == 'e'_u8
             {
                 let formatted = scientificFormat(items, index, number, decoded.negativeSection)
@@ -915,5 +923,147 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     }
 
     text += powerText
+    return {text: #move text}
+}
+
+
+// Continued fractions give the closest approximation without scanning every denominator.
+private func nearestFraction(value: f64, limit: u64)->{numerator: u64, denominator: u64}
+{
+    var p0 = 0_u64
+    var q0 = 1_u64
+    var p1 = 1_u64
+    var q1 = 0_u64
+    var remainder = value
+    while true
+    {
+        let digit = Math.floor(remainder)
+        if q1 and digit > cast(f64, (limit - q0) / q1)
+        {
+            break
+        }
+
+        let integral = cast(u64, digit)
+        let p2 = p0 + integral * p1
+        let q2 = q0 + integral * q1
+        p0 = p1
+        q0 = q1
+        p1 = p2
+        q1 = q2
+        remainder -= digit
+        if remainder == 0
+        {
+            return {p1, q1}
+        }
+
+        remainder = 1 / remainder
+    }
+
+    let multiples = (limit - q0) / q1
+    let edgeNumerator = p0 + multiples * p1
+    let edgeDenominator = q0 + multiples * q1
+    let edge = cast(f64, edgeNumerator) / cast(f64, edgeDenominator)
+    let convergent = cast(f64, p1) / cast(f64, q1)
+    if Math.abs(edge - value) < Math.abs(convergent - value)
+    {
+        return {edgeNumerator, edgeDenominator}
+    }
+
+    return {p1, q1}
+}
+
+// Formats mixed and improper fractions using question-mark slots or a fixed denominator.
+private func fractionFormat(items: [..] const FormatToken, slash: u64, number: f64, negativeSection: bool)->FormattedCell
+{
+    let failed: FormattedCell = {omitted: true}
+    let magnitude = Math.abs(number)
+    if not slash or slash + 1 >= items.count or magnitude >= 1.0e15
+    {
+        return failed
+    }
+
+    let mixed = slash > 2 and not items[0].literal and not items[1].literal and
+                (items[0].value == '#'_u8 or items[0].value == '0'_u8) and items[1].value == ' '_u8
+    let numeratorStart = mixed ? 2_u64 : 0_u64
+    for token in items[numeratorStart until slash]
+    {
+        if token.literal or token.value != '?'_u8
+        {
+            return failed
+        }
+    }
+
+    let denominatorSlots = items[slash + 1 to]
+    let fixed = denominatorSlots[0].value != '?'_u8
+    var bound = 0_u64
+    if denominatorSlots.count > (fixed ? 4 : 3)
+    {
+        return failed
+    }
+
+    for token in denominatorSlots
+    {
+        if token.literal
+        {
+            return failed
+        }
+
+        let digit = token.value
+        if fixed
+        {
+            if digit < '0'_u8 or digit > '9'_u8
+            {
+                return failed
+            }
+
+            bound = bound * 10 + digit - '0'_u8
+        }
+        else
+        {
+            if digit != '?'_u8
+            {
+                return failed
+            }
+
+            bound = bound * 10 + 9
+        }
+    }
+
+    if not bound
+    {
+        return failed
+    }
+
+    var whole = cast(u64, Math.floor(magnitude))
+    let decimal = magnitude - cast(f64, whole)
+    let approximate = fixed ? {numerator: cast(u64, Math.round(decimal * cast(f64, bound))), denominator: bound} : nearestFraction(decimal, bound)
+    let denominator = approximate.denominator
+    var numerator = approximate.numerator
+    if mixed and numerator == denominator
+    {
+        whole += 1
+        numerator = 0
+    }
+
+    if not mixed
+    {
+        numerator += whole * denominator
+    }
+
+    var text = String.from(number < 0 and not negativeSection and (whole or numerator) ? "-" : "")
+    if mixed and (whole or not numerator or items[0].value == '0'_u8)
+    {
+        text += Format.toString("%", whole)
+        if numerator
+        {
+            text += ' '
+        }
+    }
+
+    if not mixed or numerator
+    {
+        text += Format.toString("%/%", numerator, denominator)
+    }
+
     return {text: #move text}
 }

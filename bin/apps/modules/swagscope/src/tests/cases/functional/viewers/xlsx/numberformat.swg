@@ -22,6 +22,14 @@ using Core, Viewers
         Case{"0.0,,\" million\"", "1250000", "1.3 million"},
         Case{"[$€-407]#,##0.00", "2500", "€2,500.00"},
         Case{"0.00;", "-1", ""},
+        Case{"# ?/?", "0.178947829324152", "1/6"},
+        Case{"# ??/??", "0.178947829324152", "17/95"},
+        Case{"# ?/8", "2.25", "2 2/8"},
+        Case{"??/??", "2.25", "9/4"},
+        Case{"??/??", "0", "0/1"},
+        Case{"# ?/?", "-1.33333333333333", "-1 1/3"},
+        Case{"# ??/??", "0.997", "1"},
+        Case{"# ?/?", "1", "1"},
         Case{"##0.0E+0", "1234567", "1.2E+6"},
         Case{"##0.0E+0", "123456", "123.5E+3"},
         Case{"##0.0E+0", "0.00123456", "1.2E-3"},
@@ -142,7 +150,7 @@ using Core, Viewers
 // Unsupported conditions, fractions, excessive precision and damaged formats retain the raw value.
 #test
 {
-    for code in ["[>=100]0;0", "# ?/?", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F800]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
+    for code in ["[>=100]0;0", "# ?/????", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F800]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
     {
         let formatted = Xlsx.NumberFormat{String.from(code)}.format("12.5")
         Swag.require(formatted.omitted and formatted.text == "12.5", Format.toString("format % produced %", code, formatted.text))
@@ -197,7 +205,7 @@ using Core, Viewers
 // Unsupported numeric display codes leave the stored value intact and name the limitation.
 #test
 {
-    let path = formattedWorkbookVariant("xl/styles/book.xml", "&quot;$&quot;#,##0.00", "# ?/?")
+    let path = formattedWorkbookVariant("xl/styles/book.xml", "&quot;$&quot;#,##0.00", "# ?/????")
     defer discard catch File.delete(path)
     let workbook = expect Xlsx.Workbook.load(path)
     Swag.require(workbook.omittedFormats == 1)

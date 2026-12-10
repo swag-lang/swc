@@ -28,7 +28,7 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
   Cover named font matching, rectangular selection and sheet-qualified addresses with producer
   fixtures.
-  Cover conditional number formats, fractions and localized dates. Keep
+  Cover conditional number formats and localized dates. Keep
   unsupported codes explicit.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets

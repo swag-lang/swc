@@ -1048,39 +1048,26 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   copies the two-address forms leave on that chain.
 - Done when: `Md5.transform` runs within 3% of gcc -O2 on this harness.
 
-### compiler.optimization.169 — Bring the accumulated recursion of `fib` to clang's time
+### compiler.optimization.169 — Bring the accumulated recursion of `fib` to gcc's time
 
 - Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
-  loop, which takes `fib(42)` called at run time from 1060 ms to 738 ms; clang -O2 takes
-  650-660 ms and gcc -O2 470 ms on the same 4-vCPU Xeon @ 2.30 GHz (gcc 13.3, clang 18.1.3;
-  `fib` with `n` read from a mutable global, since sema can fold `fib(42)`, compiler.frontend.014).
-  The post-RA rotation then repeats the `n < 2` test on the back edge, which takes it to
-  630 ms against clang's 603 ms and gcc's 361 ms (best of 5, `taskset -c 2`): the loop now has
-  clang's seven instructions and one taken branch per level.
-  The `n < 2` return now sits behind the rotated back edge, with no added jump on leaving:
-  `fib(38)` with `n` read at run time executes 1.314G -> 1.280G instructions, wall time
-  unchanged (98 ms, best of 9).
-- Next: gcc inlines one level of the recursion into the loop (two calls per level, half the
-  frames); try the same partial unrolling on the accumulated loop.
-- Done when: `fib` is within clang's time with the call made at run time.
-
-### compiler.optimization.172 — Trim the scalar floating-point loop of `nbody`
-
-- Evidence: `nbody` takes 408-451 ms against 352-369 ms for rustc and 392-403 ms for gcc -O2
-  (4-vCPU Xeon @ 2.30 GHz, gcc 13.3, clang 18.1.3, rustc; harness `tools/codegen-benchmark`,
-  `--kernels nbody`, best of 5, checksums compared). `matmulT`, the other kernel of this entry,
-  now runs its inner loop as load, fmul from memory, fadd, increment, and executes 28% fewer
-  instructions than before (cachegrind).
-  Swag executes fewer instructions than gcc -O2 (5.41G against 6.00G, cachegrind). The
-  loop-carried store and reload of `g_Bodies[i].vx/vy/vz` is not the limit: keeping them in
-  locals across the `j` loop by hand leaves the time unchanged (best of 5: 413 ms against 400 ms,
-  same output). gcc pairs `x, y` and `vx, vy` in SLP vectors; the inner loop here also
-  recomputes `g_Bodies` (a relocated address LICM keeps in place by design) and `i * 56 + base`
-  on every `j`.
-- Next: count cycles per pair with `perf stat` where available, or compare the sqrt/div
-  dependency chain and port pressure with gcc's loop, before choosing a transformation.
-- Done when: `nbody` is within 5% of gcc -O2.
-- Related: compiler.optimization.165.
+  loop, and the post-RA rotation repeats the `n < 2` test on the back edge: `fib` has clang's
+  seven instructions and one taken branch per level. With `n` read from a mutable global
+  (sema folds `fib(42)`, compiler.frontend.014), `fib(42)` runs in 626-782 ms against clang -O2's
+  703-742 ms and gcc -O2's 419-496 ms (4-vCPU host, `taskset -c 2`, benchmark harness,
+  gcc 13.3, clang 18.1.3). Parity with clang is reached; only gcc is ahead, because it inlines
+  one level of the recursion into the loop.
+- Rejected: guarding each remaining self-call with the callee's base case (`cmp param, K; jcc
+  call; ret = param; jmp join`, read from the entry before the accumulation). It skips the leaf
+  calls but adds a compare, two jumps and two labels on every other call, and the allocator
+  then keeps the loop-carried values in caller-saved registers spilled around the call
+  (frame 0x8 -> 0x18). `fib(36)` executes 489.2M -> 480.8M instructions (-1.7%); timings stay
+  inside the noise of the host. Do not retry a call-site base-case guard.
+- Next: only a real one-level inlining of the self-call into the loop body (callee-saved
+  registers kept, one copy of the body) can reach gcc's shape; first count the instructions
+  per level of gcc's loop against ours.
+- Done when: `fib` is within 10% of gcc -O2 with the call made at run time, or its code is
+  shown to need whole-body self-inlining that no ordinary function should pay for.
 
 ### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 

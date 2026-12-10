@@ -511,6 +511,7 @@ using Core, Gui, Viewers
     let rotatedGroup          = odgTestPackage("""<draw:g draw:transform="rotate(0.5)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Rotated group label</text:p></draw:rect></draw:g>""")
     let boundedGroup          = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm" svg:viewBox="0 0 400 200"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Bounded group label</text:p></draw:rect></draw:g>""")
     let transformed           = odgTestPackage("""<draw:rect draw:transform="rotate(0.5)" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Transformed label</text:p></draw:rect>""")
+    let transformedLine       = odgTestPackage("""<draw:line draw:transform="rotate(0.5)" svg:x1="1cm" svg:y1="1cm" svg:x2="4cm" svg:y2="3cm"/>""")
     let polygonDrawing        = expect Odg.load(polygon)
     let regularPolygonDrawing = expect Odg.load(regularPolygon)
     let sceneDrawing          = expect Odg.load(scene)
@@ -526,6 +527,7 @@ using Core, Gui, Viewers
     let rotatedGroupDrawing   = expect Odg.load(rotatedGroup)
     let boundedGroupDrawing   = expect Odg.load(boundedGroup)
     let transformedDrawing    = expect Odg.load(transformed)
+    let transformedLineDrawing = expect Odg.load(transformedLine)
     let polygonPage           = polygonDrawing.slides[0]
     let regularPolygonPage    = regularPolygonDrawing.slides[0]
     let scenePage             = sceneDrawing.slides[0]
@@ -594,6 +596,11 @@ using Core, Gui, Viewers
                  not transformedDrawing.slides[0].shapes[0].positioned and
                  transformedDrawing.slides[0].shapes[0].unsupported and
                  Utf8.contains(transformedDrawing.slides[0].readingHtml(), "Transformed label"))
+    Swag.require(transformedLineDrawing.slides[0].simplified and
+                 transformedLineDrawing.slides[0].shapes.count == 1 and
+                 not transformedLineDrawing.slides[0].shapes[0].positioned and
+                 transformedLineDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(transformedLineDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
 }
 
 // LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.

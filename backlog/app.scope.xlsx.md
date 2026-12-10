@@ -41,9 +41,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 
 - Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-  has 18 sheets and 42 rules. Products3 uses conditions combining dates, text and values,
-  including `MONTH(TODAY())`. Customers2 uses a Boolean cell reference. The double underline
-  on Compare to totals renders as a single underline.
+  has 18 sheets and 42 rules. Products3 combines dates, text and values, including
+  `MONTH(TODAY())`. Products1 uses literal text and numeric criteria, and Products2
+  compares displayed cells with stored values in adjacent columns.
 - Next: compare additional differential styles and restricted conditions. Keep arbitrary
   workbook formulas inert and report omitted rules.
 - Done when: supported rules have focused fixtures and omitted rules are explicitly reported.

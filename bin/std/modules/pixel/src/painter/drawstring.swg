@@ -26,6 +26,7 @@ enum UnderlineStyle
     None          // Draw no decoration.
     Underline     // Draw a line below the baseline.
     Strikeout     // Draw a line through the glyphs.
+    DoubleUnderline // Draw two lines below the baseline.
 }
 
 // Configures face, outline, glow, shadow, and bevel effects for MSDF text.
@@ -1020,9 +1021,14 @@ impl Painter
                 let yUnder = y - (shaped.metrics.ascent * zoom / 2)
                 .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
 
-            case .Underline:
+            case .Underline, .DoubleUnderline:
                 let yUnder = y - font.underlinePos
                 .drawLine(drawLeft, yUnder, drawLeft + shaped.metrics.width * zoom, yUnder, pen)
+                if under == .DoubleUnderline
+                {
+                    let second = yUnder + Math.max(Math.floor(font.underlineSize), 1) + 1
+                    .drawLine(drawLeft, second, drawLeft + shaped.metrics.width * zoom, second, pen)
+                }
 
             case .None:
                 break

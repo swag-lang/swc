@@ -9,6 +9,7 @@ private enum ConditionalExpressionKind
     EvenRow
     OddRow
     Compare
+    BooleanCell
 }
 
 private struct ConditionalReference
@@ -61,7 +62,7 @@ private func conditionalReference(source: string)->ConditionalReference fail
     return result
 }
 
-// Compile only bounded row parity and comparisons of two cached cell values.
+// Compile bounded row parity, cached Boolean references and comparisons of cached values.
 func parseConditionalExpression(source: string)->ConditionalExpression
 {
     var result: #returntype
@@ -120,10 +121,12 @@ func parseConditionalExpression(source: string)->ConditionalExpression
         return result
     }
 
+    result.left = catch conditionalReference(text) { return {}; }
+    result.kind = .BooleanCell
     return result
 }
 
-private func conditionalValue(reference: ConditionalReference, address, anchor: Address, sheet: *const Sheet)->f64
+private func referencedCell(reference: ConditionalReference, address, anchor: Address, sheet: *const Sheet)->maybe *const Cell
 {
     var row = cast(s64, reference.address.row)
     var column = cast(s64, reference.address.column)
@@ -139,15 +142,10 @@ private func conditionalValue(reference: ConditionalReference, address, anchor: 
 
     if row < 0 or row >= sheet.rowCount or column < 0 or column >= cast(s64, sheet.columns.count)
     {
-        return Swag.F64.NaN
+        return null
     }
 
-    if let cell = sheet.cellAt({cast(u32, row), cast(u32, column)})
-    {
-        return cell.numeric ? cell.number : Swag.F64.NaN
-    }
-
-    return Swag.F64.NaN
+    return sheet.cellAt({cast(u32, row), cast(u32, column)})
 }
 
 impl ConditionalExpression
@@ -161,10 +159,24 @@ impl ConditionalExpression
         case .None: return false
         case .EvenRow: return address.row % 2 == 1
         case .OddRow: return address.row % 2 == 0
+        case .BooleanCell:
+            if let cell = referencedCell(.left, address, anchor, sheet)
+            {
+                return cell.boolean and cell.number != 0
+            }
+
+            return false
+
         case .Compare:
-            let left = conditionalValue(.left, address, anchor, sheet)
-            let right = conditionalValue(.right, address, anchor, sheet) * .factor
-            return Math.isFinite(left) and Math.isFinite(right) and compareConditionalValues(.op, left, right)
+            let left = referencedCell(.left, address, anchor, sheet)
+            let right = referencedCell(.right, address, anchor, sheet)
+            if not left or not right or not left.numeric or not right.numeric
+            {
+                return false
+            }
+
+            let scaled = right.number * .factor
+            return Math.isFinite(left.number) and Math.isFinite(scaled) and compareConditionalValues(.op, left.number, scaled)
         }
     }
 }

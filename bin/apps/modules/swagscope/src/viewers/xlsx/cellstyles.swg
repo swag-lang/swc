@@ -123,7 +123,8 @@ impl CellStyles
                     {
                         let value = token.attribute("val") orelse "single"
                         font.underline = value != "none"
-                        font.limited   = font.limited or (value != "none" and value != "single")
+                        font.doubleUnderline = value == "double"
+                        font.limited   = font.limited or (value != "none" and value != "single" and value != "double")
                     }
                     else if token.isElement("sz")
                     {

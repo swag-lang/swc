@@ -89,8 +89,8 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
                 else if token.isElement("u")
                 {
                     let kind = token.attribute("val") orelse "single"
-                    style.underline = kind == "none" or kind == "0" ? 0 : 1
-                    style.limited = style.limited or (kind != "single" and kind != "none" and kind != "0")
+                    style.underline = kind == "none" or kind == "0" ? 0 : kind == "double" ? 2 : 1
+                    style.limited = style.limited or (kind != "single" and kind != "double" and kind != "none" and kind != "0")
                 }
                 else if token.isElement("color")
                 {
@@ -176,6 +176,7 @@ impl DifferentialStyle
         if .underline >= 0
         {
             font.underline = .underline != 0
+            font.doubleUnderline = .underline == 2
         }
 
         if .fontColor

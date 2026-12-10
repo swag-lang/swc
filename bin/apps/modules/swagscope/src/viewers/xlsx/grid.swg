@@ -597,7 +597,7 @@ impl Grid
             }
         }
 
-        let available = not cell.numeric and not reserved and textWidth >= 0 ? textWidth : rect.width
+        let available = not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : rect.width
         let fontCache = painter.renderer().fontCache()
         let font      = look.font.create(.theme(), fontCache)
         var indent    = 0.0_f32
@@ -704,7 +704,8 @@ impl Grid
         .scratch.compute()
         for ref chunk in .scratch.chunks
         {
-            chunk.under = look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
+            chunk.under = look.font.doubleUnderline ? .DoubleUnderline :
+                          look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
         }
 
         var format: RichStringFormat
@@ -727,7 +728,7 @@ impl Grid
 
         var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
-        if row and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
+        if row and not visual.fill and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
         {
             let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
             if painted > width

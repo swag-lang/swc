@@ -173,9 +173,10 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
         }
     }
 
-    let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : 0
+    let boolean = kind == "b" and (value == "0" or value == "1")
+    let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
     row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
-                       formula: result.storeCellString(formula), style: style, numeric: numericCell, general: general})
+                       formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean, general: general})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults)->String fail

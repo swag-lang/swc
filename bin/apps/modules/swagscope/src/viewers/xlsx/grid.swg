@@ -731,8 +731,98 @@ impl Grid
         painter.fillRect(rect.x - edge, rect.y - edge, rect.width + edge * 2, rect.height + edge * 2, Color.fromArgb(fill))
     }
 
+    mtd paintInheritedBlanks(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32, borders: bool)
+    {
+        if firstColumn > lastColumn
+        {
+            return
+        }
+
+        let sheet = unwrap .sheet
+        var hasColumnStyle = false
+        for column in firstColumn until lastColumn + 1 where sheet.columns[column].style != 0
+        {
+            hasColumnStyle = true
+            break
+        }
+
+        var row = firstRow
+        var index = sheet.findRow(row)
+        while row <= lastRow
+        {
+            while index < sheet.rows.count and sheet.rows[index].index < row
+            {
+                index += 1
+            }
+
+            var rowStyle = Swag.U32.Max
+            var cells: [..] const Cell = []
+            if index < sheet.rows.count and sheet.rows[index].index == row
+            {
+                let stored = ref sheet.rows[index]
+                rowStyle = stored.defaultStyle
+                cells    = stored.cells.toSlice()
+            }
+
+            if rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle)
+            {
+                var cellIndex = 0_u64
+                for column in firstColumn until lastColumn + 1
+                {
+                    let style = rowStyle != Swag.U32.Max ? rowStyle : sheet.columns[column].style
+                    if not style
+                    {
+                        continue
+                    }
+
+                    while cellIndex < cells.count and cells[cellIndex].column < column
+                    {
+                        cellIndex += 1
+                    }
+
+                    if cellIndex < cells.count and cells[cellIndex].column == column
+                    {
+                        continue
+                    }
+
+                    let look = .styles.look(style)
+                    if borders ? not look.hasBorder() : not look.fill
+                    {
+                        continue
+                    }
+
+                    let address = Address{row, column}
+                    let range = .mergedRange(address)
+                    if range.first.row != range.last.row or range.first.column != range.last.column
+                    {
+                        continue
+                    }
+
+                    let rect = .cellRect(address, address)
+                    if borders and rect.width > 0 and rect.height > 0
+                    {
+                        look.paintBorders(painter, rect)
+                    }
+                    else if not borders
+                    {
+                        .paintSolidFill(painter, rect, look.fill)
+                    }
+                }
+            }
+
+            let next = .nextRow(row)
+            if next <= row
+            {
+                break
+            }
+
+            row = next
+        }
+    }
+
     mtd paintFills(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
     {
+        .paintInheritedBlanks(painter, firstRow, lastRow, firstColumn, lastColumn, borders: false)
         let sheet = unwrap .sheet
         var row   = firstRow
         while row <= lastRow
@@ -767,11 +857,7 @@ impl Grid
                                         range.first.column <= lastColumn
         {
             let rect = .cellRect(range.first, range.last)
-            var fill = 0_u32
-            if let cell = sheet.cellAt(range.first)
-            {
-                fill = .styles.look(cell.style).fill
-            }
+            let fill = .styles.look(sheet.styleAt(range.first)).fill
 
             if fill
             {
@@ -790,16 +876,14 @@ impl Grid
 
     mtd paintBorders(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
     {
+        .paintInheritedBlanks(painter, firstRow, lastRow, firstColumn, lastColumn, borders: true)
         let sheet = unwrap .sheet
         for range in sheet.merges where range.last.row >= firstRow and
                                         range.first.row <= lastRow and
                                         range.last.column >= firstColumn and
                                         range.first.column <= lastColumn
         {
-            if let cell = sheet.cellAt(range.first)
-            {
-                .styles.look(cell.style).paintBorders(painter, .cellRect(range.first, range.last))
-            }
+            .styles.look(sheet.styleAt(range.first)).paintBorders(painter, .cellRect(range.first, range.last))
         }
 
         var row = firstRow

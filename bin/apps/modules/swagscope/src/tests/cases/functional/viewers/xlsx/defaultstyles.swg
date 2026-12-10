@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Gui, Viewers
+using Core, Gui, Gui.Testing, Viewers
 
 // Real producer defaults supply number formatting and paint to cells without a direct style.
 #test
@@ -54,4 +54,30 @@ using Core, Gui, Viewers
         discard catch Xlsx.SheetStyleDefaults.parse(column) into error
         Swag.require(error.value() is Errors.InvalidFormatError)
     }
+}
+
+// Paint blank cells from sparse producer defaults without adding cells to the worksheet.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.inherited-blank.xlsx"), false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    let frame  = host.render(window)
+
+    struct Case {address: Xlsx.Address; color: u32}
+    let cases = [Case{{1, 1}, 0xFFA9DFC2}, Case{{1, 2}, 0xFFFFFFFF}, Case{{1, 3}, 0xFFA9DFC2},
+                 Case{{4, 0}, 0xFFBFCBFF}, Case{{4, 1}, 0xFFFFFFFF}, Case{{4, 3}, 0xFFBFCBFF},
+                 Case{{4, 4}, 0xFFFFD284}, Case{{5, 1}, 0xFFA9DFC2}]
+    for item in cases
+    {
+        let rect = grid.cellRect(item.address, item.address)
+        let point = grid.localToSurface(Math.Point{rect.right() - 3, rect.y + 3})
+        Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == item.color)
+    }
+
+    Swag.require(sheet.rows.count == 3 and sheet.cells == 5)
+    Swag.require(not sheet.cellAt({1, 1}) and not sheet.cellAt({4, 3}))
+    Swag.require(sheet.cellAt({4, 1})!.style != sheet.styleAt({4, 3}))
 }

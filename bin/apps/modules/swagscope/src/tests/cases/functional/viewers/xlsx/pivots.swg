@@ -402,3 +402,47 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     discard first.resolve("PivotStyleLight16", ref red)
     Swag.require(checked and first.styles.count == 1 and second.styles.count == 1)
 }
+
+// Calc stores the measure as references into shared numeric items. The grand average is weighted.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pivot.average.xlsx"), false)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let sheet = ref panel.workbook.sheets[2]
+    let pivot = ref sheet.pivots[0]
+    Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.measures[0].kind == .Average)
+    Swag.require(pivot.cache.choices[1].label == "2022-11-12")
+
+    panel.requestPivotPage(2, 0, [0_u32, 1, 2], true)
+    panel.pivotLoad.task.wait()
+    host.pump()
+    host.finishAnimations()
+    Swag.require(not panel.pivotLoad.started and pivot.pageEdited and pivot.pageChoices.count == 3)
+    Swag.require(sheet.cellAt({3, 0})!.text == "x" and sheet.cellAt({3, 1})!.number == 16.5)
+    Swag.require(sheet.cellAt({4, 0})!.text == "z" and sheet.cellAt({4, 1})!.number == 33)
+    Swag.require(sheet.cellAt({5, 1})!.number == 22)
+}
+
+// Numeric counts and extrema ignore text and missing values.
+#test
+{
+    var plan: Xlsx.PivotCachePlan
+    plan.fields = 3
+    plan.rowFields = [0_u32, 1]
+    plan.groups.add(0)
+    plan.choices.add({item: 0})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .CountNumbers})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Minimum})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Maximum})
+    let records = """
+        <pivotCacheRecords>
+          <r><x v='0'/><x v='0'/><n v='12'/></r>
+          <r><x v='0'/><x v='0'/><n v='5'/></r>
+          <r><x v='0'/><x v='0'/><s v='123'/></r>
+          <r><x v='0'/><x v='0'/><m/></r>
+        </pivotCacheRecords>"""
+    let values = expect Xlsx.readPivotCacheTotals(records, ref plan)
+    Swag.require(values.values[0].number(.CountNumbers) == 2 and
+                 values.values[1].number(.Minimum) == 5 and values.values[2].number(.Maximum) == 12)
+}

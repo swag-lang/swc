@@ -526,7 +526,7 @@ impl SavedPivot
         let first = .groups[0].first
         let width = .cache.measures.count
         let label = .cache.choices[.status].label.toString()
-        var grand: Array!{f64}
+        var grand: Array!{PivotMeasureValue}
         grand.resize(width)
         var hasRecords = false
         for group, index in .groups where .selected == Swag.U32.Max or .selected == index
@@ -538,10 +538,10 @@ impl SavedPivot
             }
 
             hasRecords = true
-            let values = .totals.numbers.toSlice()[bucket * width until (bucket + 1) * width]
+            let values = .totals.values.toSlice()[bucket * width until (bucket + 1) * width]
             for value, measure in values
             {
-                grand[measure] += value
+                grand[measure].add(value, .cache.measures[measure].kind)
             }
 
             var detailRow = Swag.U32.Max
@@ -620,7 +620,7 @@ impl SavedPivot
         let first = .groups[0].first
         let width = .cache.measures.count
         let left  = .range.first.column
-        var totals, values: Array!{f64}
+        var totals, values: Array!{PivotMeasureValue}
         totals.resize(width)
         values.resize(width)
         let groups = .cache.groups.count
@@ -628,7 +628,7 @@ impl SavedPivot
         {
             for index in values.count
             {
-                values[index] = 0
+                values[index] = {}
             }
 
             for member in .pageChoices
@@ -636,13 +636,13 @@ impl SavedPivot
                 let bucket = member * groups + index
                 for measure in width
                 {
-                    values[measure] += .totals.numbers[bucket * width + measure]
+                    values[measure].add(.totals.values[bucket * width + measure], .cache.measures[measure].kind)
                 }
             }
 
             for value, measure in values
             {
-                totals[measure] += value
+                totals[measure].add(value, .cache.measures[measure].kind)
             }
 
             // Reuse a saved body row for each style, including groups absent from the saved page.
@@ -682,7 +682,7 @@ impl SavedPivot
         return result
     }
 
-    private mtd writePivotNumbers(cells: *Array!{Cell}, values: [..] const f64, formats: *const CellFormats)
+    private mtd writePivotNumbers(cells: *Array!{Cell}, values: [..] const PivotMeasureValue, formats: *const CellFormats)
     {
         let left = .range.first.column
         var position = 0_u64
@@ -714,9 +714,15 @@ impl SavedPivot
             cell.boolean = false
             cell.calendarDate = false
             cell.general = false
-            if index < values.count and (not measure.count or values[index] != 0)
+            if index < values.count and values[index].hasNumber(measure.kind)
             {
-                let value = values[index]
+                let value = values[index].number(measure.kind)
+                if not Math.isFinite(value)
+                {
+                    cell.text = "#NUM!"
+                    continue
+                }
+
                 let raw = generalNumber(value)
                 let display = catch formats.format(raw, cell.style) orelse formatGeneral(raw)
                 let text = display.text.toString()

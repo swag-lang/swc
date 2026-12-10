@@ -733,3 +733,9 @@ data; they have no external data or assets and are covered by this repository's 
 The JPEG 2000 primary picture and its declared rotation are unchanged. The Scope
 test verifies the exact raster of the smaller native resolution level.
 SHA-256 `9af3188f2adaabd12eccb41fbb4fb6ad400831cbd2a761723580ea6d8e804910`.
+
+## viewer.pivot.average.xlsx
+
+- Source: Apache POI's [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx).
+- Modified in LibreOffice Calc. Cell E3 of `Tabelle1` was changed to `x` to give the first row group two source records. The `Tabelle3` pivot measure was changed to Average, refreshed and saved as XLSX.
+- License: [Apache License 2.0](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/legal/LICENSE).

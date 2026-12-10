@@ -175,6 +175,8 @@ struct Sheet
     pictures:         Array!{WorksheetPicture}
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
+    sparklines:       Array!{Sparkline}
+    sparklineGroups:  Array!{SparklineGroup}
     visualRules:      Array!{VisualRule}
     hasDifferentialStyles: bool
     hasNamedStyles:   bool

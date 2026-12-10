@@ -215,3 +215,11 @@ Reading and inspecting Excel workbooks in XLSX format.
 - The regression checks explicit marker suppression, an authored line width and color,
   distinct chart and axis titles, and ordinal categories. Automatic axes and smoothed
   segments still need comparison.
+
+### app.scope.xlsx.016 — Render saved worksheet sparklines
+
+- In [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers display ten four-column sparklines at G3:G12 of Basic features, using the red,
+  green and gold roles declared by the group. Scope draws the indexed red low marker. Calc shows
+  that marker in black. Both keep G13 empty because its saved destination has no source range.
+- The regression checks an otherwise empty destination, a signed column and a line with markers
+  and a spanned blank. Date-axis spacing and recalculation after sheet filters still need comparison.

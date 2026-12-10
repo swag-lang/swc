@@ -1767,6 +1767,16 @@ impl IWnd for Grid
             .paintRectangle(painter, data, colors.arc)
         }
 
+        if not sheet.sparklines.isEmpty()
+        {
+            if sheet.frozenRows
+            {
+                .paintSparklines(painter, data, 0, sheet.frozenRows - 1, firstColumn, lastColumn)
+            }
+
+            .paintSparklines(painter, data, Math.max(firstRow, sheet.frozenRows), lastRow, firstColumn, lastColumn)
+        }
+
         .pictures.paint(me, painter, data)
         .paintFilterHeaders(painter, data)
         .paintValidationButton(painter, data)

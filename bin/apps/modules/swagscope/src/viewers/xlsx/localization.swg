@@ -11,6 +11,7 @@ struct Texts
     ui_CopyCell:           string = "Copy Cell Value"
     ui_FilterColumn:       string = "Filter Column %"
     ui_FilterValue:        string = "Enter a cell value to keep matching rows. Leave empty to clear this filter."
+    ui_SavedFilterVisibility: string = "This workbook uses a filter type that Swag Scope cannot edit. The saved row visibility is preserved."
     ui_ApplyFilter:        string = "Apply Filter"
     ui_GoToCell:           string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"

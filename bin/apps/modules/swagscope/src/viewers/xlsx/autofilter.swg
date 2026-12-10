@@ -8,7 +8,9 @@ const FilterControlWidth = 19.0_f32
 private struct ColumnFilter
 {
     column: u32
-    value:  String
+    values: Array!{String}
+    blanks: bool
+    savedVisibilityOnly: bool
 }
 
 struct WorksheetFilter
@@ -31,37 +33,117 @@ impl WorksheetFilter
     {
         for ref criterion in .criteria where criterion.column == column
         {
-            return criterion.value.toString()
+            if criterion.values.count == 1 and not criterion.blanks
+            {
+                return criterion.values[0]
+            }
+
+            return ""
         }
 
         return ""
     }
 
+    mtd const active(column: u32)->bool
+    {
+        for ref criterion in .criteria where criterion.column == column
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd const usesSavedVisibility(column: u32)->bool
+    {
+        for ref criterion in .criteria where criterion.column == column
+        {
+            return criterion.savedVisibilityOnly
+        }
+
+        return false
+    }
+
     mtd setValue(column: u32, value: string)
     {
-        if not .isHeader({.first.row, column})
+        if not .isHeader({.first.row, column}) or .usesSavedVisibility(column)
         {
             return
         }
 
         for ref criterion, index in .criteria where criterion.column == column
         {
-            if value.count
-            {
-                criterion.value = value
-            }
-            else
-            {
-                .criteria.removeAt(index)
-            }
-
-            return
+            .criteria.removeAt(index)
+            break
         }
 
         if value.count
         {
-            .criteria.add(ColumnFilter{column, String.from(value)})
+            var criterion = ColumnFilter{column: column}
+            criterion.values.add(String.from(value))
+            .criteria.add(#move criterion)
         }
+    }
+
+    mtd readColumn(scan: *Package.Scanner, offset: u32)
+    {
+        var criterion = ColumnFilter{column: .first.column + offset}
+        var recognized = false
+        var token: Package.Token
+        while scan.next(ref token)
+        {
+            if token.kind == .End and token.isElement("filterColumn")
+            {
+                break
+            }
+
+            if token.kind != .Start
+            {
+                continue
+            }
+
+            if token.isElement("filters")
+            {
+                recognized = true
+                criterion.blanks = token.attribute("blank") == "1" or token.attribute("blank") == "true"
+            }
+            else if token.isElement("filter")
+            {
+                if let value = token.attribute("val")
+                {
+                    if value.count
+                    {
+                        criterion.values.add(String.from(value))
+                    }
+                    else
+                    {
+                        criterion.blanks = true
+                    }
+                }
+            }
+            else if not token.isElement("extLst")
+            {
+                criterion.savedVisibilityOnly = true
+            }
+        }
+
+        if .enabled and offset <= .last.column - .first.column and
+           (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty())))
+        {
+            .criteria.add(#move criterion)
+        }
+    }
+
+    // XLSX writes filter exclusions and manually hidden rows using the same flag. Only
+    // attribute a hidden row to the saved filter when the supported criteria reject it.
+    mtd const hidOnSave(row: *const Row)->bool
+    {
+        for ref criterion in .criteria where criterion.savedVisibilityOnly
+        {
+            return false
+        }
+
+        return not .accepts(row.index, row)
     }
 
     mtd const accepts(index: u32, row: maybe *const Row)->bool
@@ -71,18 +153,31 @@ impl WorksheetFilter
             return true
         }
 
-        if not row
+        for ref criterion in .criteria where not criterion.savedVisibilityOnly
         {
-            return false
-        }
-
-        for ref criterion in .criteria
-        {
-            var match = false
-            for ref cell in row.cells where cell.column == criterion.column
+            var text = ""
+            if row
             {
-                match = not cell.covered and Utf8.compare(cell.text, criterion.value.toString(), .UnicodeNoCase) == 0
-                break
+                for ref cell in row.cells where cell.column == criterion.column and not cell.covered
+                {
+                    text = cell.text
+                    break
+                }
+            }
+
+            if not text.count and criterion.blanks
+            {
+                continue
+            }
+
+            var match = false
+            for ref value in criterion.values
+            {
+                if Utf8.compare(text, value.toString(), .UnicodeNoCase) == 0
+                {
+                    match = true
+                    break
+                }
             }
 
             if not match
@@ -195,7 +290,7 @@ impl Grid
                 continue
             }
 
-            let active = range.value(column).count != 0
+            let active = range.active(column)
             let size   = Math.max(button.width - 6, 4)
             let icon   = .theme().icon(active ? .Filter : .ChevronDown, size)
             painter.pushClippingRect(pane)
@@ -209,7 +304,7 @@ impl Grid
     mtd setColumnFilter(column: u32, value: string)
     {
         let sheet = unwrap .sheet
-        if sheet.autoFilter.value(column) == value
+        if sheet.autoFilter.usesSavedVisibility(column) or (not sheet.autoFilter.active(column) and not value.count)
         {
             return
         }
@@ -231,6 +326,12 @@ impl Grid
     mtd editColumnFilter(column: u32)
     {
         let sheet = unwrap .sheet
+        if sheet.autoFilter.usesSavedVisibility(column)
+        {
+            MessageDlg.ok(unwrap .surface, texts().ui_SavedFilterVisibility)
+            return
+        }
+
         let dialog = EditDlg.createSingleLine(unwrap .surface,
                                               {title: Format.toString(texts().ui_FilterColumn, columnName(column)),
                                                message: texts().ui_FilterValue,

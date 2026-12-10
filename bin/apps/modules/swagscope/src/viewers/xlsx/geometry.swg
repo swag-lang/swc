@@ -69,6 +69,23 @@ impl Sheet
             else if token.isElement("autoFilter")
             {
                 .readAutoFilter(token.attribute("ref") orelse "")
+                if not token.empty
+                {
+                    while scan.next(ref token)
+                    {
+                        if token.kind == .End and token.isElement("autoFilter")
+                        {
+                            break
+                        }
+
+                        if token.kind == .Start and token.isElement("filterColumn") and not token.empty
+                        {
+                            let offset = catch StrConv.toU32(token.attribute("colId") orelse "") orelse Swag.U32.Max
+                            .autoFilter.readColumn(ref scan, offset)
+                        }
+                    }
+                }
+
                 if .autoFilter.enabled
                 {
                     columnCount = Math.max(columnCount, .autoFilter.last.column + 1)
@@ -178,6 +195,11 @@ impl Sheet
                 }
 
                 row.hidden    = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
+                if row.hidden and .autoFilter.hidOnSave(row)
+                {
+                    row.hidden = false
+                }
+
                 .hiddenRanges = .hiddenRanges or row.hidden or row.height == 0
                 rowIndex      += 1
             }

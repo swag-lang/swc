@@ -72,3 +72,42 @@ using Core, Gui, Gui.Testing, Viewers
 
     Swag.require(window.searchMatches.count == 2)
 }
+
+// Saved selection filters compose across columns and distinguish blanks from hidden rows.
+#test
+{
+    let source = """
+                 <worksheet>
+                   <sheetData>
+                     <row r='1'><c r='B1' t='inlineStr'><is><t>Country</t></is></c><c r='C1' t='inlineStr'><is><t>Group</t></is></c></row>
+                     <row r='2'><c r='B2' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='C2' t='inlineStr'><is><t>Coast</t></is></c></row>
+                     <row r='3' hidden='1'><c r='B3' t='inlineStr'><is><t>World</t></is></c></row>
+                     <row r='4'><c r='B4' t='inlineStr'><is><t>Panama</t></is></c></row>
+                     <row r='5' hidden='1'><c r='B5' t='inlineStr'><is><t>Panama</t></is></c></row>
+                     <row r='6'><c r='B6' t='inlineStr'><is><t>Panama</t></is></c><c r='C6' t='inlineStr'><is><t>Mountain</t></is></c></row>
+                   </sheetData>
+                   <autoFilter ref='B1:C6'>
+                     <filterColumn colId='0'><filters><filter val='COSTA RICA'/><filter val='Panama'/></filters></filterColumn>
+                     <filterColumn colId='1'><filters blank='1'><filter val='Coast'/></filters></filterColumn>
+                   </autoFilter>
+                 </worksheet>
+                 """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let filter = ref (unwrap grid.sheet).autoFilter
+    Swag.require(not filter.active(0) and filter.active(1) and filter.active(2))
+    Swag.require(grid.rowOffsets[1] < grid.rowOffsets[2])
+    Swag.require(grid.rowOffsets[2] == grid.rowOffsets[3])
+    Swag.require(grid.rowOffsets[3] < grid.rowOffsets[4])
+    Swag.require(grid.rowOffsets[4] == grid.rowOffsets[5] and grid.rowOffsets[5] == grid.rowOffsets[6])
+
+    grid.setColumnFilter(1, "")
+    Swag.require(not filter.active(1) and filter.active(2) and grid.rowOffsets[2] < grid.rowOffsets[3])
+    grid.setColumnFilter(2, "")
+    Swag.require(grid.rowOffsets[4] == grid.rowOffsets[5] and grid.rowOffsets[5] < grid.rowOffsets[6])
+}

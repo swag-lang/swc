@@ -181,7 +181,7 @@ impl Sheet
             for cell in row.cells where not .columns[cell.column].authored
             {
                 var characters = 0_u64
-                Utf8.visitRunes(cell.text.toString())
+                Utf8.visitRunes(cell.text)
                 {
                     characters += 1
                 }

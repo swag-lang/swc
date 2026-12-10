@@ -49,7 +49,7 @@ using Core, Gui, Viewers
     {
         for row in sheet.rows
         {
-            for cell in row.cells where not cell.formula.isEmpty()
+            for cell in row.cells where cell.formula.count
             {
                 formulas += 1
             }

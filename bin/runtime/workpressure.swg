@@ -15,6 +15,14 @@ struct WorkPressure
     availableCommitBytes: u64
 }
 
+// Returns available physical memory in bytes and whether the host supplied the value.
+#[Swag.NoDoc]
+func availablePhysicalMemory()->{bytes: u64, valid: bool}
+{
+    let sample = __hostWorkPressure()
+    return {sample.availableBytes, sample.memoryValid}
+}
+
 // Stateful admission policy, separated from host sampling so pressure transitions are testable.
 #[Swag.NoDoc]
 struct BackgroundBudget

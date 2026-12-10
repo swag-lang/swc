@@ -340,7 +340,7 @@ impl Grid
 
         if let cell = .sheet!.cellAt(.selected)
         {
-            return cell.text
+            return String.from(cell.text)
         }
 
         return {}
@@ -401,7 +401,7 @@ impl Grid
         let range = .mergedRange(address)
         if let cell = .sheet!.cellAt(range.first)
         {
-            let text  = cell.text.toString()
+            let text  = cell.text
             var count = Math.min(text.count, 512)
             while count < text.count and count > 0 and (text[count] & 0xC0) == 0x80
             {
@@ -438,7 +438,7 @@ impl Grid
 
         // The cell's text goes straight into the reused rich string, cut at a character boundary
         // far beyond any visible width, so a paint copies no cell into a string of its own.
-        let raw   = cell.text.toString()
+        let raw   = cell.text
         var count = Math.min(raw.count, 4096)
         while count < raw.count and count > 0 and (raw[count] & 0xC0) == 0x80
         {
@@ -789,7 +789,7 @@ impl IWnd for Grid
                     var available = rect.width
                     let look      = .styles.look(cell.style)
                     if not cell.numeric and
-                       not cell.text.isEmpty() and
+                       cell.text.count and
                        not look.alignment.wrap and
                        (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
                        not look.fill and
@@ -800,7 +800,7 @@ impl IWnd for Grid
                         while next < cells.count
                         {
                             let nextLook = .styles.look(cells[next].style)
-                            if not cells[next].text.isEmpty() or
+                            if cells[next].text.count or
                                cells[next].merge != Swag.U32.Max or
                                nextLook.fill or
                                nextLook.hasBorder()
@@ -896,7 +896,9 @@ impl IWnd for Grid
         if sheet.frozenColumns
         {
             painter.pushClippingRect(data)
-            let frozenBand = Math.Rectangle{HeaderWidth, HeaderHeight, .frozenWidth(), Math.max(client.height - HeaderHeight, 0)}
+            // The frozen rows already painted the intersection of both panes.
+            let top = HeaderHeight + cast(f32, .frozenOffset())
+            let frozenBand = Math.Rectangle{HeaderWidth, top, .frozenWidth(), Math.max(client.height - top, 0)}
             painter.fillRect(frozenBand, paper)
             row = firstRow
             while row <= lastRow

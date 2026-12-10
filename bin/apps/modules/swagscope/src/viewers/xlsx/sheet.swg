@@ -6,8 +6,8 @@ using Core
 struct Cell
 {
     column:  u32
-    text:    String
-    formula: String
+    text:    string = ""     // Borrowed from the owning sheet.
+    formula: string = ""     // Borrowed from the owning sheet.
     style:   u32
     numeric: bool
     merge:   u32 = Swag.U32.Max
@@ -130,10 +130,24 @@ struct Sheet
     hiddenRanges:     bool
     frozenRows:       u32
     frozenColumns:    u32
+    private cellStrings = ConcatBuffer{granularity: 64 * 1024}
 }
 
 impl Sheet
 {
+    // Appends text to stable sheet-owned storage and returns a borrow for a cell.
+    mtd storeCellString(value: string)->string
+    {
+        if not value.count
+        {
+            return ""
+        }
+
+        let storage = .cellStrings.reserveInPlace(value.count)
+        Memory.copy(storage, value.buffer, value.count)
+        return Swag.makeString(storage, value.count)
+    }
+
     mtd const details()->String
     {
         var result = Format.toString(.cells == 1 ? texts().ui_Cell : texts().ui_Cells, .cells)
@@ -185,6 +199,9 @@ impl Sheet
 
         return null
     }
+
+    // Reflow builds an HTML document in memory. The grid paints only the visible rows.
+    mtd const canReadAsText()->bool => .readingBytes <= 32 * 1024 * 1024
 
     // A theme-aware reflow remains available when the authored grid is not the desired reading mode.
     mtd const readingHtml(includeHidden = false)->String

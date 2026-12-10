@@ -32,6 +32,8 @@ private struct Reader
     sheet:            Xlsx.Sheet
     row:              Xlsx.Row
     cell:             Xlsx.Cell
+    cellText:         String
+    cellFormula:      String
     columnDefaults:   [512] u32
     rowDefault:       u32 = Swag.U32.Max
     rowIndex:         u32
@@ -157,7 +159,8 @@ private impl Reader
             .cell.style = .columnIndex < 512 ? .columnDefaults[.columnIndex] : 0
         }
 
-        .cell.formula = token.attribute("formula") orelse ""
+        .cellText.clear()
+        .cellFormula = token.attribute("formula") orelse ""
         .kind         = token.attribute("value-type") orelse ""
         .value        = token.attribute("string-value") orelse token.attribute("value") orelse token.attribute("date-value") orelse token.attribute("time-value") orelse token.attribute("boolean-value") orelse ""
         .cell.numeric = .kind == "float" or
@@ -176,25 +179,25 @@ private impl Reader
     {
         if not .paragraphs
         {
-            .cell.text = .value
+            .cellText = .value
             if .kind == "boolean"
             {
-                .cell.text = .value == "true" or .value == "1" ? Xlsx.texts().ui_True : Xlsx.texts().ui_False
+                .cellText = .value == "true" or .value == "1" ? Xlsx.texts().ui_True : Xlsx.texts().ui_False
             }
         }
 
-        if .cell.text.isEmpty() and not .cell.formula.isEmpty()
+        if .cellText.isEmpty() and not .cellFormula.isEmpty()
         {
-            .cell.text = .cell.formula
+            .cellText = .cellFormula
         }
 
-        if .cell.text.count > 1024 * 1024 or .cell.formula.count > 64 * 1024
+        if .cellText.count > 1024 * 1024 or .cellFormula.count > 64 * 1024
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
 
         let look    = .styles.cells.look(.cell.style)
-        let content = not .cell.text.isEmpty() or not .cell.formula.isEmpty() or .spanColumns > 1 or .spanRows > 1
+        let content = not .cellText.isEmpty() or not .cellFormula.isEmpty() or .spanColumns > 1 or .spanRows > 1
         let paint   = look.fill != 0 or look.hasBorder()
         if not .covered
         {
@@ -211,6 +214,8 @@ private impl Reader
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
 
+            .cell.text    = .sheet.storeCellString(.cellText)
+            .cell.formula = .sheet.storeCellString(.cellFormula)
             let count = .columnIndex < 512 ? Math.min(.cellRepeat, 512 - .columnIndex) : 0
             for offset in count
             {
@@ -360,7 +365,7 @@ private impl Reader
             for cell in row.cells where not .sheet.columns[cell.column].authored
             {
                 var characters = 0_u64
-                Utf8.visitRunes(cell.text.toString())
+                Utf8.visitRunes(cell.text)
                 { characters += 1 }
                 .sheet.columns[cell.column].width = Math.max(.sheet.columns[cell.column].width, Math.min(cast(f32, characters) * 8 + 16, 360))
             }
@@ -463,7 +468,7 @@ private impl Reader
                                 {
                                     if .paragraphs
                                     {
-                                        .cell.text += "\n"
+                                        .cellText += "\n"
                                     }
 
                                     .paragraphs  += 1
@@ -471,18 +476,18 @@ private impl Reader
                                 }
                                 else if token.isElement("line-break")
                                 {
-                                    .cell.text += "\n"
+                                    .cellText += "\n"
                                 }
                                 else if token.isElement("tab")
                                 {
-                                    .cell.text += "\t"
+                                    .cellText += "\t"
                                 }
                                 else if token.isElement("s")
                                 {
                                     let count = try repeatCount(ref token, "c", 8192)
                                     for count
                                     {
-                                        .cell.text += " "
+                                        .cellText += " "
                                     }
                                 }
                             }
@@ -492,10 +497,10 @@ private impl Reader
             }
             else if token.kind == .Text and .cellPresent and .inParagraph and skip == Swag.U64.Max
             {
-                .cell.text += token.text
+                .cellText += token.text
             }
 
-            if .cell.text.count > 1024 * 1024
+            if .cellText.count > 1024 * 1024
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }

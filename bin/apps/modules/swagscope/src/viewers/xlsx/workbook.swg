@@ -115,9 +115,10 @@ private func readSharedStrings(source: string)->Array!{String} fail
     return result
 }
 
-private func appendCell(result: *Sheet, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
+private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
 {
-    var display: String
+    var display = value
+    var formatted: String
     let numericCell = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
@@ -135,32 +136,22 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
     }
     else if numericCell
     {
-        let formatted = try formats.format(value, style)
-        display = formatted.text
-        if formatted.omitted
+        var rendered = try formats.format(value, style)
+        formatted = #move rendered.text
+        display   = formatted
+        if rendered.omitted
         {
             result.omittedFormats += 1
         }
     }
-    else
-    {
-        display = value
-    }
-
-    var cell: Cell
-    cell.text    = #move display
-    cell.style   = style
-    cell.numeric = numericCell
-    cell.formula = formula
-    if cell.text.count > 1024 * 1024 or cell.formula.count > 64 * 1024
+    if display.count > 1024 * 1024 or formula.count > 64 * 1024
     {
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
     }
 
-    result.rows.backPtr().cells.add(cell)
     result.cells        += 1
-    result.readingBytes += cell.text.count + cell.formula.count + 80
-    for byte in cell.text
+    result.readingBytes += display.count + formula.count + 80
+    for byte in display
     {
         if byte == '&'_u8
         {
@@ -175,15 +166,19 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
             result.readingBytes += 5
         }
     }
+
+    row.cells.add(Cell{column: column, text: result.storeCellString(display),
+                       formula: result.storeCellString(formula), style: style, numeric: numericCell})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, cellBudget, htmlBudget: u64) fail
+private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64) fail
 {
     let defaults       = try SheetStyleDefaults.parse(source)
     var rowStyle       = 0_u32
     var hasRowStyle    = false
     var scan           = Package.Scanner.create(source)
     var token:   Package.Token
+    var row:     Row
     var inRow          = false
     var inCell         = false
     var inValue        = false
@@ -199,7 +194,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     var formula: String
     while scan.next(ref token)
     {
-        if result.cells > cellBudget or result.readingBytes > htmlBudget
+        if result.readingBytes > modelBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -248,15 +243,14 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                     rowStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 }
 
-                var row: Row
-                row.index = cast(u32, rowNumber - 1)
-                result.rows.add(row)
+                row.index           = cast(u32, rowNumber - 1)
                 result.rowCount     = cast(u32, rowNumber)
                 result.readingBytes += 80
                 inRow               = true
                 nextColumn          = 0
                 if token.empty
                 {
+                    result.rows.add(row)
                     inRow = false
                 }
             }
@@ -296,8 +290,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
 
                 if token.empty
                 {
-                    try appendCell(result, "", "", shared, formats, style)
-                    result.rows.backPtr().cells.backPtr().column = cast(u32, nextColumn)
+                    try appendCell(result, ref row, cast(u32, nextColumn), "", "", shared, formats, style)
                     nextColumn += 1
                     inCell     = false
                 }
@@ -347,13 +340,16 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                     }
                 }
 
-                try appendCell(result, value, kind, shared, formats, style, numeric: not hasFormula or hasCachedValue, formula: formula)
-                result.rows.backPtr().cells.backPtr().column = cast(u32, nextColumn)
+                try appendCell(result, ref row, cast(u32, nextColumn), value, kind, shared, formats, style,
+                               numeric: not hasFormula or hasCachedValue, formula: formula)
                 nextColumn += 1
                 inCell     = false
             }
             else if token.isElement("row")
             {
+                // A copied row stores the exact cell count. Reuse the growing buffer for parsing.
+                result.rows.add(row)
+                row.cells.clear()
                 inRow = false
             }
         }
@@ -435,24 +431,29 @@ impl Workbook
 
         if archive.tryFindEntry(sharedPath)
         {
-            shared = try readSharedStrings(try parts.text(sharedPath))
+            shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max))
         }
 
         var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
-        var htmlBytes = 0_u64
+        // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
+        // and the rest of the application, using available memory instead of a cell count.
+        let memory      = Swag.availablePhysicalMemory()
+        var modelBudget = memory.valid ? memory.bytes / 4 : Swag.U64.Max
         for ref reference in sheets
         {
             var sheet: Sheet
             sheet.name   = reference.name
             sheet.hidden = reference.hidden
-            let source = try parts.text(reference.path)
-            try appendSheet(ref sheet, source, ref shared, ref formats, 100_000 - result.cells, 32 * 1024 * 1024 - htmlBytes)
+            // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
+            let source = try parts.text(reference.path, limit: Swag.U64.Max)
+            try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
+            modelBudget -= sheet.readingBytes
             try sheet.readGeometry(source)
-            for row in sheet.rows
+            for ref row in sheet.rows
             {
-                for cell in row.cells where result.styles.look(cell.style).limited
+                for ref cell in row.cells where result.styles.look(cell.style).limited
                 {
                     sheet.simplifiedStyles = true
                 }
@@ -460,18 +461,13 @@ impl Workbook
 
             result.cells += sheet.cells
             result.omittedFormats += sheet.omittedFormats
-            htmlBytes    += sheet.readingBytes
-            if result.cells > 100_000 or htmlBytes > 32 * 1024 * 1024
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
 
             if sheet.hidden
             {
                 result.hiddenSheets += 1
             }
 
-            result.sheets.add(sheet)
+            result.sheets.add(#move sheet)
         }
 
         return result

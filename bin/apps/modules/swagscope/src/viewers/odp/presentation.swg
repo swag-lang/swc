@@ -9,6 +9,37 @@ private struct DrawPoint
     y: f64
 }
 
+private struct GroupTransform
+{
+    depth: u64
+    x: f32
+    y: f32
+    supported: bool
+}
+
+private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
+{
+    if not Utf8.startsWith(transform, "translate(") or not Utf8.endsWith(transform, ")")
+    {
+        return {0, 0, false}
+    }
+
+    let coordinates = Tokenize.split(transform[10 until transform.count - 1], ' '_rune)
+    if coordinates.count != 2
+    {
+        return {0, 0, false}
+    }
+
+    let x = Odf.points(coordinates[0])
+    let y = Odf.points(coordinates[1])
+    if not x.valid or not y.valid
+    {
+        return {0, 0, false}
+    }
+
+    return {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), true}
+}
+
 private func polygonClipPath(pointsText, viewBoxText: string)->String
 {
     if pointsText.count == 0 or pointsText.count > 8192
@@ -595,7 +626,7 @@ private impl Reader
         var skip       = Swag.U64.Max
         var shapeAt    = Swag.U64.Max
         var shapeDepth = Swag.U64.Max
-        var groupDepth = Swag.U64.Max
+        var groups:     Array!{GroupTransform}
         var notesAt    = Swag.U64.Max
         while true
         {
@@ -630,11 +661,30 @@ private impl Reader
                             let layer = .styles.layer(token.attribute("layer") orelse "")
                             if layer.visible
                             {
-                                result.simplified = true
-                                if groupDepth == Swag.U64.Max
+                                let parent = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
+                                let transform = token.attribute("draw:transform") orelse token.attribute("transform") orelse ""
+                                let translated = groupTranslation(transform)
+                                let hasLocalGeometry = token.attribute("svg:viewBox") != null or
+                                                       token.attribute("svg:x") != null or
+                                                       token.attribute("svg:y") != null or
+                                                       token.attribute("svg:width") != null or
+                                                       token.attribute("svg:height") != null
+                                var group: GroupTransform
+                                group.depth = depth
+                                group.supported = translated.valid and
+                                                  not hasLocalGeometry and
+                                                  (groups.isEmpty() or parent.supported)
+                                if group.supported
                                 {
-                                    groupDepth = depth
+                                    group.x = (groups.isEmpty() ? 0.0_f32 : parent.x) + translated.x
+                                    group.y = (groups.isEmpty() ? 0.0_f32 : parent.y) + translated.y
                                 }
+                                else
+                                {
+                                    result.simplified = true
+                                }
+
+                                groups.add(group)
                             }
                             else
                             {
@@ -700,10 +750,19 @@ private impl Reader
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
                     let shape = try .shape(source[shapeAt until scan.offset])
-                    if groupDepth != Swag.U64.Max
+                    if not groups.isEmpty()
                     {
-                        shape.positioned = false
-                        shape.unsupported = true
+                        let group = groups[groups.count - 1]
+                        if group.supported and shape.positioned
+                        {
+                            shape.bounds.x += group.x
+                            shape.bounds.y += group.y
+                        }
+                        else
+                        {
+                            shape.positioned = false
+                            shape.unsupported = true
+                        }
                     }
 
                     if not shape.hidden
@@ -721,9 +780,9 @@ private impl Reader
                     shapeDepth = Swag.U64.Max
                 }
 
-                if groupDepth == depth
+                if not groups.isEmpty() and groups[groups.count - 1].depth == depth
                 {
-                    groupDepth = Swag.U64.Max
+                    groups.removeAt(groups.count - 1)
                 }
 
                 depth -= 1

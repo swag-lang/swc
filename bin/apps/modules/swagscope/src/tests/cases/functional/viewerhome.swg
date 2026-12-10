@@ -125,6 +125,12 @@ internal func completeHomePreviews(host: *Testing.HeadlessHost, home: *ViewerHom
 // must not restore a folder the reader removed while it was running.
 #test
 {
+    // A JIT executor runs inline, so this blocking gate requires the native test pass.
+    if Swag.jit()
+    {
+        return
+    }
+
     var release: Sync.Event
     release.init(manual: true)
     var held: Swag.Task

@@ -7,6 +7,12 @@ using Core, Gui
 #[Swag.TestTag("integration.application.journey")]
 #test
 {
+    // A JIT executor runs inline, so this blocking gate requires the native test pass.
+    if Swag.jit()
+    {
+        return
+    }
+
     var release: Sync.Event
     release.init(manual: true)
     var held:    Swag.Task

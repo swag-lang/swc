@@ -9,6 +9,12 @@ private const ChartAccents = ["accent1", "accent2", "accent3", "accent4", "accen
 const ChartSeriesColors = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
                            0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
 
+struct ChartPointGradient
+{
+    index:    u32
+    gradient: ChartGradient
+}
+
 struct WorksheetChartSeries
 {
     name:   string = ""
@@ -22,6 +28,7 @@ struct WorksheetChartSeries
     outline: u32
     outlineWidth: f32
     pointColors: Array!{u32}
+    pointGradients: Array!{ChartPointGradient}
     explosions: Array!{u32}
     explosion:  u32
     pieLabels:  PieLabels
@@ -63,6 +70,9 @@ struct WorksheetChart
     reverseValues: bool
     valueAxisTop: bool
     transparent: bool
+    background: u32
+    frame:      u32 = 0xFFD9D9D9
+    frameWidth: f32 = 1
     gapWidth:   u32 = 150
     overlap:    s32
     axisFormat: NumberFormat
@@ -71,6 +81,9 @@ struct WorksheetChart
     plotFill:   u32
     pie:        PieKind
     pieRotation: u32
+    depthAngle: f32 = 30
+    depthRotation: u32
+    depthPercent: f32 = 100
     pieHole:    u32 = 50
     pieVaryColors: bool
     pieColors:  [MaxChartSeries] u32 = ChartSeriesColors
@@ -181,15 +194,19 @@ func drawingHexColor(value: string)->u32
     return 0xFF000000 | (catch StrConv.toU32(Format.toString("0x%", value)) orelse 0)
 }
 
-func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme, endName: string = "solidFill")->u32
 {
     var color = 0_u32
     var lightnessMultiplier = 1.0_f32
     var lightnessOffset = 0.0_f32
+    var saturation = 1.0_f32
+    var tint = 1.0_f32
+    var shade = 1.0_f32
+    var alpha = 1.0_f32
     var token: Package.Token
     while scan.next(ref token)
     {
-        if token.kind == .End and token.isElement("solidFill")
+        if token.kind == .End and token.isElement(endName)
         {
             break
         }
@@ -206,7 +223,8 @@ func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTh
         }
         else if token.isElement("schemeClr")
         {
-            color = drawingHexColor(theme.color(value))
+            let aliases = value == "tx1" ? "dk1" : value == "tx2" ? "dk2" : value == "bg1" ? "lt1" : value == "bg2" ? "lt2" : value
+            color = drawingHexColor(theme.color(aliases))
         }
         else if token.isElement("sysClr")
         {
@@ -220,20 +238,52 @@ func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTh
         {
             lightnessOffset = cast(f32, (catch StrConv.toU32(value) orelse 0)) / 100_000
         }
+        else if token.isElement("satMod")
+        {
+            saturation = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
+        }
+        else if token.isElement("tint")
+        {
+            tint = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
+        }
+        else if token.isElement("shade")
+        {
+            shade = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
+        }
+        else if token.isElement("alpha")
+        {
+            alpha = cast(f32, (catch StrConv.toU32(value) orelse 100_000)) / 100_000
+        }
     }
 
-    if color and (lightnessMultiplier != 1 or lightnessOffset != 0)
+    if not color
     {
-        let hsl = Color.fromArgb(color).toHsl()
-        color = Color.fromHsl(hsl.h, hsl.s, Math.saturate(hsl.l * lightnessMultiplier + lightnessOffset)).argb
+        return 0
     }
 
-    return color
+    var ink = Color.fromArgb(color)
+    if lightnessMultiplier != 1 or lightnessOffset or saturation != 1
+    {
+        let hsl = ink.toHsl()
+        ink = Color.fromHsl(hsl.h, Math.saturate(hsl.s * saturation), Math.saturate(hsl.l * lightnessMultiplier + lightnessOffset))
+    }
+
+    if tint != 1
+    {
+        ink = Color.lighter(ink, 1 - Math.saturate(tint))
+    }
+    if shade != 1
+    {
+        ink = Color.darker(ink, 1 - Math.saturate(shade))
+    }
+    return ink.withAlpha(cast(u8, Math.round(Math.saturate(alpha) * 255))).argb
 }
 
 private struct ChartPaintStyle
 {
     fill:      u32
+    gradient:  ChartGradient
+    noFill:    bool
     line:      u32
     lineWidth: f32 = 2
     noLine:    bool
@@ -268,9 +318,24 @@ private func readChartShapeStyle(scan: *Package.Scanner, theme: *const Package.O
                 depth += 1
                 lineDepth = depth
             }
-            else if lineDepth == depth and token.isElement("noFill")
+            else if token.isElement("noFill") and (depth == 1 or depth == lineDepth)
             {
-                style.noLine = true
+                if lineDepth
+                {
+                    style.noLine = true
+                }
+                else
+                {
+                    style.noFill = true
+                }
+                if not token.empty
+                {
+                    depth += 1
+                }
+            }
+            else if depth == 1 and not token.empty and token.isElement("gradFill")
+            {
+                style.gradient = readChartGradient(scan, theme)
             }
             else if not token.empty and token.isElement("solidFill") and (depth == 1 or depth == lineDepth)
             {
@@ -294,9 +359,9 @@ private func readChartShapeStyle(scan: *Package.Scanner, theme: *const Package.O
     return style
 }
 
-private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32, explosion: u32}
+private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32, explosion: u32, gradient: ChartGradient}
 {
-    var result = {index: MaxChartPoints, color: 0_u32, explosion: Swag.U32.Max}
+    var result = {index: MaxChartPoints, color: 0_u32, explosion: Swag.U32.Max, gradient: ChartGradient{}}
     var token: Package.Token
     while scan.next(ref token)
     {
@@ -320,7 +385,16 @@ private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.O
         }
         else if token.isElement("spPr") and not token.empty
         {
-            result.color = readChartShapeStyle(scan, theme).fill
+            var paint = readChartShapeStyle(scan, theme)
+            result.color = paint.fill
+            if not paint.gradient.stops.isEmpty()
+            {
+                if not result.color
+                {
+                    result.color = paint.gradient.stops[0].color.argb
+                }
+                result.gradient = #move paint.gradient
+            }
         }
     }
 
@@ -338,6 +412,7 @@ private struct ChartReferences
     labels:     bool
     paintStyle: ChartPaintStyle
     pointColors: Array!{u32}
+    pointGradients: Array!{ChartPointGradient}
     explosions: Array!{u32}
     explosion:  u32
     pieLabels:  PieLabels
@@ -451,7 +526,7 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         }
         else if token.isElement("dPt") and not token.empty
         {
-            let style = readChartPointStyle(scan, theme)
+            var style = readChartPointStyle(scan, theme)
             if style.index < MaxChartPoints and style.color
             {
                 if style.index >= result.pointColors.count
@@ -460,6 +535,10 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
                 }
 
                 result.pointColors[style.index] = style.color
+            }
+            if pie and style.index < MaxChartPoints and not style.gradient.stops.isEmpty()
+            {
+                result.pointGradients.add({style.index, #move style.gradient})
             }
             if pie and style.index < MaxChartPoints and style.explosion != Swag.U32.Max
             {
@@ -530,6 +609,8 @@ impl WorksheetChart
             entry.color = references.paintStyle.fill
             entry.explosion = references.explosion
             entry.explosions = #move references.explosions
+            entry.pointGradients = #move references.pointGradients
+            entry.pointGradients.sort(func(a, b) => a.index <=> b.index)
             entry.pieLabels = references.pieLabels
         }
         else if .scatter != .None
@@ -671,7 +752,7 @@ impl WorksheetChart
         var categoryAxis = false
         var afterChart = false
         var plot = false
-        var background = false
+        var depthView = false
         var showLabels = false
         var lineMarkers = false
         var titleRole: ChartTitleRole
@@ -707,10 +788,29 @@ impl WorksheetChart
                     area = not token.empty and result.series.isEmpty()
                     result.area = area
                 }
-                else if (token.isElement("pieChart") or token.isElement("doughnutChart")) and not token.empty and result.series.isEmpty()
+                else if (token.isElement("pieChart") or token.isElement("pie3DChart") or token.isElement("doughnutChart")) and
+                        not token.empty and result.series.isEmpty()
                 {
                     pie = true
-                    result.pie = token.isElement("pieChart") ? .Pie : .Doughnut
+                    result.pie = token.isElement("pie3DChart") ? .Depth : token.isElement("pieChart") ? .Pie : .Doughnut
+                }
+                else if token.isElement("view3D")
+                {
+                    depthView = not token.empty
+                }
+                else if depthView and token.isElement("rotX")
+                {
+                    let rotation = catch StrConv.toS32(token.attribute("val") orelse "") orelse 30
+                    result.depthAngle = cast(f32, Math.abs(Math.clamp(rotation, -90, 90)))
+                }
+                else if depthView and token.isElement("rotY")
+                {
+                    result.depthRotation = (catch StrConv.toU32(token.attribute("val") orelse "") orelse 0) % 360
+                }
+                else if depthView and token.isElement("depthPercent")
+                {
+                    let depth = catch StrConv.toU32(token.attribute("val") orelse "") orelse 100
+                    result.depthPercent = cast(f32, Math.clamp(depth, 20, 2000))
                 }
                 else if pie and token.isElement("varyColors")
                 {
@@ -765,7 +865,8 @@ impl WorksheetChart
                     }
                 }
                 else if (line or area or scatter or pie or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and
-                        not token.empty and result.series.count < MaxChartSeries and (result.pie != .Pie or result.series.isEmpty())
+                        not token.empty and result.series.count < MaxChartSeries and
+                        ((result.pie != .Pie and result.pie != .Depth) or result.series.isEmpty())
                 {
                     var references = readChartSeries(ref scan, theme, pie)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
@@ -849,12 +950,19 @@ impl WorksheetChart
                 }
                 else if afterChart and token.isElement("spPr") and not token.empty
                 {
-                    background = true
-                }
-                else if background and token.isElement("noFill")
-                {
-                    result.transparent = true
-                    background = false
+                    let paint = readChartShapeStyle(ref scan, theme)
+                    afterChart = false
+                    result.transparent = paint.noFill
+                    result.background = paint.fill
+                    if paint.line
+                    {
+                        result.frame = paint.line
+                        result.frameWidth = paint.lineWidth
+                    }
+                    else if paint.noLine
+                    {
+                        result.frame = 0
+                    }
                 }
                 else if token.isElement("majorGridlines")
                 {
@@ -879,9 +987,13 @@ impl WorksheetChart
                 {
                     scatter = false
                 }
-                else if token.isElement("pieChart") or token.isElement("doughnutChart")
+                else if token.isElement("pieChart") or token.isElement("pie3DChart") or token.isElement("doughnutChart")
                 {
                     pie = false
+                }
+                else if token.isElement("view3D")
+                {
+                    depthView = false
                 }
                 else if token.isElement("plotArea")
                 {
@@ -890,10 +1002,6 @@ impl WorksheetChart
                 else if token.isElement("chart")
                 {
                     afterChart = true
-                }
-                else if token.isElement("spPr")
-                {
-                    background = false
                 }
                 else if token.isElement("valAx")
                 {
@@ -979,7 +1087,11 @@ impl WorksheetChart
         for ref series in .series
         {
             bytes += (series.values.count + series.xValues.count) * #sizeof(f64)
-            bytes += (series.pointColors.count + series.explosions.count) * #sizeof(u32)
+            bytes += (series.pointColors.count + series.explosions.count) * #sizeof(u32) + series.pointGradients.count * #sizeof(ChartPointGradient)
+            for ref gradient in series.pointGradients
+            {
+                bytes += gradient.gradient.stops.count * #sizeof(GradientStop)
+            }
         }
 
         return bytes
@@ -1009,8 +1121,11 @@ impl WorksheetChart
         defer painter.popClippingRect()
         if not .transparent
         {
-            painter.fillRect(bounds, Color.fromArgb(0xFFFFFFFF))
-            painter.drawRect(bounds, border)
+            painter.fillRect(bounds, Color.fromArgb(.background ? .background : 0xFFFFFFFF_u32))
+            if .frame
+            {
+                painter.drawRect(bounds, Color.fromArgb(.frame), .frameWidth)
+            }
         }
 
         if .pie != .None

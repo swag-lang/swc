@@ -230,3 +230,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   Scope retains the authored right alignment, wrapping and white lettering.
 - Regressions cover both right-angle directions and a direct zero rotation overriding an inherited
   angle. Stacked upright characters still use the simplified-style notice.
+
+### app.scope.xlsx.018 — Render three-dimensional pie charts
+
+- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show the four labeled slices, tilted face, shaded front wall and green chart background.
+  Scope retains the authored slice gradients and camera rotation, with small differences in size and title typography.
+- The regression checks three drawing gradient stops, the saved rotation and depth, the background fill,
+  and the wall pixels. Exploded side faces and other three-dimensional chart types remain open.

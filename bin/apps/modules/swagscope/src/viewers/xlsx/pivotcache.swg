@@ -689,7 +689,7 @@ func readPivotCacheTotals(source: string, plan: *const PivotCachePlan)->PivotCac
 func loadPivotCacheTotals(fileName: string, plan: *const PivotCachePlan)->PivotCacheTotals fail
 {
     let archive = try Archive.Zip.load(fileName)
-    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
     let records = try parts.text(plan.records, limit: 32 * 1024 * 1024)
     return try readPivotCacheTotals(records, plan)
 }

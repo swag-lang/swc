@@ -3,14 +3,14 @@
 
 using Core, Gui, Gui.Testing, Pixel, Viewers
 
-// A worksheet chart may reference cells across sheets and use no cached chart data.
+// A worksheet chart can resolve differently cased package paths and uncached values across sheets.
 #test
 {
     let parts = [
         {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Chart' id='s'/><sheet name='Source data' id='a'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: """
             <Relationships>
-              <Relationship Id='s' Type='local/worksheet' Target='worksheets/chart.xml'/>
+              <Relationship Id='s' Type='local/worksheet' Target='worksheets/CHART.xml'/>
               <Relationship Id='a' Type='local/worksheet' Target='worksheets/data.xml'/>
             </Relationships>"""},
         {part: "xl/worksheets/chart.xml", source: "<worksheet><sheetData><row r='2'><c r='B2'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
@@ -22,7 +22,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               <row r='4'><c r='A4'><v>2000</v></c><c r='B4'><v>242.31</v></c></row>
               <row r='5'><c r='A5'><v>2023</v></c><c r='B5'><v>408.114</v></c></row>
             </sheetData></worksheet>"""},
-        {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../DRAWINGS/Drawing.xml'/></Relationships>"},
         {part: "xl/drawings/drawing.xml", source: """
             <xdr:wsDr>
               <xdr:oneCellAnchor>
@@ -374,4 +374,216 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     Swag.require(upperLeft and lowerRight and average and blueCount >= 30 and blueCount < 150)
+}
+
+// A pivot chart renders its saved multi-level categories and stacks values on either side of zero.
+#test
+{
+    var model: [1] Xlsx.Sheet
+    model[0].name = "Data"
+    model[0].rowCount = 3
+    model[0].columns.add({})
+    for index in 0 until 3
+    {
+        var row = Xlsx.Row{index: cast(u32, index)}
+        row.cells.add(Xlsx.Cell{text: "99", number: 99, numeric: true})
+        model[0].rows.add(#move row)
+    }
+
+    let source = """
+        <c:chartSpace><c:pivotSource><c:name>Data!Pivot</c:name></c:pivotSource><c:chart><c:plotArea>
+          <c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser>
+            <c:tx><c:v>Costs</c:v></c:tx>
+            <c:spPr><a:solidFill><a:srgbClr val="8044C6"/></a:solidFill>
+              <a:ln w="9525"><a:solidFill><a:srgbClr val="101010"/></a:solidFill></a:ln>
+            </c:spPr>
+            <c:cat><c:multiLvlStrRef><c:f>Data!$A$1:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="2"/>
+              <c:lvl><c:pt idx="0"><c:v>Western</c:v></c:pt><c:pt idx="1"><c:v>Eastern</c:v></c:pt></c:lvl>
+              <c:lvl><c:pt idx="0"><c:v>2024</c:v></c:pt><c:pt idx="1"><c:v>2025</c:v></c:pt></c:lvl>
+            </c:multiLvlStrCache></c:multiLvlStrRef></c:cat>
+            <c:val><c:numRef><c:f>Data!$A$1:$A$3</c:f><c:numCache><c:ptCount val="2"/>
+              <c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt>
+            </c:numCache></c:numRef></c:val>
+          </c:ser><c:ser>
+            <c:tx><c:v>Fees</c:v></c:tx>
+            <c:spPr><a:solidFill><a:srgbClr val="D28E32"/></a:solidFill></c:spPr>
+            <c:val><c:numLit><c:pt idx="0"><c:v>8</c:v></c:pt><c:pt idx="1"><c:v>-3</c:v></c:pt></c:numLit></c:val>
+          </c:ser></c:barChart>
+          <c:valAx><c:majorGridlines/></c:valAx>
+          <c:spPr><a:solidFill><a:srgbClr val="E0E2E5"/></a:solidFill></c:spPr>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, model, 0, ref theme)
+    Swag.require(chart.columns and chart.stack == .Values and chart.pivot and chart.series.count == 2)
+    Swag.require(chart.categories.count == 2 and chart.categories[0] == "Western" and chart.categories[1] == "Eastern")
+    Swag.require(chart.groups.count == 2 and chart.groups[0].text == "2024" and chart.groups[0].last == 1)
+    Swag.require(chart.groups[1].text == "2025" and chart.groups[1].first == 1 and chart.groups[1].last == 2)
+    Swag.require(chart.series[0].values.count == 2 and chart.series[0].values[0] == 5 and chart.series[0].values[1] == 4)
+    Swag.require(chart.series[0].outline == 0xFF101010 and chart.plotFill == 0xFFE0E2E5)
+
+    var stack = Xlsx.ChartStackLayout.create(chart.series.toSlice(), 2, .Percent)
+    Swag.require(stack.maximum == 1 and Math.abs(stack.minimum - (-3.0 / 7.0)) < 0.00001)
+    let first = stack.segment(0, 5)
+    let second = stack.segment(0, 8)
+    let positive = stack.segment(1, 4)
+    let negative = stack.segment(1, -3)
+    Swag.require(second.start == first.end and Math.abs(second.end - 1) < 0.00001)
+    Swag.require(positive.start == 0 and negative.start == 0 and negative.end < 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let top = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let bottom = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
+    let frame = host.render(window)
+
+    var stacked = false
+    for x in cast(s32, top.x + 75) until cast(s32, (top.x + bottom.x) / 2)
+    {
+        var firstPurple = Swag.S32.Max
+        var firstGold   = Swag.S32.Max
+        for y in cast(s32, top.y + 35) until cast(s32, bottom.y - 62)
+        {
+            let color = frame.pixelColor(x, y).argb
+            if color == 0xFF8044C6
+            {
+                firstPurple = Math.min(firstPurple, y)
+            }
+            else if color == 0xFFD28E32
+            {
+                firstGold = Math.min(firstGold, y)
+            }
+        }
+
+        stacked = stacked or (firstPurple != Swag.S32.Max and firstGold < firstPurple)
+    }
+
+    Swag.require(stacked)
+}
+
+// A doughnut retains its opening, saved slice angle and individual slice styles.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:doughnutChart>
+            <c:varyColors val="1"/><c:firstSliceAng val="90"/><c:holeSize val="65"/>
+            <c:ser>
+              <c:explosion val="12"/>
+              <c:dPt><c:idx val="0"/><c:explosion val="0"/>
+                <c:spPr><a:solidFill><a:srgbClr val="604999"/></a:solidFill></c:spPr>
+              </c:dPt>
+              <c:dPt><c:idx val="1"/>
+                <c:spPr><a:solidFill><a:srgbClr val="A0BA38"/></a:solidFill></c:spPr>
+              </c:dPt>
+              <c:cat><c:strLit><c:pt idx="0"><c:v>March</c:v></c:pt><c:pt idx="1"><c:v>April</c:v></c:pt></c:strLit></c:cat>
+              <c:val><c:numLit><c:pt idx="0"><c:v>25</c:v></c:pt><c:pt idx="1"><c:v>75</c:v></c:pt></c:numLit></c:val>
+            </c:ser>
+            <c:dLbls><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
+          </c:doughnutChart>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.pie == .Doughnut and chart.pieHole == 65 and chart.pieRotation == 90)
+    Swag.require(chart.pieLabels.percent and not chart.pieLabels.value)
+    Swag.require(chart.series.count == 1 and chart.categories[1] == "April")
+    Swag.require(chart.series[0].pointColors[0] == 0xFF604999 and chart.series[0].pointColors[1] == 0xFFA0BA38)
+    Swag.require(chart.series[0].explosion == 12 and chart.series[0].explosions[0] == 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let center = grid.localToSurface(Math.Point{bounds.horzCenter() + data.x, bounds.vertCenter() + data.y})
+    let frame = host.render(window)
+    let x = cast(s32, center.x)
+    let y = cast(s32, center.y)
+    Swag.require(frame.pixelColor(x, y).argb == 0xFFFFFFFF)
+    let radius = (Math.min(bounds.width, bounds.height) * 0.5 - 15) / 1.12
+    var purple = false
+    var green  = false
+    for dy in 8 until cast(s32, radius)
+    {
+        for dx in 8 until cast(s32, radius)
+        {
+            purple = purple or frame.pixelColor(x + dx, y + dy).argb == 0xFF604999
+            green  = green or frame.pixelColor(x - dx, y - dy).argb == 0xFFA0BA38
+        }
+    }
+
+    Swag.require(purple and green)
+}
+
+// An overlaid area keeps negative values and breaks the fill at missing categories.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:areaChart><c:grouping val="standard"/>
+            <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Front</c:v></c:tx>
+              <c:spPr><a:solidFill><a:srgbClr val="A74453"/></a:solidFill></c:spPr>
+              <c:val><c:numLit><c:ptCount val="5"/>
+                <c:pt idx="0"><c:v>6</c:v></c:pt><c:pt idx="1"><c:v>-4</c:v></c:pt>
+                <c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>7</c:v></c:pt>
+              </c:numLit></c:val>
+            </c:ser>
+            <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Back</c:v></c:tx>
+              <c:spPr><a:solidFill><a:srgbClr val="3C6497"/></a:solidFill></c:spPr>
+              <c:val><c:numLit><c:ptCount val="5"/>
+                <c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt>
+                <c:pt idx="3"><c:v>1</c:v></c:pt><c:pt idx="4"><c:v>1</c:v></c:pt>
+              </c:numLit></c:val>
+            </c:ser>
+          </c:areaChart><c:valAx><c:majorGridlines/></c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.area and chart.stack == .None and chart.series.count == 2)
+    Swag.require(chart.categories.count == 5 and chart.categories[3] == "4")
+    Swag.require(chart.series[0].name == "Front" and not Math.isFinite(chart.series[0].values[2]))
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let frame = host.render(window)
+
+    var above = false
+    var below = false
+    var rearInGap = false
+    var frontInGap = false
+    for dy in 20 until cast(s32, bounds.height - 36)
+    {
+        for dx in 20 until cast(s32, bounds.width - 18)
+        {
+            let color = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy).argb
+            let middle = cast(f32, dx) > bounds.width * 0.45 and cast(f32, dx) < bounds.width * 0.65
+            if middle
+            {
+                rearInGap = rearInGap or color == 0xFF3C6497
+                frontInGap = frontInGap or color == 0xFFA74453
+            }
+            else if color == 0xFFA74453
+            {
+                above = above or cast(f32, dy) < bounds.height * 0.5
+                below = below or cast(f32, dy) > bounds.height * 0.65
+            }
+        }
+    }
+
+    Swag.require(above and below and rearInGap and not frontInGap)
 }

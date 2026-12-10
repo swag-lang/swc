@@ -163,9 +163,8 @@ Reading and inspecting Excel workbooks in XLSX format.
 - In [chart_sheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/chart_sheet.xlsx), both Scope and Calc start on Chart1 and show
   the two colored series and four implicit category labels. Calc's automatic axis adds a
   tick above the largest value. Scope ends the scale at that value.
-- Other chart types still need dedicated support. The stacked chart in
-  [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx)
-  remains unavailable, while the workbook and its other sheets open.
+- Dedicated chart sheets stay accessible even when the viewer cannot render their chart type.
+  Stacked bars and the saved pivot chart in WithChartSheet.xlsx are covered below.
 
 ### app.scope.xlsx.010 — Render XY scatter charts
 
@@ -175,3 +174,34 @@ Reading and inspecting Excel workbooks in XLSX format.
 - [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx) shows the points (0, 0.5) and (1, 1.5) on its dedicated chart sheet
   in both readers. Automatic bounds, legend placement, automatic titles and smooth curves
   still differ.
+
+### app.scope.xlsx.011 — Render stacked bars and cached pivot charts
+
+- [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx) now shows six saved columns on Chart2, grouped under 2005, 2006 and 2007.
+  Scope retains the authored gray plot area, violet columns and black borders. Calc rebuilds
+  the chart from the pivot and shows a different scale and values.
+- The regression checks that actual stacked series share the same slots, positive and negative
+  segments accumulate separately, and percentage stacks normalize each category.
+
+### app.scope.xlsx.012 — Render pie and doughnut charts
+
+- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) shows the same six separated slices, title, colors and category numbers in Scope and Calc.
+- A doughnut regression checks the hole, first slice angle, per-point colors and explosion
+  overrides. The renderer also handles multiple rings and chart-level labels.
+- Three-dimensional pie effects, individual label positions and exact legend typography
+  remain to be compared.
+
+### app.scope.xlsx.013 — Resolve case variations in worksheet package paths
+
+- [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx) refers to Sheet1.xml with an uppercase S and stores the relationship part as sheet1.xml.rels.
+  Scope previously left all four charts blank. It now resolves the parts and draws the four charts
+  like Calc, including the Revenue pie with five saved product groups, colors and rotation.
+- The archive regression covers exact paths, unique ASCII case variants and ambiguous variants.
+  Line styles and axis titles still differ on the same workbook.
+
+### app.scope.xlsx.014 — Render worksheet area charts
+
+- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) now shows the two area series on Sheet3. Scope and Calc put the red Squares series in front
+  of Base Numbers and use categories 1 through 6. The saved values rise from 25 to 100.
+- The regression covers overlaid areas, signed values and missing points. Scope also supports
+  stacked and percent-stacked areas. Calc uses a gradient and extends this chart axis to 120.

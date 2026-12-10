@@ -14,6 +14,7 @@ struct CellFont
     bold:      bool
     italic:    bool
     underline: bool
+    doubleUnderline: bool
     strike:    bool
     mono:      bool
     limited:   bool

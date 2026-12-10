@@ -563,17 +563,17 @@ impl Grid
             }
         }
 
-        if cell.numeric and not sheet.visualRules.isEmpty()
+        let address = Address{row ? row.index : addressRow, cell.column}
+        var visual: ConditionalVisual
+        if not sheet.visualRules.isEmpty()
         {
-            let visual = sheet.conditionalVisual({row ? row.index : addressRow, cell.column}, cell.number)
-            if visual.icon and rect.width >= 14 and rect.height >= 8
+            visual = sheet.conditionalVisual(address, cell.numeric ? cell.number : Swag.F64.NaN)
+            if visual.iconSet != .None and rect.width >= 14 and rect.height >= 8
             {
                 let radius = Math.min((rect.height - 2) / 2, 5)
                 let x = rect.x + radius + 3
                 let y = rect.vertCenter()
-                let color = Color.fromArgb(visual.icon)
-                painter.fillCircle(x, y, radius, color)
-                painter.drawCircle(x, y, radius, Color.lerpRgb(color, Argb.Black, visual.bordered ? 0.55 : 0.3))
+                visual.paintIcon(painter, x, y, radius)
                 rect.x += radius * 2 + 3
                 rect.width -= radius * 2 + 3
             }
@@ -584,8 +584,20 @@ impl Grid
             }
         }
 
-        let look      = .styles.look(cell.style)
-        let available = not reserved and textWidth >= 0 ? textWidth : rect.width
+        var look = .styles.look(cell.style)
+        var formatted: FormattedCell
+        var hasFormat = false
+        if let style = visual.style
+        {
+            style.applyFont(ref look.font)
+            if cell.numeric and Math.isFinite(cell.number) and not style.format.code.isEmpty()
+            {
+                formatted = style.format.format(generalNumber(cell.number), sheet.autoFilter.date1904)
+                hasFormat = not formatted.omitted
+            }
+        }
+
+        let available = not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : rect.width
         let fontCache = painter.renderer().fontCache()
         let font      = look.font.create(.theme(), fontCache)
         var indent    = 0.0_f32
@@ -607,7 +619,7 @@ impl Grid
 
         // The cell's text goes straight into the reused rich string, cut at a character boundary
         // far beyond any visible width, so a paint copies no cell into a string of its own.
-        let raw   = cell.text
+        let raw = hasFormat ? formatted.text.toString() : cell.text
         var count = Math.min(raw.count, 4096)
         while count < raw.count and count > 0 and (raw[count] & 0xC0) == 0x80
         {
@@ -654,7 +666,7 @@ impl Grid
         if singleLineNumber and measuredWidth > width
         {
             .scratch.clear()
-            if cell.general
+            if cell.general and not hasFormat
             {
                 for offset in 0 until GeneralPrecision - 1
                 {
@@ -692,7 +704,8 @@ impl Grid
         .scratch.compute()
         for ref chunk in .scratch.chunks
         {
-            chunk.under = look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
+            chunk.under = look.font.doubleUnderline ? .DoubleUnderline :
+                          look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
         }
 
         var format: RichStringFormat
@@ -715,7 +728,7 @@ impl Grid
 
         var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
-        if row and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
+        if row and not visual.fill and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
         {
             let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
             if painted > width
@@ -753,6 +766,23 @@ impl Grid
         painter.fillRect(rect.x - edge, rect.y - edge, rect.width + edge * 2, rect.height + edge * 2, Color.fromArgb(fill))
     }
 
+    mtd differentialLook(address: Address, style: u32, number: f64)->CellLook
+    {
+        let sheet = unwrap .sheet
+        var look = .styles.look(style)
+        if not sheet.visualRules.isEmpty()
+        {
+            let visual = sheet.conditionalVisual(address, number)
+            look.fill = visual.fill ? visual.fill : look.fill
+            if let differential = visual.style
+            {
+                differential.applyEdges(ref look)
+            }
+        }
+
+        return look
+    }
+
     mtd paintInheritedBlanks(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32, borders: bool)
     {
         if firstColumn > lastColumn
@@ -786,13 +816,13 @@ impl Grid
                 cells    = stored.cells.toSlice()
             }
 
-            if rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle)
+            if sheet.hasDifferentialStyles or (rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle))
             {
                 var cellIndex = 0_u64
                 for column in firstColumn until lastColumn + 1
                 {
                     let style = rowStyle != Swag.U32.Max ? rowStyle : sheet.columns[column].style
-                    if not style
+                    if not style and not sheet.hasDifferentialStyles
                     {
                         continue
                     }
@@ -807,13 +837,13 @@ impl Grid
                         continue
                     }
 
-                    let look = .styles.look(style)
+                    let address = Address{row, column}
+                    let look = .differentialLook(address, style, Swag.F64.NaN)
                     if borders ? not look.hasBorder() : not look.fill
                     {
                         continue
                     }
 
-                    let address = Address{row, column}
                     let range = .mergedRange(address)
                     if range.first.row != range.last.row or range.first.column != range.last.column
                     {
@@ -856,13 +886,7 @@ impl Grid
                                                           cell.column <= lastColumn and
                                                           cell.merge == Swag.U32.Max
                 {
-                    var fill = .styles.look(cell.style).fill
-                    if cell.numeric and not sheet.visualRules.isEmpty()
-                    {
-                        let visual = sheet.conditionalVisual({row, cell.column}, cell.number)
-                        fill = visual.fill ? visual.fill : fill
-                    }
-
+                    let fill = .differentialLook({row, cell.column}, cell.style, cell.numeric ? cell.number : Swag.F64.NaN).fill
                     if fill
                     {
                         .paintSolidFill(painter, .cellRect({row, cell.column}, {row, cell.column}), fill)
@@ -937,7 +961,10 @@ impl Grid
                                (row == range.last.row ? 8_u32 : 0)
                     }
 
-                    .styles.look(cell.style).paintBorders(painter, .cellRect({row, cell.column}, {row, cell.column}), mask)
+                    let address = Address{row, cell.column}
+                    let look = sheet.hasDifferentialStyles ? .differentialLook(address, cell.style, cell.numeric ? cell.number : Swag.F64.NaN) :
+                                                           .styles.look(cell.style)
+                    look.paintBorders(painter, .cellRect(address, address), mask)
                 }
             }
 

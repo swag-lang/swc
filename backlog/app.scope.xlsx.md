@@ -41,11 +41,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 
 - Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-  has 18 sheets and 42 rules. The Quarters sheet uses eight icon-set rules beyond the
-  traffic-light example in Regional sales. The Banded rows and Compare to totals sheets
-  use formula-based formatting rules.
-- Next: compare additional icon families, differential styles and formula-based conditions.
-  Report omitted rules while keeping arbitrary workbook formulas inert.
+  has 18 sheets and 42 rules. The relative-date examples in Products1 and Products3 can be
+  reproduced with matching and nonmatching dates by changing only stored cell values.
+  Scope recognizes month periods and bounded conjunctions. Other date periods and formula
+  forms remain outside this support.
+- Next: find a producer workbook that exhibits a remaining conditional-formatting difference.
+  Keep arbitrary workbook formulas inert and report omitted rules.
 - Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
 
 ### app.scope.xlsx.003 — Expose saved pivot table controls

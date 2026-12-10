@@ -327,6 +327,15 @@ PowerPoint presentation. They are openly licensed samples, not public-domain wor
   The complete license text is also reproduced for other Apache fixture copies in
   `bin/std/modules/gui/src/tests/datas/THIRDPARTY.md`.
 
+`viewer.cluster-analysis.pptx` is an unmodified 97-slide lecture presentation for Chapter 7,
+“Cluster Analysis: Basic Concepts and Algorithms,” by Michael Hahsler. It includes the original
+lecture diagrams, plots, images, and explanatory text. The source repository licenses its code and
+documents under Creative Commons Attribution 4.0 International; retain the author attribution.
+
+- Source: [`slides/chap7_basic_cluster_analysis.pptx`](https://github.com/mhahsler/Introduction_to_Data_Mining_R_Examples/blob/20c7552f3463b6f676e7e26af4824e7161c5e6c9/slides/chap7_basic_cluster_analysis.pptx)
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated by the source repository.
+- SHA-256: `ecc42f66a27aff603fb34d4e58707a5f39dee346486e8652a1a2ad5e0d668a58`
+
 `viewer.openmp-reference.pdf` is an unmodified 67-page LLVM OpenMP runtime reference manual
 already present in the GUI test corpus. It exercises both the beginning and end of a real
 technical document.

@@ -15,27 +15,40 @@ EPUB book navigation, layout, and reading position.
   displayed; `book:`/`livre:` returns to book-wide search. The shared case, whole-word and regular
   expression choices apply to either scope. Search jumps within the current chapter now add the
   passage left behind to Back/Forward history, just as cross-chapter jumps do. Chapters larger
-  than 32 MiB or unreadable chapters are skipped with an explanation.
-  Landmarks, non-spine footnotes, persistent position restore and
-  bookmarks remain absent. Extraction still prepares every package member before the first chapter is shown.
-  [File Viewer Plus 7](https://fileviewerplus.com/open/epub) opens EPUB in a document editor and
-  exports it to other formats. Chapter-only search scope and exact chapter position are the
-  next gaps to close in Scope's chapter-based reading workflow.
-- Next: add landmarks, footnote navigation, and bookmark creation/removal; load chapter resources
-  on demand so later package members do not delay the first chapter.
-- Done when: TOC, landmarks, previous/next, internal links, footnotes, bookmarks, Back/Forward history, and
-  book-wide and chapter-scoped search work across a representative EPUB 2/3 corpus, with the first
-  chapter available without extracting the whole package.
+  than 32 MiB or unreadable chapters are skipped with an explanation. The reader plays
+  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments. A single
+  return bookmark and the Back/Forward history last only while the book is open. EPUB 3 landmarks
+  now appear separately from the table of contents in the book outline and open bound spine
+  destinations; footnote navigation remains absent. EPUB resume now stores the chapter and source
+  text offset in app-owned state and checks the opened file identity before restoring it; image-only
+  chapters fall back to their saved pixel scroll. Extraction still prepares every package member
+  before the first chapter is shown.
+  Publication content stays read-only: Swag Scope will not write marks or notes into the book,
+  and will not generate speech.
+- Next: add read-only footnote navigation and visually track the active text fragment during
+  authored Media Overlay playback.
+  Investigate resource-aware lazy extraction separately; only defer package members after relative
+  CSS, image, font and footnote dependencies can be resolved safely.
+- Done when: TOC, landmarks, previous/next, internal links, footnotes, stable app-owned EPUB
+  resume, Back/Forward history and book-wide and chapter-scoped search work across a representative
+  EPUB 2/3 corpus; Media Overlay playback follows and marks authored text cues without synthesizing
+  speech; opening and reading never changes the EPUB.
 - Related: app.scope.archive.001
 
-### app.scope.epub.002 — EPUB needs paged layout and persistent logical reading positions
+### app.scope.epub.002 — EPUB needs paged layout and stable logical reading positions
 
 - Evidence: the chapter reader offers compact, comfortable and wide default reading measures,
   plus zoom. A logical text location preserves the visible passage through those changes, while
   authored CSS keeps priority. There is no book-level paged/continuous-flow choice, line-spacing
-  control or persistent position restore, and ordinary viewport reflow still keeps pixel scroll.
-- Next: build book-owned paged and continuous modes over the HTML layout, retain a logical
-  location across viewport changes, and connect it to navigation, search and safe position restore.
+  control. The shared resume state now stores an EPUB chapter and source offset so it can return to
+  the same text after reopen or reflow. The finer [[Gui.HtmlReadingPosition]] line fraction remains
+  in memory only, and the shared pixel-scroll fallback still uses child paths.
+  Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
+  fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
+  app-owned state and must never be written back to the EPUB.
+- Next: build reader-controlled paged and continuous modes over the HTML layout; refine the
+  persistent source-offset anchor to retain a text-line position and connect it to navigation and
+  search while preserving the existing safe per-file resume.
 - Done when: readers can choose fit-to-width flow or pages, adjust typography without corrupting
   authored content, and reopen at the same logical passage across window and theme changes.
 - Related: app.scope.epub.001, app.scope.viewers.003

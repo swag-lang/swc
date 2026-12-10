@@ -44,9 +44,22 @@ using Core, Viewers
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:grpSp></p:spTree></p:sld>
         """, ref theme, ref images)
 
-    Swag.require(rotated.simplified and nested.simplified)
+    Swag.require(rotated.simplified and not nested.simplified)
+    Swag.require(nested.shapes.count == 1 and nested.shapes[0].bounds == Math.Rectangle{0, 0, 100, 100})
     Swag.require(Utf8.contains(rotated.readingHtml(), "Rotated text stays readable"))
     let fallback = rotated.canvasHtml(960, 720)
     Swag.require(Utf8.contains(fallback, "Rotated text stays readable"))
     Swag.require(not Utf8.contains(fallback, "position:absolute"))
+}
+
+#test
+{
+    var theme = Pptx.SlideTheme.defaults()
+    let shape = expect Pptx.SlideShape.parse("""
+        <p:sp><p:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:extLst>
+          <a:ext><a14:hiddenFill><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a14:hiddenFill></a:ext>
+          <a:ext><a14:hiddenLine><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a14:hiddenLine></a:ext>
+        </a:extLst></p:spPr></p:sp>
+        """, ref theme)
+    Swag.require(shape.fill.isEmpty() and shape.line.isEmpty())
 }

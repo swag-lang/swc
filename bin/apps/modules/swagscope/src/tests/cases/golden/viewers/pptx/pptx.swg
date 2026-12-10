@@ -67,6 +67,20 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.inherited-layout.paper")
 }
 
+// A slide from the licensed real-world lecture deck retains its comparison diagrams.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(9)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.encre")
+}
+
+
 // The second widescreen slide's three cards stay aligned at a narrower window size.
 #[Swag.TestTag("golden")]
 #test

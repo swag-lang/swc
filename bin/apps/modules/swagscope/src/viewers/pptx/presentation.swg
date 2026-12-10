@@ -58,9 +58,22 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
 
     scan = Package.Scanner.create(source)
     var result: #returntype
+    var inSlideIdList = false
     while scan.next(ref token)
     {
-        if token.kind != .Start or not token.isElement("sldId")
+        if token.kind == .Start and token.isElement("sldIdLst")
+        {
+            inSlideIdList = true
+            continue
+        }
+
+        if token.kind == .End and token.isElement("sldIdLst")
+        {
+            inSlideIdList = false
+            continue
+        }
+
+        if not inSlideIdList or token.kind != .Start or not token.isElement("sldId")
         {
             continue
         }
@@ -68,7 +81,8 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
         let id = token.attribute("r:id")
         if not id
         {
-            fail Errors.InvalidFormatError{texts().err_Invalid}
+            // Extension section lists reuse the local sldId name but carry numeric ids.
+            continue
         }
 
         var found = false

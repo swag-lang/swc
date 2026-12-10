@@ -10,8 +10,32 @@ private enum VisualRuleKind
 {
     None
     Scale
+    Icons
+    CellComparison
+    ContainsText
+    Duplicate
+    Ranked
+    Average
+    CalendarPeriod
+    Differential
+}
+
+private enum CalendarPeriod
+{
+    None
+    ThisMonth
+    LastMonth
+    NextMonth
+}
+
+enum ConditionalIconSet
+{
+    None
     TrafficLights
-    Stop
+    BorderedLights
+    Arrows
+    Symbols
+    Quarters
 }
 
 private struct VisualLimit
@@ -26,22 +50,34 @@ struct VisualRule
     kind:      VisualRuleKind
     ranges:    Array!{MergedCells}
     priority:  u32
-    stops:     [3] f64
+    stops:     [5] f64
     colors:    [3] u32
-    exclusive: [3] bool
+    exclusive: [5] bool
     count:     u32
     reverse:   bool
     showValue: bool = true
-    bordered:  bool
+    iconSet:   ConditionalIconSet
     op:        String
+    expression: ConditionalExpression
+    style:     DifferentialStyle
+    stopOnMatch: bool
+    hasStyle: bool
+    text: String
+    duplicates: HashSet!{u64}
+    rank: u32
+    percentage: bool
+    bottom: bool
+    equalAverage: bool
+    period: CalendarPeriod
 }
 
 struct ConditionalVisual
 {
     fill:      u32
-    icon:      u32
+    style:     maybe *const DifferentialStyle
+    iconSet:   ConditionalIconSet
+    iconIndex: u32
     showValue: bool = true
-    bordered:  bool
 }
 
 private func visualNumber(value: string)->f64
@@ -88,6 +124,72 @@ private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
     return Swag.F64.NaN
 }
 
+private struct DuplicateValue
+{
+    address: u64
+    kind: u8
+    number: f64
+    text: string = ""
+}
+
+private func compareDuplicate(a, b: *const DuplicateValue)->s32
+{
+    if a.kind != b.kind
+    {
+        return a.kind <=> b.kind
+    }
+
+    return a.kind != 0 ? a.number <=> b.number : Utf8.compare(a.text, b.text, .UnicodeNoCase)
+}
+
+private func resolveDuplicates(rule: *VisualRule, sheet: *const Sheet)->bool
+{
+    var values: Array!{DuplicateValue}
+    var visited: HashSet!{u64}
+    for range in rule.ranges
+    {
+        for index in sheet.findRow(range.first.row) until sheet.rows.count
+        {
+            let row = ref sheet.rows[index]
+            if row.index > range.last.row
+            {
+                break
+            }
+
+            for ref cell in row.cells where cell.column >= range.first.column and cell.column <= range.last.column and
+                                            cell.text.count and (not cell.numeric or Math.isFinite(cell.number))
+            {
+                let key = (cast(u64, row.index) << 32) | cell.column
+                if visited.contains(key)
+                {
+                    continue
+                }
+
+                if values.count == 65536
+                {
+                    return false
+                }
+
+                visited.add(key)
+                let kind = cell.numeric ? 1_u8 : cell.boolean ? 2_u8 : 0_u8
+                values.add(DuplicateValue{key, kind, cell.number, cell.text})
+            }
+        }
+    }
+
+    values.sort(func(a, b) => compareDuplicate(ref a, ref b))
+    for ref item, index in values
+    {
+        if (index > 0 and compareDuplicate(item, ref values[index - 1]) == 0) or
+           (index + 1 < values.count and compareDuplicate(item, ref values[index + 1]) == 0)
+        {
+            rule.duplicates.add(item.address)
+        }
+    }
+
+    return true
+}
+
 private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [..] const VisualLimit, colorCount: u32, sheet: *const Sheet)->bool
 {
     var start = 0_u64
@@ -117,18 +219,40 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         return false
     }
 
-    if rule.kind == .Stop
+    if rule.kind == .Differential
     {
-        return Math.isFinite(rule.stops[0])
+        return rule.expression.valid()
+    }
+
+    if rule.kind == .CellComparison
+    {
+        return Math.isFinite(rule.stops[0]) or rule.expression.isReference()
+    }
+
+    if rule.kind == .CalendarPeriod
+    {
+        return rule.hasStyle and rule.period != .None
+    }
+
+    if rule.kind == .Duplicate
+    {
+        return rule.hasStyle and resolveDuplicates(rule, sheet)
+    }
+
+    if rule.kind == .ContainsText
+    {
+        return rule.hasStyle and not rule.text.isEmpty() and
+               not Utf8.contains(rule.text, '*'_rune) and not Utf8.contains(rule.text, '?'_rune) and
+               not Utf8.contains(rule.text, '~'_rune)
     }
 
     if (rule.kind == .Scale and (limits.count != colorCount or limits.count < 2)) or
-       (rule.kind == .TrafficLights and limits.count != 3)
+       (rule.kind == .Icons and (rule.iconSet == .None or limits.count != (rule.iconSet == .Quarters ? 5 : 3)))
     {
         return false
     }
 
-    var needsSamples = false
+    var needsSamples = rule.kind == .Ranked or rule.kind == .Average
     for limit in limits where limit.kind != "num"
     {
         needsSamples = true
@@ -165,6 +289,42 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         values.sort(func(a, b) => a <=> b)
     }
 
+    if rule.kind == .Ranked or rule.kind == .Average
+    {
+        if values.isEmpty() or not rule.hasStyle
+        {
+            return false
+        }
+
+        if rule.kind == .Ranked
+        {
+            if not rule.rank or (rule.percentage and rule.rank > 100)
+            {
+                return false
+            }
+
+            let count = rule.percentage ? Math.max(values.count * rule.rank / 100, 1) : Math.min(values.count, rule.rank)
+            rule.stops[0] = values[rule.bottom ? count - 1 : values.count - count]
+        }
+        else
+        {
+            var mean = 0.0_f64
+            for value in values
+            {
+                mean += value / cast(f64, values.count)
+            }
+
+            if not Math.isFinite(mean)
+            {
+                return false
+            }
+
+            rule.stops[0] = mean
+        }
+
+        return true
+    }
+
     rule.count = cast(u32, limits.count)
     for limit, index in limits
     {
@@ -181,18 +341,20 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
     return true
 }
 
-func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sheet)->Array!{VisualRule}
+func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, differential: [..] const DifferentialStyle)->Array!{VisualRule}
 {
     var result: #returntype
     var scan = Package.Scanner.create(source)
     var token: Package.Token
     var ranges: String
     var rule: VisualRule = {}
-    var limits: [3] VisualLimit
+    var limits: [5] VisualLimit
     var limitCount = 0_u32
     var colorCount = 0_u32
     var formula = false
     var operand: String
+    var duplicateAddresses = 0_u64
+    var styleId = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
     {
         if token.kind == .Start
@@ -207,32 +369,68 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
                 limitCount = 0
                 colorCount = 0
                 operand.clear()
+                styleId = catch StrConv.toU64(token.attribute("dxfId") orelse "") orelse Swag.U64.Max
+                rule.stopOnMatch = token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
                 rule.priority = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
                 switch token.attribute("type") orelse ""
                 {
                 case "colorScale": rule.kind = .Scale
-                case "iconSet": rule.kind = .TrafficLights
+                case "iconSet": rule.kind = .Icons
+                case "expression": rule.kind = .Differential
                 case "cellIs":
-                    if token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
+                    if rule.stopOnMatch or styleId != Swag.U64.Max
                     {
-                        rule.kind = .Stop
+                        rule.kind = .CellComparison
                         rule.op = token.attribute("operator") orelse ""
                     }
+                case "timePeriod":
+                    rule.kind = .CalendarPeriod
+                    switch token.attribute("timePeriod") orelse ""
+                    {
+                    case "thisMonth": rule.period = .ThisMonth
+                    case "lastMonth": rule.period = .LastMonth
+                    case "nextMonth": rule.period = .NextMonth
+                    }
+
+                case "top10":
+                    rule.kind = .Ranked
+                    rule.rank = catch StrConv.toU32(token.attribute("rank") orelse "") orelse 0
+                    rule.percentage = token.attribute("percent") == "1" or token.attribute("percent") == "true"
+                    rule.bottom = token.attribute("bottom") == "1" or token.attribute("bottom") == "true"
+                case "aboveAverage":
+                    if (token.attribute("stdDev") orelse "0") == "0"
+                    {
+                        rule.kind = .Average
+                        rule.bottom = token.attribute("aboveAverage") == "0" or token.attribute("aboveAverage") == "false"
+                        rule.equalAverage = token.attribute("equalAverage") == "1" or token.attribute("equalAverage") == "true"
+                    }
+                    else
+                    {
+                        sheet.simplifiedStyles = true
+                    }
+
+                case "duplicateValues": rule.kind = .Duplicate
+                case "containsText":
+                    rule.kind = .ContainsText
+                    rule.text = token.attribute("text") orelse ""
                 }
             }
-            else if rule.kind == .TrafficLights and token.isElement("iconSet")
+            else if rule.kind == .Icons and token.isElement("iconSet")
             {
-                let family = token.attribute("iconSet") orelse "3TrafficLights1"
-                if family != "3TrafficLights1" and family != "3TrafficLights2"
+                switch token.attribute("iconSet") orelse "3TrafficLights1"
                 {
-                    rule.kind = .None
+                case "3TrafficLights1": rule.iconSet = .TrafficLights
+                case "3TrafficLights2": rule.iconSet = .BorderedLights
+                case "3Arrows": rule.iconSet = .Arrows
+                case "3Symbols2": rule.iconSet = .Symbols
+                case "5Quarters": rule.iconSet = .Quarters
+                default: rule.kind = .None
                 }
 
-                rule.bordered = family == "3TrafficLights2"
                 rule.reverse = token.attribute("reverse") == "1" or token.attribute("reverse") == "true"
                 rule.showValue = token.attribute("showValue") != "0" and token.attribute("showValue") != "false"
             }
-            else if (rule.kind == .Scale or rule.kind == .TrafficLights) and token.isElement("cfvo")
+            else if (rule.kind == .Scale or rule.kind == .Icons) and token.isElement("cfvo")
             {
                 if limitCount < limits.count
                 {
@@ -257,7 +455,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
 
                 colorCount += 1
             }
-            else if rule.kind == .Stop and token.isElement("formula")
+            else if (rule.kind == .CellComparison or rule.kind == .Differential) and token.isElement("formula")
             {
                 if not operand.isEmpty()
                 {
@@ -273,21 +471,6 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
             {
                 formula = false
             }
-            else if token.isElement("cfRule") and rule.kind != .None
-            {
-                if rule.kind == .Stop
-                {
-                    operand.trim()
-                    rule.stops[0] = visualNumber(operand)
-                }
-
-                if limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
-                {
-                    result.add(#move rule)
-                }
-
-                rule = {}
-            }
             else if token.isElement("conditionalFormatting")
             {
                 ranges.clear()
@@ -296,6 +479,51 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
         else if formula and token.kind == .Text
         {
             operand += token.text
+        }
+
+        if (token.kind == .End or token.empty) and token.isElement("cfRule") and rule.kind != .None
+        {
+            let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate or
+                            rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
+            if usesStyle and styleId < differential.count
+            {
+                rule.hasStyle = true
+                rule.style = differential[styleId]
+            }
+
+            if rule.kind == .CellComparison
+            {
+                operand.trim()
+                rule.stops[0] = visualNumber(operand)
+                if not Math.isFinite(rule.stops[0])
+                {
+                    rule.expression = parseConditionalExpression(operand)
+                }
+            }
+            else if rule.kind == .Differential and rule.hasStyle
+            {
+                rule.expression = parseConditionalExpression(operand)
+            }
+
+            var valid = limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
+            if valid and rule.kind == .Duplicate
+            {
+                duplicateAddresses += rule.duplicates.count
+                valid = duplicateAddresses <= 262144
+            }
+            if usesStyle
+            {
+                sheet.simplifiedStyles = sheet.simplifiedStyles or not valid or rule.style.limited or
+                                         (styleId != Swag.U64.Max and not rule.hasStyle)
+            }
+
+            if valid
+            {
+                sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.hasStyle
+                result.add(#move rule)
+            }
+
+            rule = {}
         }
     }
 
@@ -324,7 +552,7 @@ private func scaleColor(rule: *const VisualRule, number: f64)->u32
     return rule.colors[rule.count - 1]
 }
 
-private func stopVisualRule(op: string, value, operand: f64)->bool
+func compareConditionalValues(op: string, value, operand: f64)->bool
 {
     switch op
     {
@@ -339,16 +567,59 @@ private func stopVisualRule(op: string, value, operand: f64)->bool
     return false
 }
 
-impl Sheet
+private impl VisualRule
 {
-    mtd const conditionalVisual(address: Address, number: f64)->ConditionalVisual
+    mtd const matches(address: Address, number: f64, sheet: *const Sheet, today: Time.DateTime)->bool
     {
-        var result: #returntype
-        if not Math.isFinite(number)
+        switch .kind
         {
-            return result
+        case .Differential:
+            return .expression.matches(address, .ranges[0].first, sheet, today)
+        case .CellComparison:
+            if .expression.isReference()
+            {
+                return .expression.matchesCellComparison(address, .ranges[0].first, sheet, .op)
+            }
+
+            return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+        case .CalendarPeriod:
+            let date = catch excelDate(Math.floor(number), sheet.autoFilter.date1904) { return false; }
+            if not date.isValid()
+            {
+                return false
+            }
+
+            let now = today.year ? today : Time.DateTime.now()
+            let month = cast(s32, date.year) * 12 + date.month
+            let current = cast(s32, now.year) * 12 + now.month
+            let offset = .period == .LastMonth ? -1 : .period == .NextMonth ? 1 : 0
+            return month == current + offset
+
+        case .Ranked, .Average:
+            return Math.isFinite(number) and
+                   ((number == .stops[0] and (.kind == .Ranked or .equalAverage)) or
+                    (.bottom ? number < .stops[0] : number > .stops[0]))
+        case .Duplicate:
+            return .duplicates.contains((cast(u64, address.row) << 32) | address.column)
+        case .ContainsText:
+            if let cell = sheet.cellAt(address)
+            {
+                return not cell.numeric and not cell.boolean and
+                       Utf8.indexOf(cell.text, .text, comparisonType: .UnicodeNoCase) != Swag.U64.Max
+            }
+        default:
+            break
         }
 
+        return false
+    }
+}
+
+impl Sheet
+{
+    mtd const conditionalVisual(address: Address, number: f64, today = Time.DateTime{})->ConditionalVisual
+    {
+        var result: #returntype
         for ref rule in .visualRules
         {
             var contains = false
@@ -364,16 +635,43 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Stop and stopVisualRule(rule.op, number, rule.stops[0])
+            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate or
+               rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
             {
-                break
+                if rule.matches(address, number, me, today)
+                {
+                    if rule.hasStyle
+                    {
+                        if not result.style
+                        {
+                            result.style = ref rule.style
+                        }
+
+                        if not result.fill
+                        {
+                            result.fill = rule.style.fill
+                        }
+                    }
+
+                    if rule.stopOnMatch
+                    {
+                        break
+                    }
+                }
+
+                continue
+            }
+
+            if not Math.isFinite(number)
+            {
+                continue
             }
 
             if rule.kind == .Scale and not result.fill
             {
                 result.fill = scaleColor(rule, number)
             }
-            else if rule.kind == .TrafficLights and not result.icon
+            else if rule.kind == .Icons and result.iconSet == .None
             {
                 var index = 0_u32
                 for threshold in 1 until rule.count
@@ -385,10 +683,9 @@ impl Sheet
                     }
                 }
 
-                let lights = [0xFFF86A62_u32, 0xFFFFCE55_u32, 0xFF63BE7B_u32]
-                result.icon = lights[rule.reverse ? 2 - index : index]
+                result.iconSet = rule.iconSet
+                result.iconIndex = rule.reverse ? rule.count - 1 - index : index
                 result.showValue = rule.showValue
-                result.bordered = rule.bordered
             }
         }
 

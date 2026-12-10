@@ -12,6 +12,7 @@ struct Cell
     style:        u32
     merge:        u32 = Swag.U32.Max
     numeric:      bool
+    boolean:      bool
     covered:      bool
     calendarDate: bool
     general: bool
@@ -128,6 +129,7 @@ struct Sheet
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
     visualRules:      Array!{VisualRule}
+    hasDifferentialStyles: bool
     pivots:           Array!{SavedPivot}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}

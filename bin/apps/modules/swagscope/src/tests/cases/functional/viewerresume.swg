@@ -18,6 +18,30 @@ func resumePdf(pages: u32, name: string = "")->String
     return fileName
 }
 
+// Saves a small EPUB whose second chapter has only a tall image, for resume fallback coverage.
+func resumeImageOnlyEpub()->String
+{
+    const Container = """<?xml version="1.0"?>
+<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
+    const Package = """<package><metadata/><manifest>
+<item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
+<item id="image" href="image.xhtml" media-type="application/xhtml+xml"/>
+<item id="art" href="art.svg" media-type="image/svg+xml"/>
+</manifest><spine><itemref idref="text"/><itemref idref="image"/></spine></package>"""
+    const TextChapter = "<html><body>First chapter.</body></html>"
+    const ImageChapter = "<html><body><img src=\"art.svg\"/></body></html>"
+    const Art = """<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1800" viewBox="0 0 800 1800"><rect width="800" height="1800" fill="#777"/></svg>"""
+    let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+                                {name: "book.opf", bytes: cast([..] const u8, Package)},
+                                {name: "text.xhtml", bytes: cast([..] const u8, TextChapter)},
+                                {name: "image.xhtml", bytes: cast([..] const u8, ImageChapter)},
+                                {name: "art.svg", bytes: cast([..] const u8, Art)}])
+    let fileName = Testing.tempFilePath("scope-resume-image-only-", ".epub")
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+    return fileName
+}
+
 // Lets the window retire its viewer and show the home again.
 func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
@@ -114,6 +138,72 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.resumePoint(opened) != null)
     window.forgetRecent(opened)
     Swag.require(window.resumePoint(opened) == null and window.resumePoints.isEmpty())
+}
+
+// An image-only EPUB chapter resumes at its chapter and saved pixel position across serialization.
+#test
+{
+    let fileName = resumeImageOnlyEpub()
+    defer discard catch File.delete(fileName)
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+
+    let panel = assume cast(*Viewers.Epub.Panel, window.currentView)
+    panel.showChapter(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.view!.readingOffset() == Swag.U64.Max)
+
+    let scroll = assume cast(*ScrollWnd, panel.view.children[0])
+    let scrollRoom = scroll.scrollSize.y - scroll.view.clientRect().height
+    scroll.setScrollPos(0, scrollRoom * 0.5)
+    let progress = panel.view.readingProgress()
+    Swag.require(progress > 0.4 and progress < 0.6)
+    let identity = String.from(panel.fileIdentity)
+    let opened = String.from(window.currentFile)
+    window.closeFile()
+    completeHome(ref host, window)
+
+    let point = window.resumePoint(opened)
+    Swag.require(point != null)
+    let captured = point
+    Swag.require(captured.reading.epubChapter == 1 and
+                 captured.reading.epubSourceOffset == Swag.U64.Max and
+                 captured.reading.fileIdentity == identity and captured.reading.hasSavedScroll(),
+                 Format.toString("chapter %, offset %, identity %, scroll %",
+                                 captured.reading.epubChapter,
+                                 captured.reading.epubSourceOffset,
+                                 captured.reading.fileIdentity,
+                                 captured.reading.hasSavedScroll()))
+
+    var staleReading = captured.reading
+    Swag.require(not staleReading.validateEpubIdentity("/missing-scope-resume.epub"))
+    Swag.require(staleReading.epubChapter == Swag.U64.Max and
+                 staleReading.epubSourceOffset == Swag.U64.Max and
+                 not staleReading.hasSavedScroll())
+
+    let saved = saveViewerState(window)
+    window.resumePoints.clear()
+    loadViewerState(window, saved.toSlice())
+    let restored = window.resumePoint(opened)
+    Swag.require(restored != null and restored.reading.epubChapter == 1 and
+                 restored.reading.epubSourceOffset == Swag.U64.Max and
+                 restored.reading.fileIdentity == identity)
+
+    window.home.openRow(0)
+    completeQueuedViewerFile(ref host, window)
+    for 64 where window.readingState.restoring
+    {
+        host.fireTimer(window.fileWatchTimer)
+    }
+
+    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let resumedView = unwrap resumed.view
+    Swag.require(resumed.chapter == 1 and resumedView.readingOffset() == Swag.U64.Max)
+    Swag.require(Math.abs(resumedView.readingProgress() - progress) < 0.02)
 }
 
 // A recording is named by its time, anything else by the share already read.

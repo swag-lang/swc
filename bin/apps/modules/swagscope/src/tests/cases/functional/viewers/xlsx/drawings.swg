@@ -73,3 +73,67 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let scrolled = host.render(window)
     Swag.require(scrolled.pixelColor(cast(s32, point.x), cast(s32, point.y)) == ink)
 }
+
+// A saved worksheet shape keeps its text, fill and local workbook link.
+#test
+{
+    struct Part {name: string; xml: string}
+    let parts: [7] Part = [
+        {"xl/workbook.xml", "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Details' id='d'/></sheets></workbook>"},
+        {"xl/_rels/workbook.xml.rels", """
+            <Relationships>
+              <Relationship Id="h" Type="local/worksheet" Target="worksheets/home.xml"/>
+              <Relationship Id="d" Type="local/worksheet" Target="worksheets/details.xml"/>
+            </Relationships>"""},
+        {"xl/worksheets/home.xml", "<worksheet><cols><col min='1' max='4' width='12'/></cols><sheetData><row r='7'/></sheetData><drawing id='drawing'/></worksheet>"},
+        {"xl/worksheets/details.xml", "<worksheet><sheetData><row r='2'><c r='B2' t='inlineStr'><is><t>Saved destination</t></is></c></row></sheetData></worksheet>"},
+        {"xl/worksheets/_rels/home.xml.rels", "<Relationships><Relationship Id='drawing' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {"xl/drawings/drawing.xml", """
+            <xdr:wsDr>
+              <xdr:oneCellAnchor>
+                <xdr:from><xdr:col>0</xdr:col><xdr:row>1</xdr:row></xdr:from>
+                <xdr:ext cx="1428750" cy="381000"/>
+                <xdr:sp>
+                  <xdr:nvSpPr><xdr:cNvPr id="1" name="Details"><a:hlinkClick r:id="link"/></xdr:cNvPr></xdr:nvSpPr>
+                  <xdr:spPr>
+                    <a:prstGeom prst="roundRect"/>
+                    <a:solidFill><a:srgbClr val="A0C6E8"/></a:solidFill>
+                  </xdr:spPr>
+                  <xdr:txBody><a:bodyPr anchor="ctr"/><a:p>
+                    <a:pPr algn="ctr"/><a:r><a:rPr b="1" sz="1100"/><a:t>See details</a:t></a:r>
+                  </a:p></xdr:txBody>
+                </xdr:sp>
+                <xdr:clientData/>
+              </xdr:oneCellAnchor>
+            </xdr:wsDr>"""},
+        {"xl/drawings/_rels/drawing.xml.rels", "<Relationships><Relationship Id='link' Type='local/hyperlink' Target='#Details!B2'/></Relationships>"}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref part in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = part.name
+        entry.plain.add(part.xml)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-xlsx-shapes-", ".xlsx")
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, 620, 420)
+    let view = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap view.grid
+    let drawing = ref grid.sheet!.pictures[0]
+    Swag.require(drawing.shape.present and drawing.shape.round and drawing.shape.text.text == "See details")
+    Swag.require(drawing.shape.fill == 0xFFA0C6E8 and drawing.shape.link == "Details!B2")
+    let rect = drawing.bounds(grid)
+    let data = grid.dataRect()
+    var point = grid.localToSurface(Math.Point{data.x + rect.right() - 12, data.y + rect.y + 8})
+    let frame = host.render(window)
+    Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == 0xFFA0C6E8)
+    host.surface.surfaceToScreen(ref point)
+    host.click(point)
+    Swag.require(view.sheet == 1 and view.grid.selected.label() == "B2" and view.grid.selectedText() == "Saved destination")
+}

@@ -131,7 +131,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let window = framedViewerWindow(ref host, path, true, width: 1200, height: 900)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
-    Swag.require(grid.sheet!.pictures.count == 1)
+    Swag.require(grid.sheet!.pictures.count == 2)
+    Swag.require(grid.sheet.pictures[1].shape.present)
     let bounds = grid.sheet.pictures[0].bounds(grid)
     let cellRect = grid.cellRect({10, 4}, {10, 4})
     let point = grid.localToSurface(Math.Point{cellRect.x + 6, cellRect.y + 17.5})
@@ -207,4 +208,170 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     Swag.require(sameRow and upperHighlight and lowerBlue)
+}
+
+// A chart sheet can be the active tab and read values from an ordinary worksheet.
+#test
+{
+    let parts = [
+        {part: "xl/workbook.xml", source: """
+            <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
+              <sheet name='Data' id='s'/><sheet name='Chart' id='c'/>
+              <sheet name='Other chart' id='o'/>
+            </sheets></workbook>"""},
+        {part: "xl/_rels/workbook.xml.rels", source: """
+            <Relationships>
+              <Relationship Id='s' Type='local/worksheet' Target='worksheets/data.xml'/>
+              <Relationship Id='c' Type='local/chartsheet' Target='chartsheets/chart.xml'/>
+              <Relationship Id='o' Type='local/chartsheet' Target='chartsheets/other.xml'/>
+            </Relationships>"""},
+        {part: "xl/worksheets/data.xml", source: """
+            <worksheet><sheetData>
+              <row r='1'><c r='A1'><v>2</v></c></row>
+              <row r='2'><c r='A2'><v>7</v></c></row>
+            </sheetData></worksheet>"""},
+        {part: "xl/chartsheets/chart.xml", source: "<chartsheet><drawing id='d'/></chartsheet>"},
+        {part: "xl/chartsheets/other.xml", source: "<chartsheet><drawing id='unavailable'/></chartsheet>"},
+        {part: "xl/chartsheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {part: "xl/drawings/drawing.xml", source: """
+            <xdr:wsDr>
+              <xdr:absoluteAnchor>
+                <xdr:pos x='95250' y='190500'/><xdr:ext cx='3810000' cy='2381250'/>
+                <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
+              </xdr:absoluteAnchor>
+            </xdr:wsDr>"""},
+        {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
+        {part: "xl/charts/chart.xml", source: """
+            <c:chartSpace><c:chart><c:plotArea>
+              <c:barChart><c:barDir val='col'/><c:grouping val='clustered'/><c:ser>
+                <c:spPr><a:solidFill><a:srgbClr val='276F52'/></a:solidFill></c:spPr>
+                <c:cat><c:strLit><c:pt idx='0'><c:v>One</c:v></c:pt><c:pt idx='1'><c:v>Two</c:v></c:pt></c:strLit></c:cat>
+                <c:val><c:numRef><c:f>Data!$A$1:$A$2</c:f></c:numRef></c:val>
+              </c:ser></c:barChart><c:valAx/>
+            </c:plotArea></c:chart></c:chartSpace>"""}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref member in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = member.part
+        entry.plain.add(member.source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-chart-sheet-", ".xlsx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+
+    let workbook = expect Xlsx.Workbook.load(path)
+    Swag.require(workbook.activeSheet == 1 and workbook.sheets.count == 3 and workbook.cells == 2)
+    Swag.require(workbook.sheets[1].chartSheet and workbook.sheets[1].pictures.count == 1)
+    Swag.require(workbook.sheets[2].chartSheet and workbook.sheets[2].details() == Xlsx.texts().ui_ChartSheetUnavailable)
+    let values = ref workbook.sheets[1].pictures[0].chart.series[0].values
+    Swag.require(values.count == 2 and values[0] == 2 and values[1] == 7)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 660, height: 480)
+    let view = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap view.grid
+    let sheet = unwrap grid.sheet
+    Swag.require(view.sheet == 1 and not grid.hasSelection and not sheet.canReadAsText())
+    Swag.require(grid.dataRect() == grid.clientRect())
+    let bounds = sheet.pictures[0].bounds(grid)
+    Swag.require(bounds == Math.Rectangle{10, 20, 400, 250})
+    let point = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+    let frame = host.render(window)
+    var bars = 0_u64
+    for y in cast(s32, point.y + 24) until cast(s32, point.y + 212)
+    {
+        for x in cast(s32, point.x + 45) until cast(s32, point.x + 382)
+        {
+            if frame.pixelColor(x, y).argb == 0xFF276F52
+            {
+                bars += 1
+            }
+        }
+    }
+
+    Swag.require(bars > 100)
+    view.showSheet(0)
+    Swag.require(view.grid.hasSelection and view.grid.selectedText() == "2")
+    view.showSheet(2)
+    Swag.require(not view.grid.hasSelection)
+}
+
+// An XY chart preserves irregular coordinates, authored axis bounds and invisible connecting lines.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser>
+            <c:tx><c:v>Cities</c:v></c:tx>
+            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+            <c:marker><c:symbol val="circle"/><c:size val="6"/>
+              <c:spPr><a:solidFill><a:srgbClr val="2063C4"/></a:solidFill></c:spPr>
+            </c:marker>
+            <c:xVal><c:numLit><c:pt idx="0"><c:v>-105</c:v></c:pt><c:pt idx="2"><c:v>100</c:v></c:pt></c:numLit></c:xVal>
+            <c:yVal><c:numLit><c:pt idx="0"><c:v>45</c:v></c:pt><c:pt idx="1"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>-30</c:v></c:pt></c:numLit></c:yVal>
+          </c:ser><c:ser>
+            <c:tx><c:v>Average</c:v></c:tx>
+            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+            <c:marker><c:symbol val="diamond"/>
+              <c:spPr><a:solidFill><a:srgbClr val="F89716"/></a:solidFill></c:spPr>
+            </c:marker>
+            <c:xVal><c:numLit><c:pt idx="0"><c:v>-20</c:v></c:pt></c:numLit></c:xVal>
+            <c:yVal><c:numLit><c:pt idx="0"><c:v>-15</c:v></c:pt></c:numLit></c:yVal>
+          </c:ser></c:scatterChart>
+          <c:valAx><c:scaling><c:min val="-180"/><c:max val="180"/></c:scaling><c:axPos val="b"/>
+            <c:title><c:tx><c:rich><a:p><a:r><a:t>Longitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:majorGridlines/><c:numFmt formatCode="0&quot;°&quot;"/><c:majorUnit val="60"/>
+          </c:valAx>
+          <c:valAx><c:scaling><c:min val="-90"/><c:max val="90"/></c:scaling><c:axPos val="l"/>
+            <c:title><c:tx><c:rich><a:p><a:r><a:t>Latitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:majorGridlines/><c:majorUnit val="30"/>
+          </c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.scatter == .LinesAndMarkers and chart.title.isEmpty() and chart.series.count == 2)
+    Swag.require(chart.xAxis.title == "Longitude" and chart.xAxis.minimum == -180 and chart.xAxis.unit == 60 and chart.xAxis.grid)
+    Swag.require(chart.yAxis.title == "Latitude" and chart.yAxis.maximum == 90 and chart.yAxis.unit == 30 and chart.yAxis.grid)
+    let series = ref chart.series[0]
+    Swag.require(series.xValues.count == 3 and series.xValues[0] == -105 and not Math.isFinite(series.xValues[1]))
+    Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.scatterLine)
+    Swag.require(series.scatterMarker.kind == .Circle and series.scatterMarker.size == 8 and series.scatterMarker.color == 0xFF2063C4)
+    Swag.require(chart.series[1].scatterMarker.kind == .Diamond)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let first = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let last  = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
+    let frame = host.render(window)
+
+    var upperLeft = false
+    var lowerRight = false
+    var average = false
+    var blueCount = 0_u64
+    for y in cast(s32, first.y) until cast(s32, last.y)
+    {
+        for x in cast(s32, first.x) until cast(s32, last.x)
+        {
+            let color = frame.pixelColor(x, y).argb
+            if color == 0xFF2063C4
+            {
+                upperLeft  = upperLeft or (cast(f32, x) < (first.x + last.x) / 2 and cast(f32, y) < (first.y + last.y) / 2)
+                lowerRight = lowerRight or (cast(f32, x) > (first.x + last.x) / 2 and cast(f32, y) > (first.y + last.y) / 2)
+                blueCount += 1
+            }
+            average = average or color == 0xFFF89716
+        }
+    }
+
+    Swag.require(upperLeft and lowerRight and average and blueCount >= 30 and blueCount < 150)
 }

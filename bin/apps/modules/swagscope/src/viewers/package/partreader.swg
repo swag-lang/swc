@@ -9,6 +9,7 @@ struct Relationship
     id:   String
     path: String
     kind: String
+    fragment: String
 }
 
 // One external OOXML relationship with an inert HTTP(S) target.
@@ -140,7 +141,8 @@ impl PartReader
                 fail Errors.InvalidFormatError{.invalidMessage}
             }
 
-            result.add(Relationship{id, resolved, kind})
+            let fragment = target[0] == '#'_u8 and Utf8.endsWith(kind, "/hyperlink") ? target[1 to] : ""
+            result.add(Relationship{id, resolved, kind, fragment})
             if result.count > 4096
             {
                 fail Errors.UnsupportedFormatError{.tooLargeMessage}

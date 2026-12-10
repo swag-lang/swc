@@ -195,6 +195,7 @@ struct Sheet
     savedView:        SavedWorksheetView
     omittedFormats:   u64
     hidden:           bool
+    chartSheet:       bool
     hiddenRanges:     bool
     frozenRows:       u32
     frozenColumns:    u32
@@ -218,6 +219,11 @@ impl Sheet
 
     mtd const details()->String
     {
+        if .chartSheet
+        {
+            return .pictures.isEmpty() ? texts().ui_ChartSheetUnavailable : texts().ui_ChartSheet
+        }
+
         var result = Format.toString(.cells == 1 ? texts().ui_Cell : texts().ui_Cells, .cells)
         if .omittedFormats
         {
@@ -285,7 +291,7 @@ impl Sheet
     }
 
     // Reflow builds an HTML document in memory. The grid paints only the visible rows.
-    mtd const canReadAsText()->bool => .readingBytes <= 32 * 1024 * 1024
+    mtd const canReadAsText()->bool => not .chartSheet and .readingBytes <= 32 * 1024 * 1024
 
     // A theme-aware reflow remains available when the authored grid is not the desired reading mode.
     mtd const readingHtml(includeHidden = false, richText: [..] const CellRichText = [])->String

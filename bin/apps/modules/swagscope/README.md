@@ -269,7 +269,7 @@ are also available.
   Read Speaker Notes in the lens opens the slide's text notes separately, retaining emphasis
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas. Positioned text frames,
-  rectangles, ellipses and circles, straight lines, simple filled regular polygons, triangles, diamonds, pentagons, hexagons, stars, octagons, parallelograms, trapezoids, crosses and flowchart shapes, solid fills and strokes, and embedded raster
+  rectangles, ellipses and circles, straight lines, simple filled regular polygons, triangles, diamonds, pentagons, hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows and flowchart shapes, solid fills and strokes, and embedded raster
   pictures retain their authored order and supported bounds. Page names and screen-visible layers are retained. Unsupported transforms, groups, polygons, partial ellipses, concave or stroked regular polygons, custom-shape outlines,
   polylines, paths, other custom shapes, captions, measurements, 3D scenes,
   connectors and advanced fills, bitmap page backgrounds, line joins and caps outside the defaults,

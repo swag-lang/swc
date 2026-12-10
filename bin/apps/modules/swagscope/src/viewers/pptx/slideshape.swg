@@ -28,6 +28,7 @@ struct SlideShape
     ellipse:          bool
     diamond:          bool
     triangle:         bool
+    rightArrow:       bool
     octagon:          bool
     rightBrace:       bool
     wedgeRectCallout: bool
@@ -74,6 +75,7 @@ impl SlideShape
         var inLine       = false
         var inStyleLine  = false
         var inStyleFill  = false
+        var inStyleFont  = false
         var inFill       = false
         var inFillColor  = false
         var inText       = false
@@ -221,6 +223,7 @@ impl SlideShape
                     result.ellipse       = kind == "ellipse"
                     result.diamond       = kind == "diamond"
                     result.triangle      = kind == "triangle"
+                    result.rightArrow    = kind == "rightArrow"
                     result.octagon       = kind == "octagon"
                     result.rightBrace    = kind == "rightBrace"
                     result.wedgeRectCallout = kind == "wedgeRectCallout"
@@ -239,6 +242,7 @@ impl SlideShape
                        kind != "ellipse" and
                        kind != "diamond" and
                        kind != "triangle" and
+                       kind != "rightArrow" and
                        kind != "octagon" and
                        kind != "rightBrace" and
                        kind != "wedgeRectCallout" and
@@ -273,6 +277,14 @@ impl SlideShape
                 else if token.isElement("fillRef")
                 {
                     inStyleFill = not token.empty
+                }
+                else if token.isElement("fontRef")
+                {
+                    inStyleFont = not token.empty
+                }
+                else if inStyleFont and token.isElement("schemeClr")
+                {
+                    result.textColor = theme.color(token.attribute("val") orelse "")
                 }
                 else if inStyleLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
@@ -420,6 +432,10 @@ impl SlideShape
                 else if token.isElement("fillRef")
                 {
                     inStyleFill = false
+                }
+                else if token.isElement("fontRef")
+                {
+                    inStyleFont = false
                 }
             }
         }

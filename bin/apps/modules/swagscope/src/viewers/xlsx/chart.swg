@@ -5,11 +5,17 @@ using Core, Gui, Pixel
 
 private const MaxChartPoints = 4096_u32
 private const MaxChartSeries = 8
+const ChartSeriesColors = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
+                           0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
 
 struct WorksheetChartSeries
 {
     name:   string = ""
     values: Array!{f64}
+    xValues: Array!{f64}
+    scatterMarker: ChartMarker
+    scatterLine: bool
+    scatterLineWidth: f32
     marker: bool
     labels: bool
     color:  u32
@@ -32,6 +38,9 @@ struct WorksheetChart
     gapWidth:   u32 = 150
     overlap:    s32
     axisFormat: NumberFormat
+    scatter:    ScatterStyle
+    xAxis:      ScatterAxis
+    yAxis:      ScatterAxis
     private cachedText = ConcatBuffer{granularity: 4096}
 }
 
@@ -107,7 +116,7 @@ private func readChartData(scan: *Package.Scanner, element: string)->ChartData
     return result
 }
 
-private func chartColor(value: string)->u32
+func drawingHexColor(value: string)->u32
 {
     if not Package.isRgbHex(value)
     {
@@ -117,7 +126,7 @@ private func chartColor(value: string)->u32
     return 0xFF000000 | (catch StrConv.toU32(Format.toString("0x%", value)) orelse 0)
 }
 
-private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
 {
     var color = 0_u32
     var lightnessMultiplier = 1.0_f32
@@ -138,15 +147,15 @@ private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.Of
         let value = token.attribute("val") orelse ""
         if token.isElement("srgbClr")
         {
-            color = chartColor(value)
+            color = drawingHexColor(value)
         }
         else if token.isElement("schemeClr")
         {
-            color = chartColor(theme.color(value))
+            color = drawingHexColor(theme.color(value))
         }
         else if token.isElement("sysClr")
         {
-            color = chartColor(token.attribute("lastClr") orelse "")
+            color = drawingHexColor(token.attribute("lastClr") orelse "")
         }
         else if token.isElement("lumMod")
         {
@@ -167,35 +176,67 @@ private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.Of
     return color
 }
 
-private func readChartShapeFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+private struct ChartPaintStyle
 {
-    var color = 0_u32
+    fill:      u32
+    line:      u32
+    lineWidth: f32 = 2
+    noLine:    bool
+}
+
+private func readChartShapeStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartPaintStyle
+{
+    var style: ChartPaintStyle
+    var lineDepth = 0_u32
     var depth = 1_u32
     var token: Package.Token
     while scan.next(ref token)
     {
         if token.kind == .End
         {
+            if depth == lineDepth
+            {
+                lineDepth = 0
+            }
             depth -= 1
             if not depth
             {
                 break
             }
         }
-        else if token.kind == .Start and not token.empty
+        else if token.kind == .Start
         {
-            if depth == 1 and token.isElement("solidFill")
+            if depth == 1 and token.isElement("ln") and not token.empty
             {
-                color = readChartSolidFill(scan, theme)
+                let width = catch StrConv.toU32(token.attribute("w") orelse "") orelse 19050
+                style.lineWidth = Math.clamp(cast(f32, width) / 9525, 0.25, 16)
+                depth += 1
+                lineDepth = depth
             }
-            else
+            else if lineDepth == depth and token.isElement("noFill")
+            {
+                style.noLine = true
+            }
+            else if not token.empty and token.isElement("solidFill") and (depth == 1 or depth == lineDepth)
+            {
+                let color = readDrawingSolidFill(scan, theme)
+                if lineDepth
+                {
+                    style.line = color
+                }
+                else
+                {
+                    style.fill = color
+                }
+            }
+            else if not token.empty
             {
                 depth += 1
             }
         }
     }
 
-    return color
+    return style
 }
 
 private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32}
@@ -220,7 +261,7 @@ private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.O
         }
         else if token.isElement("spPr") and not token.empty
         {
-            result.color = readChartShapeFill(scan, theme)
+            result.color = readChartShapeStyle(scan, theme).fill
         }
     }
 
@@ -232,10 +273,56 @@ private struct ChartReferences
     name:       ChartData
     categories: ChartData
     values:     ChartData
-    marker:     bool
+    xValues:    ChartData
+    marker:     ChartMarker
     labels:     bool
-    fill:       u32
+    paintStyle: ChartPaintStyle
     pointColors: Array!{u32}
+}
+
+private func readChartMarker(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartMarker
+{
+    var mark: ChartMarker
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .End and token.isElement("marker")
+        {
+            break
+        }
+
+        if token.kind != .Start
+        {
+            continue
+        }
+
+        let value = token.attribute("val") orelse ""
+        if token.isElement("symbol")
+        {
+            switch value
+            {
+            case "none":     mark.kind = .None
+            case "square":   mark.kind = .Square
+            case "diamond":  mark.kind = .Diamond
+            case "triangle": mark.kind = .Triangle
+            case "plus":     mark.kind = .Cross
+            case "x":        mark.kind = .X
+            default:         mark.kind = .Circle
+            }
+        }
+        else if token.isElement("size")
+        {
+            let points = catch StrConv.toU32(value) orelse 5
+            mark.size = cast(f32, Math.clamp(points, 2, 72)) * (96.0 / 72.0)
+        }
+        else if token.isElement("spPr") and not token.empty
+        {
+            let style = readChartShapeStyle(scan, theme)
+            mark.color = style.fill ? style.fill : style.line
+        }
+    }
+
+    return mark
 }
 
 private func readChartSeries(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartReferences
@@ -266,9 +353,17 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         {
             result.values = readChartData(scan, "val")
         }
-        else if token.isElement("symbol")
+        else if token.isElement("xVal") and not token.empty
         {
-            result.marker = (token.attribute("val") orelse "none") != "none"
+            result.xValues = readChartData(scan, "xVal")
+        }
+        else if token.isElement("yVal") and not token.empty
+        {
+            result.values = readChartData(scan, "yVal")
+        }
+        else if token.isElement("marker") and not token.empty
+        {
+            result.marker = readChartMarker(scan, theme)
         }
         else if token.isElement("showVal")
         {
@@ -276,7 +371,7 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         }
         else if token.isElement("spPr") and not token.empty
         {
-            result.fill = readChartShapeFill(scan, theme)
+            result.paintStyle = readChartShapeStyle(scan, theme)
         }
         else if token.isElement("dPt") and not token.empty
         {
@@ -291,6 +386,33 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
                 result.pointColors[style.index] = style.color
             }
         }
+    }
+
+    return result
+}
+
+private func chartValues(data: *const ChartData, sheets: [..] const Sheet, sheetIndex: u64)->Array!{f64}
+{
+    let values = catch chartRange(Latin1.trim(data.formula), sheets, sheetIndex) orelse {}
+    var result: #returntype
+    for index in 0 until Math.max(values.count(), cast(u32, data.points.count))
+    {
+        var number = Swag.F64.NaN
+        if index < values.count()
+        {
+            let cell = sheets[values.sheet].cellAt(values.address(index))
+            if cell and cell.numeric
+            {
+                number = cell.number
+            }
+        }
+
+        if not Math.isFinite(number) and index < data.points.count
+        {
+            number = catch StrConv.toF64(Latin1.trim(data.points[index])) orelse Swag.F64.NaN
+        }
+
+        result.add(number)
     }
 
     return result
@@ -313,15 +435,29 @@ impl WorksheetChart
     private mtd appendSeries(references: *ChartReferences, sheets: [..] const Sheet, sheetIndex: u64,
                              theme: *const Package.OfficeTheme)
     {
-        let values = catch chartRange(Latin1.trim(references.values.formula), sheets, sheetIndex) orelse {}
-        var entry = WorksheetChartSeries{marker: references.marker, labels: references.labels}
+        var entry = WorksheetChartSeries{marker: references.marker.kind != .None and references.marker.kind != .Unspecified,
+                                         labels: references.labels}
         entry.pointColors = #move references.pointColors
-        if .columns or .horizontal
+        if .scatter != .None
         {
-            entry.color = references.fill
-            if not entry.color and .series.isEmpty()
+            entry.xValues = chartValues(ref references.xValues, sheets, sheetIndex)
+            entry.scatterMarker = references.marker
+            if entry.scatterMarker.kind == .Unspecified
             {
-                entry.color = chartColor(theme.color("accent1"))
+                entry.scatterMarker.kind = .scatter == .Lines ? .None : .Circle
+            }
+
+            entry.scatterLine = .scatter != .Markers and not references.paintStyle.noLine
+            entry.scatterLineWidth = references.paintStyle.lineWidth
+            entry.color = references.paintStyle.line
+        }
+        else if .columns or .horizontal
+        {
+            entry.color = references.paintStyle.fill
+            const Accents = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+            if not entry.color and .series.count < Accents.count
+            {
+                entry.color = drawingHexColor(theme.color(Accents[.series.count]))
             }
         }
 
@@ -339,26 +475,15 @@ impl WorksheetChart
             entry.name = .retainText(references.name.points[0])
         }
 
+        entry.values = chartValues(ref references.values, sheets, sheetIndex)
         var finite = false
-        for index in 0 until Math.max(values.count(), cast(u32, references.values.points.count))
+        for number, index in entry.values where Math.isFinite(number)
         {
-            var number = Swag.F64.NaN
-            if index < values.count()
+            if .scatter == .None or (index < entry.xValues.count and Math.isFinite(entry.xValues[index]))
             {
-                let cell = sheets[values.sheet].cellAt(values.address(index))
-                if cell and cell.numeric
-                {
-                    number = cell.number
-                }
+                finite = true
+                break
             }
-
-            if not Math.isFinite(number) and index < references.values.points.count
-            {
-                number = catch StrConv.toF64(Latin1.trim(references.values.points[index])) orelse Swag.F64.NaN
-            }
-
-            entry.values.add(number)
-            finite = finite or Math.isFinite(number)
         }
 
         if not finite
@@ -400,6 +525,8 @@ impl WorksheetChart
         var token: Package.Token
         var line      = false
         var bar       = false
+        var scatter   = false
+        var firstScatterAxis = true
         var valueAxis = false
         var categoryAxis = false
         var afterChart = false
@@ -419,6 +546,20 @@ impl WorksheetChart
                 {
                     bar = not token.empty and result.series.isEmpty()
                 }
+                else if token.isElement("scatterChart") and not token.empty and result.series.isEmpty()
+                {
+                    scatter = true
+                    result.scatter = .Markers
+                }
+                else if scatter and token.isElement("scatterStyle")
+                {
+                    switch token.attribute("val")
+                    {
+                    case "line", "smooth": result.scatter = .Lines
+                    case "lineMarker", "smoothMarker": result.scatter = .LinesAndMarkers
+                    default: result.scatter = .Markers
+                    }
+                }
                 else if bar and token.isElement("barDir")
                 {
                     let direction     = token.attribute("val")
@@ -431,7 +572,7 @@ impl WorksheetChart
                     result.horizontal = false
                     bar = false
                 }
-                else if (line or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and not token.empty and result.series.count < MaxChartSeries
+                else if (line or scatter or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and not token.empty and result.series.count < MaxChartSeries
                 {
                     var references = readChartSeries(ref scan, theme)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
@@ -462,7 +603,23 @@ impl WorksheetChart
                 }
                 else if token.isElement("valAx")
                 {
-                    valueAxis = not token.empty
+                    if result.scatter != .None and not token.empty
+                    {
+                        var axis = readScatterAxis(ref scan)
+                        if axis.position == 'b'_u8 or axis.position == 't'_u8 or (not axis.position and firstScatterAxis)
+                        {
+                            result.xAxis = #move axis
+                        }
+                        else
+                        {
+                            result.yAxis = #move axis
+                        }
+                        firstScatterAxis = false
+                    }
+                    else
+                    {
+                        valueAxis = not token.empty
+                    }
                 }
                 else if token.isElement("catAx")
                 {
@@ -508,6 +665,10 @@ impl WorksheetChart
                 {
                     bar = false
                 }
+                else if token.isElement("scatterChart")
+                {
+                    scatter = false
+                }
                 else if token.isElement("chart")
                 {
                     afterChart = true
@@ -539,6 +700,21 @@ impl WorksheetChart
             }
         }
 
+        // The category axis uses ordinal labels when no category range is saved.
+        if (result.columns or result.horizontal) and result.categories.isEmpty()
+        {
+            var count = 0_u64
+            for ref series in result.series
+            {
+                count = Math.max(count, series.values.count)
+            }
+
+            for index in 1 until count + 1
+            {
+                result.categories.add(result.retainText(Format.toString("%", index)))
+            }
+        }
+
         if showLabels
         {
             for ref series in result.series
@@ -553,9 +729,10 @@ impl WorksheetChart
     mtd const retainedBytes()->u64
     {
         var bytes = .title.count + .axisFormat.code.count + .cachedText.count() + .categories.count * #sizeof(string) + .series.count * #sizeof(WorksheetChartSeries)
+        bytes += .xAxis.title.count + .yAxis.title.count + .xAxis.format.code.count + .yAxis.format.code.count
         for ref series in .series
         {
-            bytes += series.values.count * #sizeof(f64) + series.pointColors.count * #sizeof(u32)
+            bytes += (series.values.count + series.xValues.count) * #sizeof(f64) + series.pointColors.count * #sizeof(u32)
         }
 
         return bytes
@@ -587,6 +764,12 @@ impl WorksheetChart
         {
             painter.fillRect(bounds, Color.fromArgb(0xFFFFFFFF))
             painter.drawRect(bounds, border)
+        }
+
+        if .scatter != .None
+        {
+            .paintScatter(painter, bounds, labelFont, titleFont)
+            return
         }
 
         if not .horizontal and not .title.isEmpty()
@@ -695,14 +878,12 @@ impl WorksheetChart
             painter.popTransform()
         }
 
-        const Colors = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
-                        0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
         let seriesCount = cast(f32, .series.count)
         let barWidth = slotWidth / (seriesCount + cast(f32, .gapWidth) / 100)
         let baseline = plot.y + plot.height * cast(f32, (high / (high - low)))
         for ref series, seriesIndex in .series
         {
-            let color = Color.fromArgb(series.color ? series.color : Colors[seriesIndex])
+            let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[seriesIndex])
             var previous: Math.Vector2
             var hasPrevious = false
             for value, index in series.values
@@ -756,7 +937,7 @@ impl WorksheetChart
         }
     }
 
-    private mtd const paintHorizontalTitle(painter: *Painter, bounds: Math.Rectangle, font: *Font, ink: Color)->f32
+    mtd const paintWrappedTitle(painter: *Painter, bounds: Math.Rectangle, font: *Font, ink: Color)->f32
     {
         if .title.isEmpty()
         {
@@ -791,7 +972,7 @@ impl WorksheetChart
         }
 
         let leftMargin   = Math.min(categoryWidth + 18, bounds.width * 0.4)
-        let titleSpace   = .paintHorizontalTitle(painter, bounds, titleFont, ink)
+        let titleSpace   = .paintWrappedTitle(painter, bounds, titleFont, ink)
         let tickSpace    = labelFont.height + 13
         let topMargin    = titleSpace + (.valueAxisTop ? tickSpace : 0)
         let bottomMargin = .valueAxisTop ? 12.0_f32 : tickSpace + 4
@@ -829,8 +1010,6 @@ impl WorksheetChart
         }
         painter.popClippingRect()
 
-        const Colors = [0xFF4472C4_u32, 0xFFED7D31_u32, 0xFFA5A5A5_u32, 0xFFFFC000_u32,
-                        0xFF5B9BD5_u32, 0xFF70AD47_u32, 0xFF264478_u32, 0xFF9E480E_u32]
         let spacing = 1 - cast(f32, .overlap) / 100
         let cluster = 1 + cast(f32, .series.count - 1) * spacing
         let thickness = slot / (cluster + cast(f32, .gapWidth) / 100)
@@ -838,7 +1017,7 @@ impl WorksheetChart
         let baseline = plot.x + plot.width * (.reverseValues ? 1 - zero : zero)
         for ref series, seriesIndex in .series
         {
-            let color = Color.fromArgb(series.color ? series.color : Colors[seriesIndex])
+            let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[seriesIndex])
             let verticalOffset = (cast(f32, seriesIndex) * spacing - cluster * 0.5) * thickness
             for value, index in series.values where Math.isFinite(value)
             {
@@ -869,7 +1048,7 @@ impl WorksheetChart
 
 }
 
-private func chartTickStep(span: f64)->f64
+func chartTickStep(span: f64)->f64
 {
     if span <= 0
     {

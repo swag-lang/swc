@@ -145,6 +145,19 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.euclidean-distance.paper")
 }
 
+// The licensed Noise slide keeps its chart pair and Noisy measurement arrow on the canvas.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(23)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.noise.encre")
+}
+
 // Text groups and their green band retain the source presentation's canvas arrangement.
 #[Swag.TestTag("golden")]
 #test

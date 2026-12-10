@@ -162,6 +162,26 @@ private impl Reader
             {
                 result.clipPolygon = "0 0,0 100%,100% 100%"
             }
+            else if kind == "left-right-arrow"
+            {
+                result.clipPolygon = "0 50%,20% 0,20% 25%,80% 25%,80% 0,100% 50%,80% 100%,80% 75%,20% 75%,20% 100%"
+            }
+            else if kind == "right-arrow"
+            {
+                result.clipPolygon = "0 25%,75% 25%,75% 0,100% 50%,75% 100%,75% 75%,0 75%"
+            }
+            else if kind == "left-arrow"
+            {
+                result.clipPolygon = "100% 25%,25% 25%,25% 0,0 50%,25% 100%,25% 75%,100% 75%"
+            }
+            else if kind == "up-arrow"
+            {
+                result.clipPolygon = "25% 100%,25% 25%,0 25%,50% 0,100% 25%,75% 25%,75% 100%"
+            }
+            else if kind == "down-arrow"
+            {
+                result.clipPolygon = "25% 0,75% 0,75% 75%,100% 75%,50% 100%,0 75%,25% 75%"
+            }
             if polygonCorners
             {
                 for index in polygonCorners

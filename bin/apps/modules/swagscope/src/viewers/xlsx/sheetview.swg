@@ -40,6 +40,23 @@ private func readSavedWorksheetSelection(token: *const Package.Token)->SavedWork
     return result
 }
 
+// OOXML stores pane splits as doubles. A frozen split still counts whole cells.
+private func frozenCellCount(source: string, maximum: u32)->u32 fail
+{
+    let value = catch StrConv.toF64(source) { fail Errors.InvalidFormatError{texts().err_Invalid} }
+    if not Math.isFinite(value) or value < 0 or value != Math.floor(value)
+    {
+        fail Errors.InvalidFormatError{texts().err_Invalid}
+    }
+
+    if value > cast(f64, maximum)
+    {
+        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+    }
+
+    return cast(u32, value)
+}
+
 impl Sheet
 {
     mtd readSavedWorksheetView(scan: *Package.Scanner, view: *const Package.Token) fail
@@ -105,27 +122,14 @@ impl Sheet
 
     private mtd readFrozenWorksheetPane(token: *const Package.Token) fail
     {
-        // Frozen panes split at integral cells.
         if let split = token.attribute("xSplit")
         {
-            let columns = catch StrConv.toU32(split) { fail Errors.InvalidFormatError{texts().err_Invalid} }
-            if columns > 255
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-
-            .frozenColumns = columns
+            .frozenColumns = try frozenCellCount(split, 255)
         }
 
         if let split = token.attribute("ySplit")
         {
-            let rows = catch StrConv.toU32(split) { fail Errors.InvalidFormatError{texts().err_Invalid} }
-            if rows > 256
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
-
-            .frozenRows = rows
+            .frozenRows = try frozenCellCount(split, 256)
         }
     }
 }

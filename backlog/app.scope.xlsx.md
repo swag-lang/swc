@@ -290,3 +290,10 @@ Reading and inspecting Excel workbooks in XLSX format.
 - The regression paints both bottom legend markers and checks automatic titles when explicitly
   enabled or deleted. Legends save room for the plot and wrap by series name. Other cartesian
   legend positions and overlays remain open.
+
+### app.scope.xlsx.025 — Accept integer frozen panes stored as decimal numbers
+
+- The original [65016.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/65016.xlsx) saves `ySplit="2.0"` on Splits. Scope previously rejected the workbook and now keeps rows 1 and 2
+  pinned when the body scrolls past row 30, as in Calc. The regression checks both decimal split
+  axes, the frozen active pane and the scrolling origin. The workbook's separate chart provides no
+  series values. Calc draws an empty value axis there and Scope leaves that chart area blank.

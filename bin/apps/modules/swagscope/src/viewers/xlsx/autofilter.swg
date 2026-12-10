@@ -644,14 +644,7 @@ impl Grid
     private mtd paintFilterButton(painter: *Painter, data: Math.Rectangle, address: Address, applied: bool)
     {
         let sheet  = unwrap .sheet
-        let splitX = data.x + .frozenWidth()
-        let splitY = data.y + cast(f32, .frozenOffset())
-        let top    = address.row < sheet.frozenRows ? data.y : splitY
-        let bottom = address.row < sheet.frozenRows ? splitY : data.bottom()
-        let frozen = .frozenColumn(address.column)
-        let left   = frozen ? data.x : splitX
-        let right  = frozen ? splitX : data.right()
-        let pane   = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
+        let pane   = .dataPane(address, data)
         let button = .filterButtonRect(address)
         if button.width < 5 or not pane.intersects(button)
         {

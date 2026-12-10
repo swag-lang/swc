@@ -5,7 +5,9 @@ using Core
 
 struct StructuredTable
 {
-    range:       MergedCells
+    range:       MergedCells = {first: {Swag.U32.Max, 0}}
+    name:        String
+    columnNames: Array!{String}
     style:       TableStyleDefinition
     headerRows:  u32 = 1
     totalRows:   u32
@@ -95,6 +97,14 @@ impl Sheet
         let validRange = result.styled.range.last.row >= result.styled.range.first.row
         let height = validRange ? result.styled.range.last.row - result.styled.range.first.row + 1 : 0
         let valid = validRange and result.styled.headerRows <= height and result.styled.totalRows <= height - result.styled.headerRows
+        if valid
+        {
+            result.styled.name = token.attribute("displayName") orelse token.attribute("name") orelse ""
+        }
+        else
+        {
+            result.styled.range = {first: {Swag.U32.Max, 0}}
+        }
 
         while scan.next(ref token)
         {
@@ -106,6 +116,11 @@ impl Sheet
             if token.isElement("autoFilter")
             {
                 result.filter = .readFilter(ref scan, ref token)
+            }
+            else if valid and token.isElement("tableColumn") and
+                    result.styled.columnNames.count <= result.styled.range.last.column - result.styled.range.first.column
+            {
+                result.styled.columnNames.add(String.from(token.attribute("name") orelse ""))
             }
             else if valid and token.isElement("tableStyleInfo")
             {

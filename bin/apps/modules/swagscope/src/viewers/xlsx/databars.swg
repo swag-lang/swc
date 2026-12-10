@@ -4,15 +4,6 @@
 using Core
 
 private const MaxDataBars = 256
-private const MaxDefinedNames = 1024
-
-struct DataBarName
-{
-    name:  String
-    value: String
-    sheet: u64 = Swag.U64.Max
-}
-
 private struct DataBarLimit
 {
     kind:  String
@@ -55,50 +46,6 @@ impl DataBar
         let ratio    = span > 0 ? Math.clamp((number - .lower) / span, 0, 1) : 1
         return Math.lerp(.minLength, .maxLength, cast(f32, ratio))
     }
-}
-
-func readDataBarNames(source: string)->Array!{DataBarName}
-{
-    var result: #returntype
-    var names = false
-    var item: DataBarName
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    while scan.next(ref token) and result.count < MaxDefinedNames
-    {
-        if token.kind == .Start and token.isElement("definedNames")
-        {
-            names = not token.empty
-        }
-        else if names and token.kind == .End and token.isElement("definedNames")
-        {
-            break
-        }
-        else if names and token.kind == .Start and token.isElement("definedName")
-        {
-            item = {}
-            if not token.empty
-            {
-                item.name = token.attribute("name") orelse ""
-                if let localIndex = token.attribute("localSheetId")
-                {
-                    item.sheet = catch StrConv.toU64(localIndex) orelse Swag.U64.Max - 1
-                }
-            }
-        }
-        else if names and not item.name.isEmpty() and token.kind == .Text
-        {
-            item.value += token.text
-        }
-        else if names and not item.name.isEmpty() and token.kind == .End and token.isElement("definedName")
-        {
-            item.value.trim()
-            result.add(#move item)
-            item = {}
-        }
-    }
-
-    return result
 }
 
 private func readBarPercent(token: *const Package.Token, key: string)->f32
@@ -253,24 +200,9 @@ func conditionalRange(source: string)->MergedCells fail
     return {first, last}
 }
 
-private func cachedBarName(name: string, names: [..] const DataBarName, sheets: [..] const Sheet, index: u64)->f64
+private func cachedBarName(name: string, names: [..] const DefinedName, sheets: [..] const Sheet, index: u64)->f64
 {
-    var entry: maybe *const DataBarName
-    for ref candidate in names where Utf8.compare(candidate.name, name, .UnicodeNoCase) == 0
-    {
-        if candidate.sheet == index
-        {
-            entry = candidate
-            break
-        }
-
-        if candidate.sheet == Swag.U64.Max
-        {
-            entry = candidate
-        }
-    }
-
-    if let definition = entry
+    if let definition = definedName(names, name, index)
     {
         let reference = definition.value.toString()
         let number = catch StrConv.toF64(reference) orelse Swag.F64.NaN
@@ -280,7 +212,7 @@ private func cachedBarName(name: string, names: [..] const DataBarName, sheets: 
         }
 
         // A defined name can point at a locally stored cell, including a cached formula.
-        let storedRange = catch chartRange(reference, sheets, index) orelse {}
+        let storedRange = catch worksheetVector(reference, sheets, index) orelse {}
         if storedRange.rows == 1 and storedRange.cols == 1
         {
             if let cell = sheets[storedRange.sheet].cellAt(storedRange.first)
@@ -324,7 +256,7 @@ private func dataBarExtreme(sheet: *const Sheet, range: MergedCells, minimum: bo
     return Math.isFinite(value) ? value : Swag.F64.NaN
 }
 
-private func resolveBarLimit(limit: *const DataBarLimit, range: MergedCells, names: [..] const DataBarName,
+private func resolveBarLimit(limit: *const DataBarLimit, range: MergedCells, names: [..] const DefinedName,
                              sheets: [..] const Sheet, index: u64)->f64
 {
     switch limit.kind.toString()
@@ -348,7 +280,7 @@ func readDataBars(source: string, colors: *const CellColors)->Array!{DataBarSour
     return Utf8.contains(source, "conditionalFormatting") ? readDataBarSources(source, colors) : {}
 }
 
-func resolveDataBars(drafts: [..] DataBarSource, names: [..] const DataBarName, sheets: [..] const Sheet, index: u64)->Array!{DataBar}
+func resolveDataBars(drafts: [..] DataBarSource, names: [..] const DefinedName, sheets: [..] const Sheet, index: u64)->Array!{DataBar}
 {
     var result: #returntype
     for ref item, itemIndex in drafts

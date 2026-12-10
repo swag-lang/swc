@@ -107,3 +107,24 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: compare per-column differential formats and table styles with a reference that renders
   those formats. The information view identifies named styles with omitted formatting.
 - Done when: table-specific appearance matches its saved style and any omitted effects are reported.
+
+### app.scope.xlsx.005 — Expose worksheet data validation
+
+- On `Products2!G2` and `G5`, Scope and Calc show the same three product categories and five
+  amounts. Scope opens the saved lists by mouse or Alt+Down and keeps the selected cell's saved
+  value. Standard and extended literal lists are covered, including disjoint ranges and escaped
+  text. [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
+- On `County Ranking`, Scope reads saved choices from names that refer to cell ranges or table data
+  columns. Like Calc, it opens the 52-region list with Washington visible and shows 14 measures and
+  16 years. Home and End reach the limits of a long list, and Escape closes it.
+  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
+- The list at `G9` depends on a formula. Scope identifies the unavailable list and displays the saved
+  cell value. Check workbooks with saved validation prompts and other rule types.
+
+### app.scope.xlsx.006 — Render horizontal worksheet bar charts
+
+- On `County Ranking`, Calc shows the ranking chart to the right of the table. Scope leaves the area
+  below the selected provider blank. The workbook stores 38 categories, two overlapping bar series,
+  a reversed category axis and a cached chart title.
+  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
+- Compare the category order, both series and the highlighted counties against Calc.

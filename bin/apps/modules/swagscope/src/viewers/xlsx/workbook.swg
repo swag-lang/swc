@@ -455,6 +455,7 @@ impl Workbook
         var differential: Array!{DifferentialStyle}
         var colorsRead     = false
         var hasDataBars    = false
+        var hasValidationLists = false
         let hasPivotCaches = Utf8.contains(source, "pivotCache")
         var tableStyles: TableStyleCatalog
         var tableStylesRead = false
@@ -477,6 +478,7 @@ impl Workbook
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
             try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults, modelBudget)
             modelBudget -= sheet.readingBytes
+            hasValidationLists = hasValidationLists or not sheet.validationLists.isEmpty()
             if hasPivotCaches
             {
                 sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}
@@ -533,12 +535,18 @@ impl Workbook
             result.sheets.add(#move sheet)
         }
 
-        if hasDataBars
+        if hasDataBars or hasValidationLists
         {
-            let names = readDataBarNames(source)
+            let names  = readDefinedNames(source)
+            let stored = result.sheets.toSlice()
+            if hasValidationLists
+            {
+                result.bindValidationSources(names.toSlice())
+            }
+
             for ref reference, index in sheets where not reference.dataBars.isEmpty()
             {
-                let bars = resolveDataBars(reference.dataBars.toSlice(), names.toSlice(), result.sheets.toSlice(), index)
+                let bars = resolveDataBars(reference.dataBars.toSlice(), names.toSlice(), stored, index)
                 result.sheets[index].dataBars = bars
             }
         }

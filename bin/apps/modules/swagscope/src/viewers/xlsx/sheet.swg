@@ -184,6 +184,7 @@ struct Sheet
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}
     structuredTables: Array!{StructuredTable}
+    validationLists:  Array!{ValidationList}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64

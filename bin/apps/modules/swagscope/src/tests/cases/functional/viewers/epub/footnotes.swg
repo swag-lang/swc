@@ -154,6 +154,8 @@ func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
     window.openFile(fileName)
     completeQueuedViewerFile(ref host, window)
     let panel = assume cast(*Epub.Panel, window.currentView)
+    panel.setPaged(true)
+    Swag.require(panel.isPaged())
     panel.followLink("../Notes/end.xhtml#fn1")
     completeQueuedViewerFile(ref host, window)
 
@@ -175,7 +177,7 @@ func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
     }
 
     let resumed = assume cast(*Epub.Panel, window.currentView)
-    Swag.require(resumed.resource.isEmpty() and resumed.chapter == 0 and
+    Swag.require(resumed.isPaged() and resumed.resource.isEmpty() and resumed.chapter == 0 and
                  resumed.view!.readingPosition().sourceByteOffset() == offset)
 }
 

@@ -384,7 +384,7 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
-            if not shape.picture and not shape.connector
+            if not shape.picture and not shape.connector and not shape.plainText.isEmpty()
             {
                 let inset = shape.inset
                 result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
@@ -431,10 +431,32 @@ impl SlidePage
             if shape.ellipse
             {
                 result += "border-radius:50%;"
+                result += "clip-path:polygon(50% 0,69% 4%,85% 15%,96% 31%,100% 50%,96% 69%,85% 85%,69% 96%,50% 100%,31% 96%,15% 85%,4% 69%,0 50%,4% 31%,15% 15%,31% 4%);"
             }
             else if shape.round
             {
                 result += Format.toString("border-radius:%{f4}vw;", Math.min(bounds.width, bounds.height) / width * 16.67)
+            }
+
+            if shape.diamond
+            {
+                result += "clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);"
+            }
+            else if shape.triangle
+            {
+                result += "clip-path:polygon(50% 0,100% 100%,0 100%);"
+            }
+            else if shape.star5
+            {
+                result += "clip-path:polygon(50% 0,61% 35%,98% 35%,68% 57%,79% 91%,50% 70%,21% 91%,32% 57%,2% 35%,39% 35%);"
+            }
+            else if shape.star4
+            {
+                result += "clip-path:polygon(50% 0,62% 38%,100% 50%,62% 62%,50% 100%,38% 62%,0 50%,38% 38%);"
+            }
+            else if shape.flowChartExtract
+            {
+                result += "clip-path:polygon(0 0,100% 0,50% 100%);"
             }
 
             if not shape.connector and (shape.rotation or shape.flipHorizontal or shape.flipVertical)

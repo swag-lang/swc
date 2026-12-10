@@ -30,6 +30,7 @@ impl SlideGroup
         var rotated           = false
         var flipped           = false
         var shapeStart        = Swag.U64.Max
+        var nestedGroupStart  = Swag.U64.Max
         var shapeName:   String
         var scaleX            = 1.0_f32
         var scaleY            = 1.0_f32
@@ -47,7 +48,11 @@ impl SlideGroup
                 if token.isElement("grpSp")
                 {
                     groupDepth += 1
-                    if groupDepth > 1
+                    if groupDepth == 2 and not token.empty
+                    {
+                        nestedGroupStart = at
+                    }
+                    else if groupDepth == 2
                     {
                         result.supported = false
                     }
@@ -91,11 +96,11 @@ impl SlideGroup
                     childExtent.x  = SlideGroup.readGroupCoordinate(ref token, "cx")
                     childExtent.y  = SlideGroup.readGroupCoordinate(ref token, "cy")
                     hasChildExtent = true
-                    scaleX         = groupBounds.width / Math.max(childExtent.x, 1)
-                    scaleY         = groupBounds.height / Math.max(childExtent.y, 1)
+                    scaleX         = groupBounds.width / Math.max(childExtent.x, 0.0001)
+                    scaleY         = groupBounds.height / Math.max(childExtent.y, 0.0001)
                 }
 
-                if groupDepth > 0 and
+                if groupDepth == 1 and
                    shapeStart == Swag.U64.Max and
                    (token.isElement("sp") or
                     token.isElement("pic") or
@@ -125,6 +130,24 @@ impl SlideGroup
 
                 if token.isElement("grpSp")
                 {
+                    if groupDepth == 2 and nestedGroupStart != Swag.U64.Max
+                    {
+                        let nestedContentScale = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
+                        let nestedPageWidth = pageWidth / nestedContentScale
+                        let nested = try SlideGroup.parse(source[nestedGroupStart until scan.offset],
+                                                          theme,
+                                                          images,
+                                                          nestedPageWidth)
+                        result.supported = result.supported and nested.supported
+                        result.shapes.add(nested.shapes.toSlice())
+                        if result.shapes.count > 2048
+                        {
+                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        }
+
+                        nestedGroupStart = Swag.U64.Max
+                    }
+
                     groupDepth -= 1
                 }
             }
@@ -133,7 +156,9 @@ impl SlideGroup
                token.name == shapeName and
                (token.kind == .End or token.empty)
             {
-                let childPageWidth = Math.abs(scaleX - scaleY) < 0.0001 and scaleX >= 0.01 and scaleX <= 100 ? pageWidth / scaleX : pageWidth
+                let nearlyUniform = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
+                let contentScale = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
+                let childPageWidth = nearlyUniform ? pageWidth / contentScale : pageWidth
                 var shape = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, childPageWidth)
                 result.supported = result.supported and not shape.unsupported
                 if not shape.hidden
@@ -151,7 +176,7 @@ impl SlideGroup
             }
         }
 
-        if scan.damaged or shapeStart != Swag.U64.Max
+        if scan.damaged or shapeStart != Swag.U64.Max or nestedGroupStart != Swag.U64.Max
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
@@ -168,8 +193,10 @@ impl SlideGroup
                            childExtent.x > 0 and
                            childExtent.y > 0 and
                            scaleX >= 0.01 and
-                           scaleX <= 100 and
-                           Math.abs(scaleX - scaleY) < 0.0001 and
+                           scaleX <= 10_000 and
+                           scaleY >= 0.01 and
+                           scaleY <= 10_000 and
+                           Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001 and
                            not result.shapes.isEmpty()
         if not result.supported
         {
@@ -184,13 +211,16 @@ impl SlideGroup
                 break
             }
 
+            // Some PowerPoint producers use a very small child coordinate grid for geometry
+            // while keeping text and stroke measures in normal point/pixel units.
+            let contentScale = scaleX <= 100 ? scaleX : 1.0
             shape.bounds.x      = groupBounds.x + (shape.bounds.x - childOffset.x) * scaleX
-            shape.bounds.y      = groupBounds.y + (shape.bounds.y - childOffset.y) * scaleX
+            shape.bounds.y      = groupBounds.y + (shape.bounds.y - childOffset.y) * scaleY
             shape.bounds.width  *= scaleX
-            shape.bounds.height *= scaleX
-            shape.fontSize      = cast(u32, Math.round(cast(f32, shape.fontSize) * scaleX))
-            shape.lineWidth     *= scaleX
-            shape.inset         *= scaleX
+            shape.bounds.height *= scaleY
+            shape.fontSize      = cast(u32, Math.round(cast(f32, shape.fontSize) * contentScale))
+            shape.lineWidth     *= contentScale
+            shape.inset         *= contentScale
         }
 
         return result

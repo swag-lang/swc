@@ -43,10 +43,43 @@ using Core, Gui, Gui.Testing, Viewers
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.poi-sample.pptx"))
     Swag.require(not deck.slides[0].simplified and not deck.slides[1].simplified)
     Swag.require(deck.slides[0].title == "Title of the first slide")
+    var inheritedSubtitleColor = false
+    for shape in deck.slides[0].shapes where shape.placeholderKind == "subTitle"
+    {
+        inheritedSubtitleColor = shape.textColor == "BFBFBF"
+    }
+
+    Swag.require(inheritedSubtitleColor)
     let canvas = deck.slides[0].canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "color:#92D050;") and Utf8.contains(canvas, "<i>"))
     Swag.require(not Utf8.contains(deck.slides[0].readingHtml(), "font-size:"))
 }
+
+// The licensed lecture deck retains its full sequence and representative slide text.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    Swag.require(deck.slides.count == 97)
+    Swag.require(Utf8.contains(deck.slides[8].title, "Notion of a Cluster"))
+    Swag.require(Utf8.contains(deck.slides[8].readingHtml(), "How many clusters?"))
+    var hasDiamond = false
+    var hasTriangle = false
+    var hasStar = false
+    var hasFourPointStar = false
+    var hasFlowchartTriangle = false
+    for shape in deck.slides[9].shapes
+    {
+        hasDiamond  = hasDiamond or shape.diamond
+        hasTriangle = hasTriangle or shape.triangle
+        hasStar     = hasStar or shape.star5
+        hasFourPointStar = hasFourPointStar or shape.star4
+        hasFlowchartTriangle = hasFlowchartTriangle or shape.flowChartExtract
+    }
+
+    Swag.require(hasDiamond and hasTriangle and hasStar and hasFourPointStar and hasFlowchartTriangle)
+    Swag.require(not deck.slides[9].simplified)
+}
+
 
 // Navigation, outline selection and text mode keep the current slide and fit authored aspect.
 #test

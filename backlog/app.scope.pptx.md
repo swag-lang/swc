@@ -4,15 +4,15 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.002 — Render grouped drawings and remaining slide geometry
 
-- Evidence: SwagScope retains authored slide dimensions, static master objects, inherited placeholder bounds, rectangles, rounded rectangles, ellipses, individual shape rotations/flips, one-level unrotated groups with uniform scale, and simple horizontal, vertical, and diagonal solid connectors. Nested or rotated groups, connector arrowheads, custom geometry, SmartArt, and other unsupported graphic frames still use the simplified fallback.
-- Next: add nested and rotated group transforms plus connector arrowheads with compact real-world fixtures; preserve the explicit fallback for unsupported constructs.
+- Evidence: SwagScope retains authored slide dimensions, static master objects, inherited placeholder bounds, rectangles, rounded rectangles, ellipses, individual shape rotations/flips, nested unrotated groups with uniform scale, and simple horizontal, vertical, and diagonal solid connectors. The openly licensed 97-slide `viewer.cluster-analysis.pptx` opens successfully; slide 10's comparison diagrams render in SwagScope and were visually compared with LibreOffice Impress. Font metrics and unsupported graphic frames still differ; rotated groups, connector arrowheads, custom geometry, and SmartArt use the simplified fallback.
+- Next: add rotated group transforms and connector arrowheads with compact real-world fixtures; preserve the explicit fallback for unsupported constructs.
 - Done when: common grouped drawings and connectors retain their authored bounds and appearance, while unsupported geometry keeps readable text and marks the slide simplified.
 - Related: app.scope.pptx.008
 
 ### app.scope.pptx.004 — Preserve text and theme formatting
 
-- Evidence: paragraphs and runs retain direct bold, italic, underline, strike, alignment, simple bullet glyphs, common automatic Arabic numbering within one text body, direct colors, and basic `tint`/`shade`. Other numbering schemes, cross-shape list continuation, inherited paragraph/run style cascades, theme fonts, text autofit and direction, and gradient or pattern fills are not represented.
-- Next: resolve placeholder and theme paragraph/run defaults, then cover additional automatic numbering schemes with real-deck typography fixtures.
+- Evidence: paragraphs and runs retain direct bold, italic, underline, strike, alignment, simple bullet glyphs, common automatic Arabic numbering within one text body, direct colors, and basic `tint`/`shade`. Placeholder default run colors now inherit from layout/master `defRPr`; the Apache POI sample's subtitle renders as `#BFBFBF` in SwagScope and `#8B8B8B` in LibreOffice Impress. Other inherited paragraph/run style cascades, theme fonts, text autofit and direction, and gradient or pattern fills are not represented.
+- Next: match inherited tint rendering in LibreOffice Impress, resolve paragraph-level defaults and theme fonts, then cover additional automatic numbering schemes with real-deck typography cases.
 - Done when: common text hierarchy, automatic numbering schemes, theme fonts, and inherited run formatting match the source presentation in both slide and reading views; unsupported text effects are named.
 - Related: app.scope.pptx.002
 

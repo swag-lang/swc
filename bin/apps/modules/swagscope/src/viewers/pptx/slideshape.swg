@@ -26,6 +26,11 @@ struct SlideShape
     lineWidth:        f32
     round:            bool
     ellipse:          bool
+    diamond:          bool
+    triangle:         bool
+    star5:            bool
+    star4:            bool
+    flowChartExtract: bool
     centered:         bool
     bodyProperties:   bool
     insetMask:        u8
@@ -59,8 +64,28 @@ impl SlideShape
         var inFill       = false
         var inFillColor  = false
         var inText       = false
+        var inTextDefaults = false
+        var inTextDefaultFill = false
+        var inTextDefaultColor = false
+        var inExtensionList = false
         while scan.next(ref token)
         {
+            if token.kind == .Start and token.isElement("extLst")
+            {
+                inExtensionList = true
+                continue
+            }
+            else if token.kind == .End and token.isElement("extLst")
+            {
+                inExtensionList = false
+                continue
+            }
+
+            if inExtensionList
+            {
+                continue
+            }
+
             if token.kind == .Start
             {
                 if token.isElement("pic")
@@ -148,19 +173,52 @@ impl SlideShape
                         result.insetMask |= 8
                     }
                 }
-                else if inText and token.isElement("defRPr") and not result.fontSize
+                else if inText and token.isElement("defRPr")
                 {
-                    result.fontSize = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if not result.fontSize
+                    {
+                        result.fontSize = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    }
+
+                    inTextDefaults = not token.empty
+                }
+                else if inTextDefaults and token.isElement("solidFill")
+                {
+                    inTextDefaultFill = not token.empty
+                }
+                else if inTextDefaultFill and (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
+                {
+                    let value = token.attribute("val") orelse ""
+                    result.textColor = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
+                    inTextDefaultColor = not token.empty
+                }
+                else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade"))
+                {
+                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
+                    if amount <= 100_000
+                    {
+                        result.textColor = theme.transformColor(result.textColor, amount, token.isElement("tint"))
+                    }
                 }
                 else if inProperties and token.isElement("prstGeom")
                 {
                     let kind = token.attribute("prst") orelse "rect"
                     result.round         = kind == "roundRect"
                     result.ellipse       = kind == "ellipse"
+                    result.diamond       = kind == "diamond"
+                    result.triangle      = kind == "triangle"
+                    result.star5         = kind == "star5"
+                    result.star4         = kind == "star4"
+                    result.flowChartExtract = kind == "flowChartExtract"
                     result.connectorLine = result.connector and kind == "line"
                     if kind != "rect" and
                        kind != "roundRect" and
                        kind != "ellipse" and
+                       kind != "diamond" and
+                       kind != "triangle" and
+                       kind != "star5" and
+                       kind != "star4" and
+                       kind != "flowChartExtract" and
                        not result.connectorLine
                     {
                         result.unsupported = true
@@ -251,13 +309,31 @@ impl SlideShape
                 {
                     inText = false
                 }
+                else if token.isElement("defRPr")
+                {
+                    inTextDefaults = false
+                }
                 else if token.isElement("solidFill")
                 {
-                    inFill = false
+                    if inTextDefaultFill
+                    {
+                        inTextDefaultFill = false
+                    }
+                    else
+                    {
+                        inFill = false
+                    }
                 }
-                else if token.isElement("srgbClr") or token.isElement("schemeClr")
+                else if token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr")
                 {
-                    inFillColor = false
+                    if inTextDefaultColor
+                    {
+                        inTextDefaultColor = false
+                    }
+                    else
+                    {
+                        inFillColor = false
+                    }
                 }
                 else if token.isElement("ln")
                 {

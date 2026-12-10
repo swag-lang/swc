@@ -65,18 +65,27 @@ EPUB book navigation, layout, and reading position.
   testing, selections and search geometry in sync; zero/device dimensions follow the view size.
   Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
   Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
-  reflowable chapters keep the existing typography zoom. The document point at the center remains
+  reflowable chapters keep the existing typography zoom. Their authored CSS width is no longer
+  capped at the reflowable text measure; a 1440 × 1920 positioned-page golden covers this case.
+  EPUB-local stylesheets and images are confined to the extracted package root, with a sentinel test
+  for a stylesheet attempting to read a neighboring file. The document point at the center remains
   stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements
   remain clipped to the fixed CSS page after zoom and pan, and pointer hit testing still activates
   a link at the transformed document point.
   The HTML renderer recognizes the CSS `background-image` property but currently paints no image
-  from that property, so fixed-layout EPUB pages that rely on a full-page CSS background remain a
-  known rendering gap. Inline and external `<img>` coverage does not cover that case.
-  Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
-  fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
-  app-owned state and must never be written back to the EPUB.
-- Next: compare fixed-layout pages with difficult overflow cases and CSS background images against
-  other readers before choosing a renderer change. Keep EPUB bytes read-only; do not add editing or
+  from that property, so fixed-layout EPUB pages that rely on CSS background artwork remain a
+  rendering gap; gradients and ordinary `<img>` elements do render. Readium/Thorium support fixed
+  a two-page spread model, while this reader still presents one spine item at a time and does not parse
+  `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`. Readium's spread
+  builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
+  alone. Thorium 3.5.0 also documents fixed-layout and mixed-layout improvements. Any restored
+  position belongs to Swag's app-owned state and must never be written back to
+  the EPUB.
+- Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine
+  order, chapter links, search and resume mappings. Cover LTR/RTL, solo covers, odd trailing pages,
+  mixed reflow/fixed boundaries and deep links with tests and goldens. Follow with local
+  `background-image:url(...)` rendering after preserving the stylesheet-relative URL base and package
+  root boundary; keep the image-loading path offline. Keep EPUB bytes read-only; do not add editing or
   speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical

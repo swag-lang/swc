@@ -7,6 +7,12 @@ using Core, Gui
 // scan is pending also prevents its stale result from changing a subsequently opened history.
 #test
 {
+    // A JIT executor runs inline, so this blocking gate requires the native test pass.
+    if Swag.jit()
+    {
+        return
+    }
+
     var release: Sync.Event
     release.init(manual: true)
     var held: Swag.Task
@@ -41,6 +47,12 @@ using Core, Gui
 // wait for it, and an unverified path cannot be written back as public history in the meantime.
 #test
 {
+    // A JIT executor runs inline, so this blocking gate requires the native test pass.
+    if Swag.jit()
+    {
+        return
+    }
+
     let root = Testing.tempFilePath("scope-saved-private-", "")
     expect Directory.create(root)
     defer catch Directory.delete(root, recurse: true)

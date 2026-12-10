@@ -163,9 +163,8 @@ Reading and inspecting Excel workbooks in XLSX format.
 - In [chart_sheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/chart_sheet.xlsx), both Scope and Calc start on Chart1 and show
   the two colored series and four implicit category labels. Calc's automatic axis adds a
   tick above the largest value. Scope ends the scale at that value.
-- Other chart types still need dedicated support. The stacked chart in
-  [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx)
-  remains unavailable, while the workbook and its other sheets open.
+- Dedicated chart sheets stay accessible even when the viewer cannot render their chart type.
+  Stacked bars and the saved pivot chart in WithChartSheet.xlsx are covered below.
 
 ### app.scope.xlsx.010 — Render XY scatter charts
 
@@ -175,3 +174,11 @@ Reading and inspecting Excel workbooks in XLSX format.
 - [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx) shows the points (0, 0.5) and (1, 1.5) on its dedicated chart sheet
   in both readers. Automatic bounds, legend placement, automatic titles and smooth curves
   still differ.
+
+### app.scope.xlsx.011 — Render stacked bars and cached pivot charts
+
+- [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx) now shows six saved columns on Chart2, grouped under 2005, 2006 and 2007.
+  Scope retains the authored gray plot area, violet columns and black borders. Calc rebuilds
+  the chart from the pivot and shows a different scale and values.
+- The regression checks that actual stacked series share the same slots, positive and negative
+  segments accumulate separately, and percentage stacks normalize each category.

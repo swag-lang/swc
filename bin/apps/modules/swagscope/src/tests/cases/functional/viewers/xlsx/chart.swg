@@ -375,3 +375,93 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(upperLeft and lowerRight and average and blueCount >= 30 and blueCount < 150)
 }
+
+// A pivot chart renders its saved multi-level categories and stacks values on either side of zero.
+#test
+{
+    var model: [1] Xlsx.Sheet
+    model[0].name = "Data"
+    model[0].rowCount = 3
+    model[0].columns.add({})
+    for index in 0 until 3
+    {
+        var row = Xlsx.Row{index: cast(u32, index)}
+        row.cells.add(Xlsx.Cell{text: "99", number: 99, numeric: true})
+        model[0].rows.add(#move row)
+    }
+
+    let source = """
+        <c:chartSpace><c:pivotSource><c:name>Data!Pivot</c:name></c:pivotSource><c:chart><c:plotArea>
+          <c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser>
+            <c:tx><c:v>Costs</c:v></c:tx>
+            <c:spPr><a:solidFill><a:srgbClr val="8044C6"/></a:solidFill>
+              <a:ln w="9525"><a:solidFill><a:srgbClr val="101010"/></a:solidFill></a:ln>
+            </c:spPr>
+            <c:cat><c:multiLvlStrRef><c:f>Data!$A$1:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="2"/>
+              <c:lvl><c:pt idx="0"><c:v>Western</c:v></c:pt><c:pt idx="1"><c:v>Eastern</c:v></c:pt></c:lvl>
+              <c:lvl><c:pt idx="0"><c:v>2024</c:v></c:pt><c:pt idx="1"><c:v>2025</c:v></c:pt></c:lvl>
+            </c:multiLvlStrCache></c:multiLvlStrRef></c:cat>
+            <c:val><c:numRef><c:f>Data!$A$1:$A$3</c:f><c:numCache><c:ptCount val="2"/>
+              <c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt>
+            </c:numCache></c:numRef></c:val>
+          </c:ser><c:ser>
+            <c:tx><c:v>Fees</c:v></c:tx>
+            <c:spPr><a:solidFill><a:srgbClr val="D28E32"/></a:solidFill></c:spPr>
+            <c:val><c:numLit><c:pt idx="0"><c:v>8</c:v></c:pt><c:pt idx="1"><c:v>-3</c:v></c:pt></c:numLit></c:val>
+          </c:ser></c:barChart>
+          <c:valAx><c:majorGridlines/></c:valAx>
+          <c:spPr><a:solidFill><a:srgbClr val="E0E2E5"/></a:solidFill></c:spPr>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, model, 0, ref theme)
+    Swag.require(chart.columns and chart.stack == .Values and chart.pivot and chart.series.count == 2)
+    Swag.require(chart.categories.count == 2 and chart.categories[0] == "Western" and chart.categories[1] == "Eastern")
+    Swag.require(chart.groups.count == 2 and chart.groups[0].text == "2024" and chart.groups[0].last == 1)
+    Swag.require(chart.groups[1].text == "2025" and chart.groups[1].first == 1 and chart.groups[1].last == 2)
+    Swag.require(chart.series[0].values.count == 2 and chart.series[0].values[0] == 5 and chart.series[0].values[1] == 4)
+    Swag.require(chart.series[0].outline == 0xFF101010 and chart.plotFill == 0xFFE0E2E5)
+
+    var stack = Xlsx.ChartStackLayout.create(chart.series.toSlice(), 2, .Percent)
+    Swag.require(stack.maximum == 1 and Math.abs(stack.minimum - (-3.0 / 7.0)) < 0.00001)
+    let first = stack.segment(0, 5)
+    let second = stack.segment(0, 8)
+    let positive = stack.segment(1, 4)
+    let negative = stack.segment(1, -3)
+    Swag.require(second.start == first.end and Math.abs(second.end - 1) < 0.00001)
+    Swag.require(positive.start == 0 and negative.start == 0 and negative.end < 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let top = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let bottom = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
+    let frame = host.render(window)
+
+    var stacked = false
+    for x in cast(s32, top.x + 75) until cast(s32, (top.x + bottom.x) / 2)
+    {
+        var firstPurple = Swag.S32.Max
+        var firstGold   = Swag.S32.Max
+        for y in cast(s32, top.y + 35) until cast(s32, bottom.y - 62)
+        {
+            let color = frame.pixelColor(x, y).argb
+            if color == 0xFF8044C6
+            {
+                firstPurple = Math.min(firstPurple, y)
+            }
+            else if color == 0xFFD28E32
+            {
+                firstGold = Math.min(firstGold, y)
+            }
+        }
+
+        stacked = stacked or (firstPurple != Swag.S32.Max and firstGold < firstPurple)
+    }
+
+    Swag.require(stacked)
+}

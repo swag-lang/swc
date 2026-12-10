@@ -77,7 +77,11 @@ EPUB book navigation, layout, and reading position.
   including a page background carried by `body`; the request stays offline and EPUB resource-root
   checks use the same image cache. It does not yet implement repeat, position, size, multiple
   layers, or the linked stylesheet's own base URL, so artwork referenced from an external CSS file
-  may resolve relative to the XHTML instead. Readium has a fixed two-page
+  may resolve relative to the XHTML instead. `HtmlView.appendExternalStyleSheet` parses linked CSS
+  without retaining its filename, while the shared image cache resolves every URL from the XHTML
+  directory. Preserve the stylesheet base on its background-image value while continuing to pass
+  the package root to the safe local-resource resolver; changing the document base would also move
+  ordinary `<img>` references. Readium has a fixed two-page
   spread model, while this reader still presents one spine item at a time and does not parse
   `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`, which the [EPUB 3.2
   package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)

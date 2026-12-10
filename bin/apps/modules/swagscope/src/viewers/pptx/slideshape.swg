@@ -38,6 +38,7 @@ struct SlideShape
     picture:          bool
     connector:        bool
     connectorLine:    bool
+    connectorReverse: bool
     unsupported:      bool
     hidden:           bool
     omittedImages:    u64

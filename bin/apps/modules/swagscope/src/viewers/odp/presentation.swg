@@ -6,7 +6,7 @@ using Core
 private struct Reader
 {
     fileName:     string = ""
-    late archive: *const Archive.Zip
+    archive:      maybe *const Archive.Zip
     late styles:  *const Styles
     width:        f32    = 960
     height:       f32    = 720
@@ -44,6 +44,24 @@ private impl Reader
                             width.value > 0 and
                             height.value > 0
         result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+        if root.isElement("line")
+        {
+            let x1 = Odf.points(root.attribute("x1") orelse "")
+            let y1 = Odf.points(root.attribute("y1") orelse "")
+            let x2 = Odf.points(root.attribute("x2") orelse "")
+            let y2 = Odf.points(root.attribute("y2") orelse "")
+            if x1.valid and y1.valid and x2.valid and y2.valid
+            {
+                result.bounds = {cast(f32, Math.min(x1.value, x2.value) * 4 / 3),
+                                 cast(f32, Math.min(y1.value, y2.value) * 4 / 3),
+                                 cast(f32, Math.abs(x2.value - x1.value) * 4 / 3),
+                                 cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
+                result.positioned = true
+                result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
+            }
+
+            result.connector = true
+        }
         var drawStyle         = root.attribute("draw:style-name") orelse ""
         var presentationStyle = root.attribute("presentation:style-name") orelse ""
         if not drawStyle.count and not presentationStyle.count
@@ -95,13 +113,25 @@ private impl Reader
                 }
             }
 
-            result.round = kind == "round-rectangle" or kind == "round-rect"
-            if kind != "rectangle" and kind != "rect" and not result.round
+            result.round   = kind == "round-rectangle" or kind == "round-rect"
+            result.ellipse = kind == "ellipse"
+            if kind != "rectangle" and kind != "rect" and not result.round and not result.ellipse
             {
                 result.unsupported = true
             }
         }
-        else if not root.isElement("frame") and not root.isElement("rect")
+        else if root.isElement("ellipse") or root.isElement("circle")
+        {
+            result.ellipse = true
+            if root.isElement("ellipse") and Math.abs(width.value - height.value) > 0.1
+            {
+                result.unsupported = true
+            }
+        }
+        else if not root.isElement("frame") and
+                not root.isElement("rect") and
+                not root.isElement("circle") and
+                not root.isElement("line")
         {
             result.unsupported = true
         }
@@ -112,6 +142,9 @@ private impl Reader
         result.unsupported = result.unsupported or text.limited
         if not root.isElement("frame") and
            not root.isElement("rect") and
+           not root.isElement("ellipse") and
+           not root.isElement("circle") and
+           not root.isElement("line") and
            not root.isElement("custom-shape") and
            result.html.isEmpty()
         {
@@ -119,6 +152,10 @@ private impl Reader
         }
 
         var paths:       Array!{String}
+        var mediaTypes:  Array!{String}
+        var inlineData:  Array!{String}
+        var binaryImage = Swag.U64.Max
+        var binaryData: String
         var description: String
         scan = Package.Scanner.create(source)
         var token: Package.Token
@@ -130,6 +167,8 @@ private impl Reader
                 if token.isElement("image")
                 {
                     paths.add(String.from(token.attribute("href") orelse ""))
+                    mediaTypes.add(String.from(token.attribute("mime-type") orelse ""))
+                    inlineData.add(String{})
                     if paths.count > 8
                     {
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -139,6 +178,11 @@ private impl Reader
                 if token.isElement("title") or token.isElement("desc")
                 {
                     inDescription = true
+                }
+                else if token.isElement("binary-data")
+                {
+                    binaryImage = paths.isEmpty() ? Swag.U64.Max : paths.count - 1
+                    binaryData.clear()
                 }
 
                 if token.isElement("object") or
@@ -154,8 +198,34 @@ private impl Reader
             {
                 description += token.text
             }
+            else if token.kind == .Text and binaryImage != Swag.U64.Max
+            {
+                for byte in token.text
+                {
+                    if byte == ' '_u8 or byte == '\n'_u8 or byte == '\r'_u8 or byte == '\t'_u8
+                    {
+                        continue
+                    }
 
-            if token.kind == .End and (token.isElement("title") or token.isElement("desc"))
+                    binaryData.append(byte)
+                    if binaryData.count > 4 * 1024 * 1024
+                    {
+                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    }
+                }
+            }
+
+            if token.kind == .End and token.isElement("binary-data")
+            {
+                if binaryImage != Swag.U64.Max
+                {
+                    inlineData[binaryImage] = binaryData
+                }
+
+                binaryImage = Swag.U64.Max
+                binaryData.clear()
+            }
+            else if token.kind == .End and (token.isElement("title") or token.isElement("desc"))
             {
                 inDescription = false
             }
@@ -170,9 +240,30 @@ private impl Reader
         {
             result.picture = true
             result.html.clear()
-            for path in paths
+            for path, index in paths
             {
-                let image = Odf.imageHtml(.fileName, .archive, path.toString(), 0, 0, description, ref .encodedBytes)
+                var image: String
+                if let archive = .archive
+                {
+                    if not path.isEmpty()
+                    {
+                        image = Odf.imageHtml(.fileName, archive, path.toString(), 0, 0, description, ref .encodedBytes)
+                    }
+                }
+
+                if image.isEmpty() and not inlineData[index].isEmpty()
+                {
+                    let bytes = catch Base64.decode(inlineData[index], 2 * 1024 * 1024) { continue }
+                    if .encodedBytes + bytes.count <= 8 * 1024 * 1024
+                    {
+                        image = Package.embeddedImageHtml(bytes.toSlice(), mediaTypes[index], 0, 0, description)
+                        if not image.isEmpty()
+                        {
+                            .encodedBytes += bytes.count
+                        }
+                    }
+                }
+
                 if image.isEmpty()
                 {
                     continue
@@ -246,7 +337,12 @@ private impl Reader
                                 token.isElement("rect") or
                                 token.isElement("custom-shape") or
                                 token.isElement("ellipse") or
+                                token.isElement("circle") or
                                 token.isElement("path") or
+                                token.isElement("polygon") or
+                                token.isElement("polyline") or
+                                token.isElement("caption") or
+                                token.isElement("measure") or
                                 token.isElement("line") or
                                 token.isElement("connector")
                         {
@@ -311,6 +407,203 @@ private impl Reader
 
         return result
     }
+}
+
+// Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
+func loadGraphics(fileName, invalid, tooLarge, encrypted: string)->Pptx.Presentation fail
+{
+    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
+    let parts   = Package.PartReader{fileName, ref archive, invalid, tooLarge}
+    let content = try parts.text("content.xml")
+    let styleSource = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
+    return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge)
+}
+
+private func loadGraphicsSource(fileName, content, styleSource: string, archive: maybe *const Archive.Zip, invalid, tooLarge: string)->Pptx.Presentation fail
+{
+    var styles: Styles
+    if styleSource.count
+    {
+        try styles.read(styleSource)
+    }
+
+    try styles.read(content)
+    styles.typography.finish()
+
+    var reader: Reader
+    reader.fileName = fileName
+    reader.archive  = archive
+    reader.styles   = ref styles
+    var result:     Pptx.Presentation
+    var scan = Package.Scanner.create(content)
+    var token: Package.Token
+    var depth = 0_u64
+    var drawing = Swag.U64.Max
+    var pageAt = Swag.U64.Max
+    var pageDepth = Swag.U64.Max
+    var pageStyle: String
+    var masterName: String
+    while true
+    {
+        let at = scan.offset
+        if not scan.next(ref token)
+        {
+            break
+        }
+
+        if token.kind == .Start
+        {
+            depth += 1
+            if token.isElement("drawing")
+            {
+                drawing = depth
+            }
+            else if drawing != Swag.U64.Max and depth == drawing + 1 and token.isElement("page")
+            {
+                pageAt     = at
+                pageDepth  = depth
+                pageStyle  = token.attribute("style-name") orelse ""
+                masterName = token.attribute("master-page-name") orelse ""
+                if let master = styles.masters.tryFind(masterName)
+                {
+                    if let layout = styles.layouts.tryFind(master.value.layout)
+                    {
+                        if result.slides.isEmpty()
+                        {
+                            reader.width  = layout.value.x
+                            reader.height = layout.value.y
+                            result.width  = reader.width
+                            result.height = reader.height
+                        }
+                    }
+                }
+            }
+        }
+
+        if token.kind == .End or token.empty
+        {
+            if depth == pageDepth
+            {
+                var page = try reader.page(content[pageAt until scan.offset])
+                var background: String
+                let paint = styles.paint(pageStyle, "drawing-page")
+                if let master = styles.masters.tryFind(masterName)
+                {
+                    if paint.showMaster != .Off
+                    {
+                        let inherited = try reader.page(master.value.source, true)
+                        page.shapes.insertAt(0, inherited.shapes.toSlice())
+                        page.simplified    = page.simplified or inherited.simplified
+                        page.omittedImages += inherited.omittedImages
+                    }
+
+                    let masterPaint = styles.paint(master.value.style, "drawing-page")
+                    if masterPaint.fillEnabled != .Off
+                    {
+                        background = masterPaint.fill
+                    }
+                }
+
+                if paint.fillEnabled == .Off
+                {
+                    background.clear()
+                }
+                else if paint.mask & 1
+                {
+                    background = paint.fill
+                }
+
+                if paint.showBackground != .Off and not background.isEmpty()
+                {
+                    page.background = background
+                }
+
+                page.simplified = page.simplified or paint.limited or masterName.count > 0 and not styles.masters.tryFind(masterName)
+                page.title = Format.toString(Pptx.texts().ui_Page, result.slides.count + 1)
+                for shape in page.shapes where not shape.plainText.isEmpty()
+                {
+                    if shape.isTitle()
+                    {
+                        page.title = shape.plainText
+                        page.title.trim()
+                        break
+                    }
+                }
+
+                if page.shapes.count > 2048 or page.title.count > 4096
+                {
+                    fail Errors.UnsupportedFormatError{tooLarge}
+                }
+
+                result.omittedImages += page.omittedImages
+                result.slides.add(page)
+                if result.slides.count > 200
+                {
+                    fail Errors.UnsupportedFormatError{tooLarge}
+                }
+
+                pageAt    = Swag.U64.Max
+                pageDepth = Swag.U64.Max
+            }
+
+            if drawing == depth
+            {
+                drawing = Swag.U64.Max
+            }
+
+            depth -= 1
+        }
+    }
+
+    if scan.damaged or result.slides.isEmpty()
+    {
+        fail Errors.InvalidFormatError{invalid}
+    }
+
+    if let package = archive
+    {
+        result.properties = Package.DocumentProperties.read(fileName, package)
+    }
+
+    return result
+}
+
+// Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
+func loadFlatGraphics(fileName, invalid, tooLarge: string)->Pptx.Presentation fail
+{
+    const FlatLimit = 16 * 1024 * 1024_u64
+    let info = try File.info(fileName)
+    if info.size > FlatLimit
+    {
+        fail Errors.UnsupportedFormatError{tooLarge}
+    }
+
+    let content = try File.readAllText(fileName)
+    var scan = Package.Scanner.create(content)
+    var root: Package.Token
+    var foundRoot = false
+    while scan.next(ref root)
+    {
+        if root.kind == .Start
+        {
+            foundRoot = true
+            break
+        }
+    }
+
+    if not foundRoot or not root.isElement("document")
+    {
+        fail Errors.InvalidFormatError{invalid}
+    }
+
+    let mime = root.attribute("office:mimetype") orelse root.attribute("mimetype") orelse ""
+    if mime != "application/vnd.oasis.opendocument.graphics" and
+       mime != "application/vnd.oasis.opendocument.graphics-flat-xml"
+    {
+        fail Errors.InvalidFormatError{invalid}
+    }
+
+    return try loadGraphicsSource(fileName, content, String{}, null, invalid, tooLarge)
 }
 
 // Impress pages adapt to the same fitted slide and text-reading controls as PowerPoint.

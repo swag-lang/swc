@@ -11,7 +11,7 @@ impl Panel
         .navigation.preparePreviews = func|view = me|() { view.trimPreviews() }
         .navigation.previewAspect   = func|view = me|(_)->f32 => view.navigation.slideAspect
         .navigation.paintPreview    = func|view = me|(context, index, paper) { view.paintSlidePreview(context, index, paper) }
-        .navigation.createPageNavigation(.outline, texts().ui_Thumbnails, texts().ui_Titles)
+        .navigation.createPageNavigation(.outline, .pageCollectionName(), texts().ui_Titles)
     }
 
     mtd clearPreviews()

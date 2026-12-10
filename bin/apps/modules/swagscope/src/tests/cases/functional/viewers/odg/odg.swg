@@ -1,0 +1,151 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Gui, Viewers
+
+// A real LibreOffice Draw package selects the dedicated viewer and keeps its page geometry.
+#test
+{
+    let registry = createViewerPluginRegistry()
+    let choices = registry.choices("viewer.odg")
+    Swag.require(choices.count and choices[0].key == "odg")
+    Swag.require(registry.explicitlySupports("viewer.odg"))
+    let flatChoices = registry.choices("viewer.fodg")
+    Swag.require(flatChoices.count and flatChoices[0].key == "odg")
+
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.odg"))
+    Swag.require(drawing.slides.count == 1)
+    Swag.require(drawing.width > 0 and drawing.height > 0)
+    Swag.require(drawing.slides[0].shapes.count > 0)
+    Swag.require(drawing.slides[0].shapes[0].picture)
+    Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, "data:image/png;base64,"))
+
+    let flatSource = expect File.readAllText(scopeTestDataPath("viewer.fodg"))
+    var flatScan = Package.Scanner.create(flatSource)
+    var flatRoot: Package.Token
+    while flatScan.next(ref flatRoot) and flatRoot.kind != .Start {}
+    Swag.require(flatRoot.isElement("document"))
+    Swag.require(flatRoot.attribute("office:mimetype") == "application/vnd.oasis.opendocument.graphics")
+    let flatDrawing = expect Odg.load(scopeTestDataPath("viewer.fodg"))
+    Swag.require(flatDrawing.slides.count == 1)
+    Swag.require(flatDrawing.width > 0 and flatDrawing.height > 0)
+    Swag.require(flatDrawing.slides[0].shapes[0].picture)
+    Swag.require(Utf8.contains(flatDrawing.slides[0].shapes[0].html, "data:image/png;base64,"))
+}
+
+// Rectangles, ellipses, circles, lines and embedded text keep their basic Draw geometry.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
+          <office:automatic-styles>
+            <style:style style:name="solid" style:family="graphic">
+              <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid" draw:stroke-color="#1f2937" svg:stroke-width="1pt"/>
+            </style:style>
+          </office:automatic-styles>
+        </office:document-styles>
+        """
+    let body = """
+        <draw:rect draw:style-name="solid" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Draw label</text:p></draw:rect>
+        <draw:ellipse draw:style-name="solid" svg:x="6cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
+        <draw:circle draw:style-name="solid" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
+        <draw:line draw:style-name="solid" svg:x1="1cm" svg:y1="5cm" svg:x2="5cm" svg:y2="6cm"/>
+        <draw:line draw:style-name="solid" svg:x1="6cm" svg:y1="6cm" svg:x2="8cm" svg:y2="5cm"/>
+        <draw:custom-shape draw:style-name="solid" svg:x="12cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="round-rectangle"/></draw:custom-shape>
+        """
+    let path = odgTestPackage(body, styles)
+    let drawing = expect Odg.load(path)
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 6)
+    Swag.require(not drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
+    Swag.require(drawing.slides[0].shapes[0].line == "1f2937")
+    Swag.require(drawing.slides[0].shapes[0].bounds.x > 0 and drawing.slides[0].shapes[0].bounds.width > 0)
+    Swag.require(Utf8.contains(drawing.slides[0].shapes[0].plainText, "Draw label"))
+    Swag.require(drawing.slides[0].shapes[1].ellipse)
+    Swag.require(drawing.slides[0].shapes[2].ellipse)
+    Swag.require(drawing.slides[0].shapes[3].connector)
+    Swag.require(drawing.slides[0].shapes[3].bounds.x > 0 and drawing.slides[0].shapes[3].bounds.y > 0)
+    Swag.require(drawing.slides[0].shapes[4].connectorReverse)
+    Swag.require(drawing.slides[0].shapes[5].round)
+}
+
+// LibreOffice-authored Draw pages retain vector geometry and report unsupported path art.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.shapes.odg"))
+    Swag.require(drawing.slides.count == 2)
+    Swag.require(drawing.width > 0 and drawing.height > 0)
+    Swag.require(drawing.slides[0].shapes.count == 4 and not drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
+    Swag.require(drawing.slides[0].shapes[0].line == "127a02")
+    Swag.require(drawing.slides[0].shapes[0].bounds.width > 0)
+    Swag.require(drawing.slides[0].shapes[1].ellipse)
+    Swag.require(drawing.slides[0].shapes[2].connector and drawing.slides[0].shapes[2].positioned)
+    Swag.require(drawing.slides[0].shapes[2].line.count and
+                 drawing.slides[0].shapes[2].bounds.x > 0 and
+                 drawing.slides[0].shapes[2].bounds.y > 0 and
+                 drawing.slides[0].shapes[2].bounds.width > 0)
+    let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
+    Swag.require(Utf8.contains(canvas, "border-radius:"))
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon("))
+    Swag.require(Utf8.contains(drawing.slides[0].readingHtml(), "Draw text frame"))
+    Swag.require(drawing.slides[1].simplified)
+    Swag.require(drawing.slides[1].shapes.count == 2 and drawing.slides[1].shapes[1].unsupported)
+
+    let flatDrawing = expect Odg.load(scopeTestDataPath("viewer.shapes.fodg"))
+    Swag.require(flatDrawing.slides.count == 2)
+    Swag.require(Math.abs(flatDrawing.width / flatDrawing.height - 20.0 / 12) < 0.01)
+    Swag.require(flatDrawing.slides[0].shapes.count == 4 and not flatDrawing.slides[0].simplified)
+    Swag.require(Utf8.contains(flatDrawing.slides[0].canvasHtml(flatDrawing.width, flatDrawing.height), "border-radius:"))
+    Swag.require(flatDrawing.slides[1].simplified)
+}
+
+// Unsupported polygon and grouped content take the reading layout instead of vanishing silently.
+#test
+{
+    let polygon = odgTestPackage("""<draw:polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,0 0.5,1"/>""")
+    let unknownShape = odgTestPackage("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
+    let stretched = odgTestPackage("""<draw:ellipse svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>""")
+    let connector = odgTestPackage("""<draw:connector svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
+    let gradient = odgTestPackage("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
+        </office:document-styles>
+        """)
+    let grouped = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
+    let polygonDrawing = expect Odg.load(polygon)
+    let unknownShapeDrawing = expect Odg.load(unknownShape)
+    let stretchedDrawing = expect Odg.load(stretched)
+    let connectorDrawing = expect Odg.load(connector)
+    let gradientDrawing = expect Odg.load(gradient)
+    let groupDrawing = expect Odg.load(grouped)
+    let polygonPage = polygonDrawing.slides[0]
+    let unknownShapePage = unknownShapeDrawing.slides[0]
+    let stretchedPage = stretchedDrawing.slides[0]
+    let connectorPage = connectorDrawing.slides[0]
+    let gradientPage = gradientDrawing.slides[0]
+    let groupPage = groupDrawing.slides[0]
+    Swag.require(polygonPage.simplified and polygonPage.shapes.count == 1 and polygonPage.shapes[0].unsupported)
+    Swag.require(unknownShapePage.simplified and unknownShapePage.shapes.count == 1 and unknownShapePage.shapes[0].unsupported)
+    Swag.require(stretchedPage.simplified and stretchedPage.shapes.count == 1 and stretchedPage.shapes[0].unsupported)
+    Swag.require(connectorPage.simplified and connectorPage.shapes.count == 1 and connectorPage.shapes[0].unsupported)
+    Swag.require(gradientPage.simplified and gradientPage.shapes.count == 1 and gradientPage.shapes[0].unsupported)
+    Swag.require(groupPage.simplified and groupPage.shapes.count == 1)
+    Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
+}
+
+// Draw geometry reuses the fitted page controls and outline used by Impress.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.shapes.odg"), false)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "odg")
+    let panel = assume cast(*Pptx.Panel, window.currentView)
+    Swag.require(panel.view != null and panel.presentation.slides.count == 2)
+    Swag.require(panel.drawingMode)
+    Swag.require(panel.slideLabel.text() == Viewer.pageReading(.Page, 0, 2))
+    panel.turn(1)
+    Swag.require(panel.slide == 1 and panel.slideLabel.text() == Viewer.pageReading(.Page, 1, 2))
+    panel.turn(-1)
+    Swag.require(panel.slide == 0)
+}

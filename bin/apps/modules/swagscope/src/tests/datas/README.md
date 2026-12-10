@@ -241,6 +241,24 @@ for master visibility, style resets, hidden slides, omissions, malformed XML and
 generated third slide adds five labelled vector shapes, two intentionally simplified drawings and
 speaker notes for a fictional field briefing. It contains no external resources.
 
+`viewer.odg` is a LibreOffice Draw export of the repository-authored `viewer.watershed-map.svg`,
+made with LibreOfficeDev 26.8.0.0.alpha0 (build 2c87e51eeaa2b413ff4ae097b2705eea1995d8e5)
+using `--convert-to odg` and the `draw8` filter. It is a genuine single-page ODG package with Draw
+styles, a page master and an embedded map image; the original SVG has no external assets and is
+licensed under this repository's license. SHA-256: `d4273f120c815d2a70bbb3bdf83de85655673284fc36efa1d6c6565967e5fc18`.
+`viewer.fodg` is the corresponding LibreOffice Draw Flat XML export of `viewer.odg`, produced with
+`--convert-to fodg`. It retains the page geometry and embeds the SVG and PNG picture payloads as
+base64 XML data; the reader decodes only the bounded raster fallback. SHA-256:
+`fb42560e131efc7a0ec318fbc26a5442fb0a698601e4776ba34b2eb49988b811`.
+
+`viewer.shapes.fodg` is a compact flat XML Draw sample with two pages: a rectangle, circle, line,
+text frame and a polygon. LibreOfficeDev 26.8.0.0.alpha0 (build
+`2c87e51eeaa2b413ff4ae097b2705eea1995d8e5`) imports and exports it through the `draw8` filter as
+`viewer.shapes.odg`; the export retains native vector elements and turns the unsupported polygon
+into a path. The pages exercise vector rendering, page navigation and the simplified reading
+fallback for unsupported path art. SHA-256: `b76723515ccd56f070b56b110eb76029864fa52c94187f7230b793c27f75c271`;
+ODG SHA-256: `5a6b83e7d037a87f8f301775392681d646969fede47441bf332ed0c10a6c4d3e`.
+
 `viewer.default-styles.xlsx` is a repository-authored five-row workshop budget written with
 openpyxl 3.1.5, without external assets. Column A uses a 14-point font; B has a pale green fill,
 green 14-point type and `"€"#,##0.00`; C has grey italic type. Row 3 has bold purple 15-point

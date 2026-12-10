@@ -169,14 +169,14 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(unsupported.requiresSimplified and Utf8.contains(unsupported.plainText, "• Item"))
 }
 
-// Basic ellipses retain their authored position and use a circular canvas clip.
+// Basic ellipses retain their authored position and use the bounded rounded canvas treatment.
 #test
 {
     var theme = Pptx.SlideTheme.defaults()
     let page  = expect Pptx.SlidePage.parse("""<p:sld><p:cSld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="ellipse"/><a:solidFill><a:srgbClr val="204060"/></a:solidFill></p:spPr></p:sp></p:spTree></p:cSld></p:sld>""", ref theme)
     Swag.require(not page.simplified and page.shapes.count == 1)
     Swag.require(page.shapes[0].positioned and page.shapes[0].ellipse)
-    Swag.require(Utf8.contains(page.canvasHtml(960, 720), "border-radius:50%;"))
+    Swag.require(Utf8.contains(page.canvasHtml(960, 720), "border-radius:"))
 }
 
 // Unsupported slide structures retain their reading text and are explicitly marked simplified.

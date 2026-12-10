@@ -1,0 +1,4 @@
+ui_Name "Dessin OpenDocument"
+err_Invalid "La structure de ce dessin OpenDocument est endommagée."
+err_TooLarge "Ce dessin est trop volumineux pour être ouvert sans risque."
+err_Encrypted "Ce dessin est protégé par un mot de passe."

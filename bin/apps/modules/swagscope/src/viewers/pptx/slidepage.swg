@@ -405,13 +405,20 @@ impl SlidePage
                 {
                     if shape.bounds.width > 0 and shape.bounds.height > 0
                     {
-                        let lineLength = Math.sqrt(shape.bounds.width * shape.bounds.width + shape.bounds.height * shape.bounds.height)
-                        let angle      = Math.toDegrees(Math.atan2(shape.bounds.height, shape.bounds.width))
-                        result += Format.toString("width:%{f4}vw;height:0;transform-origin:0 0;transform:rotate(%{f4}deg);border-top:%{f4}vw solid #%;",
-                                                  lineLength / width * 100,
-                                                  angle,
-                                                  shape.lineWidth / width * 100,
-                                                  shape.line)
+                        let diagonal = Math.sqrt(shape.bounds.width * shape.bounds.width + shape.bounds.height * shape.bounds.height)
+                        let halfLine = shape.lineWidth * 0.5
+                        let xInset   = shape.bounds.height / diagonal * halfLine / shape.bounds.width * 100
+                        let yInset   = shape.bounds.width / diagonal * halfLine / shape.bounds.height * 100
+                        if shape.connectorReverse
+                        {
+                            result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
+                                                      shape.line, xInset, 100 + yInset, 100 + xInset, yInset, 100 - xInset, -yInset, -xInset, 100 - yInset)
+                        }
+                        else
+                        {
+                            result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
+                                                      shape.line, -xInset, yInset, 100 - xInset, 100 + yInset, 100 + xInset, 100 - yInset, xInset, -yInset)
+                        }
                     }
                     else if shape.bounds.height == 0
                     {
@@ -431,7 +438,7 @@ impl SlidePage
             if shape.ellipse
             {
                 result += "border-radius:50%;"
-                result += "clip-path:polygon(50% 0,69% 4%,85% 15%,96% 31%,100% 50%,96% 69%,85% 85%,69% 96%,50% 100%,31% 96%,15% 85%,4% 69%,0 50%,4% 31%,15% 15%,31% 4%);"
+                result += "clip-path:polygon(50.00% 0.00%,56.53% 0.43%,62.94% 1.70%,69.13% 3.81%,75.00% 6.70%,80.44% 10.33%,85.36% 14.64%,89.67% 19.56%,93.30% 25.00%,96.19% 30.87%,98.30% 37.06%,99.57% 43.47%,100.00% 50.00%,99.57% 56.53%,98.30% 62.94%,96.19% 69.13%,93.30% 75.00%,89.67% 80.44%,85.36% 85.36%,80.44% 89.67%,75.00% 93.30%,69.13% 96.19%,62.94% 98.30%,56.53% 99.57%,50.00% 100.00%,43.47% 99.57%,37.06% 98.30%,30.87% 96.19%,25.00% 93.30%,19.56% 89.67%,14.64% 85.36%,10.33% 80.44%,6.70% 75.00%,3.81% 69.13%,1.70% 62.94%,0.43% 56.53%,0.00% 50.00%,0.43% 43.47%,1.70% 37.06%,3.81% 30.87%,6.70% 25.00%,10.33% 19.56%,14.64% 14.64%,19.56% 10.33%,25.00% 6.70%,30.87% 3.81%,37.06% 1.70%,43.47% 0.43%);"
             }
             else if shape.round
             {

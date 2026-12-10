@@ -28,6 +28,7 @@ struct Panel
     using wnd: Wnd
 
     presentation:     Presentation
+    drawingMode:      bool
     load:             Viewer.BackgroundLoad!{Presentation}
     services:         Viewer.HostServices
     view:             maybe *HtmlView
@@ -78,7 +79,7 @@ private impl IWnd for Panel
         for page, index in .presentation.slides
         {
             hasTitles = hasTitles or not page.title.isEmpty()
-            let title = page.title.isEmpty() ? Format.toString(texts().ui_Slide, index + 1) : page.title
+            let title = page.title.isEmpty() ? Format.toString(.pageTitle(), index + 1) : page.title
             headings.add(DocumentHeading{title, 1, index})
         }
 
@@ -111,7 +112,7 @@ private impl IWnd for Panel
     {
         if evt.kind == .LanguageChanged
         {
-            .translateNavigation(texts().ui_Thumbnails, texts().ui_Titles)
+            .translateNavigation(.pageCollectionName(), texts().ui_Titles)
             if .notesMode and .slide < .presentation.slides.count
             {
                 .buildSlide()
@@ -128,6 +129,14 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    mtd const pageTitle()->string => .drawingMode ? texts().ui_Page : texts().ui_Slide
+    mtd const pageCollectionName()->string => .drawingMode ? texts().ui_Pages : texts().ui_Thumbnails
+    mtd const pagePreviousName()->string => .drawingMode ? texts().ui_PreviousPage : texts().ui_Previous
+    mtd const pageNextName()->string => .drawingMode ? texts().ui_NextPage : texts().ui_Next
+    mtd const pageShowName()->string => .drawingMode ? texts().ui_ShowPages : texts().ui_ShowSlides
+    mtd const pageReadTextName()->string => .drawingMode ? texts().ui_ReadPageText : texts().ui_ReadText
+    mtd const documentName()->string => .drawingMode ? texts().ui_Drawing : texts().ui_Name
+
     internal mtd retire()->bool => .load.retire()
 
     mtd refreshNavigation()
@@ -138,14 +147,14 @@ private impl Panel
             .services.chromeChanged(me)
         }
 
-        .previousButton.toolTip = texts().ui_Previous
-        .nextButton.toolTip     = texts().ui_Next
+        .previousButton.toolTip = .pagePreviousName()
+        .nextButton.toolTip     = .pageNextName()
         if .slide >= count
         {
             return
         }
 
-        var detail = String.from(texts().ui_Name)
+        var detail = String.from(.documentName())
         if .notesMode
         {
             detail += Format.toString(" · %", texts().ui_NotesMode)
@@ -236,7 +245,7 @@ private impl Panel
         if .notesMode
         {
             source = "<html><body><h1>"
-            Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(texts().ui_Slide, .slide + 1) : page.title)
+            Package.appendHtmlEscaped(ref source, page.title.isEmpty() ? Format.toString(.pageTitle(), .slide + 1) : page.title)
             source += "</h1>"
             if page.notesHtml.isEmpty()
             {
@@ -341,29 +350,41 @@ private impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .steps.addPageJump(entries, "scope.pptx.goToPage")
-        entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: .slide == 0 or .slide >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pptx.previous")
-        entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: .slide >= .presentation.slides.count or .slide + 1 >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pptx.next")
-        entries.add(texts().ui_ShowThumbnails, .Grid, func|view = me|() { view.openPages() }, disabled: .presentation.slides.isEmpty(), bindId: "scope.pptx.thumbnails")
-        entries.add(texts().ui_ShowSlides, .File, func|view = me|() { view.setTextMode(false) }, checked: not .textMode and not .notesMode, bindId: "scope.pptx.showSlides")
-        entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, checked: .textMode, bindId: "scope.pptx.readText")
-        entries.add(texts().ui_ReadNotes, .Wrap, func|view = me|() { view.showNotes() }, checked: .notesMode, bindId: "scope.pptx.readNotes")
+        entries.add(.pagePreviousName(), .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: .slide == 0 or .slide >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.pptx.previous")
+        entries.add(.pageNextName(), .ChevronRight, func|view = me|() { view.turn(1) }, disabled: .slide >= .presentation.slides.count or .slide + 1 >= .presentation.slides.count, defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.pptx.next")
+        entries.add(.drawingMode ? texts().ui_ShowPages : texts().ui_ShowThumbnails, .Grid, func|view = me|() { view.openPages() }, disabled: .presentation.slides.isEmpty(), bindId: "scope.pptx.thumbnails")
+        entries.add(.pageShowName(), .File, func|view = me|() { view.setTextMode(false) }, checked: not .textMode and not .notesMode, bindId: "scope.pptx.showSlides")
+        entries.add(.pageReadTextName(), .Wrap, func|view = me|() { view.setTextMode(true) }, checked: .textMode, bindId: "scope.pptx.readText")
+        if not .drawingMode
+        {
+            entries.add(texts().ui_ReadNotes, .Wrap, func|view = me|() { view.showNotes() }, checked: .notesMode, bindId: "scope.pptx.readNotes")
+        }
     }
 
-    func create(host: Viewer.Host)->*Panel
+    func create(host: Viewer.Host, drawingMode = false)->*Panel
     {
         with let result = Wnd.create!{Panel}(host.contentParent(), "scope.pptx")
         {
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .services        = host.services()
+            .drawingMode     = drawingMode
         }
 
         let controls = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth)
-        result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
+        result.slideLabel = result.steps.createReading(controls, readings, "scope.pptx.page", result.drawingMode ? .Page : .Slide, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showSlide(index) })
 
-        result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
-        result.status.setLocalizedText(ref texts().ui_Preparing)
+        if result.drawingMode
+        {
+            result.status = Viewer.createLoadingLabel(result, texts().ui_PreparingDrawing)
+            result.status.setLocalizedText(ref texts().ui_PreparingDrawing)
+        }
+        else
+        {
+            result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+            result.status.setLocalizedText(ref texts().ui_Preparing)
+        }
 
         result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())
         result.hookOnChildEvent = func|result|(_, evt)
@@ -422,9 +443,9 @@ impl Panel
     }
 }
 
-func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail)
+func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentation fail, drawingMode = false)
 {
-    let view = Panel.create(host)
+    let view = Panel.create(host, drawingMode)
     host.attachView(view)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     view.outline = DocumentOutline.create(host)

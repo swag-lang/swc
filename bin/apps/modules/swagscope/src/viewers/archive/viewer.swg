@@ -83,7 +83,7 @@ func viewerPlugin()->Viewer.Plugin
         .showReadingLine = false
         .probe           = ref pluginProbe
         .smokeFixture    = "viewer.archive.zip"
-        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp")
+        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
     }
 
     return result

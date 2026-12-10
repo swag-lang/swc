@@ -45,6 +45,6 @@ using Core, Viewers
 
     Swag.require(not page.simplified and page.shapes[0].positioned)
     let html = page.canvasHtml(960, 720)
-    Swag.require(Utf8.contains(html, "transform:rotate(26.5651deg)"))
-    Swag.require(Utf8.contains(html, "border-top:") and Utf8.contains(html, "#000000"))
+    Swag.require(Utf8.contains(html, "clip-path:polygon("))
+    Swag.require(Utf8.contains(html, "background-color:#000000"))
 }

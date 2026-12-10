@@ -659,12 +659,31 @@ impl SlidePage
             {
                 var image = shape.html
 
-                // Explicit viewport lengths avoid percentage image heights resolving against width.
-                image.replace("max-width:100%;height:auto",
-                              Format.toString("width:%{f4}vw;height:%{f4}vh;max-width:none", bounds.width / width * 100, bounds.height / height * 100))
                 image.replace("<p>", "")
                 image.replace("</p>", "")
-                result += image
+                if shape.cropLeft or shape.cropTop or shape.cropRight or shape.cropBottom
+                {
+                    let visibleWidth   = 100_000 - shape.cropLeft - shape.cropRight
+                    let visibleHeight  = 100_000 - shape.cropTop - shape.cropBottom
+                    let frameWidth     = bounds.width / width * 100
+                    let frameHeight    = bounds.height / height * 100
+                    let imageLeft      = -cast(f32, shape.cropLeft) / visibleWidth * frameWidth
+                    let imageTop       = -cast(f32, shape.cropTop) / visibleHeight * frameHeight
+                    let imageWidth     = frameWidth * 100_000 / visibleWidth
+                    let imageHeight    = frameHeight * 100_000 / visibleHeight
+                    image.replace("style=\"max-width:100%;height:auto\"",
+                                  Format.toString("style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;max-width:none\"",
+                                                  imageLeft, imageTop, imageWidth, imageHeight))
+                    result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:%{f4}vw;height:%{f4}vh;overflow:hidden\">%</div>",
+                                              frameWidth, frameHeight, image)
+                }
+                else
+                {
+                    // Explicit viewport lengths avoid percentage image heights resolving against width.
+                    image.replace("max-width:100%;height:auto",
+                                  Format.toString("width:%{f4}vw;height:%{f4}vh;max-width:none", bounds.width / width * 100, bounds.height / height * 100))
+                    result += image
+                }
             }
             else
             {

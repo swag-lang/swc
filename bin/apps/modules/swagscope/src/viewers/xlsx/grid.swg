@@ -32,6 +32,7 @@ struct Grid
     filterHot:            bool
     validationHot:        bool
     validationPressed:    bool
+    pressedShapeLink:     u64 = Swag.U64.Max
     validationSheets:     [..] const Sheet = []
     validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
@@ -39,6 +40,7 @@ struct Grid
     richText:             [..] const CellRichText = []
     pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
+    sigShapeLink:         SigArray!{func||(*Wnd, string)}
     sigFilterChanged:     SigArray!{func||(*Wnd)}
     sigPivotStatus:       SigArray!{func||(*Wnd, u64, u32)}
     sigPivotPage:         SigArray!{func||(*Wnd, u64, [..] const u32, bool)}
@@ -1281,14 +1283,22 @@ impl IWnd for Grid
                 return
             }
 
+            if hit.found and .filterButtonRect(hit.address).contains(local)
+            {
+                .editHeaderFilter(hit.address)
+                return
+            }
+
+            .pressedShapeLink = .pictures.shapeLinkAt(me, local)
+            if .pressedShapeLink != Swag.U64.Max
+            {
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
             if hit.found
             {
-                if .filterButtonRect(hit.address).contains(local)
-                {
-                    .editHeaderFilter(hit.address)
-                    return
-                }
-
                 .selectAddress(hit.address, reveal: false, extend: evt.modifiers.has(.Shift))
                 .selecting = true
                 .captureMouse()
@@ -1306,6 +1316,20 @@ impl IWnd for Grid
             if .validationButtonRect(.dataRect()).contains(local)
             {
                 .showValidationChoices()
+            }
+
+        case .Released where evt.button == .Left and .pressedShapeLink != Swag.U64.Max:
+            let pressed = .pressedShapeLink
+            .pressedShapeLink = Swag.U64.Max
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if pressed == .pictures.shapeLinkAt(me, local)
+            {
+                let target = .sheet!.pictures[pressed].shape.link.toString()
+                .sigShapeLink.call(me, target)
             }
 
         case .Released where evt.button == .Left and .selecting:

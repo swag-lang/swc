@@ -107,7 +107,7 @@ private func readChartData(scan: *Package.Scanner, element: string)->ChartData
     return result
 }
 
-private func chartColor(value: string)->u32
+func drawingHexColor(value: string)->u32
 {
     if not Package.isRgbHex(value)
     {
@@ -117,7 +117,7 @@ private func chartColor(value: string)->u32
     return 0xFF000000 | (catch StrConv.toU32(Format.toString("0x%", value)) orelse 0)
 }
 
-private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
+func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->u32
 {
     var color = 0_u32
     var lightnessMultiplier = 1.0_f32
@@ -138,15 +138,15 @@ private func readChartSolidFill(scan: *Package.Scanner, theme: *const Package.Of
         let value = token.attribute("val") orelse ""
         if token.isElement("srgbClr")
         {
-            color = chartColor(value)
+            color = drawingHexColor(value)
         }
         else if token.isElement("schemeClr")
         {
-            color = chartColor(theme.color(value))
+            color = drawingHexColor(theme.color(value))
         }
         else if token.isElement("sysClr")
         {
-            color = chartColor(token.attribute("lastClr") orelse "")
+            color = drawingHexColor(token.attribute("lastClr") orelse "")
         }
         else if token.isElement("lumMod")
         {
@@ -186,7 +186,7 @@ private func readChartShapeFill(scan: *Package.Scanner, theme: *const Package.Of
         {
             if depth == 1 and token.isElement("solidFill")
             {
-                color = readChartSolidFill(scan, theme)
+                color = readDrawingSolidFill(scan, theme)
             }
             else
             {
@@ -321,7 +321,7 @@ impl WorksheetChart
             entry.color = references.fill
             if not entry.color and .series.isEmpty()
             {
-                entry.color = chartColor(theme.color("accent1"))
+                entry.color = drawingHexColor(theme.color("accent1"))
             }
         }
 

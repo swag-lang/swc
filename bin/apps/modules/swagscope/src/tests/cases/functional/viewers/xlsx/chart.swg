@@ -131,7 +131,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let window = framedViewerWindow(ref host, path, true, width: 1200, height: 900)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
-    Swag.require(grid.sheet!.pictures.count == 1)
+    Swag.require(grid.sheet!.pictures.count == 2)
+    Swag.require(grid.sheet.pictures[1].shape.present)
     let bounds = grid.sheet.pictures[0].bounds(grid)
     let cellRect = grid.cellRect({10, 4}, {10, 4})
     let point = grid.localToSurface(Math.Point{cellRect.x + 6, cellRect.y + 17.5})

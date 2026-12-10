@@ -151,3 +151,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   anchors and links to named tabs.
   [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
 - Compare the saved labels, anchors and internal navigation against Calc.
+
+- Scope now renders the title, button labels and rounded shapes.
+  On the original workbook, clicking Products1 then Home opens the saved destination tabs.
+  Gradient and 3D effects, some label alignment and external links remain different from Calc.

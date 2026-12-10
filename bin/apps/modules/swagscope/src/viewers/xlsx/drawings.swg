@@ -32,6 +32,7 @@ struct WorksheetPicture
     private anchor: PictureAnchor
     image:          Image
     chart:          WorksheetChart
+    shape:          WorksheetShape
 }
 
 private const EmuPerPixel = 9525.0_f64
@@ -105,6 +106,30 @@ private func readPictureMarker(scan: *Package.Scanner, name: string)->PictureMar
     return result
 }
 
+// Consumes the current drawing object and borrows just its XML from the containing part.
+private func anchoredShapeSource(scan: *Package.Scanner, first: u64)->string
+{
+    var depth = 1_u32
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and not token.empty
+        {
+            depth += 1
+        }
+        else if token.kind == .End
+        {
+            depth -= 1
+            if not depth
+            {
+                return scan.source[first until scan.offset]
+            }
+        }
+    }
+
+    return ""
+}
+
 private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader,
                                   links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64,
                                   theme: *const Package.OfficeTheme, budget: *u64)->WorksheetPicture
@@ -122,13 +147,20 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     var token:   Package.Token
     var imageId: String
     var chartId: String
+    var shape: WorksheetShape
     var inFrame = false
     var inPicture   = false
     var hasPicture  = false
     var endMarker   = false
     var firstMarker = false
-    while scan.next(ref token)
+    for
     {
+        let start = scan.offset
+        if not scan.next(ref token)
+        {
+            break
+        }
+
         if token.kind == .End
         {
             if token.isElement(element)
@@ -188,6 +220,17 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
             inFrame    = not token.empty
             hasPicture = true
         }
+        else if token.isElement("sp") and not token.empty
+        {
+            let xml = anchoredShapeSource(scan, start)
+            shape = readWorksheetShape(xml, theme, links)
+            hasPicture = true
+        }
+        else if token.isElement("grpSp") and not token.empty
+        {
+            discard anchoredShapeSource(scan, start)
+            hasPicture = true
+        }
         else if inFrame and token.isElement("chart") and chartId.isEmpty()
         {
             chartId = token.attribute("id") orelse ""
@@ -198,7 +241,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
         }
     }
 
-    if (imageId.isEmpty() and chartId.isEmpty()) or
+    if (imageId.isEmpty() and chartId.isEmpty() and not shape.present) or
        (anchor.kind != .Absolute and not firstMarker) or
        (anchor.kind == .TwoCell and not endMarker) or
        anchor.first.column >= 16_384 or anchor.first.row >= 1_048_576 or
@@ -211,6 +254,18 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     if anchor.kind == .OneCell and endMarker and (anchor.size.x <= 0 or anchor.size.y <= 0)
     {
         anchor.kind = .TwoCell
+    }
+
+    if shape.present
+    {
+        let bytes = shape.readingBytes()
+        if bytes > deref budget
+        {
+            return {}
+        }
+
+        deref budget -= bytes
+        return WorksheetPicture{anchor: anchor, shape: #move shape}
     }
 
     for ref link in links where link.id == chartId and Utf8.endsWith(link.kind, "/chart")
@@ -274,7 +329,7 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
             for name in ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"] where token.isElement(name)
             {
                 var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, theme, budget)
-                if picture.image.isValid() or not picture.chart.series.isEmpty()
+                if picture.image.isValid() or not picture.chart.series.isEmpty() or picture.shape.present
                 {
                     result.add(#move picture)
                 }
@@ -351,6 +406,37 @@ impl WorksheetPictureLayer
         .textures.clear()
     }
 
+    mtd shapeLinkAt(grid: *Grid, local: Math.Point)->u64
+    {
+        let data = grid.dataRect()
+        let sheet = unwrap grid.sheet
+        if not data.contains(local)
+        {
+            return Swag.U64.Max
+        }
+
+        var point = Math.Point{local.x - data.x, local.y - data.y}
+        if point.x >= grid.frozenWidth()
+        {
+            point.x += grid.originX - grid.frozenWidth()
+        }
+        if point.y >= grid.frozenOffset()
+        {
+            point.y += cast(f32, grid.originY - grid.frozenOffset())
+        }
+
+        for var index = cast(s64, sheet.pictures.count) - 1; index >= 0; index -= 1
+        {
+            let picture = ref sheet.pictures[cast(u64, index)]
+            if picture.bounds(grid).contains(point)
+            {
+                return picture.shape.link.isEmpty() ? Swag.U64.Max : cast(u64, index)
+            }
+        }
+
+        return Swag.U64.Max
+    }
+
     mtd paint(grid: *Grid, painter: *Painter, data: Math.Rectangle)
     {
         let sheet = unwrap grid.sheet
@@ -391,6 +477,14 @@ impl WorksheetPictureLayer
                 destination.offset(data.x - shift.x, data.y - shift.y)
                 if not destination.intersects(pane)
                 {
+                    continue
+                }
+
+                if picture.shape.present
+                {
+                    painter.pushClippingRect(pane)
+                    picture.shape.paint(painter, destination, grid.theme())
+                    painter.popClippingRect()
                     continue
                 }
 

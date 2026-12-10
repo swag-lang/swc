@@ -281,6 +281,12 @@ private impl Panel
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.validationSheets = .workbook.sheets.toSlice()
             .grid.richText = .workbook.richText.toSlice()
+            .grid.sigShapeLink += func|view = me|(_, link)
+            {
+                let target = catch view.cellDestination(link) { return; }
+                view.showSheet(target.sheet)
+                view.revealCell(target.address)
+            }
             .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
             .grid.sigPivotPage += func|view = me|(_, index, choices, edited) { view.requestPivotPage(view.sheet, index, choices, edited) }
             .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }

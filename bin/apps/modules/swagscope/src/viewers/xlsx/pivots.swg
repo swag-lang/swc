@@ -22,6 +22,10 @@ struct SavedPivot
     groups:   Array!{PivotGroup}
     original: Array!{Array!{Cell}}
     selected: u32 = Swag.U32.Max
+    cache:     PivotCachePlan
+    totals:    PivotCacheTotals
+    status:    u32 = Swag.U32.Max
+    generated: ConcatBuffer
 }
 
 func readPivotFields(source: string)->Array!{String}
@@ -253,6 +257,152 @@ impl SavedPivot
         let address = Address{row, .range.first.column}
         return sheet.cellAt(address)?.text orelse ""
     }
+    private mtd const groupRows()->Array!{Array!{Cell}}
+    {
+        var result: #returntype
+        let first = .groups[0].first
+        let group = .groups[.selected]
+        for row in group.first until group.last + 1
+        {
+            result.add(.original[row - first])
+        }
+
+        let total = result.emplaceInitAddress()
+        deref total = .original.back()
+        let subtotal = ref .original[group.total - first]
+        for ref cell in deref total where cell.column != .range.first.column
+        {
+            // For a single group, a normal grand total equals that group's saved subtotal.
+            cell.text = ""
+            cell.number = 0
+            cell.numeric = false
+            for value in deref subtotal where value.column == cell.column
+            {
+                cell.text = value.text
+                cell.number = value.number
+                cell.numeric = value.numeric
+                break
+            }
+        }
+
+        return result
+    }
+
+    private mtd statusRows(formats: *const CellFormats)->Array!{Array!{Cell}}
+    {
+        var result: #returntype
+        let first = .groups[0].first
+        let width = .cache.measures.count
+        let label = .cache.choices[.status].label.toString()
+        var grand: Array!{f64}
+        grand.resize(width)
+        var hasRecords = false
+        for group, index in .groups where .selected == Swag.U32.Max or .selected == index
+        {
+            let bucket = .status * .groups.count + index
+            if not .totals.present[bucket]
+            {
+                continue
+            }
+
+            hasRecords = true
+            let values = .totals.numbers.toSlice()[bucket * width until (bucket + 1) * width]
+            for value, measure in values
+            {
+                grand[measure] += value
+            }
+
+            var detailRow = Swag.U32.Max
+            for row in group.first + 1 until group.total
+            {
+                for cell in .original[row - first] where cell.column == .range.first.column
+                {
+                    if cell.text == label or (not label.count and Utf8.compare(cell.text, "(blank)", .UnicodeNoCase) == 0)
+                    {
+                        detailRow = row
+                    }
+
+                    break
+                }
+
+                if detailRow != Swag.U32.Max
+                {
+                    break
+                }
+            }
+
+            var cells = .original[group.first - first]
+            if detailRow != Swag.U32.Max
+            {
+                result.add(#move cells)
+                cells = .original[detailRow - first]
+                .writePivotNumbers(ref cells, values, formats)
+                result.add(#move cells)
+                cells = .original[group.total - first]
+            }
+
+            .writePivotNumbers(ref cells, values, formats)
+            result.add(#move cells)
+        }
+
+        var totals = .original.back()
+        .writePivotNumbers(ref totals, hasRecords ? grand.toSlice() : [], formats)
+        result.add(#move totals)
+        return result
+    }
+
+    private mtd writePivotNumbers(cells: *Array!{Cell}, values: [..] const f64, formats: *const CellFormats)
+    {
+        let left = .range.first.column
+        var position = 0_u64
+        for measure, index in .cache.measures
+        {
+            let column = left + 1 + cast(u32, index)
+            while position < cells.count and cells[position].column < column
+            {
+                position += 1
+            }
+
+            if position == cells.count or cells[position].column != column
+            {
+                var cell = Cell{column: column}
+                for cached in .original.back() where cached.column == column
+                {
+                    cell.style = cached.style
+                    break
+                }
+
+                cells.insertAt(position, cell)
+            }
+
+            let cell = ref cells[position]
+            cell.formula = ""
+            cell.text = ""
+            cell.number = 0
+            cell.numeric = false
+            cell.boolean = false
+            cell.calendarDate = false
+            cell.general = false
+            if index < values.count and (not measure.count or values[index] != 0)
+            {
+                let value = values[index]
+                let raw = generalNumber(value)
+                let display = catch formats.format(raw, cell.style) orelse formatGeneral(raw)
+                let text = display.text.toString()
+                if text.count
+                {
+                    let storage = .generated.reserveInPlace(text.count)
+                    Memory.copy(storage, text.buffer, text.count)
+                    cell.text = Swag.makeString(storage, text.count)
+                }
+
+                cell.number = value
+                cell.numeric = true
+                cell.calendarDate = display.calendarDate
+                cell.general = display.general
+            }
+        }
+    }
 }
 
 impl Sheet
@@ -295,7 +445,7 @@ impl Sheet
         }
     }
 
-    mtd setPivotGroup(index: u64, group: u32)->bool
+    mtd setPivotGroup(index: u64, group: u32, formats: *const CellFormats)->bool
     {
         if index >= .pivots.count
         {
@@ -309,6 +459,32 @@ impl Sheet
             return false
         }
 
+        pivot.selected = group
+        .applyPivotFilters(pivot, formats)
+        return true
+    }
+
+    mtd setPivotStatus(index: u64, status: u32, formats: *const CellFormats)->bool
+    {
+        if index >= .pivots.count
+        {
+            return false
+        }
+
+        let pivot = ref .pivots[index]
+        if pivot.status == status or
+           (status != Swag.U32.Max and (status >= pivot.cache.choices.count or pivot.totals.present.isEmpty()))
+        {
+            return false
+        }
+
+        pivot.status = status
+        .applyPivotFilters(pivot, formats)
+        return true
+    }
+
+    private mtd applyPivotFilters(pivot: *SavedPivot, formats: *const CellFormats)
+    {
         let first = pivot.groups[0].first
         let last  = pivot.range.last.row
         let rowIndex = .findRow(first)
@@ -326,35 +502,25 @@ impl Sheet
             }
         }
 
-        var total: Array!{Cell}
-        var totalRow = last
-        var selected: PivotGroup
-        if group != Swag.U32.Max
+        pivot.generated.clear()
+        if pivot.selected == Swag.U32.Max and pivot.status == Swag.U32.Max
         {
-            selected = pivot.groups[group]
-            totalRow = first + selected.last - selected.first + 1
-            total = pivot.original[last - first]
-            let subtotal = ref pivot.original[selected.total - first]
-            for ref cell in total where cell.column != left
-            {
-                // Keep the authored total's style. For a single group, each normal
-                // measure of the total equals that group's saved subtotal.
-                cell.text = ""
-                cell.number = 0
-                cell.numeric = false
-                for value in deref subtotal where value.column == cell.column
-                {
-                    cell.text = value.text
-                    cell.number = value.number
-                    cell.numeric = value.numeric
-                    break
-                }
-            }
+            .replacePivotRows(pivot, rowIndex, pivot.original.toSlice())
+            pivot.original.clear()
+            return
         }
 
-        for row in first until last + 1
+        let rows = pivot.status == Swag.U32.Max ? pivot.groupRows() : pivot.statusRows(formats)
+        .replacePivotRows(pivot, rowIndex, rows.toSlice())
+    }
+
+    private mtd replacePivotRows(pivot: *const SavedPivot, firstRow: u64, rows: [..] const Array!{Cell})
+    {
+        let left  = pivot.range.first.column
+        let right = pivot.range.last.column
+        for offset in pivot.original.count
         {
-            let cells = ref .rows[rowIndex + row - first].cells
+            let cells = ref .rows[firstRow + offset].cells
             var start = 0_u64
             while start < cells.count and cells[start].column < left
             {
@@ -368,28 +534,11 @@ impl Sheet
             }
 
             cells.remove(start, end - start)
-            if group == Swag.U32.Max
+            if offset < rows.count
             {
-                cells.insertAt(start, pivot.original[row - first].toSlice())
-            }
-            else if row < totalRow
-            {
-                let source = selected.first - first + (row - first)
-                cells.insertAt(start, pivot.original[source].toSlice())
-            }
-            else if row == totalRow
-            {
-                cells.insertAt(start, total.toSlice())
+                cells.insertAt(start, rows[offset].toSlice())
             }
         }
-
-        pivot.selected = group
-        if group == Swag.U32.Max
-        {
-            pivot.original.clear()
-        }
-
-        return true
     }
 }
 
@@ -407,15 +556,24 @@ func readWorksheetPivots(parts: *const Package.PartReader, sheetPath: string)->A
         let source = catch parts.text(link.path, limit: 2 * 1024 * 1024) { continue; }
         let cacheLinks = catch parts.relationships(link.path) orelse {}
         let cachePath = Package.relationshipPath(cacheLinks.toSlice(), "/pivotCacheDefinition")
-        var fields: Array!{String}
-        if not cachePath.isEmpty()
+        let cache = cachePath.isEmpty() ? String{} : catch parts.text(cachePath, limit: 4 * 1024 * 1024) orelse String{}
+        let fields = readPivotFields(cache)
+        var pivot = catch readSavedPivot(source, fields.toSlice()) { continue; }
+        if not pivot.groups.isEmpty()
         {
-            let cache = catch parts.text(cachePath, limit: 4 * 1024 * 1024) orelse String{}
-            fields = readPivotFields(cache)
+            let recordsLinks = catch parts.relationships(cachePath) orelse {}
+            let records = Package.relationshipPath(recordsLinks.toSlice(), "/pivotCacheRecords")
+            if not records.isEmpty()
+            {
+                pivot.cache = readPivotCachePlan(source, cache, fields.count, ref pivot)
+                if not pivot.cache.choices.isEmpty()
+                {
+                    pivot.cache.records = records
+                }
+            }
         }
 
-        let pivot = catch readSavedPivot(source, fields.toSlice()) { continue; }
-        result.add(pivot)
+        result.add(#move pivot)
     }
 
     return result

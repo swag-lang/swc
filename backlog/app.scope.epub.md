@@ -50,7 +50,8 @@ EPUB book navigation, layout, and reading position.
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
   and the EPUB stays read-only. Regression cases retain Paged positions through search, TOC and
   landmark navigation, footnotes, and fixed-layout history visits. Line-spacing control is still
-  absent. The home now measures EPUB
+  absent. Closing on a marked note saves the referring spine offset and uses it for the resume
+  share instead of measuring the note document. The home now measures EPUB
   resume progress through [[Gui.HtmlView.readingProgress]], fixed pages contribute their chapter
   share, and paged resume points retain their page ordinal for display. Reopening restores the
   chapter, Flow/Paged mode and the app-owned source node, text offset and line fraction after

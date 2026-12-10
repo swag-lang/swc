@@ -127,6 +127,29 @@ func footnoteEpub()->String
     Swag.require(panel.resource == "Notes/end.xhtml" and panel.fragment == "fn1")
 }
 
+// Closing from a marked note keeps a resume point at its referring spine passage.
+#test
+{
+    let fileName = footnoteEpub()
+    defer discard catch File.delete(fileName)
+    var host: HeadlessHost
+    host.setup(860, 640)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let panel = assume cast(*Epub.Panel, window.currentView)
+    panel.followLink("../Notes/end.xhtml#fn1")
+    completeQueuedViewerFile(ref host, window)
+
+    let referrer = panel.history.backVisits.back()
+    Swag.require(referrer.position.isValid())
+    window.captureResume()
+    let point = window.resumePoint(fileName)
+    Swag.require(point != null and point.reading.epubChapter == 0 and
+                 point.reading.epubSourceOffset == referrer.position.sourceByteOffset())
+}
+
 // Unmarked, external, missing and out-of-package links cannot open note resources.
 #test
 {

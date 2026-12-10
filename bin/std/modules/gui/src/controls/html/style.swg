@@ -267,6 +267,7 @@ struct HtmlComputedStyle
 
     // Not inherited.
     background:           Color
+    backgroundImage:      u32 = HtmlNoNode
     margin:               HtmlEdges
     padding:              HtmlEdges
     borderTop:            HtmlBorderEdge
@@ -1335,12 +1336,16 @@ impl HtmlComputedStyle
         case .BackgroundImage:
             let text = htmlGradientText(value)
             .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
+            let url = htmlCssUrl(value)
+            .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
 
         case .Background, .BackgroundColor:
             if property == .Background
             {
                 let text = htmlGradientText(value)
                 .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
+                let url = htmlCssUrl(value)
+                .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
             }
 
             // Only the color of a background shorthand is honoured; an image or a gradient is

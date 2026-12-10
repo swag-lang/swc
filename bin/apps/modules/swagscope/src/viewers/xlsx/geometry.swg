@@ -112,6 +112,26 @@ impl Sheet
                     .rowCount   = Math.max(.rowCount, .autoFilter.last.row + 1)
                 }
             }
+            else if token.isElement("dataValidation") and token.attribute("type") == "list"
+            {
+                var validation = readValidationList(ref scan, ref token)
+                if not validation.ranges.isEmpty()
+                {
+                    .readingBytes += 2 * (#sizeof(ValidationList) + validation.source.count + validation.ranges.count * #sizeof(MergedCells))
+                    if .readingBytes > modelBudget
+                    {
+                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    }
+
+                    for range in validation.ranges
+                    {
+                        columnCount = Math.max(columnCount, range.last.column + 1)
+                        .rowCount   = Math.max(.rowCount, range.last.row + 1)
+                    }
+
+                    .validationLists.add(#move validation)
+                }
+            }
             else if parts and token.isElement("tablePart")
             {
                 if not readTableLinks

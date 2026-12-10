@@ -30,6 +30,8 @@ struct Grid
     syncing:              bool
     hovering:             bool
     filterHot:            bool
+    validationHot:        bool
+    validationPressed:    bool
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
     pictures:             WorksheetPictureLayer
@@ -202,6 +204,25 @@ impl Grid
 
     mtd nextRow(row: u32)->u32 => .rowAt(.rowOffsets[row + 1])
 
+    mtd const dataRect()->Math.Rectangle
+    {
+        let client = .clientRect()
+        return {HeaderWidth, HeaderHeight, Math.max(client.width - HeaderWidth, 0), Math.max(client.height - HeaderHeight, 0)}
+    }
+
+    mtd dataPane(address: Address, data: Math.Rectangle)->Math.Rectangle
+    {
+        let splitX = data.x + .frozenWidth()
+        let splitY = data.y + cast(f32, .frozenOffset())
+        let frozenRow = address.row < .sheet!.frozenRows
+        let top    = frozenRow ? data.y : splitY
+        let bottom = frozenRow ? splitY : data.bottom()
+        let frozen = .frozenColumn(address.column)
+        let left   = frozen ? data.x : splitX
+        let right  = frozen ? splitX : data.right()
+        return Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
+    }
+
     mtd cellRect(first, last: Address)->Math.Rectangle
     {
         let x = HeaderWidth + cast(f32, .frozenColumn(first.column) ? .columnOffsets[first.column] : .columnOffsets[first.column] - .originX + .frozenWidth())
@@ -273,6 +294,7 @@ impl Grid
 
         let range = .mergedRange(target)
         .selected = range.first
+        .validationHot = false
         if not preserveAnchor
         {
             .selectionAnchor = .selected
@@ -1197,6 +1219,14 @@ impl IWnd for Grid
         switch evt.kind
         {
         case .Pressed where evt.button == .Left:
+            if .validationButtonRect(.dataRect()).contains(local)
+            {
+                .validationPressed = true
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
             if hit.found
             {
                 if .filterButtonRect(hit.address).contains(local)
@@ -1211,6 +1241,18 @@ impl IWnd for Grid
             }
 
             .setFocus()
+
+        case .Released where evt.button == .Left and .validationPressed:
+            .validationPressed = false
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if .validationButtonRect(.dataRect()).contains(local)
+            {
+                .showValidationChoices()
+            }
 
         case .Released where evt.button == .Left and .selecting:
             .selecting = false
@@ -1237,12 +1279,20 @@ impl IWnd for Grid
                 .invalidate()
             }
 
+            let validationHot = .validationButtonRect(.dataRect()).contains(local)
+            if validationHot != .validationHot
+            {
+                .validationHot = validationHot
+                .invalidate()
+            }
+
             .hover(hit.found, hit.address)
 
         case .Leave:
-            if .filterHot
+            if .filterHot or .validationHot
             {
                 .filterHot = false
+                .validationHot = false
                 .invalidate()
             }
 
@@ -1274,10 +1324,19 @@ impl IWnd for Grid
             return
         }
 
-        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .hasFilterControl(.selected)
+        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection
         {
-            .editHeaderFilter(.selected)
-            return
+            if .hasFilterControl(.selected)
+            {
+                .editHeaderFilter(.selected)
+                return
+            }
+
+            if .selectedValidation()
+            {
+                .showValidationChoices()
+                return
+            }
         }
 
         if evt.modifiers == .Control and evt.key == .C
@@ -1341,7 +1400,7 @@ impl IWnd for Grid
         let paper      = Color.fromArgb(0xFFFFFFFF)
         let rule       = Color.fromArgb(0xFFE1E5E8)
         painter.fillRect(client, paper)
-        let data = Math.Rectangle{HeaderWidth, HeaderHeight, Math.max(client.width - HeaderWidth, 0), Math.max(client.height - HeaderHeight, 0)}
+        let data = .dataRect()
         painter.pushClippingRect(data)
         let firstRow    = .rowAt(.originY)
         let lastRow     = .rowAt(.originY + .bodyHeight())
@@ -1602,6 +1661,7 @@ impl IWnd for Grid
 
         .pictures.paint(me, painter, data)
         .paintFilterHeaders(painter, data)
+        .paintValidationButton(painter, data)
         if not sheet.notes.isEmpty()
         {
             .paintNotes(painter, data)

@@ -107,3 +107,16 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: compare per-column differential formats and table styles with a reference that renders
   those formats. The information view identifies named styles with omitted formatting.
 - Done when: table-specific appearance matches its saved style and any omitted effects are reported.
+
+### app.scope.xlsx.005 — Expose worksheet data validation
+
+- Evidence: [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
+  tells readers to open the saved lists on `Products2!G2` and `G5`. Scope shows the same three
+  product categories and five amounts as Calc in a themed dropdown on the selected cell. The
+  dropdown can be opened by mouse or Alt+Down, and preserves the saved cell value. Controls
+  suppressed by the workbook stay hidden. Both standard and extended literal list declarations
+  are covered by tests, including noncontiguous ranges and escaped text.
+- Next: resolve static references to saved cells and table columns. Apache POI's
+  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
+  includes both sources and a formula-dependent list. Report sources that need formula evaluation.
+- Done when: the supported saved validation rules are inspectable from their cells.

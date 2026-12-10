@@ -81,7 +81,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   POI preset definitions. On the original workbook, the `PivotStyleLight16` result area now
   matches the explicitly styled copy pixel for pixel. The information view identifies styles
   with parts that are still omitted, including subtotal and subheading regions.
-- Next: filter several members of a field together, implement the omitted style regions, and
-  extend the supported summary calculations. Keep formulas inert.
+  The page picker starts with the saved members checked. Choosing 11 and 12 Nov in the Apache
+  POI workbook produces rows `x` and `y` with a total of 33 in Scope and Calc.
+- Next: extend the supported summary calculations from producer workbooks. A Calc re-save
+  uses shared cache values for its Average field. Follow with the omitted pivot style regions
+  and multi-member filters on other axes. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

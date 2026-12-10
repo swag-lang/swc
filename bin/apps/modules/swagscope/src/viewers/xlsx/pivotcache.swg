@@ -7,6 +7,7 @@ struct PivotCacheChoice
 {
     item:  u32
     label: String
+    saved: bool
 }
 
 struct PivotCacheMeasure
@@ -210,6 +211,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
     var colItems  = false
     var pageFields = false
     var pageField = Swag.U32.Max
+    var savedItem = Swag.U32.Max
     var rowCount  = 0_u64
     var colCount  = 0_u64
     while scan.next(ref token)
@@ -240,8 +242,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
                 }
 
                 pageField = catch StrConv.toU32(token.attribute("fld") orelse "") { return {}; }
-                let item = catch StrConv.toU32(token.attribute("item") orelse "") orelse Swag.U32.Max
-                result.savedPageFiltered = item < 1_048_576
+                savedItem = catch StrConv.toU32(token.attribute("item") orelse "") orelse Swag.U32.Max
                 if pageField >= fields.count
                 {
                     return {}
@@ -358,17 +359,17 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
     let secondary = result.rowFields[1]
     result.fieldName = fields[secondary]
     let allowed = readPivotRowItems(source, secondary, allowHidden: result.page)
-    if result.page and not result.savedPageFiltered
+    result.choices = readPivotCacheChoices(cache, secondary, allowed.toSlice(), formats)
+    if result.page
     {
         let saved = readPivotRowItems(source, secondary)
-        for item, index in allowed where item != Swag.U32.Max and saved[index] == Swag.U32.Max
+        for ref choice in result.choices
         {
-            result.savedPageFiltered = true
-            break
+            choice.saved = savedItem < allowed.count ? allowed[savedItem] == choice.item : Slice.contains(saved.toSlice(), choice.item)
+            result.savedPageFiltered = result.savedPageFiltered or not choice.saved
         }
     }
 
-    result.choices = readPivotCacheChoices(cache, secondary, allowed.toSlice(), formats)
     if result.groups.isEmpty() or result.choices.count < 2 or result.choices.count > 256 or
        result.groups.count * result.choices.count * result.measures.count > 262_144
     {

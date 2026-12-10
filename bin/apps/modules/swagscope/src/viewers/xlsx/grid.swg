@@ -36,6 +36,7 @@ struct Grid
     sigSelected:          SigArray!{func||(*Wnd)}
     sigFilterChanged:     SigArray!{func||(*Wnd)}
     sigPivotStatus:       SigArray!{func||(*Wnd, u64, u32)}
+    sigPivotPage:         SigArray!{func||(*Wnd, u64, [..] const u32, bool)}
 }
 
 impl Grid

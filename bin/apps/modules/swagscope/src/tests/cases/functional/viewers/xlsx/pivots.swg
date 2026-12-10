@@ -266,7 +266,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let grid = unwrap panel.grid
     let pivot = ref sheet.pivots[0]
     Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.choices[1].label == "12-Nov")
+    Swag.require(not pivot.cache.choices[0].saved and not pivot.cache.choices[1].saved and pivot.cache.choices[2].saved)
     Swag.require(grid.filterButtonRect({0, 1}).width > 0 and not grid.filterButtonRect({2, 0}).width)
+    host.keyPress(.Space, .Control)
+    window.lens.setQuery(">Choose Values Day")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    window.lens.close()
     panel.requestPivotStatus(0, 0, 0)
     panel.pivotLoad.task.wait()
     host.pump()
@@ -278,6 +284,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.requestPivotStatus(0, 0, 1)
     Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
     Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
+
+    panel.requestPivotPage(0, 0, [0_u32, 1, 1], true)
+    Swag.require(pivot.pageChoices.count == 2 and sheet.cellAt({0, 1})!.text == "(Multiple Items)")
+    Swag.require(sheet.cellAt({4, 1})!.text == "27" and sheet.cellAt({6, 1})!.text == "37" and grid.rowOffsets.count == 8)
+    panel.requestPivotPage(0, 0, [], true)
+    Swag.require(sheet.cellAt({0, 1})!.text == "(None)" and sheet.cellAt({3, 0})!.text == "Grand Total")
+    Swag.require(not sheet.cellAt({3, 1})!.text.count)
     panel.requestPivotStatus(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({0, 1})!.text == "13-Nov" and sheet.cellAt({3, 0})!.text == "East" and sheet.cellAt({4, 1})!.text == "33")
     Swag.require(sheet.pivotExtraRows.isEmpty() and sheet.cellAt({5, 3})!.text == "100")

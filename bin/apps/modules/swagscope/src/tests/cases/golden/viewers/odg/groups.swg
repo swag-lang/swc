@@ -24,10 +24,10 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let package = odgTestPackage(body, styles, destination: path)
     let window = framedViewerWindow(ref host, package, false, 1040, 720)
-    host.theme.setLight()
+    host.theme.setDark()
     host.notify(.ThemeChanged)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.odg.translated-groups.papier")
+    assertScopeImageGolden(ref image, "viewer.odg.translated-groups.encre")
 }

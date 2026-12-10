@@ -773,6 +773,9 @@ impl WorksheetChart
         var depthView = false
         var showLabels = false
         var lineMarkers = false
+        var titleDeclared = false
+        var titleHasTextSource = false
+        var automaticTitle = false
         var titleRole: ChartTitleRole
         var titleText = false
         while scan.next(ref token)
@@ -893,9 +896,23 @@ impl WorksheetChart
                     var references = readChartSeries(ref scan, theme, pie)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
                 }
-                else if token.isElement("title") and not token.empty
+                else if token.isElement("title")
                 {
-                    titleRole = categoryAxis ? .Category : valueAxis ? .Value : .Chart
+                    let role = categoryAxis ? ChartTitleRole.Category : valueAxis ? .Value : .Chart
+                    titleDeclared = titleDeclared or role == .Chart
+                    if not token.empty
+                    {
+                        titleRole = role
+                    }
+                }
+                else if titleRole == .Chart and token.isElement("tx")
+                {
+                    titleHasTextSource = true
+                }
+                else if token.isElement("autoTitleDeleted")
+                {
+                    let value = token.attribute("val") orelse ""
+                    automaticTitle = value == "0" or value == "false"
                 }
                 else if titleRole != .None and (token.isElement("t") or token.isElement("v"))
                 {
@@ -1054,6 +1071,11 @@ impl WorksheetChart
             }
         }
 
+        if titleDeclared and automaticTitle and not titleHasTextSource and result.title.isEmpty() and result.series.count == 1
+        {
+            result.title = result.series[0].name
+        }
+
         if result.pie != .None
         {
             for name, index in ChartAccents
@@ -1130,8 +1152,9 @@ impl WorksheetChart
         return .axisFormat.format(stored).text
     }
 
-    mtd const paint(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
+    mtd const paint(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
     {
+        var bounds = outer
         if bounds.width < 120 or bounds.height < 90
         {
             return
@@ -1150,15 +1173,20 @@ impl WorksheetChart
             }
         }
 
-        if .line3D
-        {
-            .paintRibbonChart(painter, bounds, labelFont, titleFont)
-            return
-        }
-
         if .pie != .None
         {
             .paintPie(painter, bounds, labelFont, titleFont)
+            return
+        }
+
+        if .legend and .legendPosition == 'b' and not .series.isEmpty()
+        {
+            bounds.height -= .paintBottomLegend(painter, bounds, labelFont)
+        }
+
+        if .line3D
+        {
+            .paintRibbonChart(painter, bounds, labelFont, titleFont)
             return
         }
 
@@ -1186,7 +1214,7 @@ impl WorksheetChart
                 maximum = Math.max(maximum, value)
             }
 
-            if .legend
+            if .legendOnRight()
             {
                 legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
             }
@@ -1382,23 +1410,11 @@ impl WorksheetChart
                 hasPrevious = true
             }
 
-            if .legend
+            if .legendOnRight()
             {
                 let x = plot.right() + 12
                 let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16
-                if .area or .columns
-                {
-                    painter.fillRect(x, y - 4, 12, 8, color)
-                }
-                else
-                {
-                    if series.curveVisible
-                    {
-                        painter.drawLine(x, y, x + 12, y, color, series.curveWidth)
-                    }
-                    drawChartMarker(painter, series.curveMarker, {x + 6, y}, color)
-                }
-                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+                .paintLegendEntry(painter, labelFont, seriesIndex, x, y, ink)
             }
         }
     }
@@ -1556,12 +1572,11 @@ impl WorksheetChart
                 }
             }
 
-            if .legend
+            if .legendOnRight()
             {
                 let x = plot.right() + 12
                 let y = plot.y + plot.height * 0.5 + cast(f32, seriesIndex) * 16
-                painter.fillRect(x, y - 4, 12, 8, color)
-                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+                .paintLegendEntry(painter, labelFont, seriesIndex, x, y, ink)
             }
         }
     }

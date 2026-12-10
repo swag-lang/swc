@@ -86,10 +86,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   frame address stops escaping, the fields stay in memory because they are loop-carried.
   `VecLoopPromote` already does this for 128-bit chunks, but needs a call-free body and one
   fall-through exit; the decoder loop has call-bearing failure exits.
-- Next: inspect hot source-object slots and mixed-width spills. Any extension must prove reuse on
-  each call-delimited path and account for aliases, exits, and write-back. A scalar version of
-  `VecLoopPromote` that tolerates failure exits leaving the function (the frame is dead there)
-  is the candidate; size its gain on the zstd loop first, where it is bounded by the spills.
+- Evidence: the ideal scalar promotion was emulated in source (the four reader fields copied into
+  locals before the loop, `remaining` carried in a local updated through an inline function). It
+  gains 2.2% of the decoder's instructions (507.5M against 518.8M per decode of the 24 MB corpus),
+  so a compiler pass for it is not worth its soundness cost: the frame address escapes to
+  `ReverseBits.init` and to the `__setErrRaw` failure structs, so function-wide frame privacy
+  fails and a sound pass would need per-object escape extents the Micro IR does not carry.
+  Do not build a scalar `VecLoopPromote` for this loop.
+- Next: inspect hot source-object slots and mixed-width spills elsewhere than the zstd sequence
+  loop. Any extension must prove reuse on each call-delimited path and account for aliases, exits,
+  and write-back.
 - Done when: current codec dumps identify and resolve the remaining promotion boundary with
   aliasing, exit-path, and reference-frame coverage; do not repeat the completed private 64-bit
   multi-access rewrite.

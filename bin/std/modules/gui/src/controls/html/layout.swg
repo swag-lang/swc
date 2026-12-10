@@ -142,9 +142,29 @@ impl HtmlLayout
             face = .Italic
         }
 
-        let result = style.fontFamily == .Mono ? .theme.createDefaultFontFs(size, face) :
+        var result: maybe *Font = null
+        if style.fontFamily == .Serif and FontFamily.hasSystemFontAccess()
+        {
+            // HTML's generic serif face should use an installed serif when the host permits
+            // system-font access. Tests keep this access disabled and retain a deterministic
+            // themed fallback.
+            for candidate in ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Noto Serif"]
+            {
+                let installed = FontFamily.findSystemFont(candidate)
+                if let typeFace = catch FontFamily.createTypeFace(installed, face) orelse null
+                {
+                    result = .theme.createFont(typeFace, size)
+                    break
+                }
+            }
+        }
+
+        if result == null
+        {
+            result = style.fontFamily == .Mono ? .theme.createDefaultFontFs(size, face) :
                      style.fontFamily == .Cjk ? .theme.createCjkFont(size, face) :
                      .theme.createDefaultFont(size, face)
+        }
         if .fontCache.count < .styles.count
         {
             .fontCache.resize(.styles.count)
@@ -792,7 +812,7 @@ impl HtmlLayout
         .boxes[box].children = #move rows
     }
 
-    private mtd styleIndexOf(node: u32)->u32
+    mtd styleIndexOf(node: u32)->u32
     {
         var walk = node
         while walk != HtmlNoNode and .document.constNode(walk).kind != .Element

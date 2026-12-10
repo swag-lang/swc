@@ -1,0 +1,391 @@
+#global internal
+#global namespace Viewers.Xlsx
+
+using Core, Gui, Pixel
+
+enum ScatterStyle
+{
+    None
+    Markers
+    Lines
+    LinesAndMarkers
+}
+
+enum ChartMarkerKind
+{
+    Unspecified
+    None
+    Circle
+    Square
+    Diamond
+    Triangle
+    Cross
+    X
+}
+
+struct ChartMarker
+{
+    kind:  ChartMarkerKind
+    size:  f32 = 5 * (96.0 / 72.0)
+    color: u32
+}
+
+struct ScatterAxis
+{
+    title:   String
+    format:  NumberFormat
+    minimum: f64 = Swag.F64.NaN
+    maximum: f64 = Swag.F64.NaN
+    unit:    f64 = Swag.F64.NaN
+    crossing: f64 = Swag.F64.NaN
+    position: u8
+    reverse: bool
+    grid:    bool
+    hidden:  bool
+    skipLabels: bool
+}
+
+func readScatterAxis(scan: *Package.Scanner)->ScatterAxis
+{
+    var axis: ScatterAxis
+    var token: Package.Token
+    var title = false
+    var titleText = false
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            let value = token.attribute("val") orelse ""
+            if token.isElement("min")
+            {
+                axis.minimum = catch StrConv.toF64(value) orelse Swag.F64.NaN
+            }
+            else if token.isElement("max")
+            {
+                axis.maximum = catch StrConv.toF64(value) orelse Swag.F64.NaN
+            }
+            else if token.isElement("majorUnit")
+            {
+                axis.unit = catch StrConv.toF64(value) orelse Swag.F64.NaN
+            }
+            else if token.isElement("crossesAt")
+            {
+                axis.crossing = catch StrConv.toF64(value) orelse Swag.F64.NaN
+            }
+            else if token.isElement("axPos") and value.count == 1
+            {
+                axis.position = value[0]
+            }
+            else if token.isElement("orientation")
+            {
+                axis.reverse = value == "maxMin"
+            }
+            else if token.isElement("numFmt")
+            {
+                axis.format.code = token.attribute("formatCode") orelse ""
+            }
+            else if token.isElement("majorGridlines")
+            {
+                axis.grid = true
+            }
+            else if token.isElement("delete")
+            {
+                axis.hidden = value == "1" or value == "true"
+            }
+            else if token.isElement("tickLblPos")
+            {
+                axis.skipLabels = value == "none"
+            }
+            else if token.isElement("title")
+            {
+                title = not token.empty
+            }
+            else if title and (token.isElement("t") or token.isElement("v"))
+            {
+                titleText = not token.empty
+            }
+        }
+        else if token.kind == .End
+        {
+            if token.isElement("valAx")
+            {
+                break
+            }
+
+            if token.isElement("title")
+            {
+                title = false
+            }
+            else if token.isElement("t") or token.isElement("v")
+            {
+                titleText = false
+            }
+        }
+        else if title and titleText
+        {
+            axis.title += token.text
+        }
+    }
+
+    return axis
+}
+
+private struct ScatterScale
+{
+    low:    f64
+    high:   f64
+    step:   f64
+    reverse: bool
+}
+
+impl ScatterScale
+{
+    func create(axis: *const ScatterAxis, minimum, maximum: f64)->ScatterScale
+    {
+        var low = Math.isFinite(axis.minimum) ? axis.minimum : Math.min(minimum, 0)
+        var high = Math.isFinite(axis.maximum) ? axis.maximum : Math.max(maximum, 0)
+        if high <= low
+        {
+            low  = Math.min(0, minimum)
+            high = Math.max(1, maximum)
+        }
+
+        let span = high - low
+        let step = Math.isFinite(axis.unit) and axis.unit > 0 and axis.unit >= span / 200 ?
+                   axis.unit : chartTickStep(span)
+        if not Math.isFinite(axis.minimum)
+        {
+            low = Math.floor(low / step) * step
+        }
+        if not Math.isFinite(axis.maximum)
+        {
+            high = Math.ceil(high / step) * step
+        }
+
+        return {low, high, step, axis.reverse}
+    }
+
+    mtd const valid()->bool => .high > .low and Math.isFinite(.high - .low)
+
+    mtd const ratio(value: f64)->f32
+    {
+        let local = cast(f32, ((value - .low) / (.high - .low)))
+        return .reverse ? 1 - local : local
+    }
+
+    mtd const crossing(value: f64)->f32
+    {
+        return .ratio(Math.clamp(Math.isFinite(value) ? value : 0, .low, .high))
+    }
+}
+
+private func scatterLabel(scale: *const ScatterScale, ratio: f64, axis: *const ScatterAxis)->String
+{
+    let value = Math.abs(ratio) < scale.step * 0.000001 ? 0 : ratio
+    let stored = generalNumber(value)
+    return axis.format.code.isEmpty() ? stored : axis.format.format(stored).text
+}
+
+private func drawScatterMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2, ink: Color)
+{
+    let color = marker.color ? Color.fromArgb(marker.color) : ink
+    let size = marker.size
+    let r = size * 0.5
+    switch marker.kind
+    {
+    case .None:
+        break
+    case .Square:
+        painter.fillRect(point.x - r, point.y - r, size, size, color)
+    case .Cross:
+        painter.drawLine(point.x - r, point.y, point.x + r, point.y, color)
+        painter.drawLine(point.x, point.y - r, point.x, point.y + r, color)
+    case .X:
+        painter.drawLine(point.x - r, point.y - r, point.x + r, point.y + r, color)
+        painter.drawLine(point.x - r, point.y + r, point.x + r, point.y - r, color)
+    case .Diamond, .Triangle:
+        var path: LinePath
+        if marker.kind == .Diamond
+        {
+            path.start(point.x, point.y - r)
+            path.lineTo(point.x + r, point.y)
+            path.lineTo(point.x, point.y + r)
+            path.lineTo(point.x - r, point.y)
+        }
+        else
+        {
+            path.start(point.x, point.y - r)
+            path.lineTo(point.x + r, point.y + r)
+            path.lineTo(point.x - r, point.y + r)
+        }
+        path.close()
+        painter.fillPath(ref path, color)
+    default:
+        painter.fillEllipse({point.x - r, point.y - r, size, size}, color)
+    }
+}
+
+impl WorksheetChart
+{
+    mtd const paintScatter(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
+    {
+        var minX = Swag.F64.Inf
+        var maxX = -Swag.F64.Inf
+        var minY = Swag.F64.Inf
+        var maxY = -Swag.F64.Inf
+        var legendWidth = 0_f32
+        for ref series in .series
+        {
+            for y, index in series.values where index < series.xValues.count and Math.isFinite(y)
+            {
+                let x = series.xValues[index]
+                if Math.isFinite(x)
+                {
+                    minX = Math.min(minX, x)
+                    maxX = Math.max(maxX, x)
+                    minY = Math.min(minY, y)
+                    maxY = Math.max(maxY, y)
+                }
+            }
+
+            if .legend
+            {
+                legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
+            }
+        }
+
+        if not Math.isFinite(minX)
+        {
+            return
+        }
+
+        let xScale = ScatterScale.create(ref .xAxis, minX, maxX)
+        let yScale = ScatterScale.create(ref .yAxis, minY, maxY)
+        if not xScale.valid() or not yScale.valid()
+        {
+            return
+        }
+
+        let ink = Color.fromArgb(0xFF3F3F3F)
+        let rule = Color.fromArgb(0xFFD9D9D9)
+        let axis = Color.fromArgb(0xFFA3ADC0)
+        let yLow = scatterLabel(ref yScale, yScale.low, ref .yAxis)
+        let yHigh = scatterLabel(ref yScale, yScale.high, ref .yAxis)
+        let yLabelWidth = Math.max(Painter.measureStringSnapped(yLow, labelFont), Painter.measureStringSnapped(yHigh, labelFont))
+        let topMargin  = .paintWrappedTitle(painter, bounds, titleFont, ink)
+        let leftMargin = 10 + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
+                         (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5)
+        let bottomMargin = 8 + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5) +
+                           (.xAxis.title.isEmpty() ? 0 : labelFont.height + 5)
+        let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
+                                  bounds.width - leftMargin - Math.min(legendWidth, bounds.width * 0.3) - 16,
+                                  bounds.height - topMargin - bottomMargin}
+        if plot.isEmpty()
+        {
+            return
+        }
+
+        let zeroY = plot.bottom() - yScale.crossing(.yAxis.crossing) * plot.height
+        let zeroX = plot.x + xScale.crossing(.xAxis.crossing) * plot.width
+        if not .xAxis.hidden
+        {
+            painter.drawLine(plot.x, zeroY, plot.right(), zeroY, axis)
+        }
+        if not .yAxis.hidden
+        {
+            painter.drawLine(zeroX, plot.y, zeroX, plot.bottom(), axis)
+        }
+
+        let xTicks = cast(u32, Math.min(200, Math.floor((xScale.high - xScale.low) / xScale.step + 0.000001)))
+        let yTicks = cast(u32, Math.min(200, Math.floor((yScale.high - yScale.low) / yScale.step + 0.000001)))
+        let xEvery = cast(u32, Math.max(1, Math.ceil(cast(f32, xTicks) * 29 / plot.width)))
+        let yEvery = cast(u32, Math.max(1, Math.ceil(cast(f32, yTicks) * labelFont.height / plot.height)))
+        for tick in 0 until xTicks + 1
+        {
+            let value = xScale.low + cast(f64, tick) * xScale.step
+            let x = plot.x + xScale.ratio(value) * plot.width
+            if .xAxis.grid and Math.abs(x - zeroX) > 0.5
+            {
+                painter.drawLine(x, plot.y, x, plot.bottom(), rule)
+            }
+            if not .xAxis.hidden and not .xAxis.skipLabels and tick % xEvery == 0
+            {
+                painter.drawStringCenter(x, plot.bottom() + 10, scatterLabel(ref xScale, value, ref .xAxis), labelFont, ink)
+            }
+        }
+        for tick in 0 until yTicks + 1
+        {
+            let value = yScale.low + cast(f64, tick) * yScale.step
+            let y = plot.bottom() - yScale.ratio(value) * plot.height
+            if .yAxis.grid and Math.abs(y - zeroY) > 0.5
+            {
+                painter.drawLine(plot.x, y, plot.right(), y, rule)
+            }
+            if not .yAxis.hidden and not .yAxis.skipLabels and tick % yEvery == 0
+            {
+                let label = scatterLabel(ref yScale, value, ref .yAxis)
+                painter.drawString(plot.x - Painter.measureStringSnapped(label, labelFont) - 6, labelFont.opticalLineTop(y), label, labelFont, ink)
+            }
+        }
+
+        if not .xAxis.title.isEmpty()
+        {
+            painter.drawStringCenter(plot.horzCenter(), bounds.bottom() - labelFont.height / 2 - 4, .xAxis.title, labelFont, ink)
+        }
+        if not .yAxis.title.isEmpty()
+        {
+            let center = Math.Vector2{bounds.x + labelFont.height * 0.65, plot.vertCenter()}
+            let pivot = painter.transform().transformPoint(center)
+            painter.pushTransform()
+            painter.rotateTransform(Math.Angle.fromDegrees(-90), pivot.x, pivot.y)
+            painter.drawStringCenter(center.x, center.y, .yAxis.title, labelFont, ink)
+            painter.popTransform()
+        }
+
+        for ref series, index in .series
+        {
+            let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
+            var clip = plot
+            clip.inflate(4)
+            painter.pushClippingRect(Math.Rectangle.intersect(bounds, clip))
+            var previous: Math.Vector2
+            var hasPrevious = false
+            for y, pointIndex in series.values
+            {
+                if pointIndex >= series.xValues.count or not Math.isFinite(series.xValues[pointIndex]) or not Math.isFinite(y)
+                {
+                    hasPrevious = false
+                    continue
+                }
+
+                let fx = Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5)
+                let fy = Math.clamp(yScale.ratio(y), -4, 5)
+                let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
+                if series.scatterLine and hasPrevious
+                {
+                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.scatterLineWidth)
+                }
+                if fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1
+                {
+                    drawScatterMarker(painter, series.scatterMarker, point, color)
+                }
+
+                previous = point
+                hasPrevious = true
+            }
+            painter.popClippingRect()
+
+            if .legend
+            {
+                let x = plot.right() + 12
+                let y = plot.y + plot.height * 0.5 - cast(f32, .series.count - 1) * 8 + cast(f32, index) * 16
+                if series.scatterLine
+                {
+                    painter.drawLine(x, y, x + 12, y, color, series.scatterLineWidth)
+                }
+                drawScatterMarker(painter, series.scatterMarker, {x + 6, y}, color)
+                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+            }
+        }
+    }
+}

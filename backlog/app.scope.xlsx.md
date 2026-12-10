@@ -166,3 +166,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Other chart types still need dedicated support. The stacked chart in
   [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx)
   remains unavailable, while the workbook and its other sheets open.
+
+### app.scope.xlsx.010 — Render XY scatter charts
+
+- In [DataTableCities.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/DataTableCities.xlsx), both readers now show longitude and latitude on independent scales,
+  with the same authored bounds, degree labels and unconnected city markers. Scope reads
+  signed coordinates from worksheet ranges and cached chart values.
+- [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx) shows the points (0, 0.5) and (1, 1.5) on its dedicated chart sheet
+  in both readers. Automatic bounds, legend placement, automatic titles and smooth curves
+  still differ.

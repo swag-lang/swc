@@ -299,3 +299,79 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     view.showSheet(2)
     Swag.require(not view.grid.hasSelection)
 }
+
+// An XY chart preserves irregular coordinates, authored axis bounds and invisible connecting lines.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser>
+            <c:tx><c:v>Cities</c:v></c:tx>
+            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+            <c:marker><c:symbol val="circle"/><c:size val="6"/>
+              <c:spPr><a:solidFill><a:srgbClr val="2063C4"/></a:solidFill></c:spPr>
+            </c:marker>
+            <c:xVal><c:numLit><c:pt idx="0"><c:v>-105</c:v></c:pt><c:pt idx="2"><c:v>100</c:v></c:pt></c:numLit></c:xVal>
+            <c:yVal><c:numLit><c:pt idx="0"><c:v>45</c:v></c:pt><c:pt idx="1"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>-30</c:v></c:pt></c:numLit></c:yVal>
+          </c:ser><c:ser>
+            <c:tx><c:v>Average</c:v></c:tx>
+            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+            <c:marker><c:symbol val="diamond"/>
+              <c:spPr><a:solidFill><a:srgbClr val="F89716"/></a:solidFill></c:spPr>
+            </c:marker>
+            <c:xVal><c:numLit><c:pt idx="0"><c:v>-20</c:v></c:pt></c:numLit></c:xVal>
+            <c:yVal><c:numLit><c:pt idx="0"><c:v>-15</c:v></c:pt></c:numLit></c:yVal>
+          </c:ser></c:scatterChart>
+          <c:valAx><c:scaling><c:min val="-180"/><c:max val="180"/></c:scaling><c:axPos val="b"/>
+            <c:title><c:tx><c:rich><a:p><a:r><a:t>Longitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:majorGridlines/><c:numFmt formatCode="0&quot;°&quot;"/><c:majorUnit val="60"/>
+          </c:valAx>
+          <c:valAx><c:scaling><c:min val="-90"/><c:max val="90"/></c:scaling><c:axPos val="l"/>
+            <c:title><c:tx><c:rich><a:p><a:r><a:t>Latitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:majorGridlines/><c:majorUnit val="30"/>
+          </c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.scatter == .LinesAndMarkers and chart.title.isEmpty() and chart.series.count == 2)
+    Swag.require(chart.xAxis.title == "Longitude" and chart.xAxis.minimum == -180 and chart.xAxis.unit == 60 and chart.xAxis.grid)
+    Swag.require(chart.yAxis.title == "Latitude" and chart.yAxis.maximum == 90 and chart.yAxis.unit == 30 and chart.yAxis.grid)
+    let series = ref chart.series[0]
+    Swag.require(series.xValues.count == 3 and series.xValues[0] == -105 and not Math.isFinite(series.xValues[1]))
+    Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.scatterLine)
+    Swag.require(series.scatterMarker.kind == .Circle and series.scatterMarker.size == 8 and series.scatterMarker.color == 0xFF2063C4)
+    Swag.require(chart.series[1].scatterMarker.kind == .Diamond)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let first = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let last  = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
+    let frame = host.render(window)
+
+    var upperLeft = false
+    var lowerRight = false
+    var average = false
+    var blueCount = 0_u64
+    for y in cast(s32, first.y) until cast(s32, last.y)
+    {
+        for x in cast(s32, first.x) until cast(s32, last.x)
+        {
+            let color = frame.pixelColor(x, y).argb
+            if color == 0xFF2063C4
+            {
+                upperLeft  = upperLeft or (cast(f32, x) < (first.x + last.x) / 2 and cast(f32, y) < (first.y + last.y) / 2)
+                lowerRight = lowerRight or (cast(f32, x) > (first.x + last.x) / 2 and cast(f32, y) > (first.y + last.y) / 2)
+                blueCount += 1
+            }
+            average = average or color == 0xFFF89716
+        }
+    }
+
+    Swag.require(upperLeft and lowerRight and average and blueCount >= 30 and blueCount < 150)
+}

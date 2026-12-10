@@ -2435,7 +2435,8 @@ img, video, table { max-width: 100% !important; }
     // or its bytes — so a legacy code page 1252 page reads as the accented text it means.
     // File-open and decoding failures remain visible in the document and are also exposed through
     // [[Gui.HtmlView.failureReason]] and [[Gui.HtmlView.sigLoadFailed]].
-    // When supplied, `localResourceRoot` confines linked stylesheets and images to that folder.
+    // When supplied, `localResourceRoot` confines linked stylesheets and images to that folder;
+    // root-relative references resolve from that folder as well.
     public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {}, localResourceRoot: string = "")->*HtmlView
     {
         let result = HtmlView.createBase(contentParent, documentStyle)

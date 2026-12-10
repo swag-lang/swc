@@ -207,10 +207,15 @@ using Core, Pixel
     let contained = htmlLocalResourcePath(base, "../Images/title.png", root)
     Swag.require(Path.equals(contained.toString(), Path.combine(root, "OPS/Images/title.png")))
     Swag.require(htmlLocalResourcePath(root, "page.xhtml", root).count > 0)
+    Swag.require(Path.equals(htmlLocalResourcePath(base, "/OPS/Images/title.png", root).toString(),
+                             Path.combine(root, "OPS/Images/title.png")))
     Swag.require(htmlLocalResourcePath(base, "../../../outside.png", root).isEmpty())
-    Swag.require(htmlLocalResourcePath(base, "/tmp/outside.png", root).isEmpty())
+    Swag.require(htmlLocalResourcePath(base, "/../../outside.png", root).isEmpty())
     if WINDOWS
     {
+        Swag.require(htmlLocalResourcePath(base, #raw "\\server\share\image.png", root).isEmpty())
+        Swag.require(htmlLocalResourcePath(base, #raw "\\?\UNC\server\share\image.png", root).isEmpty())
+        Swag.require(htmlLocalResourcePath(base, #raw "\\.\pipe\image.png", root).isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "\\server\share\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "/\server\share\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "\\?\UNC\server\share\image.png").isEmpty())

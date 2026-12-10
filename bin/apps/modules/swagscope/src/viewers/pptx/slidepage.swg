@@ -515,7 +515,7 @@ impl SlidePage
 
         var result: String = "<html><head><style>"
         result += "html,body{margin:0;padding:0;width:100vw;height:100vh;overflow:hidden}"
-        result += "p{margin:0;line-height:1.15}"
+        result += "p{margin:0;line-height:var(--swag-line-height,1.15)}"
         result += "</style></head>"
         result += Format.toString("<body style=\"background-color:#%;color:#000000\">", .background)
         for shape in .shapes where shape.positioned
@@ -535,8 +535,13 @@ impl SlidePage
                                       bounds.y / height * 100,
                                       bounds.width / width * 100,
                                       bounds.height / height * 100)
-            let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) / 100 * 96 / 72
+            let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) * cast(f32, shape.fontScale) / 100_000 / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
+            if shape.lineSpacingReductionSet and shape.lineSpacingReduction
+            {
+                let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
+                result += Format.toString("--swag-line-height:%{f4};", lineHeight)
+            }
             if shape.textAlign.count
             {
                 let alignment = shape.textAlign == "start" ? "left" : shape.textAlign == "end" ? "right" : shape.textAlign

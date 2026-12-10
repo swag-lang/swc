@@ -120,14 +120,20 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
     var braces = 0_u32
     var horizontalBraces = 0_u32
+    var autofitShapes = 0_u32
     for shape in dataMatrix.shapes
     {
         braces += shape.rightBrace ? 1 : 0
         horizontalBraces += shape.rightBrace and (shape.rotation == 90 or shape.rotation == 270 or shape.rotation == -90 or shape.rotation == -270) ? 1 : 0
+        if shape.fontScaleSet and shape.fontScale == 92_500 and shape.lineSpacingReductionSet and shape.lineSpacingReduction == 20_000
+        {
+            autofitShapes += 1
+        }
     }
 
-    Swag.require(braces == 2 and horizontalBraces == 1 and not dataMatrix.simplified)
+    Swag.require(braces == 2 and horizontalBraces == 1 and autofitShapes == 1 and not dataMatrix.simplified)
     let canvas = dataMatrix.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "font-size:2.6979vw") and Utf8.contains(canvas, "--swag-line-height:0.9200"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(100% 0,86% 4%"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 100%,4% 86%"))
 }

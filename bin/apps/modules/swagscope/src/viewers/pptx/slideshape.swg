@@ -148,6 +148,10 @@ struct SlideShape
     bottomed:         bool
     textAlign:        String
     bodyProperties:   bool
+    fontScale:        u32 = 100_000
+    lineSpacingReduction: u32
+    fontScaleSet:     bool
+    lineSpacingReductionSet: bool
     insetMask:        u8
     inset:            Math.Vector4 = {9.6, 4.8, 9.6, 4.8}
     picture:          bool
@@ -407,6 +411,28 @@ impl SlideShape
                     {
                         result.inset.w   = Math.max(emuValue(ref token, "bIns"), 0)
                         result.insetMask |= 8
+                    }
+                }
+                else if inText and token.isElement("normAutofit")
+                {
+                    if let fontScale = token.attribute("fontScale")
+                    {
+                        let scale = catch StrConv.toU32(fontScale) orelse 0
+                        if scale > 0 and scale <= 100_000
+                        {
+                            result.fontScale = scale
+                            result.fontScaleSet = true
+                        }
+                    }
+
+                    if let reduction = token.attribute("lnSpcReduction")
+                    {
+                        let value = catch StrConv.toU32(reduction) orelse Swag.U32.Max
+                        if value <= 100_000
+                        {
+                            result.lineSpacingReduction = value
+                            result.lineSpacingReductionSet = true
+                        }
                     }
                 }
                 else if inText and token.isElement("defRPr")
@@ -751,6 +777,18 @@ impl SlideShape
             .bodyProperties = parent.bodyProperties
         }
 
+        if not .fontScaleSet and parent.fontScaleSet
+        {
+            .fontScale = parent.fontScale
+            .fontScaleSet = true
+        }
+
+        if not .lineSpacingReductionSet and parent.lineSpacingReductionSet
+        {
+            .lineSpacingReduction = parent.lineSpacingReduction
+            .lineSpacingReductionSet = true
+        }
+
         if not (.insetMask & 1)
         {
             .inset.x = parent.inset.x
@@ -829,7 +867,7 @@ impl SlideShape
             var paragraphStyle: String
             if hasParagraphStyle and .paragraphs[paragraphIndex].level > 0 and style.hasFontSize
             {
-                let fontPixels = cast(f32, style.fontSize) / 100 * 96 / 72
+                let fontPixels = cast(f32, style.fontSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
                 paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
             }
 

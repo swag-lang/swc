@@ -555,6 +555,18 @@ impl Workbook
                 continue
             }
 
+            if Utf8.contains(source, "sparklineGroup")
+            {
+                if not colorsRead
+                {
+                    barColors    = try CellColors.parse(styleSource, ref theme)
+                    differential = readDifferentialStyles(styleSource, ref barColors)
+                    colorsRead   = true
+                }
+
+                try sheet.readSparklines(source, ref barColors, modelBudget)
+            }
+
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
             try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults, modelBudget)
@@ -638,6 +650,7 @@ impl Workbook
                                                                          result.sheets.toSlice(), index, ref theme, ref pictureBudget) orelse {}
         }
 
+        result.bindSparklines(ref modelBudget)
         result.formats = #move formats
         return result
     }

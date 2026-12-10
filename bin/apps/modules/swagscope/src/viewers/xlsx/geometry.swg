@@ -70,6 +70,12 @@ impl Sheet
             .rowCount   = Math.max(.rowCount, note.address.row + 1)
         }
 
+        for ref spark in .sparklines
+        {
+            columnCount = Math.max(columnCount, spark.address.column + 1)
+            .rowCount   = Math.max(.rowCount, spark.address.row + 1)
+        }
+
         var defaultWidth  = 64.0_f32
         var authoredWidth = false
         var defaultHeight = 20.0_f32

@@ -165,12 +165,6 @@ private impl Reader
                             width.value > 0 and
                             height.value > 0
         result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
-        if root.attribute("draw:transform") != null or root.attribute("transform") != null
-        {
-            result.positioned = false
-            result.unsupported = true
-        }
-
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -195,6 +189,12 @@ private impl Reader
 
             result.connector     = true
             result.connectorLine = straightConnector
+        }
+
+        if root.attribute("draw:transform") != null or root.attribute("transform") != null
+        {
+            result.positioned = false
+            result.unsupported = true
         }
 
         var drawStyle         = root.attribute("draw:style-name") orelse ""

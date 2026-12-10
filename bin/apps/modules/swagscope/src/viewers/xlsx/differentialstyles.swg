@@ -18,13 +18,13 @@ struct DifferentialStyle
 
 func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{DifferentialStyle}
 {
-    var result: #returntype
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var style: DifferentialStyle
-    var inStyles = false
+    var result:  #returntype
+    var scan            = Package.Scanner.create(source)
+    var token:   Package.Token
+    var style:   DifferentialStyle
+    var inStyles        = false
     var section: string = ""
-    var side = -1_s32
+    var side            = -1_s32
     while scan.next(ref token) and result.count < 4096
     {
         if token.kind == .Start and token.isElement("dxfs")
@@ -39,9 +39,9 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
         {
             if token.isElement("dxf")
             {
-                style = {}
+                style   = {}
                 section = ""
-                side = -1
+                side    = -1
                 if token.empty
                 {
                     result.add(style)
@@ -63,7 +63,7 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
                 if token.isElement("bgColor") or (token.isElement("fgColor") and not style.fill)
                 {
                     let color = colors.color(ref token, 0)
-                    style.fill = color.argb
+                    style.fill    = color.argb
                     style.limited = style.limited or not color.valid
                 }
                 else if token.isElement("gradientFill")
@@ -90,13 +90,13 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
                 {
                     let kind = token.attribute("val") orelse "single"
                     style.underline = kind == "none" or kind == "0" ? 0 : kind == "double" ? 2 : 1
-                    style.limited = style.limited or (kind != "single" and kind != "double" and kind != "none" and kind != "0")
+                    style.limited   = style.limited or (kind != "single" and kind != "double" and kind != "none" and kind != "0")
                 }
                 else if token.isElement("color")
                 {
                     let color = colors.color(ref token, 0)
                     style.fontColor = color.argb
-                    style.limited = style.limited or not color.valid
+                    style.limited   = style.limited or not color.valid
                 }
                 else
                 {
@@ -145,7 +145,7 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
             else if token.isElement("fill") or token.isElement("font") or token.isElement("border")
             {
                 section = ""
-                side = -1
+                side    = -1
             }
             else if section == "border" and not token.isElement("color")
             {
@@ -179,7 +179,7 @@ impl DifferentialStyle
 
         if .underline >= 0
         {
-            font.underline = .underline != 0
+            font.underline       = .underline != 0
             font.doubleUnderline = .underline == 2
         }
 

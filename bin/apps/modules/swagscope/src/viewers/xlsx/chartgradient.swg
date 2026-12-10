@@ -12,13 +12,14 @@ struct ChartGradient
 func readChartGradient(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartGradient
 {
     var result: ChartGradient
-    var token: Package.Token
+    var token:  Package.Token
     while scan.next(ref token)
     {
         if token.kind == .End and token.isElement("gradFill")
         {
             break
         }
+
         if token.kind != .Start
         {
             continue
@@ -27,7 +28,7 @@ func readChartGradient(scan: *Package.Scanner, theme: *const Package.OfficeTheme
         if token.isElement("gs") and not token.empty
         {
             let position = catch StrConv.toU32(token.attribute("pos") orelse "") orelse 0
-            let color = readDrawingSolidFill(scan, theme, "gs")
+            let color    = readDrawingSolidFill(scan, theme, "gs")
             if color
             {
                 result.stops.add({cast(f32, Math.min(position, 100000)) / 100000, Color.fromArgb(color)})
@@ -54,13 +55,13 @@ impl ChartGradient
         }
 
         let radians = Math.Angle.fromDegrees(.angle).radians
-        let dx = Math.cos(radians)
-        let dy = Math.sin(radians)
-        let span = (Math.abs(dx) * rect.width + Math.abs(dy) * rect.height) * 0.5
-        let cx = rect.horzCenter()
-        let cy = rect.vertCenter()
-        var brush = Brush{type: .LinearGradient, gradientStart: {cx - dx * span, cy - dy * span},
-                           gradientEnd: {cx + dx * span, cy + dy * span}}
+        let dx      = Math.cos(radians)
+        let dy      = Math.sin(radians)
+        let span    = (Math.abs(dx) * rect.width + Math.abs(dy) * rect.height) * 0.5
+        let cx      = rect.horzCenter()
+        let cy      = rect.vertCenter()
+        var brush   = Brush{type: .LinearGradient, gradientStart: {cx - dx * span, cy - dy * span},
+                            gradientEnd: {cx + dx * span, cy + dy * span}}
         for stop in .stops
         {
             brush.addGradientStop(stop.offset, Color.darker(stop.color, shade))

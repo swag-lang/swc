@@ -13,21 +13,21 @@ enum FormatSwitch
 // Explicit states distinguish an inherited value from a direct-format reset.
 struct RunFormat
 {
-    bold:      FormatSwitch
-    italic:    FormatSwitch
-    underline: FormatSwitch
+    bold:           FormatSwitch
+    italic:         FormatSwitch
+    underline:      FormatSwitch
     underlineStyle: String
-    strike:    FormatSwitch
-    hidden:    FormatSwitch
-    size:      u32     // Half-points.
-    spacing:   s32     // Twips between Word glyphs.
-    spacingSet: bool
-    width:     u32     // Word glyph width percentage.
-    widthSet:  bool
-    family:    String
-    color:     String
-    highlight: String
-    limited:   bool
+    strike:         FormatSwitch
+    hidden:         FormatSwitch
+    size:           u32     // Half-points.
+    spacing:        s32     // Twips between Word glyphs.
+    spacingSet:     bool
+    width:          u32     // Word glyph width percentage.
+    widthSet:       bool
+    family:         String
+    color:          String
+    highlight:      String
+    limited:        bool
 }
 
 impl RunFormat
@@ -87,7 +87,7 @@ impl RunFormat
     {
         if other.underline != .Inherit
         {
-            .underline = other.underline
+            .underline      = other.underline
             .underlineStyle = other.underlineStyle
         }
 
@@ -98,13 +98,13 @@ impl RunFormat
 
         if other.spacingSet
         {
-            .spacing = other.spacing
+            .spacing    = other.spacing
             .spacingSet = true
         }
 
         if other.widthSet
         {
-            .width = other.width
+            .width    = other.width
             .widthSet = true
         }
 
@@ -153,15 +153,27 @@ impl RunFormat
             {
                 switch value
                 {
-                case "", "single": .underlineStyle = "single"
-                case "double":      .underlineStyle = "double"
-                case "dotted":      .underlineStyle = "dotted"
-                case "dash", "dashLong": .underlineStyle = "dashed"
-                case "dotDash", "dotDotDash": .underlineStyle = "dotted"
-                case "wave":        .underlineStyle = "wavy"
+                case "", "single":
+                    .underlineStyle = "single"
+
+                case "double":
+                    .underlineStyle = "double"
+
+                case "dotted":
+                    .underlineStyle = "dotted"
+
+                case "dash", "dashLong":
+                    .underlineStyle = "dashed"
+
+                case "dotDash", "dotDotDash":
+                    .underlineStyle = "dotted"
+
+                case "wave":
+                    .underlineStyle = "wavy"
+
                 default:
                     .underlineStyle = "single"
-                    .limited = true
+                    .limited        = true
                 }
             }
         }
@@ -182,7 +194,7 @@ impl RunFormat
             let spacing = catch StrConv.toS32(value) orelse -1
             if spacing >= -31680 and spacing <= 31680
             {
-                .spacing = spacing
+                .spacing    = spacing
                 .spacingSet = true
             }
             else
@@ -195,7 +207,7 @@ impl RunFormat
             let width = catch StrConv.toU32(value) orelse 0
             if width >= 50 and width <= 200
             {
-                .width = width
+                .width    = width
                 .widthSet = true
             }
             else
@@ -370,7 +382,7 @@ impl RunFormat
             result += Format.toString("font-family:'%';", .family)
         }
 
-        let widthSpacing = .size and .widthSet and .width > 100 ? cast(s32, .size) * cast(s32, .width - 100) * 10 / 200 : 0
+        let widthSpacing  = .size and .widthSet and .width > 100 ? cast(s32, .size) * cast(s32, .width - 100) * 10 / 200 : 0
         let letterSpacing = (.spacingSet ? .spacing : 0) + widthSpacing
         if letterSpacing
         {

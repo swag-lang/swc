@@ -508,7 +508,7 @@ SWC_TEST_BEGIN(SinkToUse_SinksCopyOnlyTheColdBranchReads)
         {
             if (it->op != MicroInstrOpcode::Label)
                 continue;
-            const auto next = builder.instructions().findNextInstructionRef(it.current);
+            const auto  next = builder.instructions().findNextInstructionRef(it.current);
             const auto* inst = builder.instructions().ptr(next);
             if (inst && inst->op == MicroInstrOpcode::LoadRegReg && inst->ops(builder.operands())[0].reg == home)
                 placed = true;

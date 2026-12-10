@@ -21,16 +21,16 @@ func resumePdf(pages: u32, name: string = "")->String
 // Saves a small EPUB whose second chapter has only a tall image, for resume fallback coverage.
 func resumeImageOnlyEpub()->String
 {
-    const Container = """<?xml version="1.0"?>
+    const Container    = """<?xml version="1.0"?>
 <container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package = """<package><metadata/><manifest>
+    const Package      = """<package><metadata/><manifest>
 <item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
 <item id="image" href="image.xhtml" media-type="application/xhtml+xml"/>
 <item id="art" href="art.svg" media-type="image/svg+xml"/>
 </manifest><spine><itemref idref="text"/><itemref idref="image"/></spine></package>"""
-    const TextChapter = "<html><body>First chapter.</body></html>"
+    const TextChapter  = "<html><body>First chapter.</body></html>"
     const ImageChapter = "<html><body><img src=\"art.svg\"/></body></html>"
-    const Art = """<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1800" viewBox="0 0 800 1800"><rect width="800" height="1800" fill="#777"/></svg>"""
+    const Art          = """<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1800" viewBox="0 0 800 1800"><rect width="800" height="1800" fill="#777"/></svg>"""
     let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
                                 {name: "book.opf", bytes: cast([..] const u8, Package)},
@@ -157,13 +157,13 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.view!.readingOffset() == Swag.U64.Max)
 
-    let scroll = assume cast(*ScrollWnd, panel.view.children[0])
+    let scroll     = assume cast(*ScrollWnd, panel.view.children[0])
     let scrollRoom = scroll.scrollSize.y - scroll.view.clientRect().height
     scroll.setScrollPos(0, scrollRoom * 0.5)
     let progress = panel.view.readingProgress()
     Swag.require(progress > 0.4 and progress < 0.6)
     let identity = String.from(panel.fileIdentity)
-    let opened = String.from(window.currentFile)
+    let opened   = String.from(window.currentFile)
     window.closeFile()
     completeHome(ref host, window)
 
@@ -172,7 +172,8 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let captured = point
     Swag.require(captured.reading.epubChapter == 1 and
                  captured.reading.epubSourceOffset == Swag.U64.Max and
-                 captured.reading.fileIdentity == identity and captured.reading.hasSavedScroll(),
+                 captured.reading.fileIdentity == identity and
+                 captured.reading.hasSavedScroll(),
                  Format.toString("chapter %, offset %, identity %, scroll %",
                                  captured.reading.epubChapter,
                                  captured.reading.epubSourceOffset,
@@ -196,7 +197,8 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.resumePoints.clear()
     loadViewerState(window, saved.toSlice())
     let restored = window.resumePoint(opened)
-    Swag.require(restored != null and restored.reading.epubChapter == 1 and
+    Swag.require(restored != null and
+                 restored.reading.epubChapter == 1 and
                  restored.reading.epubSourceOffset == Swag.U64.Max and
                  restored.reading.fileIdentity == identity)
 
@@ -207,7 +209,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.fireTimer(window.fileWatchTimer)
     }
 
-    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let resumed     = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView = unwrap resumed.view
     Swag.require(resumed.chapter == 1 and resumedView.readingOffset() == Swag.U64.Max)
     Swag.require(Math.abs(resumedView.readingProgress() - progress) < 0.02)
@@ -244,19 +246,24 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let captured = point
     Swag.require(captured.page == page and captured.pages == view.pageCount())
     Swag.require(Math.abs(captured.progress - progress) < 0.001 and
-                 captured.reading.epubSourceOffset == offset and captured.reading.epubPaged and
+                 captured.reading.epubSourceOffset == offset and
+                 captured.reading.epubPaged and
                  captured.reading.epubPositionVersion == 1 and
                  captured.reading.epubTextOffset != Swag.U64.Max and
-                 captured.reading.epubLineFraction >= 0 and captured.reading.epubLineFraction <= 1)
+                 captured.reading.epubLineFraction >= 0 and
+                 captured.reading.epubLineFraction <= 1)
     Swag.require(captured.positionText() == Format.toString(appStrings().home_ResumePage, page + 1, view.pageCount()))
 
-    let saved = saveViewerState(window)
+    let textOffset   = captured.reading.epubTextOffset
+    let lineFraction = captured.reading.epubLineFraction
+    let saved        = saveViewerState(window)
     window.resumePoints.clear()
     loadViewerState(window, saved.toSlice())
     let serialized = window.resumePoint(opened)
-    Swag.require(serialized != null and serialized.reading.epubPaged and
-                 serialized.reading.epubTextOffset == captured.reading.epubTextOffset and
-                 Math.abs(serialized.reading.epubLineFraction - captured.reading.epubLineFraction) < 0.001)
+    Swag.require(serialized != null and
+                 serialized.reading.epubPaged and
+                 serialized.reading.epubTextOffset == textOffset and
+                 Math.abs(serialized.reading.epubLineFraction - lineFraction) < 0.001)
 
     view.resize(960, 680)
     view.applyLayout()
@@ -271,7 +278,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.fireTimer(window.fileWatchTimer)
     }
 
-    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let resumed     = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView = unwrap resumed.view
     Swag.require(resumed.isPaged())
     Swag.require(resumedView.currentPage() == reflowedPage and resumedView.pageCount() > 2)
@@ -287,10 +294,10 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.openFile(scopeTestDataPath("viewer.navigation.epub"))
     completeQueuedViewerFile(ref host, window)
 
-    let panel = assume cast(*Viewers.Epub.Panel, window.currentView)
-    let view = unwrap panel.view
+    let panel  = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let view   = unwrap panel.view
     let scroll = assume cast(*ScrollWnd, view.children[0])
-    let room = scroll.scrollSize.y - scroll.view.clientRect().height
+    let room   = scroll.scrollSize.y - scroll.view.clientRect().height
     Swag.require(room > 100)
     scroll.setScrollPos(0, room * 0.45)
     let position = view.readingPosition()
@@ -304,7 +311,9 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     window.resumePoints.clear()
     loadViewerState(window, saved.toSlice())
     let point = window.resumePoint(opened)
-    Swag.require(point != null and point.reading.epubPositionVersion == 1 and not point.reading.epubPaged and
+    Swag.require(point != null and
+                 point.reading.epubPositionVersion == 1 and
+                 not point.reading.epubPaged and
                  point.reading.epubTextOffset == position.decodedTextOffset())
 
     window.home.openRow(0)
@@ -314,8 +323,8 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
         host.fireTimer(window.fileWatchTimer)
     }
 
-    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
-    let resumedView = unwrap resumed.view
+    let resumed         = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let resumedView     = unwrap resumed.view
     let resumedPosition = resumedView.readingPosition()
     Swag.require(not resumed.isPaged() and resumedPosition.isValid())
     Swag.require(resumedPosition.sourceByteOffset() == position.sourceByteOffset() and

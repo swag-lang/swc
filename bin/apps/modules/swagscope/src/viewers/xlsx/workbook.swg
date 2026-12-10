@@ -5,12 +5,12 @@ using Core
 
 private struct SheetReference
 {
-    name:   String
-    path:   String
-    hidden: bool
+    name:       String
+    path:       String
+    hidden:     bool
     chartSheet: bool
-    drawingId: String
-    dataBars: Array!{DataBarSource}
+    drawingId:  String
+    dataBars:   Array!{DataBarSource}
 }
 
 // The readable cells of a spreadsheet, in workbook sheet order.
@@ -94,8 +94,8 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText})->
     var inItem = false
     var inText = false
     var inRun  = false
-    var run: CellTextRun
-    var rich: CellRichText
+    var run:    CellTextRun
+    var rich:   CellRichText
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -116,7 +116,7 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText})->
             else if inItem and token.isElement("r") and not token.empty
             {
                 inRun = true
-                run = {first: value.count}
+                run   = {first: value.count}
             }
             else if inRun and token.isElement("rPr") and not token.empty
             {
@@ -163,12 +163,12 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText})->
 
 private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, numeric = true, formula: string = "", inlineRich = Swag.U32.Max) fail
 {
-    var display = value
-    var richIndex = inlineRich
+    var display      = value
+    var richIndex    = inlineRich
     var formatted: String
     var calendarDate = kind == "d"
-    var general = false
-    let numericCell = numeric and (kind == "" or kind == "n") and value.count
+    var general      = false
+    let numericCell  = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
         let index = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{texts().err_Invalid} }
@@ -177,7 +177,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        display = shared.values[index]
+        display   = shared.values[index]
         richIndex = shared.rich.getOrDefault(index, Swag.U32.Max)
     }
     else if kind == "b"
@@ -188,14 +188,15 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     {
         var rendered = try formats.format(value, style)
         calendarDate = rendered.calendarDate
-        general = rendered.general
-        formatted = #move rendered.text
-        display   = formatted
+        general      = rendered.general
+        formatted    = #move rendered.text
+        display      = formatted
         if rendered.omitted
         {
             result.omittedFormats += 1
         }
     }
+
     if display.count > 1024 * 1024 or formula.count > 64 * 1024
     {
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -226,7 +227,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     }
 
     let boolean = kind == "b" and (value == "0" or value == "1")
-    let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
+    let number  = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
     row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
                        formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean,
                        general: general, error: kind == "e"})
@@ -235,14 +236,14 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
 private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText})->String fail
 {
     var scan           = Package.Scanner.create(source)
-    var token:   Package.Token
-    var row:     Row
+    var token:       Package.Token
+    var row:         Row
     var inRow          = false
     var inCell         = false
     var inValue        = false
     var inInlineText   = false
     var inInlineRun    = false
-    var inlineRun: CellTextRun
+    var inlineRun:   CellTextRun
     var inlineStyle: CellRichText
     var inFormula      = false
     var hasFormula     = false
@@ -250,10 +251,10 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
     var nextColumn     = 0_u64
     var nextRow        = 1_u64
     var style          = 0_u32
-    var kind:    String
-    var value:   String
-    var formula: String
-    var drawingId: String
+    var kind:        String
+    var value:       String
+    var formula:     String
+    var drawingId:   String
     while scan.next(ref token)
     {
         if result.readingBytes > modelBudget
@@ -277,7 +278,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
-                nextRow     = rowNumber + 1
+                nextRow = rowNumber + 1
                 row.defaultStyle = Swag.U32.Max
                 if token.attribute("customFormat") == "1" or token.attribute("customFormat") == "true"
                 {
@@ -353,7 +354,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
             }
             else if inCell and kind == "inlineStr" and token.isElement("r") and not token.empty
             {
-                inlineRun = {first: value.count}
+                inlineRun   = {first: value.count}
                 inInlineRun = true
             }
             else if inInlineRun and token.isElement("rPr") and not token.empty
@@ -409,8 +410,17 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     inlineStyle = {}
                 }
 
-                try appendCell(result, ref row, cast(u32, nextColumn), value, kind, shared, formats, style,
-                               numeric: not hasFormula or hasCachedValue, formula: formula, inlineRich: inlineRich)
+                try appendCell(result,
+                               ref row,
+                               cast(u32, nextColumn),
+                               value,
+                               kind,
+                               shared,
+                               formats,
+                               style,
+                               numeric: not hasFormula or hasCachedValue,
+                               formula: formula,
+                               inlineRich: inlineRich)
                 nextColumn += 1
                 inCell     = false
             }
@@ -456,15 +466,15 @@ impl Workbook
     // Reads visible cell values without executing workbook macros, formulas, or links.
     func load(fileName: string)->Workbook fail
     {
-        let archive     = try Archive.Zip.load(fileName)
-        let parts       = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
-        let source      = try parts.text("xl/workbook.xml")
-        let relations   = try parts.relationships("xl/workbook.xml")
-        var sheets      = try readSheets(source, relations.toSlice())
-        var activeSheet = 0_u64
+        let archive        = try Archive.Zip.load(fileName)
+        let parts          = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
+        let source         = try parts.text("xl/workbook.xml")
+        let relations      = try parts.relationships("xl/workbook.xml")
+        var sheets         = try readSheets(source, relations.toSlice())
+        var activeSheet    = 0_u64
         var readActiveView = false
-        var date1904    = false
-        var scan        = Package.Scanner.create(source)
+        var date1904       = false
+        var scan           = Package.Scanner.create(source)
         var token: Package.Token
         while scan.next(ref token)
         {
@@ -474,7 +484,7 @@ impl Workbook
             }
             else if token.kind == .Start and token.isElement("workbookView") and not readActiveView
             {
-                activeSheet = catch StrConv.toU64(token.attribute("activeTab") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
+                activeSheet    = catch StrConv.toU64(token.attribute("activeTab") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 readActiveView = true
             }
         }
@@ -510,19 +520,20 @@ impl Workbook
 
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
-        let digitWidth     = maximumDigitWidth(ref result.styles.normalFont)
-        var barColors: CellColors
+        let digitWidth         = maximumDigitWidth(ref result.styles.normalFont)
+        var barColors:    CellColors
         var differential: Array!{DifferentialStyle}
-        var colorsRead     = false
-        var hasDataBars    = false
+        var colorsRead         = false
+        var hasDataBars        = false
         var hasValidationLists = false
-        let hasPivotCaches = Utf8.contains(source, "pivotCache")
-        var tableStyles: TableStyleCatalog
-        var tableStylesRead = false
+        let hasPivotCaches     = Utf8.contains(source, "pivotCache")
+        var tableStyles:  TableStyleCatalog
+        var tableStylesRead    = false
+
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
-        var modelBudget   = memory.valid ? memory.bytes / 4 : Swag.U64.Max
+        var modelBudget = memory.valid ? memory.bytes / 4 : Swag.U64.Max
         for ref text in result.richText
         {
             let bytes = text.readingBytes()
@@ -541,8 +552,9 @@ impl Workbook
             sheet.name       = reference.name
             sheet.hidden     = reference.hidden
             sheet.chartSheet = reference.chartSheet
+
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
-            let source = try parts.text(reference.path, limit: Swag.U64.Max)
+            let source   = try parts.text(reference.path, limit: Swag.U64.Max)
             let defaults = try SheetStyleDefaults.parse(source)
             reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults, ref result.richText)
 
@@ -577,7 +589,7 @@ impl Workbook
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
             try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults, modelBudget)
-            modelBudget -= sheet.readingBytes
+            modelBudget        -= sheet.readingBytes
             hasValidationLists = hasValidationLists or not sheet.validationLists.isEmpty()
             if hasPivotCaches
             {
@@ -591,12 +603,12 @@ impl Workbook
                 {
                     if not colorsRead
                     {
-                        barColors = try CellColors.parse(styleSource, ref theme)
+                        barColors    = try CellColors.parse(styleSource, ref theme)
                         differential = readDifferentialStyles(styleSource, ref barColors)
-                        colorsRead = true
+                        colorsRead   = true
                     }
 
-                    tableStyles = readTableStyles(styleSource, differential.toSlice())
+                    tableStyles     = readTableStyles(styleSource, differential.toSlice())
                     tableStylesRead = true
                 }
 
@@ -607,15 +619,16 @@ impl Workbook
             {
                 if not colorsRead
                 {
-                    barColors  = try CellColors.parse(styleSource, ref theme)
+                    barColors    = try CellColors.parse(styleSource, ref theme)
                     differential = readDifferentialStyles(styleSource, ref barColors)
-                    colorsRead = true
+                    colorsRead   = true
                 }
 
-                sheet.visualRules = readVisualRules(source, ref barColors, ref sheet, differential.toSlice())
+                sheet.visualRules  = readVisualRules(source, ref barColors, ref sheet, differential.toSlice())
                 reference.dataBars = readDataBars(source, ref barColors)
                 hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
             }
+
             for ref row in sheet.rows
             {
                 for ref cell in row.cells where result.styles.look(cell.style).limited
@@ -653,8 +666,13 @@ impl Workbook
 
         for ref reference, index in sheets where not reference.drawingId.isEmpty()
         {
-            result.sheets[index].pictures = catch readWorksheetPictures(ref parts, reference.path, reference.drawingId,
-                                                                         result.sheets.toSlice(), index, ref theme, ref pictureBudget) orelse {}
+            result.sheets[index].pictures = catch readWorksheetPictures(ref parts,
+                                                                        reference.path,
+                                                                        reference.drawingId,
+                                                                        result.sheets.toSlice(),
+                                                                        index,
+                                                                        ref theme,
+                                                                        ref pictureBudget) orelse {}
         }
 
         result.bindSparklines(ref modelBudget)

@@ -6,15 +6,15 @@ using Core
 // One slide and its safely decoded objects, before viewport fitting.
 struct SlidePage
 {
-    shapes:           Array!{SlideShape}
-    notesHtml:        String
-    title:            String
-    background:       String
-    hidden:           bool
-    simplified:       bool
-    omittedImages:    u64
+    shapes:              Array!{SlideShape}
+    notesHtml:           String
+    title:               String
+    background:          String
+    hidden:              bool
+    simplified:          bool
+    omittedImages:       u64
     bodyParagraphStyles: SlideParagraphStyles
-    showMasterShapes: bool = true
+    showMasterShapes:    bool = true
 }
 
 impl SlidePage
@@ -22,21 +22,21 @@ impl SlidePage
     func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [], tableStyles: string = "")->SlidePage fail
     {
         var result:    #returntype
-        var scan         = Package.Scanner.create(source)
+        var scan                      = Package.Scanner.create(source)
         var token:     Package.Token
-        var shapeStart   = Swag.U64.Max
-        var groupStart   = Swag.U64.Max
+        var shapeStart                = Swag.U64.Max
+        var groupStart                = Swag.U64.Max
         var shapeName: String
         var groupName: String
-        var groupDepth   = 0_u32
-        var inBackground = false
-        var inBodyStyle = false
+        var groupDepth                = 0_u32
+        var inBackground              = false
+        var inBodyStyle               = false
         var inBodyParagraphProperties = false
-        var inBulletColor = false
-        var bodyParagraphStyleLevel = 0_u32
-        var insideAlternateContent = false
-        var skippingAlternateChoice = false
-        var alternateChoiceDepth   = 0_u32
+        var inBulletColor             = false
+        var bodyParagraphStyleLevel   = 0_u32
+        var insideAlternateContent    = false
+        var skippingAlternateChoice   = false
+        var alternateChoiceDepth      = 0_u32
         while true
         {
             let at = scan.offset
@@ -68,11 +68,14 @@ impl SlidePage
                 insideAlternateContent = not token.empty
             }
 
-            if insideAlternateContent and token.kind == .Start and token.isElement("Choice") and not token.empty
+            if insideAlternateContent and
+               token.kind == .Start and
+               token.isElement("Choice") and
+               not token.empty
             {
                 // This viewer does not implement optional extension namespaces; use their Fallback branch.
                 skippingAlternateChoice = true
-                alternateChoiceDepth   = 1
+                alternateChoiceDepth    = 1
                 continue
             }
 
@@ -90,17 +93,17 @@ impl SlidePage
                 else if inBodyStyle and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
                 {
                     inBodyParagraphProperties = not token.empty
-                    bodyParagraphStyleLevel = token.isElement("lvl1pPr") ? 0 : 1
+                    bodyParagraphStyleLevel   = token.isElement("lvl1pPr") ? 0 : 1
                     let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
                     if let marginLeft = token.attribute("marL")
                     {
-                        style.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
+                        style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
                         style.hasMarginLeft = true
                     }
 
                     if let indent = token.attribute("indent")
                     {
-                        style.indent = catch StrConv.toS64(indent) orelse 0
+                        style.indent    = catch StrConv.toS64(indent) orelse 0
                         style.hasIndent = true
                     }
                 }
@@ -119,13 +122,13 @@ impl SlidePage
                 else if inBodyParagraphProperties and token.isElement("buFont")
                 {
                     let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.bulletFont = String.from(token.attribute("typeface") orelse "")
+                    style.bulletFont    = String.from(token.attribute("typeface") orelse "")
                     style.hasBulletFont = true
                 }
                 else if inBodyParagraphProperties and token.isElement("buSzPct")
                 {
                     let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                    style.bulletSizePercent = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+                    style.bulletSizePercent    = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
                     style.hasBulletSizePercent = true
                 }
                 else if inBodyParagraphProperties and token.isElement("buClr")
@@ -139,7 +142,7 @@ impl SlidePage
                     if Package.isRgbHex(color)
                     {
                         let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                        style.bulletColor = color
+                        style.bulletColor    = color
                         style.hasBulletColor = true
                     }
                 }
@@ -148,7 +151,7 @@ impl SlidePage
                     if let size = token.attribute("sz")
                     {
                         let style = result.bodyParagraphStyles.forLevel(bodyParagraphStyleLevel)
-                        style.fontSize = catch StrConv.toU32(size) orelse 0
+                        style.fontSize    = catch StrConv.toU32(size) orelse 0
                         style.hasFontSize = style.fontSize > 0
                     }
                 }
@@ -256,9 +259,9 @@ impl SlidePage
                         let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles, images)
                         if not table.html.isEmpty()
                         {
-                            shape.html        = table.html.toString()
-                            shape.plainText   = table.plainText.toString()
-                            result.simplified = result.simplified or table.requiresSimplified
+                            shape.html           = table.html.toString()
+                            shape.plainText      = table.plainText.toString()
+                            result.simplified    = result.simplified or table.requiresSimplified
                             result.omittedImages += table.omittedImages
                         }
                         else
@@ -270,8 +273,8 @@ impl SlidePage
 
                 if not shape.hidden
                 {
-                    result.simplified    = result.simplified or
-                                           (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
+                    result.simplified = result.simplified or
+                                        (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
                     result.omittedImages += shape.omittedImages
                     result.shapes.add(shape)
                     if result.shapes.count > 2048
@@ -332,10 +335,10 @@ impl SlidePage
                                                  parts.tooLargeMessage)
         }
 
-        var masterImages = try imageCatalog(parts, masterPath)
-        var layoutImages = try imageCatalog(parts, layoutPath)
-        var master       = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
-        var layout       = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
+        var masterImages        = try imageCatalog(parts, masterPath)
+        var layoutImages        = try imageCatalog(parts, layoutPath)
+        var master              = try SlidePage.parse(masterSource, ref theme, ref masterImages, pageWidth)
+        var layout              = try SlidePage.parse(layoutSource, ref theme, ref layoutImages, pageWidth)
         var bodyParagraphStyles = master.bodyParagraphStyles
         for ref shape in layout.shapes
         {
@@ -350,8 +353,8 @@ impl SlidePage
             }
         }
 
-        let source = try parts.text(path)
-        let charts = try chartsForSlide(source, parts, path)
+        let source      = try parts.text(path)
+        let charts      = try chartsForSlide(source, parts, path)
         let tableStyles = try parts.text("ppt/tableStyles.xml", required: false)
         theme.read(layoutSource)
         theme.read(source)
@@ -521,7 +524,11 @@ impl SlidePage
         for shape in .shapes where shape.positioned
         {
             var bounds = shape.bounds
-            let horizontalBrace = shape.rightBrace and (shape.rotation == 90 or shape.rotation == 270 or shape.rotation == -90 or shape.rotation == -270)
+            let horizontalBrace = shape.rightBrace and
+                                  (shape.rotation == 90 or
+                                   shape.rotation == 270 or
+                                   shape.rotation == -90 or
+                                   shape.rotation == -270)
             let rotation = horizontalBrace ? 0.0_f32 : shape.rotation
             if horizontalBrace
             {
@@ -530,6 +537,7 @@ impl SlidePage
                                         shape.bounds.height,
                                         shape.bounds.width}
             }
+
             result += Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%;",
                                       bounds.x / width * 100,
                                       bounds.y / height * 100,
@@ -542,12 +550,17 @@ impl SlidePage
                 let lineHeight = 1.15 * (1.0_f32 - cast(f32, shape.lineSpacingReduction) / 100_000)
                 result += Format.toString("--swag-line-height:%{f4};", lineHeight)
             }
+
             if shape.textAlign.count
             {
                 let alignment = shape.textAlign == "start" ? "left" : shape.textAlign == "end" ? "right" : shape.textAlign
                 result += Format.toString("text-align:%;", alignment)
             }
-            if not shape.picture and not shape.connector and not shape.lineShape and not shape.plainText.isEmpty()
+
+            if not shape.picture and
+               not shape.connector and
+               not shape.lineShape and
+               not shape.plainText.isEmpty()
             {
                 let inset = shape.inset
                 result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
@@ -575,12 +588,28 @@ impl SlidePage
                         if shape.connectorReverse
                         {
                             result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
-                                                      shape.line, xInset, 100 + yInset, 100 + xInset, yInset, 100 - xInset, -yInset, -xInset, 100 - yInset)
+                                                      shape.line,
+                                                      xInset,
+                                                      100 + yInset,
+                                                      100 + xInset,
+                                                      yInset,
+                                                      100 - xInset,
+                                                      -yInset,
+                                                      -xInset,
+                                                      100 - yInset)
                         }
                         else
                         {
                             result += Format.toString("background-color:#%;clip-path:polygon(%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%,%{f2}%% %{f2}%%);",
-                                                      shape.line, -xInset, yInset, 100 - xInset, 100 + yInset, 100 + xInset, 100 - yInset, xInset, -yInset)
+                                                      shape.line,
+                                                      -xInset,
+                                                      yInset,
+                                                      100 - xInset,
+                                                      100 + yInset,
+                                                      100 + xInset,
+                                                      100 - yInset,
+                                                      xInset,
+                                                      -yInset)
                         }
                     }
                     else if shape.bounds.height == 0
@@ -727,13 +756,15 @@ impl SlidePage
                     if shape.lineHead
                     {
                         result += Format.toString("<span style=\"position:absolute;right:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,-50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line, 360 - angle)
+                                                  shape.line,
+                                                  360 - angle)
                     }
 
                     if shape.lineTail
                     {
                         result += Format.toString("<span style=\"position:absolute;left:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line, 180 - angle)
+                                                  shape.line,
+                                                  180 - angle)
                     }
                 }
                 else
@@ -741,13 +772,15 @@ impl SlidePage
                     if shape.lineHead
                     {
                         result += Format.toString("<span style=\"position:absolute;left:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,-50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line, 180 + angle)
+                                                  shape.line,
+                                                  180 + angle)
                     }
 
                     if shape.lineTail
                     {
                         result += Format.toString("<span style=\"position:absolute;right:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,50%%) rotate(%{f2}deg)\"></span>",
-                                                  shape.line, angle)
+                                                  shape.line,
+                                                  angle)
                     }
                 }
             }
@@ -762,6 +795,7 @@ impl SlidePage
                                           "polygon(0 0,100% 0,100% 80%,40% 80%,27% 100%,30% 80%,0 80%)" :
                                           "polygon(0 0,100% 0,100% 80%,73% 80%,70% 100%,60% 80%,0 80%)")
             }
+
             if shape.picture
             {
                 var image = shape.html
@@ -770,19 +804,24 @@ impl SlidePage
                 image.replace("</p>", "")
                 if shape.cropLeft or shape.cropTop or shape.cropRight or shape.cropBottom
                 {
-                    let visibleWidth   = 100_000 - shape.cropLeft - shape.cropRight
-                    let visibleHeight  = 100_000 - shape.cropTop - shape.cropBottom
-                    let frameWidth     = bounds.width / width * 100
-                    let frameHeight    = bounds.height / height * 100
-                    let imageLeft      = -cast(f32, shape.cropLeft) / visibleWidth * frameWidth
-                    let imageTop       = -cast(f32, shape.cropTop) / visibleHeight * frameHeight
-                    let imageWidth     = frameWidth * 100_000 / visibleWidth
-                    let imageHeight    = frameHeight * 100_000 / visibleHeight
+                    let visibleWidth  = 100_000 - shape.cropLeft - shape.cropRight
+                    let visibleHeight = 100_000 - shape.cropTop - shape.cropBottom
+                    let frameWidth    = bounds.width / width * 100
+                    let frameHeight   = bounds.height / height * 100
+                    let imageLeft     = -cast(f32, shape.cropLeft) / visibleWidth * frameWidth
+                    let imageTop      = -cast(f32, shape.cropTop) / visibleHeight * frameHeight
+                    let imageWidth    = frameWidth * 100_000 / visibleWidth
+                    let imageHeight   = frameHeight * 100_000 / visibleHeight
                     image.replace("style=\"max-width:100%;height:auto\"",
                                   Format.toString("style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;max-width:none\"",
-                                                  imageLeft, imageTop, imageWidth, imageHeight))
+                                                  imageLeft,
+                                                  imageTop,
+                                                  imageWidth,
+                                                  imageHeight))
                     result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:%{f4}vw;height:%{f4}vh;overflow:hidden\">%</div>",
-                                              frameWidth, frameHeight, image)
+                                              frameWidth,
+                                              frameHeight,
+                                              image)
                 }
                 else
                 {

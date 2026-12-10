@@ -52,23 +52,23 @@ using Core, Pixel
     Swag.require(view.setFixedViewport(200, 100))
     Swag.require(view.layout.viewport.x == 200 and view.layout.viewport.y == 100)
     Swag.require(view.setHorizontalPagination(true) == .Unsupported and view.pageCount() == 0)
-    let display = view.scroll.view.paddedClientRect()
+    let display   = view.scroll.view.paddedClientRect()
     let transform = view.fixedViewportTransform()
-    let scales = transform.axisScale()
+    let scales    = transform.axisScale()
     Swag.require(Math.abs(scales.x - scales.y) < 0.001)
-    let topLeft = transform.transformPoint({0, 0})
+    let topLeft     = transform.transformPoint({0, 0})
     let bottomRight = transform.transformPoint({200, 100})
     Swag.require(Math.abs(topLeft.x - (display.width - 200 * scales.x) * 0.5) < 0.01)
     Swag.require(Math.abs(topLeft.y - (display.height - 100 * scales.y) * 0.5) < 0.01)
     Swag.require(Math.abs(bottomRight.x - topLeft.x - 200 * scales.x) < 0.01)
     Swag.require(Math.abs(bottomRight.y - topLeft.y - 100 * scales.y) < 0.01)
 
-    let link = view.elementById("target")
-    let rect = view.layout.constBox(view.boxOfNode(link)).rect
-    let center = Math.Point{rect.horzCenter(), rect.vertCenter()}
+    let link         = view.elementById("target")
+    let rect         = view.layout.constBox(view.boxOfNode(link)).rect
+    let center       = Math.Point{rect.horzCenter(), rect.vertCenter()}
     let displayPoint = transform.transformPoint(center)
-    let sourcePoint = view.documentPoint(displayPoint)
-    let hit = view.painter().nodeAt(sourcePoint)
+    let sourcePoint  = view.documentPoint(displayPoint)
+    let hit          = view.painter().nodeAt(sourcePoint)
     Swag.require(view.linkAt(hit) == "#next")
 
     var textNode = HtmlNoNode
@@ -94,19 +94,19 @@ using Core, Pixel
     Swag.require(screenMatch == expectedMatch)
 
     let displayCenter = Math.Point{display.width * 0.5, display.height * 0.5}
-    let zoomAnchor = transform.inverse().transformPoint(displayCenter)
+    let zoomAnchor    = transform.inverse().transformPoint(displayCenter)
     Swag.require(view.setFixedViewportZoom(200))
     Swag.require(view.fixedViewportZoomPercent() == 200 and view.scroll.needH and view.scroll.needV)
-    let zoomed = view.fixedViewportTransform()
+    let zoomed      = view.fixedViewportTransform()
     let zoomDisplay = view.scroll.view.paddedClientRect()
-    let zoomFit = Math.min(zoomDisplay.width / 200, zoomDisplay.height / 100)
+    let zoomFit     = Math.min(zoomDisplay.width / 200, zoomDisplay.height / 100)
     Swag.require(Math.abs(zoomed.axisScale().x - zoomFit * 2) < 0.01)
     let zoomedAnchor = zoomed.transformPoint(zoomAnchor)
     Swag.require(Math.abs(zoomedAnchor.x - zoomDisplay.width * 0.5) < 0.01 and
                  Math.abs(zoomedAnchor.y - zoomDisplay.height * 0.5) < 0.01)
     view.scroll.setScrollPos(120, 80)
     let zoomedPoint = view.fixedViewportTransform().transformPoint(center)
-    let zoomedHit = view.painter().nodeAt(view.documentPoint(zoomedPoint))
+    let zoomedHit   = view.painter().nodeAt(view.documentPoint(zoomedPoint))
     Swag.require(view.linkAt(zoomedHit) == "#next")
     Swag.require(view.searchMatchRect(ref screenMatch))
     Swag.require(view.scrollToNode(link, useScrollMargin: true))
@@ -141,7 +141,9 @@ using Core, Pixel
     view.rebuild()
     Swag.require(view.setFixedViewport(200, 100))
     let image = view.layout.constBox(view.boxOfNode(view.elementById("image"))).rect
-    Swag.require(image.width == 20 and image.height == 20 and view.images.entries.count == 1 and
+    Swag.require(image.width == 20 and
+                 image.height == 20 and
+                 view.images.entries.count == 1 and
                  view.images.entries[0].loaded)
 
     var rendered = host.render(view)
@@ -153,6 +155,7 @@ using Core, Pixel
             fitPixels += 1
         }
     }
+
     Swag.require(fitPixels > 1000)
 
     Swag.require(view.setFixedViewportZoom(200))
@@ -166,6 +169,7 @@ using Core, Pixel
             zoomedPixels += 1
         }
     }
+
     Swag.require(zoomedPixels > fitPixels * 3 and zoomedPixels < fitPixels * 5)
 }
 
@@ -180,20 +184,21 @@ using Core, Pixel
     Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
     view.scroll.setScrollPos(120, 60)
 
-    let beforeDisplay = view.scroll.view.paddedClientRect()
-    let beforeCenter = Math.Point{beforeDisplay.width * 0.5, beforeDisplay.height * 0.5}
+    let beforeDisplay  = view.scroll.view.paddedClientRect()
+    let beforeCenter   = Math.Point{beforeDisplay.width * 0.5, beforeDisplay.height * 0.5}
     let documentAnchor = view.fixedViewportTransform().inverse().transformPoint(beforeCenter)
     view.resize(620, 380)
     view.applyLayout()
 
     let afterDisplay = view.scroll.view.paddedClientRect()
-    let afterCenter = Math.Point{afterDisplay.width * 0.5, afterDisplay.height * 0.5}
-    let afterAnchor = view.fixedViewportTransform().inverse().transformPoint(afterCenter)
+    let afterCenter  = Math.Point{afterDisplay.width * 0.5, afterDisplay.height * 0.5}
+    let afterAnchor  = view.fixedViewportTransform().inverse().transformPoint(afterCenter)
     Swag.require(Math.abs(afterAnchor.x - documentAnchor.x) < 1 and
                  Math.abs(afterAnchor.y - documentAnchor.y) < 1,
                  Format.toString("anchor % -> %, scroll %", documentAnchor, afterAnchor, view.scroll.scrollPosition()))
     let scroll = view.scroll.scrollPosition()
-    Swag.require(scroll.x >= 0 and scroll.y >= 0 and
+    Swag.require(scroll.x >= 0 and
+                 scroll.y >= 0 and
                  scroll.x <= view.scroll.scrollSize.x - afterDisplay.width + 0.1 and
                  scroll.y <= view.scroll.scrollSize.y - afterDisplay.height + 0.1)
 }
@@ -221,24 +226,27 @@ using Core, Pixel
     Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
     view.scroll.setScrollPos(view.scroll.scrollSize.x, view.scroll.scrollSize.y)
 
-    let client = view.scroll.view.paddedClientRect()
-    let page = view.fixedViewportTransform().transformBounds(Math.Rectangle{0, 0, 200, 100})
-    let rendered = host.renderSettled(view)
+    let client     = view.scroll.view.paddedClientRect()
+    let page       = view.fixedViewportTransform().transformBounds(Math.Rectangle{0, 0, 200, 100})
+    let rendered   = host.renderSettled(view)
     var count: u64
-    var rightmost = -1_s32
+    var rightmost  = -1_s32
     var bottommost = -1_s32
     for y in rendered.height
     {
         for x in rendered.width where rendered.pixelColor(cast(s32, x), cast(s32, y)).argb == 0xFFFF0000
         {
-            count += 1
-            rightmost = Math.max(rightmost, cast(s32, x))
+            count      += 1
+            rightmost  = Math.max(rightmost, cast(s32, x))
             bottommost = Math.max(bottommost, cast(s32, y))
         }
     }
 
-    Swag.require(count > 0 and rightmost < client.width and bottommost < client.height and
-                 rightmost <= page.right() and bottommost <= page.bottom())
+    Swag.require(count > 0 and
+                 rightmost < client.width and
+                 bottommost < client.height and
+                 rightmost <= page.right() and
+                 bottommost <= page.bottom())
 }
 
 // A real pointer click on a zoomed, panned link still reaches the authored destination.
@@ -260,8 +268,9 @@ using Core, Pixel
         deref activated = url
         return true
     }
-    let box = view.layout.constBox(view.boxOfNode(view.elementById("target"))).rect
-    let localPoint = view.fixedViewportTransform().transformPoint(Math.Point{box.horzCenter(), box.vertCenter()})
+
+    let box         = view.layout.constBox(view.boxOfNode(view.elementById("target"))).rect
+    let localPoint  = view.fixedViewportTransform().transformPoint(Math.Point{box.horzCenter(), box.vertCenter()})
     var screenPoint = view.canvas.localToSurface(localPoint)
     view.surface!.surfaceToScreen(ref screenPoint)
     host.click(screenPoint)

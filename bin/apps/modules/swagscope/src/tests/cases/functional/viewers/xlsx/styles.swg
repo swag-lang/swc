@@ -30,11 +30,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(inherited.font.bold and inherited.font.size == 20 and inherited.fill == 0xFF102030)
     Swag.require(inherited.edges[3].doubleLine and inherited.edges[3].color == 0xFFFF0000)
     Swag.require(inherited.alignment.wrap and
-                 inherited.alignment.indent == 2 and inherited.alignment.rotation == -90 and
+                 inherited.alignment.indent == 2 and
+                 inherited.alignment.rotation == -90 and
                  inherited.alignment.horizontal == .Right)
     Swag.require(not direct.font.bold and direct.font.size == 11 and direct.fill == 0 and not direct.hasBorder())
     Swag.require(not direct.alignment.wrap and
-                 direct.alignment.indent == 0 and direct.alignment.rotation == 0 and
+                 direct.alignment.indent == 0 and
+                 direct.alignment.rotation == 0 and
                  direct.alignment.horizontal == .Left)
 }
 
@@ -97,8 +99,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
                  Case{{8, 5}, "Swag Test Unavailable Font", .Regular}]
     for item in cases
     {
-        let cell = unwrap sheet.cellAt(item.address)
-        let font = grid.styles.look(cell.style).font
+        let cell     = unwrap sheet.cellAt(item.address)
+        let font     = grid.styles.look(cell.style).font
         let expected = expect Pixel.FontFamily.createTypeFace(item.family, item.style)
         Swag.require(font.face == expected and font.familyStyle() == item.style)
         let displayed = font.create(grid.theme(), cache)
@@ -114,7 +116,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     var theme = Package.OfficeTheme.defaults()
     theme.minorFont = "DejaVu Serif"
-    let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
+    let styles    = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
     let themeFace = expect Pixel.FontFamily.createTypeFace("DejaVu Serif", .Regular)
     Swag.require(styles.normalFont.face == themeFace)
 }
@@ -123,16 +125,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let parts = [
-        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Labels' id='s'/></sheets></workbook>"},
+        {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Labels' id='s'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
-        {part: "xl/styles.xml", source: """
+        {part: "xl/styles.xml",              source: """
             <styleSheet>
               <fonts><font/><font><sz val='11'/><color rgb='FF5F2583'/></font></fonts>
               <cellXfs><xf/><xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='90'/></xf>
                 <xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='180'/></xf>
               </cellXfs>
             </styleSheet>"""},
-        {part: "xl/worksheets/sheet.xml", source: """
+        {part: "xl/worksheets/sheet.xml",    source: """
             <worksheet><cols><col min='1' max='2' width='17'/></cols><sheetData>
               <row r='1' ht='93' customHeight='1'>
                 <c r='A1' s='1' t='inlineStr'><is><t>Vertical label</t></is></c>
@@ -159,17 +161,17 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, true, width: 660, height: 440)
-    let view = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap view.grid
-    let frame = host.render(window)
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap view.grid
+    let frame  = host.render(window)
     for address in [Xlsx.Address{}, Xlsx.Address{0, 1}]
     {
         let bounds = grid.cellRect(address, address)
-        let point = grid.localToSurface(Math.Point{bounds.x, bounds.y})
-        var minX = Swag.S32.Max
-        var maxX = Swag.S32.Min
-        var minY = Swag.S32.Max
-        var maxY = Swag.S32.Min
+        let point  = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+        var minX   = Swag.S32.Max
+        var maxX   = Swag.S32.Min
+        var minY   = Swag.S32.Max
+        var maxY   = Swag.S32.Min
         for y in 1 until cast(s32, bounds.height - 1)
         {
             for x in 1 until cast(s32, bounds.width - 1)

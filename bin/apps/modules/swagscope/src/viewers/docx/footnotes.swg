@@ -24,52 +24,52 @@ struct FootnoteCatalog
 
 private struct FootnoteReader
 {
-    catalog:         FootnoteCatalog
-    paragraph:       String
-    run:             String
-    currentHtml:     String
-    currentId:       String
-    currentType:     String
-    paragraphStyle:  String
-    runStyle:        String
-    paragraphRunCss: String
-    paragraphBold:   bool
-    paragraphItalic: bool
-    paragraphUnderline: bool
-    paragraphStrike: bool
-    paragraphComplexBold: bool
-    paragraphComplexItalic: bool
-    styles: StyleCatalog
-    externalRelationships: [..] const Package.ExternalRelationship
-    inFootnote:      bool
-    inHyperlink:     bool
-    inParagraph:     bool
-    inParagraphProperties: bool
+    catalog:                  FootnoteCatalog
+    paragraph:                String
+    run:                      String
+    currentHtml:              String
+    currentId:                String
+    currentType:              String
+    paragraphStyle:           String
+    runStyle:                 String
+    paragraphRunCss:          String
+    paragraphBold:            bool
+    paragraphItalic:          bool
+    paragraphUnderline:       bool
+    paragraphStrike:          bool
+    paragraphComplexBold:     bool
+    paragraphComplexItalic:   bool
+    styles:                   StyleCatalog
+    externalRelationships:    [..] const Package.ExternalRelationship
+    inFootnote:               bool
+    inHyperlink:              bool
+    inParagraph:              bool
+    inParagraphProperties:    bool
     inParagraphRunProperties: bool
-    inText:          bool
-    inRun:           bool
-    inRunProperties: bool
-    bold:            bool
-    italic:          bool
-    underline:       bool
-    strike:          bool
-    complexBold:     bool
-    complexItalic:   bool
-    skipFootnote:    bool
-    limited:         bool
+    inText:                   bool
+    inRun:                    bool
+    inRunProperties:          bool
+    bold:                     bool
+    italic:                   bool
+    underline:                bool
+    strike:                   bool
+    complexBold:              bool
+    complexItalic:            bool
+    skipFootnote:             bool
+    limited:                  bool
 }
 
 private impl FootnoteReader
 {
     mtd applyParagraphStyle(style: *const ResolvedStyle)
     {
-        .paragraphStyle += style.paragraph.css()
-        .paragraphRunCss += style.run.css()
-        .paragraphBold = style.run.bold == .On
-        .paragraphItalic = style.run.italic == .On
+        .paragraphStyle     += style.paragraph.css()
+        .paragraphRunCss    += style.run.css()
+        .paragraphBold      = style.run.bold == .On
+        .paragraphItalic    = style.run.italic == .On
         .paragraphUnderline = style.run.underline == .On
-        .paragraphStrike = style.run.strike == .On
-        .limited = .limited or style.limited or style.run.limited or style.paragraph.limited
+        .paragraphStrike    = style.run.strike == .On
+        .limited            = .limited or style.limited or style.run.limited or style.paragraph.limited
     }
 
     mtd appendInline(value: string)
@@ -175,11 +175,11 @@ private impl FootnoteReader
         .paragraph.clear()
         .paragraphStyle.clear()
         .paragraphRunCss.clear()
-        .paragraphBold = false
-        .paragraphItalic = false
+        .paragraphBold      = false
+        .paragraphItalic    = false
         .paragraphUnderline = false
-        .paragraphStrike = false
-        .inParagraph = false
+        .paragraphStrike    = false
+        .inParagraph        = false
     }
 
     mtd externalHyperlink(id: string)->String
@@ -206,6 +206,7 @@ private impl FootnoteReader
                 .limited = true
                 return
             }
+
             let numbers: Globalization.NumberFormatInfo
             .runStyle += "font-size:"
             .runStyle += numbers.format(cast(f64, size) / 2, 1)
@@ -234,13 +235,17 @@ private impl FootnoteReader
                 .limited = true
                 return
             }
+
             for byte in name where byte < 128 and
                                    not Latin1.isLetterOrDigit(byte) and
-                                   byte != ' '_u8 and byte != '-'_u8 and byte != '.'_u8
+                                   byte != ' '_u8 and
+                                   byte != '-'_u8 and
+                                   byte != '.'_u8
             {
                 .limited = true
                 return
             }
+
             .runStyle += "font-family:'"
             Package.appendHtmlEscaped(ref .runStyle, name)
             .runStyle += "';"
@@ -249,7 +254,7 @@ private impl FootnoteReader
 
     mtd readParagraphRunProperty(token: *const Package.Token)
     {
-        let value = token.attribute("val") orelse ""
+        let value   = token.attribute("val") orelse ""
         let enabled = value != "0" and value != "false" and value != "off" and value != "none"
         if token.isElement("b")
         {
@@ -315,10 +320,13 @@ private impl FootnoteReader
             var safe = name.count > 0 and name.count <= 256
             for byte in name where byte < 128 and
                                    not Latin1.isLetterOrDigit(byte) and
-                                   byte != ' '_u8 and byte != '-'_u8 and byte != '.'_u8
+                                   byte != ' '_u8 and
+                                   byte != '-'_u8 and
+                                   byte != '.'_u8
             {
                 safe = false
             }
+
             if safe
             {
                 .paragraphRunCss += "font-family:'"
@@ -375,12 +383,11 @@ impl FootnoteCatalog
     func parseWithStyles(source: string, styles: StyleCatalog)->FootnoteCatalog fail =>
         try FootnoteCatalog.parseWithStyles(source, styles, [])
 
-    func parseWithStyles(source: string, styles: StyleCatalog,
-                         externalRelationships: [..] const Package.ExternalRelationship)->FootnoteCatalog fail
+    func parseWithStyles(source: string, styles: StyleCatalog, externalRelationships: [..] const Package.ExternalRelationship)->FootnoteCatalog fail
     {
         var scan    = Package.Scanner.create(source)
-        var token:  Package.Token
-        var reader = FootnoteReader{styles, externalRelationships}
+        var token: Package.Token
+        var reader  = FootnoteReader{styles, externalRelationships}
         var sawRoot = false
 
         while scan.next(ref token)
@@ -443,13 +450,13 @@ impl FootnoteCatalog
                 }
                 else if reader.inFootnote and token.isElement("hyperlink")
                 {
-                    let id = token.attribute("id") orelse ""
+                    let id     = token.attribute("id") orelse ""
                     let target = reader.externalHyperlink(id)
                     if not target.isEmpty()
                     {
                         reader.paragraph += "<a href=\""
                         Package.appendHtmlEscaped(ref reader.paragraph, target.toString())
-                        reader.paragraph += "\">"
+                        reader.paragraph   += "\">"
                         reader.inHyperlink = not token.empty
                         if token.empty
                         {
@@ -495,12 +502,12 @@ impl FootnoteCatalog
                 }
                 else if reader.inFootnote and token.isElement("r")
                 {
-                    reader.inRun = true
-                    reader.bold = reader.paragraphBold
-                    reader.italic = reader.paragraphItalic
-                    reader.underline = reader.paragraphUnderline
-                    reader.strike = reader.paragraphStrike
-                    reader.complexBold = reader.paragraphComplexBold
+                    reader.inRun         = true
+                    reader.bold          = reader.paragraphBold
+                    reader.italic        = reader.paragraphItalic
+                    reader.underline     = reader.paragraphUnderline
+                    reader.strike        = reader.paragraphStrike
+                    reader.complexBold   = reader.paragraphComplexBold
                     reader.complexItalic = reader.paragraphComplexItalic
                     if token.empty
                     {
@@ -514,20 +521,24 @@ impl FootnoteCatalog
                 else if reader.inFootnote and reader.inRunProperties and token.isElement("rStyle")
                 {
                     let value = token.attribute("val") orelse ""
-                    if value != "FootnoteReference" and value != "Hyperlink" and value != "Smbolodenotaalpie"
+                    if value != "FootnoteReference" and
+                       value != "Hyperlink" and
+                       value != "Smbolodenotaalpie"
                     {
                         reader.limited = true
                     }
                 }
-                else if reader.inFootnote and reader.inRunProperties and
+                else if reader.inFootnote and
+                        reader.inRunProperties and
                         (token.isElement("sz") or token.isElement("color") or token.isElement("rFonts"))
                 {
                     reader.readRunProperty(ref token)
                 }
-                else if reader.inFootnote and reader.inRunProperties and
+                else if reader.inFootnote and
+                        reader.inRunProperties and
                         (token.isElement("bCs") or token.isElement("iCs"))
                 {
-                    let value = token.attribute("val") orelse ""
+                    let value   = token.attribute("val") orelse ""
                     let enabled = value != "0" and value != "false" and value != "off"
                     if token.isElement("bCs")
                     {
@@ -574,11 +585,11 @@ impl FootnoteCatalog
                     reader.inParagraph = true
                     reader.paragraphStyle.clear()
                     reader.paragraphRunCss.clear()
-                    reader.paragraphBold = false
-                    reader.paragraphItalic = false
-                    reader.paragraphUnderline = false
-                    reader.paragraphStrike = false
-                    reader.paragraphComplexBold = false
+                    reader.paragraphBold          = false
+                    reader.paragraphItalic        = false
+                    reader.paragraphUnderline     = false
+                    reader.paragraphStrike        = false
+                    reader.paragraphComplexBold   = false
                     reader.paragraphComplexItalic = false
                     if token.empty
                     {
@@ -613,7 +624,8 @@ impl FootnoteCatalog
                 {
                     // This affects East Asian punctuation spacing; the footnote text remains legible.
                 }
-                else if reader.inFootnote and reader.inRunProperties and
+                else if reader.inFootnote and
+                        reader.inRunProperties and
                         (token.isElement("lang") or token.isElement("autoSpaceDE"))
                 {
                     // Language and East Asian spacing metadata does not change the stored text.
@@ -644,6 +656,7 @@ impl FootnoteCatalog
                             reader.limited = true
                         }
                     }
+
                     Package.appendHtmlEscaped(ref reader.run, token.text)
                 }
                 else
@@ -659,7 +672,7 @@ impl FootnoteCatalog
                 }
                 else if token.isElement("hyperlink") and reader.inHyperlink
                 {
-                    reader.paragraph += "</a>"
+                    reader.paragraph   += "</a>"
                     reader.inHyperlink = false
                 }
                 else if token.isElement("rPr")

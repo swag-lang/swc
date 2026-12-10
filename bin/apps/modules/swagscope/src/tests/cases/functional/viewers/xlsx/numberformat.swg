@@ -81,13 +81,13 @@ using Core, Viewers
                    <row r='8'><c r='D8'><v>80.95699999999999</v></c></row>
                  </sheetData></worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
     let workbook = expect Xlsx.Workbook.load(path)
-    let sheet = ref workbook.sheets[0]
-    let d5 = unwrap sheet.cellAt({4, 3})
-    let d8 = unwrap sheet.cellAt({7, 3})
+    let sheet    = ref workbook.sheets[0]
+    let d5       = unwrap sheet.cellAt({4, 3})
+    let d8       = unwrap sheet.cellAt({7, 3})
     Swag.require(d5.general and d8.general and d5.text == "74.436" and d8.text == "80.957")
     let storedD5 = expect StrConv.toF64("74.43600000000001")
     let storedD8 = expect StrConv.toF64("80.95699999999999")
@@ -143,8 +143,8 @@ using Core, Viewers
     Swag.require(frenchWeekday.format("45292").text == "lundi, 1 janvier 2024")
     let germanWeekday = Xlsx.NumberFormat{String.from("[$-407]dddd, d mmmm yyyy")}
     Swag.require(germanWeekday.format("45292").text == "Montag, 1 Januar 2024")
-    let locale = Env.userLocaleName()
-    let culture = Globalization.CultureInfo.fromName(locale.toString())
+    let locale   = Env.userLocaleName()
+    let culture  = Globalization.CultureInfo.fromName(locale.toString())
     let expected = culture.dateTimeFormat.formatDate(Time.DateTime{year: 2024, month: 1, day: 1}, long: true)
     for code in ["[$-F800]dddd, mmmm d, yyyy", "[$-f800]yyyy-mm-dd"]
     {

@@ -202,8 +202,8 @@ using Core, Pixel
     Swag.require(htmlLocalResourcePath("pages", "file:picture.png").isEmpty())
     Swag.require(htmlLocalResourcePath("pages", "bad\x00.png").isEmpty())
     Swag.require(htmlLocalResourcePath("//server/share", "image.png").isEmpty())
-    let root = "swagscope-epub-private"
-    let base = Path.combine(root, "OPS/Text")
+    let root      = "swagscope-epub-private"
+    let base      = Path.combine(root, "OPS/Text")
     let contained = htmlLocalResourcePath(base, "../Images/title.png", root)
     Swag.require(Path.equals(contained.toString(), Path.combine(root, "OPS/Images/title.png")))
     Swag.require(htmlLocalResourcePath(root, "page.xhtml", root).count > 0)
@@ -228,10 +228,10 @@ using Core, Pixel
 #test
 {
     let tempDirectory = Env.getSpecialDirectory(.Temp)
-    let root = Path.combine(tempDirectory, Format.toString("scope-epub-resource-root-%", Guid64.random()))
-    let base = Path.combine(root, "OPS/Text")
-    let inside = Path.combine(root, "OPS/Images/local.svg")
-    let outside = Path.combine(tempDirectory, Format.toString("scope-epub-resource-outside-%.svg", Guid64.random()))
+    let root          = Path.combine(tempDirectory, Format.toString("scope-epub-resource-root-%", Guid64.random()))
+    let base          = Path.combine(root, "OPS/Text")
+    let inside        = Path.combine(root, "OPS/Images/local.svg")
+    let outside       = Path.combine(tempDirectory, Format.toString("scope-epub-resource-outside-%.svg", Guid64.random()))
     defer discard catch Directory.delete(root, recurse: true)
     defer discard catch File.delete(outside)
     expect Directory.create(base, recurse: true)
@@ -240,7 +240,7 @@ using Core, Pixel
     expect File.writeAllText(outside, "<svg width='9' height='7'><rect width='9' height='7' fill='#285078'/></svg>")
 
     var cache: HtmlImageCache
-    cache.basePath = base
+    cache.basePath     = base
     cache.resourceRoot = root
     let packaged = cache.fetch("../Images/local.svg")
     Swag.require(packaged != null and packaged.naturalSize.x == 4 and packaged.naturalSize.y == 3)
@@ -2235,7 +2235,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 // A local CSS background image resolves relative to its document and fits inside the styled box.
 #test
 {
-    let htmlPath = Testing.tempFilePath("html-background-image-", ".html")
+    let htmlPath  = Testing.tempFilePath("html-background-image-", ".html")
     let imageName = Format.toString("html-background-image-%.svg", Guid64.random())
     let imagePath = Path.combine(Path.directoryName(htmlPath) orelse "", imageName.toString())
     defer discard catch File.delete(htmlPath)

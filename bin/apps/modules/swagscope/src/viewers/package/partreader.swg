@@ -6,9 +6,9 @@ using Core
 // One safe, package-local OOXML relationship. External targets are never published.
 struct Relationship
 {
-    id:   String
-    path: String
-    kind: String
+    id:       String
+    path:     String
+    kind:     String
     fragment: String
 }
 

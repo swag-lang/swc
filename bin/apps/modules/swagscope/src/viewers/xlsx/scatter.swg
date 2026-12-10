@@ -32,24 +32,24 @@ struct ChartMarker
 
 struct ScatterAxis
 {
-    title:   String
-    format:  NumberFormat
-    minimum: f64 = Swag.F64.NaN
-    maximum: f64 = Swag.F64.NaN
-    unit:    f64 = Swag.F64.NaN
-    crossing: f64 = Swag.F64.NaN
-    position: u8
-    reverse: bool
-    grid:    bool
-    hidden:  bool
+    title:      String
+    format:     NumberFormat
+    minimum:    f64 = Swag.F64.NaN
+    maximum:    f64 = Swag.F64.NaN
+    unit:       f64 = Swag.F64.NaN
+    crossing:   f64 = Swag.F64.NaN
+    position:   u8
+    reverse:    bool
+    grid:       bool
+    hidden:     bool
     skipLabels: bool
 }
 
 func readScatterAxis(scan: *Package.Scanner)->ScatterAxis
 {
-    var axis: ScatterAxis
+    var axis:  ScatterAxis
     var token: Package.Token
-    var title = false
+    var title     = false
     var titleText = false
     while scan.next(ref token)
     {
@@ -132,9 +132,9 @@ func readScatterAxis(scan: *Package.Scanner)->ScatterAxis
 
 private struct ScatterScale
 {
-    low:    f64
-    high:   f64
-    step:   f64
+    low:     f64
+    high:    f64
+    step:    f64
     reverse: bool
 }
 
@@ -142,7 +142,7 @@ impl ScatterScale
 {
     func create(axis: *const ScatterAxis, minimum, maximum: f64)->ScatterScale
     {
-        var low = Math.isFinite(axis.minimum) ? axis.minimum : Math.min(minimum, 0)
+        var low  = Math.isFinite(axis.minimum) ? axis.minimum : Math.min(minimum, 0)
         var high = Math.isFinite(axis.maximum) ? axis.maximum : Math.max(maximum, 0)
         if high <= low
         {
@@ -157,6 +157,7 @@ impl ScatterScale
         {
             low = Math.floor(low / step) * step
         }
+
         if not Math.isFinite(axis.maximum)
         {
             high = Math.ceil(high / step) * step
@@ -181,7 +182,7 @@ impl ScatterScale
 
 private func scatterLabel(scale: *const ScatterScale, ratio: f64, axis: *const ScatterAxis)->String
 {
-    let value = Math.abs(ratio) < scale.step * 0.000001 ? 0 : ratio
+    let value  = Math.abs(ratio) < scale.step * 0.000001 ? 0 : ratio
     let stored = generalNumber(value)
     return axis.format.code.isEmpty() ? stored : axis.format.format(stored).text
 }
@@ -189,20 +190,24 @@ private func scatterLabel(scale: *const ScatterScale, ratio: f64, axis: *const S
 func drawChartMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2, ink: Color)
 {
     let color = marker.color ? Color.fromArgb(marker.color) : ink
-    let size = marker.size
-    let r = size * 0.5
+    let size  = marker.size
+    let r     = size * 0.5
     switch marker.kind
     {
     case .None:
         break
+
     case .Square:
         painter.fillRect(point.x - r, point.y - r, size, size, color)
+
     case .Cross:
         painter.drawLine(point.x - r, point.y, point.x + r, point.y, color)
         painter.drawLine(point.x, point.y - r, point.x, point.y + r, color)
+
     case .X:
         painter.drawLine(point.x - r, point.y - r, point.x + r, point.y + r, color)
         painter.drawLine(point.x - r, point.y + r, point.x + r, point.y - r, color)
+
     case .Diamond, .Triangle:
         var path: LinePath
         if marker.kind == .Diamond
@@ -218,8 +223,10 @@ func drawChartMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2
             path.lineTo(point.x + r, point.y + r)
             path.lineTo(point.x - r, point.y + r)
         }
+
         path.close()
         painter.fillPath(ref path, color)
+
     default:
         painter.fillEllipse({point.x - r, point.y - r, size, size}, color)
     }
@@ -229,10 +236,10 @@ impl WorksheetChart
 {
     mtd const paintScatter(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
     {
-        var minX = Swag.F64.Inf
-        var maxX = -Swag.F64.Inf
-        var minY = Swag.F64.Inf
-        var maxY = -Swag.F64.Inf
+        var minX        = Swag.F64.Inf
+        var maxX        = -Swag.F64.Inf
+        var minY        = Swag.F64.Inf
+        var maxY        = -Swag.F64.Inf
         var legendWidth = 0_f32
         for ref series in .series
         {
@@ -266,15 +273,15 @@ impl WorksheetChart
             return
         }
 
-        let ink = Color.fromArgb(0xFF3F3F3F)
-        let rule = Color.fromArgb(0xFFD9D9D9)
-        let axis = Color.fromArgb(0xFFA3ADC0)
-        let yLow = scatterLabel(ref yScale, yScale.low, ref .yAxis)
-        let yHigh = scatterLabel(ref yScale, yScale.high, ref .yAxis)
+        let ink         = Color.fromArgb(0xFF3F3F3F)
+        let rule        = Color.fromArgb(0xFFD9D9D9)
+        let axis        = Color.fromArgb(0xFFA3ADC0)
+        let yLow        = scatterLabel(ref yScale, yScale.low, ref .yAxis)
+        let yHigh       = scatterLabel(ref yScale, yScale.high, ref .yAxis)
         let yLabelWidth = Math.max(Painter.measureStringSnapped(yLow, labelFont), Painter.measureStringSnapped(yHigh, labelFont))
-        let topMargin  = .paintWrappedTitle(painter, bounds, titleFont, ink)
-        let leftMargin = 10 + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
-                         (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5)
+        let topMargin   = .paintWrappedTitle(painter, bounds, titleFont, ink)
+        let leftMargin  = 10 + (.yAxis.skipLabels or .yAxis.hidden ? 0 : yLabelWidth) +
+                          (.yAxis.title.isEmpty() ? 0 : labelFont.height + 5)
         let bottomMargin = 8 + (.xAxis.skipLabels or .xAxis.hidden ? 0 : labelFont.height + 5) +
                            (.xAxis.title.isEmpty() ? 0 : labelFont.height + 5)
         let plot = Math.Rectangle{bounds.x + leftMargin, bounds.y + topMargin,
@@ -291,6 +298,7 @@ impl WorksheetChart
         {
             painter.drawLine(plot.x, zeroY, plot.right(), zeroY, axis)
         }
+
         if not .yAxis.hidden
         {
             painter.drawLine(zeroX, plot.y, zeroX, plot.bottom(), axis)
@@ -303,24 +311,27 @@ impl WorksheetChart
         for tick in 0 until xTicks + 1
         {
             let value = xScale.low + cast(f64, tick) * xScale.step
-            let x = plot.x + xScale.ratio(value) * plot.width
+            let x     = plot.x + xScale.ratio(value) * plot.width
             if .xAxis.grid and Math.abs(x - zeroX) > 0.5
             {
                 painter.drawLine(x, plot.y, x, plot.bottom(), rule)
             }
+
             if not .xAxis.hidden and not .xAxis.skipLabels and tick % xEvery == 0
             {
                 painter.drawStringCenter(x, plot.bottom() + 10, scatterLabel(ref xScale, value, ref .xAxis), labelFont, ink)
             }
         }
+
         for tick in 0 until yTicks + 1
         {
             let value = yScale.low + cast(f64, tick) * yScale.step
-            let y = plot.bottom() - yScale.ratio(value) * plot.height
+            let y     = plot.bottom() - yScale.ratio(value) * plot.height
             if .yAxis.grid and Math.abs(y - zeroY) > 0.5
             {
                 painter.drawLine(plot.x, y, plot.right(), y, rule)
             }
+
             if not .yAxis.hidden and not .yAxis.skipLabels and tick % yEvery == 0
             {
                 let label = scatterLabel(ref yScale, value, ref .yAxis)
@@ -332,10 +343,11 @@ impl WorksheetChart
         {
             painter.drawStringCenter(plot.horzCenter(), bounds.bottom() - labelFont.height / 2 - 4, .xAxis.title, labelFont, ink)
         }
+
         if not .yAxis.title.isEmpty()
         {
             let center = Math.Vector2{bounds.x + labelFont.height * 0.65, plot.vertCenter()}
-            let pivot = painter.transform().transformPoint(center)
+            let pivot  = painter.transform().transformPoint(center)
             painter.pushTransform()
             painter.rotateTransform(Math.Angle.fromDegrees(-90), pivot.x, pivot.y)
             painter.drawStringCenter(center.x, center.y, .yAxis.title, labelFont, ink)
@@ -345,34 +357,38 @@ impl WorksheetChart
         for ref series, index in .series
         {
             let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
-            var clip = plot
+            var clip  = plot
             clip.inflate(4)
             painter.pushClippingRect(Math.Rectangle.intersect(bounds, clip))
             var previous: Math.Vector2
             var hasPrevious = false
             for y, pointIndex in series.values
             {
-                if pointIndex >= series.xValues.count or not Math.isFinite(series.xValues[pointIndex]) or not Math.isFinite(y)
+                if pointIndex >= series.xValues.count or
+                   not Math.isFinite(series.xValues[pointIndex]) or
+                   not Math.isFinite(y)
                 {
                     hasPrevious = false
                     continue
                 }
 
-                let fx = Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5)
-                let fy = Math.clamp(yScale.ratio(y), -4, 5)
+                let fx    = Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5)
+                let fy    = Math.clamp(yScale.ratio(y), -4, 5)
                 let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
                 if series.curveVisible and hasPrevious
                 {
                     painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
                 }
+
                 if fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1
                 {
                     drawChartMarker(painter, series.curveMarker, point, color)
                 }
 
-                previous = point
+                previous    = point
                 hasPrevious = true
             }
+
             painter.popClippingRect()
 
             if .legendOnRight()

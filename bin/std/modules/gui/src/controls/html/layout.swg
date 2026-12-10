@@ -125,9 +125,15 @@ impl HtmlLayout
         for box, index in .boxes
         {
             let style = .constStyle(box.style)
-            if box.kind == .Flex or box.kind == .Grid or box.kind == .Table or
-               box.kind == .TableRow or box.kind == .TableCell or
-               style.position != .Static or style.floatLeft or style.floatRight or box.scrollable
+            if box.kind == .Flex or
+               box.kind == .Grid or
+               box.kind == .Table or
+               box.kind == .TableRow or
+               box.kind == .TableCell or
+               style.position != .Static or
+               style.floatLeft or
+               style.floatRight or
+               box.scrollable
             {
                 return false
             }
@@ -182,7 +188,7 @@ impl HtmlLayout
             unique.add(boundary)
         }
 
-        var top = 0.0_f32
+        var top  = 0.0_f32
         var next = 0_u64
         while next < unique.count
         {
@@ -196,7 +202,7 @@ impl HtmlLayout
             while next < unique.count and unique[next] <= limit + 0.5
             {
                 bottom = unique[next]
-                next += 1
+                next   += 1
             }
 
             if bottom <= top + 0.5
@@ -305,6 +311,7 @@ impl HtmlLayout
                      style.fontFamily == .Cjk ? .theme.createCjkFont(size, face) :
                      .theme.createDefaultFont(size, face)
         }
+
         if .fontCache.count < .styles.count
         {
             .fontCache.resize(.styles.count)
@@ -3194,7 +3201,7 @@ private impl HtmlLayout
             if childGrow > 0
             {
                 let addition = extra * childGrow / grow
-                .boxes[child].rect.height += addition
+                .boxes[child].rect.height    += addition
                 .boxes[child].content.height += addition
                 shift += addition
             }

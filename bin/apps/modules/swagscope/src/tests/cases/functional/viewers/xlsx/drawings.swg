@@ -12,11 +12,11 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let encoded = expect mark.encode(".png")
 
     let parts = [
-        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Sheet' id='s'/></sheets></workbook>"},
-        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
-        {part: "xl/worksheets/sheet.xml", source: "<worksheet><sheetViews><sheetView><pane xSplit='1' ySplit='1' state='frozen'/></sheetView></sheetViews><sheetData><row r='1'/><row r='2'/><row r='120'/></sheetData><drawing id='d'/></worksheet>"},
+        {part: "xl/workbook.xml",                    source: "<workbook><sheets><sheet name='Sheet' id='s'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels",         source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
+        {part: "xl/worksheets/sheet.xml",            source: "<worksheet><sheetViews><sheetView><pane xSplit='1' ySplit='1' state='frozen'/></sheetView></sheetViews><sheetData><row r='1'/><row r='2'/><row r='120'/></sheetData><drawing id='d'/></worksheet>"},
         {part: "xl/worksheets/_rels/sheet.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
-        {part: "xl/drawings/drawing.xml", source: """
+        {part: "xl/drawings/drawing.xml",            source: """
             <xdr:wsDr>
               <xdr:twoCellAnchor editAs='oneCell'>
                 <xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from>
@@ -79,16 +79,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 {
     struct Part {name: string; xml: string}
     let parts: [7] Part = [
-        {"xl/workbook.xml", "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Details' id='d'/></sheets></workbook>"},
-        {"xl/_rels/workbook.xml.rels", """
+        {"xl/workbook.xml",                    "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Details' id='d'/></sheets></workbook>"},
+        {"xl/_rels/workbook.xml.rels",         """
             <Relationships>
               <Relationship Id="h" Type="local/worksheet" Target="worksheets/home.xml"/>
               <Relationship Id="d" Type="local/worksheet" Target="worksheets/details.xml"/>
             </Relationships>"""},
-        {"xl/worksheets/home.xml", "<worksheet><cols><col min='1' max='4' width='12'/></cols><sheetData><row r='7'/></sheetData><drawing id='drawing'/></worksheet>"},
-        {"xl/worksheets/details.xml", "<worksheet><sheetData><row r='2'><c r='B2' t='inlineStr'><is><t>Saved destination</t></is></c></row></sheetData></worksheet>"},
-        {"xl/worksheets/_rels/home.xml.rels", "<Relationships><Relationship Id='drawing' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
-        {"xl/drawings/drawing.xml", """
+        {"xl/worksheets/home.xml",             "<worksheet><cols><col min='1' max='4' width='12'/></cols><sheetData><row r='7'/></sheetData><drawing id='drawing'/></worksheet>"},
+        {"xl/worksheets/details.xml",          "<worksheet><sheetData><row r='2'><c r='B2' t='inlineStr'><is><t>Saved destination</t></is></c></row></sheetData></worksheet>"},
+        {"xl/worksheets/_rels/home.xml.rels",  "<Relationships><Relationship Id='drawing' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {"xl/drawings/drawing.xml",            """
             <xdr:wsDr>
               <xdr:oneCellAnchor>
                 <xdr:from><xdr:col>0</xdr:col><xdr:row>1</xdr:row></xdr:from>
@@ -131,28 +131,33 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     defer discard catch File.delete(path)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, path, true, 620, 420)
-    let view = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap view.grid
+    let window  = framedViewerWindow(ref host, path, true, 620, 420)
+    let view    = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap view.grid
     let drawing = ref grid.sheet!.pictures[0]
-    Swag.require(drawing.shape.present and drawing.shape.round and drawing.shape.horizontal == .Center and drawing.shape.text.text == "See details")
+    Swag.require(drawing.shape.present and
+                 drawing.shape.round and
+                 drawing.shape.horizontal == .Center and
+                 drawing.shape.text.text == "See details")
     Swag.require(drawing.shape.fill == 0xFFA0C6E8 and drawing.shape.link == "Details!B2")
-    let rect = drawing.bounds(grid)
-    let data = grid.dataRect()
+    let rect  = drawing.bounds(grid)
+    let data  = grid.dataRect()
     var point = grid.localToSurface(Math.Point{data.x + rect.right() - 12, data.y + rect.y + 8})
     let frame = host.render(window)
     Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == 0xFFA0C6E8)
     let worksheet = grid.sheet
     Swag.require(worksheet.pictures.count == 2)
     let rotated = ref worksheet.pictures[1]
-    let fixed = rotated.bounds(grid)
+    let fixed   = rotated.bounds(grid)
     Swag.require(fixed == Math.Rectangle{240, 120, 80, 30} and rotated.shape.rotation == 90)
     Swag.require(rotated.shape.contains(fixed, {280, 100}) and not rotated.shape.contains(fixed, {245, 135}))
     let green = grid.localToSurface(Math.Point{data.x + 280, data.y + 100})
     Swag.require(frame.pixelColor(cast(s32, green.x), cast(s32, green.y)).argb == 0xFF1E8054)
     host.surface.surfaceToScreen(ref point)
     host.click(point)
-    Swag.require(view.sheet == 1 and view.grid.selected.label() == "B2" and view.grid.selectedText() == "Saved destination")
+    Swag.require(view.sheet == 1 and
+                 view.grid.selected.label() == "B2" and
+                 view.grid.selectedText() == "Saved destination")
 }
 
 // A drawing keeps its resolved fill, paragraph alignment and separate inline text colors.
@@ -176,14 +181,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             </a:p>
           </xdr:txBody>
         </xdr:sp>"""
-    var shape = Xlsx.readWorksheetShape(source, ref theme, [])
+    var shape  = Xlsx.readWorksheetShape(source, ref theme, [])
     Swag.require(shape.present and shape.horizontal == .Center and not shape.wrap and shape.line == 0)
     Swag.require(shape.gradient.stops.count == 2 and shape.gradient.angle == 90)
     Swag.require(shape.gradient.stops[0].color.argb == Color.lighter(Color.fromArgb(0xFF204080), 0.5).argb)
     Swag.require(shape.gradient.stops[1].color.argb == 0xFF204080)
     Swag.require(shape.palette[0] == 0xFFC52B46 and shape.palette[1] == 0xFF29729B)
     shape.text.compute()
-    Swag.require(shape.text.chunks.count == 2 and shape.text.chunks[0].colorIdx == 1 and shape.text.chunks[1].colorIdx == 2)
+    Swag.require(shape.text.chunks.count == 2 and
+                 shape.text.chunks[0].colorIdx == 1 and
+                 shape.text.chunks[1].colorIdx == 2)
 }
 
 // An equation in a worksheet drawing paints its exponent and a stacked fraction.
@@ -199,25 +206,25 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             <m:f><m:num><m:r><m:t>12</m:t></m:r></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f>
           </m:oMath></m:oMathPara></a14:m></mc:Choice><mc:Fallback/></mc:AlternateContent>
         </a:p></xdr:txBody></xdr:sp>"""
-    let theme = Package.OfficeTheme.defaults()
-    var shape = Xlsx.readWorksheetShape(source, ref theme, [])
+    let theme  = Package.OfficeTheme.defaults()
+    var shape  = Xlsx.readWorksheetShape(source, ref theme, [])
     Swag.require(shape.present and shape.text.isEmpty() and not shape.equation.isEmpty())
     Swag.require(shape.equation.retainedBytes() > 0)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let view = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap view.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let view    = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap view.grid
     let drawing = ref grid.sheet!.pictures[0]
     drawing.shape = #move shape
     let bounds = drawing.bounds(grid)
-    let data = grid.dataRect()
+    let data   = grid.dataRect()
     let center = grid.localToSurface(Math.Point{bounds.horzCenter() + data.x, bounds.vertCenter() + data.y})
-    let frame = host.render(window)
+    let frame  = host.render(window)
 
     var above = false
     var below = false
-    var bar = false
+    var bar   = false
     for dy in -28_s32 until 28
     {
         var run = 0_u32
@@ -228,8 +235,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             {
                 above = above or dy < -4
                 below = below or dy > 4
-                run += 1
-                bar = bar or run >= 11
+                run   += 1
+                bar   = bar or run >= 11
             }
             else
             {

@@ -35,7 +35,7 @@ using Core, Gui, Viewers
           </office:automatic-styles>
         </office:document-styles>
         """
-    let body = """
+    let body   = """
         <draw:regular-polygon draw:style-name="triangle" draw:corners="3" svg:x="2cm" svg:y="4cm" svg:width="4cm" svg:height="4cm"/>
         <draw:regular-polygon draw:style-name="pentagon" draw:corners="5" svg:x="8cm" svg:y="4cm" svg:width="4cm" svg:height="4cm"/>
         <draw:regular-polygon draw:style-name="octagon" draw:corners="8" svg:x="14cm" svg:y="4cm" svg:width="4cm" svg:height="4cm"/>
@@ -59,11 +59,11 @@ using Core, Gui, Viewers
         <draw:custom-shape draw:style-name="upArrow" svg:x="18cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="up-arrow"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="downArrow" svg:x="20.5cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="down-arrow"/></draw:custom-shape>
         """
-    let path = goldenTempFile("scope-odg-regular-polygons.odg")
+    let path   = goldenTempFile("scope-odg-regular-polygons.odg")
     defer discard catch File.delete(path)
     let package = odgTestPackage(body, styles, destination: path)
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, package, true, 1040, 720)
+    let window  = framedViewerWindow(ref host, package, true, 1040, 720)
     window.applyLayout()
     host.finishAnimations()
     var image = host.renderSettled(window)

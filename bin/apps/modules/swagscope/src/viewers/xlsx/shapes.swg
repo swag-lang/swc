@@ -8,8 +8,8 @@ struct WorksheetShape
     text:        RichString
     equation:    WorksheetMath
     fontName:    String
-    size:        f32 = 11
-    color:       u32 = 0xFF000000
+    size:        f32  = 11
+    color:       u32  = 0xFF000000
     palette:     [3] u32
     fill:        u32
     gradient:    ChartGradient
@@ -22,12 +22,12 @@ struct WorksheetShape
     wrap:        bool = true
     round:       bool
     ellipse:     bool
-    horizontal: StringHorzAlignment
-    vertical:   StringVertAlignment
+    horizontal:  StringHorzAlignment
+    vertical:    StringVertAlignment
     link:        String
 
-    present:     bool
-    textRuns:    u32
+    present:  bool
+    textRuns: u32
 }
 
 private func shapeHexColor(source: string)->u32
@@ -51,30 +51,38 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         return result
     }
 
-    if shape.diamond or shape.triangle or shape.octagon or shape.lineShape or shape.rightBrace or
-       shape.star4 or shape.star5 or shape.wedgeRectCallout or not shape.clipPolygon.isEmpty()
+    if shape.diamond or
+       shape.triangle or
+       shape.octagon or
+       shape.lineShape or
+       shape.rightBrace or
+       shape.star4 or
+       shape.star5 or
+       shape.wedgeRectCallout or
+       not shape.clipPolygon.isEmpty()
     {
         return result
     }
 
-    result.round = shape.round
-    result.ellipse = shape.ellipse
-    result.fill = shapeHexColor(shape.fill)
-    result.line = shapeHexColor(shape.line)
+    result.round     = shape.round
+    result.ellipse   = shape.ellipse
+    result.fill      = shapeHexColor(shape.fill)
+    result.line      = shapeHexColor(shape.line)
     result.lineWidth = shape.lineWidth
-    result.rotation = shape.rotation
+    result.rotation  = shape.rotation
     if shape.hasOffset and shape.hasExtent
     {
         result.savedBounds = shape.bounds
     }
-    result.inset = shape.inset
+
+    result.inset     = shape.inset
     result.insetMask = shape.insetMask
-    result.vertical = shape.centered ? .Center : shape.bottomed ? .Bottom : .Top
+    result.vertical  = shape.centered ? .Center : shape.bottomed ? .Bottom : .Top
     switch shape.textAlign.toString()
     {
     case "center", "ctr": result.horizontal = .Center
     case "right", "r":    result.horizontal = .Right
-    default:              result.horizontal = .Left
+    default: result.horizontal = .Left
     }
 
     let defaultColor = shapeHexColor(shape.textColor)
@@ -83,15 +91,15 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         result.color = defaultColor
     }
 
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var run: RichStyle
+    var scan             = Package.Scanner.create(source)
+    var token:     Package.Token
+    var run:       RichStyle
     var paragraph: RichStyle
-    var insideBody = false
-    var insideText = false
+    var insideBody       = false
+    var insideText       = false
     var insideProperties = false
-    var haveSize = false
-    var haveAlignment = false
+    var haveSize         = false
+    var haveAlignment    = false
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -112,11 +120,13 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                 {
                     result.fill = paint.fill
                 }
+
                 if paint.line or paint.noLine
                 {
-                    result.line = paint.line
+                    result.line      = paint.line
                     result.lineWidth = paint.lineWidth
                 }
+
                 result.gradient = #move paint.gradient
             }
             else if token.isElement("txBody")
@@ -132,7 +142,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                 if let alignment = token.attribute("algn")
                 {
                     result.horizontal = alignment == "ctr" ? .Center : alignment == "r" ? .Right : .Left
-                    haveAlignment = true
+                    haveAlignment     = true
                 }
             }
             else if insideBody and token.isElement("p")
@@ -141,8 +151,9 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                 {
                     result.text.append("\n")
                 }
+
                 paragraph = {}
-                run = paragraph
+                run       = paragraph
             }
             else if insideBody and token.isElement("r")
             {
@@ -155,18 +166,22 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                 {
                     run.bold = bold == "1" or bold == "true"
                 }
+
                 if let italic = token.attribute("i")
                 {
                     run.italic = italic == "1" or italic == "true"
                 }
+
                 if let under = token.attribute("u")
                 {
                     run.underline = under == "dbl" ? .DoubleUnderline : under == "sng" ? .Underline : .None
                 }
+
                 if token.empty and token.isElement("defRPr")
                 {
                     paragraph = run
                 }
+
                 if not haveSize
                 {
                     if let size = token.attribute("sz")
@@ -175,7 +190,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                         if points
                         {
                             result.size = cast(f32, points) / 100
-                            haveSize = true
+                            haveSize    = true
                         }
                     }
                 }
@@ -217,6 +232,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                 {
                     paragraph = run
                 }
+
                 insideProperties = false
             }
             else if token.isElement("txBody")
@@ -236,8 +252,11 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         result.fontName = theme.minorFont
     }
 
-    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or
-                     not result.text.isEmpty() or not result.equation.isEmpty()
+    result.present = result.fill != 0 or
+                     not result.gradient.stops.isEmpty() or
+                     result.line != 0 or
+                     not result.text.isEmpty() or
+                     not result.equation.isEmpty()
     return result
 }
 
@@ -276,10 +295,10 @@ impl WorksheetShape
         }
 
         let radians = Math.Angle.fromDegrees(.rotation).radians
-        let sin = Math.abs(Math.sin(radians))
-        let cos = Math.abs(Math.cos(radians))
-        let width  = rect.width * cos + rect.height * sin
-        let height = rect.width * sin + rect.height * cos
+        let sin     = Math.abs(Math.sin(radians))
+        let cos     = Math.abs(Math.cos(radians))
+        let width   = rect.width * cos + rect.height * sin
+        let height  = rect.width * sin + rect.height * cos
         return {rect.horzCenter() - width * 0.5, rect.vertCenter() - height * 0.5, width, height}
     }
 
@@ -291,10 +310,10 @@ impl WorksheetShape
         }
 
         let radians = Math.Angle.fromDegrees(.rotation).radians
-        let sin = Math.sin(radians)
-        let cos = Math.cos(radians)
-        let x = point.x - rect.horzCenter()
-        let y = point.y - rect.vertCenter()
+        let sin     = Math.sin(radians)
+        let cos     = Math.cos(radians)
+        let x       = point.x - rect.horzCenter()
+        let y       = point.y - rect.vertCenter()
         return rect.contains(Math.Point{rect.horzCenter() + x * cos + y * sin, rect.vertCenter() - x * sin + y * cos})
     }
 
@@ -307,6 +326,7 @@ impl WorksheetShape
             painter.pushTransform()
             painter.rotateTransform(Math.Angle.fromDegrees(.rotation), pivot.x, pivot.y)
         }
+
         defer
         {
             if .rotation
@@ -360,13 +380,14 @@ impl WorksheetShape
                 let size = Math.clamp(.size, 1, 160) * 4 / 3
                 .equation.paint(painter, box, theme, size, Color.fromArgb(.color), clip: not .rotation)
             }
+
             return
         }
 
         var font = CellFont{size: Math.clamp(.size, 1, 160)}
         font.resolveFamily(.fontName)
         var format: RichStringFormat
-        format.font = cellRunFamily(ref font, theme, painter.renderer().fontCache())
+        format.font       = cellRunFamily(ref font, theme, painter.renderer().fontCache())
         format.palette[0] = Color.fromArgb(.color)
         for color, index in .palette where color
         {
@@ -375,31 +396,32 @@ impl WorksheetShape
 
         format.horzAlignment = .horizontal
         format.vertAlignment = .vertical
-        format.flags = .wrap ? .WordWrap : .Default
+        format.flags         = .wrap ? .WordWrap : .Default
         if not .rotation
         {
             format.flags |= .Clip
         }
-        let actualHeight = format.font.regular!.height
+
+        let actualHeight     = format.font.regular!.height
         let maxVerticalInset = Math.max((rect.height - actualHeight) * 0.5, 0)
-        let top = Math.min(.inset.y, maxVerticalInset)
-        let bottom = Math.min(.inset.w, maxVerticalInset)
-        var left = .inset.x
-        var right = .inset.z
+        let top              = Math.min(.inset.y, maxVerticalInset)
+        let bottom           = Math.min(.inset.w, maxVerticalInset)
+        var left             = .inset.x
+        var right            = .inset.z
         if rect.height < actualHeight * 2 and not Utf8.contains(.text.text, '\n'_u8)
         {
             // A one-line control can use the implicit padding when the installed font is wider.
             if (.insetMask & 5) != 5
             {
                 var natural = format
-                natural.flags = .Default
+                natural.flags         = .Default
                 natural.horzAlignment = .Left
                 .text.compute()
                 Painter.computeLayout({0, 0, Math.max(rect.width, 4096), actualHeight * 2}, ref .text, natural)
-                let needed = Math.max(.text.boundRect.width + 2 - (rect.width - left - right), 0)
-                let flexibleLeft = (.insetMask & 1) == 0 ? left : 0
+                let needed        = Math.max(.text.boundRect.width + 2 - (rect.width - left - right), 0)
+                let flexibleLeft  = (.insetMask & 1) == 0 ? left : 0
                 let flexibleRight = (.insetMask & 4) == 0 ? right : 0
-                let flexible = flexibleLeft + flexibleRight
+                let flexible      = flexibleLeft + flexibleRight
                 if flexible > 0
                 {
                     let trim = Math.min(needed / flexible, 1)

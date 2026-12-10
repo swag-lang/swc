@@ -18,11 +18,11 @@ private struct StackSubtotal
 
 struct ChartStackLayout
 {
-    private totals: Array!{StackSubtotal}
+    private totals:  Array!{StackSubtotal}
     private offsets: Array!{StackSubtotal}
     private percent: bool
-    maximum: f64
-    minimum: f64
+    maximum:         f64
+    minimum:         f64
 }
 
 impl ChartStackLayout

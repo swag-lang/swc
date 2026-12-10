@@ -23,37 +23,37 @@ private const DefaultFontFsItalicName     = "../theme/robotomono-italic.ttf"
 
 private const DefaultIconsName = "../theme/icons.svg"
 
-private const DefaultImage            = #include(DefaultImageName)
-private const DefaultFontRegular      = #include("../theme/inter-regular.ttf.zlib")
-private const DefaultFontBold         = #include("../theme/inter-bold.ttf.zlib")
-private const DefaultFontBoldItalic   = #include("../theme/inter-bolditalic.ttf.zlib")
-private const DefaultFontItalic       = #include("../theme/inter-italic.ttf.zlib")
-private const DefaultFontLight        = #include("../theme/inter-light.ttf.zlib")
-private const DefaultFontSemiBold     = #include("../theme/inter-semibold.ttf.zlib")
-private const DefaultFontSerifRegular = #include("../theme/liberation-serif-regular.ttf.zlib")
-private const DefaultFontSerifBold    = #include("../theme/liberation-serif-bold.ttf.zlib")
+private const DefaultImage               = #include(DefaultImageName)
+private const DefaultFontRegular         = #include("../theme/inter-regular.ttf.zlib")
+private const DefaultFontBold            = #include("../theme/inter-bold.ttf.zlib")
+private const DefaultFontBoldItalic      = #include("../theme/inter-bolditalic.ttf.zlib")
+private const DefaultFontItalic          = #include("../theme/inter-italic.ttf.zlib")
+private const DefaultFontLight           = #include("../theme/inter-light.ttf.zlib")
+private const DefaultFontSemiBold        = #include("../theme/inter-semibold.ttf.zlib")
+private const DefaultFontSerifRegular    = #include("../theme/liberation-serif-regular.ttf.zlib")
+private const DefaultFontSerifBold       = #include("../theme/liberation-serif-bold.ttf.zlib")
 private const DefaultFontSerifBoldItalic = #include("../theme/liberation-serif-bolditalic.ttf.zlib")
-private const DefaultFontSerifItalic  = #include("../theme/liberation-serif-italic.ttf.zlib")
-private const DefaultFontFsRegular    = #include("../theme/robotomono-regular.ttf.zlib")
-private const DefaultFontFsBold       = #include("../theme/robotomono-bold.ttf.zlib")
-private const DefaultFontFsBoldItalic = #include("../theme/robotomono-bolditalic.ttf.zlib")
-private const DefaultFontFsItalic     = #include("../theme/robotomono-italic.ttf.zlib")
-private const DefaultIcons            = #include(DefaultIconsName)
+private const DefaultFontSerifItalic     = #include("../theme/liberation-serif-italic.ttf.zlib")
+private const DefaultFontFsRegular       = #include("../theme/robotomono-regular.ttf.zlib")
+private const DefaultFontFsBold          = #include("../theme/robotomono-bold.ttf.zlib")
+private const DefaultFontFsBoldItalic    = #include("../theme/robotomono-bolditalic.ttf.zlib")
+private const DefaultFontFsItalic        = #include("../theme/robotomono-italic.ttf.zlib")
+private const DefaultIcons               = #include(DefaultIconsName)
 
-private const DefaultFontRegularSize:      u64 = 349252
-private const DefaultFontBoldSize:         u64 = 358040
-private const DefaultFontBoldItalicSize:   u64 = 363676
-private const DefaultFontItalicSize:       u64 = 355768
-private const DefaultFontLightSize:        u64 = 350456
-private const DefaultFontSemiBoldSize:     u64 = 357356
+private const DefaultFontRegularSize:         u64 = 349252
+private const DefaultFontBoldSize:            u64 = 358040
+private const DefaultFontBoldItalicSize:      u64 = 363676
+private const DefaultFontItalicSize:          u64 = 355768
+private const DefaultFontLightSize:           u64 = 350456
+private const DefaultFontSemiBoldSize:        u64 = 357356
 private const DefaultFontSerifRegularSize:    u64 = 393692
 private const DefaultFontSerifBoldSize:       u64 = 370196
 private const DefaultFontSerifBoldItalicSize: u64 = 376892
 private const DefaultFontSerifItalicSize:     u64 = 375760
-private const DefaultFontFsRegularSize:    u64 = 112300
-private const DefaultFontFsBoldSize:       u64 = 113232
-private const DefaultFontFsBoldItalicSize: u64 = 122544
-private const DefaultFontFsItalicSize:     u64 = 125064
+private const DefaultFontFsRegularSize:       u64 = 112300
+private const DefaultFontFsBoldSize:          u64 = 113232
+private const DefaultFontFsBoldItalicSize:    u64 = 122544
+private const DefaultFontFsItalicSize:        u64 = 125064
 
 // Parsed theme art and its cached rasterizations, the backing type of a [[Gui.Theme]].
 //
@@ -91,22 +91,22 @@ impl ThemeImages
 
 // Bundle names of the theme resources. The `Default*Name` constants above are include
 // paths relative to this file; these are the logical names a disk folder overrides.
-private const ResImageName            = "theme/widgets.svg"
-private const ResIconsName            = "theme/icons.svg"
-private const ResFontRegularName      = "theme/inter-regular.ttf"
-private const ResFontBoldName         = "theme/inter-bold.ttf"
-private const ResFontBoldItalicName   = "theme/inter-bolditalic.ttf"
-private const ResFontItalicName       = "theme/inter-italic.ttf"
-private const ResFontLightName        = "theme/inter-light.ttf"
-private const ResFontSemiBoldName     = "theme/inter-semibold.ttf"
+private const ResImageName               = "theme/widgets.svg"
+private const ResIconsName               = "theme/icons.svg"
+private const ResFontRegularName         = "theme/inter-regular.ttf"
+private const ResFontBoldName            = "theme/inter-bold.ttf"
+private const ResFontBoldItalicName      = "theme/inter-bolditalic.ttf"
+private const ResFontItalicName          = "theme/inter-italic.ttf"
+private const ResFontLightName           = "theme/inter-light.ttf"
+private const ResFontSemiBoldName        = "theme/inter-semibold.ttf"
 private const ResFontSerifRegularName    = "theme/liberation-serif-regular.ttf"
 private const ResFontSerifBoldName       = "theme/liberation-serif-bold.ttf"
 private const ResFontSerifBoldItalicName = "theme/liberation-serif-bolditalic.ttf"
 private const ResFontSerifItalicName     = "theme/liberation-serif-italic.ttf"
-private const ResFontFsRegularName    = "theme/robotomono-regular.ttf"
-private const ResFontFsBoldName       = "theme/robotomono-bold.ttf"
-private const ResFontFsBoldItalicName = "theme/robotomono-bolditalic.ttf"
-private const ResFontFsItalicName     = "theme/robotomono-italic.ttf"
+private const ResFontFsRegularName       = "theme/robotomono-regular.ttf"
+private const ResFontFsBoldName          = "theme/robotomono-bold.ttf"
+private const ResFontFsBoldItalicName    = "theme/robotomono-bolditalic.ttf"
+private const ResFontFsItalicName        = "theme/robotomono-italic.ttf"
 
 // System font file names preferred for CJK document text. The first available face is optional:
 // applications still have the embedded theme face on minimal installations.
@@ -377,20 +377,20 @@ struct ThemeResources
 
         late
         {
-            defaultTypeFaceR:    *TypeFace     // Regular face of the interface font.
-            defaultTypeFaceB:    *TypeFace     // Bold face of the interface font.
-            defaultTypeFaceI:    *TypeFace     // Italic face of the interface font.
-            defaultTypeFaceBI:   *TypeFace     // Bold italic face of the interface font.
-            defaultTypeFaceL:    *TypeFace     // Light face of the interface font.
-            defaultTypeFaceSB:   *TypeFace     // Semibold face of the interface font.
+            defaultTypeFaceR:       *TypeFace     // Regular face of the interface font.
+            defaultTypeFaceB:       *TypeFace     // Bold face of the interface font.
+            defaultTypeFaceI:       *TypeFace     // Italic face of the interface font.
+            defaultTypeFaceBI:      *TypeFace     // Bold italic face of the interface font.
+            defaultTypeFaceL:       *TypeFace     // Light face of the interface font.
+            defaultTypeFaceSB:      *TypeFace     // Semibold face of the interface font.
             defaultSerifTypeFaceR:  *TypeFace     // Regular face of the serif document font.
             defaultSerifTypeFaceB:  *TypeFace     // Bold face of the serif document font.
             defaultSerifTypeFaceI:  *TypeFace     // Italic face of the serif document font.
             defaultSerifTypeFaceBI: *TypeFace     // Bold italic face of the serif document font.
-            defaultFsTypeFaceR:  *TypeFace     // Regular face of the fixed-width font.
-            defaultFsTypeFaceB:  *TypeFace     // Bold face of the fixed-width font.
-            defaultFsTypeFaceI:  *TypeFace     // Italic face of the fixed-width font.
-            defaultFsTypeFaceBI: *TypeFace     // Bold italic face of the fixed-width font.
+            defaultFsTypeFaceR:     *TypeFace     // Regular face of the fixed-width font.
+            defaultFsTypeFaceB:     *TypeFace     // Bold face of the fixed-width font.
+            defaultFsTypeFaceI:     *TypeFace     // Italic face of the fixed-width font.
+            defaultFsTypeFaceBI:    *TypeFace     // Bold italic face of the fixed-width font.
         }
 
         fontDefault:   FontFamily     // Interface font family at the default font size of the metrics.
@@ -634,12 +634,12 @@ impl Theme
                 return
             }
 
-            .defaultTypeFaceR  = expect themeTypeFace(resources, ResFontRegularName)
-            .defaultTypeFaceB  = expect themeTypeFace(resources, ResFontBoldName)
-            .defaultTypeFaceI  = expect themeTypeFace(resources, ResFontItalicName)
-            .defaultTypeFaceBI = expect themeTypeFace(resources, ResFontBoldItalicName)
-            .defaultTypeFaceL  = expect themeTypeFace(resources, ResFontLightName)
-            .defaultTypeFaceSB = expect themeTypeFace(resources, ResFontSemiBoldName)
+            .defaultTypeFaceR       = expect themeTypeFace(resources, ResFontRegularName)
+            .defaultTypeFaceB       = expect themeTypeFace(resources, ResFontBoldName)
+            .defaultTypeFaceI       = expect themeTypeFace(resources, ResFontItalicName)
+            .defaultTypeFaceBI      = expect themeTypeFace(resources, ResFontBoldItalicName)
+            .defaultTypeFaceL       = expect themeTypeFace(resources, ResFontLightName)
+            .defaultTypeFaceSB      = expect themeTypeFace(resources, ResFontSemiBoldName)
             .defaultSerifTypeFaceR  = expect themeTypeFace(resources, ResFontSerifRegularName)
             .defaultSerifTypeFaceB  = expect themeTypeFace(resources, ResFontSerifBoldName)
             .defaultSerifTypeFaceI  = expect themeTypeFace(resources, ResFontSerifItalicName)

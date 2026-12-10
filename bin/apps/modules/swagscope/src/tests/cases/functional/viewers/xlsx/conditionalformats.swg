@@ -27,14 +27,14 @@ using Core, Viewers
                    </cfRule>
                  </conditionalFormatting></worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
-    let book = expect Xlsx.Workbook.load(path)
+    let book  = expect Xlsx.Workbook.load(path)
     let sheet = ref book.sheets[0]
     Swag.require(sheet.conditionalVisual({0, 0}, 0).fill == 0xFFC00000)
     Swag.require(sheet.conditionalVisual({1, 0}, 50).fill == 0xFFFFFF00)
     Swag.require(sheet.conditionalVisual({2, 0}, 100).fill == 0xFF0070C0)
-    let red = sheet.conditionalVisual({0, 1}, -1)
+    let red   = sheet.conditionalVisual({0, 1}, -1)
     let amber = sheet.conditionalVisual({1, 1}, 899999)
     Swag.require(red.iconSet == .TrafficLights and red.iconIndex == 0)
     Swag.require(amber.iconSet == .TrafficLights and amber.iconIndex == 1 and not amber.showValue)
@@ -61,13 +61,13 @@ using Core, Viewers
                  </iconSet></cfRule></conditionalFormatting>
                  </worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
-    let book = expect Xlsx.Workbook.load(path)
+    let book  = expect Xlsx.Workbook.load(path)
     let sheet = ref book.sheets[0]
 
     let symbol = sheet.conditionalVisual({4, 3}, 45)
-    let arrow = sheet.conditionalVisual({4, 4}, 5)
+    let arrow  = sheet.conditionalVisual({4, 4}, 5)
     Swag.require(symbol.iconSet == .Symbols and symbol.iconIndex == 1 and not symbol.showValue)
     Swag.require(arrow.iconSet == .Arrows and arrow.iconIndex == 2 and not arrow.showValue)
     for index in 5
@@ -120,20 +120,20 @@ using Core, Viewers
                    <cfRule type='expression' dxfId='0' priority='4'><formula>UNSUPPORTED(B4)</formula></cfRule>
                  </conditionalFormatting></worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
-    var book = expect Xlsx.Workbook.load(path)
+    var book  = expect Xlsx.Workbook.load(path)
     let sheet = ref book.sheets[0]
 
-    let styles = """
+    let styles       = """
                  <styleSheet><dxfs>
                    <dxf><fill><patternFill><bgColor rgb='FFDCE6F1'/></patternFill></fill><border><bottom style='thin'><color auto='1'/></bottom></border></dxf>
                    <dxf><font><b/><color rgb='FFFF0000'/></font><numFmt formatCode='(&quot;$&quot;00)'/></dxf>
                    <dxf><font><b/><u val='double'/><color rgb='FF00B050'/></font></dxf>
                  </dxfs></styleSheet>
                  """
-    let theme = Package.OfficeTheme.defaults()
-    let colors = expect Xlsx.CellColors.parse(styles, ref theme)
+    let theme        = Package.OfficeTheme.defaults()
+    let colors       = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
     Swag.require(sheet.visualRules.count == 14 and sheet.simplifiedStyles)
@@ -146,7 +146,7 @@ using Core, Viewers
     let band = sheet.conditionalVisual({4, 0}, Swag.F64.NaN)
     Swag.require(band.fill == 0xFFDCE6F1 and band.style!.edges[3].width == 1)
     Swag.require(not sheet.conditionalVisual({3, 0}, Swag.F64.NaN).fill)
-    let low = unwrap sheet.conditionalVisual({3, 1}, 20).style
+    let low  = unwrap sheet.conditionalVisual({3, 1}, 20).style
     let high = unwrap sheet.conditionalVisual({3, 2}, 31).style
     Swag.require(low.fontColor == 0xFFFF0000 and low.bold == 1)
     Swag.require(low.format.format("20").text == "($20)")
@@ -170,7 +170,7 @@ using Core, Viewers
     Swag.require(not sheet.conditionalVisual({6, 4}, 20).fill)
     Swag.require(sheet.conditionalVisual({7, 4}, 30).fill == 0xFFDCE6F1)
     let december = Time.DateTime{year: 2026, month: 12, day: 10}
-    let january = Time.DateTime{year: 2027, month: 1, day: 1}
+    let january  = Time.DateTime{year: 2027, month: 1, day: 1}
     Swag.require(sheet.conditionalVisual({8, 0}, 46370, december).fill == 0xFFDCE6F1)
     Swag.require(not sheet.conditionalVisual({8, 0}, 46370 - 365, december).fill)
     Swag.require(sheet.conditionalVisual({8, 1}, 46370, january).fill == 0xFFDCE6F1)
@@ -206,14 +206,14 @@ using Core, Viewers
         <conditionalFormatting sqref='B4'><cfRule type='expression' dxfId='0' priority='6'><formula>AND(B1=&quot; &quot;,LEN(A1)&gt;1)</formula></cfRule></conditionalFormatting>
         <conditionalFormatting sqref='C4:D4'><cfRule type='expression' dxfId='0' priority='7'><formula>ISERROR(C1)</formula></cfRule></conditionalFormatting>
         </worksheet>"""
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var workbook = expect Xlsx.Workbook.load(path)
-    let sheet = ref workbook.sheets[0]
+    let sheet    = ref workbook.sheets[0]
 
-    let styles = "<styleSheet><dxfs><dxf><fill><patternFill><bgColor rgb='FFFFE850'/></patternFill></fill></dxf></dxfs></styleSheet>"
-    let theme = Package.OfficeTheme.defaults()
-    let colors = expect Xlsx.CellColors.parse(styles, ref theme)
+    let styles       = "<styleSheet><dxfs><dxf><fill><patternFill><bgColor rgb='FFFFE850'/></patternFill></fill></dxf></dxfs></styleSheet>"
+    let theme        = Package.OfficeTheme.defaults()
+    let colors       = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
     Swag.require(sheet.visualRules.count == 7 and sheet.cellAt({0, 2})!.error and not sheet.cellAt({0, 3})!.error)

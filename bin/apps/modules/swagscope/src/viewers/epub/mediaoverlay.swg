@@ -24,16 +24,16 @@ private const MediaOverlayDepthLimit = 64_u64
 
 private struct MediaOverlayReader
 {
-    overlay:      MediaOverlay
-    elements:     Array!{String}
-    basePath:     string
-    chapterPath:  string
-    textSource:   String
-    audioSource:  String
-    clipBegin:    String
-    clipEnd:      String
-    parDepth:     u64
-    depth:        u64
+    overlay:     MediaOverlay
+    elements:    Array!{String}
+    basePath:    string
+    chapterPath: string
+    textSource:  String
+    audioSource: String
+    clipBegin:   String
+    clipEnd:     String
+    parDepth:    u64
+    depth:       u64
 }
 
 private impl MediaOverlayReader
@@ -45,7 +45,7 @@ private impl MediaOverlayReader
             return
         }
 
-        let text = NavigationEntry.resolve(.basePath, .textSource.toString())
+        let text  = NavigationEntry.resolve(.basePath, .textSource.toString())
         let audio = NavigationEntry.resolve(.basePath, .audioSource.toString())
         if text.path != .chapterPath or not text.fragment.count or not audio.path.count
         {
@@ -78,7 +78,7 @@ private impl MediaOverlayReader
         .elements.add(token.name)
         if token.isElement("par") and not .parDepth
         {
-            .parDepth    = .depth
+            .parDepth = .depth
             .textSource.clear()
             .audioSource.clear()
             .clipBegin.clear()

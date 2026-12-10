@@ -12,7 +12,7 @@ using Core, Gui, Viewers
     let folder = Testing.tempFilePath("scope-validation-golden-", "")
     expect Directory.create(folder, recurse: true)
     defer discard catch Directory.delete(folder, recurse: true)
-    let path = Path.combine(folder, "Product categories.xlsx")
+    let path  = Path.combine(folder, "Product categories.xlsx")
     let bytes = expect File.readAllBytes(generated)
     expect File.writeAllBytes(path, bytes.toSlice())
 
@@ -37,6 +37,7 @@ using Core, Gui, Viewers
         assertScopeImageGolden(ref image, "viewer.xlsx.validation-list.paper")
         Swag.require(host.dismissPopupMenu())
     }
+
     grid.showValidationChoices()
     host.app.sigFrame.clear()
     Swag.require(captured)

@@ -21,7 +21,7 @@ using Core, Gui, Gui.Testing, Viewers
                    <autoFilter ref='A1:B1'/>
                  </worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
     var host: HeadlessHost
@@ -92,7 +92,7 @@ using Core, Gui, Gui.Testing, Viewers
                    </autoFilter>
                  </worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
     var host: HeadlessHost
@@ -109,7 +109,9 @@ using Core, Gui, Gui.Testing, Viewers
 
     let dialog = Dialog.create(unwrap grid.surface)
     let picker = Xlsx.FilterValuePicker.create(dialog, filter.valueChoices(sheet, 1))
-    Swag.require(picker.list.isLineChecked(0) and picker.list.isLineChecked(1) and not picker.list.isLineChecked(2))
+    Swag.require(picker.list.isLineChecked(0) and
+                 picker.list.isLineChecked(1) and
+                 not picker.list.isLineChecked(2))
     picker.rebuild("pan")
     Swag.require(picker.list.isLineChecked(0))
     picker.list.setLineChecked(0, false)
@@ -117,10 +119,14 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(not picker.list.isLineChecked(0))
     picker.list.setLineChecked(0)
     let selected = picker.selections()
-    Swag.require(selected.count == 2 and Utf8.compare(selected[0], "Costa Rica", .UnicodeNoCase) == 0 and selected[1] == "World")
+    Swag.require(selected.count == 2 and
+                 Utf8.compare(selected[0], "Costa Rica", .UnicodeNoCase) == 0 and
+                 selected[1] == "World")
     filter.setValues(1, selected.toSlice())
     grid.refreshFilter({0, 1})
-    Swag.require(filter.active(2) and grid.rowOffsets[2] < grid.rowOffsets[3] and grid.rowOffsets[3] == grid.rowOffsets[4])
+    Swag.require(filter.active(2) and
+                 grid.rowOffsets[2] < grid.rowOffsets[3] and
+                 grid.rowOffsets[3] == grid.rowOffsets[4])
     let reopened = filter.valueChoices(sheet, 1)
     Swag.require(reopened.count == 3 and reopened[0].checked and not reopened[1].checked and reopened[2].checked)
 
@@ -133,12 +139,12 @@ using Core, Gui, Gui.Testing, Viewers
 // Comparisons use stored numeric values and match Excel wildcard text.
 #test
 {
-    var amount = Xlsx.Cell{text: "1,000.0", number: 999.96, numeric: true}
+    var amount  = Xlsx.Cell{text: "1,000.0", number: 999.96, numeric: true}
     let atLeast = expect Xlsx.parseFilterComparison(">=1000")
     Swag.require(not atLeast.matches(ref amount))
     amount.number = 1000
     Swag.require(atLeast.matches(ref amount))
-    let label = Xlsx.Cell{text: "São *"}
+    let label  = Xlsx.Cell{text: "São *"}
     let starts = expect Xlsx.parseFilterComparison("=s?o*~*")
     Swag.require(starts.matches(ref label))
     let different = expect Xlsx.parseFilterComparison("<>s?o*~*")
@@ -148,32 +154,33 @@ using Core, Gui, Gui.Testing, Viewers
 // Date groups match the authored calendar rather than the formatted text.
 #test
 {
-    let cell = Xlsx.Cell{text: "01/01/04", number: 0.5, numeric: true, calendarDate: true}
+    let cell  = Xlsx.Cell{text: "01/01/04", number: 0.5, numeric: true, calendarDate: true}
     let group = expect Xlsx.FilterDateGroup.parse("1904-01-01T12")
     Swag.require(group.matches(Xlsx.filterDateKey(ref cell, true)))
     Swag.require(not group.matches(Xlsx.filterDateKey(ref cell, false)))
-    let leap = Xlsx.Cell{text: "2/29/00", number: 60, numeric: true, calendarDate: true}
+    let leap     = Xlsx.Cell{text: "2/29/00", number: 60, numeric: true, calendarDate: true}
     let february = expect Xlsx.FilterDateGroup.parse("1900-02")
     Swag.require(february.matches(Xlsx.filterDateKey(ref leap, false)))
 }
-
 
 // Embedded tables sharing columns still own independent filters and authored row addresses.
 #test
 {
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), false)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
-    let sheet  = unwrap grid.sheet
-    let income = Xlsx.Address{3, 1}
+    let window   = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), false)
+    let panel    = assume cast(*Xlsx.Panel, window.currentView)
+    let grid     = unwrap panel.grid
+    let sheet    = unwrap grid.sheet
+    let income   = Xlsx.Address{3, 1}
     let expenses = Xlsx.Address{9, 1}
     Swag.require(not sheet.autoFilter.enabled and sheet.tableFilters.count == 2)
-    let incomeFilter = unwrap sheet.filterAt(income)
+    let incomeFilter   = unwrap sheet.filterAt(income)
     let expensesFilter = unwrap sheet.filterAt(expenses)
     Swag.require(incomeFilter != expensesFilter)
     Swag.require(incomeFilter.first.row == 3 and incomeFilter.last.row == 6 and incomeFilter.last.column == 2)
-    Swag.require(expensesFilter.first.row == 9 and expensesFilter.last.row == 22 and expensesFilter.last.column == 2)
+    Swag.require(expensesFilter.first.row == 9 and
+                 expensesFilter.last.row == 22 and
+                 expensesFilter.last.column == 2)
     Swag.require(grid.filterButtonRect(income).width > 0 and grid.filterButtonRect(expenses).width > 0)
     Swag.require(grid.filterButtonRect({4, 1}).width == 0)
 

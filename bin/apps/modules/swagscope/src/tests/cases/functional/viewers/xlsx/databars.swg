@@ -6,9 +6,9 @@ using Core, Viewers
 #test
 {
     let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.monthly-budget.xlsx"))
-    let sheet = ref workbook.sheets[0]
-    let cell = unwrap sheet.cellAt({3, 4})
-    let bar = unwrap sheet.dataBarAt({3, 4})
+    let sheet    = ref workbook.sheets[0]
+    let cell     = unwrap sheet.cellAt({3, 4})
+    let bar      = unwrap sheet.dataBarAt({3, 4})
     Swag.require(cell.merge != Swag.U32.Max and sheet.merges[cell.merge].last == Xlsx.Address{4, 6})
     Swag.require(cell.text == "2336" and cell.number == 2336)
     Swag.require(bar.lower == 0 and bar.upper == 3750 and not bar.showValue and not bar.gradient)
@@ -18,7 +18,7 @@ using Core, Viewers
 
 #test
 {
-    let source = """
+    let source   = """
                  <worksheet>
                    <conditionalFormatting sqref="A1 B2:C3">
                      <cfRule type="dataBar">
@@ -44,10 +44,10 @@ using Core, Viewers
                      <definedName name="Ceiling" localSheetId="0">'Local'!$A$1</definedName>
                    </definedNames></workbook>
                    """
-    let names = Xlsx.readDefinedNames(workbook)
-    let theme = Package.OfficeTheme.defaults()
-    let colors = expect Xlsx.CellColors.parse("", ref theme)
-    var drafts = Xlsx.readDataBars(source, ref colors)
+    let names    = Xlsx.readDefinedNames(workbook)
+    let theme    = Package.OfficeTheme.defaults()
+    let colors   = expect Xlsx.CellColors.parse("", ref theme)
+    var drafts   = Xlsx.readDataBars(source, ref colors)
     var sheets: [1] Xlsx.Sheet
     sheets[0].name = "Local"
     var row: Xlsx.Row

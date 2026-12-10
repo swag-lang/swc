@@ -39,15 +39,14 @@ private func paintAreaRun(painter: *Painter, samples: [..] const AreaSample, ink
 }
 
 // Splits gaps and sign changes so an area never forms a self-intersecting polygon.
-func paintChartArea(painter: *Painter, plot: Math.Rectangle, series: *const WorksheetChartSeries,
-                     count: u64, low, high: f64, stack: *ChartStackLayout, ink: Color)
+func paintChartArea(painter: *Painter, plot: Math.Rectangle, series: *const WorksheetChartSeries, count: u64, low, high: f64, stack: *ChartStackLayout, ink: Color)
 {
     var samples: Array!{AreaSample}
     painter.pushClippingRect(plot)
     defer painter.popClippingRect()
 
     let intervals = Math.max(count - 1, 1)
-    var previous = 0_f32
+    var previous  = 0_f32
     for value, index in series.values
     {
         if not Math.isFinite(value)
@@ -58,17 +57,17 @@ func paintChartArea(painter: *Painter, plot: Math.Rectangle, series: *const Work
             continue
         }
 
-        let segment = stack.segment(index, value)
-        let x = plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
-        let top = plot.y + plot.height * cast(f32, ((high - segment.end) / (high - low)))
-        let bottom = plot.y + plot.height * cast(f32, ((high - segment.start) / (high - low)))
+        let segment      = stack.segment(index, value)
+        let x            = plot.x + plot.width * cast(f32, index) / cast(f32, intervals)
+        let top          = plot.y + plot.height * cast(f32, ((high - segment.end) / (high - low)))
+        let bottom       = plot.y + plot.height * cast(f32, ((high - segment.start) / (high - low)))
         let signedHeight = bottom - top
         if not samples.isEmpty() and ((previous < 0 and signedHeight >= 0) or (previous > 0 and signedHeight <= 0))
         {
-            let ratio = previous / (previous - signedHeight)
-            let last = samples.back()
-            let crossX = last.x + (x - last.x) * ratio
-            let crossY = last.bottom + (bottom - last.bottom) * ratio
+            let ratio    = previous / (previous - signedHeight)
+            let last     = samples.back()
+            let crossX   = last.x + (x - last.x) * ratio
+            let crossY   = last.bottom + (bottom - last.bottom) * ratio
             let crossing = AreaSample{crossX, crossY, crossY}
             samples.add(crossing)
             paintAreaRun(painter, samples.toSlice(), ink, series.outline, series.outlineWidth)

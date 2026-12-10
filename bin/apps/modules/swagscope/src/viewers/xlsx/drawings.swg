@@ -30,9 +30,9 @@ private struct PictureAnchor
 struct WorksheetPicture
 {
     private anchor: PictureAnchor
-    image:          Image
-    chart:          WorksheetChart
-    shape:          WorksheetShape
+    image: Image
+    chart: WorksheetChart
+    shape: WorksheetShape
 }
 
 private const EmuPerPixel = 9525.0_f64
@@ -130,9 +130,7 @@ private func anchoredShapeSource(scan: *Package.Scanner, first: u64)->string
     return ""
 }
 
-private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader,
-                                  links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64,
-                                  theme: *const Package.OfficeTheme, budget: *u64)->WorksheetPicture
+private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader, links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, budget: *u64)->WorksheetPicture
 {
     var anchor: PictureAnchor
     if element == "absoluteAnchor" or editAs == "absolute"
@@ -147,8 +145,8 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     var token:   Package.Token
     var imageId: String
     var chartId: String
-    var shape: WorksheetShape
-    var inFrame = false
+    var shape:   WorksheetShape
+    var inFrame     = false
     var inPicture   = false
     var hasPicture  = false
     var endMarker   = false
@@ -224,11 +222,14 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
         {
             let xml = anchoredShapeSource(scan, start)
             shape = readWorksheetShape(xml, theme, links)
-            if element != "absoluteAnchor" and anchor.kind == .Absolute and not shape.savedBounds.isEmpty()
+            if element != "absoluteAnchor" and
+               anchor.kind == .Absolute and
+               not shape.savedBounds.isEmpty()
             {
                 anchor.position = {shape.savedBounds.x, shape.savedBounds.y}
-                anchor.size = {shape.savedBounds.width, shape.savedBounds.height}
+                anchor.size     = {shape.savedBounds.width, shape.savedBounds.height}
             }
+
             hasPicture = true
         }
         else if token.isElement("grpSp") and not token.empty
@@ -249,8 +250,10 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     if (imageId.isEmpty() and chartId.isEmpty() and not shape.present) or
        (anchor.kind != .Absolute and not firstMarker) or
        (anchor.kind == .TwoCell and not endMarker) or
-       anchor.first.column >= WorksheetColumnCount or anchor.first.row >= 1_048_576 or
-       anchor.last.column > WorksheetColumnCount or anchor.last.row > 1_048_576
+       anchor.first.column >= WorksheetColumnCount or
+       anchor.first.row >= 1_048_576 or
+       anchor.last.column > WorksheetColumnCount or
+       anchor.last.row > 1_048_576
     {
         return {}
     }
@@ -276,8 +279,8 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     for ref link in links where link.id == chartId and Utf8.endsWith(link.kind, "/chart")
     {
         let source = catch parts.text(link.path, limit: 2 * 1024 * 1024) { return {} }
-        var chart = WorksheetChart.parse(source, sheets, sheetIndex, theme)
-        let bytes = chart.retainedBytes()
+        var chart  = WorksheetChart.parse(source, sheets, sheetIndex, theme)
+        let bytes  = chart.retainedBytes()
         if bytes > deref budget
         {
             return {}
@@ -296,7 +299,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
             return {}
         }
 
-        let bytes = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
+        let bytes   = catch Archive.Zip.loadEntry(parts.fileName, entry) { return {} }
         let options = DecodeOptions{maxInputBytes: MaxEncodedBytes, maxPixels: 4 * 1024 * 1024,
                                     maxDecodedBytes: Math.min(deref budget, 16 * 1024 * 1024)}
         var image = catch Image.decode(link.path, bytes.toSlice(), options) { return {} }
@@ -313,8 +316,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
 }
 
 // Optional, package-local drawings do not prevent displaying the cells.
-func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, drawingId: string,
-                           sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, budget: *u64)->Array!{WorksheetPicture} fail
+func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, drawingId: string, sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, budget: *u64)->Array!{WorksheetPicture} fail
 {
     var result: #returntype
     let worksheetLinks = try parts.relationships(worksheetPath)
@@ -334,13 +336,17 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
             for name in ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"] where token.isElement(name)
             {
                 var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, theme, budget)
-                if picture.image.isValid() or not picture.chart.series.isEmpty() or picture.shape.present
+                if picture.image.isValid() or
+                   not picture.chart.series.isEmpty() or
+                   picture.shape.present
                 {
                     result.add(#move picture)
                 }
+
                 break
             }
         }
+
         break
     }
 
@@ -351,7 +357,7 @@ impl WorksheetPicture
 {
     private func markerPoint(grid: *Grid, marker: PictureMarker)->Math.Vector2
     {
-        let sheet = unwrap grid.sheet
+        let sheet      = unwrap grid.sheet
         let lastColumn = grid.columnOffsets.count - 1
         let lastRow    = grid.rowOffsets.count - 1
         let column     = Math.min(marker.column, lastColumn)
@@ -384,7 +390,7 @@ impl WorksheetPicture
 struct WorksheetPictureLayer
 {
     private textures: Array!{Texture}
-    extent:           Math.Vector2
+    extent: Math.Vector2
 }
 
 impl WorksheetPictureLayer
@@ -413,7 +419,7 @@ impl WorksheetPictureLayer
 
     mtd shapeLinkAt(grid: *Grid, local: Math.Point)->u64
     {
-        let data = grid.dataRect()
+        let data  = grid.dataRect()
         let sheet = unwrap grid.sheet
         if not data.contains(local)
         {
@@ -425,6 +431,7 @@ impl WorksheetPictureLayer
         {
             point.x += grid.originX - grid.frozenWidth()
         }
+
         if point.y >= grid.frozenOffset()
         {
             point.y += cast(f32, grid.originY - grid.frozenOffset())
@@ -456,12 +463,12 @@ impl WorksheetPictureLayer
         let splitY = Math.min(cast(f32, grid.frozenOffset()), data.height)
         let deltaX = grid.originX - grid.frozenWidth()
         let deltaY = cast(f32, (grid.originY - grid.frozenOffset()))
-        let panes = [
+        let panes  = [
             Math.Rectangle{data.x, data.y, splitX, splitY},
             Math.Rectangle{data.x + splitX, data.y, data.width - splitX, splitY},
             Math.Rectangle{data.x, data.y + splitY, splitX, data.height - splitY},
             Math.Rectangle{data.x + splitX, data.y + splitY, data.width - splitX, data.height - splitY}]
-        let shifts = [Math.Vector2{}, Math.Vector2{deltaX, 0}, Math.Vector2{0, deltaY}, Math.Vector2{deltaX, deltaY}]
+        let shifts        = [Math.Vector2{}, Math.Vector2{deltaX, 0}, Math.Vector2{0, deltaY}, Math.Vector2{deltaX, deltaY}]
         let interpolation = painter.interpolationMode()
         painter.setInterpolationMode(.Linear)
         defer painter.setInterpolationMode(interpolation)
@@ -478,7 +485,7 @@ impl WorksheetPictureLayer
             for pane, paneIndex in panes where not pane.isEmpty()
             {
                 var destination = bounds
-                let shift = shifts[paneIndex]
+                let shift       = shifts[paneIndex]
                 destination.offset(data.x - shift.x, data.y - shift.y)
                 if not picture.shape.visualBounds(destination).intersects(pane)
                 {

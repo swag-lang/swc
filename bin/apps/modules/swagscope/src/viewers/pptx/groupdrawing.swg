@@ -133,7 +133,7 @@ impl SlideGroup
                     if groupDepth == 2 and nestedGroupStart != Swag.U64.Max
                     {
                         let nestedContentScale = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
-                        let nestedPageWidth = pageWidth / nestedContentScale
+                        let nestedPageWidth    = pageWidth / nestedContentScale
                         let nested = try SlideGroup.parse(source[nestedGroupStart until scan.offset],
                                                           theme,
                                                           images,
@@ -156,10 +156,10 @@ impl SlideGroup
                token.name == shapeName and
                (token.kind == .End or token.empty)
             {
-                let nearlyUniform = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
-                let contentScale = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
+                let nearlyUniform  = Math.abs(scaleX - scaleY) <= Math.max(1.0, Math.max(scaleX, scaleY)) * 0.0001
+                let contentScale   = scaleX >= 0.01 and scaleX <= 100 ? scaleX : 1.0
                 let childPageWidth = nearlyUniform ? pageWidth / contentScale : pageWidth
-                var shape = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, childPageWidth)
+                var shape          = try SlideShape.parse(source[shapeStart until scan.offset], theme, images, childPageWidth)
                 result.supported = result.supported and not shape.unsupported
                 if not shape.hidden
                 {

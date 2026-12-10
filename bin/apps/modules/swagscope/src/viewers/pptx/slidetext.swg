@@ -126,9 +126,9 @@ impl SlideText
         var previousAutoNum             = false
         var previousAutoNumType: String
         var nextAutoNumValue            = 1_u32
-        var bulletFont:           String
-        var bulletColor:          String
-        var inBulletColor                 = false
+        var bulletFont:          String
+        var bulletColor:         String
+        var inBulletColor               = false
         var inRun                       = false
         var runStyle:            RunStyle
         var inRunProperties             = false

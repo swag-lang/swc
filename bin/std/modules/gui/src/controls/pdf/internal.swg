@@ -19,18 +19,18 @@ enum NodeKind
 
 struct Node
 {
-    kind:      NodeKind
-    integer:   s64
-    real:      f64
-    boolean:   bool
-    text:      String
-    values:    Array!{u32}
-    entries:   HashTable!{String, u32}
-    reference: u32
-    stream:    [..] const u8 = []     // Borrows the document input or active inline image data.
-    objectNumber: u32
+    kind:             NodeKind
+    integer:          s64
+    real:             f64
+    boolean:          bool
+    text:             String
+    values:           Array!{u32}
+    entries:          HashTable!{String, u32}
+    reference:        u32
+    stream:           [..] const u8 = []     // Borrows the document input or active inline image data.
+    objectNumber:     u32
     objectGeneration: u16
-    hasObjectNumber: bool
+    hasObjectNumber:  bool
 
     // Generation of an indirect reference. Two objects may carry the same number with
     // different generations, and only the pair names one of them.
@@ -110,17 +110,17 @@ struct PdfParser
 
     // Filled by the trailer scan: the catalog and metadata dictionaries the file itself
     // names, and whether it declares a security handler.
-    trailerRoot: u32 = InvalidNode
-    catalogId:   u32 = InvalidNode
-    trailerInfo: u32 = InvalidNode
-    trailerEncrypt: u32 = InvalidNode
-    trailerId: u32 = InvalidNode
-    isEncrypted: bool
-    encryptionKey: [16] u8
+    trailerRoot:         u32  = InvalidNode
+    catalogId:           u32  = InvalidNode
+    trailerInfo:         u32  = InvalidNode
+    trailerEncrypt:      u32  = InvalidNode
+    trailerId:           u32  = InvalidNode
+    isEncrypted:         bool
+    encryptionKey:       [16] u8
     encryptionKeyLength: u64
-    encryptionRevision: s64
-    encryptionMethod: String
-    encryptMetadata: bool = true
+    encryptionRevision:  s64
+    encryptionMethod:    String
+    encryptMetadata:     bool = true
 
     // Where each object lives, from the file's own cross-reference chain, and how deep the
     // lazy parse currently is. An object is parsed the first time something asks for it, and

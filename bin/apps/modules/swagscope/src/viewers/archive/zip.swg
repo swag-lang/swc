@@ -90,7 +90,7 @@ impl Zip
 
             if acceptCaseVariant and sameAsciiName(entry.path, path)
             {
-                ambiguous = ambiguous or alternative != null
+                ambiguous   = ambiguous or alternative != null
                 alternative = entry
             }
         }

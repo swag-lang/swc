@@ -7,14 +7,14 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let parts = [
-        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Chart' id='s'/><sheet name='Source data' id='a'/></sheets></workbook>"},
-        {part: "xl/_rels/workbook.xml.rels", source: """
+        {part: "xl/workbook.xml",                    source: "<workbook><sheets><sheet name='Chart' id='s'/><sheet name='Source data' id='a'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels",         source: """
             <Relationships>
               <Relationship Id='s' Type='local/worksheet' Target='worksheets/CHART.xml'/>
               <Relationship Id='a' Type='local/worksheet' Target='worksheets/data.xml'/>
             </Relationships>"""},
-        {part: "xl/worksheets/chart.xml", source: "<worksheet><sheetData><row r='2'><c r='B2'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
-        {part: "xl/worksheets/data.xml", source: """
+        {part: "xl/worksheets/chart.xml",            source: "<worksheet><sheetData><row r='2'><c r='B2'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
+        {part: "xl/worksheets/data.xml",             source: """
             <worksheet><sheetData>
               <row r='1'><c r='B1' t='inlineStr'><is><t>Population</t></is></c></row>
               <row r='2'><c r='A2'><v>1950</v></c><c r='B2'><v>68.155</v></c></row>
@@ -23,7 +23,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               <row r='5'><c r='A5'><v>2023</v></c><c r='B5'><v>408.114</v></c></row>
             </sheetData></worksheet>"""},
         {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../DRAWINGS/Drawing.xml'/></Relationships>"},
-        {part: "xl/drawings/drawing.xml", source: """
+        {part: "xl/drawings/drawing.xml",            source: """
             <xdr:wsDr>
               <xdr:oneCellAnchor>
                 <xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from>
@@ -32,7 +32,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               </xdr:oneCellAnchor>
             </xdr:wsDr>"""},
         {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
-        {part: "xl/charts/chart.xml", source: """
+        {part: "xl/charts/chart.xml",                source: """
             <c:chartSpace><c:chart>
               <c:title><c:tx><c:rich><a:p><a:r><a:t>Belize population</a:t></a:r></a:p></c:rich></c:tx></c:title>
               <c:plotArea>
@@ -67,7 +67,10 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.categories.count == 4 and chart.categories[0] == "1950" and chart.categories[3] == "2023")
     Swag.require(chart.series.count == 1 and chart.series[0].name == "Population")
     let values = ref chart.series[0].values
-    Swag.require(values.count == 4 and values[0] == 68.155 and values[3] == 408.114 and not Math.isFinite(values[1]))
+    Swag.require(values.count == 4 and
+                 values[0] == 68.155 and
+                 values[3] == 408.114 and
+                 not Math.isFinite(values[1]))
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
@@ -109,16 +112,18 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 // The Budget authoring lives partly in literals and caches, even without the source sheet.
 #test
 {
-    let path = scopeTestDataPath("viewer.monthly-budget.xlsx")
-    let archive = expect Archive.Zip.load(path)
-    let parts = Package.PartReader{path, ref archive, "", ""}
-    let source = expect parts.text("xl/charts/chart1.xml")
+    let path        = scopeTestDataPath("viewer.monthly-budget.xlsx")
+    let archive     = expect Archive.Zip.load(path)
+    let parts       = Package.PartReader{path, ref archive, "", ""}
+    let source      = expect parts.text("xl/charts/chart1.xml")
     let themeSource = expect parts.text("xl/theme/theme1.xml")
-    var theme = Package.OfficeTheme.defaults()
+    var theme       = Package.OfficeTheme.defaults()
     theme.read(themeSource)
     let cached = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(cached.columns and cached.transparent and cached.gapWidth == 37)
-    Swag.require(cached.categories.count == 2 and cached.categories[0] == "Income" and cached.categories[1] == "Expenses")
+    Swag.require(cached.categories.count == 2 and
+                 cached.categories[0] == "Income" and
+                 cached.categories[1] == "Expenses")
     let series = ref cached.series[0]
     Swag.require(series.name == "ChartData" and series.labels and not cached.legend)
     Swag.require(series.values.count == 2 and series.values[0] == 3750 and series.values[1] == 2336)
@@ -133,12 +138,12 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let grid   = unwrap panel.grid
     Swag.require(grid.sheet!.pictures.count == 2)
     Swag.require(grid.sheet.pictures[1].shape.present)
-    let bounds = grid.sheet.pictures[0].bounds(grid)
+    let bounds   = grid.sheet.pictures[0].bounds(grid)
     let cellRect = grid.cellRect({10, 4}, {10, 4})
-    let point = grid.localToSurface(Math.Point{cellRect.x + 6, cellRect.y + 17.5})
+    let point    = grid.localToSurface(Math.Point{cellRect.x + 6, cellRect.y + 17.5})
     Swag.require(Math.abs(bounds.width - 500) < 70 and Math.abs(bounds.height - 370) < 60)
-    let frame = host.render(window)
-    let income = frame.pixelColor(cast(s32, point.x + 150), cast(s32, point.y + 225))
+    let frame    = host.render(window)
+    let income   = frame.pixelColor(cast(s32, point.x + 150), cast(s32, point.y + 225))
     let expenses = frame.pixelColor(cast(s32, point.x + 360), cast(s32, point.y + 225))
     Swag.require(income.argb == series.pointColors[0] and expenses == light)
 }
@@ -169,31 +174,33 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
           </c:plotArea>
         </c:chart></c:chartSpace>
         """
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.horizontal and chart.reverseCategories and chart.valueAxisTop and chart.overlap == 100)
-    Swag.require(chart.title == "County ranking" and chart.categories[0] == "North" and chart.categories[1] == "South")
+    Swag.require(chart.title == "County ranking" and
+                 chart.categories[0] == "North" and
+                 chart.categories[1] == "South")
     Swag.require(chart.series.count == 2 and chart.series[1].values[0] == 4)
     Swag.require(chart.series[0].color == 0xFF195A82 and chart.series[1].color == 0xFFFFF78C)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
-    let sheet  = unwrap grid.sheet
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
+    let sheet   = unwrap grid.sheet
     let picture = ref sheet.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let first = grid.localToSurface(Math.Point{bounds.x, bounds.y})
-    let last  = grid.localToSurface(Math.Point{bounds.right(), bounds.bottom()})
-    let frame = host.render(window)
+    let first  = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+    let last   = grid.localToSurface(Math.Point{bounds.right(), bounds.bottom()})
+    let frame  = host.render(window)
 
-    var sameRow = false
+    var sameRow        = false
     var upperHighlight = false
-    var lowerBlue = false
+    var lowerBlue      = false
     for y in cast(s32, Math.max(first.y, 0)) until cast(s32, Math.min(last.y, cast(f32, frame.height)))
     {
-        var blue = false
+        var blue   = false
         var yellow = false
         for x in cast(s32, Math.max(first.x, 0)) until cast(s32, Math.min(last.x, cast(f32, frame.width)))
         {
@@ -202,9 +209,9 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             yellow = yellow or color == 0xFFFFF78C
         }
 
-        sameRow = sameRow or (blue and yellow)
+        sameRow        = sameRow or (blue and yellow)
         upperHighlight = upperHighlight or (yellow and cast(f32, y) < (first.y + last.y) * 0.5)
-        lowerBlue = lowerBlue or (blue and not yellow and cast(f32, y) > (first.y + last.y) * 0.5)
+        lowerBlue      = lowerBlue or (blue and not yellow and cast(f32, y) > (first.y + last.y) * 0.5)
     }
 
     Swag.require(sameRow and upperHighlight and lowerBlue)
@@ -214,34 +221,34 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let parts = [
-        {part: "xl/workbook.xml", source: """
+        {part: "xl/workbook.xml",                     source: """
             <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
               <sheet name='Data' id='s'/><sheet name='Chart' id='c'/>
               <sheet name='Other chart' id='o'/>
             </sheets></workbook>"""},
-        {part: "xl/_rels/workbook.xml.rels", source: """
+        {part: "xl/_rels/workbook.xml.rels",          source: """
             <Relationships>
               <Relationship Id='s' Type='local/worksheet' Target='worksheets/data.xml'/>
               <Relationship Id='c' Type='local/chartsheet' Target='chartsheets/chart.xml'/>
               <Relationship Id='o' Type='local/chartsheet' Target='chartsheets/other.xml'/>
             </Relationships>"""},
-        {part: "xl/worksheets/data.xml", source: """
+        {part: "xl/worksheets/data.xml",              source: """
             <worksheet><sheetData>
               <row r='1'><c r='A1'><v>2</v></c></row>
               <row r='2'><c r='A2'><v>7</v></c></row>
             </sheetData></worksheet>"""},
-        {part: "xl/chartsheets/chart.xml", source: "<chartsheet><drawing id='d'/></chartsheet>"},
-        {part: "xl/chartsheets/other.xml", source: "<chartsheet><drawing id='unavailable'/></chartsheet>"},
+        {part: "xl/chartsheets/chart.xml",            source: "<chartsheet><drawing id='d'/></chartsheet>"},
+        {part: "xl/chartsheets/other.xml",            source: "<chartsheet><drawing id='unavailable'/></chartsheet>"},
         {part: "xl/chartsheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
-        {part: "xl/drawings/drawing.xml", source: """
+        {part: "xl/drawings/drawing.xml",             source: """
             <xdr:wsDr>
               <xdr:absoluteAnchor>
                 <xdr:pos x='95250' y='190500'/><xdr:ext cx='3810000' cy='2381250'/>
                 <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
               </xdr:absoluteAnchor>
             </xdr:wsDr>"""},
-        {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
-        {part: "xl/charts/chart.xml", source: """
+        {part: "xl/drawings/_rels/drawing.xml.rels",  source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
+        {part: "xl/charts/chart.xml",                 source: """
             <c:chartSpace><c:chart><c:plotArea>
               <c:barChart><c:barDir val='col'/><c:grouping val='clustered'/><c:ser>
                 <c:spPr><a:solidFill><a:srgbClr val='276F52'/></a:solidFill></c:spPr>
@@ -272,16 +279,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, true, width: 660, height: 480)
-    let view = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap view.grid
-    let sheet = unwrap grid.sheet
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap view.grid
+    let sheet  = unwrap grid.sheet
     Swag.require(view.sheet == 1 and not grid.hasSelection and not sheet.canReadAsText())
     Swag.require(grid.dataRect() == grid.clientRect())
     let bounds = sheet.pictures[0].bounds(grid)
     Swag.require(bounds == Math.Rectangle{10, 20, 400, 250})
     let point = grid.localToSurface(Math.Point{bounds.x, bounds.y})
     let frame = host.render(window)
-    var bars = 0_u64
+    var bars  = 0_u64
     for y in cast(s32, point.y + 24) until cast(s32, point.y + 212)
     {
         for x in cast(s32, point.x + 45) until cast(s32, point.x + 382)
@@ -331,35 +338,43 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             <c:majorGridlines/><c:majorUnit val="30"/>
           </c:valAx>
         </c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.scatter == .LinesAndMarkers and chart.title.isEmpty() and chart.series.count == 2)
-    Swag.require(chart.xAxis.title == "Longitude" and chart.xAxis.minimum == -180 and chart.xAxis.unit == 60 and chart.xAxis.grid)
-    Swag.require(chart.yAxis.title == "Latitude" and chart.yAxis.maximum == 90 and chart.yAxis.unit == 30 and chart.yAxis.grid)
+    Swag.require(chart.xAxis.title == "Longitude" and
+                 chart.xAxis.minimum == -180 and
+                 chart.xAxis.unit == 60 and
+                 chart.xAxis.grid)
+    Swag.require(chart.yAxis.title == "Latitude" and
+                 chart.yAxis.maximum == 90 and
+                 chart.yAxis.unit == 30 and
+                 chart.yAxis.grid)
     Swag.require(chart.legend and not chart.legendOnRight())
     let series = ref chart.series[0]
     Swag.require(series.xValues.count == 3 and series.xValues[0] == -105 and not Math.isFinite(series.xValues[1]))
     Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.curveVisible)
-    Swag.require(series.curveMarker.kind == .Circle and series.curveMarker.size == 8 and series.curveMarker.color == 0xFF2063C4)
+    Swag.require(series.curveMarker.kind == .Circle and
+                 series.curveMarker.size == 8 and
+                 series.curveMarker.color == 0xFF2063C4)
     Swag.require(chart.series[1].curveMarker.kind == .Diamond)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
-    let first = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
-    let last  = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
-    let frame = host.render(window)
+    let data   = grid.dataRect()
+    let first  = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let last   = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
+    let frame  = host.render(window)
 
-    var upperLeft = false
-    var lowerRight = false
-    var average = false
-    var blueCount = 0_u64
-    var blueLegend = false
+    var upperLeft    = false
+    var lowerRight   = false
+    var average      = false
+    var blueCount    = 0_u64
+    var blueLegend   = false
     var orangeLegend = false
     for y in cast(s32, first.y) until cast(s32, last.y)
     {
@@ -368,16 +383,18 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             let color = frame.pixelColor(x, y).argb
             if cast(f32, y) >= last.y - 22
             {
-                blueLegend = blueLegend or color == 0xFF2063C4
+                blueLegend   = blueLegend or color == 0xFF2063C4
                 orangeLegend = orangeLegend or color == 0xFFF89716
                 continue
             }
+
             if color == 0xFF2063C4
             {
                 upperLeft  = upperLeft or (cast(f32, x) < (first.x + last.x) / 2 and cast(f32, y) < (first.y + last.y) / 2)
                 lowerRight = lowerRight or (cast(f32, x) > (first.x + last.x) / 2 and cast(f32, y) > (first.y + last.y) / 2)
-                blueCount += 1
+                blueCount  += 1
             }
+
             average = average or color == 0xFFF89716
         }
     }
@@ -390,7 +407,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     var model: [1] Xlsx.Sheet
-    model[0].name = "Data"
+    model[0].name     = "Data"
     model[0].rowCount = 3
     model[0].columns.add({})
     for index in 0 until 3
@@ -422,35 +439,39 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
           <c:valAx><c:majorGridlines/></c:valAx>
           <c:spPr><a:solidFill><a:srgbClr val="E0E2E5"/></a:solidFill></c:spPr>
         </c:plotArea></c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, model, 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, model, 0, ref theme)
     Swag.require(chart.columns and chart.stack == .Values and chart.pivot and chart.series.count == 2)
-    Swag.require(chart.categories.count == 2 and chart.categories[0] == "Western" and chart.categories[1] == "Eastern")
+    Swag.require(chart.categories.count == 2 and
+                 chart.categories[0] == "Western" and
+                 chart.categories[1] == "Eastern")
     Swag.require(chart.groups.count == 2 and chart.groups[0].text == "2024" and chart.groups[0].last == 1)
     Swag.require(chart.groups[1].text == "2025" and chart.groups[1].first == 1 and chart.groups[1].last == 2)
-    Swag.require(chart.series[0].values.count == 2 and chart.series[0].values[0] == 5 and chart.series[0].values[1] == 4)
+    Swag.require(chart.series[0].values.count == 2 and
+                 chart.series[0].values[0] == 5 and
+                 chart.series[0].values[1] == 4)
     Swag.require(chart.series[0].outline == 0xFF101010 and chart.plotFill == 0xFFE0E2E5)
 
     var stack = Xlsx.ChartStackLayout.create(chart.series.toSlice(), 2, .Percent)
     Swag.require(stack.maximum == 1 and Math.abs(stack.minimum - (-3.0 / 7.0)) < 0.00001)
-    let first = stack.segment(0, 5)
-    let second = stack.segment(0, 8)
+    let first    = stack.segment(0, 5)
+    let second   = stack.segment(0, 8)
     let positive = stack.segment(1, 4)
     let negative = stack.segment(1, -3)
     Swag.require(second.start == first.end and Math.abs(second.end - 1) < 0.00001)
     Swag.require(positive.start == 0 and negative.start == 0 and negative.end < 0)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
-    let top = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let data   = grid.dataRect()
+    let top    = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
     let bottom = grid.localToSurface(Math.Point{bounds.right() + data.x, bounds.bottom() + data.y})
-    let frame = host.render(window)
+    let frame  = host.render(window)
 
     var stacked = false
     for x in cast(s32, top.x + 75) until cast(s32, (top.x + bottom.x) / 2)
@@ -497,8 +518,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             <c:dLbls><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
           </c:doughnutChart>
         </c:plotArea></c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.pie == .Doughnut and chart.pieHole == 65 and chart.pieRotation == 90)
     Swag.require(chart.pieLabels.percent and not chart.pieLabels.value)
     Swag.require(chart.series.count == 1 and chart.categories[1] == "April")
@@ -506,17 +527,17 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series[0].explosion == 12 and chart.series[0].explosions[0] == 0)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
+    let data   = grid.dataRect()
     let center = grid.localToSurface(Math.Point{bounds.horzCenter() + data.x, bounds.vertCenter() + data.y})
-    let frame = host.render(window)
-    let x = cast(s32, center.x)
-    let y = cast(s32, center.y)
+    let frame  = host.render(window)
+    let x      = cast(s32, center.x)
+    let y      = cast(s32, center.y)
     Swag.require(frame.pixelColor(x, y).argb == 0xFFFFFFFF)
     let radius = (Math.min(bounds.width, bounds.height) * 0.5 - 15) / 1.12
     var purple = false
@@ -555,36 +576,36 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             </c:ser>
           </c:areaChart><c:valAx><c:majorGridlines/></c:valAx>
         </c:plotArea></c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.area and chart.stack == .None and chart.series.count == 2)
     Swag.require(chart.categories.count == 5 and chart.categories[3] == "4")
     Swag.require(chart.series[0].name == "Front" and not Math.isFinite(chart.series[0].values[2]))
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
+    let data   = grid.dataRect()
     let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
-    let frame = host.render(window)
+    let frame  = host.render(window)
 
-    var above = false
-    var below = false
-    var rearInGap = false
+    var above      = false
+    var below      = false
+    var rearInGap  = false
     var frontInGap = false
     for dy in 20 until cast(s32, bounds.height - 36)
     {
         for dx in 20 until cast(s32, bounds.width - 18)
         {
-            let color = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy).argb
+            let color  = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy).argb
             let middle = cast(f32, dx) > bounds.width * 0.45 and cast(f32, dx) < bounds.width * 0.65
             if middle
             {
-                rearInGap = rearInGap or color == 0xFF3C6497
+                rearInGap  = rearInGap or color == 0xFF3C6497
                 frontInGap = frontInGap or color == 0xFFA74453
             }
             else if color == 0xFFA74453
@@ -620,11 +641,16 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             <c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:majorGridlines/></c:valAx>
           </c:plotArea>
         </c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    let chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
-    Swag.require(chart.line and chart.title == "Weekly report" and chart.categoryTitle == "Week" and chart.valueTitle == "Hours")
+    let theme  = Package.OfficeTheme.defaults()
+    let chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.line and
+                 chart.title == "Weekly report" and
+                 chart.categoryTitle == "Week" and
+                 chart.valueTitle == "Hours")
     Swag.require(chart.categories.count == 2 and chart.categories[0] == "1" and chart.categories[1] == "2")
-    Swag.require(chart.series[0].curveVisible and chart.series[0].curveWidth == 3 and chart.series[0].color == 0xFF58ADCB)
+    Swag.require(chart.series[0].curveVisible and
+                 chart.series[0].curveWidth == 3 and
+                 chart.series[0].color == 0xFF58ADCB)
     Swag.require(chart.series[0].curveMarker.kind == .Square and chart.series[1].curveMarker.kind == .None)
     Swag.require(not chart.series[1].curveVisible and chart.series[1].color == 0xFF4F81BD)
 }
@@ -649,36 +675,39 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             </c:ser></c:pie3DChart>
           </c:plotArea>
         </c:chart><c:spPr><a:solidFill><a:srgbClr val="E2EDD5"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
-    Swag.require(chart.pie == .Depth and chart.depthAngle == 30 and chart.depthRotation == 35 and chart.depthPercent == 120)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.pie == .Depth and
+                 chart.depthAngle == 30 and
+                 chart.depthRotation == 35 and
+                 chart.depthPercent == 120)
     Swag.require(chart.background == 0xFFE2EDD5 and chart.frame == 0)
     let gradient = ref chart.series[0].pointGradients[0].gradient
     Swag.require(gradient.angle == 90 and gradient.stops.count == 3)
     Swag.require(gradient.stops[0].color.argb != gradient.stops[1].color.argb and gradient.stops[1].color.argb == 0xFFA02020)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
+    let data   = grid.dataRect()
     let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
-    let frame = host.render(window)
+    let frame  = host.render(window)
 
-    let green = Color.fromArgb(0xFF38945C)
+    let green  = Color.fromArgb(0xFF38945C)
     let shadow = Color.darker(green, 0.21)
-    var top = false
-    var front = false
+    var top    = false
+    var front  = false
     Swag.require(frame.pixelColor(cast(s32, corner.x + 3), cast(s32, corner.y + 3)).argb == 0xFFE2EDD5)
     for dy in 20 until cast(s32, bounds.height - 20)
     {
         for dx in 20 until cast(s32, bounds.width - 20)
         {
             let ink = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy)
-            top = top or ink == green
+            top   = top or ink == green
             front = front or (ink == shadow and cast(f32, dy) > bounds.height * 0.55)
         }
     }
@@ -703,24 +732,24 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             </c:line3DChart><c:valAx><c:majorGridlines/></c:valAx>
           </c:plotArea>
         </c:chart></c:chartSpace>"""
-    let theme = Package.OfficeTheme.defaults()
-    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    let theme  = Package.OfficeTheme.defaults()
+    var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.line3D and chart.depthAngle == 15 and chart.depthRotation == 20)
     Swag.require(chart.series.count == 2 and chart.categories.count == 3 and chart.categories[2] == "3")
     Swag.require(chart.series[0].color == 0xFFA63142 and chart.series[0].outline == 0)
 
     var host: HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
-    let panel  = assume cast(*Xlsx.Panel, window.currentView)
-    let grid   = unwrap panel.grid
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel   = assume cast(*Xlsx.Panel, window.currentView)
+    let grid    = unwrap panel.grid
     let picture = ref grid.sheet!.pictures[0]
     picture.chart = #move chart
     let bounds = picture.bounds(grid)
-    let data = grid.dataRect()
+    let data   = grid.dataRect()
     let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
-    let frame = host.render(window)
+    let frame  = host.render(window)
 
-    var red = 0_u64
+    var red  = 0_u64
     var blue = 0_u64
     for dy in 20 until cast(s32, bounds.height - 20)
     {
@@ -748,7 +777,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         <c:plotArea><c:lineChart><c:ser><c:tx><c:v>Revenue</c:v></c:tx>
           <c:val><c:numLit><c:pt idx='0'><c:v>12</c:v></c:pt></c:numLit></c:val>
         </c:ser></c:lineChart></c:plotArea></c:chart>"""
-    let theme = Package.OfficeTheme.defaults()
+    let theme   = Package.OfficeTheme.defaults()
     let enabled = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title><c:layout/></c:title><c:autoTitleDeleted val='0'/>", Series), [], 0, ref theme)
     let deleted = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title/><c:autoTitleDeleted val='1'/>", Series), [], 0, ref theme)
     Swag.require(enabled.title == "Revenue" and deleted.title.isEmpty())

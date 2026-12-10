@@ -82,12 +82,14 @@ func headerWindow(host: *Testing.HeadlessHost, width: s32, mode: ExplorerMode)->
 #[Swag.TestTag("golden")]
 #test
 {
+    let picture = isolatedScopeFixture("viewer.png")
+    defer discardIsolatedScopeFixture(picture)
     var host: Testing.HeadlessHost
     let workspace = testWorkspace(ref host)
     defer host.shutdown()
     host.theme.setLight()
     host.notify(.ThemeChanged)
-    workspace.openScene([scopeTestDataPath("sample.cpp"), scopeTestDataPath("viewer.png")], .SideBySide)
+    workspace.openScene([scopeTestDataPath("sample.cpp"), picture], .SideBySide)
     openViews(ref host, workspace)
     let window = workspace.activeDocument()
     headerFolder(window, .Names)

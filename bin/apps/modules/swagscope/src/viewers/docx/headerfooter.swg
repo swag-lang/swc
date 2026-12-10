@@ -12,22 +12,22 @@ struct HeaderFooterContent
 
 struct HeaderFooterReader
 {
-    html:                   String
-    paragraph:              String
-    paragraphFormat:        ParagraphFormat
-    runFormat:              RunFormat
-    styles:                 *const StyleCatalog
-    inParagraph:            bool
+    html:                  String
+    paragraph:             String
+    paragraphFormat:       ParagraphFormat
+    runFormat:             RunFormat
+    styles:                *const StyleCatalog
+    inParagraph:           bool
     inParagraphProperties: bool
-    inRun:                  bool
+    inRun:                 bool
     inRunProperties:       bool
-    inText:                 bool
-    inInstruction:          bool
-    fieldOpen:              bool
-    fieldResult:            bool
-    fieldInstruction:       String
-    fieldText:              String
-    limited:                bool
+    inText:                bool
+    inInstruction:         bool
+    fieldOpen:             bool
+    fieldResult:           bool
+    fieldInstruction:      String
+    fieldText:             String
+    limited:               bool
 }
 
 impl HeaderFooterReader
@@ -46,10 +46,10 @@ impl HeaderFooterReader
         else
         {
             .paragraph += .fieldText
-            .limited = true
+            .limited   = true
         }
 
-        .fieldOpen = false
+        .fieldOpen   = false
         .fieldResult = false
         .fieldInstruction.clear()
         .fieldText.clear()
@@ -76,17 +76,19 @@ impl HeaderFooterReader
 
         .html += "<p"
         let hasTabs = .paragraphFormat.tabCount and Utf8.contains(.paragraph, "<span data-docx-header-tab=\"true\"></span>")
-        var css = .paragraphFormat.css()
+        var css     = .paragraphFormat.css()
         if hasTabs
         {
             css += "display:flex;justify-content:space-between;"
         }
+
         if not css.isEmpty()
         {
             .html += " style=\""
             Package.appendHtmlEscaped(ref .html, css)
             .html += "\""
         }
+
         .html += ">"
         var content = String.from(.paragraph)
         if hasTabs
@@ -106,7 +108,11 @@ impl HeaderFooterReader
                 }
 
                 let at = offset + found
-                tabbed += content[offset until at]
+                if at > offset
+                {
+                    tabbed += content[offset until at]
+                }
+
                 tabbed += "</span><span>"
                 offset = at + marker.count
                 if offset == content.count
@@ -115,12 +121,14 @@ impl HeaderFooterReader
                     break
                 }
             }
+
             content = #move tabbed
         }
         else
         {
             content.replace("<span data-docx-header-tab=\"true\"></span>", "&emsp;")
         }
+
         .html += content
         .html += "</p>"
         .paragraph.clear()
@@ -136,11 +144,11 @@ impl HeaderFooterReader
 
     func parseWithStyles(source: string, styles: *const StyleCatalog)->HeaderFooterContent fail
     {
-        var scan  = Package.Scanner.create(source)
-        var token:  Package.Token
+        var scan   = Package.Scanner.create(source)
+        var token: Package.Token
         var reader = HeaderFooterReader{styles}
-        var theme = Package.OfficeTheme.defaults()
-        var roots = 0
+        var theme  = Package.OfficeTheme.defaults()
+        var roots  = 0
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -157,7 +165,7 @@ impl HeaderFooterReader
 
                 if token.isElement("p")
                 {
-                    reader.inParagraph = true
+                    reader.inParagraph     = true
                     reader.paragraphFormat = {}
                     if token.empty
                     {
@@ -170,7 +178,7 @@ impl HeaderFooterReader
                 }
                 else if token.isElement("r") and reader.inParagraph
                 {
-                    reader.inRun = true
+                    reader.inRun     = true
                     reader.runFormat = {}
                 }
                 else if token.isElement("rPr") and reader.inRun
@@ -213,7 +221,7 @@ impl HeaderFooterReader
                     let kind = token.attribute("fldCharType") orelse ""
                     if kind == "begin"
                     {
-                        reader.fieldOpen = true
+                        reader.fieldOpen   = true
                         reader.fieldResult = false
                         reader.fieldInstruction.clear()
                         reader.fieldText.clear()
@@ -234,8 +242,8 @@ impl HeaderFooterReader
                 else if token.isElement("fldSimple")
                 {
                     let instruction = token.attribute("instr") orelse ""
-                    reader.fieldOpen = not token.empty
-                    reader.fieldResult = not token.empty
+                    reader.fieldOpen        = not token.empty
+                    reader.fieldResult      = not token.empty
                     reader.fieldInstruction = instruction
                     reader.fieldText.clear()
                     if token.empty

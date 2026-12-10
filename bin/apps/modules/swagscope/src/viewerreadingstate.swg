@@ -14,8 +14,8 @@ struct ViewerScrollState
 // Paths contain child indices, never pointers into the retired window tree.
 struct ViewerReadingState
 {
-    viewer: String
-    query:  String
+    viewer:       String
+    query:        String
     fileIdentity: String
     #[Serialization.NoSerialize]
     useSavedViewer:         bool
@@ -45,10 +45,10 @@ struct ViewerReadingState
     volume:                 f32  = 1
     playbackRate:           f64  = 1
     subtitleDelay:          f64
-    epubChapter:            u64 = Swag.U64.Max
-    epubSourceOffset:       u64 = Swag.U64.Max
-    epubPositionVersion:    u32 // Version 1 stores source/text offsets, a line fraction, and start state.
-    epubTextOffset:         u64 = Swag.U64.Max
+    epubChapter:            u64  = Swag.U64.Max
+    epubSourceOffset:       u64  = Swag.U64.Max
+    epubPositionVersion:    u32     // Version 1 stores source/text offsets, a line fraction, and start state.
+    epubTextOffset:         u64  = Swag.U64.Max
     epubLineFraction:       f32
     epubAtStart:            bool
     epubPaged:              bool
@@ -85,8 +85,8 @@ impl ViewerReadingState
 
         // Old or changed resume records must not fall back to their pixel scroll positions.
         .scrolls.clear()
-        .epubChapter      = Swag.U64.Max
-        .epubSourceOffset = Swag.U64.Max
+        .epubChapter         = Swag.U64.Max
+        .epubSourceOffset    = Swag.U64.Max
         .epubPositionVersion = 0
         .epubTextOffset      = Swag.U64.Max
         .epubLineFraction    = 0
@@ -124,17 +124,17 @@ impl ViewerReadingState
     // Records what `session` shows, under the viewer `key` and the active `search`, before a reload.
     mtd capture(session: *ViewerSession, key, search: string)
     {
-        .viewer    = key
-        .query     = search
+        .viewer = key
+        .query  = search
         .fileIdentity.clear()
-        .epubChapter      = Swag.U64.Max
-        .epubSourceOffset = Swag.U64.Max
+        .epubChapter         = Swag.U64.Max
+        .epubSourceOffset    = Swag.U64.Max
         .epubPositionVersion = 0
         .epubTextOffset      = Swag.U64.Max
         .epubLineFraction    = 0
         .epubAtStart         = false
         .epubPaged           = false
-        .panelOpen = session.sidePanelButton?.isChecked orelse false
+        .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
@@ -168,9 +168,9 @@ impl ViewerReadingState
         case Viewers.Epub.Panel as view:
             if view.view and view.chapter < view.book.chapters.count
             {
-                var chapter = view.chapter
+                var chapter  = view.chapter
                 var position = view.view.readingPosition()
-                var paged = view.isPaged()
+                var paged    = view.isPaged()
                 if not view.resource.isEmpty()
                 {
                     // A marked note is a separate document, not a spine chapter. Resume at the
@@ -181,9 +181,9 @@ impl ViewerReadingState
                         let visit = view.history.backVisits[view.history.backVisits.count - index - 1]
                         if visit.resource.isEmpty() and visit.chapter < view.book.chapters.count
                         {
-                            chapter  = visit.chapter
-                            position = visit.position
-                            paged    = visit.paged
+                            chapter    = visit.chapter
+                            position   = visit.position
+                            paged      = visit.paged
                             foundSpine = true
                             break
                         }
@@ -192,15 +192,15 @@ impl ViewerReadingState
                     if not foundSpine
                     {
                         position = {}
-                        paged = false
+                        paged    = false
                     }
                 }
 
-                .fileIdentity    = view.fileIdentity
+                .fileIdentity     = view.fileIdentity
                 .epubChapter      = chapter
                 .epubSourceOffset = position.isValid() ? position.sourceByteOffset() :
                                     (view.resource.isEmpty() ? view.view.readingOffset() : Swag.U64.Max)
-                .epubPaged        = paged
+                .epubPaged = paged
                 if position.isValid()
                 {
                     .epubPositionVersion = 1
@@ -293,7 +293,9 @@ impl ViewerReadingState
         case Viewers.Epub.Panel as view:
             let precise = .epubPositionVersion == 1 and
                           (.epubAtStart or (.epubSourceOffset != Swag.U64.Max and .epubTextOffset != Swag.U64.Max)) and
-                          Math.isFinite(.epubLineFraction) and .epubLineFraction >= 0 and .epubLineFraction <= 1
+                          Math.isFinite(.epubLineFraction) and
+                          .epubLineFraction >= 0 and
+                          .epubLineFraction <= 1
             view.prepareResume(.epubChapter,
                                .epubSourceOffset,
                                .fileIdentity,

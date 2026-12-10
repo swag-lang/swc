@@ -17,7 +17,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.internet-governance.docx"))
-    let style = Docx.readingStyle(ref document)
+    let style    = Docx.readingStyle(ref document)
     Swag.require(document.paragraphs == 1922 and document.tables == 5)
     Swag.require(style.maxContentWidth > 793 and style.maxContentWidth < 794)
     Swag.require(Utf8.contains(document.html, "The WGIG held four meetings in Geneva"))
@@ -28,7 +28,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(document.html, "letter-spacing:5.00pt;"))
     Swag.require(Utf8.contains(document.html, "<aside class=\"docx-footnotes\"><hr>"))
     Swag.require(Utf8.contains(document.html, "Introduction"))
-    Swag.require(not document.stylesSimplified and not document.footnotesSimplified and not document.sectionLayoutSimplified)
+    Swag.require(not document.stylesSimplified and
+                 not document.footnotesSimplified and
+                 not document.sectionLayoutSimplified)
     Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
 }
 
@@ -93,7 +95,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.sections.docx"))
-    let style = Docx.readingStyle(ref document)
+    let style    = Docx.readingStyle(ref document)
     Swag.require(document.pageWidth > 9000 and document.pageWidth < 10000)
     Swag.require(Math.abs(style.maxContentWidth - cast(f32, document.pageWidth) / 15) < 0.1)
 }

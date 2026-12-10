@@ -1843,9 +1843,9 @@ SWC_TEST_END()
 // clear, so the shift runs at 32 bits and the widening is a copy.
 SWC_TEST_BEGIN(InstCombine_ByteShiftRightOfZeroExtendedLoad_DropsWidening)
 {
-    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
-    constexpr MicroReg byte  = MicroReg::virtualIntReg(2);
-    constexpr MicroReg wide  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg byte = MicroReg::virtualIntReg(2);
+    constexpr MicroReg wide = MicroReg::virtualIntReg(3);
     MicroBuilder       builder(ctx);
 
     builder.emitLoadZeroExtendRegMem(byte, base, 8, MicroOpBits::B32, MicroOpBits::B8);
@@ -1865,9 +1865,9 @@ SWC_TEST_END()
 // A byte loaded without extension has unknown bits above it: the shift and the widening stay.
 SWC_TEST_BEGIN(InstCombine_ByteShiftRightOfPartialLoad_KeepsWidening)
 {
-    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
-    constexpr MicroReg byte  = MicroReg::virtualIntReg(2);
-    constexpr MicroReg wide  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg byte = MicroReg::virtualIntReg(2);
+    constexpr MicroReg wide = MicroReg::virtualIntReg(3);
     MicroBuilder       builder(ctx);
 
     builder.emitLoadRegMem(byte, base, 8, MicroOpBits::B8);

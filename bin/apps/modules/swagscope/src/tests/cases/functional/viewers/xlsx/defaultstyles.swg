@@ -72,7 +72,7 @@ using Core, Gui, Gui.Testing, Viewers
                  Case{{4, 4}, 0xFFFFD284}, Case{{5, 1}, 0xFFA9DFC2}]
     for item in cases
     {
-        let rect = grid.cellRect(item.address, item.address)
+        let rect  = grid.cellRect(item.address, item.address)
         let point = grid.localToSurface(Math.Point{rect.right() - 3, rect.y + 3})
         Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == item.color)
     }

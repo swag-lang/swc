@@ -23,7 +23,7 @@ using Core, Viewers
     entries[0].name = "word/document.xml"
     entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ins w:id="2"/></w:numPr></w:pPr><w:r><w:t>Ordinary paragraph</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
     entries[0].packed = entries[0].plain
-    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("<Relationships/>")
     entries[1].packed = entries[1].plain
     let path = Gui.Testing.tempFilePath("scope-word-tracked-numpr-", ".docx")

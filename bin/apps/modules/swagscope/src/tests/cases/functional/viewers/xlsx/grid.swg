@@ -130,16 +130,16 @@ using Core, Gui, Gui.Testing, Viewers
                    <row r='2'><c r='A2' t='inlineStr'><is><t>With &quot;quote&quot;</t></is></c><c r='B2'><v>5</v></c></row>
                  </sheetData></worksheet>
                  """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
-    let panel = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap panel.grid
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
 
     grid.selectAddress({0, 0})
     var right = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
-    var down = KeyEvent{kind: .Pressed, key: .Down, modifiers: .Shift}
+    var down  = KeyEvent{kind: .Pressed, key: .Down, modifiers: .Shift}
     grid.sendEvent(ref right)
     grid.sendEvent(ref down)
     Swag.require(grid.selected.label() == "C2" and grid.hasRectangle())
@@ -158,7 +158,7 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
-    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(0)
 
     let local = expect panel.cellDestination("$b$3")
@@ -205,7 +205,7 @@ using Core, Gui, Gui.Testing, Viewers
           </sheetData>
         </worksheet>
         """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
     var host: HeadlessHost
@@ -234,7 +234,7 @@ using Core, Gui, Gui.Testing, Viewers
           </sheetData>
         </worksheet>
         """
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
     var host: HeadlessHost
@@ -368,12 +368,11 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(grid.toolTip.isEmpty(), grid.toolTip)
 }
 
-
 // A frozen title can spill across matching empty cells without crossing the pane or overwriting data.
 #test
 {
     let source = "<worksheet><sheetViews><sheetView workbookViewId='0'><pane xSplit='4' ySplit='1' topLeftCell='E2' state='frozen'/></sheetView></sheetViews><cols><col min='1' max='6' width='8' customWidth='1'/></cols><sheetData><row r='1'><c r='A1' t='inlineStr'><is><t>West</t></is></c><c r='B1'/><c r='C1' s='0' t='inlineStr'><is><t>A long centered\n\tworksheet title</t></is></c><c r='D1'/><c r='E1'/><c r='F1' t='inlineStr'><is><t>East</t></is></c></row></sheetData></worksheet>"
-    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
@@ -415,7 +414,6 @@ using Core, Gui, Gui.Testing, Viewers
     }
 }
 
-
 // Solid fills cover worksheet rules in all panes, with authored borders still painted above them.
 #test
 {
@@ -433,17 +431,18 @@ using Core, Gui, Gui.Testing, Viewers
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
 
-    let cyan = Pixel.Color.fromArgb(0xFFCCFFFF)
-    let red  = Pixel.Color.fromArgb(0xFFCC0000)
+    let cyan   = Pixel.Color.fromArgb(0xFFCCFFFF)
+    let red    = Pixel.Color.fromArgb(0xFFCC0000)
     var filled = grid.styles.look(0)
-    filled.fill            = cyan.argb
-    grid.styles.styles[0]  = filled
-    filled.edges[1].color  = red.argb
-    filled.edges[1].width  = 2
-    grid.styles.styles[1]  = filled
+    filled.fill = cyan.argb
+    grid.styles.styles[0] = filled
+    filled.edges[1].color = red.argb
+    filled.edges[1].width = 2
+    grid.styles.styles[1] = filled
     grid.selectAddress({5, 6}, reveal: false)
 
     let frame = host.render(window)
+
     func colorAt(frame: *const Pixel.Image, grid: *Xlsx.Grid, point: Math.Point)->Pixel.Color
     {
         let surface = grid.localToSurface(point)

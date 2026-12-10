@@ -22,7 +22,7 @@ struct PieLabels
 func readPieLabels(scan: *Package.Scanner)->PieLabels
 {
     var labels = PieLabels{present: true}
-    var depth = 1_u32
+    var depth  = 1_u32
     var token: Package.Token
     while scan.next(ref token)
     {
@@ -38,7 +38,7 @@ func readPieLabels(scan: *Package.Scanner)->PieLabels
         {
             if depth == 1
             {
-                let value = token.attribute("val")
+                let value   = token.attribute("val")
                 let enabled = value != "0" and value != "false"
                 if token.isElement("showVal")
                 {
@@ -85,7 +85,7 @@ private func drawPieSlice(painter: *Painter, center: Math.Vector2, inner, outer,
 
     let segments = cast(u32, Math.clamp(Math.ceil(Math.sqrt(outer) * sweep), 3, 160))
     var path: LinePath
-    let origin = piePoint(center, outer, start, vertical)
+    let origin   = piePoint(center, outer, start, vertical)
     path.start(origin.x, origin.y)
     for step in 1 until segments + 1
     {
@@ -116,8 +116,7 @@ private struct PieProjection
     depth:    f32
 }
 
-private func paintPieWall(painter: *Painter, center: Math.Vector2, radius: f32, projection: PieProjection,
-                          start, end: f32, brush: Brush)
+private func paintPieWall(painter: *Painter, center: Math.Vector2, radius: f32, projection: PieProjection, start, end: f32, brush: Brush)
 {
     let sweep = end - start
     if sweep <= 0.0001
@@ -127,7 +126,7 @@ private func paintPieWall(painter: *Painter, center: Math.Vector2, radius: f32, 
 
     let segments = cast(u32, Math.clamp(Math.ceil(Math.sqrt(radius) * sweep), 3, 160))
     var path: LinePath
-    let origin = piePoint(center, radius, start, projection.vertical)
+    let origin   = piePoint(center, radius, start, projection.vertical)
     path.start(origin.x, origin.y)
     for step in 1 until segments + 1
     {
@@ -145,8 +144,7 @@ private func paintPieWall(painter: *Painter, center: Math.Vector2, radius: f32, 
     painter.fillPath(ref path, brush)
 }
 
-private func paintPieFront(painter: *Painter, center: Math.Vector2, radius: f32, projection: PieProjection,
-                           start, end: f32, color: Color, gradient: maybe *const ChartGradient)
+private func paintPieFront(painter: *Painter, center: Math.Vector2, radius: f32, projection: PieProjection, start, end: f32, color: Color, gradient: maybe *const ChartGradient)
 {
     var brush = Brush.createSolid(Color.darker(color, 0.21))
     let outer = Math.Rectangle{center.x - radius, center.y, 2 * radius, radius * projection.vertical + projection.depth}
@@ -159,7 +157,7 @@ private func paintPieFront(painter: *Painter, center: Math.Vector2, radius: f32,
     {
         let front = Math.ConstF32.Pi * (0.5 + 2.0 * cast(f32, cycle))
         let first = Math.max(start, front)
-        let last = Math.min(end, front + Math.ConstF32.Pi)
+        let last  = Math.min(end, front + Math.ConstF32.Pi)
         if last > first
         {
             paintPieWall(painter, center, radius, projection, first, last, brush)
@@ -169,13 +167,13 @@ private func paintPieFront(painter: *Painter, center: Math.Vector2, radius: f32,
 
 private struct PieSlice
 {
-    center: Math.Vector2
-    first:  f32
-    last:   f32
-    color:  Color
+    center:   Math.Vector2
+    first:    f32
+    last:     f32
+    color:    Color
     fraction: f64
-    value:  f64
-    index:  u64
+    value:    f64
+    index:    u64
     gradient: maybe *const ChartGradient
 }
 
@@ -212,8 +210,7 @@ impl WorksheetChart
         return Color.fromArgb(series.color ? series.color : .pieColors[0])
     }
 
-    private mtd const paintPieRing(painter: *Painter, center: Math.Vector2, series: *const WorksheetChartSeries,
-                                   inner, outer, explosionScale: f32, font: *Font, projection: PieProjection)
+    private mtd const paintPieRing(painter: *Painter, center: Math.Vector2, series: *const WorksheetChartSeries, inner, outer, explosionScale: f32, font: *Font, projection: PieProjection)
     {
         var largest = 0_f64
         for value in series.values where Math.isFinite(value)
@@ -232,27 +229,28 @@ impl WorksheetChart
             sum += Math.abs(value) / largest
         }
 
-        let labels = series.pieLabels.present ? series.pieLabels : .pieLabels
-        let rotation = Math.Angle.fromDegrees(cast(f32, (.pieRotation + (.pie == .Depth ? .depthRotation : 0)) % 360)).radians
-        var accumulated = 0_f64
+        let labels        = series.pieLabels.present ? series.pieLabels : .pieLabels
+        let rotation      = Math.Angle.fromDegrees(cast(f32, (.pieRotation + (.pie == .Depth ? .depthRotation : 0)) % 360)).radians
+        var accumulated   = 0_f64
         var slices: Array!{PieSlice}
         var gradientIndex = 0_u64
         for value, index in series.values where value and Math.isFinite(value)
         {
             let fraction = (Math.abs(value) / largest) / sum
-            let start = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
+            let start    = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
             accumulated += fraction
-            let end = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
+            let end       = rotation + Math.ConstF32.TwoPi * cast(f32, accumulated)
             let direction = (start + end) / 2
-            let authored = index < series.explosions.count and series.explosions[index] != Swag.U32.Max ?
-                           series.explosions[index] : series.explosion
-            let offset = explosionScale * cast(f32, authored) / 100
+            let authored  = index < series.explosions.count and series.explosions[index] != Swag.U32.Max ?
+                            series.explosions[index] : series.explosion
+            let offset      = explosionScale * cast(f32, authored) / 100
             let sliceCenter = piePoint(center, offset, direction, projection.vertical)
-            let color = .pieColor(series, index)
+            let color       = .pieColor(series, index)
             while gradientIndex < series.pointGradients.count and series.pointGradients[gradientIndex].index < index
             {
                 gradientIndex += 1
             }
+
             let gradient = gradientIndex < series.pointGradients.count and series.pointGradients[gradientIndex].index == index ?
                            ref series.pointGradients[gradientIndex].gradient : null
             slices.add({sliceCenter, start, end, color, fraction, value, index, gradient})
@@ -268,10 +266,10 @@ impl WorksheetChart
 
         for ref slice in slices
         {
-            let direction = (slice.first + slice.last) / 2
+            let direction  = (slice.first + slice.last) / 2
             let flatHeight = outer * projection.vertical
-            let bounds = Math.Rectangle{slice.center.x - outer, slice.center.y - flatHeight, outer * 2, flatHeight * 2}
-            let brush = slice.gradient ? slice.gradient.brush(bounds) : Brush.createSolid(slice.color)
+            let bounds     = Math.Rectangle{slice.center.x - outer, slice.center.y - flatHeight, outer * 2, flatHeight * 2}
+            let brush      = slice.gradient ? slice.gradient.brush(bounds) : Brush.createSolid(slice.color)
             if inner > 0 and slice.last - slice.first >= Math.ConstF32.TwoPi - 0.0001
             {
                 drawPieSlice(painter, slice.center, inner, outer, slice.first, direction, projection.vertical, brush)
@@ -291,18 +289,21 @@ impl WorksheetChart
                     {
                         label += " "
                     }
+
                     label += .valueLabel(slice.value)
                 }
+
                 if labels.percent
                 {
                     if not label.isEmpty()
                     {
                         label += " "
                     }
+
                     label += NumberFormat.builtIn(9).format(generalNumber(slice.fraction)).text
                 }
 
-                let position = piePoint(slice.center, (inner + outer) * 0.5 + (outer - inner) * 0.14, direction, projection.vertical)
+                let position  = piePoint(slice.center, (inner + outer) * 0.5 + (outer - inner) * 0.14, direction, projection.vertical)
                 let available = (outer - inner) * Math.min(1.6_f32, (slice.last - slice.first))
                 if Painter.measureStringSnapped(label, font) <= available
                 {
@@ -319,25 +320,25 @@ impl WorksheetChart
             return
         }
 
-        let ink = Color.fromArgb(0xFF3F3F3F)
+        let ink        = Color.fromArgb(0xFF3F3F3F)
         let titleSpace = .paintWrappedTitle(painter, bounds, titleFont, ink)
-        let body = Math.Rectangle{bounds.x + 10, bounds.y + titleSpace, bounds.width - 20, bounds.height - titleSpace - 10}
+        let body       = Math.Rectangle{bounds.x + 10, bounds.y + titleSpace, bounds.width - 20, bounds.height - titleSpace - 10}
         if body.isEmpty()
         {
             return
         }
 
         let ringCount = .pie == .Doughnut ? .series.count : 1
-        var count = 0_u64
+        var count     = 0_u64
         for index in 0 until ringCount
         {
             count = Math.max(count, .series[index].values.count)
         }
 
         let rowHeight = labelFont.height + 5
-        var disk = body
+        var disk      = body
         var legend: Math.Rectangle
-        var columns = 1_u64
+        var columns   = 1_u64
         if .legend and count
         {
             var textWidth = 0_f32
@@ -349,7 +350,7 @@ impl WorksheetChart
             let side = .legendPosition == 'l'_u8 or .legendPosition == 'r'_u8
             if side
             {
-                let width = Math.min(textWidth + 26, body.width * 0.38)
+                let width  = Math.min(textWidth + 26, body.width * 0.38)
                 let height = Math.min(cast(f32, count) * rowHeight, body.height)
                 legend = {.legendPosition == 'l'_u8 ? body.x : body.right() - width,
                           body.y + (body.height - height) / 2, width, height}
@@ -362,10 +363,10 @@ impl WorksheetChart
             else
             {
                 columns = Math.min(count, cast(u64, Math.max(Math.floor(body.width / (textWidth + 26)), 1)))
-                let rows = (count + columns - 1) / columns
+                let rows   = (count + columns - 1) / columns
                 let height = Math.min(cast(f32, rows) * rowHeight, body.height * 0.35)
-                let width = Math.min(body.width, cast(f32, columns) * (textWidth + 26))
-                legend = {body.horzCenter() - width * 0.5, .legendPosition == 't'_u8 ? body.y : body.bottom() - height, width, height}
+                let width  = Math.min(body.width, cast(f32, columns) * (textWidth + 26))
+                legend      = {body.horzCenter() - width * 0.5, .legendPosition == 't'_u8 ? body.y : body.bottom() - height, width, height}
                 disk.height -= height
                 if .legendPosition == 't'_u8
                 {
@@ -381,6 +382,7 @@ impl WorksheetChart
             projection.vertical = Math.clamp(Math.sin(Math.Angle.fromDegrees(.depthAngle).radians), 0.12, 1)
             depthRatio = .depthPercent * 0.002
         }
+
         let room = Math.min(disk.width * 0.5, disk.height / (2 * projection.vertical + depthRatio))
         var largestExplosion = 0_u32
         for index in 0 until ringCount
@@ -400,8 +402,8 @@ impl WorksheetChart
         }
 
         projection.depth = depthRatio * radius
-        let center = Math.Vector2{disk.horzCenter(), disk.vertCenter() - projection.depth * 0.5}
-        let hole = .pie == .Doughnut ? radius * cast(f32, .pieHole) / 100 : 0
+        let center    = Math.Vector2{disk.horzCenter(), disk.vertCenter() - projection.depth * 0.5}
+        let hole      = .pie == .Doughnut ? radius * cast(f32, .pieHole) / 100 : 0
         let thickness = (radius - hole) / cast(f32, ringCount)
         for index in 0 until ringCount
         {
@@ -422,8 +424,8 @@ impl WorksheetChart
         {
             let row = index / columns
             let col = index % columns
-            let x = legend.x + cast(f32, col) * columnWidth + 5
-            let y = legend.y + (cast(f32, row) + 0.5) * rowHeight
+            let x   = legend.x + cast(f32, col) * columnWidth + 5
+            let y   = legend.y + (cast(f32, row) + 0.5) * rowHeight
             painter.fillRect(x, y - 4, 8, 8, .pieColor(ref .series[0], index))
             painter.drawString(x + 13, labelFont.opticalLineTop(y), .pieCategory(index), labelFont, ink)
         }

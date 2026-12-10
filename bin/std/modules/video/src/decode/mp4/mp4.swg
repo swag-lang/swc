@@ -1983,7 +1983,7 @@ impl IDecoder for Decoder
         var frames: Array!{FrameEntry}
         var times:  Array!{s64}
         var presentationEndTime = Swag.S64.Min
-        var videoOrigin = 0_s64
+        var videoOrigin         = 0_s64
         if layout.hasVideo
         {
             if layout.hasFragments
@@ -2090,6 +2090,7 @@ impl IDecoder for Decoder
                     {
                         start -= cast(f64, videoOrigin) / layout.track.timescale
                     }
+
                     var trim = 0_u64
                     if start < 0
                     {

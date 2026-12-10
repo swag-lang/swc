@@ -90,8 +90,7 @@ struct ComboBox
     aniText:   BlendColor     // Color animation of the label.
 }
 
-private func paintComboBoxFrame(theme: *Theme, painter: *Painter, fieldRect: Math.Rectangle, fill, border: Color,
-                                strong, transparent: bool)
+private func paintComboBoxFrame(theme: *Theme, painter: *Painter, fieldRect: Math.Rectangle, fill, border: Color, strong, transparent: bool)
 {
     let rects = ref theme.rects
     if not transparent
@@ -207,8 +206,7 @@ impl IWnd for ComboBox
         let framed = .popup != null or (not .quietCell and (not .flags.has(.Flat) or .isHot))
         if framed
         {
-            paintComboBoxFrame(theme, painter, fieldRect, .aniBk.cur(), .aniBorder.cur(),
-                               not bc.isDisabled and .popup != null, .flags.has(.TransparentBackground))
+            paintComboBoxFrame(theme, painter, fieldRect, .aniBk.cur(), .aniBorder.cur(), not bc.isDisabled and .popup != null, .flags.has(.TransparentBackground))
         }
 
         let textInset = .quietCell ? metrics.property_FieldGap : metrics.comboBox_Padding
@@ -772,13 +770,13 @@ impl ComboBox
     func paintCompactDropDown(theme: *Theme, painter: *Painter, field: Math.Rectangle, ground: Color, hot, applied: bool)
     {
         let inset = theme.metrics.comboBox_SegmentInset
-        let size = Math.min(theme.metrics.chevron_Size, Math.min(field.width, field.height) - inset * 2)
+        let size  = Math.min(theme.metrics.chevron_Size, Math.min(field.width, field.height) - inset * 2)
         if size <= 0
         {
             return
         }
 
-        let colors = ref theme.colors
+        let colors     = ref theme.colors
         var background = ground
         if hot
         {
@@ -789,7 +787,7 @@ impl ComboBox
 
         let icon = theme.icon(applied ? .Filter : .ChevronDown, size)
         let base = applied ? colors.arc : hot ? colors.comboBox_HotText : colors.faintText
-        let ink = base.ensuredContrast(background, applied ? 4.5 : 3.0)
+        let ink  = base.ensuredContrast(background, applied ? 4.5 : 3.0)
         paintComboBoxGlyph(painter, icon, {field.horzCenter(), field.vertCenter()}, ink)
     }
 

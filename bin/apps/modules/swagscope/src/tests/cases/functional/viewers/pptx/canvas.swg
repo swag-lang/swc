@@ -72,17 +72,17 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     Swag.require(hasSerifCaption)
-    var hasDiamond = false
-    var hasTriangle = false
-    var hasStar = false
-    var hasFourPointStar = false
+    var hasDiamond           = false
+    var hasTriangle          = false
+    var hasStar              = false
+    var hasFourPointStar     = false
     var hasFlowchartTriangle = false
     for shape in deck.slides[9].shapes
     {
-        hasDiamond  = hasDiamond or shape.diamond
-        hasTriangle = hasTriangle or shape.triangle
-        hasStar     = hasStar or shape.star5
-        hasFourPointStar = hasFourPointStar or shape.star4
+        hasDiamond           = hasDiamond or shape.diamond
+        hasTriangle          = hasTriangle or shape.triangle
+        hasStar              = hasStar or shape.star5
+        hasFourPointStar     = hasFourPointStar or shape.star4
         hasFlowchartTriangle = hasFlowchartTriangle or shape.flowChartExtract
     }
 
@@ -115,17 +115,24 @@ using Core, Gui, Gui.Testing, Viewers
 // Real slide annotation braces retain their preset geometry and theme stroke.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
     let dataMatrix = ref deck.slides[12]
     Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
-    var braces = 0_u32
+    var braces           = 0_u32
     var horizontalBraces = 0_u32
-    var autofitShapes = 0_u32
+    var autofitShapes    = 0_u32
     for shape in dataMatrix.shapes
     {
         braces += shape.rightBrace ? 1 : 0
-        horizontalBraces += shape.rightBrace and (shape.rotation == 90 or shape.rotation == 270 or shape.rotation == -90 or shape.rotation == -270) ? 1 : 0
-        if shape.fontScaleSet and shape.fontScale == 92_500 and shape.lineSpacingReductionSet and shape.lineSpacingReduction == 20_000
+        horizontalBraces += shape.rightBrace and
+                            (shape.rotation == 90 or
+                             shape.rotation == 270 or
+                             shape.rotation == -90 or
+                             shape.rotation == -270) ? 1 : 0
+        if shape.fontScaleSet and
+           shape.fontScale == 92_500 and
+           shape.lineSpacingReductionSet and
+           shape.lineSpacingReduction == 20_000
         {
             autofitShapes += 1
         }
@@ -141,7 +148,7 @@ using Core, Gui, Gui.Testing, Viewers
 // The licensed Euclidean-distance slide retains both native tables and reports its OLE plot.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck      = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
     let euclidean = ref deck.slides[49]
     Swag.require(Utf8.contains(euclidean.title, "Euclidean Distance"))
     var tables = 0_u32
@@ -156,7 +163,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A licensed lecture slide keeps its green heading band and nested text content.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
     let exclusions = ref deck.slides[6]
     Swag.require(Utf8.contains(exclusions.title, "What is not Cluster Analysis"))
     Swag.require(not exclusions.simplified)
@@ -169,7 +176,7 @@ using Core, Gui, Gui.Testing, Viewers
 // A licensed embedded diagram retains its authored DrawingML top and bottom crop.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let deck    = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
     let cropped = ref deck.slides[18]
     Swag.require(Utf8.contains(cropped.title, "Contiguous and Density-based Clusters") and not cropped.simplified)
     var pictures = 0_u32
@@ -198,14 +205,16 @@ using Core, Gui, Gui.Testing, Viewers
 
     let distances = ref deck.slides[52]
     Swag.require(Utf8.contains(distances.title, "Minkowski"))
-    var tables = 0_u32
+    var tables       = 0_u32
     var styledTables = 0_u32
-    var imageTables = 0_u32
-    var sizedTables = 0_u32
+    var imageTables  = 0_u32
+    var sizedTables  = 0_u32
     for shape in distances.shapes where Utf8.contains(shape.html, "<table")
     {
         tables += 1
-        if Utf8.contains(shape.html, "background-color:#156082") and Utf8.contains(shape.html, "color:#FFFFFF") and Utf8.contains(shape.html, "background-color:#E8E8E8")
+        if Utf8.contains(shape.html, "background-color:#156082") and
+           Utf8.contains(shape.html, "color:#FFFFFF") and
+           Utf8.contains(shape.html, "background-color:#E8E8E8")
         {
             styledTables += 1
         }
@@ -221,13 +230,17 @@ using Core, Gui, Gui.Testing, Viewers
         }
     }
 
-    Swag.require(tables == 4 and styledTables == 4 and imageTables == 3 and sizedTables == 4 and not distances.simplified)
+    Swag.require(tables == 4 and
+                 styledTables == 4 and
+                 imageTables == 3 and
+                 sizedTables == 4 and
+                 not distances.simplified)
 }
 
 // The licensed Noise slide keeps its cached charts visible beside the supported arrow preset.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck  = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
     let noise = ref deck.slides[23]
     Swag.require(Utf8.contains(noise.title, "Noise") and not noise.simplified)
     var arrows = 0_u32
@@ -259,7 +272,6 @@ using Core, Gui, Gui.Testing, Viewers
     let canvas = noise.canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 20%,68% 20%,68% 0,100% 50%"))
 }
-
 
 // Navigation, outline selection and text mode keep the current slide and fit authored aspect.
 #test

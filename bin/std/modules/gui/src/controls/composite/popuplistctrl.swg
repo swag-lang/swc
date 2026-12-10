@@ -409,7 +409,7 @@ private impl PopupListView
             return
         }
 
-        let scroll = .list.scrollWnd
+        let scroll     = .list.scrollWnd
         let viewHeight = scroll.paddedClientRect().height
         if viewHeight <= 0
         {
@@ -423,7 +423,7 @@ private impl PopupListView
         }
 
         let position = scroll.scrollPosition()
-        let bottom = top + .list.itemHeight
+        let bottom   = top + .list.itemHeight
         if top < position.y
         {
             scroll.setScrollPos(position.x, top)

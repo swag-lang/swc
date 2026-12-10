@@ -1521,15 +1521,15 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     {
         struct PieceCopy
         {
-            MicroInstrRef vector  = MicroInstrRef::invalid();
-            MicroInstrRef partner = MicroInstrRef::invalid();
+            MicroInstrRef vector    = MicroInstrRef::invalid();
+            MicroInstrRef partner   = MicroInstrRef::invalid();
             bool          intoFrame = true;
         };
         struct RecordSplit
         {
-            uint64_t                                lo = 0;
+            uint64_t                                      lo = 0;
             SmallVector<std::pair<uint64_t, uint32_t>, 8> pieces;
-            SmallVector<PieceCopy, 4>               copies;
+            SmallVector<PieceCopy, 4>                     copies;
         };
         SmallVector<RecordSplit> recordSplits;
         SmallVector<uint64_t>    handled;
@@ -1553,9 +1553,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 RecordSplit split;
                 split.lo = lo;
                 SmallVector<std::pair<uint64_t, uint32_t>, 8> scalars;
-                bool     usable      = true;
-                bool     hasRead     = false;
-                uint64_t usedHi      = lo;
+                bool                                          usable  = true;
+                bool                                          hasRead = false;
+                uint64_t                                      usedHi  = lo;
                 visitOverlappingSlots(lo, hi, [&](const uint64_t, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                     {
@@ -1640,7 +1640,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                             usable = false;
                             break;
                         }
-                        usedHi = std::max(usedHi, innerHi);
+                        usedHi     = std::max(usedHi, innerHi);
                         bool known = false;
                         for (const auto& [scalarOffset, scalarWidth] : scalars)
                         {
@@ -1663,8 +1663,8 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     continue;
 
                 std::ranges::sort(scalars);
-                uint64_t cursor = lo;
-                const auto fill = [&](const uint64_t to) {
+                uint64_t   cursor = lo;
+                const auto fill   = [&](const uint64_t to) {
                     while (cursor < to)
                     {
                         uint32_t width = 8;

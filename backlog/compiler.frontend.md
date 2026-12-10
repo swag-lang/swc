@@ -181,3 +181,15 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   source.
 - Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
   reports its origin and a long loop shows no failure.
+
+### compiler.frontend.016 — An imported comparison constraint once faulted at compile time
+
+- Evidence: the Windows Release compiler building `aoc2018` with `-bc devmode` raised
+  `EXCEPTION_ACCESS_VIOLATION` on a read at `0x2c` inside the imported `core.dll`. The
+  semantic job was evaluating `Reflection.canCompare(T)` in the generated `sort.swg`
+  API. A focused smoke, four forced builds and a complete examples smoke succeeded.
+- Next: compare a reused Core dependency with a fresh publication under one and several
+  compiler workers. If the fault recurs, preserve the generated API and DLL and locate
+  the failing instruction before reducing the constraint to a workspace fixture.
+- Done when: a bounded reproducer identifies the cause, and its regression test passes
+  repeatedly under the Release and DevMode compilers.

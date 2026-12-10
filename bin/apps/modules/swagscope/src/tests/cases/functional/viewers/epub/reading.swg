@@ -6,12 +6,13 @@ using Core, Gui, Pixel, Viewers
 func rightToLeftEpub()->String
 {
     const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package = """<package><metadata/><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="one"/></spine></package>"""
+    const Package   = """<package><metadata/><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="one"/></spine></package>"""
     var chapter: String = "<html><body>"
     for index in 30
     {
         chapter += Format.toString("<p>Paragraph %. A little air makes the chapter pleasant to read.</p>", index)
     }
+
     chapter += "</body></html>"
     let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
@@ -25,7 +26,7 @@ func rightToLeftEpub()->String
 func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 {
     let rect = panel.surfaceRect()
-    var pt = Math.Point{rect.x + x, rect.vertCenter()}
+    var pt   = Math.Point{rect.x + x, rect.vertCenter()}
     panel.surface!.surfaceToScreen(ref pt)
     return pt
 }
@@ -148,7 +149,9 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
     Swag.require(paged != null and not paged.disabled)
     paged.run!()
     Swag.require(panel.isPaged() and panel.view!.pageCount() > 1 and panel.chapter == 0)
-    Swag.require(panel.steps.unit == .Page and panel.steps.ordinal == 0 and panel.steps.totalSteps == panel.view!.pageCount())
+    Swag.require(panel.steps.unit == .Page and
+                 panel.steps.ordinal == 0 and
+                 panel.steps.totalSteps == panel.view!.pageCount())
     Swag.require(not panel.previousButton.isEnabled() and panel.nextButton.isEnabled())
 
     panel.turn(1)

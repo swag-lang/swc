@@ -45,8 +45,10 @@ internal func validationWorkbookVariant()->String
     let rule   = unwrap sheet.validationAt({1, 1})
     let values = rule.inlineValues()
     Swag.require(values.count == 4 and values[0] == "Dairy" and values[2] == "Grain" and values[3] == "A&B")
-    Swag.require(sheet.validationAt({6, 1}) == rule and not sheet.validationAt({2, 1}) and not sheet.validationAt({3, 1}))
-    let extended = unwrap sheet.validationAt({7, 2})
+    Swag.require(sheet.validationAt({6, 1}) == rule and
+                 not sheet.validationAt({2, 1}) and
+                 not sheet.validationAt({3, 1}))
+    let extended       = unwrap sheet.validationAt({7, 2})
     let extendedValues = extended.inlineValues()
     Swag.require(sheet.rowCount == 8 and extendedValues.count == 2 and extendedValues[1] == "He said \"blue\"")
 
@@ -64,14 +66,15 @@ internal func validationWorkbookVariant()->String
 
         let menu = unwrap host.capturedPopupMenu()
         Swag.require(menu.items.count == 5)
-        let dairy = unwrap menu.items[1]
-        let grain = unwrap menu.items[3]
+        let dairy     = unwrap menu.items[1]
+        let grain     = unwrap menu.items[3]
         let ampersand = unwrap menu.items[4]
         Swag.require(dairy.name.text == "Dairy" and grain.name.text == "Grain" and ampersand.name.text == "A&B")
         Swag.require(dairy.disabled and grain.disabled)
         deref captured += 1
         Swag.require(host.dismissPopupMenu())
     }
+
     var key = KeyEvent{kind: .Pressed, key: .Down, modifiers: .Alt}
     grid.sendEvent(ref key)
     Swag.require(captured == 1)
@@ -98,7 +101,7 @@ internal func validationWorkbookVariant()->String
     let listSheet = values.moveToString()
     struct Part {name: string; xml: string}
     let parts: [6] Part = [
-        {"xl/workbook.xml", """
+        {"xl/workbook.xml",                     """
             <workbook>
               <sheets><sheet name="Report" id="r"/><sheet name="List data" id="s" state="hidden"/></sheets>
               <definedNames>
@@ -109,12 +112,12 @@ internal func validationWorkbookVariant()->String
                 <definedName name="Cycle">cycle</definedName>
               </definedNames>
             </workbook>"""},
-        {"xl/_rels/workbook.xml.rels", """
+        {"xl/_rels/workbook.xml.rels",          """
             <Relationships>
               <Relationship Id="r" Type="local/worksheet" Target="worksheets/report.xml"/>
               <Relationship Id="s" Type="local/worksheet" Target="worksheets/source.xml"/>
             </Relationships>"""},
-        {"xl/worksheets/report.xml", """
+        {"xl/worksheets/report.xml",            """
             <worksheet>
               <sheetData><row r="3"><c r="B3" t="inlineStr"><is><t>Region 48</t></is></c></row></sheetData>
               <dataValidations>
@@ -125,9 +128,9 @@ internal func validationWorkbookVariant()->String
                 <dataValidation type="list" sqref="B6"><formula1>Cycle</formula1></dataValidation>
               </dataValidations>
             </worksheet>"""},
-        {"xl/worksheets/source.xml", listSheet},
+        {"xl/worksheets/source.xml",            listSheet},
         {"xl/worksheets/_rels/source.xml.rels", "<Relationships><Relationship Id='t' Type='local/table' Target='../tables/regions.xml'/></Relationships>"},
-        {"xl/tables/regions.xml", "<table name='ReportRegions' ref='D1:D54' totalsRowCount='1'><tableColumns><tableColumn id='1' name='Region'/></tableColumns></table>"}]
+        {"xl/tables/regions.xml",               "<table name='ReportRegions' ref='D1:D54' totalsRowCount='1'><tableColumns><tableColumn id='1' name='Region'/></tableColumns></table>"}]
     var entries: Array!{ZipFixtureEntry}
     for ref part in parts
     {
@@ -150,9 +153,13 @@ internal func validationWorkbookVariant()->String
     let scoped = unwrap sheet.validationAt({1, 1})
     let table  = unwrap sheet.validationAt({2, 1})
     let direct = unwrap sheet.validationAt({3, 1})
-    Swag.require(scoped.vector.sheet == 1 and scoped.vector.rows == 2 and scoped.vector.first == Xlsx.Address{1, 3})
+    Swag.require(scoped.vector.sheet == 1 and
+                 scoped.vector.rows == 2 and
+                 scoped.vector.first == Xlsx.Address{1, 3})
     Swag.require(table.vector.sheet == 1 and table.vector.rows == 52 and table.vector.first == Xlsx.Address{1, 3})
-    Swag.require(direct.vector.sheet == 1 and direct.vector.rows == 2 and direct.vector.first == Xlsx.Address{5, 3})
+    Swag.require(direct.vector.sheet == 1 and
+                 direct.vector.rows == 2 and
+                 direct.vector.first == Xlsx.Address{5, 3})
     Swag.require(sheet.validationAt({4, 1})!.vector.sheet == Swag.U64.Max)
     Swag.require(sheet.validationAt({5, 1})!.vector.sheet == Swag.U64.Max and panel.workbook.sheets[1].hidden)
 

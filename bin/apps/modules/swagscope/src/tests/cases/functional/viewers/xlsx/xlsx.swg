@@ -39,16 +39,18 @@ using Core, Gui, Gui.Testing, Viewers
 {
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true)
-    let panel = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap panel.grid
-    let sheet = unwrap grid.sheet
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
     Swag.require(sheet.hasNamedStyles and sheet.structuredTables.count == 2 and sheet.tableFilters.count == 2)
     let income = ref sheet.structuredTables[0]
     Swag.require(income.style.name == "Simple Monthly Budget" and not income.style.limited)
     Swag.require(income.range.first == Xlsx.Address{3, 1} and income.range.last == Xlsx.Address{6, 2})
-    let plain = grid.styles.look(0)
+    let plain        = grid.styles.look(0)
     let styledHeader = sheet.namedLook({3, 1}, 0, grid.styles)
-    Swag.require(styledHeader.font.italic and styledHeader.edges[2].width == 2 and styledHeader.edges[3].width == 2)
+    Swag.require(styledHeader.font.italic and
+                 styledHeader.edges[2].width == 2 and
+                 styledHeader.edges[3].width == 2)
     let outside = sheet.namedLook({3, 0}, 0, grid.styles)
     Swag.require(outside.font.color == plain.font.color and outside.edges[2].width == plain.edges[2].width)
 }
@@ -100,15 +102,16 @@ using Core, Gui, Gui.Testing, Viewers
 // Sparse data keeps the last worksheet column addressable and in its authored position.
 #test
 {
-    let path = scopeTestDataPath("viewer.wide-column.xlsx")
-    let last = expect Xlsx.Address.parse("XFD1")
+    let path   = scopeTestDataPath("viewer.wide-column.xlsx")
+    let last   = expect Xlsx.Address.parse("XFD1")
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, true, width: 640, height: 420)
-    let panel = assume cast(*Xlsx.Panel, window.currentView)
-    let grid = unwrap panel.grid
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
     grid.setFocus()
     host.keyPress(.End, .Control)
     Swag.require(grid.selected == last and grid.selectedText() == "12.5")
+    Swag.require(grid.selectionLabel() == "XFD1")
 }
 
 // The grid admits a large worksheet and keeps the final row addressable.
@@ -136,7 +139,7 @@ using Core, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(path)
 
     let workbook = expect Xlsx.Workbook.load(path)
-    let sheet = ref workbook.sheets[0]
+    let sheet    = ref workbook.sheets[0]
     Swag.require(sheet.cells == 110_000 and sheet.rowCount == 11_000)
     Swag.require(Utf8.startsWith((unwrap sheet.cellAt({10_999, 9})).text, "Demographic estimates"))
 }

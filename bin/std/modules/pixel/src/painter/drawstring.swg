@@ -23,10 +23,10 @@ enum StringVertAlignment
 // Selects an optional decoration drawn along a text run.
 enum UnderlineStyle
 {
-    None          // Draw no decoration.
-    Underline     // Draw a line below the baseline.
-    Strikeout     // Draw a line through the glyphs.
-    DoubleUnderline // Draw two lines below the baseline.
+    None                // Draw no decoration.
+    Underline           // Draw a line below the baseline.
+    Strikeout           // Draw a line through the glyphs.
+    DoubleUnderline     // Draw two lines below the baseline.
 }
 
 // Configures face, outline, glow, shadow, and bevel effects for MSDF text.

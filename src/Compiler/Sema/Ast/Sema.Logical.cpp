@@ -101,7 +101,7 @@ Result AstLogicalExpr::semaPostNode(Sema& sema)
 
     // A constant left operand that decides the result short-circuits: `false and b` and `true or b`
     // never evaluate `b`, so the whole expression is constant whatever `b` is.
-    const ConstantRef cstLeftRef = nodeLeftView.cstRef();
+    const ConstantRef cstLeftRef   = nodeLeftView.cstRef();
     const bool        shortCircuit = cstLeftRef.isValid() && cstLeftRef == (tok.id == TokenId::KwdAnd ? sema.cstMgr().cstFalse() : sema.cstMgr().cstTrue());
     if (shortCircuit)
     {

@@ -7,7 +7,7 @@ const UnsetWorksheetAddress = Address{Swag.U32.Max, 0}
 
 struct SavedWorksheetSelection
 {
-    active: Address = UnsetWorksheetAddress
+    active: Address     = UnsetWorksheetAddress
     range:  MergedCells = {first: UnsetWorksheetAddress, last: UnsetWorksheetAddress}
 }
 
@@ -29,8 +29,10 @@ private func readSavedWorksheetSelection(token: *const Package.Token)->SavedWork
             result.active = range.first
         }
 
-        if result.active.row >= range.first.row and result.active.row <= range.last.row and
-           result.active.column >= range.first.column and result.active.column <= range.last.column
+        if result.active.row >= range.first.row and
+           result.active.row <= range.last.row and
+           result.active.column >= range.first.column and
+           result.active.column <= range.last.column
         {
             result.range = range
             break
@@ -61,7 +63,7 @@ impl Sheet
 {
     mtd readSavedWorksheetView(scan: *Package.Scanner, view: *const Package.Token) fail
     {
-        .showGridLines = (view.attribute("showGridLines") orelse "1") != "0" and view.attribute("showGridLines") != "false"
+        .showGridLines     = (view.attribute("showGridLines") orelse "1") != "0" and view.attribute("showGridLines") != "false"
         .savedView.topLeft = catch Address.parse(view.attribute("topLeftCell") orelse "") orelse UnsetWorksheetAddress
         if view.empty
         {
@@ -69,8 +71,8 @@ impl Sheet
         }
 
         var activePane: String
-        var fallback: SavedWorksheetSelection
-        var token: Package.Token
+        var fallback:   SavedWorksheetSelection
+        var token:      Package.Token
         while scan.next(ref token)
         {
             if token.kind == .End and token.isElement("sheetView")

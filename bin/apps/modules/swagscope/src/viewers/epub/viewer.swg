@@ -156,56 +156,56 @@ struct Panel
 {
     using wnd: Wnd
 
-    book:            Book
-    load:            Viewer.BackgroundLoad!{Book}
-    services:        Viewer.HostServices
-    fileName:        String
-    fileIdentity:    String
-    chapter:         u64 = Swag.U64.Max
-    resource:        String
-    currentPath:     String
-    view:            maybe *HtmlView
-    contents:        Array!{NavigationEntry}
-    zoomPercent:     u32 = 100
-    readingColumn:   ReadingColumn = .Comfortable
-    paged:           bool
+    book:                  Book
+    load:                  Viewer.BackgroundLoad!{Book}
+    services:              Viewer.HostServices
+    fileName:              String
+    fileIdentity:          String
+    chapter:               u64 = Swag.U64.Max
+    resource:              String
+    currentPath:           String
+    view:                  maybe *HtmlView
+    contents:              Array!{NavigationEntry}
+    zoomPercent:           u32 = 100
+    readingColumn:         ReadingColumn = .Comfortable
+    paged:                 bool
     paginationUnavailable: bool
-    history:         Viewer.History!{ReadingVisit}
-    bookmark:        ReadingVisit
-    hasBookmark:     bool
-    pendingPosition: HtmlReadingPosition
-    fragment:        String
-    resumeChapter:   u64 = Swag.U64.Max
-    resumeOffset:    u64 = Swag.U64.Max
-    resumeIdentity:  String
+    history:               Viewer.History!{ReadingVisit}
+    bookmark:              ReadingVisit
+    hasBookmark:           bool
+    pendingPosition:       HtmlReadingPosition
+    fragment:              String
+    resumeChapter:         u64 = Swag.U64.Max
+    resumeOffset:          u64 = Swag.U64.Max
+    resumeIdentity:        String
     resumePositionVersion: u32
     resumeTextOffset:      u64 = Swag.U64.Max
     resumeLineFraction:    f32
     resumeAtStart:         bool
     resumePositionPending: bool
-    canvasColor:     Color
-    searchSkipped:   bool
+    canvasColor:           Color
+    searchSkipped:         bool
 
-    overlayReader:        Video.Reader
-    overlaySoundFile:     SoundFile
-    overlaySound:         maybe *const SoundFile
-    overlayVoice:         maybe *Voice
-    overlayAudioPath:     String
-    overlayCueIndex:      u64 = Swag.U64.Max
-    overlayClipEnd:       f64
-    overlayPlaying:       bool
+    overlayReader:         Video.Reader
+    overlaySoundFile:      SoundFile
+    overlaySound:          maybe *const SoundFile
+    overlayVoice:          maybe *Voice
+    overlayAudioPath:      String
+    overlayCueIndex:       u64 = Swag.U64.Max
+    overlayClipEnd:        f64
+    overlayPlaying:        bool
     overlayEngineAcquired: bool
-    overlayTimer:         maybe *Timer
+    overlayTimer:          maybe *Timer
 
     using steps: Viewer.PageSteps
     edges:       Viewer.PageEdges
 
     late
     {
-        outline:      *DocumentOutline
-        status:       *Label
-        chapterLabel: *IconButton
-        zoomLabel:    *IconButton
+        outline:         *DocumentOutline
+        status:          *Label
+        chapterLabel:    *IconButton
+        zoomLabel:       *IconButton
         readAloudButton: *IconButton
     }
 }
@@ -291,13 +291,12 @@ private impl IWnd for Panel
 
 private impl Panel
 {
-    internal mtd prepareResume(chapter, sourceOffset: u64, identity: string, paged: bool,
-                               positionVersion: u32, textOffset: u64, lineFraction: f32, atStart: bool)
+    internal mtd prepareResume(chapter, sourceOffset: u64, identity: string, paged: bool, positionVersion: u32, textOffset: u64, lineFraction: f32, atStart: bool)
     {
-        .resumeChapter = chapter
-        .resumeOffset  = sourceOffset
-        .resumeIdentity = identity
-        .paged = paged
+        .resumeChapter         = chapter
+        .resumeOffset          = sourceOffset
+        .resumeIdentity        = identity
+        .paged                 = paged
         .resumePositionVersion = positionVersion
         .resumeTextOffset      = textOffset
         .resumeLineFraction    = lineFraction
@@ -423,14 +422,14 @@ private impl Panel
             .overlayEngineAcquired = true
         }
 
-        let cue = ref .book.chapters[.chapter].mediaOverlay.cues[index]
+        let cue  = ref .book.chapters[.chapter].mediaOverlay.cues[index]
         let path = Path.combine(.book.root, cue.audioPath.toString())
         if .overlayAudioPath != cue.audioPath or not .overlayVoice
         {
             .destroyOverlayVoice()
             .overlayReader.close()
             .overlaySoundFile = {}
-            .overlaySound = null
+            .overlaySound     = null
             if Path.lowercaseExtension(path) == ".mp4"
             {
                 catch { .overlayReader = try Video.Reader.open(path) } as e
@@ -462,7 +461,7 @@ private impl Panel
             }
 
             .overlayAudioPath = cue.audioPath
-            .overlayVoice = catch Voice.create(.overlaySound) as e
+            .overlayVoice     = catch Voice.create(.overlaySound) as e
             {
                 .services.failed(me, Viewer.failureText(e))
                 .stopOverlay()
@@ -532,7 +531,7 @@ private impl Panel
             return
         }
 
-        let sound = .overlaySound
+        let sound    = .overlaySound
         let position = sound.timelineStartSeconds() + .overlayVoice.playbackPositionSeconds()
         if position >= .overlayClipEnd or not .overlayVoice.isPlaying()
         {
@@ -601,7 +600,7 @@ private impl Panel
     mtd refreshNavigation()
     {
         let paged = .isPaged()
-        .steps.unit = paged ? .Page : .Chapter
+        .steps.unit             = paged ? .Page : .Chapter
         .previousButton.toolTip = paged ? appStrings().ui_PreviousPage : texts().ui_Previous
         .nextButton.toolTip     = paged ? appStrings().ui_NextPage : texts().ui_Next
         .refreshOverlayControl()
@@ -612,8 +611,8 @@ private impl Panel
         }
 
         let hasChapter = .chapter < .book.chapters.count
-        var index = .chapter
-        var count = .book.chapters.count
+        var index      = .chapter
+        var count      = .book.chapters.count
         if paged
         {
             let view = unwrap .view
@@ -635,7 +634,7 @@ private impl Panel
     internal mtd isPaged()->bool => .paged and .view and .view.pageCount() > 0
 
     mtd canPageChapter(index: u64)->bool => index < .book.chapters.count and
-                                             .book.chapters[index].renditionLayout == .Reflowable
+                                            .book.chapters[index].renditionLayout == .Reflowable
 
     mtd showPagedUnavailable()
     {
@@ -677,7 +676,7 @@ private impl Panel
                 return
             }
 
-            .paged                   = true
+            .paged = true
             .paginationUnavailable = false
             .status.hide()
             .applyPagedModeIfReady()
@@ -685,7 +684,7 @@ private impl Panel
         else
         {
             discard .view.setHorizontalPagination(false)
-            .paged                   = false
+            .paged = false
             .paginationUnavailable = false
             .status.hide()
         }
@@ -885,10 +884,11 @@ private impl Panel
     mtd readingStyle()->HtmlStyle
     {
         var result = HtmlStyle.theme()
-        let fixed = .book.chapters[.chapter].renditionLayout == .PrePaginated
-        let zoom = fixed ? 100 : .zoomPercent
-        result.bodyFontSize    = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
-        result.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
+        let fixed  = .book.chapters[.chapter].renditionLayout == .PrePaginated
+        let zoom   = fixed ? 100 : .zoomPercent
+        result.bodyFontSize = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
+        result.codeFontSize = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
+
         // Fixed-layout XHTML owns its authored page coordinates; only reflowable chapters get
         // the reader's text measure injected as a body max-width.
         result.maxContentWidth = fixed ? 0 : .columnWidth()
@@ -952,7 +952,8 @@ private impl Panel
     // become document navigations.
     internal mtd showFootnote(sourceChapter: u64, path: string, fragment: string, remember = true)
     {
-        if sourceChapter >= .book.chapters.count or fragment.count > 4096 or
+        if sourceChapter >= .book.chapters.count or
+           fragment.count > 4096 or
            not .book.footnotes.find(sourceChapter, path, fragment)
         {
             return
@@ -994,11 +995,11 @@ private impl Panel
 
         .pendingPosition = {}
         .fragment        = fragment
-        .resource         = resourcePath
+        .resource        = resourcePath
 
         .view?.hide()
         .view?.destroy()
-        .chapter    = index
+        .chapter     = index
         .currentPath = path
         let inset = .themeMetrics().floating_Inset
         with .view = HtmlView.createFile(me, path, .readingStyle(), .book.root.toString())
@@ -1029,6 +1030,7 @@ private impl Panel
                 {
                     panel.followReading()
                 }
+
                 let color = (assume cast(*HtmlView, wnd)).authoredCanvasBackground()
                 if panel.canvasColor != color
                 {
@@ -1041,7 +1043,10 @@ private impl Panel
             // Only an open outline follows the reading as it moves; a closed one catches up as it opens.
             .sigScrolled += func|panel = me|(_)
             {
-                if panel.paged and panel.view and not panel.view.isLoading() and panel.view.pageCount() == 0
+                if panel.paged and
+                   panel.view and
+                   not panel.view.isLoading() and
+                   panel.view.pageCount() == 0
                 {
                     panel.paged = false
                     panel.showPagedUnavailable()
@@ -1090,7 +1095,8 @@ private impl Panel
             }
         }
 
-        if resourcePath.count == 0 and index == .resumeChapter and
+        if resourcePath.count == 0 and
+           index == .resumeChapter and
            .resumeIdentity == .fileIdentity and
            .fileIdentity == viewerFileIdentity(.fileName)
         {
@@ -1131,11 +1137,11 @@ private impl Panel
             return
         }
 
-        let reading = .view.readingOffset()
-        let atEnd   = .view.readingProgress() >= 1
-        var entry         = Swag.U64.Max
-        var entryChapter  = Swag.U64.Max
-        var entryOffset   = 0_u64
+        let reading      = .view.readingOffset()
+        let atEnd        = .view.readingProgress() >= 1
+        var entry        = Swag.U64.Max
+        var entryChapter = Swag.U64.Max
+        var entryOffset  = 0_u64
         for content, index in .contents
         {
             if content.chapter > .chapter
@@ -1176,7 +1182,8 @@ private impl Panel
             }
 
             let offset = reading != Swag.U64.Max ? .view.fragmentOffset(content.fragment) : Swag.U64.Max
-            if offset != Swag.U64.Max and offset <= reading and
+            if offset != Swag.U64.Max and
+               offset <= reading and
                (entry == Swag.U64.Max or entryChapter < .chapter or offset >= entryOffset)
             {
                 entry        = index
@@ -1200,7 +1207,7 @@ private impl Panel
         }
 
         let sourcePath = .resource.isEmpty() ? .book.chapters[.chapter].path : .resource
-        let target = NavigationEntry.resolve(sourcePath, reference)
+        let target     = NavigationEntry.resolve(sourcePath, reference)
         for chapter, index in .book.chapters where chapter.path == target.path
         {
             .showChapter(index, target.fragment)
@@ -1275,6 +1282,7 @@ private impl Panel
         {
             .showFootnote(visit.chapter, visit.resource, visit.fragment, false)
         }
+
         .pendingPosition = visit.position
         .restorePendingPosition()
         if .pendingPosition.isValid() and .view
@@ -1402,12 +1410,13 @@ private impl Panel
             }
 
             let number = catch StrConv.toU64(typed) { return; }
-            var count = .book.chapters.count
+            var count  = .book.chapters.count
             if .isPaged()
             {
                 let view = unwrap .view
                 count = view.pageCount()
             }
+
             if not number or number > count
             {
                 return
@@ -1460,6 +1469,7 @@ private impl Panel
                 entries.add(texts().ui_StopReading, .Stop, func|view = me|() { view.stopOverlay() }, bindId: "scope.epub.stopReading")
             }
         }
+
         entries.addZoom(.In, .zoomPercent, func|view = me|() { view.setZoom(Viewer.zoomIn(view.zoomPercent)) })
         entries.addZoom(.Out, .zoomPercent, func|view = me|() { view.setZoom(Viewer.zoomOut(view.zoomPercent)) })
         entries.addZoom(.Reset, .zoomPercent, func|view = me|() { view.setZoom(100) })
@@ -1500,8 +1510,8 @@ private impl Panel
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
         with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Toggle)
         {
-            .dockStyle = .Left
-            .toolTip   = texts().ui_ReadAloudTip
+            .dockStyle  = .Left
+            .toolTip    = texts().ui_ReadAloudTip
             .sigPressed += func|view = result|(_) { view.toggleOverlay() }
         }
 
@@ -1514,7 +1524,7 @@ private impl Panel
 
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
         result.overlayTimer = result.addTimer(33_ms)
-        result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
+        result.status       = Viewer.createLoadingLabel(result, texts().ui_Preparing)
         result.status.setLocalizedText(ref texts().ui_Preparing)
 
         result.edges.attach(result, ref result.steps, func|view = result|()->Math.Rectangle => view.pageBounds())

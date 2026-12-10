@@ -358,9 +358,9 @@ private struct Named
 
 struct Master
 {
-    layout: String
-    style:  String
-    source: String
+    layout:  String
+    style:   String
+    source:  String
     limited: bool
 }
 

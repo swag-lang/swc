@@ -28,12 +28,14 @@ impl FilterComparison
     {
         let numeric = catch StrConv.toF64(operand) orelse Swag.F64.NaN
         return {op: op, operand: String.from(operand), number: numeric, numeric: Math.isFinite(numeric),
-                pattern: Utf8.contains(operand, '*'_u8) or Utf8.contains(operand, '?'_u8) or Utf8.contains(operand, '~'_u8)}
+                pattern: Utf8.contains(operand, '*'_u8) or
+                         Utf8.contains(operand, '?'_u8) or
+                         Utf8.contains(operand, '~'_u8)}
     }
 
     mtd const matches(cell: maybe *const Cell)->bool
     {
-        let text = cell ? cell.text : ""
+        let text  = cell ? cell.text : ""
         var order = 0_s32
         if cell and cell.numeric and .numeric and Math.isFinite(cell.number)
         {
@@ -80,9 +82,9 @@ impl FilterComparison
 
 private func wildcardMatches(text, pattern: string)->bool
 {
-    var t = 0_u64
-    var p = 0_u64
-    var star = Swag.U64.Max
+    var t        = 0_u64
+    var p        = 0_u64
+    var star     = Swag.U64.Max
     var consumed = 0_u64
     while t < text.count
     {
@@ -91,17 +93,18 @@ private func wildcardMatches(text, pattern: string)->bool
         {
             if pattern[p] == '*'_u8
             {
-                p += 1
-                star = p
+                p        += 1
+                star     = p
                 consumed = t
                 continue
             }
 
             var escaped = false
-            if pattern[p] == '~'_u8 and p + 1 < pattern.count and
+            if pattern[p] == '~'_u8 and
+               p + 1 < pattern.count and
                (pattern[p + 1] == '*'_u8 or pattern[p + 1] == '?'_u8 or pattern[p + 1] == '~'_u8)
             {
-                p += 1
+                p       += 1
                 escaped = true
             }
 
@@ -121,8 +124,8 @@ private func wildcardMatches(text, pattern: string)->bool
         }
 
         consumed += Utf8.decodeRune(text[consumed to]).eat
-        t = consumed
-        p = star
+        t        = consumed
+        p        = star
     }
 
     while p < pattern.count and pattern[p] == '*'_u8
@@ -144,16 +147,16 @@ impl FilterDateGroup
 {
     func parse(text: string)->FilterDateGroup fail
     {
-        let limits = [9999_u32, 12, 31, 23, 59, 59]
+        let limits     = [9999_u32, 12, 31, 23, 59, 59]
         let separators = ['-'_u8, '-'_u8, '-'_u8, 'T'_u8, ':'_u8, ':'_u8]
         if text.count < 4 or text.count > 19 or (text.count - 4) % 3
         {
             fail Errors.InvalidFormatError{}
         }
 
-        let fields = (text.count - 4) / 3 + 1
+        let fields  = (text.count - 4) / 3 + 1
         var divisor = 1_u64
-        var value = 0_u64
+        var value   = 0_u64
         for index in 0_u64 until 6
         {
             if index >= fields
@@ -169,7 +172,7 @@ impl FilterDateGroup
             }
             else
             {
-                let at = 4 + (index - 1) * 3
+                let at       = 4 + (index - 1) * 3
                 let expected = separators[index]
                 if text[at] != expected
                 {
@@ -205,7 +208,7 @@ func filterDateKey(cell: *const Cell, date1904: bool)->u64
     if cell.calendarDate and not cell.numeric and cell.text.count >= 10
     {
         let length = cell.text.count >= 19 ? 19 : 10
-        let date = catch FilterDateGroup.parse(cell.text[until length]) { return 0; }
+        let date   = catch FilterDateGroup.parse(cell.text[until length]) { return 0; }
         return date.value * date.divisor
     }
 
@@ -228,7 +231,7 @@ func savedFilterOperator(name: string)->FilterOperator fail
 
 func parseFilterComparison(text: string)->FilterComparison fail
 {
-    let prefixes = ["<>", ">=", "<=", "=", ">", "<"]
+    let prefixes  = ["<>", ">=", "<=", "=", ">", "<"]
     let operators = [FilterOperator.NotEqual, .GreaterEqual, .LessEqual, .Equal, .Greater, .Less]
     for prefix, index in prefixes where Utf8.startsWith(text, prefix)
     {
@@ -240,8 +243,8 @@ func parseFilterComparison(text: string)->FilterComparison fail
 
 func savedDateGroup(token: *const Package.Token)->FilterDateGroup fail
 {
-    let names = ["year", "month", "day", "hour", "minute", "second"]
-    let precision = token.attribute("dateTimeGrouping") orelse ""
+    let names      = ["year", "month", "day", "hour", "minute", "second"]
+    let precision  = token.attribute("dateTimeGrouping") orelse ""
     let separators = ["", "-", "-", "T", ":", ":"]
     var label: String
     for name, index in names

@@ -27,14 +27,14 @@ private struct WorksheetMathNode
 
 private struct WorksheetMathSize
 {
-    width: f32
-    above: f32
-    below: f32
-    font:  maybe *Font
+    width:      f32
+    above:      f32
+    below:      f32
+    font:       maybe *Font
     substitute: String
-    upperY: f32
-    lowerY: f32
-    ruleY:  f32
+    upperY:     f32
+    lowerY:     f32
+    ruleY:      f32
 }
 
 private struct WorksheetMathFonts
@@ -65,10 +65,12 @@ private func ordinaryMathItalic(letter: rune)->rune
     {
         return cast(rune, letter - 0x1D434 + 'A'_rune)
     }
+
     if letter >= 0x1D44E and letter <= 0x1D467
     {
         return cast(rune, letter - 0x1D44E + 'a'_rune)
     }
+
     return letter == 0x210E ? 'h'_rune : letter
 }
 
@@ -78,10 +80,10 @@ private func shapeMathText(text: string, font: *Font)->String
     var offset = 0_u64
     while offset < text.count
     {
-        let {c, eat} = Utf8.decodeRune(text[offset to])
+        let {c, eat}  = Utf8.decodeRune(text[offset to])
         let character = c
-        let bytes = eat
-        let basic = ordinaryMathItalic(character)
+        let bytes     = eat
+        let basic     = ordinaryMathItalic(character)
         if basic != character and not font.glyphIndex(character)
         {
             if substitute.isEmpty()
@@ -95,8 +97,10 @@ private func shapeMathText(text: string, font: *Font)->String
         {
             substitute += text[offset until offset + bytes]
         }
+
         offset += bytes
     }
+
     return substitute
 }
 
@@ -256,8 +260,7 @@ impl WorksheetMath
         return bytes
     }
 
-    private mtd const measure(index: u32, size: f32, fonts: *const WorksheetMathFonts,
-                              layout: [..] WorksheetMathSize)->WorksheetMathSize
+    private mtd const measure(index: u32, size: f32, fonts: *const WorksheetMathFonts, layout: [..] WorksheetMathSize)->WorksheetMathSize
     {
         if index == NoMathNode
         {
@@ -275,7 +278,8 @@ impl WorksheetMath
             {
                 font = fonts.theme.createDefaultFont(cast(u32, Math.max(Math.round(size), 1)), .Italic)
             }
-            metrics.font  = font
+
+            metrics.font = font
             let text = metrics.substitute.isEmpty() ? node.text.toString() : metrics.substitute.toString()
             metrics.width = Painter.measureStringSnapped(text, font, deviceScale: fonts.scale)
             metrics.above = font.ascent
@@ -287,15 +291,15 @@ impl WorksheetMath
             {
                 let measured = .measure(child, size, fonts, layout)
                 metrics.width += measured.width
-                metrics.above  = Math.max(metrics.above, measured.above)
-                metrics.below  = Math.max(metrics.below, measured.below)
-                child = .nodes[child].next
+                metrics.above = Math.max(metrics.above, measured.above)
+                metrics.below = Math.max(metrics.below, measured.below)
+                child         = .nodes[child].next
             }
 
         case .Fraction:
             let upper = .measure(node.upper, size * 0.79, fonts, layout)
             let lower = .measure(node.lower, size * 0.79, fonts, layout)
-            let gap = Math.max(size * 0.12, 1)
+            let gap   = Math.max(size * 0.12, 1)
             metrics.ruleY  = -size * 0.16
             metrics.upperY = metrics.ruleY - gap - upper.below
             metrics.lowerY = metrics.ruleY + gap + lower.above
@@ -338,12 +342,12 @@ impl WorksheetMath
 
         case .Row:
             var cursor = x
-            var child = node.first
+            var child  = node.first
             while child != NoMathNode
             {
                 .paintNode(painter, child, cursor, baseline, ink, layout)
                 cursor += layout[child].width
-                child = .nodes[child].next
+                child  = .nodes[child].next
             }
 
         case .Fraction:
@@ -351,10 +355,12 @@ impl WorksheetMath
             {
                 .paintNode(painter, node.upper, x + (box.width - layout[node.upper].width) * 0.5, baseline + box.upperY, ink, layout)
             }
+
             if node.lower != NoMathNode
             {
                 .paintNode(painter, node.lower, x + (box.width - layout[node.lower].width) * 0.5, baseline + box.lowerY, ink, layout)
             }
+
             painter.drawLine(x, baseline + box.ruleY, x + box.width, baseline + box.ruleY, ink)
 
         case .Scripts:
@@ -387,13 +393,14 @@ impl WorksheetMath
         let fonts = WorksheetMathFonts{face, theme, cache, painter.textTransformScale()}
         var layout: Array!{WorksheetMathSize}
         layout.resize(.nodes.count)
-        let metrics = .measure(.root, size, ref fonts, layout.toSlice())
-        let x = box.x + Math.max((box.width - metrics.width) * 0.5, 0)
+        let metrics  = .measure(.root, size, ref fonts, layout.toSlice())
+        let x        = box.x + Math.max((box.width - metrics.width) * 0.5, 0)
         let baseline = box.y + Math.max((box.height - metrics.above - metrics.below) * 0.5, 0) + metrics.above
         if clip
         {
             painter.pushClippingRect(box)
         }
+
         .paintNode(painter, .root, x, baseline, ink, layout.toSlice())
         if clip
         {

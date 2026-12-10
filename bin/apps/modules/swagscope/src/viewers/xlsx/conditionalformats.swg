@@ -3,7 +3,7 @@
 
 using Core, Pixel
 
-private const MaxVisualRules = 256
+private const MaxVisualRules   = 256
 private const MaxVisualSamples = 1_000_000
 
 private enum VisualRuleKind
@@ -47,29 +47,29 @@ private struct VisualLimit
 
 struct VisualRule
 {
-    kind:      VisualRuleKind
-    ranges:    Array!{MergedCells}
-    priority:  u32
-    stops:     [5] f64
-    colors:    [3] u32
-    exclusive: [5] bool
-    count:     u32
-    reverse:   bool
-    showValue: bool = true
-    iconSet:   ConditionalIconSet
-    op:        String
-    expression: ConditionalExpression
-    style:     DifferentialStyle
-    stopOnMatch: bool
-    hasStyle: bool
-    text: String
-    textOperand: bool
-    duplicates: HashSet!{u64}
-    rank: u32
-    percentage: bool
-    bottom: bool
+    kind:         VisualRuleKind
+    ranges:       Array!{MergedCells}
+    priority:     u32
+    stops:        [5] f64
+    colors:       [3] u32
+    exclusive:    [5] bool
+    count:        u32
+    reverse:      bool
+    showValue:    bool = true
+    iconSet:      ConditionalIconSet
+    op:           String
+    expression:   ConditionalExpression
+    style:        DifferentialStyle
+    stopOnMatch:  bool
+    hasStyle:     bool
+    text:         String
+    textOperand:  bool
+    duplicates:   HashSet!{u64}
+    rank:         u32
+    percentage:   bool
+    bottom:       bool
     equalAverage: bool
-    period: CalendarPeriod
+    period:       CalendarPeriod
 }
 
 struct ConditionalVisual
@@ -98,12 +98,16 @@ private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
         return Swag.F64.NaN
     }
 
-    let low = values[0]
+    let low  = values[0]
     let high = values[values.count - 1]
     switch limit.kind.toString()
     {
-    case "min": return low
-    case "max": return high
+    case "min":
+        return low
+
+    case "max":
+        return high
+
     case "percent", "percentile":
         if not Math.isFinite(limit.value) or limit.value < 0 or limit.value > 100
         {
@@ -117,8 +121,8 @@ private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
         }
 
         let position = cast(f64, values.count - 1) * fraction
-        let first = cast(u64, position)
-        let last = Math.min(first + 1, values.count - 1)
+        let first    = cast(u64, position)
+        let last     = Math.min(first + 1, values.count - 1)
         return Math.lerp(values[first], values[last], position - cast(f64, first))
     }
 
@@ -128,9 +132,9 @@ private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
 private struct DuplicateValue
 {
     address: u64
-    kind: u8
-    number: f64
-    text: string = ""
+    kind:    u8
+    number:  f64
+    text:    string = ""
 }
 
 private func compareDuplicate(a, b: *const DuplicateValue)->s32
@@ -145,7 +149,7 @@ private func compareDuplicate(a, b: *const DuplicateValue)->s32
 
 private func resolveDuplicates(rule: *VisualRule, sheet: *const Sheet)->bool
 {
-    var values: Array!{DuplicateValue}
+    var values:  Array!{DuplicateValue}
     var visited: HashSet!{u64}
     for range in rule.ranges
     {
@@ -157,8 +161,10 @@ private func resolveDuplicates(rule: *VisualRule, sheet: *const Sheet)->bool
                 break
             }
 
-            for ref cell in row.cells where cell.column >= range.first.column and cell.column <= range.last.column and
-                                            cell.text.count and (not cell.numeric or Math.isFinite(cell.number))
+            for ref cell in row.cells where cell.column >= range.first.column and
+                                            cell.column <= range.last.column and
+                                            cell.text.count and
+                                            (not cell.numeric or Math.isFinite(cell.number))
             {
                 let key = (cast(u64, row.index) << 32) | cell.column
                 if visited.contains(key)
@@ -242,8 +248,10 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
 
     if rule.kind == .ContainsText
     {
-        return rule.hasStyle and not rule.text.isEmpty() and
-               not Utf8.contains(rule.text, '*'_rune) and not Utf8.contains(rule.text, '?'_rune) and
+        return rule.hasStyle and
+               not rule.text.isEmpty() and
+               not Utf8.contains(rule.text, '*'_rune) and
+               not Utf8.contains(rule.text, '?'_rune) and
                not Utf8.contains(rule.text, '~'_rune)
     }
 
@@ -275,7 +283,8 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
 
                 for ref cell in row.cells where cell.column >= range.first.column and
                                                 cell.column <= range.last.column and
-                                                cell.numeric and Math.isFinite(cell.number)
+                                                cell.numeric and
+                                                Math.isFinite(cell.number)
                 {
                     if values.count >= MaxVisualSamples
                     {
@@ -335,7 +344,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
             return false
         }
 
-        rule.stops[index] = value
+        rule.stops[index]     = value
         rule.exclusive[index] = limit.exclusive
     }
 
@@ -344,18 +353,18 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
 
 func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, differential: [..] const DifferentialStyle)->Array!{VisualRule}
 {
-    var result: #returntype
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var ranges: String
-    var rule: VisualRule = {}
-    var limits: [5] VisualLimit
-    var limitCount = 0_u32
-    var colorCount = 0_u32
-    var formula = false
+    var result:  #returntype
+    var scan                = Package.Scanner.create(source)
+    var token:   Package.Token
+    var ranges:  String
+    var rule:    VisualRule = {}
+    var limits:  [5] VisualLimit
+    var limitCount          = 0_u32
+    var colorCount          = 0_u32
+    var formula             = false
     var operand: String
-    var duplicateAddresses = 0_u64
-    var styleId = Swag.U64.Max
+    var duplicateAddresses  = 0_u64
+    var styleId             = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
     {
         if token.kind == .Start
@@ -366,24 +375,31 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
             }
             else if not ranges.isEmpty() and token.isElement("cfRule")
             {
-                rule = {}
+                rule       = {}
                 limitCount = 0
                 colorCount = 0
                 operand.clear()
-                styleId = catch StrConv.toU64(token.attribute("dxfId") orelse "") orelse Swag.U64.Max
+                styleId          = catch StrConv.toU64(token.attribute("dxfId") orelse "") orelse Swag.U64.Max
                 rule.stopOnMatch = token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
-                rule.priority = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
+                rule.priority    = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
                 switch token.attribute("type") orelse ""
                 {
-                case "colorScale": rule.kind = .Scale
-                case "iconSet": rule.kind = .Icons
-                case "expression": rule.kind = .Differential
+                case "colorScale":
+                    rule.kind = .Scale
+
+                case "iconSet":
+                    rule.kind = .Icons
+
+                case "expression":
+                    rule.kind = .Differential
+
                 case "cellIs":
                     if rule.stopOnMatch or styleId != Swag.U64.Max
                     {
                         rule.kind = .CellComparison
-                        rule.op = token.attribute("operator") orelse ""
+                        rule.op   = token.attribute("operator") orelse ""
                     }
+
                 case "timePeriod":
                     rule.kind = .CalendarPeriod
                     switch token.attribute("timePeriod") orelse ""
@@ -394,15 +410,16 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                     }
 
                 case "top10":
-                    rule.kind = .Ranked
-                    rule.rank = catch StrConv.toU32(token.attribute("rank") orelse "") orelse 0
+                    rule.kind       = .Ranked
+                    rule.rank       = catch StrConv.toU32(token.attribute("rank") orelse "") orelse 0
                     rule.percentage = token.attribute("percent") == "1" or token.attribute("percent") == "true"
-                    rule.bottom = token.attribute("bottom") == "1" or token.attribute("bottom") == "true"
+                    rule.bottom     = token.attribute("bottom") == "1" or token.attribute("bottom") == "true"
+
                 case "aboveAverage":
                     if (token.attribute("stdDev") orelse "0") == "0"
                     {
-                        rule.kind = .Average
-                        rule.bottom = token.attribute("aboveAverage") == "0" or token.attribute("aboveAverage") == "false"
+                        rule.kind         = .Average
+                        rule.bottom       = token.attribute("aboveAverage") == "0" or token.attribute("aboveAverage") == "false"
                         rule.equalAverage = token.attribute("equalAverage") == "1" or token.attribute("equalAverage") == "true"
                     }
                     else
@@ -410,7 +427,9 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                         sheet.simplifiedStyles = true
                     }
 
-                case "duplicateValues": rule.kind = .Duplicate
+                case "duplicateValues":
+                    rule.kind = .Duplicate
+
                 case "containsText":
                     rule.kind = .ContainsText
                     rule.text = token.attribute("text") orelse ""
@@ -422,13 +441,13 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 {
                 case "3TrafficLights1": rule.iconSet = .TrafficLights
                 case "3TrafficLights2": rule.iconSet = .BorderedLights
-                case "3Arrows": rule.iconSet = .Arrows
-                case "3Symbols2": rule.iconSet = .Symbols
-                case "5Quarters": rule.iconSet = .Quarters
-                default: rule.kind = .None
+                case "3Arrows":         rule.iconSet = .Arrows
+                case "3Symbols2":       rule.iconSet = .Symbols
+                case "5Quarters":       rule.iconSet = .Quarters
+                default:                rule.kind = .None
                 }
 
-                rule.reverse = token.attribute("reverse") == "1" or token.attribute("reverse") == "true"
+                rule.reverse   = token.attribute("reverse") == "1" or token.attribute("reverse") == "true"
                 rule.showValue = token.attribute("showValue") != "0" and token.attribute("showValue") != "false"
             }
             else if (rule.kind == .Scale or rule.kind == .Icons) and token.isElement("cfvo")
@@ -484,12 +503,17 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
 
         if (token.kind == .End or token.empty) and token.isElement("cfRule") and rule.kind != .None
         {
-            let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate or
-                            rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
+            let usesStyle = rule.kind == .CellComparison or
+                            rule.kind == .ContainsText or
+                            rule.kind == .Differential or
+                            rule.kind == .Duplicate or
+                            rule.kind == .Ranked or
+                            rule.kind == .Average or
+                            rule.kind == .CalendarPeriod
             if usesStyle and styleId < differential.count
             {
                 rule.hasStyle = true
-                rule.style = differential[styleId]
+                rule.style    = differential[styleId]
             }
 
             if rule.kind == .CellComparison
@@ -502,7 +526,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                     if literal.valid
                     {
                         rule.textOperand = true
-                        rule.text = #move literal.value
+                        rule.text        = #move literal.value
                     }
                     else
                     {
@@ -521,9 +545,12 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 duplicateAddresses += rule.duplicates.count
                 valid = duplicateAddresses <= 262144
             }
+
             if usesStyle
             {
-                sheet.simplifiedStyles = sheet.simplifiedStyles or not valid or rule.style.limited or
+                sheet.simplifiedStyles = sheet.simplifiedStyles or
+                                         not valid or
+                                         rule.style.limited or
                                          (styleId != Swag.U64.Max and not rule.hasStyle)
             }
 
@@ -552,8 +579,8 @@ private func scaleColor(rule: *const VisualRule, number: f64)->u32
     {
         if number <= rule.stops[index]
         {
-            let from = rule.stops[index - 1]
-            let span = rule.stops[index] - from
+            let from  = rule.stops[index - 1]
+            let span  = rule.stops[index] - from
             let ratio = span > 0 ? cast(f32, (number - from) / span) : 1
             return Color.lerpRgb(Color.fromArgb(rule.colors[index - 1]), Color.fromArgb(rule.colors[index]), ratio).argb
         }
@@ -566,12 +593,12 @@ func compareConditionalValues(op: string, value, operand: f64)->bool
 {
     switch op
     {
-    case "greaterThan": return value > operand
+    case "greaterThan":        return value > operand
     case "greaterThanOrEqual": return value >= operand
-    case "lessThan": return value < operand
-    case "lessThanOrEqual": return value <= operand
-    case "equal": return value == operand
-    case "notEqual": return value != operand
+    case "lessThan":           return value < operand
+    case "lessThanOrEqual":    return value <= operand
+    case "equal":              return value == operand
+    case "notEqual":           return value != operand
     }
 
     return false
@@ -585,17 +612,20 @@ private impl VisualRule
         {
         case .Differential:
             return .expression.matches(address, .ranges[0].first, sheet, today)
+
         case .CellComparison:
             if .textOperand
             {
                 return compareConditionalText(sheet.cellAt(address), .text, .op)
             }
+
             if .expression.isReference()
             {
                 return .expression.matchesCellComparison(address, .ranges[0].first, sheet, .op)
             }
 
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+
         case .CalendarPeriod:
             let date = catch excelDate(Math.floor(number), sheet.autoFilter.date1904) { return false; }
             if not date.isValid()
@@ -603,24 +633,28 @@ private impl VisualRule
                 return false
             }
 
-            let now = today.year ? today : Time.DateTime.now()
-            let month = cast(s32, date.year) * 12 + date.month
+            let now     = today.year ? today : Time.DateTime.now()
+            let month   = cast(s32, date.year) * 12 + date.month
             let current = cast(s32, now.year) * 12 + now.month
-            let offset = .period == .LastMonth ? -1 : .period == .NextMonth ? 1 : 0
+            let offset  = .period == .LastMonth ? -1 : .period == .NextMonth ? 1 : 0
             return month == current + offset
 
         case .Ranked, .Average:
             return Math.isFinite(number) and
                    ((number == .stops[0] and (.kind == .Ranked or .equalAverage)) or
                     (.bottom ? number < .stops[0] : number > .stops[0]))
+
         case .Duplicate:
             return .duplicates.contains((cast(u64, address.row) << 32) | address.column)
+
         case .ContainsText:
             if let cell = sheet.cellAt(address)
             {
-                return not cell.numeric and not cell.boolean and
+                return not cell.numeric and
+                       not cell.boolean and
                        Utf8.indexOf(cell.text, .text, comparisonType: .UnicodeNoCase) != Swag.U64.Max
             }
+
         default:
             break
         }
@@ -637,8 +671,10 @@ impl Sheet
         for ref rule in .visualRules
         {
             var contains = false
-            for range in rule.ranges where address.row >= range.first.row and address.row <= range.last.row and
-                                           address.column >= range.first.column and address.column <= range.last.column
+            for range in rule.ranges where address.row >= range.first.row and
+                                           address.row <= range.last.row and
+                                           address.column >= range.first.column and
+                                           address.column <= range.last.column
             {
                 contains = true
                 break
@@ -649,8 +685,13 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate or
-               rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
+            if rule.kind == .Differential or
+               rule.kind == .CellComparison or
+               rule.kind == .ContainsText or
+               rule.kind == .Duplicate or
+               rule.kind == .Ranked or
+               rule.kind == .Average or
+               rule.kind == .CalendarPeriod
             {
                 if rule.matches(address, number, me, today)
                 {
@@ -697,7 +738,7 @@ impl Sheet
                     }
                 }
 
-                result.iconSet = rule.iconSet
+                result.iconSet   = rule.iconSet
                 result.iconIndex = rule.reverse ? rule.count - 1 - index : index
                 result.showValue = rule.showValue
             }

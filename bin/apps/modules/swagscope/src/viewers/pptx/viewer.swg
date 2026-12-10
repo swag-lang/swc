@@ -129,13 +129,13 @@ private impl IWnd for Panel
 
 private impl Panel
 {
-    mtd const pageTitle()->string => .drawingMode ? texts().ui_Page : texts().ui_Slide
+    mtd const pageTitle()->string          => .drawingMode ? texts().ui_Page : texts().ui_Slide
     mtd const pageCollectionName()->string => .drawingMode ? texts().ui_Pages : texts().ui_Thumbnails
-    mtd const pagePreviousName()->string => .drawingMode ? texts().ui_PreviousPage : texts().ui_Previous
-    mtd const pageNextName()->string => .drawingMode ? texts().ui_NextPage : texts().ui_Next
-    mtd const pageShowName()->string => .drawingMode ? texts().ui_ShowPages : texts().ui_ShowSlides
-    mtd const pageReadTextName()->string => .drawingMode ? texts().ui_ReadPageText : texts().ui_ReadText
-    mtd const documentName()->string => .drawingMode ? texts().ui_Drawing : texts().ui_Name
+    mtd const pagePreviousName()->string   => .drawingMode ? texts().ui_PreviousPage : texts().ui_Previous
+    mtd const pageNextName()->string       => .drawingMode ? texts().ui_NextPage : texts().ui_Next
+    mtd const pageShowName()->string       => .drawingMode ? texts().ui_ShowPages : texts().ui_ShowSlides
+    mtd const pageReadTextName()->string   => .drawingMode ? texts().ui_ReadPageText : texts().ui_ReadText
+    mtd const documentName()->string       => .drawingMode ? texts().ui_Drawing : texts().ui_Name
 
     internal mtd retire()->bool => .load.retire()
 

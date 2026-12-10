@@ -6,12 +6,12 @@ using Core, Net
 // One authored destination in the book's table of contents or landmarks.
 struct NavigationEntry
 {
-    title:    String
-    path:     String
-    fragment: String
-    level:    u32 = 1
-    chapter:  u64 = Swag.U64.Max
-    landmark: bool
+    title:     String
+    path:      String
+    fragment:  String
+    level:     u32 = 1
+    chapter:   u64 = Swag.U64.Max
+    landmark:  bool
     pageLabel: bool
 }
 
@@ -102,8 +102,8 @@ private impl NavigationReader
         }
 
         var entry = NavigationEntry.resolve(.basePath, reference)
-        entry.level = Math.max(level, 1_u32)
-        entry.landmark = .landmarksNavigation
+        entry.level     = Math.max(level, 1_u32)
+        entry.landmark  = .landmarksNavigation
         entry.pageLabel = .pagesNavigation
         if .landmarksNavigation
         {
@@ -132,7 +132,7 @@ private impl NavigationReader
         .elements.add(token.name)
         if not .inNavigation
         {
-            var selected = .ncx and (token.isElement("navMap") or token.isElement("pageList"))
+            var selected  = .ncx and (token.isElement("navMap") or token.isElement("pageList"))
             var toc       = false
             var landmarks = false
             var pages     = .ncx and token.isElement("pageList")
@@ -180,7 +180,8 @@ private impl NavigationReader
                 .pageTarget = try .add("", 1)
             }
             else if ((not .stack.isEmpty() and not .pagesNavigation) or
-                     (.pagesNavigation and .pageTarget != Swag.U64.Max)) and token.isElement("navLabel")
+                     (.pagesNavigation and .pageTarget != Swag.U64.Max)) and
+                    token.isElement("navLabel")
             {
                 .labelDepth = .depth
             }
@@ -244,9 +245,9 @@ private impl NavigationReader
 
             if .depth == .navigationDepth
             {
-                .inNavigation = false
+                .inNavigation        = false
                 .landmarksNavigation = false
-                .pagesNavigation = false
+                .pagesNavigation     = false
             }
         }
 

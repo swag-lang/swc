@@ -1377,14 +1377,14 @@ SWC_TEST_END()
 // included, and the next run promotes every piece.
 SWC_TEST_BEGIN(MemToReg_WholeCopiesSplitIntoFieldPieces)
 {
-    const MicroReg     sp      = CallConv::get(CallConvKind::Swag).stackPointer;
-    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
-    constexpr MicroReg source  = MicroReg::virtualIntReg(2);
-    constexpr MicroReg target  = MicroReg::virtualIntReg(3);
-    constexpr MicroReg low     = MicroReg::virtualIntReg(4);
-    constexpr MicroReg range   = MicroReg::virtualIntReg(5);
-    constexpr MicroReg vecIn   = MicroReg::virtualFloatReg(1);
-    constexpr MicroReg vecOut  = MicroReg::virtualFloatReg(2);
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg source = MicroReg::virtualIntReg(2);
+    constexpr MicroReg target = MicroReg::virtualIntReg(3);
+    constexpr MicroReg low    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg range  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg vecIn  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg vecOut = MicroReg::virtualFloatReg(2);
     MicroBuilder       builder(ctx);
     builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
     builder.emitLoadRegMem(vecIn, source, 0, MicroOpBits::B128);

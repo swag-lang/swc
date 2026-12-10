@@ -183,9 +183,9 @@ namespace
 
         struct Sink
         {
-            MicroInstrRef                eraseRef;
+            MicroInstrRef                    eraseRef;
             std::array<MicroInstrOperand, 3> copy{};
-            SmallVector<MicroInstrRef, 2> before;
+            SmallVector<MicroInstrRef, 2>    before;
         };
         std::vector<Sink> sinks;
         uint32_t          queries = 0;

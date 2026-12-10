@@ -16,8 +16,8 @@ impl RibbonProjection
     func create(plot: Math.Rectangle, pitch, yaw, depth: f32)->RibbonProjection
     {
         let vertical = Math.sin(Math.Angle.fromDegrees(pitch).radians)
-        let side = Math.sin(Math.Angle.fromDegrees(yaw).radians)
-        let spacing = Math.sqrt(depth / 100)
+        let side     = Math.sin(Math.Angle.fromDegrees(yaw).radians)
+        let spacing  = Math.sqrt(depth / 100)
         return {plot, plot.width * Math.clamp(side * spacing * 0.61, -0.46, 0.46),
                 plot.height * Math.clamp(vertical * spacing * 0.86, 0, 0.48),
                 plot.height * side * vertical * 0.8}
@@ -32,12 +32,11 @@ impl RibbonProjection
     }
 }
 
-private func paintRibbon(painter: *Painter, projection: *const RibbonProjection, values: [..] const f64,
-                         count: u64, low, high: f64, start, end: f32, brush: Brush, series: *const WorksheetChartSeries)
+private func paintRibbon(painter: *Painter, projection: *const RibbonProjection, values: [..] const f64, count: u64, low, high: f64, start, end: f32, brush: Brush, series: *const WorksheetChartSeries)
 {
-    let intervals = Math.max(count - 1, 1)
+    let intervals    = Math.max(count - 1, 1)
     var previousNear: Math.Vector2
-    var previousFar: Math.Vector2
+    var previousFar:  Math.Vector2
     var havePrevious = false
     for value, index in values
     {
@@ -47,8 +46,8 @@ private func paintRibbon(painter: *Painter, projection: *const RibbonProjection,
             continue
         }
 
-        let x = cast(f32, index) / cast(f32, intervals)
-        let y = cast(f32, ((value - low) / (high - low)))
+        let x    = cast(f32, index) / cast(f32, intervals)
+        let y    = cast(f32, ((value - low) / (high - low)))
         let near = projection.point(x, y, start)
         let far  = projection.point(x, y, end)
         if havePrevious
@@ -62,8 +61,7 @@ private func paintRibbon(painter: *Painter, projection: *const RibbonProjection,
             painter.fillPath(ref strip, brush)
             if series.outline
             {
-                painter.drawLine(previousNear.x, previousNear.y, near.x, near.y,
-                                 Color.fromArgb(series.outline), series.outlineWidth)
+                painter.drawLine(previousNear.x, previousNear.y, near.x, near.y, Color.fromArgb(series.outline), series.outlineWidth)
             }
         }
 
@@ -77,9 +75,9 @@ impl WorksheetChart
 {
     mtd const paintRibbonChart(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font)
     {
-        var minimum = 0_f64
-        var maximum = 0_f64
-        var count = 0_u64
+        var minimum     = 0_f64
+        var maximum     = 0_f64
+        var count       = 0_u64
         var legendWidth = 0_f32
         for ref series in .series
         {
@@ -114,6 +112,7 @@ impl WorksheetChart
                 {
                     values.add(Math.isFinite(value) ? stack.segment(index, value).end : Swag.F64.NaN)
                 }
+
                 stacked.add(#move values)
             }
         }
@@ -125,9 +124,9 @@ impl WorksheetChart
         }
 
         let ticks = Math.clamp(cast(f64, bounds.height / (labelFont.height * 2.5)), 3, 10)
-        let step = chartTickStep(span * 9 / ticks)
-        let low  = Math.floor(minimum / step) * step
-        let high = Math.max(low + step, Math.ceil(maximum / step) * step)
+        let step  = chartTickStep(span * 9 / ticks)
+        let low   = Math.floor(minimum / step) * step
+        let high  = Math.max(low + step, Math.ceil(maximum / step) * step)
         if not Math.isFinite(high - low)
         {
             return
@@ -136,7 +135,7 @@ impl WorksheetChart
         var ink = Color.fromArgb(0xFF3F3F3F)
         if .background
         {
-            let color = Color.fromArgb(.background)
+            let color     = Color.fromArgb(.background)
             let luminance = cast(u32, color.r) * 299 + cast(u32, color.g) * 587 + cast(u32, color.b) * 114
             if luminance < 100_000
             {
@@ -156,14 +155,14 @@ impl WorksheetChart
         }
 
         let projection = RibbonProjection.create(plot, .depthAngle, cast(f32, .depthRotation), .depthPercent)
-        let rule = ink.withAlpha(55)
-        let divisions = cast(u32, Math.clamp(Math.round((high - low) / step), 1, 24))
+        let rule       = ink.withAlpha(55)
+        let divisions  = cast(u32, Math.clamp(Math.round((high - low) / step), 1, 24))
         for tick in 0 until divisions + 1
         {
             let height = cast(f32, tick) / cast(f32, divisions)
-            let near = projection.point(0, height, 0)
-            let rear = projection.point(0, height, 1)
-            let far  = projection.point(1, height, 1)
+            let near   = projection.point(0, height, 0)
+            let rear   = projection.point(0, height, 1)
+            let far    = projection.point(1, height, 1)
             if .gridLines or tick == 0
             {
                 painter.drawLine(near.x, near.y, rear.x, rear.y, rule)
@@ -176,7 +175,7 @@ impl WorksheetChart
         }
 
         let labels = cast(u64, Math.max(Math.floor((plot.width - Math.abs(projection.depthX)) / 22), 1))
-        let every = Math.max((count + labels - 1) / labels, 1)
+        let every  = Math.max((count + labels - 1) / labels, 1)
         for category, index in .categories where index < count and index % every == 0
         {
             let point = projection.point(cast(f32, index) / cast(f32, count - 1), 0, 0)
@@ -186,12 +185,12 @@ impl WorksheetChart
         let depthSlot = 1.0_f32 / cast(f32, .series.count)
         for position in 0 until .series.count
         {
-            let index = .series.count - 1 - position
+            let index  = .series.count - 1 - position
             let series = ref .series[index]
-            let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
-            let brush = series.gradient.stops.isEmpty() ? Brush.createSolid(color) : series.gradient.brush(plot)
+            let color  = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
+            let brush  = series.gradient.stops.isEmpty() ? Brush.createSolid(color) : series.gradient.brush(plot)
             let values = .stack == .None ? series.values.toSlice() : stacked[index].toSlice()
-            let front = depthSlot * (cast(f32, index) + 0.18)
+            let front  = depthSlot * (cast(f32, index) + 0.18)
             paintRibbon(painter, ref projection, values, count, low, high, front, front + depthSlot * 0.64, brush, series)
         }
 

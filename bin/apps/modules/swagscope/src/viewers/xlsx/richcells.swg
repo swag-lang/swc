@@ -39,7 +39,7 @@ func readCellRunProperties(run: *CellTextRun, scan: *Package.Scanner)
             continue
         }
 
-        let value = token.attribute("val")
+        let value       = token.attribute("val")
         let enabled: s8 = value == "0" or value == "false" ? 0 : 1
         if token.isElement("b")
         {
@@ -135,10 +135,9 @@ impl CellRichText
 
             output.append(text[first until run.first], base)
             first = Math.min(run.end, text.count)
-            output.append(text[run.first until first],
-                          {bold: run.bold < 0 ? font.bold : run.bold == 1,
-                           italic: run.italic < 0 ? font.italic : run.italic == 1,
-                           underline: cellRunDecoration(font, run.underline, run.strike)})
+            output.append(text[run.first until first], {bold: run.bold < 0 ? font.bold : run.bold == 1,
+                                                        italic: run.italic < 0 ? font.italic : run.italic == 1,
+                                                        underline: cellRunDecoration(font, run.underline, run.strike)})
         }
 
         output.append(text[first to], base)
@@ -160,14 +159,17 @@ impl CellRichText
             {
                 deref output += "<strong>"
             }
+
             if run.italic == 1
             {
                 deref output += "<em>"
             }
+
             if run.underline > 0
             {
                 deref output += "<u>"
             }
+
             if run.strike == 1
             {
                 deref output += "<s>"
@@ -179,14 +181,17 @@ impl CellRichText
             {
                 deref output += "</s>"
             }
+
             if run.underline > 0
             {
                 deref output += "</u>"
             }
+
             if run.italic == 1
             {
                 deref output += "</em>"
             }
+
             if run.bold == 1
             {
                 deref output += "</strong>"
@@ -200,7 +205,7 @@ impl CellRichText
 private func cellRunFont(original: *const CellFont, theme: *Theme, cache: *FontCache, bold, italic: bool)->*Font
 {
     var font = deref original
-    font.bold = bold
+    font.bold   = bold
     font.italic = italic
     if font.familyStyle() != original.familyStyle()
     {

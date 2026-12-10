@@ -71,7 +71,8 @@ impl ViewerResumePoint
                     for index in 0 until view.history.backVisits.count
                     {
                         let visit = view.history.backVisits[view.history.backVisits.count - index - 1]
-                        if not visit.resource.isEmpty() or visit.chapter >= view.book.chapters.count or
+                        if not visit.resource.isEmpty() or
+                           visit.chapter >= view.book.chapters.count or
                            not visit.position.isValid()
                         {
                             continue

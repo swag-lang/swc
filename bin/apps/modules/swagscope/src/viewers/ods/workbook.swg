@@ -160,7 +160,7 @@ private impl Reader
         }
 
         .cellText.clear()
-        .cellFormula = token.attribute("formula") orelse ""
+        .cellFormula  = token.attribute("formula") orelse ""
         .kind         = token.attribute("value-type") orelse ""
         .value        = token.attribute("string-value") orelse token.attribute("value") orelse token.attribute("date-value") orelse token.attribute("time-value") orelse token.attribute("boolean-value") orelse ""
         .cell.numeric = .kind == "float" or

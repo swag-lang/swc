@@ -9,32 +9,32 @@ struct FilterValueChoice
     checked: bool
 }
 
-private const VisibleChoices = 256
+private const VisibleChoices    = 256
 private const ClearFilterAction = "scope.xlsx.filter.clear"
 
 struct FilterValuePicker
 {
-    using wnd: Wnd
-    choices:   Array!{FilterValueChoice}
-    matches:   Array!{u64}
-    first:     u64
-    late list: *ListCtrl
-    late footer: *Wnd
-    late note: *Label
+    using wnd:     Wnd
+    choices:       Array!{FilterValueChoice}
+    matches:       Array!{u64}
+    first:         u64
+    late list:     *ListCtrl
+    late footer:   *Wnd
+    late note:     *Label
     late previous: *IconButton
-    late next: *IconButton
+    late next:     *IconButton
 }
 
 impl FilterValuePicker
 {
-    func create(dialog: *Dialog, choices: Array!{FilterValueChoice})->*FilterValuePicker
+    func create(dialog: *Dialog, choices: #move Array!{FilterValueChoice})->*FilterValuePicker
     {
         let picker = Wnd.create!{FilterValuePicker}(dialog.createContentView())
-        picker.choices = #move choices
+        picker.choices   = #move choices
         picker.dockStyle = .Center
 
         let metrics = picker.themeMetrics()
-        let field = EditBox.create(picker, "", {0, 0, 0, metrics.control_DialogHeight}, flags: .ClearButton)
+        let field   = EditBox.create(picker, "", {0, 0, 0, metrics.control_DialogHeight}, flags: .ClearButton)
         field.dockStyle = .Top
         field.setForm(.RoundedRectangle)
         field.setIcon(picker.theme().icon(.Search, themeRowIconSize(metrics)))
@@ -51,8 +51,8 @@ impl FilterValuePicker
 
         with picker.previous = IconButton.create(picker.footer, picker.theme().icon(.ChevronLeft, themeRowIconSize(metrics)), {0, 0, size, size})
         {
-            .dockStyle = .Left
-            .toolTip   = texts().ui_FilterPrevious
+            .dockStyle  = .Left
+            .toolTip    = texts().ui_FilterPrevious
             .sigPressed += func|picker|(_)
             {
                 if picker.first >= VisibleChoices
@@ -65,8 +65,8 @@ impl FilterValuePicker
 
         with picker.next = IconButton.create(picker.footer, picker.theme().icon(.ChevronRight, themeRowIconSize(metrics)), {0, 0, size, size})
         {
-            .dockStyle = .Right
-            .toolTip   = texts().ui_FilterNext
+            .dockStyle  = .Right
+            .toolTip    = texts().ui_FilterNext
             .sigPressed += func|picker|(_)
             {
                 if picker.first + VisibleChoices < picker.matches.count
@@ -85,8 +85,8 @@ impl FilterValuePicker
 
         with picker.list = ListCtrl.createSimple(picker, {}, "scope.xlsx.filter.values")
         {
-            .dockStyle = .Center
-            .margin.y  = metrics.dialog_BtnPadding * 2
+            .dockStyle       = .Center
+            .margin.y        = metrics.dialog_BtnPadding * 2
             .backgroundStyle = .Transparent
             .listView.backgroundStyle = .Transparent
             .updateFlags(.HotTrack | .Ellipsis)
@@ -102,8 +102,8 @@ impl FilterValuePicker
         }
 
         picker.rebuild("")
-        let rows   = Math.clamp(picker.choices.count, 2, 8)
-        let footer = picker.choices.count > VisibleChoices ? metrics.control_DialogHeight : 0
+        let rows       = Math.clamp(picker.choices.count, 2, 8)
+        let footer     = picker.choices.count > VisibleChoices ? metrics.control_DialogHeight : 0
         let listHeight = picker.list.lineHeight() * cast(f32, rows) + metrics.dialog_BtnPadding * 3
         dialog.fitHeightToContent(size + metrics.dialog_BtnPadding * 2 + footer + listHeight)
         dialog.surface!.center(unwrap dialog.parentSurface)
@@ -133,7 +133,7 @@ impl FilterValuePicker
         for index in .first until end
         {
             let choice = ref .choices[.matches[index]]
-            let line = .list.createLine(choice.value.count ? choice.value : texts().ui_FilterBlank)
+            let line   = .list.createLine(choice.value.count ? choice.value : texts().ui_FilterBlank)
             line.canCheck = true
             .list.setLineChecked(cast(u32, index - .first), choice.checked, notify: false)
         }
@@ -185,8 +185,7 @@ impl Grid
             choices.add({member.label, checked})
         }
 
-        let dialog = Dialog.create(unwrap .surface, height: 0,
-                                    title: Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName))
+        let dialog = Dialog.create(unwrap .surface, height: 0, title: Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName))
         dialog.addButton(texts().ui_RestorePivotPage, ClearFilterAction)
         dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
@@ -206,9 +205,8 @@ impl Grid
 
     mtd editFilterValues(header: Address, filter: *WorksheetFilter)
     {
-        let sheet = unwrap .sheet
-        let dialog = Dialog.create(unwrap .surface, height: 0,
-                                    title: Format.toString(texts().ui_FilterColumn, columnName(header.column)))
+        let sheet  = unwrap .sheet
+        let dialog = Dialog.create(unwrap .surface, height: 0, title: Format.toString(texts().ui_FilterColumn, columnName(header.column)))
         dialog.addButton(texts().ui_ClearFilter, ClearFilterAction)
         dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)

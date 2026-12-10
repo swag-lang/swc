@@ -55,7 +55,7 @@ private impl FootnoteReader
 
     mtd hasFragment(entry: *const Archive.ZipEntry, fragment: string)->bool
     {
-        const FootnoteTargetLimit = 4 * 1024 * 1024_u64
+        const FootnoteTargetLimit  = 4 * 1024 * 1024_u64
         const FootnoteVerifyBudget = 32 * 1024 * 1024_u64
         if entry.uncompressedSize > FootnoteTargetLimit or
            entry.uncompressedSize > FootnoteVerifyBudget - .verifiedBytes
@@ -70,6 +70,7 @@ private impl FootnoteReader
         {
             return false
         }
+
         var scan = Package.Scanner.create(cast(string, bytes.toSlice()))
         var token: Package.Token
         while scan.next(ref token)
@@ -92,8 +93,10 @@ private impl FootnoteReader
         {
             for word in Tokenize.split(value, ' '_u8)
             {
-                if word == "footnote" or word == "endnote" or
-                   word == "doc-footnote" or word == "doc-endnote"
+                if word == "footnote" or
+                   word == "endnote" or
+                   word == "doc-footnote" or
+                   word == "doc-endnote"
                 {
                     return true
                 }
@@ -178,9 +181,7 @@ private impl FootnoteReader
 impl FootnoteCatalog
 {
     // Collects only marked noterefs to existing non-spine XHTML resources.
-    func parse(fileName, source, basePath: string, sourceChapter: u64,
-               spine: [..] const Chapter, htmlPaths: [..] const String,
-               archive: *const Archive.Zip)->FootnoteCatalog fail
+    func parse(fileName, source, basePath: string, sourceChapter: u64, spine: [..] const Chapter, htmlPaths: [..] const String, archive: *const Archive.Zip)->FootnoteCatalog fail
     {
         if source.count > FootnoteSourceLimit
         {
@@ -193,7 +194,7 @@ impl FootnoteCatalog
                                     spine: spine,
                                     htmlPaths: htmlPaths,
                                     archive: archive}
-        var scan   = Package.Scanner.create(source)
+        var scan = Package.Scanner.create(source)
         var token: Package.Token
         while scan.next(ref token)
         {

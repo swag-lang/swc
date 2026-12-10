@@ -12,18 +12,18 @@ using Core, Gui, Viewers
           <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
         </office:document-styles>
         """
-    let body = """
+    let body   = """
         <draw:g draw:transform="translate(2cm 2cm)">
           <draw:g draw:transform="translate(3cm 1cm)">
             <draw:rect draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="6cm" svg:height="4cm"><text:p>Translated group</text:p></draw:rect>
           </draw:g>
         </draw:g>
         """
-    let path = goldenTempFile("scope-odg-translated-groups.odg")
+    let path   = goldenTempFile("scope-odg-translated-groups.odg")
     defer discard catch File.delete(path)
     var host: Testing.HeadlessHost
     let package = odgTestPackage(body, styles, destination: path)
-    let window = framedViewerWindow(ref host, package, false, 1040, 720)
+    let window  = framedViewerWindow(ref host, package, false, 1040, 720)
     host.theme.setDark()
     host.notify(.ThemeChanged)
     window.applyLayout()

@@ -35,7 +35,7 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)-
         }
 
         packageRooted = true
-        relative = String.from(source[1 to])
+        relative      = String.from(source[1 to])
     }
 
     var base = String.from(basePath)

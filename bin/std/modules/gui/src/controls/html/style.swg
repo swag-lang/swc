@@ -278,14 +278,14 @@ struct HtmlComputedStyle
     radiusTopRight:       f32
     radiusBottomRight:    f32
     radiusBottomLeft:     f32
-    width     = HtmlLength.auto()
-    height    = HtmlLength.auto()
-    minWidth  = HtmlLength.auto()
-    maxWidth  = HtmlLength.auto()
-    minHeight = HtmlLength.auto()
-    maxHeight = HtmlLength.auto()
+    width                     = HtmlLength.auto()
+    height                    = HtmlLength.auto()
+    minWidth                  = HtmlLength.auto()
+    maxWidth                  = HtmlLength.auto()
+    minHeight                 = HtmlLength.auto()
+    maxHeight                 = HtmlLength.auto()
     scrollMarginTop:      HtmlLength
-    inset     = HtmlEdges.auto()
+    inset                     = HtmlEdges.auto()
     overflowX:            HtmlOverflow
     overflowY:            HtmlOverflow
     textOverflowEllipsis: bool
@@ -983,7 +983,7 @@ impl HtmlComputedStyle
                 return result
 
             case "serif", "ui-serif", "georgia", "times", "times new roman", "cambria", "garamond":
-                result.kind    = .Serif
+                result.kind = .Serif
                 if folded.toString() != "serif" and folded.toString() != "ui-serif"
                 {
                     result.face = String.from(name)
@@ -1274,17 +1274,33 @@ impl HtmlComputedStyle
         let from   = initial or not parent ? HtmlComputedStyle.inherited({}) : deref parent
         switch property
         {
-        case .Color:         .color = initial ? context.defaults.text : from.color
-        case .FontWeight:    .fontWeight = initial ? 400 : from.fontWeight
-        case .FontStyle:     .italic = initial ? false : from.italic
+        case .Color:
+            .color = initial ? context.defaults.text : from.color
+
+        case .FontWeight:
+            .fontWeight = initial ? 400 : from.fontWeight
+
+        case .FontStyle:
+            .italic = initial ? false : from.italic
+
         case .FontFamily:
             .fontFamily = from.fontFamily
             .fontFace   = from.fontFace
-        case .LineHeight:    .lineHeight = from.lineHeight
-        case .LetterSpacing: .letterSpacing = from.letterSpacing
-        case .WordSpacing:   .wordSpacing = from.wordSpacing
-        case .TextAlign:     .textAlign = from.textAlign
-        default:             return false
+
+        case .LineHeight:
+            .lineHeight = from.lineHeight
+
+        case .LetterSpacing:
+            .letterSpacing = from.letterSpacing
+
+        case .WordSpacing:
+            .wordSpacing = from.wordSpacing
+
+        case .TextAlign:
+            .textAlign = from.textAlign
+
+        default:
+            return false
         }
 
         return true

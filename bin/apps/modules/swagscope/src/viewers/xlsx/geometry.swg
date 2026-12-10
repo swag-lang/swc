@@ -20,7 +20,7 @@ func maximumDigitWidth(normal: *const CellFont)->f32
     if let face = normal.face
     {
         var cache: FontCache
-        let font = cache.createFont(face, normal.pixelSize(), .Bitmap)
+        let font  = cache.createFont(face, normal.pixelSize(), .Bitmap)
         var width = 0.0_f32
         for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
         {
@@ -85,15 +85,15 @@ impl Sheet
             .rowCount   = Math.max(.rowCount, spark.address.row + 1)
         }
 
-        var defaultWidth  = 64.0_f32
-        var authoredWidth = false
-        var defaultHeight = 20.0_f32
-        var scan          = Package.Scanner.create(source)
-        var tableLinks: Array!{Package.Relationship}
+        var defaultWidth    = 64.0_f32
+        var authoredWidth   = false
+        var defaultHeight   = 20.0_f32
+        var scan            = Package.Scanner.create(source)
+        var tableLinks:     Array!{Package.Relationship}
         var resolvedTables: HashSet!{string}
-        var readTableLinks = false
+        var readTableLinks  = false
         var readPrimaryView = false
-        var token: Package.Token
+        var token:          Package.Token
         while scan.next(ref token)
         {
             if token.kind != .Start
@@ -101,7 +101,9 @@ impl Sheet
                 continue
             }
 
-            if token.isElement("sheetView") and not readPrimaryView and (token.attribute("workbookViewId") orelse "0") == "0"
+            if token.isElement("sheetView") and
+               not readPrimaryView and
+               (token.attribute("workbookViewId") orelse "0") == "0"
             {
                 try .readSavedWorksheetView(ref scan, ref token)
                 readPrimaryView = true
@@ -153,7 +155,7 @@ impl Sheet
             {
                 if not readTableLinks
                 {
-                    tableLinks = catch parts.relationships(partPath) orelse {}
+                    tableLinks     = catch parts.relationships(partPath) orelse {}
                     readTableLinks = true
                 }
 
@@ -268,7 +270,7 @@ impl Sheet
                     }
 
                     .hiddenRanges = .hiddenRanges or hidden or width == 0
-                    index           += 1
+                    index         += 1
                 }
             }
             else if token.isElement("row")
@@ -284,7 +286,7 @@ impl Sheet
                     row.height = try dimension(height, 409.5) * 4 / 3
                 }
 
-                row.hidden    = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
+                row.hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
                 if row.hidden and .wasHiddenBySavedFilter(row)
                 {
                     row.hidden = false

@@ -5514,8 +5514,8 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_AllocatorPage_holdsFreeBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AllocatorPage.holdsFreeBlock</span> <a class="api-item-permalink" href="#Swag_AllocatorPage_holdsFreeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L587">src</a></div>
 <p>Reports whether the block at <span class="code-inline">address</span> is currently waiting on one of the page's free lists.</p>
-<p>Linear in the number of free blocks, so this belongs to a check a caller asked for, never to the free path.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">holdsFreeBlock</span>(address: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
+<p>Linear in the number of free blocks, so this belongs to a check a caller asked for, never to the free path. Only the owner may read its free list while it changes.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">holdsFreeBlock</span>(address: <span class="STpe">u64</span>, heap: <span class="SKwd">maybe</span> *<span class="SCst"><a href="#Swag_AllocatorThreadHeap">AllocatorThreadHeap</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_AllocatorPage_holdsOwnFreeBlock" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">AllocatorPage.holdsOwnFreeBlock</span> <a class="api-item-permalink" href="#Swag_AllocatorPage_holdsOwnFreeBlock" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/allocator.pages.swg#L598">src</a></div>
@@ -8123,7 +8123,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1190</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1191</div>
 </footer>
 </section>
 </main>

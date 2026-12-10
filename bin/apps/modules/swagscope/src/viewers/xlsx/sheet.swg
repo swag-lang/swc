@@ -7,18 +7,18 @@ const WorksheetColumnCount = 16_384
 
 struct Cell
 {
-    text:         string = ""  // Borrowed from the owning sheet.
-    formula:      string = ""  // Borrowed from the owning sheet.
+    text:         string = ""     // Borrowed from the owning sheet.
+    formula:      string = ""     // Borrowed from the owning sheet.
     number:       f64
     column:       u32
     style:        u32
-    merge:        u32 = Swag.U32.Max
+    merge:        u32    = Swag.U32.Max
     numeric:      bool
     boolean:      bool
     covered:      bool
     calendarDate: bool
-    general: bool
-    error:   bool
+    general:      bool
+    error:        bool
 }
 
 struct Row
@@ -68,7 +68,7 @@ func decodeWorksheetName(qualifier: string)->String fail
         fail Errors.InvalidFormatError{}
     }
 
-    var at = 1_u64
+    var at  = 1_u64
     let end = qualifier.count - 1
     while at < end
     {
@@ -158,54 +158,56 @@ struct MergedCells
 func columnName(column: u32)->String
 {
     var result: String
-    if column >= 26
+    var remaining = cast(u64, column) + 1
+    while remaining
     {
-        result += cast(u8, 'A'_u8 + cast(u8, column / 26 - 1))
+        remaining -= 1
+        result.insert(0, 'A'_u8 + cast(u8, remaining % 26))
+        remaining /= 26
     }
 
-    result += cast(u8, 'A'_u8 + cast(u8, column % 26))
     return result
 }
 
 // Sparse authored rows retain their addresses; empty gaps do not become allocated cell arrays.
 struct Sheet
 {
-    name:             String
-    rows:             Array!{Row}
-    columns:          Array!{Column}
-    merges:           Array!{MergedCells}
-    mergeLastRows:    Array!{u32}
-    pictures:         Array!{WorksheetPicture}
-    notes:            Array!{WorksheetNote}
-    hyperlinks:       Array!{WorksheetHyperlink}
-    dataBars:         Array!{DataBar}
-    sparklines:       Array!{Sparkline}
-    sparklineGroups:  Array!{SparklineGroup}
-    visualRules:      Array!{VisualRule}
+    name:                  String
+    rows:                  Array!{Row}
+    columns:               Array!{Column}
+    merges:                Array!{MergedCells}
+    mergeLastRows:         Array!{u32}
+    pictures:              Array!{WorksheetPicture}
+    notes:                 Array!{WorksheetNote}
+    hyperlinks:            Array!{WorksheetHyperlink}
+    dataBars:              Array!{DataBar}
+    sparklines:            Array!{Sparkline}
+    sparklineGroups:       Array!{SparklineGroup}
+    visualRules:           Array!{VisualRule}
     hasDifferentialStyles: bool
-    hasNamedStyles:   bool
-    pivots:           Array!{SavedPivot}
-    pivotBaseRows:    u32
-    pivotExtraRows:   Array!{u32}
-    autoFilter:       WorksheetFilter
-    tableFilters:     Array!{WorksheetFilter}
-    structuredTables: Array!{StructuredTable}
-    validationLists:  Array!{ValidationList}
-    richCells:        Array!{RichCellReference}
-    defaultRowHeight: f32  = 20
-    rowCount:         u32
-    cells:            u64
-    readingBytes:     u64
-    simplifiedStyles: bool
-    showGridLines:    bool = true
-    savedView:        SavedWorksheetView
-    omittedFormats:   u64
-    hidden:           bool
-    chartSheet:       bool
-    hiddenRanges:     bool
-    frozenRows:       u32
-    frozenColumns:    u32
-    private cellStrings = ConcatBuffer{granularity: 64 * 1024}
+    hasNamedStyles:        bool
+    pivots:                Array!{SavedPivot}
+    pivotBaseRows:         u32
+    pivotExtraRows:        Array!{u32}
+    autoFilter:            WorksheetFilter
+    tableFilters:          Array!{WorksheetFilter}
+    structuredTables:      Array!{StructuredTable}
+    validationLists:       Array!{ValidationList}
+    richCells:             Array!{RichCellReference}
+    defaultRowHeight:      f32  = 20
+    rowCount:              u32
+    cells:                 u64
+    readingBytes:          u64
+    simplifiedStyles:      bool
+    showGridLines:         bool = true
+    savedView:             SavedWorksheetView
+    omittedFormats:        u64
+    hidden:                bool
+    chartSheet:            bool
+    hiddenRanges:          bool
+    frozenRows:            u32
+    frozenColumns:         u32
+    private cellStrings         = ConcatBuffer{granularity: 64 * 1024}
 }
 
 impl Sheet
@@ -272,7 +274,9 @@ impl Sheet
         }
 
         let index = .findRow(address.row)
-        if index < .rows.count and .rows[index].index == address.row and .rows[index].defaultStyle != Swag.U32.Max
+        if index < .rows.count and
+           .rows[index].index == address.row and
+           .rows[index].defaultStyle != Swag.U32.Max
         {
             return .rows[index].defaultStyle
         }

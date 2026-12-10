@@ -154,13 +154,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let parts = [
-        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Reference Sheet' id='r'/></sheets></workbook>"},
-        {part: "xl/_rels/workbook.xml.rels", source: """
+        {part: "xl/workbook.xml",                   source: "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Reference Sheet' id='r'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels",        source: """
             <Relationships>
               <Relationship Id='h' Type='local/worksheet' Target='worksheets/home.xml'/>
               <Relationship Id='r' Type='local/worksheet' Target='worksheets/reference.xml'/>
             </Relationships>"""},
-        {part: "xl/worksheets/home.xml", source: """
+        {part: "xl/worksheets/home.xml",            source: """
             <worksheet><sheetData>
               <row r='1'><c r='A1' t='inlineStr'><is><t>Reference</t></is></c></row>
               <row r='2'><c r='A2' t='inlineStr'><is><t>Website</t></is></c></row>
@@ -169,7 +169,7 @@ using Core, Gui, Gui.Testing, Viewers
               <hyperlink ref='A2' id='site'/>
               <hyperlink ref='A3' id='file'/>
             </hyperlinks></worksheet>"""},
-        {part: "xl/worksheets/reference.xml", source: """
+        {part: "xl/worksheets/reference.xml",       source: """
             <worksheet><cols><col min='16383' max='16384' width='12' style='2'/></cols><sheetData>
               <row r='5'><c r='C5' t='inlineStr'><is><t>Stored destination</t></is></c>
                          <c r='XFC5' t='inlineStr'><is><t>Last pair</t></is></c></row>
@@ -195,7 +195,7 @@ using Core, Gui, Gui.Testing, Viewers
     expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
 
     let workbook = expect Xlsx.Workbook.load(path)
-    let sheet = ref workbook.sheets[0]
+    let sheet    = ref workbook.sheets[0]
     Swag.require(sheet.hyperlinks.count == 2 and sheet.hyperlinkAt({0, 1})!.target == "'Reference Sheet'!$C$5")
     Swag.require(sheet.hyperlinkAt({1, 0})!.external and not sheet.hyperlinkAt({2, 0}))
     let wide = ref workbook.sheets[1]
@@ -207,15 +207,17 @@ using Core, Gui, Gui.Testing, Viewers
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, true, width: 640, height: 420)
-    let view = assume cast(*Xlsx.Panel, window.currentView)
-    let first = unwrap view.grid
+    let view   = assume cast(*Xlsx.Panel, window.currentView)
+    let first  = unwrap view.grid
     first.setFocus()
     host.keyPress(.Return, .Control)
-    Swag.require(view.sheet == 1 and view.grid.selected.label() == "C5" and view.grid.selectedText() == "Stored destination")
+    Swag.require(view.sheet == 1 and
+                 view.grid.selected.label() == "C5" and
+                 view.grid.selectedText() == "Stored destination")
 
     view.showSheet(0)
     let returned = view.grid
-    var cell = returned.localToSurface(returned.cellRect({0, 0}, {0, 0}).center())
+    var cell     = returned.localToSurface(returned.cellRect({0, 0}, {0, 0}).center())
     host.surface.surfaceToScreen(ref cell)
     host.click(cell, .Left, .Control)
     Swag.require(view.sheet == 1 and view.grid.selected.label() == "C5")

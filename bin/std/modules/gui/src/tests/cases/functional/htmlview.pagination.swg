@@ -43,8 +43,10 @@ func paginationText()->String
     var passageStillVisible = false
     for box in view.layout.boxes
     {
-        for item in box.items where item.kind == .Text and item.node != HtmlNoNode and
-                                    item.sourceStart <= passage.textOffset and item.sourceEnd > passage.textOffset and
+        for item in box.items where item.kind == .Text and
+                                    item.node != HtmlNoNode and
+                                    item.sourceStart <= passage.textOffset and
+                                    item.sourceEnd > passage.textOffset and
                                     view.document.constNode(item.node).sourceOffset == passage.sourceOffset
         {
             passageStillVisible = view.layout.pageAt(item.y) == view.currentPage()
@@ -89,7 +91,7 @@ func paginationText()->String
             if text.kind == .Text and view.document.text(text.text) == "Second page link"
             {
                 linkItem = item
-                found = true
+                found    = true
             }
         }
     }
@@ -97,11 +99,11 @@ func paginationText()->String
     Swag.require(found)
     let page = view.layout.pageAt(linkItem.y)
     Swag.require(page > 0 and view.showPage(page))
-    let painter = view.painter()
+    let painter  = view.painter()
     let viewport = view.scroll.paddedClientRect()
     var point: Math.Point
     var foundHit = false
-    var y = 2.0_f32
+    var y        = 2.0_f32
     while y < viewport.height and not foundHit
     {
         var x = 2.0_f32
@@ -110,7 +112,7 @@ func paginationText()->String
             let hit = painter.nodeAt({x, y})
             if view.linkAt(hit) == "#destination"
             {
-                point = {x, y}
+                point    = {x, y}
                 foundHit = true
                 break
             }

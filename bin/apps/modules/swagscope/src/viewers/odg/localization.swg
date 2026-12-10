@@ -5,9 +5,9 @@ using Core, Gui
 
 struct Texts
 {
-    ui_Name:     string = "OpenDocument Drawing"
-    err_Invalid: string = "This OpenDocument drawing has a damaged structure."
-    err_TooLarge: string = "This drawing is too large to open safely."
+    ui_Name:       string = "OpenDocument Drawing"
+    err_Invalid:   string = "This OpenDocument drawing has a damaged structure."
+    err_TooLarge:  string = "This drawing is too large to open safely."
     err_Encrypted: string = "This drawing is password-protected."
 }
 

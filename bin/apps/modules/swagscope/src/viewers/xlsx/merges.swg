@@ -29,8 +29,10 @@ impl MergeMatches
 
 private func intersectsMerge(range, query: *const MergedCells)->bool
 {
-    return range.first.row <= query.last.row and range.last.row >= query.first.row and
-           range.first.column <= query.last.column and range.last.column >= query.first.column
+    return range.first.row <= query.last.row and
+           range.last.row >= query.first.row and
+           range.first.column <= query.last.column and
+           range.last.column >= query.first.column
 }
 
 impl Sheet
@@ -43,6 +45,7 @@ impl Sheet
         }
 
         .merges.sort(func(a, b) => a.first.row == b.first.row ? a.first.column <=> b.first.column : a.first.row <=> b.first.row)
+
         // In first-row order, only the most recent end in each column can overlap the next merge.
         var columnEnds: Array!{u32}
         columnEnds.resize(.columns.count)
@@ -73,7 +76,7 @@ impl Sheet
         }
 
         let middle = (first + end) / 2
-        let last = Math.max(.merges[middle].last.row, .indexMergeRows(first, middle), .indexMergeRows(middle + 1, end))
+        let last   = Math.max(.merges[middle].last.row, .indexMergeRows(first, middle), .indexMergeRows(middle + 1, end))
         .mergeLastRows[middle] = last
         return last
     }

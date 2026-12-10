@@ -10,7 +10,8 @@ impl ConditionalVisual
         let signalColors = [0xFFF86A62_u32, 0xFFFFCE55_u32, 0xFF63BE7B_u32]
         switch .iconSet
         {
-        case .None: return
+        case .None:
+            return
 
         case .TrafficLights, .BorderedLights, .Symbols:
             let color = Color.fromArgb(signalColors[.iconIndex])
@@ -37,9 +38,11 @@ impl ConditionalVisual
         case 0:
             painter.drawLine(x - half, y - half, x + half, y + half, Argb.White, 1.3)
             painter.drawLine(x + half, y - half, x - half, y + half, Argb.White, 1.3)
+
         case 1:
             painter.drawLine(x, y - half, x, y + half * 0.25, Argb.White, 1.3)
             painter.fillCircle(x, y + half, 0.65, Argb.White)
+
         case 2:
             painter.drawLine(x - half, y, x - half * 0.2, y + half, Argb.White, 1.3)
             painter.drawLine(x - half * 0.2, y + half, x + half, y - half, Argb.White, 1.3)
@@ -82,9 +85,9 @@ impl ConditionalVisual
         {
             // Trace the filled arc clockwise from twelve o'clock.
             let diagonal = 0.7071068_f32
-            let arc = [Math.Vector2{0, -1}, Math.Vector2{diagonal, -diagonal}, Math.Vector2{1, 0},
-                       Math.Vector2{diagonal, diagonal}, Math.Vector2{0, 1},
-                       Math.Vector2{-diagonal, diagonal}, Math.Vector2{-1, 0}]
+            let arc      = [Math.Vector2{0, -1}, Math.Vector2{diagonal, -diagonal}, Math.Vector2{1, 0},
+                            Math.Vector2{diagonal, diagonal}, Math.Vector2{0, 1},
+                            Math.Vector2{-diagonal, diagonal}, Math.Vector2{-1, 0}]
             var points: [8] Math.Vector2
             let segments = .iconIndex * 2 + 1
             points[0] = {x, y}

@@ -52,14 +52,14 @@ using Core, Viewers
 #test
 {
     let numbering = expect Docx.NumberingCatalog.parse("""<numbering><abstractNum abstractNumId="0"><lvl ilvl="0"><numFmt val="decimal"/><lvlText val="179."/></lvl></abstractNum><num numId="1"><abstractNumId val="0"/></num></numbering>""")
-    let style = numbering.lookup("1", 0)
+    let style     = numbering.lookup("1", 0)
     Swag.require(not style.limited and style.markerStatic == "179.")
 }
 
 // Word bullet levels retain their common marker shape without trusting custom markup.
 #test
 {
-    let source    = """<numbering>
+    let source       = """<numbering>
         <abstractNum abstractNumId="4">
             <lvl ilvl="0"><numFmt val="bullet"/><lvlText val="▪"/></lvl>
             <lvl ilvl="1"><numFmt val="bullet"/><lvlText val="o"/></lvl>
@@ -71,14 +71,14 @@ using Core, Viewers
         </abstractNum>
         <num numId="2"><abstractNumId val="4"/></num>
     </numbering>"""
-    let numbering = expect Docx.NumberingCatalog.parse(source)
-    let square    = numbering.lookup("2", 0)
-    let circle    = numbering.lookup("2", 1)
-    let custom    = numbering.lookup("2", 2)
-    let legacyDisc = numbering.lookup("2", 3)
+    let numbering    = expect Docx.NumberingCatalog.parse(source)
+    let square       = numbering.lookup("2", 0)
+    let circle       = numbering.lookup("2", 1)
+    let custom       = numbering.lookup("2", 2)
+    let legacyDisc   = numbering.lookup("2", 3)
     let legacySquare = numbering.lookup("2", 4)
-    let dash = numbering.lookup("2", 5)
-    let middleDot = numbering.lookup("2", 6)
+    let dash         = numbering.lookup("2", 5)
+    let middleDot    = numbering.lookup("2", 6)
     Swag.require(not square.limited and square.tag == "ul" and square.type == "square")
     Swag.require(not circle.limited and circle.tag == "ul" and circle.type == "circle")
     Swag.require(custom.limited and custom.tag == "ul" and custom.type == "disc")
@@ -127,7 +127,7 @@ using Core, Viewers
         <abstractNum abstractNumId="5"><lvl ilvl="0"><numFmt val="bullet"/><lvlText val="·"/></lvl></abstractNum>
         <num numId="22"><abstractNumId val="5"/></num>
     </numbering>""")
-    let fallback = numbering.lookup("22", 1)
+    let fallback  = numbering.lookup("22", 1)
     Swag.require(not fallback.limited and fallback.tag == "ul" and fallback.markerStatic == "·")
 }
 
@@ -138,19 +138,19 @@ using Core, Viewers
     entries[0].name = "word/document.xml"
     entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>First item</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:lastRenderedPageBreak/><w:t>Second item</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
     entries[0].packed = entries[0].plain
-    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
-    entries[2].name = "word/numbering.xml"
+    entries[2].name   = "word/numbering.xml"
     entries[2].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
     entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-word-leading-list-break-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
-    let document = expect Docx.Document.load(path)
-    let split = Utf8.indexOf(document.html, "</ol></div></div><hr>")
+    let document     = expect Docx.Document.load(path)
+    let split        = Utf8.indexOf(document.html, "</ol></div></div><hr>")
     let continuation = Utf8.indexOf(document.html, "<ol type=\"1\" start=\"1\"><li style=\"list-style:none;\"></li><li>")
-    let item = Utf8.indexOf(document.html, "Second item")
+    let item         = Utf8.indexOf(document.html, "Second item")
     Swag.require(split != Swag.U64.Max and continuation > split and item > continuation, document.html)
 }
 
@@ -161,10 +161,10 @@ using Core, Viewers
     entries[0].name = "word/document.xml"
     entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Second item</w:t></w:r></w:p><w:p/><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Third item</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
     entries[0].packed = entries[0].plain
-    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].name   = "word/_rels/document.xml.rels"
     entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
-    entries[2].name = "word/numbering.xml"
+    entries[2].name   = "word/numbering.xml"
     entries[2].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
     entries[2].packed = entries[2].plain
     let path = Gui.Testing.tempFilePath("scope-word-list-gap-continues-", ".docx")

@@ -49,7 +49,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme = Package.OfficeTheme.defaults()
-    let run = readWordRun("<rPr><sz val=\"32\"/><spacing val=\"20\"/><w val=\"150\"/></rPr>", ref theme)
+    let run   = readWordRun("<rPr><sz val=\"32\"/><spacing val=\"20\"/><w val=\"150\"/></rPr>", ref theme)
     Swag.require(run.css() == "font-size:16.0pt;letter-spacing:5.00pt;", run.css())
     Swag.require(not run.limited)
 }
@@ -180,7 +180,9 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.styles.docx"))
-    Swag.require(document.usePaperColors and not document.stylesSimplified and not document.sectionLayoutSimplified)
+    Swag.require(document.usePaperColors and
+                 not document.stylesSimplified and
+                 not document.sectionLayoutSimplified)
     Swag.require(document.tables == 1 and document.paragraphs == 12)
     Swag.require(Utf8.contains(document.html, "<h1"))
     Swag.require(Utf8.contains(document.html, "A little room for words"))
@@ -210,7 +212,9 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.poi-sample.docx"))
-    Swag.require(document.usePaperColors and not document.stylesSimplified and not document.sectionLayoutSimplified)
+    Swag.require(document.usePaperColors and
+                 not document.stylesSimplified and
+                 not document.sectionLayoutSimplified)
     Swag.require(Utf8.contains(document.html, "line-height:18.00pt;"))
     for property in ["font-size:11.0pt;", "font-size:16.0pt;", "color:#548DD4;", "font-family:'Arial Black';"]
     {

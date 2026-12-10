@@ -37,16 +37,16 @@ func readWorksheetNotes(parts: *const Package.PartReader, sheetPath: string)->Ar
 
 private func readNotes(source: string)->Array!{WorksheetNote}
 {
-    var notes: #returntype
+    var notes:   #returntype
     var authors: Array!{String}
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var note: WorksheetNote
+    var scan        = Package.Scanner.create(source)
+    var token:   Package.Token
+    var note:    WorksheetNote
     var authorIndex = Swag.U64.Max
-    var inAuthor = false
-    var validNote = false
-    var inText = false
-    var phonetic = false
+    var inAuthor    = false
+    var validNote   = false
+    var inText      = false
+    var phonetic    = false
     while notes.count < 4096 and scan.next(ref token)
     {
         if token.kind == .Start
@@ -58,7 +58,7 @@ private func readNotes(source: string)->Array!{WorksheetNote}
             }
             else if token.isElement("comment")
             {
-                note = {}
+                note      = {}
                 validNote = false
                 if token.empty
                 {
@@ -66,8 +66,8 @@ private func readNotes(source: string)->Array!{WorksheetNote}
                 }
 
                 note.address = catch Address.parse(token.attribute("ref") orelse "") { continue; }
-                authorIndex = catch StrConv.toU64(token.attribute("authorId") orelse "") orelse Swag.U64.Max
-                validNote = true
+                authorIndex  = catch StrConv.toU64(token.attribute("authorId") orelse "") orelse Swag.U64.Max
+                validNote    = true
             }
             else if validNote and token.isElement("rPh")
             {
@@ -98,7 +98,7 @@ private func readNotes(source: string)->Array!{WorksheetNote}
                 {
                     if authorIndex < authors.count
                     {
-                        let name = authors[authorIndex].toString()
+                        let name  = authors[authorIndex].toString()
                         var count = Math.min(name.count, 512)
                         while count < name.count and count > 0 and (name[count] & 0xC0) == 0x80
                         {
@@ -112,8 +112,8 @@ private func readNotes(source: string)->Array!{WorksheetNote}
                 }
 
                 validNote = false
-                phonetic = false
-                inText = false
+                phonetic  = false
+                inText    = false
             }
         }
         else if inAuthor
@@ -146,24 +146,24 @@ impl Grid
 {
     mtd paintNotes(painter: *Painter, data: Math.Rectangle)
     {
-        let sheet = unwrap .sheet
+        let sheet  = unwrap .sheet
         let splitX = data.x + .frozenWidth()
         let splitY = data.y + cast(f32, .frozenOffset())
-        let color = .themeColors().arc.ensuredContrast(Color.fromArgb(Argb.White), 3)
-        let brush = Brush.createSolid(color)
+        let color  = .themeColors().arc.ensuredContrast(Color.fromArgb(Argb.White), 3)
+        let brush  = Brush.createSolid(color)
         for ref note in sheet.notes
         {
             let address = note.address
             let frozenX = .frozenColumn(address.column)
             let frozenY = address.row < sheet.frozenRows
-            let left = frozenX ? data.x : splitX
-            let right = frozenX ? splitX : data.right()
-            let top = frozenY ? data.y : splitY
-            let bottom = frozenY ? splitY : data.bottom()
-            let pane = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
-            let range = .mergedRange(address)
-            let rect = .cellRect(range.first, range.last)
-            let size = Math.min(Math.min(rect.width, rect.height), 7)
+            let left    = frozenX ? data.x : splitX
+            let right   = frozenX ? splitX : data.right()
+            let top     = frozenY ? data.y : splitY
+            let bottom  = frozenY ? splitY : data.bottom()
+            let pane    = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
+            let range   = .mergedRange(address)
+            let rect    = .cellRect(range.first, range.last)
+            let size    = Math.min(Math.min(rect.width, rect.height), 7)
             if size < 4 or pane.isEmpty()
             {
                 continue

@@ -184,7 +184,6 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.crop.encre")
 }
 
-
 // The second widescreen slide's three cards stay aligned at a narrower window size.
 #[Swag.TestTag("golden")]
 #test

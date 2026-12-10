@@ -6,12 +6,13 @@ using Core, Viewers
 // Body-placeholder bullets inherit the master list style when the slide omits paragraph properties.
 #test
 {
-    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let deck       = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
     let dataMatrix = ref deck.slides[12]
     Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
 
     var bodyPlaceholders = 0_u32
-    for shape in dataMatrix.shapes where shape.placeholderKind == "obj" and shape.placeholderIndex == 1 and
+    for shape in dataMatrix.shapes where shape.placeholderKind == "obj" and
+                                         shape.placeholderIndex == 1 and
                                          Utf8.contains(shape.plainText, "If data objects")
     {
         bodyPlaceholders += 1
@@ -23,8 +24,8 @@ using Core, Viewers
 
     Swag.require(bodyPlaceholders == 1 and not dataMatrix.simplified)
 
-    let clusterDeck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
-    let clusterSlide = ref clusterDeck.slides[3]
+    let clusterDeck     = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let clusterSlide    = ref clusterDeck.slides[3]
     var emptyParagraphs = 0_u32
     for shape in clusterSlide.shapes where Utf8.contains(shape.html, "<p>&nbsp;</p>")
     {
@@ -35,10 +36,11 @@ using Core, Viewers
     Swag.require(emptyParagraphs > 0)
 
     let lectureDeck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
-    let noise = ref lectureDeck.slides[23]
+    let noise       = ref lectureDeck.slides[23]
     var noiseBodyPlaceholders = 0_u32
-    for shape in noise.shapes where shape.placeholderKind == "obj" and shape.placeholderIndex == 1 and
-                                   Utf8.contains(shape.plainText, "Noise refers")
+    for shape in noise.shapes where shape.placeholderKind == "obj" and
+                                    shape.placeholderIndex == 1 and
+                                    Utf8.contains(shape.plainText, "Noise refers")
     {
         noiseBodyPlaceholders += 1
         Swag.require(Utf8.contains(shape.html,

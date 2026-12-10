@@ -135,7 +135,8 @@ impl HtmlView
 
         for box in .layout.boxes
         {
-            for item in box.items where item.kind == .Text and item.node != HtmlNoNode and
+            for item in box.items where item.kind == .Text and
+                                        item.node != HtmlNoNode and
                                         item.sourceStart <= position.textOffset and
                                         item.sourceEnd > position.textOffset and
                                         .document.constNode(item.node).sourceOffset == position.sourceOffset

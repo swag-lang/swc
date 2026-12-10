@@ -37,8 +37,8 @@ private struct PivotScalar
 
 struct PivotCacheMeasure
 {
-    field:  u32
-    kind:   PivotMeasureKind
+    field: u32
+    kind:  PivotMeasureKind
     private shared: Array!{PivotScalar}
 }
 
@@ -85,13 +85,13 @@ private func pivotMeasureKind(name: string)->PivotMeasureKind
 {
     switch name
     {
-    case "sum":        return .Sum
-    case "count":      return .Count
-    case "countNums":  return .CountNumbers
-    case "average":    return .Average
-    case "min":        return .Minimum
-    case "max":        return .Maximum
-    default:           return .Unknown
+    case "sum":       return .Sum
+    case "count":     return .Count
+    case "countNums": return .CountNumbers
+    case "average":   return .Average
+    case "min":       return .Minimum
+    case "max":       return .Maximum
+    default:          return .Unknown
     }
 }
 
@@ -99,7 +99,7 @@ private func pivotScalar(token: *const Package.Token, date1904: bool)->PivotScal
 {
     if token.isElement("n") or token.isElement("d")
     {
-        let value = token.attribute("v") orelse ""
+        let value  = token.attribute("v") orelse ""
         let number = token.isElement("d") ? try pivotDateNumber(value, date1904) : try StrConv.toF64(value)
         if not Math.isFinite(number)
         {
@@ -122,7 +122,7 @@ private func readPivotSharedValues(source: string, field: u32, date1904: bool)->
     var result: #returntype
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
-    var column = Swag.U32.Max
+    var column = 0_u32
     var active = false
     var shared = false
     while scan.next(ref token)
@@ -131,8 +131,8 @@ private func readPivotSharedValues(source: string, field: u32, date1904: bool)->
         {
             if token.isElement("cacheField")
             {
-                column += 1
                 active = column == field and not token.empty
+                column += 1
             }
             else if active and token.isElement("sharedItems")
             {
@@ -197,19 +197,19 @@ private impl PivotCacheMeasure
 // Keeps only the input fields and saved members needed to filter a nested row field.
 struct PivotCachePlan
 {
-    records:   String
-    fieldName: String
-    page:      bool
-    date1904:  bool
-    pageCell:  Address
+    records:           String
+    fieldName:         String
+    page:              bool
+    date1904:          bool
+    pageCell:          Address
     savedPageFiltered: bool
-    rowChoices: Array!{PivotCacheChoice}
-    fields:    u32
-    rowFields: [2] u32
-    groups:    Array!{u32}
-    savedGroups: Array!{u32}
-    choices:   Array!{PivotCacheChoice}
-    measures:  Array!{PivotCacheMeasure}
+    rowChoices:        Array!{PivotCacheChoice}
+    fields:            u32
+    rowFields:         [2] u32
+    groups:            Array!{u32}
+    savedGroups:       Array!{u32}
+    choices:           Array!{PivotCacheChoice}
+    measures:          Array!{PivotCacheMeasure}
 }
 
 struct PivotCacheTotals
@@ -223,7 +223,7 @@ private func readPivotRowItems(source: string, field: u32, allowHidden = false)-
     var result: #returntype
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
-    var index  = Swag.U32.Max
+    var index  = 0_u32
     var active = false
     var items  = false
     while scan.next(ref token)
@@ -232,8 +232,8 @@ private func readPivotRowItems(source: string, field: u32, allowHidden = false)-
         {
             if token.isElement("pivotField")
             {
-                index += 1
                 active = index == field and not token.empty
+                index  += 1
             }
             else if active and token.isElement("items")
             {
@@ -241,10 +241,10 @@ private func readPivotRowItems(source: string, field: u32, allowHidden = false)-
             }
             else if items and token.isElement("item")
             {
-                let kind = token.attribute("t") orelse "data"
-                let hidden = not allowHidden and (token.attribute("h") == "1" or token.attribute("h") == "true")
+                let kind    = token.attribute("t") orelse "data"
+                let hidden  = not allowHidden and (token.attribute("h") == "1" or token.attribute("h") == "true")
                 let missing = token.attribute("m") == "1" or token.attribute("m") == "true"
-                let item = catch StrConv.toU32(token.attribute("x") orelse "0") orelse Swag.U32.Max
+                let item    = catch StrConv.toU32(token.attribute("x") orelse "0") orelse Swag.U32.Max
                 result.add(kind == "data" and not hidden and not missing ? item : Swag.U32.Max)
             }
         }
@@ -269,8 +269,8 @@ private func readPivotCacheChoices(source: string, field: u32, allowed: [..] con
 {
     var sharedValues: Array!{PivotCacheChoice}
     var scan   = Package.Scanner.create(source)
-    var token:  Package.Token
-    var column = Swag.U32.Max
+    var token:        Package.Token
+    var column = 0_u32
     var item   = 0_u32
     var format = 0_u32
     var active = false
@@ -281,8 +281,8 @@ private func readPivotCacheChoices(source: string, field: u32, allowed: [..] con
         {
             if token.isElement("cacheField")
             {
-                column += 1
                 active = column == field and not token.empty
+                column += 1
                 if active
                 {
                     format = catch StrConv.toU32(token.attribute("numFmtId") orelse "0") orelse 0
@@ -393,16 +393,16 @@ private func pivotDateLabel(stored: string, format: u32, formats: *const CellFor
 func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot: *const SavedPivot, formats: *const CellFormats)->PivotCachePlan
 {
     var result: #returntype
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var rowFields = false
-    var colFields = false
-    var colItems  = false
-    var pageFields = false
-    var pageField = Swag.U32.Max
-    var savedItem = Swag.U32.Max
-    var rowCount  = 0_u64
-    var colCount  = 0_u64
+    var scan        = Package.Scanner.create(source)
+    var token:  Package.Token
+    var rowFields   = false
+    var colFields   = false
+    var colItems    = false
+    var pageFields  = false
+    var pageField   = Swag.U32.Max
+    var savedItem   = Swag.U32.Max
+    var rowCount    = 0_u64
+    var colCount    = 0_u64
     var singleGrand = false
     while scan.next(ref token)
     {
@@ -459,14 +459,14 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
             else if colItems and token.isElement("i")
             {
                 let measure = catch StrConv.toU32(token.attribute("i") orelse "0") { return {}; }
-                let kind = token.attribute("t") orelse "data"
+                let kind    = token.attribute("t") orelse "data"
                 if measure != colCount or (kind != "data" and (kind != "grand" or colCount != 0))
                 {
                     return {}
                 }
 
                 singleGrand = singleGrand or kind == "grand"
-                colCount += 1
+                colCount    += 1
             }
             else if token.isElement("dataField")
             {
@@ -505,8 +505,10 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
         }
     }
 
-    if result.measures.isEmpty() or result.measures.count != pivot.range.last.column - pivot.range.first.column or
-       (colCount and colCount != result.measures.count) or (singleGrand and colCount != 1)
+    if result.measures.isEmpty() or
+       result.measures.count != pivot.range.last.column - pivot.range.first.column or
+       (colCount and colCount != result.measures.count) or
+       (singleGrand and colCount != 1)
     {
         return {}
     }
@@ -529,10 +531,10 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
             return {}
         }
 
-        result.page = true
-        result.pageCell = {pivot.range.first.row - 2, pivot.range.first.column + 1}
+        result.page         = true
+        result.pageCell     = {pivot.range.first.row - 2, pivot.range.first.column + 1}
         result.rowFields[1] = pageField
-        result.rowChoices = readPivotCacheChoices(cache, result.rowFields[0], primary.toSlice(), formats)
+        result.rowChoices   = readPivotCacheChoices(cache, result.rowFields[0], primary.toSlice(), formats)
         for ref choice in result.rowChoices
         {
             result.groups.add(choice.item)
@@ -562,7 +564,9 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
         }
     }
 
-    if result.groups.isEmpty() or result.choices.count < 2 or result.choices.count > 256 or
+    if result.groups.isEmpty() or
+       result.choices.count < 2 or
+       result.choices.count > 256 or
        result.groups.count * result.choices.count * result.measures.count > 262_144
     {
         return {}
@@ -574,7 +578,7 @@ func readPivotCachePlan(source, cache: string, fields: [..] const String, pivot:
     }
 
     result.date1904 = formats.date1904
-    result.fields = cast(u32, fields.count)
+    result.fields   = cast(u32, fields.count)
     return result
 }
 
@@ -588,12 +592,12 @@ func readPivotCacheTotals(source: string, plan: *const PivotCachePlan)->PivotCac
 
     var values: Array!{PivotMeasureValue}
     values.resize(width)
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
-    var column: u32
-    var primary: u32
+    var scan    = Package.Scanner.create(source)
+    var token:     Package.Token
+    var column:    u32
+    var primary:   u32
     var secondary: u32
-    var depth = 0_u32
+    var depth   = 0_u32
     var records = 0_u32
     while scan.next(ref token)
     {

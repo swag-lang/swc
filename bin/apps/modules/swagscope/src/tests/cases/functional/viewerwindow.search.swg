@@ -118,7 +118,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     let fileName = Testing.tempFilePath("scope-wide-search-", ".yaml")
     defer discard catch File.delete(fileName)
-    let query = "get a pull request"
+    let query  = "get a pull request"
     var source = String.from("description: ")
     for 300
     {
@@ -131,7 +131,7 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false, width: 1200)
-    let code = assume cast(*Code.Panel, window.currentView)
+    let code   = assume cast(*Code.Panel, window.currentView)
     code.setZoom(100, remember: false)
     window.showSearch()
     discard host.render(window)

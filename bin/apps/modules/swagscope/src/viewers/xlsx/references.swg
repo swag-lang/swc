@@ -25,7 +25,7 @@ func referenceAddress(reference: string)->Address fail
 // A stored reference to one row or column of cached values.
 func worksheetVector(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->WorksheetVector fail
 {
-    var result = WorksheetVector{sheet: sheetIndex}
+    var result    = WorksheetVector{sheet: sheetIndex}
     var addresses = reference
     let delimiter = Utf8.lastIndexOf(reference, '!'_rune)
     if delimiter != Swag.U64.Max
@@ -44,7 +44,9 @@ func worksheetVector(reference: string, sheets: [..] const Sheet, sheetIndex: u6
     let colon = Utf8.indexOf(addresses, ':'_rune)
     result.first = try referenceAddress(colon == Swag.U64.Max ? addresses : addresses[0 until colon])
     let last = colon == Swag.U64.Max ? result.first : try referenceAddress(addresses[colon + 1 to])
-    if result.sheet >= sheets.count or last.row < result.first.row or last.column < result.first.column or
+    if result.sheet >= sheets.count or
+       last.row < result.first.row or
+       last.column < result.first.column or
        (last.row != result.first.row and last.column != result.first.column)
     {
         fail Errors.InvalidFormatError{}
@@ -100,9 +102,9 @@ func readDefinedNames(source: string)->Array!{DefinedName}
 {
     var result: #returntype
     var names = false
-    var item: DefinedName
-    var scan = Package.Scanner.create(source)
-    var token: Package.Token
+    var item:   DefinedName
+    var scan  = Package.Scanner.create(source)
+    var token:  Package.Token
     while scan.next(ref token) and result.count < MaxDefinedNames
     {
         if token.kind == .Start and token.isElement("definedNames")

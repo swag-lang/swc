@@ -32,9 +32,9 @@ struct Grid
     filterHot:            bool
     validationHot:        bool
     validationPressed:    bool
-    pressedShapeLink:     u64 = Swag.U64.Max
-    pressedCellLink:      Address = UnsetWorksheetAddress
-    validationSheets:     [..] const Sheet = []
+    pressedShapeLink:     u64                     = Swag.U64.Max
+    pressedCellLink:      Address                 = UnsetWorksheetAddress
+    validationSheets:     [..] const Sheet        = []
     validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
@@ -117,13 +117,13 @@ impl Grid
         .syncScroll()
     }
 
-    mtd totalHeight()->f64 => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
-    mtd totalWidth()->f32  => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
+    mtd totalHeight()->f64       => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
+    mtd totalWidth()->f32        => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
     mtd const hasHeaders()->bool => not .sheet or not .sheet.chartSheet
-    mtd headerWidth()->f32 => .hasHeaders() ? HeaderWidth : 0
-    mtd headerHeight()->f32 => .hasHeaders() ? HeaderHeight : 0
-    mtd bodyHeight()->f64  => Math.max(cast(f64, .clientRect().height - .headerHeight()) - .frozenOffset(), 0)
-    mtd maxOrigin()->f64   => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
+    mtd headerWidth()->f32       => .hasHeaders() ? HeaderWidth : 0
+    mtd headerHeight()->f32      => .hasHeaders() ? HeaderHeight : 0
+    mtd bodyHeight()->f64        => Math.max(cast(f64, .clientRect().height - .headerHeight()) - .frozenOffset(), 0)
+    mtd maxOrigin()->f64         => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
 
     mtd frozenOffset()->f64
     {
@@ -226,14 +226,14 @@ impl Grid
 
     mtd dataPane(address: Address, data: Math.Rectangle)->Math.Rectangle
     {
-        let splitX = data.x + .frozenWidth()
-        let splitY = data.y + cast(f32, .frozenOffset())
+        let splitX    = data.x + .frozenWidth()
+        let splitY    = data.y + cast(f32, .frozenOffset())
         let frozenRow = address.row < .sheet!.frozenRows
-        let top    = frozenRow ? data.y : splitY
-        let bottom = frozenRow ? splitY : data.bottom()
-        let frozen = .frozenColumn(address.column)
-        let left   = frozen ? data.x : splitX
-        let right  = frozen ? splitX : data.right()
+        let top       = frozenRow ? data.y : splitY
+        let bottom    = frozenRow ? splitY : data.bottom()
+        let frozen    = .frozenColumn(address.column)
+        let left      = frozen ? data.x : splitX
+        let right     = frozen ? splitX : data.right()
         return Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
     }
 
@@ -265,7 +265,7 @@ impl Grid
         }
 
         let preserveAnchor = extend and .hasSelection
-        var target = address
+        var target         = address
         target.row    = Math.min(target.row, sheet.rowCount - 1)
         target.column = Math.min(target.column, cast(u32, sheet.columns.count - 1))
         while target.row < sheet.rowCount and .rowOffsets[target.row + 1] == .rowOffsets[target.row]
@@ -307,18 +307,18 @@ impl Grid
         }
 
         let range = .mergedRange(target)
-        .selected = range.first
+        .selected      = range.first
         .validationHot = false
         if not preserveAnchor
         {
             .selectionAnchor = .selected
-            .selection = range
+            .selection       = range
         }
         else
         {
             let anchor = .mergedRange(.selectionAnchor)
-            .selection = { {Math.min(anchor.first.row, range.first.row), Math.min(anchor.first.column, range.first.column)},
-                           {Math.max(anchor.last.row, range.last.row), Math.max(anchor.last.column, range.last.column)} }
+            .selection = {{Math.min(anchor.first.row, range.first.row), Math.min(anchor.first.column, range.first.column)},
+                          {Math.max(anchor.last.row, range.last.row), Math.max(anchor.last.column, range.last.column)}}
         }
 
         if preserveAnchor and .hasRectangle()
@@ -367,6 +367,7 @@ impl Grid
     private mtd expandSelectionMerges()
     {
         let sheet = unwrap .sheet
+
         // A merged cell touched by the rectangle is selected as a whole.
         var changed = true
         while changed
@@ -374,13 +375,15 @@ impl Grid
             changed = false
             for merge in sheet.intersectingMerges(.selection)
             {
-                if merge.first.row < .selection.first.row or merge.last.row > .selection.last.row or
-                   merge.first.column < .selection.first.column or merge.last.column > .selection.last.column
+                if merge.first.row < .selection.first.row or
+                   merge.last.row > .selection.last.row or
+                   merge.first.column < .selection.first.column or
+                   merge.last.column > .selection.last.column
                 {
-                    .selection.first.row = Math.min(.selection.first.row, merge.first.row)
+                    .selection.first.row    = Math.min(.selection.first.row, merge.first.row)
                     .selection.first.column = Math.min(.selection.first.column, merge.first.column)
-                    .selection.last.row = Math.max(.selection.last.row, merge.last.row)
-                    .selection.last.column = Math.max(.selection.last.column, merge.last.column)
+                    .selection.last.row     = Math.max(.selection.last.row, merge.last.row)
+                    .selection.last.column  = Math.max(.selection.last.column, merge.last.column)
                     changed = true
                 }
             }
@@ -390,14 +393,16 @@ impl Grid
     mtd restoreSavedView(view: SavedWorksheetView)
     {
         let hasTopLeft = view.topLeft != UnsetWorksheetAddress
-        let active = view.selection.active == UnsetWorksheetAddress ? Address{} : view.selection.active
+        let active     = view.selection.active == UnsetWorksheetAddress ? Address{} : view.selection.active
         .selectAddress(active, reveal: not hasTopLeft)
         let range = view.selection.range
-        if .hasSelection and range.first != UnsetWorksheetAddress and range.first != range.last and
+        if .hasSelection and
+           range.first != UnsetWorksheetAddress and
+           range.first != range.last and
            (range.first != .selection.first or range.last != .selection.last)
         {
             .selection.first = {Math.min(range.first.row, .selection.first.row), Math.min(range.first.column, .selection.first.column)}
-            .selection.last = {Math.max(range.last.row, .selection.last.row), Math.max(range.last.column, .selection.last.column)}
+            .selection.last  = {Math.max(range.last.row, .selection.last.row), Math.max(range.last.column, .selection.last.column)}
             .expandSelectionMerges()
             .selectionAnchor = .selection.first == .selected ? .selection.last : .selection.first
             .invalidate()
@@ -448,13 +453,13 @@ impl Grid
 
     private mtd paintRectangle(painter: *Painter, data: Math.Rectangle, ink: Color)
     {
-        let sheet = unwrap .sheet
+        let sheet   = unwrap .sheet
         let frozenY = data.y + cast(f32, .frozenOffset())
         let frozenX = data.x + .frozenWidth()
         for rowPane in 2
         {
             var first = .selection.first
-            var last = .selection.last
+            var last  = .selection.last
             if rowPane == 0
             {
                 if not sheet.frozenRows or first.row >= sheet.frozenRows
@@ -476,18 +481,18 @@ impl Grid
                     continue
                 }
 
-                var left = first
+                var left  = first
                 var right = last
-                left.column = colPane == 0 ? left.column : Math.max(left.column, sheet.frozenColumns)
+                left.column  = colPane == 0 ? left.column : Math.max(left.column, sheet.frozenColumns)
                 right.column = colPane == 0 ? Math.min(right.column, sheet.frozenColumns - 1) : right.column
                 if left.row > right.row or left.column > right.column
                 {
                     continue
                 }
 
-                let clipX = colPane == 0 ? data.x : frozenX
-                let clipY = rowPane == 0 ? data.y : frozenY
-                let clipRight = colPane == 0 ? frozenX : data.right()
+                let clipX      = colPane == 0 ? data.x : frozenX
+                let clipY      = rowPane == 0 ? data.y : frozenY
+                let clipRight  = colPane == 0 ? frozenX : data.right()
                 let clipBottom = rowPane == 0 ? frozenY : data.bottom()
                 if clipX >= clipRight or clipY >= clipBottom
                 {
@@ -523,7 +528,7 @@ impl Grid
         var result: #returntype
         let sheet = unwrap .sheet
         let first = .selection.first
-        let last = .selection.last
+        let last  = .selection.last
         if cast(u64, last.row - first.row + 1) * (last.column - first.column + 1) > 1_000_000
         {
             return result
@@ -560,8 +565,10 @@ impl Grid
                         return {}
                     }
 
-                    if Utf8.contains(value, '\t'_rune) or Utf8.contains(value, '\n'_rune) or
-                       Utf8.contains(value, '\r'_rune) or Utf8.contains(value, '"'_rune)
+                    if Utf8.contains(value, '\t'_rune) or
+                       Utf8.contains(value, '\n'_rune) or
+                       Utf8.contains(value, '\r'_rune) or
+                       Utf8.contains(value, '"'_rune)
                     {
                         result += '"'
                         for byte in value
@@ -664,11 +671,11 @@ impl Grid
         }
 
         let range = .mergedRange(address)
-        let note = .sheet!.noteAt(range.first)
+        let note  = .sheet!.noteAt(range.first)
         if note
         {
             let message = note.message()
-            var count = Math.min(message.count, 512)
+            var count   = Math.min(message.count, 512)
             while count < message.count and count > 0 and (message[count] & 0xC0) == 0x80
             {
                 count -= 1
@@ -695,20 +702,25 @@ impl Grid
     // The label keeps its authored alignment inside its own cell, including in a frozen pane.
     mtd textOverflow(cells: [..] const Cell, position: u64, row: u32)->Math.Rectangle
     {
-        let cell = ref cells[position]
-        let rect = .cellRect({row, cell.column}, {row, cell.column})
+        let cell  = ref cells[position]
+        let rect  = .cellRect({row, cell.column}, {row, cell.column})
         let sheet = unwrap .sheet
-        let look = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
-        if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or
-           look.alignment.wrap or look.alignment.indent or look.alignment.rotation or look.hasBorder()
+        let look  = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
+        if cell.numeric or
+           not cell.text.count or
+           look.alignment.horizontal != .Center or
+           look.alignment.wrap or
+           look.alignment.indent or
+           look.alignment.rotation or
+           look.hasBorder()
         {
             return rect
         }
 
-        let first = .frozenColumn(cell.column) ? 0 : sheet.frozenColumns
-        let end   = .frozenColumn(cell.column) ? sheet.frozenColumns : cast(u32, sheet.columns.count)
-        var left  = cell.column
-        var right = cell.column
+        let first    = .frozenColumn(cell.column) ? 0 : sheet.frozenColumns
+        let end      = .frozenColumn(cell.column) ? sheet.frozenColumns : cast(u32, sheet.columns.count)
+        var left     = cell.column
+        var right    = cell.column
         var previous = position
         while left > first
         {
@@ -757,8 +769,11 @@ impl Grid
         if neighbor
         {
             let look = .sheet!.namedLook({row, column}, neighbor.style, .styles, includeFont: false)
-            return not neighbor.text.count and not neighbor.formula.count and
-                   neighbor.merge == Swag.U32.Max and look.fill == fill and not look.hasBorder()
+            return not neighbor.text.count and
+                   not neighbor.formula.count and
+                   neighbor.merge == Swag.U32.Max and
+                   look.fill == fill and
+                   not look.hasBorder()
         }
 
         if fill
@@ -778,7 +793,7 @@ impl Grid
             return
         }
 
-        let sheet    = unwrap .sheet
+        let sheet = unwrap .sheet
         if cell.numeric and Math.isFinite(cell.number) and not sheet.dataBars.isEmpty()
         {
             let location = Address{row ? row.index : addressRow, cell.column}
@@ -787,12 +802,14 @@ impl Grid
                 let width = Math.max(rect.width - 4, 0) * bar.fraction(cell.number)
                 if width > 0 and rect.height > 4
                 {
-                    let color = Color.fromArgb(cell.number < 0 and bar.negative ? bar.negative : bar.color)
+                    let color  = Color.fromArgb(cell.number < 0 and bar.negative ? bar.negative : bar.color)
                     let bounds = Math.Rectangle{rect.x + 2, rect.y + 2, width, rect.height - 4}
                     if bar.gradient
                     {
-                        let brush = Brush.createLinearGradient({bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
-                                                               color, color.withAlpha(48))
+                        let brush = Brush.createLinearGradient({bounds.x, bounds.y},
+                                                               {bounds.x + bounds.width, bounds.y},
+                                                               color,
+                                                               color.withAlpha(48))
                         painter.fillRect(bounds, brush)
                     }
                     else
@@ -829,10 +846,10 @@ impl Grid
             if visual.iconSet != .None and rect.width >= 14 and rect.height >= 8
             {
                 let radius = Math.min((rect.height - 2) / 2, 5)
-                let x = rect.x + radius + 3
-                let y = rect.vertCenter()
+                let x      = rect.x + radius + 3
+                let y      = rect.vertCenter()
                 visual.paintIcon(painter, x, y, radius)
-                rect.x += radius * 2 + 3
+                rect.x     += radius * 2 + 3
                 rect.width -= radius * 2 + 3
             }
 
@@ -842,7 +859,7 @@ impl Grid
             }
         }
 
-        var look = sheet.namedLook(address, cell.style, .styles)
+        var look      = sheet.namedLook(address, cell.style, .styles)
         var formatted: FormattedCell
         var hasFormat = false
         if let style = visual.style
@@ -855,8 +872,8 @@ impl Grid
             }
         }
 
-        let rotation = look.alignment.rotation
-        let box = rotation ? rotatedCellBounds(rect, rotation) : rect
+        let rotation  = look.alignment.rotation
+        let box       = rotation ? rotatedCellBounds(rect, rotation) : rect
         let available = not rotation and not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : box.width
         let fontCache = painter.renderer().fontCache()
         let font      = look.font.create(.theme(), fontCache)
@@ -868,10 +885,10 @@ impl Grid
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 
-        let innerWidth = available - 6
+        let innerWidth       = available - 6
         let singleLineNumber = cell.numeric and not look.alignment.wrap
         let canReduceIndent  = singleLineNumber or (reserved and indent > 0 and not look.alignment.wrap)
-        var width = Math.max(innerWidth - indent, 0)
+        var width            = Math.max(innerWidth - indent, 0)
         if innerWidth <= 0 or (width <= 0 and not canReduceIndent)
         {
             return
@@ -879,18 +896,21 @@ impl Grid
 
         // The cell's text goes straight into the reused rich string, cut at a character boundary
         // far beyond any visible width, so a paint copies no cell into a string of its own.
-        let raw = hasFormat ? formatted.text.toString() : cell.text
+        let raw   = hasFormat ? formatted.text.toString() : cell.text
         var count = Math.min(raw.count, 4096)
         while count < raw.count and count > 0 and (raw[count] & 0xC0) == 0x80
         {
             count -= 1
         }
 
-        let text = raw[until count]
+        let text      = raw[until count]
         let richIndex = hasFormat ? Swag.U32.Max : sheet.richCellIndex(address)
-        let rich = richIndex < .richText.count ? ref .richText[richIndex] : null
-        if not look.alignment.wrap and not cell.numeric and
-           (Utf8.contains(text, '\n'_u8) or Utf8.contains(text, '\r'_u8) or Utf8.contains(text, '\t'_u8))
+        let rich      = richIndex < .richText.count ? ref .richText[richIndex] : null
+        if not look.alignment.wrap and
+           not cell.numeric and
+           (Utf8.contains(text, '\n'_u8) or
+            Utf8.contains(text, '\r'_u8) or
+            Utf8.contains(text, '\t'_u8))
         {
             // A non-wrapped cell displays authored line breaks and tabs as inline spacing.
             var inlineText: [4096] u8
@@ -905,12 +925,13 @@ impl Grid
         {
             .setCellText(text, rich, ref look.font)
         }
+
         if count < raw.count
         {
             .scratch.append("…")
         }
 
-        let deviceScale = .deviceScale()
+        let deviceScale   = .deviceScale()
         let measuredWidth = canReduceIndent ? Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale) : 0
         if measuredWidth > width and measuredWidth <= innerWidth
         {
@@ -953,9 +974,9 @@ impl Grid
             if not .scratch.text.count
             {
                 let hashWidth = Math.max(Painter.measureStringSnapped("#", font, deviceScale: deviceScale), 1)
-                indent        = Math.min(indent, Math.max(innerWidth - hashWidth, 0))
-                width         = innerWidth - indent
-                let hashes    = Math.max(cast(u32, Math.floor(width / hashWidth)), 1)
+                indent = Math.min(indent, Math.max(innerWidth - hashWidth, 0))
+                width  = innerWidth - indent
+                let hashes = Math.max(cast(u32, Math.floor(width / hashWidth)), 1)
                 for hashes
                 {
                     .scratch.append("#")
@@ -979,8 +1000,9 @@ impl Grid
 
             format.font.regular = font
         }
-        format.palette[0]   = Color.fromArgb(look.font.color)
-        format.flags        = .Clip
+
+        format.palette[0] = Color.fromArgb(look.font.color)
+        format.flags      = .Clip
         if look.alignment.wrap
         {
             format.flags |= .WordWrap
@@ -997,7 +1019,7 @@ impl Grid
             if rotateRight or rotation == -90
             {
                 let horizontal = format.horzAlignment
-                let vertical = format.vertAlignment
+                let vertical   = format.vertAlignment
                 format.horzAlignment = vertical == .Center ? .Center :
                                        (vertical == .Top) == rotateRight ? .Left : .Right
                 format.vertAlignment = horizontal == .Center ? .Center :
@@ -1005,7 +1027,7 @@ impl Grid
             }
 
             let content = Math.Rectangle{box.x + 3 + (format.horzAlignment == .Right ? 0 : indent), box.y, width, box.height}
-            let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
+            let pivot   = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
             painter.pushClippingRect(rect)
             painter.pushTransform()
             painter.rotateTransform(Math.Angle.fromDegrees(cast(f32, rotation)), pivot.x, pivot.y)
@@ -1023,7 +1045,13 @@ impl Grid
 
         var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
-        if row and not visual.fill and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
+        if row and
+           not visual.fill and
+           not reserved and
+           format.horzAlignment == .Center and
+           not cell.numeric and
+           not look.alignment.wrap and
+           not .scratch.isEmpty()
         {
             let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
             if painted > width
@@ -1051,11 +1079,11 @@ impl Grid
 
     private func rotatedCellBounds(rect: Math.Rectangle, degrees: s16)->Math.Rectangle
     {
-        let angle = Math.Angle.fromDegrees(cast(f32, degrees)).radians
-        let sine  = Math.abs(Math.sin(angle))
+        let angle  = Math.Angle.fromDegrees(cast(f32, degrees)).radians
+        let sine   = Math.abs(Math.sin(angle))
         let cosine = Math.abs(Math.cos(angle))
-        let wide = rect.width * cosine + rect.height * sine
-        let high = rect.width * sine + rect.height * cosine
+        let wide   = rect.width * cosine + rect.height * sine
+        let high   = rect.width * sine + rect.height * cosine
         return {rect.horzCenter() - wide * 0.5, rect.vertCenter() - high * 0.5, wide, high}
     }
 
@@ -1086,7 +1114,7 @@ impl Grid
     mtd differentialLook(address: Address, style: u32, number: f64)->CellLook
     {
         let sheet = unwrap .sheet
-        var look = sheet.namedLook(address, style, .styles, includeFont: false)
+        var look  = sheet.namedLook(address, style, .styles, includeFont: false)
         if not sheet.visualRules.isEmpty()
         {
             let visual = sheet.conditionalVisual(address, number)
@@ -1115,7 +1143,7 @@ impl Grid
             break
         }
 
-        var row = firstRow
+        var row   = firstRow
         var index = sheet.findRow(row)
         while row <= lastRow
         {
@@ -1133,7 +1161,9 @@ impl Grid
                 cells    = stored.cells.toSlice()
             }
 
-            if sheet.hasDifferentialStyles or sheet.hasNamedStyles or (rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle))
+            if sheet.hasDifferentialStyles or
+               sheet.hasNamedStyles or
+               (rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle))
             {
                 var cellIndex = 0_u64
                 for column in firstColumn until lastColumn + 1
@@ -1155,7 +1185,7 @@ impl Grid
                     }
 
                     let address = Address{row, column}
-                    let look = .differentialLook(address, style, Swag.F64.NaN)
+                    let look    = .differentialLook(address, style, Swag.F64.NaN)
                     if borders ? not look.hasBorder() : not look.fill
                     {
                         continue
@@ -1273,8 +1303,8 @@ impl Grid
                     }
 
                     let address = Address{row, cell.column}
-                    let look = sheet.hasDifferentialStyles or sheet.hasNamedStyles ? .differentialLook(address, cell.style, cell.numeric ? cell.number : Swag.F64.NaN) :
-                                                           .styles.look(cell.style)
+                    let look    = sheet.hasDifferentialStyles or sheet.hasNamedStyles ? .differentialLook(address, cell.style, cell.numeric ? cell.number : Swag.F64.NaN) :
+                                  .styles.look(cell.style)
                     look.paintBorders(painter, .cellRect(address, address), mask)
                 }
             }
@@ -1288,6 +1318,7 @@ impl Grid
             row = next
         }
     }
+
     private mtd openCellLink(address: Address)->bool
     {
         let sheet = .sheet
@@ -1298,7 +1329,7 @@ impl Grid
 
         if let link = sheet.hyperlinkAt(address)
         {
-            .sigDocumentLink.call(me, link.target, link.external)
+            .sigDocumentLink.call(me, link.target.toString(), link.external)
             return true
         }
 
@@ -1462,7 +1493,7 @@ impl IWnd for Grid
         case .Leave:
             if .filterHot or .validationHot
             {
-                .filterHot = false
+                .filterHot     = false
                 .validationHot = false
                 .invalidate()
             }
@@ -1563,7 +1594,7 @@ impl IWnd for Grid
     {
         if let popup = .validationPopup
         {
-            popup.sigClosed = null
+            popup.sigClosed  = null
             .validationPopup = null
             popup.destroy()
         }
@@ -1654,7 +1685,8 @@ impl IWnd for Grid
                     let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
                     if not cell.numeric and
                        cell.text.count and
-                       not look.alignment.wrap and not look.alignment.rotation and
+                       not look.alignment.wrap and
+                       not look.alignment.rotation and
                        (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
                        not look.fill and
                        not look.hasBorder()
@@ -1781,7 +1813,7 @@ impl IWnd for Grid
         if sheet.frozenColumns
         {
             // The frozen rows already painted the intersection of both panes.
-            let top = HeaderHeight + cast(f32, .frozenOffset())
+            let top        = HeaderHeight + cast(f32, .frozenOffset())
             let frozenBand = Math.Rectangle{HeaderWidth, top, .frozenWidth(), Math.max(client.height - top, 0)}
             painter.pushClippingRect({HeaderWidth, top, data.width, frozenBand.height})
             painter.fillRect(frozenBand, paper)
@@ -1836,7 +1868,6 @@ impl IWnd for Grid
                 row = next
             }
 
-
             if .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
             {
                 let range = .mergedRange(.selected)
@@ -1868,6 +1899,7 @@ impl IWnd for Grid
         {
             .paintNotes(painter, data)
         }
+
         painter.popClippingRect()
 
         painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)

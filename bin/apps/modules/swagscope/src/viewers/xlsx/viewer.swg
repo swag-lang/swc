@@ -280,8 +280,8 @@ private impl Panel
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.validationSheets = .workbook.sheets.toSlice()
-            .grid.richText = .workbook.richText.toSlice()
-            .grid.sigDocumentLink += func|view = me|(_, link, external)
+            .grid.richText         = .workbook.richText.toSlice()
+            .grid.sigDocumentLink  += func|view = me|(_, link, external)
             {
                 if external
                 {
@@ -293,9 +293,21 @@ private impl Panel
                 view.showSheet(target.sheet)
                 view.revealCell(target.address)
             }
-            .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
-            .grid.sigPivotPage += func|view = me|(_, index, choices, edited) { view.requestPivotPage(view.sheet, index, choices, edited) }
-            .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
+
+            .grid.sigPivotStatus += func|view = me|(_, index, status)
+            {
+                view.requestPivotStatus(view.sheet, index, status)
+            }
+
+            .grid.sigPivotPage += func|view = me|(_, index, choices, edited)
+            {
+                view.requestPivotPage(view.sheet, index, choices, edited)
+            }
+
+            .grid.sigFilterChanged += func|view = me|(_)
+            {
+                view.services.searchChanged(view)
+            }
         }
 
         .status.hide()
@@ -311,7 +323,7 @@ private impl Panel
                 grid.restoreSavedView(sheet.savedView)
             }
 
-            .selection = grid.selected
+            .selection       = grid.selected
             grid.sigSelected += func|view = me|(_)
             {
                 if view.grid
@@ -408,7 +420,7 @@ private impl Panel
             return false
         }
 
-        var matcher = catch Viewer.createNameMatcher(query, options) { return true }
+        var matcher    = catch Viewer.createNameMatcher(query, options) { return true }
         var sheetIndex = deref progress >> 32
         var rowIndex   = deref progress & 0xFFFF_FFFF
         var remaining  = 8_192_s64
@@ -450,7 +462,7 @@ private impl Panel
             }
 
             sheetIndex += 1
-            rowIndex    = 0
+            rowIndex   = 0
         }
 
         return true
@@ -463,8 +475,8 @@ private impl Panel
             return false
         }
 
-        let address = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
-        let sheet   = ref .workbook.sheets[match.major]
+        let address  = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
+        let sheet    = ref .workbook.sheets[match.major]
         let rowIndex = sheet.findRow(address.row)
         if (sheet.hidden and not .showHidden) or not sheet.cellAt(address)
         {
@@ -480,7 +492,10 @@ private impl Panel
 
         .showSheet(match.major)
         .revealCell(address)
-        return .grid and .grid.hasSelection and .grid.selected.row == address.row and .grid.selected.column == address.column
+        return .grid and
+               .grid.hasSelection and
+               .grid.selected.row == address.row and
+               .grid.selected.column == address.column
     }
 
     // Shows the cell at `address` of the sheet in view in the grid, selected and in view.
@@ -498,9 +513,9 @@ private impl Panel
     internal mtd const cellDestination(query: string)->{sheet: u64, address: Address, qualified: bool} fail
     {
         var result: #returntype
-        let text = Latin1.trim(query)
+        let text      = Latin1.trim(query)
         let delimiter = Utf8.lastIndexOf(text, '!'_rune)
-        var address = text
+        var address   = text
         result.sheet = .sheet
         if delimiter != Swag.U64.Max
         {
@@ -527,8 +542,11 @@ private impl Panel
         {
             if byte == '$'_u8
             {
-                if index != 0 and (sawRow or not cleaned.count or index + 1 >= address.count or
-                                   not Latin1.isDigit(address[index + 1]))
+                if index != 0 and
+                   (sawRow or
+                    not cleaned.count or
+                    index + 1 >= address.count or
+                    not Latin1.isDigit(address[index + 1]))
                 {
                     fail Errors.InvalidFormatError{}
                 }
@@ -537,7 +555,7 @@ private impl Panel
                 continue
             }
 
-            sawRow = sawRow or Latin1.isDigit(byte)
+            sawRow  = sawRow or Latin1.isDigit(byte)
             cleaned += Latin1.toUpper(byte)
         }
 
@@ -635,7 +653,8 @@ private impl Panel
         {
             let inputs = ref view.workbook.sheets[view.pivotLoadSheet].pivots[view.pivotLoadIndex].cache
             return try loadPivotCacheTotals(view.load.fileName, inputs)
-        }, me)
+        },
+                         me)
     }
 
     mtd finishPivotFilter()
@@ -667,7 +686,7 @@ private impl Panel
 
     mtd applyPivotPage(sheetIndex, pivotIndex: u64, choices: [..] const u32, edited: bool)
     {
-        let sheet = ref .workbook.sheets[sheetIndex]
+        let sheet   = ref .workbook.sheets[sheetIndex]
         let address = sheet.pivots[pivotIndex].cache.pageCell
         if sheet.setPivotPageChoices(pivotIndex, choices, edited, ref .workbook.formats)
         {
@@ -685,7 +704,7 @@ private impl Panel
 
     mtd applyPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
     {
-        let sheet = ref .workbook.sheets[sheetIndex]
+        let sheet   = ref .workbook.sheets[sheetIndex]
         let address = sheet.pivots[pivotIndex].filterHeader
         if sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
         {
@@ -710,17 +729,20 @@ private impl Panel
     {
         if entries.results.prefix == .Line
         {
-            let target = catch .cellDestination(entries.query.toString()) { return; }
+            let target  = catch .cellDestination(entries.query.toString()) { return; }
             let address = target.address
-            let index = target.sheet
-            let label = address.label()
-            let title = target.qualified ? Format.toString(texts().ui_GoToSheetCell, label, .workbook.sheets[index].name) :
-                                           Format.toString(texts().ui_GoToCell, label)
-            let entry = entries.add(title, .GoTo, func|view = me, address, index|()
-            {
-                view.showSheet(index)
-                view.revealCell(address)
-            }, answered: true)
+            let index   = target.sheet
+            let label   = address.label()
+            let title   = target.qualified ? Format.toString(texts().ui_GoToSheetCell, label, .workbook.sheets[index].name) :
+                          Format.toString(texts().ui_GoToCell, label)
+            let entry = entries.add(title,
+                                    .GoTo,
+                                    func|view = me, address, index|()
+                                    {
+                                        view.showSheet(index)
+                                        view.revealCell(address)
+                                    },
+                                    answered: true)
             if entry
             {
                 entry.lead = label
@@ -750,8 +772,11 @@ private impl Panel
 
             if .grid.hasSelection and .workbook.sheets[.sheet].hyperlinkAt(.grid.selected)
             {
-                entries.add(texts().ui_FollowLink, .GoTo, func|view = me|() { discard (view.grid?.openSelectedLink() orelse false) },
-                            defaultKey: {modifiers: .Control, key: .Return}, bindId: "scope.xlsx.followLink")
+                entries.add(texts().ui_FollowLink,
+                            .GoTo,
+                            func|view = me|() { discard (view.grid?.openSelectedLink() orelse false) },
+                            defaultKey: {modifiers: .Control, key: .Return},
+                            bindId: "scope.xlsx.followLink")
             }
 
             let copyTitle = .grid.hasRectangle() ? texts().ui_CopyRange : texts().ui_CopyCell
@@ -764,12 +789,11 @@ private impl Panel
             for ref pivot, pivotIndex in sheet.pivots
             {
                 let address = pivot.range.first
-                let entry = entries.add(Format.toString(texts().ui_GoToPivot, pivot.name), .GoTo,
-                                        func|view = me, index, address|()
-                                        {
-                                            view.showSheet(index)
-                                            view.revealCell(address)
-                                        })
+                let entry   = entries.add(Format.toString(texts().ui_GoToPivot, pivot.name), .GoTo, func|view = me, index, address|()
+                {
+                    view.showSheet(index)
+                    view.revealCell(address)
+                })
                 if entry
                 {
                     entry.lead = address.label()
@@ -782,16 +806,13 @@ private impl Panel
                     if label.count
                     {
                         let title = Format.toString(texts().ui_FocusPivotGroup, pivot.rows[0], label)
-                        entries.add(title, .Filter,
-                                    func|view = me, index, pivotIndex, group|() { view.setPivotGroup(index, pivotIndex, group) },
-                                    checked: pivot.selected == group)
+                        entries.add(title, .Filter, func|view = me, index, pivotIndex, group|() { view.setPivotGroup(index, pivotIndex, group) }, checked: pivot.selected == group)
                     }
                 }
 
                 if pivot.selected != Swag.U32.Max
                 {
-                    entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter,
-                                func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
+                    entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter, func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
                 }
 
                 let axis = ref pivot.columns
@@ -803,15 +824,14 @@ private impl Panel
                         {
                             let label = cell.text.count ? cell.text : texts().ui_FilterBlank
                             let title = Format.toString(texts().ui_FocusPivotGroup, axis.field, label)
-                            entries.add(title, .Filter,
-                                        func|view = me, index, pivotIndex, column|() { view.setPivotColumn(index, pivotIndex, column) },
-                                        checked: axis.selected == column)
+                            entries.add(title, .Filter, func|view = me, index, pivotIndex, column|() { view.setPivotColumn(index, pivotIndex, column) }, checked: axis.selected == column)
                         }
                     }
 
                     if axis.selected != Swag.U32.Max
                     {
-                        entries.add(Format.toString(texts().ui_ResetPivotColumns, axis.field), .Filter,
+                        entries.add(Format.toString(texts().ui_ResetPivotColumns, axis.field),
+                                    .Filter,
                                     func|view = me, index, pivotIndex|() { view.setPivotColumn(index, pivotIndex, Swag.U32.Max) })
                     }
                 }
@@ -819,14 +839,16 @@ private impl Panel
                 if pivot.cache.page
                 {
                     let header = pivot.cache.pageCell
-                    let title = Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName)
-                    entries.add(title, .Filter,
+                    let title  = Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName)
+                    entries.add(title,
+                                .Filter,
                                 func|view = me, index, pivotIndex, header|()
                                 {
                                     view.showSheet(index)
                                     view.revealCell(header)
                                     view.grid?.editPivotPageChoices(pivotIndex)
-                                }, disabled: .pivotLoad.started)
+                                },
+                                disabled: .pivotLoad.started)
                 }
 
                 for ref choice, statusIndex in pivot.cache.choices
@@ -834,19 +856,21 @@ private impl Panel
                     let status = cast(u32, statusIndex)
                     let label  = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
                     let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
-                    entries.add(title, .Filter,
+                    entries.add(title,
+                                .Filter,
                                 func|view = me, index, pivotIndex, status|() { view.requestPivotStatus(index, pivotIndex, status) },
-                                checked: pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == status :
-                                                             pivot.status == status, disabled: .pivotLoad.started)
+                                checked: pivot.cache.page ? pivot.pageEdited and
+                                                            pivot.pageChoices.count == 1 and
+                                                            pivot.pageChoices[0] == status :
+                                pivot.status == status,
+                                disabled: .pivotLoad.started)
                 }
 
                 if pivot.status != Swag.U32.Max or pivot.pageEdited
                 {
                     let reset = pivot.cache.page ? String.from(texts().ui_RestorePivotPage) :
-                                                   Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)
-                    entries.add(reset, .Filter,
-                                func|view = me, index, pivotIndex|() { view.requestPivotStatus(index, pivotIndex, Swag.U32.Max) },
-                                disabled: .pivotLoad.started)
+                                Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)
+                    entries.add(reset, .Filter, func|view = me, index, pivotIndex|() { view.requestPivotStatus(index, pivotIndex, Swag.U32.Max) }, disabled: .pivotLoad.started)
                 }
             }
         }
@@ -962,7 +986,7 @@ func createWorkbookViewer(host: Viewer.Host, loader: func(string)->Workbook fail
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     host.setSearch({
         collectMatches: func|view|(query, options, progress, matches) => view.collectCellMatches(query, options, progress, matches),
-        revealMatch:    func|view|(match, _) => view.revealCellMatch(match)})
+        revealMatch: func|view|(match, _) => view.revealCellMatch(match)})
     view.load.start(host.fileName(), loader, view)
     host.setLifecycle(Viewer.loadLifecycle(view))
 }

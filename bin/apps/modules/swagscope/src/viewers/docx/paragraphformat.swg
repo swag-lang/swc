@@ -5,7 +5,7 @@ using Core
 
 struct TabStop
 {
-    position: s32
+    position:  s32
     alignment: String
     leader:    String
 }
@@ -13,25 +13,25 @@ struct TabStop
 // Paragraph geometry in Word's twips, with explicit presence for zero and negative indents.
 struct ParagraphFormat
 {
-    alignment:  String
-    outline:    s32 = -1
-    before:     s32 = -1
-    after:      s32 = -1
-    left:       s32
-    right:      s32
-    first:      s32
-    indentMask: u8
-    line:       s32 = -1
-    lineRule:   String
-    pageBefore: FormatSwitch
+    alignment:         String
+    outline:           s32 = -1
+    before:            s32 = -1
+    after:             s32 = -1
+    left:              s32
+    right:             s32
+    first:             s32
+    indentMask:        u8
+    line:              s32 = -1
+    lineRule:          String
+    pageBefore:        FormatSwitch
     borderBottomSet:   bool
     borderBottomStyle: String
     borderBottomSize:  u32
     borderBottomColor: String
     borderBottomSpace: s32
-    tabs:       [8]TabStop
-    tabCount:   u8
-    limited:    bool
+    tabs:              [8]TabStop
+    tabCount:          u8
+    limited:           bool
 }
 
 impl ParagraphFormat
@@ -120,7 +120,7 @@ impl ParagraphFormat
         if .tabCount < .tabs.count
         {
             .tabs[.tabCount] = deref stop
-            .tabCount += 1
+            .tabCount        += 1
         }
         else
         {
@@ -294,11 +294,21 @@ impl ParagraphFormat
             let borderValue = token.attribute("val") orelse "single"
             switch borderValue
             {
-            case "single": .borderBottomStyle = "solid"
-            case "double": .borderBottomStyle = "double"
-            case "dotted": .borderBottomStyle = "dotted"
-            case "dash", "dashed", "dotDash", "dashDotStroked", "dashSmallGap": .borderBottomStyle = "dashed"
-            case "nil", "none": .borderBottomStyle = "none"
+            case "single":
+                .borderBottomStyle = "solid"
+
+            case "double":
+                .borderBottomStyle = "double"
+
+            case "dotted":
+                .borderBottomStyle = "dotted"
+
+            case "dash", "dashed", "dotDash", "dashDotStroked", "dashSmallGap":
+                .borderBottomStyle = "dashed"
+
+            case "nil", "none":
+                .borderBottomStyle = "none"
+
             default:
                 .borderBottomStyle = "solid"
                 .limited = true
@@ -331,6 +341,7 @@ impl ParagraphFormat
                         break
                     }
                 }
+
                 if valid
                 {
                     .borderBottomColor = Format.toString("#%", color)
@@ -360,10 +371,18 @@ impl ParagraphFormat
         }
         else if token.isElement("tab")
         {
-            let position = catch StrConv.toS32(token.attribute("pos") orelse "") orelse -1
+            let position  = catch StrConv.toS32(token.attribute("pos") orelse "") orelse -1
             let alignment = token.attribute("val") orelse "left"
-            let leader = token.attribute("leader") orelse "none"
-            if position < 0 or position > 31680 or (alignment != "left" and alignment != "center" and alignment != "right" and alignment != "decimal" and alignment != "num" and alignment != "bar" and alignment != "clear")
+            let leader    = token.attribute("leader") orelse "none"
+            if position < 0 or
+               position > 31680 or
+               (alignment != "left" and
+                alignment != "center" and
+                alignment != "right" and
+                alignment != "decimal" and
+                alignment != "num" and
+                alignment != "bar" and
+                alignment != "clear")
             {
                 .limited = true
             }

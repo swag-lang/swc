@@ -11,9 +11,9 @@ private struct DrawPoint
 
 private struct GroupTransform
 {
-    depth: u64
-    x: f32
-    y: f32
+    depth:     u64
+    x:         f32
+    y:         f32
     supported: bool
 }
 
@@ -47,16 +47,16 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
         return {}
     }
 
-    let points = Tokenize.split(pointsText, ' '_rune)
+    let points  = Tokenize.split(pointsText, ' '_rune)
     let viewBox = Tokenize.split(viewBoxText, ' '_rune)
     if points.count < 3 or points.count > 128 or viewBox.count != 4
     {
         return {}
     }
 
-    let left = catch StrConv.toF64(viewBox[0]) { return {}; }
-    let top = catch StrConv.toF64(viewBox[1]) { return {}; }
-    let width = catch StrConv.toF64(viewBox[2]) { return {}; }
+    let left   = catch StrConv.toF64(viewBox[0]) { return {}; }
+    let top    = catch StrConv.toF64(viewBox[1]) { return {}; }
+    let width  = catch StrConv.toF64(viewBox[2]) { return {}; }
     let height = catch StrConv.toF64(viewBox[3]) { return {}; }
     if not Math.isFinite(left) or
        not Math.isFinite(top) or
@@ -64,12 +64,13 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
        not Math.isFinite(height) or
        not Math.isFinite(left + width) or
        not Math.isFinite(top + height) or
-       width <= 0 or height <= 0
+       width <= 0 or
+       height <= 0
     {
         return {}
     }
 
-    var result: String
+    var result:       String
     var parsedPoints: Array!{DrawPoint}
     for pair, index in points
     {
@@ -83,7 +84,10 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
         let y = catch StrConv.toF64(coordinates[1]) { return {}; }
         if not Math.isFinite(x) or
            not Math.isFinite(y) or
-           x < left or x > left + width or y < top or y > top + height
+           x < left or
+           x > left + width or
+           y < top or
+           y > top + height
         {
             return {}
         }
@@ -110,10 +114,10 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
                 continue
             }
 
-            let a = parsedPoints[first]
-            let b = parsedPoints[nextFirst]
-            let c = parsedPoints[second]
-            let d = parsedPoints[nextSecond]
+            let a   = parsedPoints[first]
+            let b   = parsedPoints[nextFirst]
+            let c   = parsedPoints[second]
+            let d   = parsedPoints[nextSecond]
             let abC = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
             let abD = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x)
             let cdA = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x)
@@ -178,9 +182,9 @@ private impl Reader
                                  cast(f32, Math.min(y1.value, y2.value) * 4 / 3),
                                  cast(f32, Math.abs(x2.value - x1.value) * 4 / 3),
                                  cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
-                result.positioned        = straightConnector
-                result.connectorReverse  = (x2.value - x1.value) * (y2.value - y1.value) < 0
-                result.unsupported       = result.unsupported or not straightConnector
+                result.positioned       = straightConnector
+                result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
+                result.unsupported      = result.unsupported or not straightConnector
             }
             else
             {
@@ -193,7 +197,7 @@ private impl Reader
 
         if root.attribute("draw:transform") != null or root.attribute("transform") != null
         {
-            result.positioned = false
+            result.positioned  = false
             result.unsupported = true
         }
 
@@ -254,13 +258,13 @@ private impl Reader
             result.roundFull        = kind == "flowchart-terminator"
             result.ellipse          = kind == "ellipse"
             result.diamond          = kind == "diamond" or kind == "flowchart-decision"
-            result.triangle        = kind == "triangle" or kind == "isosceles-triangle"
-            result.star5           = kind == "star5"
-            result.star4           = kind == "star4"
-            result.octagon         = kind == "octagon"
+            result.triangle         = kind == "triangle" or kind == "isosceles-triangle"
+            result.star5            = kind == "star5"
+            result.star4            = kind == "star4"
+            result.octagon          = kind == "octagon"
             result.flowChartExtract = kind == "flowchart-extract"
             var polygonCorners: u32
-            var polygonStar = false
+            var polygonStar  = false
             var polygonAngle = -Math.ConstF64.Pi / 2.0_f64
             if kind == "pentagon"
             {
@@ -269,17 +273,17 @@ private impl Reader
             else if kind == "hexagon"
             {
                 polygonCorners = 6
-                polygonAngle = -Math.ConstF64.Pi / 6.0_f64
+                polygonAngle   = -Math.ConstF64.Pi / 6.0_f64
             }
             else if kind == "star6"
             {
                 polygonCorners = 12
-                polygonStar = true
+                polygonStar    = true
             }
             else if kind == "star8"
             {
                 polygonCorners = 16
-                polygonStar = true
+                polygonStar    = true
             }
             else if kind == "parallelogram"
             {
@@ -321,6 +325,7 @@ private impl Reader
             {
                 result.clipPolygon = "0 0,100% 0,100% 79.4%,50% 100%,0 79.4%"
             }
+
             if polygonCorners
             {
                 for index in polygonCorners
@@ -335,23 +340,38 @@ private impl Reader
                     {
                         radius = 19.0_f64
                     }
+
                     let angle = polygonAngle + Math.ConstF64.TwoPi * cast(f64, index) / cast(f64, polygonCorners)
-                    let x = 50.0_f64 + radius * Math.cos(angle)
-                    let y = 50.0_f64 + radius * Math.sin(angle)
+                    let x     = 50.0_f64 + radius * Math.cos(angle)
+                    let y     = 50.0_f64 + radius * Math.sin(angle)
                     result.clipPolygon += Format.toString("%{f2}%% %{f2}%%", x, y)
                 }
             }
-            if kind != "rectangle" and kind != "rect" and kind != "flowchart-process" and
-               not result.round and not result.roundFull and not result.ellipse and
-               not result.diamond and not result.triangle and
-               not result.star5 and not result.star4 and
-               not result.octagon and not result.flowChartExtract and
+
+            if kind != "rectangle" and
+               kind != "rect" and
+               kind != "flowchart-process" and
+               not result.round and
+               not result.roundFull and
+               not result.ellipse and
+               not result.diamond and
+               not result.triangle and
+               not result.star5 and
+               not result.star4 and
+               not result.octagon and
+               not result.flowChartExtract and
                not result.clipPolygon.count
             {
                 result.unsupported = true
             }
             else if paint.lineEnabled != .Off and
-                    (result.diamond or result.triangle or result.star5 or result.star4 or result.octagon or result.flowChartExtract or result.clipPolygon.count)
+                    (result.diamond or
+                     result.triangle or
+                     result.star5 or
+                     result.star4 or
+                     result.octagon or
+                     result.flowChartExtract or
+                     result.clipPolygon.count)
             {
                 result.unsupported = true
             }
@@ -359,7 +379,9 @@ private impl Reader
         else if root.isElement("ellipse") or root.isElement("circle")
         {
             result.ellipse = true
-            if root.isElement("ellipse") and root.attribute("kind") != null and root.attribute("kind") != "full"
+            if root.isElement("ellipse") and
+               root.attribute("kind") != null and
+               root.attribute("kind") != "full"
             {
                 result.unsupported = true
             }
@@ -382,8 +404,8 @@ private impl Reader
                     }
 
                     let angle = -Math.ConstF64.Pi / 2.0_f64 + Math.ConstF64.TwoPi * cast(f64, index) / cast(f64, corners)
-                    let x = 50.0_f64 + 50.0_f64 * Math.cos(angle)
-                    let y = 50.0_f64 + 50.0_f64 * Math.sin(angle)
+                    let x     = 50.0_f64 + 50.0_f64 * Math.cos(angle)
+                    let y     = 50.0_f64 + 50.0_f64 * Math.sin(angle)
                     result.clipPolygon += Format.toString("%{f2}%% %{f2}%%", x, y)
                 }
             }
@@ -421,6 +443,7 @@ private impl Reader
         {
             result.html = texts().ui_ObjectOmitted
         }
+
         if not root.isElement("frame") and
            not root.isElement("rect") and
            not root.isElement("ellipse") and
@@ -621,12 +644,12 @@ private impl Reader
         var result: Pptx.SlidePage
         result.background = "FFFFFF"
         var scan       = Package.Scanner.create(source)
-        var token: Package.Token
+        var token:  Package.Token
         var depth      = 0_u64
         var skip       = Swag.U64.Max
         var shapeAt    = Swag.U64.Max
         var shapeDepth = Swag.U64.Max
-        var groups:     Array!{GroupTransform}
+        var groups: Array!{GroupTransform}
         var notesAt    = Swag.U64.Max
         while true
         {
@@ -661,20 +684,21 @@ private impl Reader
                             let layer = .styles.layer(token.attribute("layer") orelse "")
                             if layer.visible
                             {
-                                let parent = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
-                                let transform = token.attribute("draw:transform") orelse token.attribute("transform") orelse ""
+                                let parent     = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
+                                let transform  = token.attribute("draw:transform") orelse token.attribute("transform") orelse ""
                                 var translated = groupTranslation(transform)
                                 if transform.count == 0
                                 {
                                     translated.valid = true
                                 }
+
                                 let hasLocalGeometry = token.attribute("svg:viewBox") != null or
                                                        token.attribute("svg:x") != null or
                                                        token.attribute("svg:y") != null or
                                                        token.attribute("svg:width") != null or
                                                        token.attribute("svg:height") != null
                                 var group: GroupTransform
-                                group.depth = depth
+                                group.depth     = depth
                                 group.supported = translated.valid and
                                                   not hasLocalGeometry and
                                                   (groups.isEmpty() or parent.supported)
@@ -764,7 +788,7 @@ private impl Reader
                         }
                         else
                         {
-                            shape.positioned = false
+                            shape.positioned  = false
                             shape.unsupported = true
                         }
                     }

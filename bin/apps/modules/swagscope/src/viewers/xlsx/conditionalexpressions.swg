@@ -20,25 +20,25 @@ private enum ConditionalExpressionKind
 
 private struct ConditionalReference
 {
-    address: Address
-    fixedRow: bool
+    address:     Address
+    fixedRow:    bool
     fixedColumn: bool
 }
 
 private struct ConditionalPredicate
 {
-    kind: ConditionalExpressionKind
-    left: ConditionalReference
-    right: ConditionalReference
-    op: string = ""
-    factor: f64 = 1
+    kind:    ConditionalExpressionKind
+    left:    ConditionalReference
+    right:   ConditionalReference
+    op:      string = ""
+    factor:  f64    = 1
     literal: String
 }
 
 private func conditionalReference(source: string)->ConditionalReference fail
 {
     var result: #returntype
-    var plain: String
+    var plain:  String
     var columnDone = false
     for byte, index in source
     {
@@ -48,10 +48,13 @@ private func conditionalReference(source: string)->ConditionalReference fail
             {
                 result.fixedColumn = true
             }
-            else if not columnDone and plain.count and index + 1 < source.count and Latin1.isDigit(source[index + 1])
+            else if not columnDone and
+                    plain.count and
+                    index + 1 < source.count and
+                    Latin1.isDigit(source[index + 1])
             {
                 result.fixedRow = true
-                columnDone = true
+                columnDone      = true
             }
             else
             {
@@ -62,7 +65,7 @@ private func conditionalReference(source: string)->ConditionalReference fail
         }
 
         columnDone = columnDone or Latin1.isDigit(byte)
-        plain += byte
+        plain      += byte
     }
 
     result.address = try Address.parse(plain)
@@ -95,6 +98,7 @@ func conditionalTextLiteral(source: string)->ConditionalTextOperand
             {
                 return {}
             }
+
             index += 1
         }
 
@@ -110,7 +114,7 @@ private func conditionalUngroup(source: string)->string
     var text = source
     while text.count > 2 and text[0] == '(' and text[text.count - 1] == ')'
     {
-        var depth = 0_s32
+        var depth  = 0_s32
         var quoted = false
         for value, index in text
         {
@@ -146,30 +150,33 @@ private func conditionalUngroup(source: string)->string
 private func parseConditionalPredicate(source: string)->ConditionalPredicate
 {
     var result: #returntype
-    let text = conditionalUngroup(source)
+    let text     = conditionalUngroup(source)
     let constant = catch StrConv.toF64(text) orelse Swag.F64.NaN
     if Math.isFinite(constant)
     {
-        result.kind = .Constant
+        result.kind   = .Constant
         result.factor = constant
         return result
     }
+
     if text == "TRUE()" or text == "FALSE()"
     {
-        result.kind = .Constant
+        result.kind   = .Constant
         result.factor = text == "TRUE()" ? 1 : 0
         return result
     }
+
     if Utf8.startsWith(text, "ISERROR(") and text[text.count - 1] == ')'
     {
         result.left = catch conditionalReference(text[8 until text.count - 1]) { return {}; }
         result.kind = .ErrorCell
         return result
     }
+
     if Utf8.startsWith(text, "MONTH(")
     {
         let closing = Utf8.indexOf(text, ')'_rune)
-        if closing != Swag.U64.Max and text[closing to] == ")=MONTH(TODAY())"
+        if closing != Swag.U64.Max and text[closing to ] == ")=MONTH(TODAY())"
         {
             result.left = catch conditionalReference(text[6 until closing]) { return {}; }
             result.kind = .CurrentMonth
@@ -180,8 +187,13 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
 
     switch text
     {
-    case "MOD(ROW(),2)=0": result.kind = .EvenRow; return result
-    case "MOD(ROW(),2)=1": result.kind = .OddRow; return result
+    case "MOD(ROW(),2)=0":
+        result.kind = .EvenRow
+        return result
+
+    case "MOD(ROW(),2)=1":
+        result.kind = .OddRow
+        return result
     }
 
     for byte, at in text where byte == '<' or byte == '>' or byte == '='
@@ -195,33 +207,35 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
         // Keep the operator in static storage after the formula buffer is released.
         switch text[at until end]
         {
-        case "<": result.op = "lessThan"
+        case "<":  result.op = "lessThan"
         case "<=": result.op = "lessThanOrEqual"
-        case ">": result.op = "greaterThan"
+        case ">":  result.op = "greaterThan"
         case ">=": result.op = "greaterThanOrEqual"
-        case "=": result.op = "equal"
+        case "=":  result.op = "equal"
         case "<>": result.op = "notEqual"
-        default: return {}
+        default:   return {}
         }
 
         let right = text[end to]
         let scale = Utf8.indexOf(right, '*'_rune)
-        let left = text[until at]
+        let left  = text[until at]
         if Utf8.startsWith(left, "LEN(") and left[left.count - 1] == ')'
         {
-            result.left = catch conditionalReference(left[4 until left.count - 1]) { return {}; }
+            result.left   = catch conditionalReference(left[4 until left.count - 1]) { return {}; }
             result.factor = catch StrConv.toF64(right) { return {}; }
             if Math.isFinite(result.factor)
             {
                 result.kind = .TextLength
             }
+
             return result
         }
+
         result.left = catch conditionalReference(left) { return {}; }
         let numeral = catch StrConv.toF64(right) orelse Swag.F64.NaN
         if Math.isFinite(numeral)
         {
-            result.kind = .NumberLiteral
+            result.kind   = .NumberLiteral
             result.factor = numeral
             return result
         }
@@ -229,7 +243,7 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
         var literal = conditionalTextLiteral(right)
         if literal.valid
         {
-            result.kind = .TextLiteral
+            result.kind    = .TextLiteral
             result.literal = #move literal.value
             return result
         }
@@ -255,7 +269,7 @@ private func parseConditionalPredicate(source: string)->ConditionalPredicate
 
 private func referencedCell(reference: ConditionalReference, address, anchor: Address, sheet: *const Sheet)->maybe *const Cell
 {
-    var row = cast(s64, reference.address.row)
+    var row    = cast(s64, reference.address.row)
     var column = cast(s64, reference.address.column)
     if not reference.fixedRow
     {
@@ -283,7 +297,10 @@ func compareConditionalText(cell: maybe *const Cell, literal, op: string)->bool
     }
 
     let equal = (not cell and not literal.count) or
-                (cell and not cell.numeric and not cell.boolean and Utf8.compare(cell.text, literal, .UnicodeNoCase) == 0)
+                (cell and
+                 not cell.numeric and
+                 not cell.boolean and
+                 Utf8.compare(cell.text, literal, .UnicodeNoCase) == 0)
     return (op == "equal" and equal) or (op == "notEqual" and not equal)
 }
 
@@ -297,7 +314,9 @@ private func compareStoredCells(left, right: maybe *const Cell, op: string, fact
     if left.numeric and right.numeric
     {
         let scaled = right.number * factor
-        return Math.isFinite(left.number) and Math.isFinite(scaled) and compareConditionalValues(op, left.number, scaled)
+        return Math.isFinite(left.number) and
+               Math.isFinite(scaled) and
+               compareConditionalValues(op, left.number, scaled)
     }
 
     if factor != 1
@@ -309,6 +328,7 @@ private func compareStoredCells(left, right: maybe *const Cell, op: string, fact
     {
         return compareConditionalValues(op, left.number, right.number)
     }
+
     if not right.numeric and not right.boolean
     {
         return compareConditionalText(left, right.text, op)
@@ -328,6 +348,7 @@ private func conditionalTextLength(cell: maybe *const Cell)->f64
     {
         return cast(f64, generalNumber(cell.number).count)
     }
+
     if cell.boolean
     {
         return cell.number != 0 ? 4 : 5
@@ -344,7 +365,7 @@ private impl ConditionalPredicate
 
     mtd const matchesCellComparison(address, anchor: Address, sheet: *const Sheet, op: string)->bool
     {
-        let left = sheet.cellAt(address)
+        let left  = sheet.cellAt(address)
         let right = referencedCell(.left, address, anchor, sheet)
         return compareStoredCells(left, right, op, 1)
     }
@@ -353,10 +374,18 @@ private impl ConditionalPredicate
     {
         switch .kind
         {
-        case .None: return false
-        case .EvenRow: return address.row % 2 == 1
-        case .OddRow: return address.row % 2 == 0
-        case .Constant: return .factor != 0
+        case .None:
+            return false
+
+        case .EvenRow:
+            return address.row % 2 == 1
+
+        case .OddRow:
+            return address.row % 2 == 0
+
+        case .Constant:
+            return .factor != 0
+
         case .ErrorCell:
             let cell = referencedCell(.left, address, anchor, sheet)
             return cell and cell.error
@@ -379,7 +408,7 @@ private impl ConditionalPredicate
                 if cell.numeric
                 {
                     let date = catch excelDate(Math.floor(cell.number), sheet.autoFilter.date1904) { return false; }
-                    let now = today.year ? today : Time.DateTime.now()
+                    let now  = today.year ? today : Time.DateTime.now()
                     return date.isValid() and date.month == now.month
                 }
             }
@@ -389,7 +418,8 @@ private impl ConditionalPredicate
         case .NumberLiteral:
             if let cell = referencedCell(.left, address, anchor, sheet)
             {
-                return cell.numeric and Math.isFinite(cell.number) and
+                return cell.numeric and
+                       Math.isFinite(cell.number) and
                        compareConditionalValues(.op, cell.number, .factor)
             }
 
@@ -400,7 +430,7 @@ private impl ConditionalPredicate
             return compareConditionalText(cell, .literal, .op)
 
         case .Compare:
-            let left = referencedCell(.left, address, anchor, sheet)
+            let left  = referencedCell(.left, address, anchor, sheet)
             let right = referencedCell(.right, address, anchor, sheet)
             return compareStoredCells(left, right, .op, .factor)
         }
@@ -442,7 +472,7 @@ func parseConditionalExpression(source: string)->ConditionalExpression
     }
 
     let expression = normalized.toString()
-    let text = conditionalUngroup(Utf8.startsWith(expression, "=") ? expression[1 to] : expression)
+    let text       = conditionalUngroup(Utf8.startsWith(expression, "=") ? expression[1 to] : expression)
     if not Utf8.startsWith(text, "AND(")
     {
         let term = parseConditionalPredicate(text)
@@ -460,8 +490,8 @@ func parseConditionalExpression(source: string)->ConditionalExpression
     }
 
     let arguments = text[4 until text.count - 1]
-    var depth = 0_s32
-    var start = 0_u64
+    var depth     = 0_s32
+    var start     = 0_u64
     for index in 0 until arguments.count + 1
     {
         if index < arguments.count

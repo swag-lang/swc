@@ -1441,7 +1441,7 @@ namespace PostRaPeephole
             {
                 MicroCond cond;
                 if (!flagConsumerCond(*scanInst, scanOps, cond) || (cond != MicroCond::Equal && cond != MicroCond::NotEqual &&
-                                                                      cond != MicroCond::Zero && cond != MicroCond::NotZero))
+                                                                    cond != MicroCond::Zero && cond != MicroCond::NotZero))
                     return false;
                 readers.push_back(scanRef);
             }
@@ -1484,7 +1484,7 @@ namespace PostRaPeephole
             MicroPassHelpers::conditionOperandIndex(reader->op, condIndex);
             MicroInstrOperand rewritten[Action::K_MAX_OPS];
             std::ranges::copy(std::span{readerOps, reader->numOperands}, rewritten);
-            const MicroCond readCond  = readerOps[condIndex].cpuCond;
+            const MicroCond readCond     = readerOps[condIndex].cpuCond;
             rewritten[condIndex].cpuCond = readCond == MicroCond::NotEqual || readCond == MicroCond::NotZero ? setCond : inverted;
             ctx.emitRewrite(readerRef, reader->op, std::span{rewritten, reader->numOperands});
         }

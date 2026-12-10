@@ -11,21 +11,21 @@ private const TableOutputLimit = 32 * 1024 * 1024_u64
 // A bounded static DrawingML table rendered as slide-sized HTML.
 struct SlideTable
 {
-    html:      String
-    plainText: String
+    html:               String
+    plainText:          String
     requiresSimplified: bool
-    omittedImages: u64
+    omittedImages:      u64
 }
 
 private struct SlideTableStyle
 {
-    firstRowFill: String
-    firstRowText: String
-    firstRowBold: bool
-    firstColFill: String
-    firstColText: String
-    firstColBold: bool
-    bandRowFill: String
+    firstRowFill:   String
+    firstRowText:   String
+    firstRowBold:   bool
+    firstColFill:   String
+    firstColText:   String
+    firstColBold:   bool
+    bandRowFill:    String
     hasBandRowFill: bool
 }
 
@@ -33,9 +33,9 @@ impl SlideTable
 {
     func parse(source: string, theme: *const SlideTheme, pageWidth: f32, styleSource: string = "", images: maybe *Package.ImageCatalog = null)->SlideTable fail
     {
-        var result:       #returntype
+        var result:               #returntype
         var scan                     = Package.Scanner.create(source)
-        var token:        Package.Token
+        var token:                Package.Token
         var sawTable                 = false
         var inTable                  = false
         var rowStart                 = Swag.U64.Max
@@ -50,18 +50,18 @@ impl SlideTable
         var cellStartColumn          = 0_u64
         var nextColumn               = 0_u64
         var inCellProperties         = false
-        var rowHeights: Array!{u64}
-        var totalRowHeight = 0_u64
-        var tableStyleId: String
-        var readingStyleId = false
-        var firstRowEnabled = false
-        var firstColEnabled = false
-        var bandRowEnabled = false
-        var columnWidths: Array!{u64}
+        var rowHeights:           Array!{u64}
+        var totalRowHeight           = 0_u64
+        var tableStyleId:         String
+        var readingStyleId           = false
+        var firstRowEnabled          = false
+        var firstColEnabled          = false
+        var bandRowEnabled           = false
+        var columnWidths:         Array!{u64}
         var authoredColumnWidths: Array!{u64}
         var totalAuthoredColumnWidth = 0_u64
-        var frameWidth = 0_u64
-        var coveredRows:  Array!{u64}
+        var frameWidth               = 0_u64
+        var coveredRows:          Array!{u64}
         for TableColumnLimit
         {
             coveredRows.add(0)
@@ -69,9 +69,9 @@ impl SlideTable
 
         // DrawingML row heights are authored in EMUs and must be retained for tables
         // whose rows intentionally fill only part of their graphic-frame bounds.
-        var heightScan = Package.Scanner.create(source)
+        var heightScan       = Package.Scanner.create(source)
         var heightToken: Package.Token
-        var inHeightTable = false
+        var inHeightTable    = false
         var inFrameTransform = false
         while heightScan.next(ref heightToken)
         {
@@ -79,7 +79,10 @@ impl SlideTable
             {
                 inFrameTransform = not heightToken.empty
             }
-            else if inFrameTransform and heightToken.kind == .Start and heightToken.isElement("ext") and not frameWidth
+            else if inFrameTransform and
+                    heightToken.kind == .Start and
+                    heightToken.isElement("ext") and
+                    not frameWidth
             {
                 frameWidth = catch StrConv.toU64(heightToken.attribute("cx") orelse "") orelse 0
             }
@@ -95,7 +98,7 @@ impl SlideTable
             {
                 firstRowEnabled = heightToken.attribute("firstRow") == "1" or heightToken.attribute("firstRow") == "true"
                 firstColEnabled = heightToken.attribute("firstCol") == "1" or heightToken.attribute("firstCol") == "true"
-                bandRowEnabled = heightToken.attribute("bandRow") == "1" or heightToken.attribute("bandRow") == "true"
+                bandRowEnabled  = heightToken.attribute("bandRow") == "1" or heightToken.attribute("bandRow") == "true"
             }
             else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("tableStyleId")
             {
@@ -163,19 +166,23 @@ impl SlideTable
         var selectedStyle: SlideTableStyle
         if not tableStyleId.isEmpty() and styleSource.count > 0
         {
-            var styleScan = Package.Scanner.create(styleSource)
+            var styleScan     = Package.Scanner.create(styleSource)
             var styleToken: Package.Token
             var matchingStyle = false
-            var role = 0_u32
-            var inRoleFill = false
-            var inRoleText = false
+            var role          = 0_u32
+            var inRoleFill    = false
+            var inRoleText    = false
             while styleScan.next(ref styleToken)
             {
                 if styleToken.kind == .Start and styleToken.isElement("tblStyle")
                 {
                     matchingStyle = styleToken.attribute("styleId") == tableStyleId
                 }
-                else if matchingStyle and styleToken.kind == .Start and (styleToken.isElement("firstRow") or styleToken.isElement("firstCol") or styleToken.isElement("band1H"))
+                else if matchingStyle and
+                        styleToken.kind == .Start and
+                        (styleToken.isElement("firstRow") or
+                         styleToken.isElement("firstCol") or
+                         styleToken.isElement("band1H"))
                 {
                     role = styleToken.isElement("firstRow") ? 1 : styleToken.isElement("firstCol") ? 2 : 3
                 }
@@ -186,7 +193,9 @@ impl SlideTable
                 else if role and styleToken.kind == .Start and styleToken.isElement("tcTxStyle")
                 {
                     inRoleText = true
-                    let bold = styleToken.attribute("b") == "on" or styleToken.attribute("b") == "1" or styleToken.attribute("b") == "true"
+                    let bold = styleToken.attribute("b") == "on" or
+                               styleToken.attribute("b") == "1" or
+                               styleToken.attribute("b") == "true"
                     if role == 1
                     {
                         selectedStyle.firstRowBold = bold
@@ -200,7 +209,9 @@ impl SlideTable
                 {
                     inRoleFill = true
                 }
-                else if inRoleFill and styleToken.kind == .Start and (styleToken.isElement("srgbClr") or styleToken.isElement("schemeClr"))
+                else if inRoleFill and
+                        styleToken.kind == .Start and
+                        (styleToken.isElement("srgbClr") or styleToken.isElement("schemeClr"))
                 {
                     let value = styleToken.attribute("val") orelse ""
                     let color = styleToken.isElement("schemeClr") ? theme.color(value) : String.from(value)
@@ -219,6 +230,7 @@ impl SlideTable
                             else
                             {
                                 selectedStyle.hasBandRowFill = true
+
                                 // Impress uses the theme's light secondary fill for the
                                 // alternating horizontal band in this common table style.
                                 selectedStyle.bandRowFill = theme.color("lt2")
@@ -251,7 +263,9 @@ impl SlideTable
                     {
                         inRoleText = false
                     }
-                    else if styleToken.isElement("firstRow") or styleToken.isElement("firstCol") or styleToken.isElement("band1H")
+                    else if styleToken.isElement("firstRow") or
+                            styleToken.isElement("firstCol") or
+                            styleToken.isElement("band1H")
                     {
                         role = 0
                     }
@@ -340,11 +354,11 @@ impl SlideTable
                 return {}
             }
 
-            var imageScan = Package.Scanner.create(source)
+            var imageScan        = Package.Scanner.create(source)
             var imageToken: Package.Token
             var inCellProperties = false
-            var inBlipFill = false
-            var imageId: String
+            var inBlipFill       = false
+            var imageId:    String
             while imageScan.next(ref imageToken)
             {
                 if imageToken.kind == .Start and imageToken.isElement("tcPr")
@@ -470,15 +484,22 @@ impl SlideTable
                         }
 
                         result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
-                        if rowCount == 0 and firstRowEnabled and not selectedStyle.firstRowFill.isEmpty()
+                        if rowCount == 0 and
+                           firstRowEnabled and
+                           not selectedStyle.firstRowFill.isEmpty()
                         {
                             result.html += Format.toString("background-color:#%;", selectedStyle.firstRowFill)
                         }
-                        else if cellStartColumn == 0 and firstColEnabled and not selectedStyle.firstColFill.isEmpty()
+                        else if cellStartColumn == 0 and
+                                firstColEnabled and
+                                not selectedStyle.firstColFill.isEmpty()
                         {
                             result.html += Format.toString("background-color:#%;", selectedStyle.firstColFill)
                         }
-                        else if bandRowEnabled and selectedStyle.hasBandRowFill and rowCount > 0 and rowCount % 2 == 0
+                        else if bandRowEnabled and
+                                selectedStyle.hasBandRowFill and
+                                rowCount > 0 and
+                                rowCount % 2 == 0
                         {
                             result.html += Format.toString("background-color:#%;", selectedStyle.bandRowFill)
                         }
@@ -501,6 +522,7 @@ impl SlideTable
 
                             result.html += selectedStyle.firstColBold ? "font-weight:bold;" : ""
                         }
+
                         result.html += "\"></td>"
                     }
                     else
@@ -604,7 +626,7 @@ impl SlideTable
                 {
                     let cellSource = source[cellStart until scan.offset]
                     var fallbackImages: Package.ImageCatalog
-                    var cellText: SlideText
+                    var cellText:       SlideText
                     if images
                     {
                         cellText = try SlideText.parse(cellSource, images, theme, pageWidth)
@@ -613,12 +635,16 @@ impl SlideTable
                     {
                         cellText = try SlideText.parse(cellSource, ref fallbackImages, theme, pageWidth)
                     }
+
                     result.requiresSimplified = result.requiresSimplified or cellText.requiresSimplified
                     var cellPlainText = cellText.plainText
                     cellPlainText.trim()
                     let fill = try cellFill(cellSource, theme)
                     var imageWidthPercent = 0.0_f32
-                    if frameWidth and pageWidth > 0 and cellStartColumn < authoredColumnWidths.count and totalAuthoredColumnWidth
+                    if frameWidth and
+                       pageWidth > 0 and
+                       cellStartColumn < authoredColumnWidths.count and
+                       totalAuthoredColumnWidth
                     {
                         imageWidthPercent = cast(f32, frameWidth) / 9525 * cast(f32, authoredColumnWidths[cellStartColumn]) /
                                             cast(f32, totalAuthoredColumnWidth) / pageWidth * 100
@@ -716,7 +742,10 @@ impl SlideTable
                         result.html += " style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
                         let roleFill = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowFill :
                                        (cellStartColumn == 0 and firstColEnabled ? selectedStyle.firstColFill :
-                                       (bandRowEnabled and selectedStyle.hasBandRowFill and rowCount > 0 and rowCount % 2 == 0 ? selectedStyle.bandRowFill : ""))
+                                        (bandRowEnabled and
+                                         selectedStyle.hasBandRowFill and
+                                         rowCount > 0 and
+                                         rowCount % 2 == 0 ? selectedStyle.bandRowFill : ""))
                         let roleText = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowText :
                                        (cellStartColumn == 0 and firstColEnabled ? selectedStyle.firstColText : "")
                         let roleBold = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowBold :
@@ -751,6 +780,7 @@ impl SlideTable
                             result.html += cellText.html.toString()
                             result.html += image
                         }
+
                         result.html += "</td>"
                     }
 

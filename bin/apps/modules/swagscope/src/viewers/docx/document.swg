@@ -5,20 +5,17 @@ using Core
 
 struct SectionPageElements
 {
-    references:      SectionReferences
-    headerDefault:   String
-    headerEven:      String
-    headerFirst:     String
-    footerDefault:   String
-    footerEven:      String
-    footerFirst:     String
-    limited:         bool
+    references:    SectionReferences
+    headerDefault: String
+    headerEven:    String
+    headerFirst:   String
+    footerDefault: String
+    footerEven:    String
+    footerFirst:   String
+    limited:       bool
 }
 
-private func readPageElement(id, kind: string,
-                             parts: *const Package.PartReader,
-                             relationships: [..] const Package.Relationship,
-                             styles: *const StyleCatalog)->HeaderFooterContent
+private func readPageElement(id, kind: string, parts: *const Package.PartReader, relationships: [..] const Package.Relationship, styles: *const StyleCatalog)->HeaderFooterContent
 {
     var result: #returntype
     if not id.count
@@ -52,12 +49,11 @@ private func readPageElement(id, kind: string,
     return content
 }
 
-private func renderPageSlots(source: string, kind: string,
-                             sections: [..] const SectionPageElements)->String
+private func renderPageSlots(source: string, kind: string, sections: [..] const SectionPageElements)->String
 {
     var result: String
     let prefix = Format.toString("<!--swagscope:docx-%:", kind)
-    var total = 0_u64
+    var total  = 0_u64
     var sectionPageCounts: Array!{u64}
     for section in sections
     {
@@ -74,15 +70,15 @@ private func renderPageSlots(source: string, kind: string,
             break
         }
 
-        let at = scanAt + found
+        let at        = scanAt + found
         let endOffset = Utf8.indexOf(source[at to], "-->")
         if endOffset == Swag.U64.Max
         {
             break
         }
 
-        let end = at + endOffset
-        let fields = source[at + prefix.count until end]
+        let end       = at + endOffset
+        let fields    = source[at + prefix.count until end]
         let separator = Utf8.indexOf(fields, ":")
         if separator != Swag.U64.Max
         {
@@ -93,7 +89,7 @@ private func renderPageSlots(source: string, kind: string,
             }
         }
 
-        total += 1
+        total  += 1
         scanAt = end + 3
     }
 
@@ -120,7 +116,7 @@ private func renderPageSlots(source: string, kind: string,
             break
         }
 
-        let at = offset + found
+        let at        = offset + found
         let endOffset = Utf8.indexOf(source[at to], "-->")
         if endOffset == Swag.U64.Max
         {
@@ -128,10 +124,10 @@ private func renderPageSlots(source: string, kind: string,
             break
         }
 
-        let end = at + endOffset
+        let end    = at + endOffset
         let dataAt = at + prefix.count
         let fields = source[dataAt until end]
-        let first = Utf8.indexOf(fields, ":")
+        let first  = Utf8.indexOf(fields, ":")
         let second = first == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(fields[first + 1 to], ":")
         if first == Swag.U64.Max or second == Swag.U64.Max
         {
@@ -140,21 +136,23 @@ private func renderPageSlots(source: string, kind: string,
             continue
         }
 
-        let secondAt = first + 1 + second
+        let secondAt     = first + 1 + second
         let sectionIndex = catch StrConv.toU64(fields[0 until first]) orelse 0
-        let sectionPage = catch StrConv.toU64(fields[first + 1 until secondAt]) orelse 0
-        let pageIndex = catch StrConv.toU64(fields[secondAt + 1 to]) orelse 0
+        let sectionPage  = catch StrConv.toU64(fields[first + 1 until secondAt]) orelse 0
+        let pageIndex    = catch StrConv.toU64(fields[secondAt + 1 to]) orelse 0
         result += source[offset until at]
         if sectionIndex < sections.count
         {
-            let section = ref sections[sectionIndex]
+            let section    = ref sections[sectionIndex]
             let pageNumber = sectionIndex < pageNumberStarts.count and sectionPage > 0 ?
                              pageNumberStarts[sectionIndex] + sectionPage - 1 : pageIndex
             let isHeader = kind == "header"
             var markup: String
             if isHeader
             {
-                let firstRef = section.references.titlePage and sectionPage == 1 and not section.references.headerFirst.isEmpty()
+                let firstRef = section.references.titlePage and
+                               sectionPage == 1 and
+                               not section.references.headerFirst.isEmpty()
                 let evenRef = pageIndex % 2 == 0 and not section.references.headerEven.isEmpty()
                 markup = firstRef ? section.headerFirst : evenRef ? section.headerEven : section.headerDefault
                 if not markup.isEmpty()
@@ -164,7 +162,9 @@ private func renderPageSlots(source: string, kind: string,
             }
             else
             {
-                let firstRef = section.references.titlePage and sectionPage == 1 and not section.references.footerFirst.isEmpty()
+                let firstRef = section.references.titlePage and
+                               sectionPage == 1 and
+                               not section.references.footerFirst.isEmpty()
                 let evenRef = pageIndex % 2 == 0 and not section.references.footerEven.isEmpty()
                 markup = firstRef ? section.footerFirst : evenRef ? section.footerEven : section.footerDefault
                 if not markup.isEmpty()
@@ -400,14 +400,14 @@ impl Document
             footnotesPath = "word/footnotes.xml"
         }
 
-        var footnotesReadError:  Swag.Error
+        var footnotesReadError:         Swag.Error
         let footnotesSource = catch parts.text(footnotesPath, required: false, limit: 4 * 1024 * 1024) into footnotesReadError orelse {}
         var footnoteRelationshipsError: Swag.Error
-        var footnoteRelationships: Array!{Package.ExternalRelationship}
+        var footnoteRelationships:      Array!{Package.ExternalRelationship}
         footnoteRelationships = catch parts.externalRelationships(footnotesPath) into footnoteRelationshipsError orelse footnoteRelationships
         var footnotesParseError: Swag.Error
-        var footnotes       = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice()) into footnotesParseError orelse {}
-        var endnotesPath    = Package.relationshipPath(relations.toSlice(), "/endnotes")
+        var footnotes    = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice()) into footnotesParseError orelse {}
+        var endnotesPath = Package.relationshipPath(relations.toSlice(), "/endnotes")
         if endnotesPath.isEmpty()
         {
             endnotesPath = "word/endnotes.xml"
@@ -437,14 +437,16 @@ impl Document
                                                            texts().err_TooLarge)
         var layoutReader: Reader
         let firstLayout = try layoutReader.firstSectionLayout(source)
-        var reader = Reader{document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
-                            images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
-                            externalRelationships: #move externalRelationships,
-                            styles: #move styles, theme: #move theme,
-                            numberingLimited: numberingReadError.value() != null or numberingParseError.value() != null,
-                            footnotesLimited: footnotesReadError.value() != null or footnotesParseError.value() != null or footnoteRelationshipsError.value() != null,
-                            endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
-                            commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
+        var reader      = Reader{document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
+                                 images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
+                                 externalRelationships: #move externalRelationships,
+                                 styles: #move styles, theme: #move theme,
+                                 numberingLimited: numberingReadError.value() != null or numberingParseError.value() != null,
+                                 footnotesLimited: footnotesReadError.value() != null or
+                                                   footnotesParseError.value() != null or
+                                                   footnoteRelationshipsError.value() != null,
+                                 endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
+                                 commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
         reader.sectionLayout = firstLayout
         while scan.next(ref token)
         {
@@ -592,25 +594,30 @@ impl Document
 
         for references in reader.sectionReferences
         {
-            var elements = SectionPageElements{references}
+            var elements      = SectionPageElements{references}
             let headerDefault = readPageElement(references.headerDefault.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
-            let headerEven = readPageElement(references.headerEven.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
-            let headerFirst = readPageElement(references.headerFirst.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
+            let headerEven    = readPageElement(references.headerEven.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
+            let headerFirst   = readPageElement(references.headerFirst.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
             let footerDefault = readPageElement(references.footerDefault.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
-            let footerEven = readPageElement(references.footerEven.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
-            let footerFirst = readPageElement(references.footerFirst.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
+            let footerEven    = readPageElement(references.footerEven.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
+            let footerFirst   = readPageElement(references.footerFirst.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
             elements.headerDefault = #move headerDefault.html
-            elements.headerEven = #move headerEven.html
-            elements.headerFirst = #move headerFirst.html
+            elements.headerEven    = #move headerEven.html
+            elements.headerFirst   = #move headerFirst.html
             elements.footerDefault = #move footerDefault.html
-            elements.footerEven = #move footerEven.html
-            elements.footerFirst = #move footerFirst.html
-            elements.limited = headerDefault.limited or headerEven.limited or headerFirst.limited or
-                               footerDefault.limited or footerEven.limited or footerFirst.limited
+            elements.footerEven    = #move footerEven.html
+            elements.footerFirst   = #move footerFirst.html
+            elements.limited       = headerDefault.limited or
+                                     headerEven.limited or
+                                     headerFirst.limited or
+                                     footerDefault.limited or
+                                     footerEven.limited or
+                                     footerFirst.limited
             if elements.limited
             {
                 reader.document.pageElementsSimplified = true
             }
+
             reader.document.sectionElements.add(#move elements)
         }
 

@@ -16,13 +16,13 @@ struct HtmlPainter
     renderer:     maybe IRenderer
     loadingWnd:   maybe *Wnd
 
-    visible: Math.Rectangle
-    canvasVisible: Math.Rectangle
-    documentTransform: Math.Transform2
+    visible:              Math.Rectangle
+    canvasVisible:        Math.Rectangle
+    documentTransform:    Math.Transform2
     hasDocumentTransform: bool
-    scrollY: f32
-    pageSlotX: f32
-    pageBottom: f32
+    scrollY:              f32
+    pageSlotX:            f32
+    pageBottom:           f32
 
     // The link under the pointer, and the colour it takes. A state pseudo-class would have to
     // restyle the document to answer the pointer; lighting the run while it is painted costs one
@@ -262,8 +262,7 @@ impl HtmlPainter
         fitted.height = entry.naturalSize.y * scale
         fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
         fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
-        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale,
-                                   HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
     }
 
     // Fills the background and strokes the borders of one box.
@@ -1483,7 +1482,7 @@ impl HtmlPainter
     mtd const canvasBackground()->{ color: Color, image: u32, box: u32 }
     {
         var result: #returntype
-        result.box = HtmlNoNode
+        result.box   = HtmlNoNode
         result.image = HtmlNoNode
 
         let document = .layout.document
@@ -1509,7 +1508,7 @@ impl HtmlPainter
     private mtd const backgroundOf(node: u32)->{ color: Color, image: u32, box: u32 }
     {
         var result: #returntype
-        result.box = HtmlNoNode
+        result.box   = HtmlNoNode
         result.image = HtmlNoNode
 
         let box = .layout.nodeBox.tryFind(node)

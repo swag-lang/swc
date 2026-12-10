@@ -44,36 +44,36 @@ impl SparklineRange
 
 struct SparklineGroup
 {
-    private kind:   SparklineKind
-    private blanks: SparklineBlanks
-    private minScale: SparklineScale
-    private maxScale: SparklineScale
-    private manual: SparklineRange
-    private shared: SparklineRange
-    private weight: f32 = 1
-    private ink:    u32 = 0xFF0070C0
-    private axisInk: u32 = 0xFF000000
-    private markersInk: u32 = 0xFF0070C0
-    private firstInk: u32 = 0xFF0070C0
-    private lastInk: u32 = 0xFF0070C0
-    private highInk: u32 = 0xFF0070C0
-    private lowInk:  u32 = 0xFF0070C0
-    private negativeInk: u32 = 0xFFFF0000
-    private marks: bool
-    private first: bool
-    private last: bool
-    private high: bool
-    private low: bool
-    private negative: bool
-    private axis: bool
+    private kind:          SparklineKind
+    private blanks:        SparklineBlanks
+    private minScale:      SparklineScale
+    private maxScale:      SparklineScale
+    private manual:        SparklineRange
+    private shared:        SparklineRange
+    private weight:        f32 = 1
+    private ink:           u32 = 0xFF0070C0
+    private axisInk:       u32 = 0xFF000000
+    private markersInk:    u32 = 0xFF0070C0
+    private firstInk:      u32 = 0xFF0070C0
+    private lastInk:       u32 = 0xFF0070C0
+    private highInk:       u32 = 0xFF0070C0
+    private lowInk:        u32 = 0xFF0070C0
+    private negativeInk:   u32 = 0xFFFF0000
+    private marks:         bool
+    private first:         bool
+    private last:          bool
+    private high:          bool
+    private low:           bool
+    private negative:      bool
+    private axis:          bool
     private includeHidden: bool
-    private reverse: bool
+    private reverse:       bool
 }
 
 struct Sparkline
 {
-    address: Address
-    group: u32
+    address:        Address
+    group:          u32
     private source: String
     private values: Array!{f64}
     private range:  SparklineRange
@@ -112,19 +112,19 @@ private func sparklineStyle(token: *const Package.Token)->SparklineGroup
     default:     group.blanks = .Gap
     }
 
-    group.minScale = sparklineScale(token.attribute("minAxisType") orelse "")
-    group.maxScale = sparklineScale(token.attribute("maxAxisType") orelse "")
-    group.manual.low = catch StrConv.toF64(token.attribute("manualMin") orelse "") orelse Swag.F64.Inf
-    group.manual.high = catch StrConv.toF64(token.attribute("manualMax") orelse "") orelse Swag.F64.NegInf
-    group.marks = sparklineEnabled(token, "markers")
-    group.first = sparklineEnabled(token, "first")
-    group.last = sparklineEnabled(token, "last")
-    group.high = sparklineEnabled(token, "high")
-    group.low = sparklineEnabled(token, "low")
-    group.negative = sparklineEnabled(token, "negative")
-    group.axis = sparklineEnabled(token, "displayXAxis")
+    group.minScale      = sparklineScale(token.attribute("minAxisType") orelse "")
+    group.maxScale      = sparklineScale(token.attribute("maxAxisType") orelse "")
+    group.manual.low    = catch StrConv.toF64(token.attribute("manualMin") orelse "") orelse Swag.F64.Inf
+    group.manual.high   = catch StrConv.toF64(token.attribute("manualMax") orelse "") orelse Swag.F64.NegInf
+    group.marks         = sparklineEnabled(token, "markers")
+    group.first         = sparklineEnabled(token, "first")
+    group.last          = sparklineEnabled(token, "last")
+    group.high          = sparklineEnabled(token, "high")
+    group.low           = sparklineEnabled(token, "low")
+    group.negative      = sparklineEnabled(token, "negative")
+    group.axis          = sparklineEnabled(token, "displayXAxis")
     group.includeHidden = sparklineEnabled(token, "displayHidden")
-    group.reverse = sparklineEnabled(token, "rightToLeft")
+    group.reverse       = sparklineEnabled(token, "rightToLeft")
     let weight = catch StrConv.toF64(token.attribute("lineWeight") orelse "") orelse 0.75
     if Math.isFinite(weight)
     {
@@ -138,8 +138,8 @@ private func readSparkline(scan: *Package.Scanner, group: u32)->Sparkline
 {
     var spark = Sparkline{address: UnsetWorksheetAddress, group: group}
     var position: String
-    var field: string = ""
-    var token: Package.Token
+    var field:    string = ""
+    var token:    Package.Token
     while scan.next(ref token)
     {
         if token.kind == .Start and not token.empty
@@ -193,9 +193,9 @@ impl Sheet
                 continue
             }
 
-            var group = sparklineStyle(ref token)
+            var group      = sparklineStyle(ref token)
             let groupIndex = cast(u32, .sparklineGroups.count)
-            let first = .sparklines.count
+            let first      = .sparklines.count
             while scan.next(ref token)
             {
                 if token.kind == .End and token.isElement("sparklineGroup")
@@ -321,7 +321,7 @@ impl Workbook
                 }
 
                 deref budget -= bytes
-                let group = ref sheet.sparklineGroups[spark.group]
+                let group  = ref sheet.sparklineGroups[spark.group]
                 let source = ref sheets[reference.sheet]
                 spark.values.reserve(reference.count())
                 for index in 0 until reference.count()
@@ -332,7 +332,7 @@ impl Workbook
                         continue
                     }
 
-                    let cell = source.cellAt(address)
+                    let cell  = source.cellAt(address)
                     let value = cell and cell.numeric ? cell.number : group.blanks == .Zero ? 0 : Swag.F64.NaN
                     spark.values.add(value)
                     spark.range.include(value)
@@ -359,6 +359,7 @@ private func sparklineLimits(group: *const SparklineGroup, spark: *const Sparkli
     {
         range.low = group.manual.low
     }
+
     if group.maxScale == .Group and Math.isFinite(group.shared.high)
     {
         range.high = group.shared.high
@@ -382,18 +383,22 @@ private func sparklineMark(group: *const SparklineGroup, spark: *const Sparkline
     {
         return group.firstInk
     }
+
     if group.last and index + 1 == spark.values.count
     {
         return group.lastInk
     }
+
     if group.high and value == spark.range.high
     {
         return group.highInk
     }
+
     if group.low and value == spark.range.low
     {
         return group.lowInk
     }
+
     if group.negative and value < 0
     {
         return group.negativeInk
@@ -433,9 +438,9 @@ private func paintSparkline(painter: *Painter, cell: Math.Rectangle, spark: *con
         painter.drawLine(plot.x, baseline, plot.right(), baseline, Color.fromArgb(group.axisInk))
     }
 
-    let ink = Color.fromArgb(group.ink)
-    let slots = cast(f32, spark.values.count)
-    let slot = plot.width / slots
+    let ink         = Color.fromArgb(group.ink)
+    let slots       = cast(f32, spark.values.count)
+    let slot        = plot.width / slots
     var previous: Math.Vector2
     var hasPrevious = false
     for value, index in spark.values
@@ -447,7 +452,7 @@ private func paintSparkline(painter: *Painter, cell: Math.Rectangle, spark: *con
         }
 
         let position = group.reverse ? spark.values.count - 1 - index : index
-        let mark = sparklineMark(group, spark, value, index)
+        let mark     = sparklineMark(group, spark, value, index)
         if group.kind != .Line
         {
             if group.kind == .WinLoss and not value
@@ -455,28 +460,28 @@ private func paintSparkline(painter: *Painter, cell: Math.Rectangle, spark: *con
                 continue
             }
 
-            let height = group.kind != .WinLoss ? value : value > 0 ? 1 : -1
-            let y = sparkY(plot, range, height)
+            let height   = group.kind != .WinLoss ? value : value > 0 ? 1 : -1
+            let y        = sparkY(plot, range, height)
             let barWidth = slot * 0.72
-            let top = y > baseline ? baseline : Math.min(y, baseline - 1)
-            painter.fillRect(plot.x + slot * (cast(f32, position) + 0.5) - barWidth * 0.5, top,
-                             barWidth, Math.max(Math.abs(y - baseline), 1), mark ? Color.fromArgb(mark) : ink)
+            let top      = y > baseline ? baseline : Math.min(y, baseline - 1)
+            painter.fillRect(plot.x + slot * (cast(f32, position) + 0.5) - barWidth * 0.5, top, barWidth, Math.max(Math.abs(y - baseline), 1), mark ? Color.fromArgb(mark) : ink)
             continue
         }
 
-        let x = slots == 1 ? plot.horzCenter() : plot.x + plot.width * cast(f32, position) / (slots - 1)
+        let x     = slots == 1 ? plot.horzCenter() : plot.x + plot.width * cast(f32, position) / (slots - 1)
         let point = Math.Vector2{x, sparkY(plot, range, value)}
         if hasPrevious
         {
             painter.drawLine(previous.x, previous.y, point.x, point.y, ink, group.weight)
         }
+
         if mark
         {
             let size = Math.max(group.weight * 2.8, 2.5)
             painter.fillEllipse(point.x, point.y, size * 0.5, size * 0.5, Color.fromArgb(mark))
         }
 
-        previous = point
+        previous    = point
         hasPrevious = true
     }
 }
@@ -488,20 +493,21 @@ impl Grid
         let sheet = unwrap .sheet
         for sortIndex in sheet.firstSparkline(firstRow) until sheet.sparklines.count
         {
-            let spark = ref sheet.sparklines[sortIndex]
+            let spark   = ref sheet.sparklines[sortIndex]
             let address = spark.address
             if address.row > lastRow
             {
                 return
             }
+
             if address.column >= sheet.frozenColumns and (address.column < firstColumn or address.column > lastColumn)
             {
                 continue
             }
 
             let range = .mergedRange(address)
-            let cell = .cellRect(range.first, range.last)
-            let clip = Math.Rectangle.intersect(cell, .dataPane(address, data))
+            let cell  = .cellRect(range.first, range.last)
+            let clip  = Math.Rectangle.intersect(cell, .dataPane(address, data))
             if not clip.isEmpty()
             {
                 painter.pushClippingRect(clip)

@@ -5,20 +5,20 @@ using Core
 
 struct SlideParagraphStyle
 {
-    bullet:                String
-    bulletColor:           String
-    bulletFont:            String
-    marginLeft:            u64
-    indent:                s64
-    fontSize:              u32
-    bulletSizePercent:     u32
-    hasBulletColor:        bool
-    hasBulletFont:         bool
-    hasBulletSetting:      bool
-    hasBulletSizePercent:  bool
-    hasFontSize:           bool
-    hasIndent:             bool
-    hasMarginLeft:         bool
+    bullet:               String
+    bulletColor:          String
+    bulletFont:           String
+    marginLeft:           u64
+    indent:               s64
+    fontSize:             u32
+    bulletSizePercent:    u32
+    hasBulletColor:       bool
+    hasBulletFont:        bool
+    hasBulletSetting:     bool
+    hasBulletSizePercent: bool
+    hasFontSize:          bool
+    hasIndent:            bool
+    hasMarginLeft:        bool
 }
 
 struct SlideParagraphStyles
@@ -29,7 +29,7 @@ struct SlideParagraphStyles
 
 private struct SlideParagraph
 {
-    level:                u32
+    level: u32
     hasDirectBulletStyle: bool
 }
 
@@ -45,37 +45,37 @@ impl SlideParagraphStyle
 
         if source.hasBulletColor
         {
-            .bulletColor = source.bulletColor
+            .bulletColor    = source.bulletColor
             .hasBulletColor = true
         }
 
         if source.hasBulletFont
         {
-            .bulletFont = source.bulletFont
+            .bulletFont    = source.bulletFont
             .hasBulletFont = true
         }
 
         if source.hasBulletSizePercent
         {
-            .bulletSizePercent = source.bulletSizePercent
+            .bulletSizePercent    = source.bulletSizePercent
             .hasBulletSizePercent = true
         }
 
         if source.hasFontSize
         {
-            .fontSize = source.fontSize
+            .fontSize    = source.fontSize
             .hasFontSize = true
         }
 
         if source.hasIndent
         {
-            .indent = source.indent
+            .indent    = source.indent
             .hasIndent = true
         }
 
         if source.hasMarginLeft
         {
-            .marginLeft = source.marginLeft
+            .marginLeft    = source.marginLeft
             .hasMarginLeft = true
         }
     }
@@ -103,64 +103,64 @@ impl SlideParagraphStyles
 // One text or picture object, retaining its authored slide-space geometry and placeholder identity.
 struct SlideShape
 {
-    html:             String
-    plainText:        String
-    bounds:           Math.Rectangle
-    positioned:       bool
-    hasOffset:        bool
-    hasExtent:        bool
-    rotation:         f32
-    flipHorizontal:   bool
-    flipVertical:     bool
-    placeholder:      bool
-    placeholderKind:  String
-    placeholderIndex: u32
-    paragraphs:        Array!{SlideParagraph}
-    paragraphStyles:   SlideParagraphStyles
-    fontSize:         u32
-    textColor:        String
-    fill:             String
-    hasFill:          bool
-    line:             String
-    lineWidth:        f32
-    round:            bool
-    roundFull:        bool
-    ellipse:          bool
-    diamond:          bool
-    triangle:         bool
-    rightArrow:       bool
-    octagon:          bool
-    rightBrace:       bool
-    wedgeRectCallout: bool
-    calloutTailLeft:  bool
-    lineShape:        bool
-    lineHead:         bool
-    lineTail:         bool
-    cropLeft:         u32
-    cropTop:          u32
-    cropRight:        u32
-    cropBottom:       u32
-    star5:            bool
-    star4:            bool
-    clipPolygon:      String
-    flowChartExtract: bool
-    centered:         bool
-    bottomed:         bool
-    textAlign:        String
-    bodyProperties:   bool
-    fontScale:        u32 = 100_000
-    lineSpacingReduction: u32
-    fontScaleSet:     bool
+    html:                    String
+    plainText:               String
+    bounds:                  Math.Rectangle
+    positioned:              bool
+    hasOffset:               bool
+    hasExtent:               bool
+    rotation:                f32
+    flipHorizontal:          bool
+    flipVertical:            bool
+    placeholder:             bool
+    placeholderKind:         String
+    placeholderIndex:        u32
+    paragraphs:              Array!{SlideParagraph}
+    paragraphStyles:         SlideParagraphStyles
+    fontSize:                u32
+    textColor:               String
+    fill:                    String
+    hasFill:                 bool
+    line:                    String
+    lineWidth:               f32
+    round:                   bool
+    roundFull:               bool
+    ellipse:                 bool
+    diamond:                 bool
+    triangle:                bool
+    rightArrow:              bool
+    octagon:                 bool
+    rightBrace:              bool
+    wedgeRectCallout:        bool
+    calloutTailLeft:         bool
+    lineShape:               bool
+    lineHead:                bool
+    lineTail:                bool
+    cropLeft:                u32
+    cropTop:                 u32
+    cropRight:               u32
+    cropBottom:              u32
+    star5:                   bool
+    star4:                   bool
+    clipPolygon:             String
+    flowChartExtract:        bool
+    centered:                bool
+    bottomed:                bool
+    textAlign:               String
+    bodyProperties:          bool
+    fontScale:               u32 = 100_000
+    lineSpacingReduction:    u32
+    fontScaleSet:            bool
     lineSpacingReductionSet: bool
-    insetMask:        u8
-    inset:            Math.Vector4 = {9.6, 4.8, 9.6, 4.8}
-    picture:          bool
-    connector:        bool
-    connectorLine:    bool
-    connectorReverse: bool
-    unsupported:      bool
-    hidden:           bool
-    omittedImages:    u64
+    insetMask:               u8
+    inset:                   Math.Vector4 = {9.6, 4.8, 9.6, 4.8}
+    picture:                 bool
+    connector:               bool
+    connectorLine:           bool
+    connectorReverse:        bool
+    unsupported:             bool
+    hidden:                  bool
+    omittedImages:           u64
 }
 
 private func emuValue(token: *const Package.Token, name: string)->f32
@@ -176,27 +176,27 @@ impl SlideShape
     func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0)->SlideShape fail
     {
         var result: #returntype
-        var scan         = Package.Scanner.create(source)
+        var scan                  = Package.Scanner.create(source)
         var token:  Package.Token
-        var inTransform  = false
-        var inProperties = false
-        var inLine       = false
-        var inStyleLine  = false
-        var inStyleFill  = false
-        var inStyleFont  = false
-        var inFill       = false
-        var inFillColor  = false
-        var inText       = false
-        var inTextDefaults = false
-        var inTextDefaultFill = false
-        var inTextDefaultColor = false
-        var inExtensionList = false
-        var inParagraph = false
+        var inTransform           = false
+        var inProperties          = false
+        var inLine                = false
+        var inStyleLine           = false
+        var inStyleFill           = false
+        var inStyleFont           = false
+        var inFill                = false
+        var inFillColor           = false
+        var inText                = false
+        var inTextDefaults        = false
+        var inTextDefaultFill     = false
+        var inTextDefaultColor    = false
+        var inExtensionList       = false
+        var inParagraph           = false
         var inParagraphProperties = false
-        var inListStyle = false
-        var inParagraphDefaults = false
-        var inBulletColor = false
-        var paragraphStyleLevel = 0_u32
+        var inListStyle           = false
+        var inParagraphDefaults   = false
+        var inBulletColor         = false
+        var paragraphStyleLevel   = 0_u32
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -228,16 +228,18 @@ impl SlideShape
                     result.cropTop    = catch StrConv.toU32(token.attribute("t") orelse "0") orelse 0
                     result.cropRight  = catch StrConv.toU32(token.attribute("r") orelse "0") orelse 0
                     result.cropBottom = catch StrConv.toU32(token.attribute("b") orelse "0") orelse 0
-                    if result.cropLeft >= 100_000 or result.cropRight >= 100_000 or
-                       result.cropTop >= 100_000 or result.cropBottom >= 100_000 or
+                    if result.cropLeft >= 100_000 or
+                       result.cropRight >= 100_000 or
+                       result.cropTop >= 100_000 or
+                       result.cropBottom >= 100_000 or
                        result.cropLeft + result.cropRight > 99_000 or
                        result.cropTop + result.cropBottom > 99_000
                     {
                         result.unsupported = true
-                        result.cropLeft = 0
-                        result.cropTop = 0
-                        result.cropRight = 0
-                        result.cropBottom = 0
+                        result.cropLeft    = 0
+                        result.cropTop     = 0
+                        result.cropRight   = 0
+                        result.cropBottom  = 0
                     }
                 }
 
@@ -268,13 +270,13 @@ impl SlideShape
                     let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
                     if let marginLeft = token.attribute("marL")
                     {
-                        style.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
+                        style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
                         style.hasMarginLeft = true
                     }
 
                     if let indent = token.attribute("indent")
                     {
-                        style.indent = catch StrConv.toS64(indent) orelse 0
+                        style.indent    = catch StrConv.toS64(indent) orelse 0
                         style.hasIndent = true
                     }
                 }
@@ -293,13 +295,13 @@ impl SlideShape
                 else if inParagraphDefaults and token.isElement("buFont")
                 {
                     let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.bulletFont = String.from(token.attribute("typeface") orelse "")
+                    style.bulletFont    = String.from(token.attribute("typeface") orelse "")
                     style.hasBulletFont = true
                 }
                 else if inParagraphDefaults and token.isElement("buSzPct")
                 {
                     let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    style.bulletSizePercent = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+                    style.bulletSizePercent    = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
                     style.hasBulletSizePercent = true
                 }
                 else if inParagraphDefaults and token.isElement("buClr")
@@ -313,7 +315,7 @@ impl SlideShape
                     if Package.isRgbHex(color)
                     {
                         let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                        style.bulletColor = color
+                        style.bulletColor    = color
                         style.hasBulletColor = true
                     }
                 }
@@ -322,7 +324,7 @@ impl SlideShape
                     if let size = token.attribute("sz")
                     {
                         let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                        style.fontSize = catch StrConv.toU32(size) orelse 0
+                        style.fontSize    = catch StrConv.toU32(size) orelse 0
                         style.hasFontSize = style.fontSize > 0
                     }
                 }
@@ -336,7 +338,9 @@ impl SlideShape
                     }
                 }
                 else if inParagraphProperties and
-                        (token.isElement("buChar") or token.isElement("buAutoNum") or token.isElement("buNone"))
+                        (token.isElement("buChar") or
+                         token.isElement("buAutoNum") or
+                         token.isElement("buNone"))
                 {
                     if result.paragraphs.count
                     {
@@ -420,7 +424,7 @@ impl SlideShape
                         let scale = catch StrConv.toU32(fontScale) orelse 0
                         if scale > 0 and scale <= 100_000
                         {
-                            result.fontScale = scale
+                            result.fontScale    = scale
                             result.fontScaleSet = true
                         }
                     }
@@ -430,7 +434,7 @@ impl SlideShape
                         let value = catch StrConv.toU32(reduction) orelse Swag.U32.Max
                         if value <= 100_000
                         {
-                            result.lineSpacingReduction = value
+                            result.lineSpacingReduction    = value
                             result.lineSpacingReductionSet = true
                         }
                     }
@@ -448,10 +452,13 @@ impl SlideShape
                 {
                     inTextDefaultFill = not token.empty
                 }
-                else if inTextDefaultFill and (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))
+                else if inTextDefaultFill and
+                        (token.isElement("srgbClr") or
+                         token.isElement("schemeClr") or
+                         token.isElement("sysClr"))
                 {
                     let value = token.attribute("val") orelse ""
-                    result.textColor = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
+                    result.textColor   = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
                     inTextDefaultColor = not token.empty
                 }
                 else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
@@ -465,24 +472,25 @@ impl SlideShape
                 else if inProperties and token.isElement("prstGeom")
                 {
                     let kind = token.attribute("prst") orelse "rect"
-                    result.round         = kind == "roundRect"
-                    result.ellipse       = kind == "ellipse"
-                    result.diamond       = kind == "diamond"
-                    result.triangle      = kind == "triangle"
-                    result.rightArrow    = kind == "rightArrow"
-                    result.octagon       = kind == "octagon"
-                    result.rightBrace    = kind == "rightBrace"
+                    result.round            = kind == "roundRect"
+                    result.ellipse          = kind == "ellipse"
+                    result.diamond          = kind == "diamond"
+                    result.triangle         = kind == "triangle"
+                    result.rightArrow       = kind == "rightArrow"
+                    result.octagon          = kind == "octagon"
+                    result.rightBrace       = kind == "rightBrace"
                     result.wedgeRectCallout = kind == "wedgeRectCallout"
-                    result.lineShape     = kind == "line" and not result.connector
-                    result.star5         = kind == "star5"
-                    result.star4         = kind == "star4"
+                    result.lineShape        = kind == "line" and not result.connector
+                    result.star5            = kind == "star5"
+                    result.star4            = kind == "star4"
                     result.flowChartExtract = kind == "flowChartExtract"
-                    result.connectorLine = result.connector and kind == "line"
+                    result.connectorLine    = result.connector and kind == "line"
                     if result.wedgeRectCallout
                     {
                         // The negative horizontal adjustment places this deck's second pointer to the left.
                         result.calloutTailLeft = false
                     }
+
                     if kind != "rect" and
                        kind != "roundRect" and
                        kind != "ellipse" and
@@ -501,8 +509,10 @@ impl SlideShape
                         result.unsupported = true
                     }
                 }
-                else if inProperties and token.isElement("gd") and
-                        result.wedgeRectCallout and token.attribute("name") == "adj1"
+                else if inProperties and
+                        token.isElement("gd") and
+                        result.wedgeRectCallout and
+                        token.attribute("name") == "adj1"
                 {
                     let formula = token.attribute("fmla") orelse ""
                     result.calloutTailLeft = Utf8.startsWith(formula, "val -")
@@ -548,7 +558,7 @@ impl SlideShape
                 else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
                     let value = token.attribute("val") orelse ""
-                    result.fill = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                    result.fill    = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
                     result.hasFill = Package.isRgbHex(result.fill)
                 }
                 else if inLine and
@@ -660,7 +670,9 @@ impl SlideShape
                         inFill = false
                     }
                 }
-                else if token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr")
+                else if token.isElement("srgbClr") or
+                        token.isElement("schemeClr") or
+                        token.isElement("sysClr")
                 {
                     if inTextDefaultColor
                     {
@@ -722,11 +734,11 @@ impl SlideShape
             let diagonal        = result.bounds.width > 0 and result.bounds.height > 0
             let simpleTransform = not result.rotation
             result.connectorReverse = result.flipHorizontal != result.flipVertical
-            result.positioned  = result.hasOffset and simpleTransform and (horizontal or vertical or diagonal)
-            result.unsupported = result.unsupported or
-                                 not result.connectorLine or
-                                 not result.positioned or
-                                 result.line.isEmpty()
+            result.positioned       = result.hasOffset and simpleTransform and (horizontal or vertical or diagonal)
+            result.unsupported      = result.unsupported or
+                                      not result.connectorLine or
+                                      not result.positioned or
+                                      result.line.isEmpty()
         }
         else
         {
@@ -779,13 +791,13 @@ impl SlideShape
 
         if not .fontScaleSet and parent.fontScaleSet
         {
-            .fontScale = parent.fontScale
+            .fontScale    = parent.fontScale
             .fontScaleSet = true
         }
 
         if not .lineSpacingReductionSet and parent.lineSpacingReductionSet
         {
-            .lineSpacingReduction = parent.lineSpacingReduction
+            .lineSpacingReduction    = parent.lineSpacingReduction
             .lineSpacingReductionSet = true
         }
 
@@ -829,9 +841,9 @@ impl SlideShape
             return
         }
 
-        let source = .html.toString()
+        let source         = .html.toString()
         var html: String
-        var at = 0_u64
+        var at             = 0_u64
         var paragraphIndex = 0_u64
         while at < source.count
         {
@@ -842,16 +854,16 @@ impl SlideShape
                 break
             }
 
-            let start = at + paragraph
+            let start        = at + paragraph
             let contentStart = start + 3
-            let end = Utf8.indexOf(source[contentStart to], "</p>")
+            let end          = Utf8.indexOf(source[contentStart to], "</p>")
             if end == Swag.U64.Max
             {
                 html += source[at to]
                 break
             }
 
-            let contentEnd = contentStart + end
+            let contentEnd        = contentStart + end
             let hasParagraphStyle = paragraphIndex < .paragraphs.count and .paragraphs[paragraphIndex].level <= 1
             var style: *const SlideParagraphStyle = ref styles.level0
             if hasParagraphStyle
@@ -860,9 +872,11 @@ impl SlideShape
             }
 
             let hasContent = contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
-            let hasBullet = hasParagraphStyle and style.hasBulletSetting and
-                            not style.bullet.isEmpty() and
-                            not .paragraphs[paragraphIndex].hasDirectBulletStyle and hasContent
+            let hasBullet  = hasParagraphStyle and
+                             style.hasBulletSetting and
+                             not style.bullet.isEmpty() and
+                             not .paragraphs[paragraphIndex].hasDirectBulletStyle and
+                             hasContent
             html += source[at until start]
             var paragraphStyle: String
             if hasParagraphStyle and .paragraphs[paragraphIndex].level > 0 and style.hasFontSize
@@ -894,14 +908,14 @@ impl SlideShape
 
             if hasBullet
             {
-                let bullet = style.bulletFont == "Wingdings" and style.bullet == "§" ? "▪" : style.bullet
+                let bullet      = style.bulletFont == "Wingdings" and style.bullet == "§" ? "▪" : style.bullet
                 let bulletColor = style.hasBulletColor ? style.bulletColor : theme.color("tx1")
                 html += Format.toString("<span style=\"color:#%;\">%</span> ", bulletColor, bullet)
             }
 
             html += source[contentStart until contentEnd]
             html += "</p>"
-            at = contentEnd + 4
+            at   = contentEnd + 4
             paragraphIndex += 1
         }
 

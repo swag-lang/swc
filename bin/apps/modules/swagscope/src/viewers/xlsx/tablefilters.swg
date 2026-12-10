@@ -9,7 +9,7 @@ struct StructuredTable
     name:        String
     columnNames: Array!{String}
     style:       TableStyleDefinition
-    headerRows:  u32 = 1
+    headerRows:  u32         = 1
     totalRows:   u32
     firstColumn: bool
     lastColumn:  bool
@@ -74,7 +74,7 @@ impl Sheet
     {
         let source = try parts.text(path)
         var scan   = Package.Scanner.create(source)
-        var token: Package.Token
+        var token:  Package.Token
         var result: #returntype
         while scan.next(ref token)
         {
@@ -91,12 +91,14 @@ impl Sheet
             break
         }
 
-        result.styled.range = catch conditionalRange(token.attribute("ref") orelse "") orelse MergedCells{first: {Swag.U32.Max, 0}}
+        result.styled.range      = catch conditionalRange(token.attribute("ref") orelse "") orelse MergedCells{first: {Swag.U32.Max, 0}}
         result.styled.headerRows = catch StrConv.toU32(token.attribute("headerRowCount") orelse "1") orelse Swag.U32.Max
         result.styled.totalRows  = catch StrConv.toU32(token.attribute("totalsRowCount") orelse "0") orelse Swag.U32.Max
         let validRange = result.styled.range.last.row >= result.styled.range.first.row
-        let height = validRange ? result.styled.range.last.row - result.styled.range.first.row + 1 : 0
-        let valid = validRange and result.styled.headerRows <= height and result.styled.totalRows <= height - result.styled.headerRows
+        let height     = validRange ? result.styled.range.last.row - result.styled.range.first.row + 1 : 0
+        let valid      = validRange and
+                         result.styled.headerRows <= height and
+                         result.styled.totalRows <= height - result.styled.headerRows
         if valid
         {
             result.styled.name = token.attribute("displayName") orelse token.attribute("name") orelse ""
@@ -117,7 +119,8 @@ impl Sheet
             {
                 result.filter = .readFilter(ref scan, ref token)
             }
-            else if valid and token.isElement("tableColumn") and
+            else if valid and
+                    token.isElement("tableColumn") and
                     result.styled.columnNames.count <= result.styled.range.last.column - result.styled.range.first.column
             {
                 result.styled.columnNames.add(String.from(token.attribute("name") orelse ""))

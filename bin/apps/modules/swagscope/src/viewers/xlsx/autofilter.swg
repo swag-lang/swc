@@ -14,12 +14,12 @@ enum FilterEditKind
 
 private struct ColumnFilter
 {
-    column: u32
-    values: Array!{String}
-    comparisons: Array!{FilterComparison}
-    dates: Array!{FilterDateGroup}
-    andComparisons: bool
-    blanks: bool
+    column:              u32
+    values:              Array!{String}
+    comparisons:         Array!{FilterComparison}
+    dates:               Array!{FilterDateGroup}
+    andComparisons:      bool
+    blanks:              bool
     savedVisibilityOnly: bool
 }
 
@@ -59,10 +59,10 @@ private impl ColumnFilter
 
 struct WorksheetFilter
 {
-    enabled: bool
-    date1904: bool
-    first:   Address
-    last:    Address
+    enabled:          bool
+    date1904:         bool
+    first:            Address
+    last:             Address
     private criteria: Array!{ColumnFilter}
 }
 
@@ -70,8 +70,10 @@ impl WorksheetFilter
 {
     mtd const isHeader(address: Address)->bool
     {
-        return .enabled and address.row == .first.row and
-               address.column >= .first.column and address.column <= .last.column
+        return .enabled and
+               address.row == .first.row and
+               address.column >= .first.column and
+               address.column <= .last.column
     }
 
     mtd const value(column: u32)->string
@@ -163,7 +165,7 @@ impl WorksheetFilter
     mtd const valueChoices(sheet: *const Sheet, column: u32)->Array!{FilterValueChoice}
     {
         var seen: HashSet!{string}
-        var next = .first.row + 1
+        var next  = .first.row + 1
         let start = sheet.findRow(next)
         for index in start until sheet.rows.count
         {
@@ -341,8 +343,8 @@ impl WorksheetFilter
 
     mtd readColumn(scan: *Package.Scanner, offset: u32)
     {
-        let span = .last.column - .first.column
-        var criterion = ColumnFilter{column: .first.column + Math.min(offset, span)}
+        let span       = .last.column - .first.column
+        var criterion  = ColumnFilter{column: .first.column + Math.min(offset, span)}
         var recognized = false
         var token: Package.Token
         while scan.next(ref token)
@@ -412,9 +414,14 @@ impl WorksheetFilter
             }
         }
 
-        if .enabled and offset <= span and
-           (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty() or
-                                                   not criterion.comparisons.isEmpty() or not criterion.dates.isEmpty())))
+        if .enabled and
+           offset <= span and
+           (criterion.savedVisibilityOnly or
+            (recognized and
+             (criterion.blanks or
+              not criterion.values.isEmpty() or
+              not criterion.comparisons.isEmpty() or
+              not criterion.dates.isEmpty())))
         {
             criterion.values.sort(func(a, b) => Utf8.compare(a.toString(), b.toString(), .UnicodeNoCase))
             .criteria.add(#move criterion)
@@ -469,7 +476,7 @@ impl WorksheetFilter
                 continue
             }
 
-            let text = selected ? selected.text : ""
+            let text  = selected ? selected.text : ""
             var match = criterion.selects(text)
 
             if not match and selected and not criterion.dates.isEmpty()
@@ -496,16 +503,19 @@ impl Sheet
 {
     mtd readFilter(scan: *Package.Scanner, start: *const Package.Token, extendHeader = false)->WorksheetFilter
     {
-        var result = WorksheetFilter{date1904: .autoFilter.date1904}
+        var result    = WorksheetFilter{date1904: .autoFilter.date1904}
         let reference = start.attribute("ref") orelse ""
-        let colon = Utf8.indexOf(reference, ':'_rune)
-        let first = catch Address.parse(colon == Swag.U64.Max ? reference : reference[until colon]) {
+        let colon     = Utf8.indexOf(reference, ':'_rune)
+        let first     = catch Address.parse(colon == Swag.U64.Max ? reference : reference[until colon])
+        {
             return result
         }
-        var last  = first
+
+        var last = first
         if colon != Swag.U64.Max
         {
-            last = catch Address.parse(reference[colon + 1 to]) {
+            last = catch Address.parse(reference[colon + 1 to])
+            {
                 return result
             }
         }
@@ -687,7 +697,7 @@ impl Grid
     {
         let sheet = unwrap .sheet
         let pivot = ref sheet.pivots[index]
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let menu  = MenuCtrl.createPopup(me, owner: me)
         menu.addLabel(pivot.rows[0])
         menu.addRadioItem(texts().ui_AllPivotGroups, Format.toString("%", Swag.U32.Max), checked: pivot.selected == Swag.U32.Max)
         for _, group in pivot.groups
@@ -716,14 +726,14 @@ impl Grid
             menu.addLabel(pivot.cache.fieldName)
         }
 
-        let all = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
+        let all      = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
         let restored = pivot.cache.page ? not pivot.pageEdited : pivot.status == Swag.U32.Max
         menu.addRadioItem(all, Format.toString("s%", Swag.U32.Max), checked: restored)
         for ref choice, index in pivot.cache.choices
         {
-            let label = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
+            let label   = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
             let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == index :
-                                              pivot.status == index
+                          pivot.status == index
             menu.addRadioItem(label, Format.toString("s%", index), checked: checked)
         }
 
@@ -741,7 +751,7 @@ impl Grid
         let sheet = unwrap .sheet
         let pivot = ref sheet.pivots[index]
         let axis  = ref pivot.columns
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let menu  = MenuCtrl.createPopup(me, owner: me)
         menu.addLabel(axis.field)
         menu.addRadioItem(texts().ui_AllPivotColumns, Format.toString("%", Swag.U32.Max), checked: axis.selected == Swag.U32.Max)
         for column in axis.first until axis.last + 1
@@ -749,7 +759,8 @@ impl Grid
             if let cell = sheet.cellAt({pivot.filterHeader.row, column})
             {
                 menu.addRadioItem(cell.text.count ? cell.text : texts().ui_FilterBlank,
-                                  Format.toString("%", column), checked: axis.selected == column)
+                                  Format.toString("%", column),
+                                  checked: axis.selected == column)
             }
         }
 
@@ -758,10 +769,13 @@ impl Grid
 
     private mtd editPivotFilter(index: u64, header: Address)
     {
-        let pivot = ref .sheet!.pivots[index]
-        let column = header.row == pivot.columns.header.row and header.column == pivot.columns.header.column and
+        let pivot  = ref .sheet!.pivots[index]
+        let column = header.row == pivot.columns.header.row and
+                     header.column == pivot.columns.header.column and
                      not pivot.columns.field.isEmpty()
-        let page   = pivot.cache.page and header.row == pivot.cache.pageCell.row and header.column == pivot.cache.pageCell.column
+        let page = pivot.cache.page and
+                   header.row == pivot.cache.pageCell.row and
+                   header.column == pivot.cache.pageCell.column
         let button = .filterButtonRect(header)
         let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
         let menu   = column ? .createPivotColumnsMenu(index) : page ? .createPivotCacheMenu(pivot) : .createPivotFilterMenu(index)
@@ -826,7 +840,9 @@ impl Grid
     mtd setColumnFilter(header: Address, value: string)
     {
         let filter = .sheet!.filterAt(header)
-        if not filter or filter.usesSavedVisibility(header.column) or (not filter.active(header.column) and not value.count)
+        if not filter or
+           filter.usesSavedVisibility(header.column) or
+           (not filter.active(header.column) and not value.count)
         {
             return
         }
@@ -891,11 +907,10 @@ impl Grid
         case .DateGroup:  message = texts().ui_FilterDates
         }
 
-        let dialog = EditDlg.createSingleLine(unwrap .surface,
-                                              {title: Format.toString(texts().ui_FilterColumn, columnName(column)),
-                                               message: message,
-                                               text: filter.editText(column),
-                                               confirmButtonText: texts().ui_ApplyFilter})
+        let dialog = EditDlg.createSingleLine(unwrap .surface, {title: Format.toString(texts().ui_FilterColumn, columnName(column)),
+                                                                message: message,
+                                                                text: filter.editText(column),
+                                                                confirmButtonText: texts().ui_ApplyFilter})
         if dialog.doModal() == Dialog.BtnOk
         {
             if kind == .Value

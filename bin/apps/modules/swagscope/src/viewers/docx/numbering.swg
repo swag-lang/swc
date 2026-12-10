@@ -41,27 +41,28 @@ func listMarker(value: s32, styleType, prefix, suffix: string)->String
     if styleType == "a" or styleType == "A"
     {
         var buffer: [32]u8
-        var count = 0_u64
+        var count   = 0_u64
         var current = Math.max(value, 1)
         while current and count < buffer.count
         {
             let digit = cast(u8, (current - 1) % 26)
             buffer[count] = cast(u8, (styleType == "a" ? 'a'_u8 : 'A'_u8) + digit)
-            count += 1
-            current = (current - 1) / 26
+            count         += 1
+            current       = (current - 1) / 26
         }
+
         while count
         {
-            count -= 1
+            count      -= 1
             numberText += buffer[count]
         }
     }
     else if styleType == "i" or styleType == "I"
     {
-        var current = Math.max(value, 1)
-        let values: [13]s32 = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
-        let lower: [13] string = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
-        let upper: [13] string = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+        var current             = Math.max(value, 1)
+        let values: [13]s32     = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+        let lower:  [13] string = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+        let upper:  [13] string = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
         if current > 3999
         {
             numberText = Format.toString("%", current)
@@ -73,7 +74,7 @@ func listMarker(value: s32, styleType, prefix, suffix: string)->String
                 while current >= values[index]
                 {
                     numberText += styleType == "i" ? lower[index] : upper[index]
-                    current -= values[index]
+                    current    -= values[index]
                 }
             }
         }
@@ -374,7 +375,7 @@ impl NumberingCatalog
             return result
         }
 
-        var targetLevel = level
+        var targetLevel   = level
         var hasExactLevel = false
         for ref entry in .levels where entry.abstractId == abstractId.value and entry.level == level
         {
@@ -387,7 +388,9 @@ impl NumberingCatalog
         if not hasExactLevel
         {
             var fallbackLevel: s32 = -1
-            for ref entry in .levels where entry.abstractId == abstractId.value and entry.level < level and entry.level > fallbackLevel
+            for ref entry in .levels where entry.abstractId == abstractId.value and
+                                           entry.level < level and
+                                           entry.level > fallbackLevel
             {
                 fallbackLevel = entry.level
             }
@@ -448,9 +451,7 @@ impl NumberingCatalog
                 var markerWithBothParentheses: String = "("
                 markerWithBothParentheses += marker
                 markerWithBothParentheses += ")"
-                if numberText == markerWithPeriod
-                {
-                }
+                if numberText == markerWithPeriod {}
                 else if numberText == markerWithParenthesis
                 {
                     result.markerSuffix = ")"
@@ -467,6 +468,7 @@ impl NumberingCatalog
                     {
                         digits = false
                     }
+
                     if digits
                     {
                         result.markerStatic = numberText
@@ -511,6 +513,7 @@ impl NumberingCatalog
                 {
                     result.markerStatic = numberText
                 }
+
                 if numberText != "•" and
                    numberText != "" and
                    numberText != "·" and

@@ -45,32 +45,32 @@ private func styleIndex(token: *const Package.Token, name: string)->u32
 // Flattens direct and base XFs once; painting never follows a style inheritance chain.
 struct CellStyles
 {
-    normalFont:   CellFont
-    fonts:        Array!{CellFont}
-    fills:        Array!{FillStyle}
-    borders:      Array!{BorderStyle}
-    styles:       Array!{CellLook}
+    normalFont: CellFont
+    fonts:      Array!{CellFont}
+    fills:      Array!{FillStyle}
+    borders:    Array!{BorderStyle}
+    styles:     Array!{CellLook}
 }
 
 impl CellStyles
 {
     func parse(source: string, theme: *const Package.OfficeTheme)->CellStyles fail
     {
-        var result:    #returntype
-        let colors            = try CellColors.parse(source, theme)
-        var scan              = Package.Scanner.create(source)
-        var token:     Package.Token
-        var normalIndex       = 0_u32
-        var section:   string = ""
-        var font:      CellFont
-        var fontName:  String
+        var result:     #returntype
+        let colors             = try CellColors.parse(source, theme)
+        var scan               = Package.Scanner.create(source)
+        var token:      Package.Token
+        var normalIndex        = 0_u32
+        var section:    string = ""
+        var font:       CellFont
+        var fontName:   String
         var fontScheme: string = ""
-        var fill:      FillStyle
-        var border:    BorderStyle
-        var reference: StyleReference
-        var bases:     Array!{StyleReference}
-        var cells:     Array!{StyleReference}
-        var side              = -1_s32
+        var fill:       FillStyle
+        var border:     BorderStyle
+        var reference:  StyleReference
+        var bases:      Array!{StyleReference}
+        var cells:      Array!{StyleReference}
+        var side               = -1_s32
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -103,7 +103,7 @@ impl CellStyles
                 {
                     if token.isElement("font")
                     {
-                        font       = {}
+                        font = {}
                         fontName.clear()
                         fontScheme = ""
                     }
@@ -122,9 +122,9 @@ impl CellStyles
                     else if token.isElement("u")
                     {
                         let value = token.attribute("val") orelse "single"
-                        font.underline = value != "none"
+                        font.underline       = value != "none"
                         font.doubleUnderline = value == "double"
-                        font.limited   = font.limited or (value != "none" and value != "single" and value != "double")
+                        font.limited         = font.limited or (value != "none" and value != "single" and value != "double")
                     }
                     else if token.isElement("sz")
                     {

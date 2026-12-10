@@ -8,13 +8,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 {
     struct Part {name: string; xml: string}
     let parts: [4] Part = [
-        {"xl/workbook.xml", "<workbook><sheets><sheet name='Instructions' id='s'/></sheets></workbook>"},
+        {"xl/workbook.xml",            "<workbook><sheets><sheet name='Instructions' id='s'/></sheets></workbook>"},
         {"xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
-        {"xl/sharedStrings.xml", """
+        {"xl/sharedStrings.xml",       """
             <sst><si>
               <r><t>Voir </t></r><r><rPr><b/></rPr><t>Été &amp; hiver</t></r><r><t>.</t></r>
             </si><si><t>Ordinary cell</t></si></sst>"""},
-        {"xl/worksheets/summary.xml", """
+        {"xl/worksheets/summary.xml",  """
             <worksheet><sheetData>
               <row r="1"><c r="A1" t="s"><v>0</v></c>
                 <c r="B1" t="inlineStr"><is>
@@ -53,7 +53,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let html = sheet.readingHtml(richText: rich)
     Swag.require(Utf8.contains(html, "Voir <strong>Été &amp; hiver</strong>."))
     Swag.require(Utf8.contains(html, "Leave <em><u>unchanged</u></em>."))
-    let cell = unwrap sheet.cellAt({0, 1})
+    let cell   = unwrap sheet.cellAt({0, 1})
     let normal = grid.styles.look(cell.style).font
     var word: RichString
     rich[inline].setString(ref word, cell.text, ref normal)

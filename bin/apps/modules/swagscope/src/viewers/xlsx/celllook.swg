@@ -8,16 +8,16 @@ enum CellVertical { Bottom, Center, Top }
 
 struct CellFont
 {
-    face:      maybe *TypeFace
-    size:      f32 = 11
-    color:     u32 = 0xFF000000
-    bold:      bool
-    italic:    bool
-    underline: bool
+    face:            maybe *TypeFace
+    size:            f32 = 11
+    color:           u32 = 0xFF000000
+    bold:            bool
+    italic:          bool
+    underline:       bool
     doubleUnderline: bool
-    strike:    bool
-    mono:      bool
-    limited:   bool
+    strike:          bool
+    mono:            bool
+    limited:         bool
 }
 
 impl CellFont
@@ -47,8 +47,8 @@ impl CellFont
         {
             switch family.toString()
             {
-            case "calibri": .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
-            case "arial":   .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
+            case "calibri":         .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
+            case "arial":           .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
             case "times new roman": .face = catch FontFamily.createTypeFace("Liberation Serif", style) orelse null
             }
         }

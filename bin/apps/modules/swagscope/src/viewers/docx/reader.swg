@@ -3,19 +3,19 @@
 
 using Core
 
-private const PageBreakMarker = "<span data-docx-page-break=\"true\"></span>"
+private const PageBreakMarker    = "<span data-docx-page-break=\"true\"></span>"
 private const ParagraphTabMarker = "<span data-docx-tab=\"true\"></span>"
 
 struct SectionReferences
 {
-    headerDefault: String
-    headerEven:    String
-    headerFirst:   String
-    footerDefault: String
-    footerEven:    String
-    footerFirst:   String
-    titlePage:     bool
-    pageNumberStart: u64 = 1
+    headerDefault:      String
+    headerEven:         String
+    headerFirst:        String
+    footerDefault:      String
+    footerEven:         String
+    footerFirst:        String
+    titlePage:          bool
+    pageNumberStart:    u64 = 1
     hasPageNumberStart: bool
 }
 
@@ -46,120 +46,120 @@ private func bookmarkFragment(name: string)->String
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
 private struct Reader
 {
-    document:                 Document
-    images:                   Package.ImageCatalog
-    numbering:                NumberingCatalog
-    footnotes:                FootnoteCatalog
-    endnotes:                 EndnoteCatalog
-    comments:                 CommentCatalog
-    externalRelationships:    Array!{Package.ExternalRelationship}
-    sectionLayout:            PageLayout
-    sectionHtml:              String
+    document:                  Document
+    images:                    Package.ImageCatalog
+    numbering:                 NumberingCatalog
+    footnotes:                 FootnoteCatalog
+    endnotes:                  EndnoteCatalog
+    comments:                  CommentCatalog
+    externalRelationships:     Array!{Package.ExternalRelationship}
+    sectionLayout:             PageLayout
+    sectionHtml:               String
     footnoteHtml:              String
-    sectionBreak:             String
-    paragraph:                String
-    run:                      String
-    styles:                   StyleCatalog
-    theme:                    Package.OfficeTheme
-    paragraphId:              String
-    characterId:              String
-    directParagraph:          ParagraphFormat
-    paragraphFormat:          ParagraphFormat
-    baseRun:                  RunFormat
-    directRun:                RunFormat
-    paragraphReady:           bool
-    inBody:                   bool
-    inParagraph:              bool
-    inParagraphProperties:    bool
-    inRun:                    bool
-    inRunProperties:          bool
-    inText:                   bool
-    inImage:                  bool
-    inSectionProperties:      bool
-    inCellProperties:         bool
-    cellTagOpen:              bool
-    cellWidthSet:             bool
-    cellAlignmentSet:         bool
-    cellColumn:               u8
-    cellColumnSpan:           u8
-    cellTagOffset:            u64
-    cellVerticalMerge:        u8
-    tableDepth:               u8
-    pendingTablePageBreak:    bool
+    sectionBreak:              String
+    paragraph:                 String
+    run:                       String
+    styles:                    StyleCatalog
+    theme:                     Package.OfficeTheme
+    paragraphId:               String
+    characterId:               String
+    directParagraph:           ParagraphFormat
+    paragraphFormat:           ParagraphFormat
+    baseRun:                   RunFormat
+    directRun:                 RunFormat
+    paragraphReady:            bool
+    inBody:                    bool
+    inParagraph:               bool
+    inParagraphProperties:     bool
+    inRun:                     bool
+    inRunProperties:           bool
+    inText:                    bool
+    inImage:                   bool
+    inSectionProperties:       bool
+    inCellProperties:          bool
+    cellTagOpen:               bool
+    cellWidthSet:              bool
+    cellAlignmentSet:          bool
+    cellColumn:                u8
+    cellColumnSpan:            u8
+    cellTagOffset:             u64
+    cellVerticalMerge:         u8
+    tableDepth:                u8
+    pendingTablePageBreak:     bool
     pendingTableFootnoteCount: u64
-    tableRowColumns:          [8]u8
-    skipMergedCell:           bool
-    activeMergeRows:          [63]u64
-    nextMergeRows:            [63]u64
-    activeMergeSpans:         [63]u8
-    nextMergeSpans:           [63]u8
-    cellStyle:                String
-    imageId:                  String
-    imageDescription:         String
-    imageWidth:               u32
-    imageHeight:              u32
-    headerId:                 String
-    footerId:                 String
-    currentSectionRefs:      SectionReferences
-    sectionReferences:       Array!{SectionReferences}
-    sectionIndex:            u32
-    sectionPageIndex:        u32
-    pageIndex:               u32
-    paragraphNumId:           String
-    paragraphNumLevel:        u8
-    paragraphHasNumId:        bool
-    paragraphHasNumLevel:     bool
-    paragraphHasText:         bool
-    paragraphHeadingSize:     u32
+    tableRowColumns:           [8]u8
+    skipMergedCell:            bool
+    activeMergeRows:           [63]u64
+    nextMergeRows:             [63]u64
+    activeMergeSpans:          [63]u8
+    nextMergeSpans:            [63]u8
+    cellStyle:                 String
+    imageId:                   String
+    imageDescription:          String
+    imageWidth:                u32
+    imageHeight:               u32
+    headerId:                  String
+    footerId:                  String
+    currentSectionRefs:        SectionReferences
+    sectionReferences:         Array!{SectionReferences}
+    sectionIndex:              u32
+    sectionPageIndex:          u32
+    pageIndex:                 u32
+    paragraphNumId:            String
+    paragraphNumLevel:         u8
+    paragraphHasNumId:         bool
+    paragraphHasNumLevel:      bool
+    paragraphHasText:          bool
+    paragraphHeadingSize:      u32
     sectionHasVisibleContent:  bool
-    inNumberProperties:       bool
-    paragraphEndsSection:     bool
-    sectionEndPending:        bool
-    openListIds:              Array!{String}
-    openListLevels:           Array!{u8}
-    openListTags:             Array!{String}
-    openListTypes:            Array!{String}
-    openListMarkerPrefixes:   Array!{String}
-    openListMarkerSuffixes:   Array!{String}
-    openListMarkerStatics:    Array!{String}
-    openListItemNumbers:      Array!{s32}
-    closedListIds:            Array!{String}
-    closedListLevels:         Array!{u8}
-    closedListItemNumbers:    Array!{s32}
-    resumeListIds:            Array!{String}
-    resumeListLevels:         Array!{u8}
-    resumeListTags:           Array!{String}
-    resumeListItemNumbers:    Array!{s32}
-    numberingLimited:         bool
-    paragraphHasNumPr:        bool
-    footnoteReferences:       Array!{String}
-    footnoteReferenceTargets: Array!{String}
-    footnoteReferenceAnchors: Array!{String}
-    pageFootnoteIds:          Array!{String}
-    pageFootnoteCursor:       u64
-    renderedFootnoteIds:      Array!{String}
-    pageBreakFootnoteCounts:  Array!{u64}
-    footnoteReferenceSerial:  u64
-    footnotesLimited:         bool
-    endnoteReferences:        Array!{String}
-    endnoteReferenceTargets:  Array!{String}
-    endnoteReferenceAnchors:  Array!{String}
-    endnoteReferenceSerial:   u64
-    endnotesLimited:          bool
-    commentReferences:        Array!{String}
-    commentRangeStarts:       Array!{s32}
-    commentRangeEnds:         Array!{s32}
-    commentsLimited:          bool
-    bookmarkNames:            Array!{String}
-    bookmarkReferences:       Array!{String}
-    hyperlinkOpen:            bool
+    inNumberProperties:        bool
+    paragraphEndsSection:      bool
+    sectionEndPending:         bool
+    openListIds:               Array!{String}
+    openListLevels:            Array!{u8}
+    openListTags:              Array!{String}
+    openListTypes:             Array!{String}
+    openListMarkerPrefixes:    Array!{String}
+    openListMarkerSuffixes:    Array!{String}
+    openListMarkerStatics:     Array!{String}
+    openListItemNumbers:       Array!{s32}
+    closedListIds:             Array!{String}
+    closedListLevels:          Array!{u8}
+    closedListItemNumbers:     Array!{s32}
+    resumeListIds:             Array!{String}
+    resumeListLevels:          Array!{u8}
+    resumeListTags:            Array!{String}
+    resumeListItemNumbers:     Array!{s32}
+    numberingLimited:          bool
+    paragraphHasNumPr:         bool
+    footnoteReferences:        Array!{String}
+    footnoteReferenceTargets:  Array!{String}
+    footnoteReferenceAnchors:  Array!{String}
+    pageFootnoteIds:           Array!{String}
+    pageFootnoteCursor:        u64
+    renderedFootnoteIds:       Array!{String}
+    pageBreakFootnoteCounts:   Array!{u64}
+    footnoteReferenceSerial:   u64
+    footnotesLimited:          bool
+    endnoteReferences:         Array!{String}
+    endnoteReferenceTargets:   Array!{String}
+    endnoteReferenceAnchors:   Array!{String}
+    endnoteReferenceSerial:    u64
+    endnotesLimited:           bool
+    commentReferences:         Array!{String}
+    commentRangeStarts:        Array!{s32}
+    commentRangeEnds:          Array!{s32}
+    commentsLimited:           bool
+    bookmarkNames:             Array!{String}
+    bookmarkReferences:        Array!{String}
+    hyperlinkOpen:             bool
 }
 
 private impl Reader
 {
     internal mtd firstSectionLayout(source: string)->PageLayout fail
     {
-        var scan  = Package.Scanner.create(source)
+        var scan      = Package.Scanner.create(source)
         var token: Package.Token
         var inSection = false
         while scan.next(ref token)
@@ -286,7 +286,7 @@ private impl Reader
             }
             else
             {
-                .currentSectionRefs.pageNumberStart = start
+                .currentSectionRefs.pageNumberStart    = start
                 .currentSectionRefs.hasPageNumberStart = true
             }
         }
@@ -427,7 +427,7 @@ private impl Reader
         .appendFootnotePage(noteCount)
         if .sectionHtml.count or .footnoteHtml.count
         {
-            .pageIndex += 1
+            .pageIndex        += 1
             .sectionPageIndex += 1
             let pageStyle = .sectionLayout.css(true)
             .document.html += "<div class=\"docx-section\""
@@ -447,6 +447,7 @@ private impl Reader
             {
                 .document.html += .footnoteHtml
             }
+
             .document.html += Format.toString("<!--swagscope:docx-footer:%:%:%-->", .sectionIndex, .sectionPageIndex, .pageIndex)
             .document.html += "</div>"
         }
@@ -493,6 +494,7 @@ private impl Reader
             {
                 rendered = true
             }
+
             if rendered
             {
                 continue
@@ -508,7 +510,7 @@ private impl Reader
             if not started
             {
                 .footnoteHtml += "<aside class=\"docx-footnotes\"><hr>"
-                started = true
+                started       = true
             }
 
             .renderedFootnoteIds.add(id)
@@ -518,10 +520,10 @@ private impl Reader
             }
 
             var noteHtml: String
-            let number = .footnoteNumber(id.toString())
+            let number        = .footnoteNumber(id.toString())
             let displayNumber = number ? Format.toString("%", number) : id
-            let paragraphAt = Utf8.indexOf(note.html.toString(), "<p")
-            let tagEndOffset = paragraphAt == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(note.html[paragraphAt to], ">")
+            let paragraphAt   = Utf8.indexOf(note.html.toString(), "<p")
+            let tagEndOffset  = paragraphAt == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(note.html[paragraphAt to], ">")
             if tagEndOffset == Swag.U64.Max
             {
                 noteHtml += "<sup>"
@@ -541,7 +543,7 @@ private impl Reader
 
             .footnoteHtml += Format.toString("<div id=\"docx-footnote-%\">", id)
             let lastParagraphClose = Utf8.lastIndexOf(noteHtml.toString(), "</p>")
-            let returnPlaceholder = Format.toString("<!--swagscope:docx-footnote-returns:%-->", id)
+            let returnPlaceholder  = Format.toString("<!--swagscope:docx-footnote-returns:%-->", id)
             if lastParagraphClose == Swag.U64.Max
             {
                 .footnoteHtml += noteHtml
@@ -553,6 +555,7 @@ private impl Reader
                 .footnoteHtml += returnPlaceholder
                 .footnoteHtml += noteHtml[lastParagraphClose to]
             }
+
             .footnoteHtml += "</div>"
         }
 
@@ -578,7 +581,9 @@ private impl Reader
                 returnNumber += 1
                 let returnText = Format.toString(texts().ui_FootnoteReturn, returnNumber)
                 markup += Format.toString("<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#%\" title=\"%\" aria-label=\"%\">&#8617;</a></sup>",
-                                          .footnoteReferenceAnchors[index], returnText, returnText)
+                                          .footnoteReferenceAnchors[index],
+                                          returnText,
+                                          returnText)
             }
 
             let placeholder = Format.toString("<!--swagscope:docx-footnote-returns:%-->", id)
@@ -669,7 +674,7 @@ private impl Reader
 
         let displayNumber = .footnoteNumber(id.toString())
         .footnoteReferenceSerial += 1
-        let anchor = Format.toString("docx-footnote-ref-%", .footnoteReferenceSerial)
+        let anchor      = Format.toString("docx-footnote-ref-%", .footnoteReferenceSerial)
         let displayText = displayNumber ? Format.toString("%", displayNumber) : id
         .footnoteReferenceTargets.add(id)
         .footnoteReferenceAnchors.add(anchor)
@@ -1214,6 +1219,7 @@ private impl Reader
                 {
                     .rememberListContinuation()
                 }
+
                 .closeLists()
                 .flushSectionWithFootnotes(pageFootnotes, true)
                 .document.html += "<hr>"
@@ -1249,7 +1255,10 @@ private impl Reader
                 {
                     .openListItemNumbers[.openListItemNumbers.count - 1] += 1
                 }
-                if not listStyle.markerPrefix.isEmpty() or not listStyle.markerSuffix.isEmpty() or not listStyle.markerStatic.isEmpty()
+
+                if not listStyle.markerPrefix.isEmpty() or
+                   not listStyle.markerSuffix.isEmpty() or
+                   not listStyle.markerStatic.isEmpty()
                 {
                     .appendListMarker(.openListTypes[.openListTypes.count - 1],
                                       .openListMarkerPrefixes[.openListMarkerPrefixes.count - 1],
@@ -1279,7 +1288,10 @@ private impl Reader
                     .sectionHtml += listStyle.type
                     .sectionHtml += "\""
                 }
-                if not listStyle.markerPrefix.isEmpty() or not listStyle.markerSuffix.isEmpty() or not listStyle.markerStatic.isEmpty()
+
+                if not listStyle.markerPrefix.isEmpty() or
+                   not listStyle.markerSuffix.isEmpty() or
+                   not listStyle.markerStatic.isEmpty()
                 {
                     .sectionHtml += " style=\"list-style:none;padding-left:2em;\""
                 }
@@ -1304,10 +1316,13 @@ private impl Reader
 
                 .sectionHtml += ">"
                 .sectionHtml += "<li>"
-                if not listStyle.markerPrefix.isEmpty() or not listStyle.markerSuffix.isEmpty() or not listStyle.markerStatic.isEmpty()
+                if not listStyle.markerPrefix.isEmpty() or
+                   not listStyle.markerSuffix.isEmpty() or
+                   not listStyle.markerStatic.isEmpty()
                 {
                     .appendListMarker(listStyle.type, listStyle.markerPrefix, listStyle.markerSuffix, listStyle.markerStatic, itemStart)
                 }
+
                 .openListIds.add(.paragraphNumId)
                 .openListLevels.add(.paragraphNumLevel)
                 .openListTags.add(listStyle.tag)
@@ -1354,12 +1369,14 @@ private impl Reader
                 css += "text-align:left;"
             }
         }
+
         if not .paragraphHasText
         {
             // Empty Word paragraphs still occupy a line. Keep their height so title
             // pages and deliberately spaced sections do not collapse into the next text.
             css += "min-height:1em;"
         }
+
         var breakAt = Utf8.indexOf(.paragraph.toSlice(), PageBreakMarker)
         if breakAt != Swag.U64.Max and .tableDepth
         {
@@ -1367,7 +1384,7 @@ private impl Reader
             // where the table can be closed and resumed on the next page.
             if .tableDepth == 1 and .pageBreakFootnoteCounts.count == 1 and not .pendingTablePageBreak
             {
-                .pendingTablePageBreak = true
+                .pendingTablePageBreak     = true
                 .pendingTableFootnoteCount = .pageBreakFootnoteCounts[0]
                 .paragraph.replace(PageBreakMarker, "")
             }
@@ -1376,10 +1393,12 @@ private impl Reader
                 .paragraph.replace(PageBreakMarker, "<hr>")
                 .document.sectionLayoutSimplified = true
             }
+
             .pageBreakFootnoteCounts.clear()
             breakAt = Swag.U64.Max
         }
-        else if breakAt != Swag.U64.Max and isList and
+        else if breakAt != Swag.U64.Max and
+                isList and
                 (not .openListLevels.count or
                  .openListLevels[.openListLevels.count - 1] != .paragraphNumLevel or
                  .openListIds[.openListIds.count - 1] != .paragraphNumId)
@@ -1404,13 +1423,14 @@ private impl Reader
         }
         else
         {
-            var at = 0_u64
-            var breakIndex = 0_u64
+            var at             = 0_u64
+            var breakIndex     = 0_u64
             var priorFootnotes = 0_u64
-            let resumeList = isList
+            let resumeList     = isList
             while breakAt != Swag.U64.Max
             {
-                let end = at + breakAt
+                let end  = at + breakAt
+                let next = end + PageBreakMarker.count
                 if end > at
                 {
                     .appendParagraphFragment(tag, css, .paragraph[at until end])
@@ -1422,15 +1442,22 @@ private impl Reader
                     .rememberListContinuation()
                     .closeLists()
                 }
+
                 .flushSectionWithFootnotes(pageFootnotes, true)
                 .document.html += "<hr>"
-                if resumeList and at + PageBreakMarker.count < .paragraph.count
+                if resumeList and next < .paragraph.count
                 {
                     .openListContinuation()
                 }
+
                 priorFootnotes = .pageBreakFootnoteCounts[breakIndex]
-                breakIndex += 1
-                at = end + PageBreakMarker.count
+                breakIndex     += 1
+                at             = next
+                if at == .paragraph.count
+                {
+                    break
+                }
+
                 breakAt = Utf8.indexOf(.paragraph[at to], PageBreakMarker)
             }
 
@@ -1443,9 +1470,9 @@ private impl Reader
         }
 
         .paragraph.clear()
-        .document.paragraphs += 1
+        .document.paragraphs      += 1
         .sectionHasVisibleContent = .sectionHasVisibleContent or .paragraphHasText or isList
-        .paragraphHasText = false
+        .paragraphHasText         = false
         if isList
         {
             .paragraphNumId.clear()
@@ -1458,8 +1485,8 @@ private impl Reader
             .flushSection()
             if .sectionEndPending
             {
-                .sectionIndex += 1
-                .sectionPageIndex = 0
+                .sectionIndex      += 1
+                .sectionPageIndex  = 0
                 .sectionEndPending = false
             }
         }
@@ -1470,7 +1497,7 @@ private impl Reader
         let firstTab = Utf8.indexOf(content, ParagraphTabMarker)
         if firstTab != Swag.U64.Max and tag == "p" and .paragraphFormat.hasDotLeader()
         {
-            let secondAt = firstTab + ParagraphTabMarker.count
+            let secondAt     = firstTab + ParagraphTabMarker.count
             let secondOffset = Utf8.indexOf(content[secondAt to], ParagraphTabMarker)
             if secondOffset != Swag.U64.Max and
                Utf8.indexOf(content[secondAt + secondOffset + ParagraphTabMarker.count to], ParagraphTabMarker) == Swag.U64.Max
@@ -1512,14 +1539,14 @@ private impl Reader
 
             // Some Word contents rows contain extra tab markers before the page
             // number. Keep the final tab right aligned and the earlier text intact.
-            let secondTab = secondAt + secondOffset
-            var lastTab = secondTab
-            var nextAt = secondTab + ParagraphTabMarker.count
+            let secondTab  = secondAt + secondOffset
+            var lastTab    = secondTab
+            var nextAt     = secondTab + ParagraphTabMarker.count
             var nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
             while nextOffset != Swag.U64.Max
             {
-                lastTab = nextAt + nextOffset
-                nextAt = lastTab + ParagraphTabMarker.count
+                lastTab    = nextAt + nextOffset
+                nextAt     = lastTab + ParagraphTabMarker.count
                 nextOffset = Utf8.indexOf(content[nextAt to], ParagraphTabMarker)
             }
 
@@ -1569,10 +1596,10 @@ private impl Reader
             return
         }
 
-        let closedId = .openListIds[.openListIds.count - 1]
-        let closedLevel = .openListLevels[.openListLevels.count - 1]
+        let closedId     = .openListIds[.openListIds.count - 1]
+        let closedLevel  = .openListLevels[.openListLevels.count - 1]
         let closedNumber = .openListItemNumbers[.openListItemNumbers.count - 1]
-        var remembered = false
+        var remembered   = false
         for id, index in .closedListIds
         {
             if id.toString() == closedId.toString() and .closedListLevels[index] == closedLevel
@@ -1582,6 +1609,7 @@ private impl Reader
                 break
             }
         }
+
         if not remembered
         {
             .closedListIds.add(closedId)
@@ -1613,6 +1641,7 @@ private impl Reader
         {
             Package.appendHtmlEscaped(ref .sectionHtml, staticText)
         }
+
         .sectionHtml += "</span>"
     }
 
@@ -1644,14 +1673,19 @@ private impl Reader
                 .sectionHtml += style.type
                 .sectionHtml += "\""
             }
-            if not style.markerPrefix.isEmpty() or not style.markerSuffix.isEmpty() or not style.markerStatic.isEmpty()
+
+            if not style.markerPrefix.isEmpty() or
+               not style.markerSuffix.isEmpty() or
+               not style.markerStatic.isEmpty()
             {
                 .sectionHtml += " style=\"list-style:none;padding-left:2em;\""
             }
+
             if style.tag == "ol"
             {
                 .sectionHtml += Format.toString(" start=\"%\"", .resumeListItemNumbers[index])
             }
+
             .sectionHtml += "><li style=\"list-style:none;\">"
             .openListIds.add(.resumeListIds[index])
             .openListLevels.add(.resumeListLevels[index])
@@ -2043,14 +2077,14 @@ private impl Reader
             .inParagraph = true
             .paragraphId.clear()
             .paragraphNumId.clear()
-            .paragraphNumLevel = 0
-            .paragraphHasNumId = false
+            .paragraphNumLevel    = 0
+            .paragraphHasNumId    = false
             .paragraphHasNumLevel = false
-            .paragraphHasText = false
+            .paragraphHasText     = false
             .paragraphHeadingSize = 0
-            .paragraphHasNumPr = false
-            .directParagraph   = {}
-            .paragraphReady    = false
+            .paragraphHasNumPr    = false
+            .directParagraph      = {}
+            .paragraphReady       = false
             if token.empty
             {
                 .finishParagraph()
@@ -2062,9 +2096,9 @@ private impl Reader
         }
         else if .inParagraphProperties and token.isElement("numPr")
         {
-            .inNumberProperties = not token.empty
-            .paragraphHasNumPr  = not token.empty
-            .paragraphHasNumId = false
+            .inNumberProperties   = not token.empty
+            .paragraphHasNumPr    = not token.empty
+            .paragraphHasNumId    = false
             .paragraphHasNumLevel = false
         }
         else if .inNumberProperties and token.isElement("numId")
@@ -2077,7 +2111,7 @@ private impl Reader
             }
             else
             {
-                .paragraphNumId = numberId
+                .paragraphNumId    = numberId
                 .paragraphHasNumId = numberId.count != 0
             }
         }
@@ -2086,7 +2120,7 @@ private impl Reader
             let level = catch StrConv.toS32(token.attribute("val") orelse "") orelse -1
             if level >= 0 and level <= 8
             {
-                .paragraphNumLevel = cast(u8, level)
+                .paragraphNumLevel    = cast(u8, level)
                 .paragraphHasNumLevel = true
             }
             else
@@ -2216,12 +2250,12 @@ private impl Reader
             .inSectionProperties = false
             .sectionReferences.add(.currentSectionRefs)
             .currentSectionRefs = {}
-            .sectionEndPending = true
+            .sectionEndPending  = true
             if not .inParagraph
             {
                 .flushSection()
-                .sectionIndex += 1
-                .sectionPageIndex = 0
+                .sectionIndex      += 1
+                .sectionPageIndex  = 0
                 .sectionEndPending = false
             }
 
@@ -2301,9 +2335,9 @@ private impl Reader
             {
                 .sectionHtml += "</table>"
                 .flushSectionWithFootnotes(.pendingTableFootnoteCount - .pageFootnoteCursor)
-                .document.html += "<hr>"
-                .sectionHtml += "<table>"
-                .pendingTablePageBreak = false
+                .document.html             += "<hr>"
+                .sectionHtml               += "<table>"
+                .pendingTablePageBreak     = false
                 .pendingTableFootnoteCount = 0
             }
         }

@@ -60,17 +60,17 @@ struct PivotStyledRow
 
 struct PivotAppearance
 {
-    style:          TableStyleDefinition
-    rowHeaders:     bool = true
-    columnHeaders:  bool = true
-    rowBands:       bool
-    columnBands:    bool
-    columnTotals:   bool = true
-    hasTotalRow:    bool
+    style:         TableStyleDefinition
+    rowHeaders:    bool = true
+    columnHeaders: bool = true
+    rowBands:      bool
+    columnBands:   bool
+    columnTotals:  bool = true
+    hasTotalRow:   bool
 
-    firstDataRow:   u32
-    labelColumns:   u32 = 1
-    rowStyles:      Array!{PivotStyledRow}
+    firstDataRow: u32
+    labelColumns: u32 = 1
+    rowStyles:    Array!{PivotStyledRow}
 }
 
 private func tableStylePart(source: string)->TableStylePart
@@ -106,9 +106,9 @@ private func tableStylePart(source: string)->TableStylePart
 func readTableStyles(source: string, differential: [..] const DifferentialStyle)->TableStyleCatalog
 {
     var result: #returntype
-    var style: TableStyleDefinition
+    var style:  TableStyleDefinition
     var scan = Package.Scanner.create(source)
-    var token: Package.Token
+    var token:  Package.Token
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -132,7 +132,7 @@ func readTableStyles(source: string, differential: [..] const DifferentialStyle)
             else if token.isElement("tableStyleElement") and not style.name.isEmpty()
             {
                 let part = tableStylePart(token.attribute("type") orelse "")
-                let id = catch StrConv.toU32(token.attribute("dxfId") orelse "") orelse Swag.U32.Max
+                let id   = catch StrConv.toU32(token.attribute("dxfId") orelse "") orelse Swag.U32.Max
                 let size = catch StrConv.toU32(token.attribute("size") orelse "1") orelse 0
                 if part == .Unknown or id >= differential.count or not size or size > 1_048_576
                 {
@@ -167,11 +167,11 @@ func readTableStyles(source: string, differential: [..] const DifferentialStyle)
 }
 
 private const TableStyleOrder: [13] TableStylePart = [.Whole,
-                                                    .FirstColumnStripe, .SecondColumnStripe,
-                                                    .FirstRowStripe, .SecondRowStripe,
-                                                    .LastColumn, .FirstColumn,
-                                                    .Header, .Total,
-                                                    .FirstHeader, .LastHeader, .FirstTotal, .LastTotal]
+                                                      .FirstColumnStripe, .SecondColumnStripe,
+                                                      .FirstRowStripe, .SecondRowStripe,
+                                                      .LastColumn, .FirstColumn,
+                                                      .Header, .Total,
+                                                      .FirstHeader, .LastHeader, .FirstTotal, .LastTotal]
 
 private const PivotPresets = #include("../../../datas/xlsx/pivot-presets.xml")
 private const TablePresets = #include("../../../datas/xlsx/table-presets.xml")
@@ -194,14 +194,14 @@ private func readPresetTableStyle(name: string, colors: *const CellColors, pivot
     }
 
     let content = start + opening.count
-    let end = Utf8.indexOf(presets, closing, startByteIndex: content)
+    let end     = Utf8.indexOf(presets, closing, startByteIndex: content)
     if end == Swag.U64.Max
     {
         return {}
     }
 
-    let source = cast(string, presets[content until end])
-    let styles = readDifferentialStyles(source, colors)
+    let source  = cast(string, presets[content until end])
+    let styles  = readDifferentialStyles(source, colors)
     var catalog = readTableStyles(source, styles.toSlice())
     return catalog.styles.isEmpty() ? TableStyleDefinition{} : catalog.styles.popBack()
 }
@@ -242,8 +242,10 @@ impl TableStyleDefinition
 
 private func inTableRange(range: MergedCells, address: Address)->bool
 {
-    return address.row >= range.first.row and address.row <= range.last.row and
-           address.column >= range.first.column and address.column <= range.last.column
+    return address.row >= range.first.row and
+           address.row <= range.last.row and
+           address.column >= range.first.column and
+           address.column <= range.last.column
 }
 
 private const EmptyTableStyleRegion = MergedCells{first: {Swag.U32.Max, 0}}
@@ -269,8 +271,8 @@ private func styleRegion(style: *const TableStyleDefinition, layout: *const Styl
         return EmptyTableStyleRegion
     }
 
-    let first = range.first
-    let last  = range.last
+    let first     = range.first
+    let last      = range.last
     let headerEnd = layout.headerEnd
     let bodyEnd   = layout.bodyEnd
     let totalRow  = bodyEnd <= last.row
@@ -309,7 +311,7 @@ private func styleRegion(style: *const TableStyleDefinition, layout: *const Styl
 
     case .FirstColumn, .LastColumn:
         let firstPart = part == .FirstColumn
-        let active = firstPart ? layout.firstColumn : layout.lastColumn
+        let active    = firstPart ? layout.firstColumn : layout.lastColumn
         if active and (layout.regularTable or headerEnd < bodyEnd)
         {
             let col = firstPart ? first.column : last.column
@@ -320,9 +322,9 @@ private func styleRegion(style: *const TableStyleDefinition, layout: *const Styl
     case .FirstRowStripe, .SecondRowStripe:
         if layout.rowBands and address.row >= headerEnd and address.row < bodyEnd
         {
-            let firstSize = style.stripeSize(.FirstRowStripe)
+            let firstSize  = style.stripeSize(.FirstRowStripe)
             let secondSize = style.stripeSize(.SecondRowStripe)
-            let offset = (address.row - headerEnd) % (firstSize + secondSize)
+            let offset     = (address.row - headerEnd) % (firstSize + secondSize)
             if (offset < firstSize) == (part == .FirstRowStripe)
             {
                 let before = offset < firstSize ? offset : offset - firstSize
@@ -337,7 +339,7 @@ private func styleRegion(style: *const TableStyleDefinition, layout: *const Styl
         {
             let firstSize  = style.stripeSize(.FirstColumnStripe)
             let secondSize = style.stripeSize(.SecondColumnStripe)
-            let offset = (address.column - first.column) % (firstSize + secondSize)
+            let offset     = (address.column - first.column) % (firstSize + secondSize)
             if (offset < firstSize) == (part == .FirstColumnStripe)
             {
                 let before = offset < firstSize ? offset : offset - firstSize
@@ -376,8 +378,8 @@ private func applyNamedPart(format: *const DifferentialStyle, region: MergedCell
         case 1 where address.column == region.last.column and not base.edges[1].width:  look.edges[1] = edge
         case 2 where address.row == region.first.row and not base.edges[2].width:       look.edges[2] = edge
         case 3 where address.row == region.last.row and not base.edges[3].width:        look.edges[3] = edge
-        case 4 where address.column < region.last.column and not base.edges[1].width:  look.edges[1] = edge
-        case 5 where address.row < region.last.row and not base.edges[3].width:        look.edges[3] = edge
+        case 4 where address.column < region.last.column and not base.edges[1].width:   look.edges[1] = edge
+        case 5 where address.row < region.last.row and not base.edges[3].width:         look.edges[3] = edge
         }
     }
 
@@ -410,7 +412,7 @@ impl PivotAppearance
     private mtd const rowStyle(row: u32)->TableStylePart
     {
         var first = 0_u64
-        var last = .rowStyles.count
+        var last  = .rowStyles.count
         while first < last
         {
             let middle = first + (last - first) / 2
@@ -433,17 +435,17 @@ impl SavedPivot
     mtd const applyPivotLook(address: Address, base: *const CellLook, look: *CellLook, includeFont: bool)
     {
         let appearance = ref .appearance
-        var range = .range
+        var range      = .range
         if .projectedRows and not .groups.isEmpty()
         {
             range.last.row = .groups[0].first + .projectedRows - 1
         }
 
         let layout = StyleLayout{range: range,
-                                  headerEnd: Math.min(appearance.firstDataRow, range.last.row + 1),
-                                  bodyEnd: appearance.hasTotalRow and appearance.columnTotals ? range.last.row : range.last.row + 1,
-                                  colHeaders: appearance.columnHeaders, firstColumn: appearance.rowHeaders, lastColumn: true,
-                                  rowBands: appearance.rowBands, columnBands: appearance.columnBands}
+                                 headerEnd: Math.min(appearance.firstDataRow, range.last.row + 1),
+                                 bodyEnd: appearance.hasTotalRow and appearance.columnTotals ? range.last.row : range.last.row + 1,
+                                 colHeaders: appearance.columnHeaders, firstColumn: appearance.rowHeaders, lastColumn: true,
+                                 rowBands: appearance.rowBands, columnBands: appearance.columnBands}
         applyNamedStyle(ref appearance.style, ref layout, address, base, look, includeFont)
 
         if appearance.rowHeaders and not .projectedRows and inTableRange(range, address)
@@ -451,9 +453,11 @@ impl SavedPivot
             let part = appearance.rowStyle(address.row)
             if part != .Unknown
             {
-                let subheading = part == .FirstRowSubheading or part == .SecondRowSubheading or part == .ThirdRowSubheading
+                let subheading = part == .FirstRowSubheading or
+                                 part == .SecondRowSubheading or
+                                 part == .ThirdRowSubheading
                 let last = subheading ? range.first.column + appearance.labelColumns - 1 : range.last.column
-                let row = MergedCells{{address.row, range.first.column}, {address.row, last}}
+                let row  = MergedCells{{address.row, range.first.column}, {address.row, last}}
                 for ref element in appearance.style.elements where element.part == part
                 {
                     applyNamedPart(ref element.format, row, address, base, look, includeFont)
@@ -467,7 +471,7 @@ impl SavedPivot
             for part in [TableStylePart.PageLabel, .PageValue]
             {
                 let column = part == .PageValue ? .cache.pageCell.column : .cache.pageCell.column - 1
-                let page = Address{address.row, column}
+                let page   = Address{address.row, column}
                 for ref element in appearance.style.elements where element.part == part
                 {
                     applyNamedPart(ref element.format, {page, page}, address, base, look, includeFont)
@@ -483,9 +487,9 @@ impl StructuredTable
     mtd const applyLook(address: Address, base: *const CellLook, look: *CellLook, includeFont: bool)
     {
         let layout = StyleLayout{range: .range, headerEnd: .range.first.row + .headerRows,
-                                  bodyEnd: .range.last.row + 1 - .totalRows, colHeaders: true,
-                                  firstColumn: .firstColumn, lastColumn: .lastColumn,
-                                  rowBands: .rowBands, columnBands: .columnBands, regularTable: true}
+                                 bodyEnd: .range.last.row + 1 - .totalRows, colHeaders: true,
+                                 firstColumn: .firstColumn, lastColumn: .lastColumn,
+                                 rowBands: .rowBands, columnBands: .columnBands, regularTable: true}
         applyNamedStyle(ref .style, ref layout, address, base, look, includeFont)
     }
 }
@@ -497,12 +501,12 @@ impl Sheet
         for ref pivot in .pivots
         {
             pivot.appearance.style = catalog.resolve(pivot.appearance.style.name, colors)
-            .hasNamedStyles = .hasNamedStyles or not pivot.appearance.style.elements.isEmpty()
+            .hasNamedStyles        = .hasNamedStyles or not pivot.appearance.style.elements.isEmpty()
         }
 
         for ref table in .structuredTables
         {
-            table.style = catalog.resolve(table.style.name, colors, pivot: false)
+            table.style     = catalog.resolve(table.style.name, colors, pivot: false)
             .hasNamedStyles = .hasNamedStyles or not table.style.elements.isEmpty()
         }
     }
@@ -533,9 +537,12 @@ impl Sheet
 
         // A cell font chosen directly takes precedence over the table style.
         let normal = styles.look(0).font
-        if base.font.familyStyle() != normal.familyStyle() or base.font.face != normal.face or
-           base.font.color != normal.color or base.font.size != normal.size or
-           base.font.underline != normal.underline or base.font.strike != normal.strike
+        if base.font.familyStyle() != normal.familyStyle() or
+           base.font.face != normal.face or
+           base.font.color != normal.color or
+           base.font.size != normal.size or
+           base.font.underline != normal.underline or
+           base.font.strike != normal.strike
         {
             look.font = base.font
         }

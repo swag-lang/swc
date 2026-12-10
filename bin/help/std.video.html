@@ -553,7 +553,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <h3 id="file_src_decode_mp4_fragmented_summary_swg"><code>src/decode/mp4/fragmented.summary.swg</code></h3>
 <p>Format: ISO Base Media File Format (MP4) fragmented recording summary. Supported: Bounded H.264 and AAC-LC fragments, including a partially written final box. Not supported: Classic sample tables and files changing during the scan. Role: This file reports track durations and recovery boundaries without a packet table.</p>
 <h3 id="file_src_decode_mp4_mp4_swg"><code>src/decode/mp4/mp4.swg</code></h3>
-<p>Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component. Supported: Classic sample-table files containing Motion JPEG, H.264, or H.265 video and AAC-LC or MPEG Layer III audio, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits. Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/H.264/H.265, and audio codecs other than AAC-LC or Layer III. Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.</p>
+<p>Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component. Supported: Classic sample-table files containing Motion JPEG, H.264, or H.265 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits. Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/H.264/H.265, and audio codecs other than AAC-LC or Layer III. Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.</p>
 <h3 id="file_src_decode_mp4_picture-edits_swg"><code>src/decode/mp4/picture-edits.swg</code></h3>
 <p>Format: HEIF picture-track presentation segments in an ISO-BMFF edit list.</p>
 <h3 id="file_src_decode_mpeg4_block_swg"><code>src/decode/mpeg4/block.swg</code></h3>
@@ -4155,7 +4155,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1190</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1191</div>
 </footer>
 </section>
 </main>

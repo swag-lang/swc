@@ -13,8 +13,8 @@ struct ValidationList
 func readValidationList(scan: *Package.Scanner, token: *const Package.Token)->ValidationList
 {
     var result: #returntype
-    let hidden = token.attribute("showDropDown")
-    let shown  = hidden != "1" and hidden != "true"
+    let hidden    = token.attribute("showDropDown")
+    let shown     = hidden != "1" and hidden != "true"
     var addresses = String.from(token.attribute("sqref") orelse "")
     if not token.empty
     {
@@ -66,13 +66,13 @@ impl ValidationList
     {
         var result: #returntype
         let formula = .source.toString()
-        let first = formula.count and formula[0] == '=' ? 1_u64 : 0_u64
+        let first   = formula.count and formula[0] == '=' ? 1_u64 : 0_u64
         if formula.count < first + 2 or formula[first] != '"' or formula[formula.count - 1] != '"'
         {
             return result
         }
 
-        let end = formula.count - 1
+        let end   = formula.count - 1
         var index = first + 1
         var item: String
         while index < end
@@ -107,7 +107,10 @@ impl ValidationList
 private func tableValidationVector(reference: string, sheets: [..] const Sheet)->WorksheetVector
 {
     let bracket = Utf8.indexOf(reference, '['_rune)
-    if bracket == Swag.U64.Max or bracket == 0 or bracket + 2 >= reference.count or reference[reference.count - 1] != ']'_u8
+    if bracket == Swag.U64.Max or
+       bracket == 0 or
+       bracket + 2 >= reference.count or
+       reference[reference.count - 1] != ']'_u8
     {
         return {}
     }
@@ -188,8 +191,10 @@ impl Sheet
     {
         for ref rule in .validationLists
         {
-            for range in rule.ranges where address.row >= range.first.row and address.row <= range.last.row and
-                                           address.column >= range.first.column and address.column <= range.last.column
+            for range in rule.ranges where address.row >= range.first.row and
+                                           address.row <= range.last.row and
+                                           address.column >= range.first.column and
+                                           address.column <= range.last.column
             {
                 return rule
             }
@@ -228,7 +233,7 @@ impl Grid
             return {}
         }
 
-        let x = cell.right() + size <= pane.right() ? cell.right() : cell.right() - size - 1
+        let x      = cell.right() + size <= pane.right() ? cell.right() : cell.right() - size - 1
         let button = Math.Rectangle{x, cell.y + (cell.height - size) / 2, size, size}
         return Math.Rectangle.intersect(button, pane)
     }
@@ -244,7 +249,7 @@ impl Grid
 
     private mtd validationAnchor()->Math.Point
     {
-        let data = .dataRect()
+        let data   = .dataRect()
         var button = .validationButtonRect(data)
         if button.width < 5
         {
@@ -272,11 +277,11 @@ impl Grid
 
     private mtd showValidationRange(vector: WorksheetVector)
     {
-        let sheet = ref .validationSheets[vector.sheet]
-        let active = .sheet!.cellAt(.selected)
+        let sheet   = ref .validationSheets[vector.sheet]
+        let active  = .sheet!.cellAt(.selected)
         let current = active ? active.text : ""
-        let popup = PopupListCtrl.create(me)
-        popup.fitVertically = true
+        let popup   = PopupListCtrl.create(me)
+        popup.fitVertically     = true
         popup.markSelectionOnly = true
 
         if vector.rows > 1
@@ -321,12 +326,13 @@ impl Grid
 
         .validationPopup?.cancel()
         .validationPopup = popup
-        popup.sigClosed = func|grid = me|(closed, _)
+        popup.sigClosed  = func|grid = me|(closed, _)
         {
             grid.validationPopup = null
             closed.destroy()
             grid.setFocus()
         }
+
         let range = .mergedRange(.selected)
         let cell  = .cellRect(range.first, range.last)
         let left  = .localToSurface(Math.Point{Math.max(.dataPane(.selected, .dataRect()).x, cell.x), 0}).x

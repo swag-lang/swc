@@ -119,6 +119,7 @@ struct Sheet
     rows:             Array!{Row}
     columns:          Array!{Column}
     merges:           Array!{MergedCells}
+    pictures:         Array!{WorksheetPicture}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64

@@ -444,6 +444,42 @@ impl NumberFormat
             return result
         }
 
+        // Maps rounded digits to integer slots from the right, retaining authored literals.
+        func applyIntegerMask(digits: string, mask: [..] const FormatToken, slots: u64)->String
+        {
+            let dot      = Utf8.indexOf(digits, '.'_rune)
+            let wholeEnd = dot == Swag.U64.Max ? digits.count : dot
+            let whole    = wholeEnd == 1 and digits[0] == '0'_u8 ? 0 : wholeEnd
+            let extra    = whole > slots ? whole - slots : 0
+
+            var result    = String.from(digits[until extra])
+            var digit     = extra
+            var remaining = slots
+            for token in mask
+            {
+                if token.literal
+                {
+                    result += token.value
+                    continue
+                }
+
+                if whole - digit >= remaining
+                {
+                    result += digits[digit]
+                    digit  += 1
+                }
+                else if token.value == '0'_u8
+                {
+                    result += '0'
+                }
+
+                remaining -= 1
+            }
+
+            result += digits[wholeEnd to]
+            return result
+        }
+
         var result = FormattedCell{String.from(stored)}
         if .code == "General" or .code == "@" or not stored.count
         {
@@ -546,14 +582,23 @@ impl NumberFormat
         var decimals         = 0_u8
         var requiredDecimals = 0_u8
         var integerZeros     = 0_u32
+        var integerSlots     = 0_u64
+        var integerEnd       = last + 1
         var fractional       = false
         var grouped          = false
+        var masked           = false
         for index in first until last + 1
         {
             let token = items[index]
             if token.literal
             {
-                return result
+                if fractional
+                {
+                    return result
+                }
+
+                masked = true
+                continue
             }
 
             switch token.value
@@ -565,6 +610,7 @@ impl NumberFormat
                 }
 
                 fractional = true
+                integerEnd = index
 
             case ',':
                 if fractional
@@ -593,9 +639,13 @@ impl NumberFormat
                         return result
                     }
                 }
-                else if token.value == '0'_u8
+                else
                 {
-                    integerZeros += 1
+                    integerSlots += 1
+                    if token.value == '0'_u8
+                    {
+                        integerZeros += 1
+                    }
                 }
 
             default:
@@ -603,7 +653,7 @@ impl NumberFormat
             }
         }
 
-        if not integerZeros or integerZeros >= 32 or (grouped and integerZeros > 1)
+        if not integerZeros or integerZeros >= 32 or (grouped and (integerZeros > 1 or masked))
         {
             return result
         }
@@ -651,7 +701,11 @@ impl NumberFormat
             digits.removeBack(digits.count - end)
         }
 
-        if not grouped and integerZeros > 1 and integerZeros < 32
+        if masked
+        {
+            digits = applyIntegerMask(digits, items[first until integerEnd], integerSlots)
+        }
+        else if not grouped and integerZeros > 1
         {
             let dot   = Utf8.indexOf(digits, '.'_rune)
             let whole = dot == Swag.U64.Max ? digits.count : dot

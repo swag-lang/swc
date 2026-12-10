@@ -171,7 +171,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
                        formula: result.storeCellString(formula), style: style, numeric: numericCell})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64) fail
+private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64)->String fail
 {
     let defaults       = try SheetStyleDefaults.parse(source)
     var rowStyle       = 0_u32
@@ -192,6 +192,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     var kind:    String
     var value:   String
     var formula: String
+    var drawingId: String
     while scan.next(ref token)
     {
         if result.readingBytes > modelBudget
@@ -225,6 +226,10 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
 
                     result.frozenRows = rows
                 }
+            }
+            else if token.isElement("drawing") and drawingId.isEmpty()
+            {
+                drawingId = token.attribute("id") orelse ""
             }
             else if token.isElement("row")
             {
@@ -367,6 +372,8 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     {
         fail Errors.InvalidFormatError{texts().err_Invalid}
     }
+
+    return drawingId
 }
 
 impl Workbook
@@ -440,7 +447,8 @@ impl Workbook
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
-        var modelBudget = memory.valid ? memory.bytes / 4 : Swag.U64.Max
+        var modelBudget   = memory.valid ? memory.bytes / 4 : Swag.U64.Max
+        var pictureBudget = 64 * 1024 * 1024_u64
         for ref reference in sheets
         {
             var sheet: Sheet
@@ -448,7 +456,12 @@ impl Workbook
             sheet.hidden = reference.hidden
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
             let source = try parts.text(reference.path, limit: Swag.U64.Max)
-            try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
+            let drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
+            if not drawingId.isEmpty()
+            {
+                sheet.pictures = catch readWorksheetPictures(ref parts, reference.path, drawingId, ref pictureBudget) orelse {}
+            }
+
             modelBudget -= sheet.readingBytes
             try sheet.readGeometry(source)
             for ref row in sheet.rows

@@ -31,6 +31,34 @@ using Core, Viewers
     }
 }
 
+// Escaped separators occupy authored digit slots, including leading space and sign positions.
+#test
+{
+    let code   = "#\\ ###\\ ###\\ ##0;\\-#\\ ###\\ ###\\ ##0;0"
+    let format = Xlsx.NumberFormat{String.from(code)}
+    struct Case {stored: string; expected: string}
+    let cases = [
+        Case{"4874.4560000000001", "  4 874"},
+        Case{"487.456", "   487"},
+        Case{"-4874.456", "-  4 874"},
+        Case{"0", "0"},
+        Case{"1234567890123", "1234 567 890 123"}]
+    for test in cases
+    {
+        let rendered = format.format(test.stored)
+        Swag.require(not rendered.omitted and rendered.text == test.expected)
+    }
+
+    let padded = Xlsx.NumberFormat{String.from("00\\-00")}
+    Swag.require(padded.format("487").text == "04-87")
+    let optional = Xlsx.NumberFormat{String.from("0\\-##")}
+    Swag.require(optional.format("0").text == "0-" and optional.format("12").text == "0-12")
+    let cents = Xlsx.NumberFormat{String.from("#\\ ##0.00")}
+    Swag.require(cents.format("4874.456").text == "4 874.46")
+    let rate = Xlsx.NumberFormat{String.from("##0.0;\\-##0.0;0")}
+    Swag.require(rate.format("-22.159").text == "-22.2" and rate.format("0").text == "0")
+}
+
 // Excel's two date epochs and fictitious leap day preserve the spreadsheet's own date values.
 #test
 {

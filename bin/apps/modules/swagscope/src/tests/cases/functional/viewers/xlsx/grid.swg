@@ -163,3 +163,50 @@ using Core, Gui, Gui.Testing, Viewers
     host.moveMouse(grid.localToSurface(Math.Point{4, 4}))
     Swag.require(grid.toolTip.isEmpty(), grid.toolTip)
 }
+
+
+// A frozen title can spill across matching empty cells without crossing the pane or overwriting data.
+#test
+{
+    let source = "<worksheet><sheetViews><sheetView workbookViewId='0'><pane xSplit='4' ySplit='1' topLeftCell='E2' state='frozen'/></sheetView></sheetViews><cols><col min='1' max='6' width='8' customWidth='1'/></cols><sheetData><row r='1'><c r='A1' t='inlineStr'><is><t>West</t></is></c><c r='B1'/><c r='C1' s='0' t='inlineStr'><is><t>A long centered\n\tworksheet title</t></is></c><c r='D1'/><c r='E1'/><c r='F1' t='inlineStr'><is><t>East</t></is></c></row></sheetData></worksheet>"
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+
+    var centered = grid.styles.look(0)
+    centered.fill                 = 0xFFC9FEFF
+    centered.alignment.horizontal = .Center
+    centered.alignment.wrap       = false
+    grid.styles.styles[0]         = centered
+
+    let cells = grid.sheet!.rows[0].cells.toSlice()
+    let clip  = grid.textOverflow(cells, 2, 0)
+    let pane  = grid.cellRect({0, 1}, {0, 3})
+    Swag.require(clip.x == pane.x and clip.width == pane.width)
+
+    let frame = host.render(window)
+    for column in [1_u32, 3_u32]
+    {
+        let rect  = grid.cellRect({0, column}, {0, column})
+        let point = grid.localToSurface(Math.Point{rect.x, rect.y})
+        let left  = cast(s32, point.x) + 2
+        let top   = cast(s32, point.y) + 2
+        var ink   = 0_u32
+        for y in top until top + cast(s32, rect.height) - 4
+        {
+            for x in left until left + cast(s32, rect.width) - 4
+            {
+                let color = frame.pixelColor(x, y)
+                if color.r < 80 and color.g < 80 and color.b < 80
+                {
+                    ink += 1
+                }
+            }
+        }
+
+        Swag.require(ink > 0, Format.toString("Title spill into column %", column))
+    }
+}

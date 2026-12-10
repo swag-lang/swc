@@ -27,6 +27,7 @@ struct Grid
     hovering:             bool
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
+    pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
 }
 
@@ -412,7 +413,85 @@ impl Grid
         }
     }
 
-    mtd drawCell(painter: *Painter, rect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32)
+    // Returns the run of empty, visually compatible cells into which a label may extend.
+    // The label keeps its authored alignment inside its own cell, including in a frozen pane.
+    mtd textOverflow(cells: [..] const Cell, position: u64, row: u32)->Math.Rectangle
+    {
+        let cell = ref cells[position]
+        let rect = .cellRect({row, cell.column}, {row, cell.column})
+        let look = .styles.look(cell.style)
+        if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or look.alignment.wrap or look.alignment.indent or look.hasBorder()
+        {
+            return rect
+        }
+
+        let sheet = unwrap .sheet
+        let first = .frozenColumn(cell.column) ? 0 : sheet.frozenColumns
+        let end   = .frozenColumn(cell.column) ? sheet.frozenColumns : cast(u32, sheet.columns.count)
+        var left  = cell.column
+        var right = cell.column
+        var previous = position
+        while left > first
+        {
+            let candidate = left - 1
+            let neighbor  = previous and cells[previous - 1].column == candidate ? ref cells[previous - 1] : null
+            if not .canOverflowInto(neighbor, look.fill, row, candidate)
+            {
+                break
+            }
+
+            left = candidate
+            if neighbor
+            {
+                previous -= 1
+            }
+        }
+
+        var next = position + 1
+        while right + 1 < end
+        {
+            let candidate = right + 1
+            let neighbor  = next < cells.count and cells[next].column == candidate ? ref cells[next] : null
+            if not .canOverflowInto(neighbor, look.fill, row, candidate)
+            {
+                break
+            }
+
+            right = candidate
+            if neighbor
+            {
+                next += 1
+            }
+        }
+
+        var bounds = .cellRect({row, left}, {row, right})
+        if right + 1 == end and end == sheet.columns.count and not look.fill
+        {
+            bounds.width = Math.max(bounds.width, .clientRect().width - bounds.x)
+        }
+
+        return bounds
+    }
+
+    private mtd canOverflowInto(neighbor: maybe *const Cell, fill, row, column: u32)->bool
+    {
+        if neighbor
+        {
+            let look = .styles.look(neighbor.style)
+            return not neighbor.text.count and not neighbor.formula.count and
+                   neighbor.merge == Swag.U32.Max and look.fill == fill and not look.hasBorder()
+        }
+
+        if fill
+        {
+            return false
+        }
+
+        let range = .mergedRange({row, column})
+        return range.first.row == range.last.row and range.first.column == range.last.column
+    }
+
+    mtd drawCell(painter: *Painter, rect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32, row: maybe *const Row = null, position = 0_u64)
     {
         if rect.width <= 0 or rect.height <= 0 or cell.covered
         {
@@ -445,7 +524,23 @@ impl Grid
             count -= 1
         }
 
-        .scratch.set(raw[until count])
+        let text = raw[until count]
+        if not look.alignment.wrap and not cell.numeric and
+           (Utf8.contains(text, '\n'_u8) or Utf8.contains(text, '\r'_u8) or Utf8.contains(text, '\t'_u8))
+        {
+            // A non-wrapped cell displays authored line breaks and tabs as inline spacing.
+            var inlineText: [4096] u8
+            for value, index in text
+            {
+                inlineText[index] = value == '\n' or value == '\r' or value == '\t' ? ' '_u8 : value
+            }
+
+            .scratch.set(cast(string, inlineText[until count]))
+        }
+        else
+        {
+            .scratch.set(text)
+        }
         if count < raw.count
         {
             .scratch.append("…")
@@ -490,8 +585,31 @@ impl Grid
             painter.fillRect(rect.x + 1, rect.y + 1, Math.max(Math.min(painted + 6, available) - 2, 0), Math.max(rect.height - 2, 0), Argb.White)
         }
 
-        let content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
+        var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
+        if row and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
+        {
+            let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
+            if painted > width
+            {
+                let overflow = .textOverflow(row.cells.toSlice(), position, row.index)
+                if overflow.width > rect.width
+                {
+                    let extra = painted - width
+                    content.x     -= extra / 2
+                    content.width += extra
+
+                    // Suppress default grid rules only where the spill actually paints text.
+                    painter.pushClippingRect(overflow)
+                    let fill = look.fill ? Color.fromArgb(look.fill) : Argb.White
+                    painter.fillRect(content.x, rect.y + 1, content.width, Math.max(rect.height - 2, 0), fill)
+                    painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+                    painter.popClippingRect()
+                    return
+                }
+            }
+        }
+
         painter.drawRichString(content, ref .scratch, format, forceCompute: true)
     }
 
@@ -713,6 +831,8 @@ impl IWnd for Grid
         }
     }
 
+    mtd impl onDestroyEvent(_: *DestroyEvent) => .pictures.clear(.app().renderer)
+
     mtd impl onPaint(evt: *PaintEvent)
     {
         let sheet = .sheet
@@ -815,7 +935,7 @@ impl IWnd for Grid
                         available = Math.max(right - .columnOffsets[cell.column], rect.width)
                     }
 
-                    .drawCell(painter, rect, cell, available)
+                    .drawCell(painter, rect, cell, available, ref sheet.rows[index], position)
                 }
             }
 
@@ -861,9 +981,10 @@ impl IWnd for Grid
                 let index = sheet.findRow(row)
                 if index < sheet.rows.count and sheet.rows[index].index == row
                 {
-                    for ref cell in sheet.rows[index].cells where cell.merge == Swag.U32.Max and
-                                                                  (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
-                                                                  cell.column <= lastColumn
+                    let cells = ref sheet.rows[index].cells
+                    for ref cell in deref cells where cell.merge == Swag.U32.Max and
+                                                      (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
+                                                      cell.column <= lastColumn
                     {
                         let cellRect = .cellRect({row, cell.column}, {row, cell.column})
                         let look     = .styles.look(cell.style)
@@ -873,7 +994,13 @@ impl IWnd for Grid
                         }
 
                         look.paintBorders(painter, cellRect)
-                        .drawCell(painter, cellRect, cell)
+                    }
+
+                    for ref cell, position in deref cells where cell.merge == Swag.U32.Max and
+                                                                (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
+                                                                cell.column <= lastColumn
+                    {
+                        .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
                     }
                 }
 
@@ -947,6 +1074,7 @@ impl IWnd for Grid
             painter.popClippingRect()
         }
 
+        .pictures.paint(me, painter, data)
         painter.popClippingRect()
 
         painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)

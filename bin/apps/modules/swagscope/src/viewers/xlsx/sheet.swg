@@ -41,6 +41,52 @@ struct Address
     column: u32
 }
 
+// A worksheet name in an A1 reference can escape an apostrophe by doubling it.
+func decodeWorksheetName(qualifier: string)->String fail
+{
+    var name: #returntype
+    if not qualifier.count
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    if qualifier[0] != '\''_u8
+    {
+        if Utf8.contains(qualifier, '\''_rune) or Utf8.contains(qualifier, '!'_rune)
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        return String.from(qualifier)
+    }
+
+    if qualifier.count < 3 or qualifier[qualifier.count - 1] != '\''_u8
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    var at = 1_u64
+    let end = qualifier.count - 1
+    while at < end
+    {
+        let byte = qualifier[at]
+        at += 1
+        if byte == '\''_u8
+        {
+            if at == end or qualifier[at] != '\''_u8
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            at += 1
+        }
+
+        name += byte
+    }
+
+    return name
+}
+
 impl Address
 {
     func parse(reference: string)->Address fail

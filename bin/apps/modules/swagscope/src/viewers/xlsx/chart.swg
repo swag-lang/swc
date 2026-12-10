@@ -57,32 +57,7 @@ func chartRange(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->C
     let delimiter = Utf8.lastIndexOf(reference, '!'_rune)
     if delimiter != Swag.U64.Max
     {
-        let quoted = reference[0 until delimiter]
-        if not quoted.count
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        var name: String
-        if quoted[0] == '\''_u8 and quoted[quoted.count - 1] == '\''_u8
-        {
-            var at = 1_u64
-            while at + 1 < quoted.count
-            {
-                let byte = quoted[at]
-                name += byte
-                at += 1
-                if byte == '\''_u8
-                {
-                    at += 1
-                }
-            }
-        }
-        else
-        {
-            name = quoted
-        }
-
+        let name = try decodeWorksheetName(reference[0 until delimiter])
         result.sheet = Swag.U64.Max
         for ref sheet, index in sheets where sheet.name == name
         {

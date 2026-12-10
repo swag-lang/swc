@@ -95,6 +95,40 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(not grid.hasRectangle() and grid.selectedText() == "First")
 }
 
+// A qualified lens address opens the named sheet and selects the requested cell.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    panel.showSheet(0)
+
+    let local = expect panel.cellDestination("$b$3")
+    Swag.require(local.sheet == 0 and local.address.label() == "B3" and not local.qualified)
+    let destination = expect panel.cellDestination("'dates & TIME'!$b$2")
+    Swag.require(destination.sheet == 1 and destination.address.label() == "B2" and destination.qualified)
+    Swag.require((expect Xlsx.decodeWorksheetName("'O''Brien!'")) == "O'Brien!")
+    for invalid in ["'Dates & time!B2", "'Dates & time'!B2:C3", "Missing!B2", "B2$", "$$B2"]
+    {
+        var error: Swag.Error
+        discard catch panel.cellDestination(invalid) into error
+        Swag.require(error.value() is Errors.InvalidFormatError)
+    }
+
+    host.keyPress(.G, .Control)
+    Swag.require(window.lens.isOpen())
+    window.lens.setQuery(":'Dates & time'!$B$2")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    let section = unwrap window.lens.results.sections[0]
+    Swag.require(section.entries.count == 1)
+    host.keyPress(.Return)
+    host.finishAnimations()
+    Swag.require(not window.lens.isOpen())
+    let grid = unwrap panel.grid
+    Swag.require(grid.sheet!.name == "Dates & time" and grid.selected.label() == "B2")
+}
+
 // Frozen authored header rows stay at the top while the worksheet body scrolls below them.
 #test
 {

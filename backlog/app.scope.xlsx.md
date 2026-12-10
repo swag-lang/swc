@@ -21,7 +21,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
   confirm this precedence. The grid paints inherited fills and borders for absent cells in its
-  displayed range. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
+  displayed range. [57893-many-merges.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/57893-many-merges.xlsx)
+  contains 50,000 merges. Scope now opens the original workbook and selecting C50000
+  highlights the authored B50000:C50000 range, as in Calc. An interval index keeps painting
+  and hit testing local to the visible cells, and overlapping declarations still fail.
+  [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.

@@ -45,7 +45,7 @@ private func columnPixels(value, digitWidth: f32)->f32
 
 impl Sheet
 {
-    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "", defaults: maybe *const SheetStyleDefaults = null) fail
+    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "", defaults: maybe *const SheetStyleDefaults = null, modelBudget = Swag.U64.Max) fail
     {
         var columnCount = 1_u32
         if defaults
@@ -149,35 +149,21 @@ impl Sheet
             else if token.isElement("mergeCell")
             {
                 let reference = token.attribute("ref") orelse ""
-                let colon     = Utf8.indexOf(reference, ':'_rune)
-                if colon == Swag.U64.Max
+                if Utf8.indexOf(reference, ':'_rune) == Swag.U64.Max
                 {
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
-                let first = try Address.parse(reference[until colon])
-                let last  = try Address.parse(reference[colon + 1 to])
-                if first.column > last.column or first.row > last.row
-                {
-                    fail Errors.InvalidFormatError{texts().err_Invalid}
-                }
-
-                for previous in .merges where first.column <= previous.last.column and
-                                              last.column >= previous.first.column and
-                                              first.row <= previous.last.row and
-                                              last.row >= previous.first.row
-                {
-                    fail Errors.InvalidFormatError{texts().err_Invalid}
-                }
-
-                .merges.add(MergedCells{first, last})
-                if .merges.count > 2048
+                let range = try conditionalRange(reference)
+                .readingBytes += 2 * (#sizeof(MergedCells) + #sizeof(u32))
+                if .readingBytes > modelBudget
                 {
                     fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                 }
 
-                columnCount = Math.max(columnCount, last.column + 1)
-                .rowCount   = Math.max(.rowCount, last.row + 1)
+                .merges.add(range)
+                columnCount = Math.max(columnCount, range.last.column + 1)
+                .rowCount   = Math.max(.rowCount, range.last.row + 1)
             }
         }
 
@@ -281,6 +267,8 @@ impl Sheet
                 .columns[cell.column].width = Math.max(.columns[cell.column].width, Math.min(cast(f32, characters) * 8 + 16, 360))
             }
         }
+
+        try .indexMerges()
 
         // Each disjoint merge visits only its declared sparse row interval, never blank grid cells.
         for range, index in .merges

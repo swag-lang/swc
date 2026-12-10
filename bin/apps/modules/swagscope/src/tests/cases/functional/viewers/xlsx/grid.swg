@@ -17,6 +17,64 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(sheet.readingHtml(true), "Private adjustment") and Utf8.contains(sheet.readingHtml(true), "Internal note"))
 }
 
+// Thousands of reversed merge declarations remain selectable, including an earlier vertical span.
+#test
+{
+    var worksheet: StrConv.StringBuilder
+    worksheet.appendString("<worksheet><sheetData><row r='1'><c r='E1' t='inlineStr'><is><t>Long span</t></is></c></row><row r='4096'><c r='A4096' t='inlineStr'><is><t>Final merge</t></is></c></row></sheetData><mergeCells>")
+    worksheet.appendString("<mergeCell ref='E1:E5000'/>")
+    for offset in 4096
+    {
+        let row = 4096 - offset
+        worksheet.appendString(Format.toString("<mergeCell ref='A%:C%'/>", row, row))
+    }
+
+    worksheet.appendString("</mergeCells></worksheet>")
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", worksheet.moveToString(), replacePart: true)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    Swag.require(sheet.merges.count == 4097 and sheet.rowCount == 5000)
+
+    grid.selectAddress({4095, 2})
+    Swag.require(grid.selected.label() == "A4096" and grid.selectedText() == "Final merge")
+    grid.selectAddress({4500, 4}, reveal: false)
+    Swag.require(grid.selected.label() == "E1" and grid.selectedText() == "Long span")
+    Swag.require(grid.mergedRange({4095, 3}).first == Xlsx.Address{4095, 3})
+
+    var visits = 0_u32
+    for merge in sheet.intersectingMerges({{4094, 0}, {4095, 4}})
+    {
+        visits += 1
+        if merge.first.column == 4
+        {
+            continue
+        }
+
+        Swag.require(merge.first.row >= 4094 and merge.last.row <= 4095)
+    }
+
+    Swag.require(visits == 3)
+}
+
+// Overlap is still invalid even when the spanning merge is declared last.
+#test
+{
+    var sheet: Xlsx.Sheet
+    var error: Swag.Error
+    let source = "<worksheet><mergeCells><mergeCell ref='B2000:C2000'/><mergeCell ref='A1:B3000'/></mergeCells></worksheet>"
+    catch sheet.readGeometry(source, 7) into error
+    Swag.require(error.value() is Errors.InvalidFormatError)
+
+    var bounded: Xlsx.Sheet
+    catch bounded.readGeometry("<worksheet><mergeCells><mergeCell ref='A1:B1'/></mergeCells></worksheet>", 7, modelBudget: 1) into error
+    Swag.require(error.value() is Errors.UnsupportedFormatError)
+}
+
 // Column width in an XLSX already includes padding and uses the workbook's Normal font.
 #test
 {

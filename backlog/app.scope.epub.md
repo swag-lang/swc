@@ -83,7 +83,9 @@ EPUB book navigation, layout, and reading position.
   package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
   defines. Readium's [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
-  alone. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
+  alone. The current reader owns one HTML view and one logical spine index; a spread needs a
+  separate left/right display pair so search, chapter links, resume, and visit history keep their
+  existing logical spine positions. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
   also document fixed-layout and mixed-layout improvements. The shared CSS parser ignores
   [`@font-face`](https://www.w3.org/TR/css-fonts-3/#font-face-rule), and HTML style resolution
   only selects system font families, so EPUB-declared embedded fonts currently fall back to a
@@ -91,10 +93,11 @@ EPUB book navigation, layout, and reading position.
   font resources like other publication resources; supporting them needs safe package-root loading,
   the formats and obfuscation rules EPUB allows, and a stable lifetime for loaded faces. Any restored
   position belongs to Swag's app-owned state and must never be written back to the EPUB.
-- Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine
-  order, chapter links, search and resume mappings. Cover LTR/RTL, solo covers, odd trailing pages,
-  mixed reflow/fixed boundaries and deep links with tests and goldens. Extend CSS background images
-  with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
+- Next: parse package and spine spread/orientation hints and build a pure spread planner before
+  changing the panel's single-view rendering. Keep the display pair separate from the logical spine
+  position. Cover LTR/RTL, `none`, forced portrait/landscape, left/right/center hints, solo covers,
+  odd trailing pages, mixed reflow/fixed boundaries and deep links with tests and goldens. Extend
+  CSS background images with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
   package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
   `@font-face` support against EPUB
   font resource requirements and add licensed embedded-font fixtures, package-root escape tests, and

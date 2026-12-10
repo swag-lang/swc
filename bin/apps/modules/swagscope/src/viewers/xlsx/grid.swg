@@ -566,14 +566,12 @@ impl Grid
         if cell.numeric and not sheet.visualRules.isEmpty()
         {
             let visual = sheet.conditionalVisual({row ? row.index : addressRow, cell.column}, cell.number)
-            if visual.icon and rect.width >= 14 and rect.height >= 8
+            if visual.iconSet != .None and rect.width >= 14 and rect.height >= 8
             {
                 let radius = Math.min((rect.height - 2) / 2, 5)
                 let x = rect.x + radius + 3
                 let y = rect.vertCenter()
-                let color = Color.fromArgb(visual.icon)
-                painter.fillCircle(x, y, radius, color)
-                painter.drawCircle(x, y, radius, Color.lerpRgb(color, Argb.Black, visual.bordered ? 0.55 : 0.3))
+                visual.paintIcon(painter, x, y, radius)
                 rect.x += radius * 2 + 3
                 rect.width -= radius * 2 + 3
             }
@@ -585,7 +583,7 @@ impl Grid
         }
 
         let look      = .styles.look(cell.style)
-        let available = not reserved and textWidth >= 0 ? textWidth : rect.width
+        let available = not cell.numeric and not reserved and textWidth >= 0 ? textWidth : rect.width
         let fontCache = painter.renderer().fontCache()
         let font      = look.font.create(.theme(), fontCache)
         var indent    = 0.0_f32

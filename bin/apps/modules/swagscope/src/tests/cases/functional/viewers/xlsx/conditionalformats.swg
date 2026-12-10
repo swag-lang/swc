@@ -34,9 +34,45 @@ using Core, Viewers
     Swag.require(sheet.conditionalVisual({0, 0}, 0).fill == 0xFFC00000)
     Swag.require(sheet.conditionalVisual({1, 0}, 50).fill == 0xFFFFFF00)
     Swag.require(sheet.conditionalVisual({2, 0}, 100).fill == 0xFF0070C0)
-    Swag.require(sheet.conditionalVisual({0, 1}, -1).icon == 0xFFF86A62)
-    Swag.require(sheet.conditionalVisual({1, 1}, 899999).icon == 0xFFFFCE55)
-    Swag.require(not sheet.conditionalVisual({1, 1}, 899999).showValue)
-    Swag.require(not sheet.conditionalVisual({2, 1}, 900000).icon)
+    let red = sheet.conditionalVisual({0, 1}, -1)
+    let amber = sheet.conditionalVisual({1, 1}, 899999)
+    Swag.require(red.iconSet == .TrafficLights and red.iconIndex == 0)
+    Swag.require(amber.iconSet == .TrafficLights and amber.iconIndex == 1 and not amber.showValue)
+    Swag.require(sheet.conditionalVisual({2, 1}, 900000).iconSet == .None)
     Swag.require(sheet.conditionalVisual({2, 1}, 900000).showValue)
+}
+
+// These are the authored icon families and thresholds in Quarters and Bike rating.
+#test
+{
+    let source = """
+                 <worksheet><sheetData>
+                   <row r='4'><c r='D4'><v>33</v></c><c r='E4'><v>1</v></c><c r='F4'><v>5</v></c></row>
+                   <row r='5'><c r='D5'><v>45</v></c><c r='E5'><v>5</v></c><c r='F5'><v>2</v></c></row>
+                 </sheetData>
+                 <conditionalFormatting sqref='D4:D8'><cfRule type='iconSet' priority='1'><iconSet iconSet='3Symbols2' showValue='0'>
+                   <cfvo type='percent' val='0'/><cfvo type='num' val='45'/><cfvo type='num' val='50'/>
+                 </iconSet></cfRule></conditionalFormatting>
+                 <conditionalFormatting sqref='E4:E8'><cfRule type='iconSet' priority='2'><iconSet iconSet='3Arrows' showValue='0'>
+                   <cfvo type='percent' val='0'/><cfvo type='num' val='0'/><cfvo type='num' val='5'/>
+                 </iconSet></cfRule></conditionalFormatting>
+                 <conditionalFormatting sqref='F4:F8'><cfRule type='iconSet' priority='3'><iconSet iconSet='5Quarters' reverse='1'>
+                   <cfvo type='percent' val='0'/><cfvo type='num' val='2'/><cfvo type='num' val='3'/><cfvo type='num' val='4'/><cfvo type='num' val='5'/>
+                 </iconSet></cfRule></conditionalFormatting>
+                 </worksheet>
+                 """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    let book = expect Xlsx.Workbook.load(path)
+    let sheet = ref book.sheets[0]
+
+    let symbol = sheet.conditionalVisual({4, 3}, 45)
+    let arrow = sheet.conditionalVisual({4, 4}, 5)
+    Swag.require(symbol.iconSet == .Symbols and symbol.iconIndex == 1 and not symbol.showValue)
+    Swag.require(arrow.iconSet == .Arrows and arrow.iconIndex == 2 and not arrow.showValue)
+    for index in 5
+    {
+        let quarter = sheet.conditionalVisual({3, 5}, cast(f64, index + 1))
+        Swag.require(quarter.iconSet == .Quarters and quarter.iconIndex == 4 - index and quarter.showValue)
+    }
 }

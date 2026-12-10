@@ -10,8 +10,18 @@ private enum VisualRuleKind
 {
     None
     Scale
-    TrafficLights
+    Icons
     Stop
+}
+
+enum ConditionalIconSet
+{
+    None
+    TrafficLights
+    BorderedLights
+    Arrows
+    Symbols
+    Quarters
 }
 
 private struct VisualLimit
@@ -26,22 +36,22 @@ struct VisualRule
     kind:      VisualRuleKind
     ranges:    Array!{MergedCells}
     priority:  u32
-    stops:     [3] f64
+    stops:     [5] f64
     colors:    [3] u32
-    exclusive: [3] bool
+    exclusive: [5] bool
     count:     u32
     reverse:   bool
     showValue: bool = true
-    bordered:  bool
+    iconSet:   ConditionalIconSet
     op:        String
 }
 
 struct ConditionalVisual
 {
     fill:      u32
-    icon:      u32
+    iconSet:   ConditionalIconSet
+    iconIndex: u32
     showValue: bool = true
-    bordered:  bool
 }
 
 private func visualNumber(value: string)->f64
@@ -123,7 +133,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
     }
 
     if (rule.kind == .Scale and (limits.count != colorCount or limits.count < 2)) or
-       (rule.kind == .TrafficLights and limits.count != 3)
+       (rule.kind == .Icons and (rule.iconSet == .None or limits.count != (rule.iconSet == .Quarters ? 5 : 3)))
     {
         return false
     }
@@ -188,7 +198,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
     var token: Package.Token
     var ranges: String
     var rule: VisualRule = {}
-    var limits: [3] VisualLimit
+    var limits: [5] VisualLimit
     var limitCount = 0_u32
     var colorCount = 0_u32
     var formula = false
@@ -211,7 +221,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
                 switch token.attribute("type") orelse ""
                 {
                 case "colorScale": rule.kind = .Scale
-                case "iconSet": rule.kind = .TrafficLights
+                case "iconSet": rule.kind = .Icons
                 case "cellIs":
                     if token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
                     {
@@ -220,19 +230,22 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
                     }
                 }
             }
-            else if rule.kind == .TrafficLights and token.isElement("iconSet")
+            else if rule.kind == .Icons and token.isElement("iconSet")
             {
-                let family = token.attribute("iconSet") orelse "3TrafficLights1"
-                if family != "3TrafficLights1" and family != "3TrafficLights2"
+                switch token.attribute("iconSet") orelse "3TrafficLights1"
                 {
-                    rule.kind = .None
+                case "3TrafficLights1": rule.iconSet = .TrafficLights
+                case "3TrafficLights2": rule.iconSet = .BorderedLights
+                case "3Arrows": rule.iconSet = .Arrows
+                case "3Symbols2": rule.iconSet = .Symbols
+                case "5Quarters": rule.iconSet = .Quarters
+                default: rule.kind = .None
                 }
 
-                rule.bordered = family == "3TrafficLights2"
                 rule.reverse = token.attribute("reverse") == "1" or token.attribute("reverse") == "true"
                 rule.showValue = token.attribute("showValue") != "0" and token.attribute("showValue") != "false"
             }
-            else if (rule.kind == .Scale or rule.kind == .TrafficLights) and token.isElement("cfvo")
+            else if (rule.kind == .Scale or rule.kind == .Icons) and token.isElement("cfvo")
             {
                 if limitCount < limits.count
                 {
@@ -373,7 +386,7 @@ impl Sheet
             {
                 result.fill = scaleColor(rule, number)
             }
-            else if rule.kind == .TrafficLights and not result.icon
+            else if rule.kind == .Icons and result.iconSet == .None
             {
                 var index = 0_u32
                 for threshold in 1 until rule.count
@@ -385,10 +398,9 @@ impl Sheet
                     }
                 }
 
-                let lights = [0xFFF86A62_u32, 0xFFFFCE55_u32, 0xFF63BE7B_u32]
-                result.icon = lights[rule.reverse ? 2 - index : index]
+                result.iconSet = rule.iconSet
+                result.iconIndex = rule.reverse ? rule.count - 1 - index : index
                 result.showValue = rule.showValue
-                result.bordered = rule.bordered
             }
         }
 

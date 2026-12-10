@@ -76,8 +76,20 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: retained codec rewrites show fewer hot-loop frame operations without extra pushes;
   detailed per-function diffs and correctness results are in the linked generated-code reports in
   Git history. No runtime speedup has been established.
+- Evidence: `MemToReg` refuses every slot whose value is live across a loop back edge, so a
+  struct local updated by a loop stays in the frame. The main loop of `Zstd.SequenceDecoder.decode`
+  keeps the four fields of its `ReverseBits` local there: each `readGroup` loads `remaining`,
+  `start`, `source` and `word` and stores `remaining` (22 references to those slots, about 9 of
+  its ~118 instructions per sequence). The loop is also under heavy register pressure (about 200
+  stack references in the function, most of them spills), so promoting those fields may only move
+  the traffic. Making `ReverseBits.init` inline does not change this (-1.3% instructions): the
+  frame address stops escaping, the fields stay in memory because they are loop-carried.
+  `VecLoopPromote` already does this for 128-bit chunks, but needs a call-free body and one
+  fall-through exit; the decoder loop has call-bearing failure exits.
 - Next: inspect hot source-object slots and mixed-width spills. Any extension must prove reuse on
-  each call-delimited path and account for aliases, exits, and write-back.
+  each call-delimited path and account for aliases, exits, and write-back. A scalar version of
+  `VecLoopPromote` that tolerates failure exits leaving the function (the frame is dead there)
+  is the candidate; size its gain on the zstd loop first, where it is bounded by the spills.
 - Done when: current codec dumps identify and resolve the remaining promotion boundary with
   aliasing, exit-path, and reference-frame coverage; do not repeat the completed private 64-bit
   multi-access rewrite.

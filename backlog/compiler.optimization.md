@@ -1061,10 +1061,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   a `u8` as `mov; shr` at 8 bits then `movzx`.
 - Rejected: reading the four header fields into locals once (-0.8% instructions); it is not the
   cost. Do not retry it.
-- Next: attribute the 125M between the fast path and the 11% of sequences that leave it (they
-  call `Memory.copy` and `copyLzMatch`) with per-address callgrind on a debug build, then compare
-  the slow sequences with liblz4's inline wild copy. Check whether the byte-width shift and
-  zero-extend pair recurs in other byte-parsing loops before adding a rule for it.
+- Evidence: per-address callgrind attributes about 90M of the 125M to the fast path (46
+  instructions per fast sequence) and 35M to the 11% of sequences that leave it (they call
+  `Memory.copy` and `copyLzMatch`), so the fast path is the larger part of the gap.
+- Next: compare the fast path with liblz4's instruction by instruction (three bounds checks, the
+  18-byte copy as two `u64` and one `u16` move, register copies of the mutable `literalLength` and
+  `matchLength`). Check whether the byte-width shift and zero-extend pair recurs in other
+  byte-parsing loops before adding a rule for it; across `core` it appears 185 times.
 - Done when: the LZ4 default and compact decoders are within 5% of liblz4 on the text corpus,
   or the remaining gap is attributed to a named mechanism.
 - Related: compiler.optimization.022.

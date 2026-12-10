@@ -86,7 +86,14 @@ using Core, Viewers
                      <c r='C4'><v>31</v></c><c r='F4'><f>SUM(B4:E4)</f><v>100</v></c><c r='H4' t='b'><f>NOT(FALSE)</f><v>1</v></c></row>
                    <row r='5'><c r='A5' t='inlineStr'><is><t>South</t></is></c><c r='B5'><v>50</v></c>
                      <c r='C5'><v>35</v></c><c r='F5'><v>200</v></c><c r='H5' t='b'><v>0</v></c></row>
+                   <row r='6'><c r='A6' t='inlineStr'><is><t>Mixed grain</t></is></c><c r='C6'><v>192</v></c>
+                     <c r='G6' t='inlineStr'><is><t>GrAiN</t></is></c></row>
+                   <row r='7'><c r='A7' t='inlineStr'><is><t>Produce</t></is></c><c r='C7'><v>351</v></c><c r='G7'><v>200</v></c></row>
+                   <row r='8'><c r='A8' t='inlineStr'><is><t>Grain</t></is></c></row>
                  </sheetData>
+                 <conditionalFormatting sqref='A6'><cfRule type='containsText' dxfId='0' priority='1' text='GRAIN'><formula>ISNUMBER(SEARCH(&quot;GRAIN&quot;,A6))</formula></cfRule></conditionalFormatting>
+                 <conditionalFormatting sqref='A7:A8'><cfRule type='cellIs' dxfId='0' priority='1' operator='equal'><formula>$G$6</formula></cfRule></conditionalFormatting>
+                 <conditionalFormatting sqref='C6:C7'><cfRule type='cellIs' dxfId='0' priority='1' operator='lessThan'><formula>$G$7</formula></cfRule></conditionalFormatting>
                  <conditionalFormatting sqref='A4:A5'><cfRule type='expression' dxfId='0' priority='1'><formula>MOD(ROW(),2)=1</formula></cfRule></conditionalFormatting>
                  <conditionalFormatting sqref='G4:G5'><cfRule type='expression' dxfId='0' priority='1'><formula>$H4</formula></cfRule></conditionalFormatting>
                  <conditionalFormatting sqref='B4:E5'>
@@ -111,7 +118,7 @@ using Core, Viewers
     let colors = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
-    Swag.require(sheet.visualRules.count == 4 and sheet.simplifiedStyles)
+    Swag.require(sheet.visualRules.count == 7 and sheet.simplifiedStyles)
 
     let cached = unwrap sheet.cellAt({3, 7})
     Swag.require(cached.boolean and not cached.numeric)
@@ -128,4 +135,9 @@ using Core, Viewers
     Swag.require(high.fontColor == 0xFF00B050 and high.underline == 2)
     Swag.require(not sheet.conditionalVisual({4, 1}, 50).style)
     Swag.require(sheet.conditionalVisual({4, 2}, 35).style!.fontColor == 0xFFFF0000)
+    Swag.require(sheet.conditionalVisual({5, 0}, Swag.F64.NaN).fill == 0xFFDCE6F1)
+    Swag.require(not sheet.conditionalVisual({6, 0}, Swag.F64.NaN).fill)
+    Swag.require(sheet.conditionalVisual({7, 0}, Swag.F64.NaN).fill == 0xFFDCE6F1)
+    Swag.require(sheet.conditionalVisual({5, 2}, 192).fill == 0xFFDCE6F1)
+    Swag.require(not sheet.conditionalVisual({6, 2}, 351).fill)
 }

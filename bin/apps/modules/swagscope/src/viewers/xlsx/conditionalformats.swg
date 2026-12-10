@@ -11,7 +11,8 @@ private enum VisualRuleKind
     None
     Scale
     Icons
-    Stop
+    CellComparison
+    ContainsText
     Differential
 }
 
@@ -48,6 +49,8 @@ struct VisualRule
     expression: ConditionalExpression
     style:     DifferentialStyle
     stopOnMatch: bool
+    hasStyle: bool
+    text: String
 }
 
 struct ConditionalVisual
@@ -137,9 +140,16 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         return rule.expression.valid()
     }
 
-    if rule.kind == .Stop
+    if rule.kind == .CellComparison
     {
-        return Math.isFinite(rule.stops[0])
+        return Math.isFinite(rule.stops[0]) or rule.expression.isReference()
+    }
+
+    if rule.kind == .ContainsText
+    {
+        return rule.hasStyle and not rule.text.isEmpty() and
+               not Utf8.contains(rule.text, '*'_rune) and not Utf8.contains(rule.text, '?'_rune) and
+               not Utf8.contains(rule.text, '~'_rune)
     }
 
     if (rule.kind == .Scale and (limits.count != colorCount or limits.count < 2)) or
@@ -237,11 +247,14 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 case "iconSet": rule.kind = .Icons
                 case "expression": rule.kind = .Differential
                 case "cellIs":
-                    if token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
+                    if rule.stopOnMatch or styleId != Swag.U64.Max
                     {
-                        rule.kind = .Stop
+                        rule.kind = .CellComparison
                         rule.op = token.attribute("operator") orelse ""
                     }
+                case "containsText":
+                    rule.kind = .ContainsText
+                    rule.text = token.attribute("text") orelse ""
                 }
             }
             else if rule.kind == .Icons and token.isElement("iconSet")
@@ -284,7 +297,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
 
                 colorCount += 1
             }
-            else if (rule.kind == .Stop or rule.kind == .Differential) and token.isElement("formula")
+            else if (rule.kind == .CellComparison or rule.kind == .Differential) and token.isElement("formula")
             {
                 if not operand.isEmpty()
                 {
@@ -302,26 +315,37 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
             }
             else if token.isElement("cfRule") and rule.kind != .None
             {
-                if rule.kind == .Stop
+                let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential
+                if usesStyle and styleId < differential.count
+                {
+                    rule.hasStyle = true
+                    rule.style = differential[styleId]
+                }
+
+                if rule.kind == .CellComparison
                 {
                     operand.trim()
                     rule.stops[0] = visualNumber(operand)
-                }
-
-                if rule.kind == .Differential
-                {
-                    if styleId < differential.count
+                    if not Math.isFinite(rule.stops[0])
                     {
-                        rule.style = differential[styleId]
                         rule.expression = parseConditionalExpression(operand)
                     }
-
-                    sheet.simplifiedStyles = sheet.simplifiedStyles or not rule.expression.valid() or rule.style.limited
+                }
+                else if rule.kind == .Differential and rule.hasStyle
+                {
+                    rule.expression = parseConditionalExpression(operand)
                 }
 
-                if limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
+                let valid = limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
+                if usesStyle
                 {
-                    sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.kind == .Differential
+                    sheet.simplifiedStyles = sheet.simplifiedStyles or not valid or rule.style.limited or
+                                             (styleId != Swag.U64.Max and not rule.hasStyle)
+                }
+
+                if valid
+                {
+                    sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.hasStyle
                     result.add(#move rule)
                 }
 
@@ -378,6 +402,35 @@ func compareConditionalValues(op: string, value, operand: f64)->bool
     return false
 }
 
+private impl VisualRule
+{
+    mtd const matches(address: Address, number: f64, sheet: *const Sheet)->bool
+    {
+        switch .kind
+        {
+        case .Differential:
+            return .expression.matches(address, .ranges[0].first, sheet)
+        case .CellComparison:
+            if .expression.isReference()
+            {
+                return .expression.matchesCellComparison(address, .ranges[0].first, sheet, .op)
+            }
+
+            return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+        case .ContainsText:
+            if let cell = sheet.cellAt(address)
+            {
+                return not cell.numeric and not cell.boolean and
+                       Utf8.indexOf(cell.text, .text, comparisonType: .UnicodeNoCase) != Swag.U64.Max
+            }
+        default:
+            break
+        }
+
+        return false
+    }
+}
+
 impl Sheet
 {
     mtd const conditionalVisual(address: Address, number: f64)->ConditionalVisual
@@ -398,18 +451,21 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Differential
+            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText
             {
-                if rule.expression.matches(address, rule.ranges[0].first, me)
+                if rule.matches(address, number, me)
                 {
-                    if not result.style
+                    if rule.hasStyle
                     {
-                        result.style = ref rule.style
-                    }
+                        if not result.style
+                        {
+                            result.style = ref rule.style
+                        }
 
-                    if not result.fill
-                    {
-                        result.fill = rule.style.fill
+                        if not result.fill
+                        {
+                            result.fill = rule.style.fill
+                        }
                     }
 
                     if rule.stopOnMatch
@@ -424,11 +480,6 @@ impl Sheet
             if not Math.isFinite(number)
             {
                 continue
-            }
-
-            if rule.kind == .Stop and compareConditionalValues(rule.op, number, rule.stops[0])
-            {
-                break
             }
 
             if rule.kind == .Scale and not result.fill

@@ -152,6 +152,33 @@ impl ConditionalExpression
 {
     mtd const valid()->bool => .kind != .None
 
+    mtd const isReference()->bool => .kind == .BooleanCell
+
+    mtd const matchesCellComparison(address, anchor: Address, sheet: *const Sheet, op: string)->bool
+    {
+        let left = sheet.cellAt(address)
+        let right = referencedCell(.left, address, anchor, sheet)
+        if not left or not right
+        {
+            return false
+        }
+
+        if left.numeric and right.numeric
+        {
+            return Math.isFinite(left.number) and Math.isFinite(right.number) and
+                   compareConditionalValues(op, left.number, right.number)
+        }
+
+        if left.numeric or right.numeric or left.boolean or right.boolean or
+           not left.text.count or not right.text.count
+        {
+            return false
+        }
+
+        let equal = Utf8.compare(left.text, right.text, .UnicodeNoCase) == 0
+        return (op == "equal" and equal) or (op == "notEqual" and not equal)
+    }
+
     mtd const matches(address, anchor: Address, sheet: *const Sheet)->bool
     {
         switch .kind

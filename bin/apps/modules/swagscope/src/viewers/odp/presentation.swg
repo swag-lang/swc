@@ -663,7 +663,11 @@ private impl Reader
                             {
                                 let parent = groups.isEmpty() ? GroupTransform{} : groups[groups.count - 1]
                                 let transform = token.attribute("draw:transform") orelse token.attribute("transform") orelse ""
-                                let translated = groupTranslation(transform)
+                                var translated = groupTranslation(transform)
+                                if transform.count == 0
+                                {
+                                    translated.valid = true
+                                }
                                 let hasLocalGeometry = token.attribute("svg:viewBox") != null or
                                                        token.attribute("svg:x") != null or
                                                        token.attribute("svg:y") != null or

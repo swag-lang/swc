@@ -50,7 +50,10 @@ impl Sheet
         var columnCount = 1_u32
         if defaults
         {
-            for style, index in defaults.columns where style != 0
+            // Remote column styles still apply when reached by data, a merge or a saved view.
+            // An empty style declaration alone should not expand the initial grid across the sheet.
+            let initialStyledColumns = Math.min(defaults.columns.count, 512)
+            for index in initialStyledColumns where defaults.columns[index] != 0
             {
                 columnCount = cast(u32, index + 1)
             }
@@ -68,6 +71,12 @@ impl Sheet
         {
             columnCount = Math.max(columnCount, note.address.column + 1)
             .rowCount   = Math.max(.rowCount, note.address.row + 1)
+        }
+
+        for ref link in .hyperlinks
+        {
+            columnCount = Math.max(columnCount, link.range.last.column + 1)
+            .rowCount   = Math.max(.rowCount, link.range.last.row + 1)
         }
 
         for ref spark in .sparklines
@@ -236,7 +245,7 @@ impl Sheet
             {
                 let first = catch StrConv.toU64(token.attribute("min") orelse "") orelse 0
                 let last  = catch StrConv.toU64(token.attribute("max") orelse "") orelse 0
-                if not first or last < first or last > 16384
+                if not first or last < first or last > WorksheetColumnCount
                 {
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }

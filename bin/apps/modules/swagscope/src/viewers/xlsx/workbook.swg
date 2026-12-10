@@ -315,9 +315,9 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     nextColumn = address.column
                 }
 
-                if nextColumn >= 512
+                if nextColumn >= WorksheetColumnCount
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
                 if let direct = token.attribute("s")
@@ -326,7 +326,8 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                 }
                 else
                 {
-                    style = row.defaultStyle != Swag.U32.Max ? row.defaultStyle : defaults.columns[nextColumn]
+                    style = row.defaultStyle != Swag.U32.Max ? row.defaultStyle :
+                            nextColumn < defaults.columns.count ? defaults.columns[nextColumn] : 0
                 }
 
                 if token.empty
@@ -566,6 +567,11 @@ impl Workbook
                 }
 
                 try sheet.readSparklines(source, ref barColors, modelBudget)
+            }
+
+            if Utf8.contains(source, "hyperlink")
+            {
+                try sheet.readHyperlinks(source, ref parts, reference.path, modelBudget)
             }
 
             sheet.autoFilter.date1904 = date1904

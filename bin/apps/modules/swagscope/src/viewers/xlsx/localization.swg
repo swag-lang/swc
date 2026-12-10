@@ -11,6 +11,7 @@ struct Texts
     ui_Grid:               string = "Show Worksheet Grid"
     ui_ReadText:           string = "Read Worksheet as Text"
     ui_ReadNote:           string = "Read Cell Note"
+    ui_FollowLink:         string = "Follow Cell Link"
     ui_CopyCell:           string = "Copy Cell Value"
     ui_CopyRange:          string = "Copy Selected Range"
     ui_FilterColumn:       string = "Filter Column %"

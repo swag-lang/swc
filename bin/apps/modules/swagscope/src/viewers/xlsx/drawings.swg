@@ -249,8 +249,8 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     if (imageId.isEmpty() and chartId.isEmpty() and not shape.present) or
        (anchor.kind != .Absolute and not firstMarker) or
        (anchor.kind == .TwoCell and not endMarker) or
-       anchor.first.column >= 16_384 or anchor.first.row >= 1_048_576 or
-       anchor.last.column > 16_384 or anchor.last.row > 1_048_576
+       anchor.first.column >= WorksheetColumnCount or anchor.first.row >= 1_048_576 or
+       anchor.last.column > WorksheetColumnCount or anchor.last.row > 1_048_576
     {
         return {}
     }

@@ -44,7 +44,8 @@ impl Sheet
 
         .merges.sort(func(a, b) => a.first.row == b.first.row ? a.first.column <=> b.first.column : a.first.row <=> b.first.row)
         // In first-row order, only the most recent end in each column can overlap the next merge.
-        var columnEnds: [512] u32
+        var columnEnds: Array!{u32}
+        columnEnds.resize(.columns.count)
         for range in .merges
         {
             for column in range.first.column until range.last.column + 1

@@ -38,6 +38,8 @@ struct SavedPivot
     status:    u32 = Swag.U32.Max
     generated: ConcatBuffer
     savedPage: Cell
+    pageChoices: Array!{u32}
+    pageEdited: bool
     projectedRows: u32
 }
 
@@ -581,7 +583,7 @@ impl SavedPivot
         return result
     }
 
-    private mtd const pageIncludes(groupIndex, choice: u32, member: u32)->bool
+    private mtd const pageHasResults(groupIndex: u32, member: u32, choices: [..] const u32)->bool
     {
         if groupIndex != Swag.U32.Max and member != .cache.savedGroups[groupIndex]
         {
@@ -590,16 +592,21 @@ impl SavedPivot
 
         for value, index in .cache.groups where value == member
         {
-            return .totals.present[choice * .cache.groups.count + index]
+            for choice in choices where .totals.present[choice * .cache.groups.count + index]
+            {
+                return true
+            }
+
+            return false
         }
 
         return false
     }
 
-    private mtd const pageRowCount(groupIndex, choice: u32)->u32
+    private mtd const pageRowCount(groupIndex: u32, choices: [..] const u32)->u32
     {
         var count = 1_u32
-        for member in .cache.groups where .pageIncludes(groupIndex, choice, member)
+        for member in .cache.groups where .pageHasResults(groupIndex, member, choices)
         {
             count += 1
         }
@@ -613,12 +620,26 @@ impl SavedPivot
         let first = .groups[0].first
         let width = .cache.measures.count
         let left  = .range.first.column
-        var totals: Array!{f64}
+        var totals, values: Array!{f64}
         totals.resize(width)
-        for ref choice, index in .cache.rowChoices where .pageIncludes(.selected, .status, choice.item)
+        values.resize(width)
+        let groups = .cache.groups.count
+        for ref choice, index in .cache.rowChoices where .pageHasResults(.selected, choice.item, .pageChoices.toSlice())
         {
-            let bucket = .status * .cache.groups.count + index
-            let values = .totals.numbers.toSlice()[bucket * width until (bucket + 1) * width]
+            for index in values.count
+            {
+                values[index] = 0
+            }
+
+            for member in .pageChoices
+            {
+                let bucket = member * groups + index
+                for measure in width
+                {
+                    values[measure] += .totals.numbers[bucket * width + measure]
+                }
+            }
+
             for value, measure in values
             {
                 totals[measure] += value
@@ -651,7 +672,7 @@ impl SavedPivot
                 row.insertAt(0, Cell{column: left, text: label})
             }
 
-            .writePivotNumbers(ref row, values, formats)
+            .writePivotNumbers(ref row, values.toSlice(), formats)
             result.add(#move row)
         }
 
@@ -794,8 +815,7 @@ impl Sheet
             return false
         }
 
-        if pivot.cache.page and pivot.status != Swag.U32.Max and
-           not .ensurePivotRoom(pivot, pivot.pageRowCount(group, pivot.status))
+        if pivot.pageEdited and not .ensurePivotRoom(pivot, pivot.pageRowCount(group, pivot.pageChoices.toSlice()))
         {
             return false
         }
@@ -833,25 +853,60 @@ impl Sheet
         }
 
         let pivot = ref .pivots[index]
-        if pivot.status == status or
+        if (not pivot.cache.page and pivot.status == status) or
            (status != Swag.U32.Max and (status >= pivot.cache.choices.count or pivot.totals.present.isEmpty()))
         {
             return false
         }
 
-        if pivot.cache.page and status != Swag.U32.Max and
-           not .ensurePivotRoom(pivot, pivot.pageRowCount(pivot.selected, status))
+        if pivot.cache.page
         {
-            return false
+            var choices: Array!{u32}
+            if status != Swag.U32.Max
+            {
+                choices.add(status)
+            }
+
+            return .setPivotPageChoices(index, choices.toSlice(), status != Swag.U32.Max, formats)
         }
 
         pivot.status = status
         .applyPivotFilters(pivot, formats)
-        if pivot.cache.page
+        return true
+    }
+
+    mtd setPivotPageChoices(index: u64, choices: [..] const u32, edited: bool, formats: *const CellFormats)->bool
+    {
+        if index >= .pivots.count
         {
-            .updatePivotPageCell(pivot)
+            return false
         }
 
+        let pivot = ref .pivots[index]
+        if not pivot.cache.page or (edited and choices.count and pivot.totals.present.isEmpty())
+        {
+            return false
+        }
+
+        var valid: Array!{u32}
+        if edited
+        {
+            // Use saved member order, with each cache bucket contributing at most once.
+            for member in pivot.cache.choices.count where Slice.contains(choices, cast(u32, member))
+            {
+                valid.add(cast(u32, member))
+            }
+
+            if not .ensurePivotRoom(pivot, pivot.pageRowCount(pivot.selected, valid.toSlice()))
+            {
+                return false
+            }
+        }
+
+        pivot.pageChoices = #move valid
+        pivot.pageEdited  = edited
+        .applyPivotFilters(pivot, formats)
+        .updatePivotPageCell(pivot)
         return true
     }
 
@@ -875,7 +930,8 @@ impl Sheet
         }
 
         pivot.generated.clear()
-        if pivot.selected == Swag.U32.Max and pivot.status == Swag.U32.Max and pivot.columns.selected == Swag.U32.Max
+        if pivot.selected == Swag.U32.Max and pivot.status == Swag.U32.Max and
+           pivot.columns.selected == Swag.U32.Max and not pivot.pageEdited
         {
             .replacePivotRows(pivot, rowIndex, pivot.original.toSlice())
             pivot.original.clear()
@@ -883,8 +939,8 @@ impl Sheet
         }
 
         let rows = pivot.columns.selected != Swag.U32.Max ? pivot.columnRows() :
-                   pivot.status == Swag.U32.Max ? pivot.groupRows() :
-                   pivot.cache.page ? pivot.pageRows(formats) : pivot.statusRows(formats)
+                   pivot.pageEdited ? pivot.pageRows(formats) :
+                   pivot.status != Swag.U32.Max ? pivot.statusRows(formats) : pivot.groupRows()
         .replacePivotRows(pivot, rowIndex, rows.toSlice())
     }
 
@@ -1026,18 +1082,25 @@ impl Sheet
         let row = .findRow(header.row)
         for ref cell in .rows[row].cells where cell.column == header.column
         {
-            if pivot.status == Swag.U32.Max
+            if not pivot.pageEdited
             {
                 deref cell = pivot.savedPage
+                return
             }
-            else
+
+            cell.formula = ""
+            cell.numeric = false
+            cell.boolean = false
+            cell.calendarDate = false
+            let choices = pivot.pageChoices.count
+            switch
             {
-                let choice = ref pivot.cache.choices[pivot.status]
+            case choices == 1:
+                let choice = ref pivot.cache.choices[pivot.pageChoices[0]]
                 cell.text = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-                cell.formula = ""
-                cell.numeric = false
-                cell.boolean = false
-                cell.calendarDate = false
+            case choices == pivot.cache.choices.count: cell.text = texts().ui_PivotAll
+            case choices == 0:                        cell.text = texts().ui_PivotNone
+            default:                                  cell.text = texts().ui_PivotMultiple
             }
 
             return

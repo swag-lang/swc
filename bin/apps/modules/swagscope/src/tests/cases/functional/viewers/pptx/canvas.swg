@@ -125,12 +125,17 @@ using Core, Gui, Gui.Testing, Viewers
     let distances = ref deck.slides[52]
     Swag.require(Utf8.contains(distances.title, "Minkowski"))
     var tables = 0_u32
+    var styledTables = 0_u32
     for shape in distances.shapes where Utf8.contains(shape.html, "<table")
     {
         tables += 1
+        if Utf8.contains(shape.html, "background-color:#156082") and Utf8.contains(shape.html, "color:#FFFFFF") and Utf8.contains(shape.html, "background-color:#E8E8E8")
+        {
+            styledTables += 1
+        }
     }
 
-    Swag.require(tables == 4 and not distances.simplified)
+    Swag.require(tables == 4 and styledTables == 4 and not distances.simplified)
 }
 
 

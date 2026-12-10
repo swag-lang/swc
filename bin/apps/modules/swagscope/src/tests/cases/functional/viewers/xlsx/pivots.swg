@@ -266,7 +266,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let grid = unwrap panel.grid
     let pivot = ref sheet.pivots[0]
     Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.choices[1].label == "12-Nov")
+    Swag.require(not pivot.cache.choices[0].saved and not pivot.cache.choices[1].saved and pivot.cache.choices[2].saved)
     Swag.require(grid.filterButtonRect({0, 1}).width > 0 and not grid.filterButtonRect({2, 0}).width)
+    host.keyPress(.Space, .Control)
+    window.lens.setQuery(">Choose Values Day")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    window.lens.close()
     panel.requestPivotStatus(0, 0, 0)
     panel.pivotLoad.task.wait()
     host.pump()
@@ -278,6 +284,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.requestPivotStatus(0, 0, 1)
     Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
     Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
+
+    panel.requestPivotPage(0, 0, [0_u32, 1, 1], true)
+    Swag.require(pivot.pageChoices.count == 2 and sheet.cellAt({0, 1})!.text == "(Multiple Items)")
+    Swag.require(sheet.cellAt({4, 1})!.text == "27" and sheet.cellAt({6, 1})!.text == "37" and grid.rowOffsets.count == 8)
+    panel.requestPivotPage(0, 0, [], true)
+    Swag.require(sheet.cellAt({0, 1})!.text == "(None)" and sheet.cellAt({3, 0})!.text == "Grand Total")
+    Swag.require(not sheet.cellAt({3, 1})!.text.count)
     panel.requestPivotStatus(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({0, 1})!.text == "13-Nov" and sheet.cellAt({3, 0})!.text == "East" and sheet.cellAt({4, 1})!.text == "33")
     Swag.require(sheet.pivotExtraRows.isEmpty() and sheet.cellAt({5, 3})!.text == "100")
@@ -362,4 +375,30 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         let point = grid.localToSurface(Math.Point{rect.right() - 3, rect.y + 3})
         Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == sample.color)
     }
+}
+
+// A built-in style resolves against each workbook's theme and is cached within that workbook.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    theme.colors[4] = "FF0000"
+    let red = expect Xlsx.CellColors.parse("", ref theme)
+    theme.colors[4] = "0000FF"
+    let blue = expect Xlsx.CellColors.parse("", ref theme)
+    var first: Xlsx.PivotStyleCatalog
+    var second: Xlsx.PivotStyleCatalog
+    let warm = first.resolve("PivotStyleLight16", ref red)
+    let cool = second.resolve("PivotStyleLight16", ref blue)
+    Swag.require(warm.name == "PivotStyleLight16" and warm.elements.count >= 6 and cool.elements.count == warm.elements.count)
+    var checked = false
+    for ref item, index in warm.elements where item.part == .Header
+    {
+        Swag.require(item.format.fill == 0xFFFFCCCC and item.format.edges[3].color == 0xFFFF6666,
+                     Format.toString("Header fill % and border %", item.format.fill, item.format.edges[3].color))
+        Swag.require(cool.elements[index].format.fill == 0xFFCCCCFF and item.format.bold == 1)
+        checked = true
+    }
+
+    discard first.resolve("PivotStyleLight16", ref red)
+    Swag.require(checked and first.styles.count == 1 and second.styles.count == 1)
 }

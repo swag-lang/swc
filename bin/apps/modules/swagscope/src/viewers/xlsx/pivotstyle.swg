@@ -147,14 +147,51 @@ private const PivotStyleOrder: [15] PivotStylePart = [.Whole,
                                                     .FirstHeader, .LastHeader, .FirstTotal, .LastTotal,
                                                     .PageLabel, .PageValue]
 
+private const PivotPresets = #include("../../../datas/xlsx/pivot-presets.xml")
+
+private func readPresetPivotStyle(name: string, colors: *const CellColors)->PivotStyle
+{
+    if name.count > 24 or not Utf8.startsWith(name, "PivotStyle")
+    {
+        return {}
+    }
+
+    let opening = Format.toString("<%>", name)
+    let closing = Format.toString("</%>", name)
+    let start   = Utf8.indexOf(PivotPresets, opening)
+    if start == Swag.U64.Max
+    {
+        return {}
+    }
+
+    let content = start + opening.count
+    let end = Utf8.indexOf(PivotPresets, closing, startByteIndex: content)
+    if end == Swag.U64.Max
+    {
+        return {}
+    }
+
+    let source = cast(string, PivotPresets[content until end])
+    let styles = readDifferentialStyles(source, colors)
+    var catalog = readPivotStyles(source, styles.toSlice())
+    return catalog.styles.isEmpty() ? PivotStyle{} : catalog.styles.popBack()
+}
+
 impl PivotStyleCatalog
 {
-    mtd const resolve(name: string)->PivotStyle
+    mtd resolve(name: string, colors: *const CellColors)->PivotStyle
     {
         let target = name.count ? name : .defaultName.toString()
         for ref style in .styles where style.name == target
         {
             return deref style
+        }
+
+        let preset = readPresetPivotStyle(target, colors)
+        if not preset.name.isEmpty()
+        {
+            .styles.add(preset)
+            return preset
         }
 
         return {name: String.from(target), limited: target.count != 0}
@@ -347,11 +384,11 @@ impl SavedPivot
 
 impl Sheet
 {
-    mtd bindPivotStyles(catalog: *const PivotStyleCatalog)
+    mtd bindPivotStyles(catalog: *PivotStyleCatalog, colors: *const CellColors)
     {
         for ref pivot in .pivots
         {
-            pivot.appearance.style = catalog.resolve(pivot.appearance.style.name)
+            pivot.appearance.style = catalog.resolve(pivot.appearance.style.name, colors)
             .hasPivotStyles = .hasPivotStyles or not pivot.appearance.style.elements.isEmpty()
         }
     }

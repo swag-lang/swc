@@ -616,7 +616,7 @@ impl Grid
 
             if pivot.cache.page and not sheet.filterAt(pivot.cache.pageCell)
             {
-                let active = pivot.status != Swag.U32.Max or pivot.cache.savedPageFiltered
+                let active = pivot.pageEdited ? pivot.pageChoices.count != pivot.cache.choices.count : pivot.cache.savedPageFiltered
                 .paintFilterButton(painter, data, pivot.cache.pageCell, active)
             }
         }
@@ -724,11 +724,20 @@ impl Grid
         }
 
         let all = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
-        menu.addRadioItem(all, Format.toString("s%", Swag.U32.Max), checked: pivot.status == Swag.U32.Max)
+        let restored = pivot.cache.page ? not pivot.pageEdited : pivot.status == Swag.U32.Max
+        menu.addRadioItem(all, Format.toString("s%", Swag.U32.Max), checked: restored)
         for ref choice, index in pivot.cache.choices
         {
             let label = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-            menu.addRadioItem(label, Format.toString("s%", index), checked: pivot.status == index)
+            let checked = pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == index :
+                                              pivot.status == index
+            menu.addRadioItem(label, Format.toString("s%", index), checked: checked)
+        }
+
+        if pivot.cache.page
+        {
+            menu.addSeparator()
+            menu.addItem(Format.toString("%…", texts().ui_ChoosePivotValues), "pivot.page.values")
         }
 
         return menu
@@ -770,6 +779,10 @@ impl Grid
             {
                 let item = catch StrConv.toU32(result) { return; }
                 .applyPivotColumn(index, item)
+            }
+            else if result == "pivot.page.values"
+            {
+                .editPivotPageChoices(index)
             }
             else if Utf8.startsWith(result, "s")
             {

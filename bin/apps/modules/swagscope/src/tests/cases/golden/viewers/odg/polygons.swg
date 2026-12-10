@@ -27,6 +27,11 @@ using Core, Gui, Viewers
             <style:style style:name="trapezoid" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#ff9da6" draw:stroke="none"/></style:style>
             <style:style style:name="cross" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#59a14f" draw:stroke="none"/></style:style>
             <style:style style:name="rightTriangle" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#edc948" draw:stroke="none"/></style:style>
+            <style:style style:name="leftRightArrow" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#b279a2" draw:stroke="none"/></style:style>
+            <style:style style:name="rightArrow" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#f58518" draw:stroke="none"/></style:style>
+            <style:style style:name="leftArrow" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#e45756" draw:stroke="none"/></style:style>
+            <style:style style:name="upArrow" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#72b7b2" draw:stroke="none"/></style:style>
+            <style:style style:name="downArrow" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#54a24b" draw:stroke="none"/></style:style>
           </office:automatic-styles>
         </office:document-styles>
         """
@@ -48,6 +53,11 @@ using Core, Gui, Viewers
         <draw:custom-shape draw:style-name="trapezoid" svg:x="21cm" svg:y="14cm" svg:width="2.8cm" svg:height="2.8cm"><draw:enhanced-geometry draw:type="trapezoid"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="cross" svg:x="2cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="cross"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="rightTriangle" svg:x="5cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="right-triangle"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="leftRightArrow" svg:x="7.5cm" svg:y="16.8cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="left-right-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="rightArrow" svg:x="11cm" svg:y="16.8cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="right-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="leftArrow" svg:x="14.5cm" svg:y="16.8cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="left-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="upArrow" svg:x="18cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="up-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="downArrow" svg:x="20.5cm" svg:y="16.8cm" svg:width="2cm" svg:height="2cm"><draw:enhanced-geometry draw:type="down-arrow"/></draw:custom-shape>
         """
     let path = goldenTempFile("scope-odg-regular-polygons.odg")
     defer discard catch File.delete(path)

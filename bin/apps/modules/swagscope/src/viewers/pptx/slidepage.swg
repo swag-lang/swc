@@ -166,12 +166,13 @@ impl SlidePage
                     }
                     else
                     {
-                        let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles)
+                        let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles, images)
                         if not table.html.isEmpty()
                         {
                             shape.html        = table.html.toString()
                             shape.plainText   = table.plainText.toString()
                             result.simplified = result.simplified or table.requiresSimplified
+                            result.omittedImages += table.omittedImages
                         }
                         else
                         {
@@ -544,6 +545,10 @@ impl SlidePage
             if shape.centered
             {
                 result += "display:flex;flex-direction:column;justify-content:center;"
+            }
+            else if shape.bottomed
+            {
+                result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
             if shape.rotation or shape.flipHorizontal or shape.flipVertical

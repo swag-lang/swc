@@ -33,6 +33,22 @@ using Core, Gui, Viewers
     Swag.require(flatDrawing.slides[0].shapes[0].picture)
     Swag.require(Utf8.contains(flatDrawing.slides[0].shapes[0].html, "data:image/png;base64,"))
 
+    var fadedSource = flatSource
+    fadedSource.replace("<draw:image draw:mime-type=\"image/png\">",
+                        "<draw:image draw:mime-type=\"image/png\" draw:image-opacity=\"50%\">")
+    let fadedPath = Testing.tempFilePath("scope-odg-image-effect-", ".fodg")
+    discard expect File.writeAllText(fadedPath, fadedSource)
+    let fadedDrawing = expect Odg.load(fadedPath)
+    Swag.require(fadedDrawing.slides[0].simplified)
+    var fadedImage = false
+    for shape in fadedDrawing.slides[0].shapes where shape.picture
+    {
+        fadedImage = shape.unsupported and Utf8.contains(shape.html, "data:image/png;base64,")
+        break
+    }
+
+    Swag.require(fadedImage)
+
     var describedSource = flatSource
     describedSource.replace("<draw:image draw:mime-type=\"image/png\">",
                             "<draw:image draw:mime-type=\"image/png\"><svg:title>Map:</svg:title><svg:desc>A &amp; B &quot;routes&quot;</svg:desc>")
@@ -56,14 +72,14 @@ using Core, Gui, Viewers
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
           <office:automatic-styles>
             <style:style style:name="solid" style:family="graphic">
-              <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid" draw:stroke-color="#1f2937" svg:stroke-width="1pt" draw:textarea-horizontal-align="justify"/>
+              <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid" draw:stroke-color="#1f2937" svg:stroke-width="1pt" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="bottom"/>
             </style:style>
           </office:automatic-styles>
         </office:document-styles>
         """
     let body    = """
         <draw:rect draw:style-name="solid" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Draw label</text:p></draw:rect>
-        <draw:ellipse draw:style-name="solid" svg:x="6cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
+        <draw:ellipse draw:style-name="solid" svg:x="6cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>
         <draw:circle draw:style-name="solid" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
         <draw:line draw:style-name="solid" svg:x1="1cm" svg:y1="5cm" svg:x2="5cm" svg:y2="6cm"/>
         <draw:line draw:style-name="solid" svg:x1="6cm" svg:y1="6cm" svg:x2="8cm" svg:y2="5cm"/>
@@ -76,9 +92,11 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
     Swag.require(drawing.slides[0].shapes[0].line == "1f2937")
     Swag.require(drawing.slides[0].shapes[0].textAlign == "justify")
+    Swag.require(drawing.slides[0].shapes[0].bottomed)
     Swag.require(drawing.slides[0].shapes[0].bounds.x > 0 and drawing.slides[0].shapes[0].bounds.width > 0)
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].plainText, "Draw label"))
-    Swag.require(drawing.slides[0].shapes[1].ellipse)
+    Swag.require(drawing.slides[0].shapes[1].ellipse and
+                 drawing.slides[0].shapes[1].bounds.width > drawing.slides[0].shapes[1].bounds.height)
     Swag.require(drawing.slides[0].shapes[2].ellipse)
     Swag.require(drawing.slides[0].shapes[3].connector)
     Swag.require(drawing.slides[0].shapes[3].bounds.x > 0 and drawing.slides[0].shapes[3].bounds.y > 0)
@@ -88,6 +106,7 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(canvas, "border-radius:"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon("))
     Swag.require(Utf8.contains(canvas, "text-align:justify;"))
+    Swag.require(Utf8.contains(canvas, "justify-content:flex-end;"))
 }
 
 // LibreOffice-authored Draw pages retain vector geometry and report unsupported path art.
@@ -126,6 +145,8 @@ using Core, Gui, Viewers
             <style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
             <style:style style:name="DefaultPage" style:family="drawing-page"><style:drawing-page-properties/></style:style>
             <style:style style:name="HiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false" draw:background-objects-visible="false"/></style:style>
+            <style:style style:name="BackgroundHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false"/></style:style>
+            <style:style style:name="ObjectsHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-objects-visible="false"/></style:style>
             <style:style style:name="MasterPaint" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#223344"/></style:style>
             <style:style style:name="MasterRect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56"/></style:style>
           </office:automatic-styles>
@@ -146,8 +167,16 @@ using Core, Gui, Viewers
     let hiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
                                     styles,
                                     "draw:style-name=\"HiddenPage\" draw:master-page-name=\"Default\"")
+    let backgroundHiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                              styles,
+                                              "draw:style-name=\"BackgroundHiddenPage\" draw:master-page-name=\"Default\"")
+    let objectsHiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                           styles,
+                                           "draw:style-name=\"ObjectsHiddenPage\" draw:master-page-name=\"Default\"")
     let visible = expect Odg.load(visiblePage)
     let hidden  = expect Odg.load(hiddenPage)
+    let backgroundHidden = expect Odg.load(backgroundHiddenPage)
+    let objectsHidden = expect Odg.load(objectsHiddenPage)
     Swag.require(visible.slides.count == 1)
     Swag.require(visible.slides[0].background == "223344")
     Swag.require(visible.slides[0].shapes.count == 2)
@@ -155,12 +184,16 @@ using Core, Gui, Viewers
     Swag.require(hidden.slides.count == 1)
     Swag.require(hidden.slides[0].background == "FFFFFF")
     Swag.require(hidden.slides[0].shapes.count == 1)
+    Swag.require(backgroundHidden.slides[0].background == "FFFFFF")
+    Swag.require(backgroundHidden.slides[0].shapes.count == 2)
+    Swag.require(objectsHidden.slides[0].background == "223344")
+    Swag.require(objectsHidden.slides[0].shapes.count == 1)
 }
 
 // Unsupported Draw paint effects are surfaced even when the shape geometry is supported.
 #test
 {
-    for effect in ["draw:marker-end=\"Arrow\"", "draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:opacity=\"50%\"", "draw:fill-transparency=\"20%\""]
+    for effect in ["draw:marker-end=\"Arrow\"", "draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:opacity=\"50%\"", "draw:fill-transparency=\"20%\"", "draw:image-opacity=\"50%\"", "draw:color-mode=\"greyscale\""]
     {
         let styles  = Format.toString("""<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:automatic-styles><style:style style:name="effect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" svg:stroke-color="#1f2937" svg:stroke-width="1pt" %/></style:style></office:automatic-styles></office:document-styles>""", effect)
         let path    = odgTestPackage("""<draw:rect draw:style-name="effect" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", styles)
@@ -192,9 +225,10 @@ using Core, Gui, Viewers
     let regularPolygon        = odgTestPackage("""<draw:regular-polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:concave="false" draw:corners="5"/>""")
     let scene                 = odgTestPackage("""<draw:frame svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><dr3d:scene/></draw:frame>""")
     let unknownShape          = odgTestPackage("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
-    let stretched             = odgTestPackage("""<draw:ellipse svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>""")
     let polyline              = odgTestPackage("""<draw:polyline svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,1 2,0"/>""")
     let connector             = odgTestPackage("""<draw:connector svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
+    let caption               = odgTestPackage("""<draw:caption svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><text:p>Callout</text:p></draw:caption>""")
+    let measure               = odgTestPackage("""<draw:measure svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
     let gradient              = odgTestPackage("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
           <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
@@ -210,9 +244,10 @@ using Core, Gui, Viewers
     let regularPolygonDrawing = expect Odg.load(regularPolygon)
     let sceneDrawing          = expect Odg.load(scene)
     let unknownShapeDrawing   = expect Odg.load(unknownShape)
-    let stretchedDrawing      = expect Odg.load(stretched)
     let polylineDrawing       = expect Odg.load(polyline)
     let connectorDrawing      = expect Odg.load(connector)
+    let captionDrawing        = expect Odg.load(caption)
+    let measureDrawing        = expect Odg.load(measure)
     let gradientDrawing       = expect Odg.load(gradient)
     let advancedPaintDrawing  = expect Odg.load(advancedPaint)
     let groupDrawing          = expect Odg.load(grouped)
@@ -220,9 +255,10 @@ using Core, Gui, Viewers
     let regularPolygonPage    = regularPolygonDrawing.slides[0]
     let scenePage             = sceneDrawing.slides[0]
     let unknownShapePage      = unknownShapeDrawing.slides[0]
-    let stretchedPage         = stretchedDrawing.slides[0]
     let polylinePage          = polylineDrawing.slides[0]
     let connectorPage         = connectorDrawing.slides[0]
+    let captionPage           = captionDrawing.slides[0]
+    let measurePage           = measureDrawing.slides[0]
     let gradientPage          = gradientDrawing.slides[0]
     let advancedPaintPage     = advancedPaintDrawing.slides[0]
     let groupPage             = groupDrawing.slides[0]
@@ -238,9 +274,6 @@ using Core, Gui, Viewers
     Swag.require(unknownShapePage.simplified and
                  unknownShapePage.shapes.count == 1 and
                  unknownShapePage.shapes[0].unsupported)
-    Swag.require(stretchedPage.simplified and
-                 stretchedPage.shapes.count == 1 and
-                 stretchedPage.shapes[0].unsupported)
     Swag.require(polylinePage.simplified and
                  polylinePage.shapes.count == 1 and
                  polylinePage.shapes[0].unsupported)
@@ -248,6 +281,14 @@ using Core, Gui, Viewers
     Swag.require(connectorPage.simplified and
                  connectorPage.shapes.count == 1 and
                  connectorPage.shapes[0].unsupported)
+    Swag.require(captionPage.simplified and
+                 captionPage.shapes.count == 1 and
+                 captionPage.shapes[0].unsupported and
+                 Utf8.contains(captionPage.shapes[0].plainText, "Callout"))
+    Swag.require(measurePage.simplified and
+                 measurePage.shapes.count == 1 and
+                 measurePage.shapes[0].unsupported and
+                 Utf8.contains(measurePage.shapes[0].html, "[Drawing or embedded content not shown]"))
     Swag.require(gradientPage.simplified and
                  gradientPage.shapes.count == 1 and
                  gradientPage.shapes[0].unsupported)

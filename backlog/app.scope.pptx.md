@@ -31,15 +31,15 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.008 — Identify omitted and inert presentation content
 
-- Evidence: unsupported geometry currently sets a slide-level simplified flag, which does not tell readers whether a SmartArt object, effect, media object, external link, or other content was omitted. PowerPoint and Impress document transitions, animations, audio/video, and linked content beyond this static viewer's current behavior.
-- Next: inventory encountered unsupported OOXML constructs and surface concise per-slide omission details; keep animation, media playback, external actions, and macros inert until each has a deliberate safety and product contract.
+- Evidence: unsupported geometry currently sets a slide-level simplified flag, which does not tell readers whether a SmartArt object, effect, media object, external link, or other content was omitted. LibreOffice renders the two WMF previews on “Graph Data” in the CC BY 4.0 `viewer.chap2-data.pptx`; SwagScope reports two omitted images and shows readable text in its simplified view. PowerPoint and Impress document transitions, animations, audio/video, and linked content beyond this static viewer's current behavior.
+- Next: inventory encountered unsupported OOXML constructs and surface concise per-slide omission details; add a bounded static WMF preview path if it can be kept inert. Keep animation, media playback, external actions, and macros inert until each has a deliberate safety and product contract.
 - Done when: a reader can identify which visible content was omitted on each simplified slide, active content is never executed implicitly, and the viewer clearly states its static-reading limits.
 - Related: app.scope.pptx.002, app.scope.pptx.006
 
 ### app.scope.pptx.009 — Preserve table cell formatting and merges
 
-- Evidence: static DrawingML tables retain bounded rows, authored row heights, cell text, basic borders, direct solid cell fills, horizontal `gridSpan` merges, and vertical `rowSpan`/`vMerge` merges through HTML `colspan`/`rowspan`. Common first-row, first-column, and horizontal-band table styles resolve from `tableStyles.xml`. Impress comparison of the openly licensed `viewer.chap2-data.pptx` confirms the four visible tables on “Minkowski Distances” now keep their authored placement and fit without overlap. Cell image fills, authored column proportions, and legacy continuation-cell `hMerge` remain unsupported; unsupported merges preserve text and mark the slide simplified.
-- Next: preserve grid column widths and common table-style header/banding roles with visual fixtures, and add coverage for legacy `hMerge` where safely recoverable.
+- Evidence: static DrawingML tables retain bounded rows, authored row heights and column proportions, cell text, basic borders, direct solid cell fills, images in cells, horizontal `gridSpan` merges, and vertical `rowSpan`/`vMerge` merges through HTML `colspan`/`rowspan`. Common first-row, first-column, and horizontal-band table styles resolve from `tableStyles.xml`. Impress comparison of the openly licensed `viewer.chap2-data.pptx` confirms the four visible tables and their cell previews on “Minkowski Distances” now keep their authored placement, styling, and proportions without overlap. Legacy continuation-cell `hMerge` remains unsupported; unsupported merges preserve text and mark the slide simplified.
+- Next: add coverage for legacy `hMerge` where safely recoverable, then compare additional authored table-style families with Impress.
 - Done when: ordinary table widths, header/banding colors, and DrawingML merge forms retain their authored structure, while unsupported table effects remain readable and named.
 - Related: app.scope.pptx.008
 

@@ -101,6 +101,7 @@ private impl Reader
         result.lineWidth   = paint.lineWidth
         result.inset       = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
         result.centered    = paint.centered == .On
+        result.bottomed    = paint.bottomed == .On
         result.textAlign   = paint.textAlign
         result.unsupported = result.unsupported or paint.limited
         if root.isElement("custom-shape")
@@ -125,10 +126,6 @@ private impl Reader
         else if root.isElement("ellipse") or root.isElement("circle")
         {
             result.ellipse = true
-            if root.isElement("ellipse") and Math.abs(width.value - height.value) > 0.1
-            {
-                result.unsupported = true
-            }
         }
         else if not root.isElement("frame") and
                 not root.isElement("rect") and
@@ -168,6 +165,41 @@ private impl Reader
             {
                 if token.isElement("image")
                 {
+                    if let value = token.attribute("image-opacity")
+                    {
+                        if value != "100%"
+                        {
+                            result.unsupported = true
+                        }
+                    }
+
+                    if let value = token.attribute("color-mode")
+                    {
+                        if value != "standard"
+                        {
+                            result.unsupported = true
+                        }
+                    }
+
+                    if let value = token.attribute("gamma")
+                    {
+                        if value != "100%"
+                        {
+                            result.unsupported = true
+                        }
+                    }
+
+                    for name in ["luminance", "contrast", "red", "green", "blue"]
+                    {
+                        if let value = token.attribute(name)
+                        {
+                            if value != "0%"
+                            {
+                                result.unsupported = true
+                            }
+                        }
+                    }
+
                     paths.add(String.from(token.attribute("href") orelse ""))
                     mediaTypes.add(String.from(token.attribute("mime-type") orelse ""))
                     inlineData.add(String{})

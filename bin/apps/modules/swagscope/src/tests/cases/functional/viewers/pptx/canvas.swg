@@ -120,12 +120,14 @@ using Core, Gui, Gui.Testing, Viewers
     let graph = ref deck.slides[15]
     Swag.require(Utf8.contains(graph.title, "Graph Data"))
     Swag.require(Utf8.contains(graph.readingHtml(), "Generic graph and HTML Links"))
-    Swag.require(graph.simplified)
+    Swag.require(graph.simplified and graph.omittedImages == 2)
 
     let distances = ref deck.slides[52]
     Swag.require(Utf8.contains(distances.title, "Minkowski"))
     var tables = 0_u32
     var styledTables = 0_u32
+    var imageTables = 0_u32
+    var sizedTables = 0_u32
     for shape in distances.shapes where Utf8.contains(shape.html, "<table")
     {
         tables += 1
@@ -133,9 +135,19 @@ using Core, Gui, Gui.Testing, Viewers
         {
             styledTables += 1
         }
+
+        if Utf8.contains(shape.html, "data:image/png;base64,")
+        {
+            imageTables += 1
+        }
+
+        if Utf8.contains(shape.html, "<colgroup><col style=\"width:")
+        {
+            sizedTables += 1
+        }
     }
 
-    Swag.require(tables == 4 and styledTables == 4 and not distances.simplified)
+    Swag.require(tables == 4 and styledTables == 4 and imageTables == 3 and sizedTables == 4 and not distances.simplified)
 }
 
 
@@ -180,6 +192,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(transformed.canvasHtml(960, 720), "rotate(90.00deg) scaleX(-1)"))
     let oversizedRotation = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm rot="21600001"/></p:spPr></p:sp>""", ref theme)
     Swag.require(oversizedRotation.unsupported)
+    let bottomAligned = expect Pptx.SlidePage.parse("""<p:sld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p><a:r><a:t>Bottom</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>""", ref theme)
+    Swag.require(bottomAligned.shapes[0].bottomed and not bottomAligned.shapes[0].centered)
+    Swag.require(Utf8.contains(bottomAligned.canvasHtml(960, 720), "justify-content:flex-end;"))
 }
 
 // DrawingML tint and shade transforms preserve the authored RGB channels at OOXML precision.

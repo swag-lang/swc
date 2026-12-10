@@ -25,6 +25,10 @@ struct Texts
     ui_FilterNext:         string = "Next values"
     ui_FilterEmpty:        string = "No matching values."
     ui_GoToCell:           string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
+    ui_GoToPivot:          string = "Go to Pivot Table %"
+    ui_PivotTable:         string = "Saved pivot table"
+    ui_PivotRow:           string = "Row field"
+    ui_PivotValue:         string = "Value field"
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"
     ui_Name:               string = "Workbook"
     ui_Previous:           string = "Previous Sheet"

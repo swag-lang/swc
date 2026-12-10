@@ -1202,6 +1202,72 @@ namespace InstructionCombine
         }
     }
 
+    namespace
+    {
+        // Whether the value holds nothing above its low `bits` bits: a load that zero-extends a
+        // byte or a word of at most that width, reached through plain copies of the register.
+        bool valueIsZeroAbove(const Context& ctx, const uint32_t valueId, const uint32_t bits, const uint32_t depth)
+        {
+            if (depth >= 4)
+                return false;
+            const MicroSsaState::ValueInfo* value = ctx.ssa->valueInfo(valueId);
+            if (!value || value->isPhi())
+                return false;
+            const MicroInstr* inst = ctx.storage->ptr(value->instRef);
+            if (!inst)
+                return false;
+            const MicroInstrOperand* ops = inst->ops(*ctx.operands);
+            if (!ops)
+                return false;
+            const auto widensTo32 = [bits](const MicroOpBits dstBits, const MicroOpBits srcBits) {
+                return (dstBits == MicroOpBits::B32 || dstBits == MicroOpBits::B64) && getNumBits(srcBits) <= bits;
+            };
+            switch (inst->op)
+            {
+                case MicroInstrOpcode::LoadZeroExtRegMem:
+                case MicroInstrOpcode::LoadZeroExtRegReg:
+                    return ops[0].reg == value->reg && widensTo32(ops[2].opBits, ops[3].opBits);
+                case MicroInstrOpcode::LoadZeroExtAmcRegMem:
+                    return ops[0].reg == value->reg && widensTo32(ops[3].opBits, ops[4].opBits);
+                case MicroInstrOpcode::LoadRegReg:
+                {
+                    if (ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualInt())
+                        return false;
+                    const auto source = ctx.ssa->reachingDef(ops[1].reg, value->instRef);
+                    return source.valid() && valueIsZeroAbove(ctx, source.valueId, bits, depth + 1);
+                }
+                default:
+                    return false;
+            }
+        }
+
+        // `shr s, n, b8 ; zext d, s, b64 <- b8` on a byte that a zero-extending load produced:
+        // the register above the byte is already clear, so the shift runs at 32 bits, writes the
+        // whole register and the extension is a copy. This is how `token >> 4` lowers.
+        bool tryWidenNarrowShiftBeforeExtend(Context& ctx, const MicroInstrRef ref, const MicroReg dst, const MicroReg src, const MicroOpBits srcBits, const MicroSsaState::ReachingDef& reaching)
+        {
+            if (reaching.isPhi || !reaching.inst || (srcBits != MicroOpBits::B8 && srcBits != MicroOpBits::B16))
+                return false;
+            const MicroInstrOperand* shiftOps = reaching.inst->ops(*ctx.operands);
+            if (reaching.inst->op != MicroInstrOpcode::OpBinaryRegImm || !shiftOps || shiftOps[0].reg != src || shiftOps[1].opBits != srcBits ||
+                shiftOps[2].microOp != MicroOp::ShiftRight || shiftOps[3].hasWideImmediateValue() || shiftOps[3].valueU64 >= getNumBits(srcBits))
+                return false;
+            const MicroSsaState::ReachingDef input = ctx.ssa->reachingDef(src, reaching.instRef);
+            if (!input.valid() || !valueIsZeroAbove(ctx, input.valueId, getNumBits(srcBits), 0))
+                return false;
+            if (!ctx.areCpuFlagsDeadAfter(reaching.instRef) || !ctx.claimAll({ref, reaching.instRef}))
+                return false;
+
+            MicroInstrOperand wideOps[4];
+            for (uint8_t i = 0; i < 4; ++i)
+                wideOps[i] = shiftOps[i];
+            wideOps[1].opBits = MicroOpBits::B32;
+            ctx.emitRewrite(reaching.instRef, MicroInstrOpcode::OpBinaryRegImm, wideOps);
+            emitExtendAsCopy(ctx, ref, dst, src);
+            return true;
+        }
+    }
+
     bool tryDropRedundantZeroExtend(Context& ctx, MicroInstrRef ref, const MicroInstr& inst)
     {
         if (ctx.isClaimed(ref) || !ctx.ssa)
@@ -1234,7 +1300,7 @@ namespace InstructionCombine
         if (dword && !valueIsZeroExtended32(ctx, reaching.valueId, visited, 0))
             return false;
         if (narrow && !isWholeRegisterBitCount(ctx, reaching))
-            return false;
+            return tryWidenNarrowShiftBeforeExtend(ctx, ref, dst, src, srcBits, reaching);
 
         // The copy reads the whole register, so the definition that clears it
         // must not be narrowed in the same sweep.

@@ -1049,6 +1049,33 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `fib` is within 10% of gcc -O2 with the call made at run time, or its code is
   shown to need whole-body self-inlining that no ordinary function should pay for.
 
+### compiler.optimization.175 — Bring the LZ4 block decoder to liblz4's instruction count
+
+- Evidence: decoding a 24 MB source-text corpus (2.19M sequences, 89% of them short enough for
+  the fast path) executes 125M instructions per pass in `Lz4.decodeBlock`, 57 per sequence,
+  against 94M for `LZ4_decompress_safe` from liblz4 1.9 (43 per sequence, gcc -O2 harness, same
+  raw block, callgrind and cachegrind). The same pass takes 15-20% longer than liblz4 on a
+  pinned core. The fast path is about 45 instructions. It reloads the four slice-header fields
+  (`buffer.buffer`, `buffer.count`, `output.buffer`, `output.count`) on every sequence, because
+  the stores to the output may alias the caller-owned headers, and it lowers `token >> 4` on
+  a `u8` as `mov; shr` at 8 bits then `movzx`.
+- Rejected: reading the four header fields into locals once (-0.8% instructions); it is not the
+  cost. Do not retry it.
+- Evidence: per-address callgrind attributes about 90M of the 125M to the fast path (46
+  instructions per fast sequence) and 35M to the 11% of sequences that leave it (they call
+  `Memory.copy` and `copyLzMatch`), so the fast path is the larger part of the gap.
+- Done: a byte `shr` of a zero-extended load now runs at 32 bits without the `movzx` (125M to
+  122.5M instructions per pass). The fast path is about 45 instructions; the frame store of
+  `matchLength` on every iteration (a spill kept for the slow path) and the copy of
+  `literalLength` remain.
+- Next: compare the fast path with liblz4's instruction by instruction (three bounds checks, the
+  18-byte copy as two `u64` and one `u16` move, register copies of the mutable `literalLength` and
+  `matchLength`). Check whether the byte-width shift and zero-extend pair recurs in other
+  byte-parsing loops before adding a rule for it; across `core` it appears 185 times.
+- Done when: the LZ4 default and compact decoders are within 5% of liblz4 on the text corpus,
+  or the remaining gap is attributed to a named mechanism.
+- Related: compiler.optimization.022.
+
 ### compiler.optimization.174 — Save registers only on the paths that need them on Windows
 
 - Evidence: on Linux the prologue now moves below an entry test whose early return needs neither

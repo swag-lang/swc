@@ -20,14 +20,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   Unsupported formats keep the stored value and a notice; unsupported visual effects are labelled
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
-  confirm this precedence. Unsaved blank regions still have no inherited paint. Exact named
-  font matching remains absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
+  confirm this precedence. The grid paints inherited fills and borders for absent cells in its
+  displayed range. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
-  Cover named font matching, rectangular selection and sheet-qualified addresses with producer
-  fixtures.
+- Next: cover rectangular selection and sheet-qualified addresses with producer fixtures.
   Cover additional workbook locales. Keep unsupported codes explicit.
   Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
   a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
@@ -38,3 +36,25 @@ Reading and inspecting Excel workbooks in XLSX format.
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
+
+
+### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
+
+- Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+  has 18 sheets and 42 rules. The Quarters sheet uses eight icon-set rules beyond the
+  traffic-light example in Regional sales. The Banded rows and Compare to totals sheets
+  use formula-based formatting rules.
+- Next: compare additional icon families, differential styles and formula-based conditions.
+  Report omitted rules while keeping arbitrary workbook formulas inert.
+- Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
+
+### app.scope.xlsx.003 — Expose saved pivot table controls
+
+- Evidence: Apache POI's [LIBRE_OFFICE-116306-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-116306-0.xlsx)
+  opens on `Documents Analysis`, with a saved pivot table at `A1:O31`. Scope shows the cached
+  worksheet cells including the single `Row Labels` column. Calc exposes the pivot field headers
+  and filter controls, and lays out the row fields in separate columns.
+- Next: use the saved pivot metadata to determine which field controls can operate on cached
+  results. Preserve the worksheet layout and keep workbook formulas inert.
+- Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
+  aggregation reported explicitly.

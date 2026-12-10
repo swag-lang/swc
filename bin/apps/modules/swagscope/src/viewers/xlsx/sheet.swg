@@ -19,10 +19,11 @@ struct Cell
 
 struct Row
 {
-    index:  u32
-    height: f32 = 20
-    hidden: bool
-    cells:  Array!{Cell}
+    index:        u32
+    height:       f32 = 20
+    hidden:       bool
+    defaultStyle: u32 = Swag.U32.Max
+    cells:        Array!{Cell}
 }
 
 struct Column
@@ -30,6 +31,7 @@ struct Column
     width:    f32 = 64
     hidden:   bool
     authored: bool
+    style:    u32
 }
 
 struct Address
@@ -125,6 +127,8 @@ struct Sheet
     pictures:         Array!{WorksheetPicture}
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
+    visualRules:      Array!{VisualRule}
+    pivots:           Array!{SavedPivot}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}
     defaultRowHeight: f32  = 20
@@ -190,6 +194,22 @@ impl Sheet
         }
 
         return first
+    }
+
+    mtd const styleAt(address: Address)->u32
+    {
+        if let cell = .cellAt(address)
+        {
+            return cell.style
+        }
+
+        let index = .findRow(address.row)
+        if index < .rows.count and .rows[index].index == address.row and .rows[index].defaultStyle != Swag.U32.Max
+        {
+            return .rows[index].defaultStyle
+        }
+
+        return .columns[address.column].style
     }
 
     mtd const cellAt(address: Address)->maybe *const Cell

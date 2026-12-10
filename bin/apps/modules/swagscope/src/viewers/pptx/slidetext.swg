@@ -126,6 +126,9 @@ impl SlideText
         var previousAutoNum             = false
         var previousAutoNumType: String
         var nextAutoNumValue            = 1_u32
+        var bulletFont:           String
+        var bulletColor:          String
+        var inBulletColor                 = false
         var inRun                       = false
         var runStyle:            RunStyle
         var inRunProperties             = false
@@ -151,6 +154,8 @@ impl SlideText
                     currentAutoNum = false
                     currentAutoNumType.clear()
                     currentAutoNumValue = 0
+                    bulletFont.clear()
+                    bulletColor.clear()
                 }
                 else if inParagraph and token.isElement("pPr")
                 {
@@ -169,14 +174,45 @@ impl SlideText
                         alignment = "justify"
                     }
                 }
+                else if inParagraphProperties and token.isElement("buFont")
+                {
+                    bulletFont = String.from(token.attribute("typeface") orelse "")
+                }
+                else if inParagraphProperties and token.isElement("buClr")
+                {
+                    inBulletColor = not token.empty
+                }
+                else if inBulletColor and token.isElement("srgbClr")
+                {
+                    let value = token.attribute("val") orelse ""
+                    if Package.isRgbHex(value)
+                    {
+                        bulletColor = String.from(value)
+                    }
+                }
                 else if inParagraphProperties and token.isElement("buChar")
                 {
-                    let value = token.attribute("char") orelse "•"
+                    var value = String.from(token.attribute("char") orelse "•")
+                    if bulletFont == "Wingdings" and value == "§"
+                    {
+                        value = "▪"
+                    }
+
                     if value.count > 0 and value.count <= 8
                     {
                         result.plainText += value
                         result.plainText += " "
+                        if not bulletColor.isEmpty()
+                        {
+                            paragraph += Format.toString("<span style=\"color:#%;\">", bulletColor)
+                        }
+
                         Package.appendHtmlEscaped(ref paragraph, value)
+                        if not bulletColor.isEmpty()
+                        {
+                            paragraph += "</span>"
+                        }
+
                         paragraph += " "
                     }
                 }
@@ -393,6 +429,10 @@ impl SlideText
                 else if token.isElement("solidFill")
                 {
                     inRunFill = false
+                }
+                else if token.isElement("buClr")
+                {
+                    inBulletColor = false
                 }
                 else if token.isElement("srgbClr") or token.isElement("schemeClr")
                 {

@@ -225,11 +225,21 @@ using Core, Gui, Gui.Testing, Viewers
     let noise = ref deck.slides[23]
     Swag.require(Utf8.contains(noise.title, "Noise") and not noise.simplified)
     var arrows = 0_u32
+    var blueSquareBullets = 0_u32
     for shape in noise.shapes where shape.rightArrow
     {
         arrows += 1
         Swag.require(shape.textColor == "FFFFFF")
         Swag.require(Utf8.contains(shape.html, "Noisy measurement"))
+    }
+
+    for shape in noise.shapes where Utf8.contains(shape.plainText, "Find less noisy data")
+    {
+        blueSquareBullets += 1
+        Swag.require(Utf8.contains(shape.plainText, "▪ Find less noisy data"))
+        Swag.require(Utf8.contains(shape.plainText, "▪ Sometimes we can de-noise"))
+        Swag.require(not Utf8.contains(shape.html, "§"))
+        Swag.require(Utf8.contains(shape.html, "<span style=\"color:#0C7B9C;\">▪</span>"))
     }
 
     var pictures = 0_u32
@@ -239,7 +249,7 @@ using Core, Gui, Gui.Testing, Viewers
         Swag.require(Utf8.contains(shape.html, "data:image/png;base64,"))
     }
 
-    Swag.require(arrows == 1 and pictures == 2 and noise.omittedImages == 0)
+    Swag.require(arrows == 1 and blueSquareBullets == 1 and pictures == 2 and noise.omittedImages == 0)
     let canvas = noise.canvasHtml(deck.width, deck.height)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 20%,68% 20%,68% 0,100% 50%"))
 }

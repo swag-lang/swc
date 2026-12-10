@@ -1064,6 +1064,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: per-address callgrind attributes about 90M of the 125M to the fast path (46
   instructions per fast sequence) and 35M to the 11% of sequences that leave it (they call
   `Memory.copy` and `copyLzMatch`), so the fast path is the larger part of the gap.
+- Done: a byte `shr` of a zero-extended load now runs at 32 bits without the `movzx` (125M to
+  122.5M instructions per pass). The fast path is about 45 instructions; the frame store of
+  `matchLength` on every iteration (a spill kept for the slow path) and the copy of
+  `literalLength` remain.
 - Next: compare the fast path with liblz4's instruction by instruction (three bounds checks, the
   18-byte copy as two `u64` and one `u16` move, register copies of the mutable `literalLength` and
   `matchLength`). Check whether the byte-width shift and zero-extend pair recurs in other

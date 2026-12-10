@@ -112,6 +112,26 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(hasBlankParagraphs)
 }
 
+// Real slide annotation braces retain their preset geometry and theme stroke.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let dataMatrix = ref deck.slides[12]
+    Swag.require(Utf8.contains(dataMatrix.title, "Data Matrix"))
+    var braces = 0_u32
+    var horizontalBraces = 0_u32
+    for shape in dataMatrix.shapes
+    {
+        braces += shape.rightBrace ? 1 : 0
+        horizontalBraces += shape.rightBrace and (shape.rotation == 90 or shape.rotation == 270 or shape.rotation == -90 or shape.rotation == -270) ? 1 : 0
+    }
+
+    Swag.require(braces == 2 and horizontalBraces == 1 and not dataMatrix.simplified)
+    let canvas = dataMatrix.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(100% 0,86% 4%"))
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 100%,4% 86%"))
+}
+
 // The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
 #test
 {

@@ -33,6 +33,7 @@ struct Grid
     validationHot:        bool
     validationPressed:    bool
     pressedShapeLink:     u64 = Swag.U64.Max
+    pressedCellLink:      Address = UnsetWorksheetAddress
     validationSheets:     [..] const Sheet = []
     validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
@@ -40,7 +41,7 @@ struct Grid
     richText:             [..] const CellRichText = []
     pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
-    sigShapeLink:         SigArray!{func||(*Wnd, string)}
+    sigDocumentLink:      SigArray!{func||(*Wnd, string, bool)}
     sigFilterChanged:     SigArray!{func||(*Wnd)}
     sigPivotStatus:       SigArray!{func||(*Wnd, u64, u32)}
     sigPivotPage:         SigArray!{func||(*Wnd, u64, [..] const u32, bool)}
@@ -1287,6 +1288,24 @@ impl Grid
             row = next
         }
     }
+    private mtd openCellLink(address: Address)->bool
+    {
+        let sheet = .sheet
+        if not sheet
+        {
+            return false
+        }
+
+        if let link = sheet.hyperlinkAt(address)
+        {
+            .sigDocumentLink.call(me, link.target, link.external)
+            return true
+        }
+
+        return false
+    }
+
+    mtd openSelectedLink()->bool => .hasSelection and .openCellLink(.selected)
 }
 
 impl IWnd for Grid
@@ -1350,6 +1369,14 @@ impl IWnd for Grid
                 return
             }
 
+            if hit.found and evt.modifiers.has(.Control) and .sheet!.hyperlinkAt(hit.address)
+            {
+                .pressedCellLink = hit.address
+                .setFocus()
+                .captureMouse()
+                return
+            }
+
             if hit.found
             {
                 .selectAddress(hit.address, reveal: false, extend: evt.modifiers.has(.Shift))
@@ -1382,7 +1409,20 @@ impl IWnd for Grid
             if pressed == .pictures.shapeLinkAt(me, local)
             {
                 let target = .sheet!.pictures[pressed].shape.link.toString()
-                .sigShapeLink.call(me, target)
+                .sigDocumentLink.call(me, target, false)
+            }
+
+        case .Released where evt.button == .Left and .pressedCellLink != UnsetWorksheetAddress:
+            let pressed = .pressedCellLink
+            .pressedCellLink = UnsetWorksheetAddress
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
+            if hit.found and hit.address == pressed
+            {
+                discard .openCellLink(pressed)
             }
 
         case .Released where evt.button == .Left and .selecting:
@@ -1452,6 +1492,11 @@ impl IWnd for Grid
         if not .hasHeaders() or evt.kind != .Pressed
         {
             evt.accepted = false
+            return
+        }
+
+        if evt.modifiers == .Control and evt.key == .Return and .openSelectedLink()
+        {
             return
         }
 

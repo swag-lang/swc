@@ -93,9 +93,10 @@ EPUB book navigation, layout, and reading position.
   `rendition:orientation`, plus each spine item's `page-spread-left/right/center` hint. Parser
   fixtures cover text and attribute metadata, RTL progression, and conflicting side hints; the
   pure planner pairs hinted fixed pages by progression and declared spread preference. Tests cover
-  LTR/RTL ordering, disabled/portrait spreads, reflowable boundaries, centered pages and odd tails.
-  The panel does not yet render pairs or identify solo covers. Readium has a fixed two-page
-  spread model, while this reader still presents one spine item at a time. The [EPUB 3.2 package
+  LTR/RTL ordering, disabled/portrait spreads, reflowable boundaries, centered pages, odd tails and
+  the first unhinted fixed page centered alone. The panel does not yet render pairs. Readium has a
+  fixed two-page spread model, while this reader still presents one spine item at a time. The [EPUB
+  3.2 package
   specification](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
   defines this metadata. Readium's
   [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
@@ -115,9 +116,8 @@ EPUB book navigation, layout, and reading position.
   placement, so vertical CJK EPUB typography cannot currently follow the [CSS Writing Modes 3
   model](https://www.w3.org/TR/css-writing-modes-3/).
 - Next: integrate the planner into a separate left/right display pair while keeping search,
-  navigation, resume and history tied to logical spine positions. Resolve solo-cover detection and
-  per-spine rendition refinements, then cover forced landscape, cover pages, and deep links with
-  tests and goldens. Extend
+  navigation, resume and history tied to logical spine positions. Add a first-page offset preference,
+  read per-spine rendition refinements, and cover deep links with tests and goldens. Extend
   CSS background images with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
   package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
   `@font-face` support against EPUB

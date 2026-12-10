@@ -6,7 +6,7 @@ using Core
 // Defaults apply only when a cell has no explicit XF. Keep wide empty declarations sparse.
 struct SheetStyleDefaults
 {
-    columns: [512]u32
+    columns: Array!{u32}
 }
 
 impl SheetStyleDefaults
@@ -25,7 +25,7 @@ impl SheetStyleDefaults
             }
 
             declarations += 1
-            if declarations > 16384
+            if declarations > WorksheetColumnCount
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }
@@ -39,13 +39,18 @@ impl SheetStyleDefaults
             let style = catch StrConv.toU32(value) { fail Errors.InvalidFormatError{texts().err_Invalid} }
             let first = catch StrConv.toU64(token.attribute("min") orelse "") orelse 0
             let last  = catch StrConv.toU64(token.attribute("max") orelse "") orelse 0
-            if not first or last < first or last > 16384
+            if not first or last < first or last > WorksheetColumnCount
             {
                 fail Errors.InvalidFormatError{texts().err_Invalid}
             }
 
+            if last > result.columns.count
+            {
+                result.columns.resize(last)
+            }
+
             var column = first - 1
-            while column < last and column < result.columns.count
+            while column < last
             {
                 result.columns[column] = style
                 column += 1

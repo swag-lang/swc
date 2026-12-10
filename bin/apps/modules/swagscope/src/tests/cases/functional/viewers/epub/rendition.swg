@@ -51,32 +51,32 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     var chapters: Array!{Epub.Chapter}
     var first: Epub.Chapter
     first.renditionLayout = .PrePaginated
-    first.pageSpreadSide = .Right
+    first.pageSpreadSide = .Left
     chapters.add(#move first)
     var second: Epub.Chapter
     second.renditionLayout = .PrePaginated
-    second.pageSpreadSide = .Left
+    second.pageSpreadSide = .Right
     chapters.add(#move second)
     var third: Epub.Chapter
     third.renditionLayout = .PrePaginated
-    third.pageSpreadSide = .Right
+    third.pageSpreadSide = .Left
     chapters.add(#move third)
 
     let ltr = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Auto, true)
-    Swag.require(ltr.count == 2 and ltr[0].left == 1 and ltr[0].right == 0)
-    Swag.require(ltr[1].single == 2 and ltr[1].singleSide == .Right)
+    Swag.require(ltr.count == 2 and ltr[0].left == 0 and ltr[0].right == 1)
+    Swag.require(ltr[1].single == 2 and ltr[1].singleSide == .Left)
 
     var rtlChapters: Array!{Epub.Chapter}
     var left: Epub.Chapter
     left.renditionLayout = .PrePaginated
-    left.pageSpreadSide = .Left
+    left.pageSpreadSide = .Right
     rtlChapters.add(#move left)
     var right: Epub.Chapter
     right.renditionLayout = .PrePaginated
-    right.pageSpreadSide = .Right
+    right.pageSpreadSide = .Left
     rtlChapters.add(#move right)
     let rtl = Epub.planSpreads(rtlChapters.toSlice(), .RightToLeft, .Auto, true)
-    Swag.require(rtl.count == 1 and rtl[0].left == 0 and rtl[0].right == 1)
+    Swag.require(rtl.count == 1 and rtl[0].left == 1 and rtl[0].right == 0)
 }
 
 // Spread preference and reflowable boundaries keep unrelated spine items out of fixed pairs.
@@ -85,17 +85,20 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     var pairChapters: Array!{Epub.Chapter}
     var first: Epub.Chapter
     first.renditionLayout = .PrePaginated
+    first.pageSpreadSide = .Left
     pairChapters.add(#move first)
     var second: Epub.Chapter
     second.renditionLayout = .PrePaginated
+    second.pageSpreadSide = .Right
     pairChapters.add(#move second)
 
     let noSpread = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .None, true)
-    Swag.require(noSpread.count == 2 and noSpread[0].single == 0 and noSpread[1].single == 1)
+    Swag.require(noSpread.count == 2 and noSpread[0].single == 0 and noSpread[0].singleSide == .Left and
+                 noSpread[1].single == 1 and noSpread[1].singleSide == .Right)
     let landscape = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Landscape, true)
-    Swag.require(landscape.count == 1 and landscape[0].left == 1 and landscape[0].right == 0)
+    Swag.require(landscape.count == 1 and landscape[0].left == 0 and landscape[0].right == 1)
     let portrait = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, false)
-    Swag.require(portrait.count == 1 and portrait[0].left == 1 and portrait[0].right == 0)
+    Swag.require(portrait.count == 1 and portrait[0].left == 0 and portrait[0].right == 1)
     let portraitOnly = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, true)
     Swag.require(portraitOnly.count == 2 and portraitOnly[0].single == 0)
 
@@ -130,7 +133,19 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 
     let plan = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Auto, true)
     Swag.require(plan.count == 2 and plan[0].single == 0 and plan[0].singleSide == .Center)
-    Swag.require(plan[1].single == Swag.U64.Max and plan[1].left == 2 and plan[1].right == 1)
+    Swag.require(plan[1].single == Swag.U64.Max and plan[1].left == 1 and plan[1].right == 2)
+
+    var coverPages: Array!{Epub.Chapter}
+    for 2
+    {
+        var chapter: Epub.Chapter
+        chapter.renditionLayout = .PrePaginated
+        coverPages.add(#move chapter)
+    }
+
+    let coverPlan = Epub.planSpreads(coverPages.toSlice(), .LeftToRight, .Auto, true)
+    Swag.require(coverPlan.count == 2 and coverPlan[0].single == 0 and coverPlan[0].centered and
+                 coverPlan[1].single == 1)
 }
 
 // A refined rendition value does not replace the reflowable package default or automatic progression.

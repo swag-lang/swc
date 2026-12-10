@@ -237,3 +237,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   Scope retains the authored slice gradients and camera rotation, with small differences in size and title typography.
 - The regression checks three drawing gradient stops, the saved rotation and depth, the background fill,
   and the wall pixels. Exploded side faces and other three-dimensional chart types remain open.
+
+### app.scope.xlsx.019 — Render three-dimensional line ribbons
+
+- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show four gradient ribbons over ten categories on the dark green chart. Scope retains
+  their distinct depth positions and reads the saved worksheet values.
+- The regression checks camera settings, the absence of an explicitly disabled outline and both
+  visible ribbons. Perspective, automatic scaling and gridline styling still differ from Calc.

@@ -27,6 +27,7 @@ struct WorksheetChartSeries
     color:  u32
     outline: u32
     outlineWidth: f32
+    gradient: ChartGradient
     pointColors: Array!{u32}
     pointGradients: Array!{ChartPointGradient}
     explosions: Array!{u32}
@@ -66,6 +67,7 @@ struct WorksheetChart
     horizontal: bool
     area:       bool
     line:       bool
+    line3D:     bool
     reverseCategories: bool
     reverseValues: bool
     valueAxisTop: bool
@@ -626,6 +628,22 @@ impl WorksheetChart
             entry.curveWidth = references.paintStyle.lineWidth
             entry.color = references.paintStyle.line
         }
+        else if .line3D
+        {
+            entry.color = references.paintStyle.fill
+            entry.gradient = #move references.paintStyle.gradient
+            if not entry.gradient.stops.isEmpty()
+            {
+                entry.color = entry.gradient.stops[0].color.argb
+            }
+            else if not entry.color and themeIndex < ChartAccents.count
+            {
+                entry.color = drawingHexColor(theme.color(ChartAccents[themeIndex]))
+            }
+
+            entry.outline = references.paintStyle.line
+            entry.outlineWidth = references.paintStyle.lineWidth
+        }
         else if .line
         {
             entry.curveMarker = references.marker
@@ -769,10 +787,14 @@ impl WorksheetChart
                 {
                     plot = not token.empty
                 }
-                else if token.isElement("lineChart")
+                else if token.isElement("lineChart") or token.isElement("line3DChart")
                 {
-                    line = not token.empty and result.series.isEmpty()
-                    result.line = line
+                    if not token.empty and result.series.isEmpty()
+                    {
+                        line = true
+                        result.line = true
+                        result.line3D = token.isElement("line3DChart")
+                    }
                 }
                 else if line and token.isElement("marker")
                 {
@@ -849,7 +871,7 @@ impl WorksheetChart
                     result.columns    = direction == "col"
                     result.horizontal = direction == "bar"
                 }
-                else if (bar or area) and token.isElement("grouping")
+                else if (bar or area or (line and result.line3D)) and token.isElement("grouping")
                 {
                     switch token.attribute("val")
                     {
@@ -971,7 +993,7 @@ impl WorksheetChart
             }
             else if token.kind == .End
             {
-                if token.isElement("lineChart")
+                if token.isElement("lineChart") or token.isElement("line3DChart")
                 {
                     line = false
                 }
@@ -1086,7 +1108,7 @@ impl WorksheetChart
         bytes += .xAxis.title.count + .yAxis.title.count + .xAxis.format.code.count + .yAxis.format.code.count
         for ref series in .series
         {
-            bytes += (series.values.count + series.xValues.count) * #sizeof(f64)
+            bytes += (series.values.count + series.xValues.count) * #sizeof(f64) + series.gradient.stops.count * #sizeof(GradientStop)
             bytes += (series.pointColors.count + series.explosions.count) * #sizeof(u32) + series.pointGradients.count * #sizeof(ChartPointGradient)
             for ref gradient in series.pointGradients
             {
@@ -1097,7 +1119,7 @@ impl WorksheetChart
         return bytes
     }
 
-    private mtd const valueLabel(value: f64)->String
+    mtd const valueLabel(value: f64)->String
     {
         let stored = generalNumber(value)
         if .axisFormat.code.isEmpty()
@@ -1126,6 +1148,12 @@ impl WorksheetChart
             {
                 painter.drawRect(bounds, Color.fromArgb(.frame), .frameWidth)
             }
+        }
+
+        if .line3D
+        {
+            .paintRibbonChart(painter, bounds, labelFont, titleFont)
+            return
         }
 
         if .pie != .None

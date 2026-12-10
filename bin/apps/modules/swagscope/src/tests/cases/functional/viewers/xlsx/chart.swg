@@ -675,3 +675,58 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(top and front)
 }
+
+// A three-dimensional line chart draws each saved numeric series as a filled depth ribbon.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart>
+          <c:view3D><c:rotX val="15"/><c:rotY val="20"/></c:view3D>
+          <c:plotArea>
+            <c:line3DChart><c:grouping val="standard"/>
+              <c:ser><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="A63142"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>
+                <c:val><c:numLit><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numLit></c:val>
+              </c:ser>
+              <c:ser><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="326197"/></a:solidFill></c:spPr>
+                <c:val><c:numLit><c:pt idx="0"><c:v>7</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt><c:pt idx="2"><c:v>8</c:v></c:pt></c:numLit></c:val>
+              </c:ser>
+            </c:line3DChart><c:valAx><c:majorGridlines/></c:valAx>
+          </c:plotArea>
+        </c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.line3D and chart.depthAngle == 15 and chart.depthRotation == 20)
+    Swag.require(chart.series.count == 2 and chart.categories.count == 3 and chart.categories[2] == "3")
+    Swag.require(chart.series[0].color == 0xFFA63142 and chart.series[0].outline == 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let corner = grid.localToSurface(Math.Point{bounds.x + data.x, bounds.y + data.y})
+    let frame = host.render(window)
+
+    var red = 0_u64
+    var blue = 0_u64
+    for dy in 20 until cast(s32, bounds.height - 20)
+    {
+        for dx in 20 until cast(s32, bounds.width - 20)
+        {
+            let ink = frame.pixelColor(cast(s32, corner.x) + dx, cast(s32, corner.y) + dy).argb
+            if ink == 0xFFA63142
+            {
+                red += 1
+            }
+            else if ink == 0xFF326197
+            {
+                blue += 1
+            }
+        }
+    }
+
+    Swag.require(red > 300 and blue > 300)
+}

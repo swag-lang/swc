@@ -39,9 +39,10 @@ EPUB book navigation, layout, and reading position.
   outline and open their spine fragments; the outline's generic fragment matching can mark them
   while reading. EPUB 2/3 parser tests cover labels, local and external destinations and chapter
   binding; a complete EPUB viewer fixture covers the labels and destination. The EPUB declarations
-  do not currently drive a dedicated print-page control. Thorium's reading-location events also
-  report the nearest `epub:type="pagebreak"` or `role="doc-pagebreak"`; Swag currently relies on
-  `page-list` entries and does not read those inline page-break markers.
+  do not currently drive a dedicated print-page control. Thorium's
+  [reading-location events](https://github.com/edrlab/thorium-reader/blob/009e66a1c7d429e5be009ead25f4261e3f604a9e/src/r2-xxx-js/r2-navigator-js/electron/common/events.ts)
+  also report the nearest `epub:type="pagebreak"` or `role="doc-pagebreak"`; Swag currently relies
+  on `page-list` entries and does not read those inline page-break markers.
 - Next: compare the print-page list, inline page-break markers and active marking against competing
   readers and decide whether the existing outline is sufficient or a dedicated navigation
   affordance is needed.

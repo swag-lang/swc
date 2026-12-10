@@ -57,6 +57,17 @@ impl ViewerResumePoint
                 .progress = cast(f32, .page) / cast(f32, .pages - 1)
             }
 
+        case Viewers.Epub.Panel as view:
+            if view.view
+            {
+                .progress = view.view.readingProgress()
+                if view.isPaged()
+                {
+                    .pages = view.view.pageCount()
+                    .page  = view.view.currentPage()
+                }
+            }
+
         default:
             .progress = ViewerResumePoint.scrolledShare(unwrap session.view)
         }

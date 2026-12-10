@@ -48,12 +48,13 @@ impl LensEntries
     // `checked` row is the choice or the setting in force, and a `disabled` one shows faint and
     // cannot be chosen. Returns `null` when the query answers neither the row nor the viewer.
     // A stable `bindId` exposes the action for user key bindings and `defaultKey` records its chord.
+    // Set `answered` when the viewer has already resolved the query, as for a typed position.
     #[Swag.Discardable]
-    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "")->maybe *Lens.Entry
+    mtd add(title: string, icon: ThemeIcons, run: func||(), checked = false, disabled = false, shortcut: string = "", defaultKey: KeyShortcut = {}, bindId: WndId = "", answered = false)->maybe *Lens.Entry
     {
         // The row takes the answer of its title along, so the lens does not match it again.
         var found = Lens.match(.results.folded, title)
-        if not .labelAnswers and not found.matched
+        if not answered and not .labelAnswers and not found.matched
         {
             return null
         }

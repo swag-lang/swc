@@ -449,24 +449,75 @@ private impl Panel
         .grid?.selectAddress(address)
     }
 
-    // Answers `:` and a cell address, as `B12`, with that cell of the sheet in view; any other
-    // query with the commands of the workbook.
+    // Resolves a local or worksheet-qualified A1 address from the lens.
+    internal mtd const cellDestination(query: string)->{sheet: u64, address: Address, qualified: bool} fail
+    {
+        var result: #returntype
+        let text = Latin1.trim(query)
+        let delimiter = Utf8.lastIndexOf(text, '!'_rune)
+        var address = text
+        result.sheet = .sheet
+        if delimiter != Swag.U64.Max
+        {
+            let name = try decodeWorksheetName(text[until delimiter])
+            result.sheet = Swag.U64.Max
+            for index in .visible where Utf8.compare(.workbook.sheets[index].name, name, .UnicodeNoCase) == 0
+            {
+                result.sheet = index
+                break
+            }
+
+            result.qualified = true
+            address = text[delimiter + 1 to]
+        }
+
+        if result.sheet >= .workbook.sheets.count
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        var cleaned: String
+        var sawRow = false
+        for byte, index in address
+        {
+            if byte == '$'_u8
+            {
+                if index != 0 and (sawRow or not cleaned.count or index + 1 >= address.count or
+                                   not Latin1.isDigit(address[index + 1]))
+                {
+                    fail Errors.InvalidFormatError{}
+                }
+
+                sawRow = index != 0
+                continue
+            }
+
+            sawRow = sawRow or Latin1.isDigit(byte)
+            cleaned += Latin1.toUpper(byte)
+        }
+
+        result.address = try Address.parse(cleaned)
+        return result
+    }
+
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         if entries.results.prefix == .Line
         {
-            var typed = String.from(Latin1.trim(entries.query.toString()))
-            typed.makeUpper()
-            let address = catch Address.parse(typed.toString()) { return; }
-            if .sheet >= .workbook.sheets.count
+            let target = catch .cellDestination(entries.query.toString()) { return; }
+            let address = target.address
+            let index = target.sheet
+            let label = address.label()
+            let title = target.qualified ? Format.toString(texts().ui_GoToSheetCell, label, .workbook.sheets[index].name) :
+                                           Format.toString(texts().ui_GoToCell, label)
+            let entry = entries.add(title, .GoTo, func|view = me, address, index|()
             {
-                return
-            }
-
-            let entry = entries.add(Format.toString(texts().ui_GoToCell, address.label()), .GoTo, func|view = me, address|() { view.revealCell(address) })
+                view.showSheet(index)
+                view.revealCell(address)
+            }, answered: true)
             if entry
             {
-                entry.lead = address.label()
+                entry.lead = label
             }
 
             return

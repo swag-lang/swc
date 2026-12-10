@@ -10,7 +10,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   stay hidden until explicitly revealed. The native grid preserves declared column widths, row
   heights, sparse addresses, disjoint merged cells and hidden rows/columns; a separate command
   reveals hidden ranges. Cell selection, keyboard moves, copy and a theme-aware text view support
-  reading, and `:` with a cell address in the lens selects that cell. Only visible rows are
+  reading. In the lens, `:` selects a local or sheet-qualified A1 address. Only visible rows are
   painted, including million-row address spans. Authored frozen row and column panes now remain
   pinned above and beside the scrolling body. Direct and base
   XFs now retain font size/emphasis, colors, solid fills, common borders, alignment, wrapping and
@@ -25,8 +25,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: cover sheet-qualified addresses with producer fixtures.
-  Cover additional workbook locales. Keep unsupported codes explicit.
+- Next: cover additional workbook locales. Keep unsupported codes explicit.
   Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
   a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
   Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,
@@ -52,10 +51,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.003 — Expose saved pivot table controls
 
 - Evidence: Apache POI's [LIBRE_OFFICE-116306-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-116306-0.xlsx)
-  opens on `Documents Analysis`, with a saved pivot table at `A1:O31`. Scope shows the cached
-  worksheet cells including the single `Row Labels` column. Calc exposes the pivot field headers
-  and filter controls, and lays out the row fields in separate columns.
-- Next: use the saved pivot metadata to determine which field controls can operate on cached
-  results. Preserve the worksheet layout and keep workbook formulas inert.
+  opens on `Documents Analysis`, with `PivotTable2` at `A1:O31`. Scope shows the cached worksheet
+  cells including the single `Row Labels` column and lists the saved row and value fields in
+  document information. Calc shows separate filterable `Implementing Agent` and `Project Status`
+  row fields. The XLSX declares two row fields, 14 value fields and 8,121 cache records.
+- Next: check which saved field selections can be applied to cached rows and which require
+  recomputing counts, subtotals or totals. Preserve the worksheet layout and keep workbook
+  formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

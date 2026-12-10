@@ -75,11 +75,14 @@ EPUB book navigation, layout, and reading position.
   a link at the transformed document point.
   The HTML renderer recognizes the CSS `background-image` property but currently paints no image
   from that property, so fixed-layout EPUB pages that rely on CSS background artwork remain a
-  rendering gap; gradients and ordinary `<img>` elements do render. Readium/Thorium support fixed
-  a two-page spread model, while this reader still presents one spine item at a time and does not parse
-  `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`. Readium's spread
+  rendering gap; gradients and ordinary `<img>` elements do render. Readium has a fixed two-page
+  spread model, while this reader still presents one spine item at a time and does not parse
+  `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`, which the [EPUB 3.2
+  package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
+  defines. Readium's [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
-  alone. Thorium 3.5.0 also documents fixed-layout and mixed-layout improvements. Any restored
+  alone. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
+  also document fixed-layout and mixed-layout improvements. Any restored
   position belongs to Swag's app-owned state and must never be written back to
   the EPUB.
 - Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine

@@ -311,7 +311,10 @@ impl SlideText
                 }
                 else if inPicture and token.isElement("blip")
                 {
-                    pictureId = token.attribute("r:embed") orelse ""
+                    if let id = token.attribute("r:embed") orelse token.attribute("embed")
+                    {
+                        pictureId = String.from(id)
+                    }
                 }
                 else if inPicture and token.isElement("cNvPr")
                 {

@@ -28,6 +28,7 @@ struct SlideShape
     ellipse:          bool
     diamond:          bool
     triangle:         bool
+    rightArrow:       bool
     octagon:          bool
     rightBrace:       bool
     wedgeRectCallout: bool
@@ -35,6 +36,10 @@ struct SlideShape
     lineShape:        bool
     lineHead:         bool
     lineTail:         bool
+    cropLeft:         u32
+    cropTop:          u32
+    cropRight:        u32
+    cropBottom:       u32
     star5:            bool
     star4:            bool
     clipPolygon:      String
@@ -74,6 +79,7 @@ impl SlideShape
         var inLine       = false
         var inStyleLine  = false
         var inStyleFill  = false
+        var inStyleFont  = false
         var inFill       = false
         var inFillColor  = false
         var inText       = false
@@ -104,6 +110,25 @@ impl SlideShape
                 if token.isElement("pic")
                 {
                     result.picture = true
+                }
+
+                if result.picture and token.isElement("srcRect")
+                {
+                    result.cropLeft   = catch StrConv.toU32(token.attribute("l") orelse "0") orelse 0
+                    result.cropTop    = catch StrConv.toU32(token.attribute("t") orelse "0") orelse 0
+                    result.cropRight  = catch StrConv.toU32(token.attribute("r") orelse "0") orelse 0
+                    result.cropBottom = catch StrConv.toU32(token.attribute("b") orelse "0") orelse 0
+                    if result.cropLeft >= 100_000 or result.cropRight >= 100_000 or
+                       result.cropTop >= 100_000 or result.cropBottom >= 100_000 or
+                       result.cropLeft + result.cropRight > 99_000 or
+                       result.cropTop + result.cropBottom > 99_000
+                    {
+                        result.unsupported = true
+                        result.cropLeft = 0
+                        result.cropTop = 0
+                        result.cropRight = 0
+                        result.cropBottom = 0
+                    }
                 }
 
                 if token.isElement("cxnSp")
@@ -221,6 +246,7 @@ impl SlideShape
                     result.ellipse       = kind == "ellipse"
                     result.diamond       = kind == "diamond"
                     result.triangle      = kind == "triangle"
+                    result.rightArrow    = kind == "rightArrow"
                     result.octagon       = kind == "octagon"
                     result.rightBrace    = kind == "rightBrace"
                     result.wedgeRectCallout = kind == "wedgeRectCallout"
@@ -239,6 +265,7 @@ impl SlideShape
                        kind != "ellipse" and
                        kind != "diamond" and
                        kind != "triangle" and
+                       kind != "rightArrow" and
                        kind != "octagon" and
                        kind != "rightBrace" and
                        kind != "wedgeRectCallout" and
@@ -273,6 +300,14 @@ impl SlideShape
                 else if token.isElement("fillRef")
                 {
                     inStyleFill = not token.empty
+                }
+                else if token.isElement("fontRef")
+                {
+                    inStyleFont = not token.empty
+                }
+                else if inStyleFont and token.isElement("schemeClr")
+                {
+                    result.textColor = theme.color(token.attribute("val") orelse "")
                 }
                 else if inStyleLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
                 {
@@ -420,6 +455,10 @@ impl SlideShape
                 else if token.isElement("fillRef")
                 {
                     inStyleFill = false
+                }
+                else if token.isElement("fontRef")
+                {
+                    inStyleFont = false
                 }
             }
         }

@@ -106,7 +106,6 @@ vec4 sampleGradientStops(float t)
         return mix(color0, color1, u);
     }
 
-#ifndef SWAG_COMPACT_GRADIENTS
     if(gradientCount == 3)
     {
         float offset0 = gradientOffsetAt(0);
@@ -170,6 +169,7 @@ vec4 sampleGradientStops(float t)
         return gradientColorAt(3);
     }
 
+#ifndef SWAG_COMPACT_GRADIENTS
     if(gradientCount == 5)
     {
         float offset0 = gradientOffsetAt(0);

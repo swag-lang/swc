@@ -37,6 +37,21 @@ func footnoteEpub()->String
     return fileName
 }
 
+func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
+{
+    for 64 where not window.home.isLocallyVisible()
+    {
+        Swag.drainWork()
+        host.pump()
+        if window.startupTimer
+        {
+            host.fireTimer(window.startupTimer)
+        }
+    }
+
+    Swag.require(window.home.isLocallyVisible())
+}
+
 // Only marked links to real, non-spine XHTML note fragments enter the catalog.
 #test
 {
@@ -148,6 +163,20 @@ func footnoteEpub()->String
     let point = window.resumePoint(fileName)
     Swag.require(point != null and point.reading.epubChapter == 0 and
                  point.reading.epubSourceOffset == referrer.position.sourceByteOffset())
+
+    let offset = referrer.position.sourceByteOffset()
+    window.closeFile()
+    completeEpubHome(ref host, window)
+    window.home.openRow(0)
+    completeQueuedViewerFile(ref host, window)
+    for 64 where window.readingState.restoring
+    {
+        host.fireTimer(window.fileWatchTimer)
+    }
+
+    let resumed = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(resumed.resource.isEmpty() and resumed.chapter == 0 and
+                 resumed.view!.readingPosition().sourceByteOffset() == offset)
 }
 
 // Unmarked, external, missing and out-of-package links cannot open note resources.

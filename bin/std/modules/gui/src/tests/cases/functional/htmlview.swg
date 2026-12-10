@@ -207,16 +207,45 @@ using Core, Pixel
     let contained = htmlLocalResourcePath(base, "../Images/title.png", root)
     Swag.require(Path.equals(contained.toString(), Path.combine(root, "OPS/Images/title.png")))
     Swag.require(htmlLocalResourcePath(root, "page.xhtml", root).count > 0)
+    Swag.require(Path.equals(htmlLocalResourcePath(base, "/OPS/Images/title.png", root).toString(),
+                             Path.combine(root, "OPS/Images/title.png")))
     Swag.require(htmlLocalResourcePath(base, "../../../outside.png", root).isEmpty())
-    Swag.require(htmlLocalResourcePath(base, "/tmp/outside.png", root).isEmpty())
+    Swag.require(htmlLocalResourcePath(base, "/../../outside.png", root).isEmpty())
     if WINDOWS
     {
+        Swag.require(htmlLocalResourcePath(base, #raw "\\server\share\image.png", root).isEmpty())
+        Swag.require(htmlLocalResourcePath(base, #raw "\\?\UNC\server\share\image.png", root).isEmpty())
+        Swag.require(htmlLocalResourcePath(base, #raw "\\.\pipe\image.png", root).isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "\\server\share\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "/\server\share\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "\\?\UNC\server\share\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", #raw "\\.\pipe\image.png").isEmpty())
         Swag.require(htmlLocalResourcePath("pages", "C:/images/title.png") == "C:/images/title.png")
     }
+}
+
+// The image cache keeps packaged assets loadable while refusing a real file outside the package.
+#test
+{
+    let tempDirectory = Env.getSpecialDirectory(.Temp)
+    let root = Path.combine(tempDirectory, Format.toString("scope-epub-resource-root-%", Guid64.random()))
+    let base = Path.combine(root, "OPS/Text")
+    let inside = Path.combine(root, "OPS/Images/local.svg")
+    let outside = Path.combine(tempDirectory, Format.toString("scope-epub-resource-outside-%.svg", Guid64.random()))
+    defer discard catch Directory.delete(root, recurse: true)
+    defer discard catch File.delete(outside)
+    expect Directory.create(base, recurse: true)
+    expect Directory.create(Path.directoryName(inside) orelse "", recurse: true)
+    expect File.writeAllText(inside, "<svg width='4' height='3'><rect width='4' height='3' fill='#285078'/></svg>")
+    expect File.writeAllText(outside, "<svg width='9' height='7'><rect width='9' height='7' fill='#285078'/></svg>")
+
+    var cache: HtmlImageCache
+    cache.basePath = base
+    cache.resourceRoot = root
+    let packaged = cache.fetch("../Images/local.svg")
+    Swag.require(packaged != null and packaged.naturalSize.x == 4 and packaged.naturalSize.y == 3)
+    let escaped = Format.toString("../../../%", Path.fileName(outside) orelse "")
+    Swag.require(cache.fetch(escaped) == null)
 }
 
 // Returns the first element of a document carrying a tag, so a test can name what it inspects.

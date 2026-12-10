@@ -13,9 +13,29 @@ private const HtmlImageParseLimit = 4_u64
 // Resolves a package resource lexically, without allowing it above the extracted package root.
 private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)->String
 {
-    if resourceRoot.count == 0 or Path.isRooted(source)
+    if resourceRoot.count == 0
     {
         return {}
+    }
+
+    var packageRooted = false
+    var relative      = String.from(source)
+    if Path.isRooted(source)
+    {
+        if source.count >= 2 and
+           Path.isDirectorySeparator(source[0]) and
+           Path.isDirectorySeparator(source[1])
+        {
+            return {}
+        }
+
+        if source[0] != '/' and not (WINDOWS and source[0] == '\\')
+        {
+            return {}
+        }
+
+        packageRooted = true
+        relative = String.from(source[1 to])
     }
 
     var base = String.from(basePath)
@@ -30,7 +50,7 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)-
     }
 
     var parts: Array!{String}
-    if base.count > root.count
+    if not packageRooted and base.count > root.count
     {
         for part in Tokenize.split(base[root.count + 1 to], '/'_rune) where part.count
         {
@@ -38,7 +58,6 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)-
         }
     }
 
-    var relative = String.from(source)
     Path.normalize(ref relative)
     for part in Tokenize.split(relative.toString(), '/'_rune)
     {

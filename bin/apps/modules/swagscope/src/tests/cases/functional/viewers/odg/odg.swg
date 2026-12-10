@@ -114,6 +114,8 @@ using Core, Gui, Viewers
 {
     let drawing = expect Odg.load(scopeTestDataPath("viewer.shapes.odg"))
     Swag.require(drawing.slides.count == 2)
+    Swag.require(drawing.slides[0].title == "Vector showcase")
+    Swag.require(drawing.slides[1].title == "Unsupported shape")
     Swag.require(drawing.width > 0 and drawing.height > 0)
     Swag.require(drawing.slides[0].shapes.count == 4 and not drawing.slides[0].simplified)
     Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
@@ -131,9 +133,21 @@ using Core, Gui, Viewers
 
     let flatDrawing = expect Odg.load(scopeTestDataPath("viewer.shapes.fodg"))
     Swag.require(flatDrawing.slides.count == 2)
+    Swag.require(flatDrawing.slides[0].title == "Vector showcase")
+    Swag.require(flatDrawing.slides[1].title == "Unsupported shape")
     Swag.require(Math.abs(flatDrawing.width / flatDrawing.height - 20.0 / 12) < 0.01)
     Swag.require(flatDrawing.slides[0].shapes.count == 4 and not flatDrawing.slides[0].simplified)
     Swag.require(flatDrawing.slides[1].simplified)
+}
+
+// Partial Draw ellipses are not shown as complete ellipses without an explicit fallback.
+#test
+{
+    let path = odgTestPackage("""<draw:ellipse draw:kind="arc" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
+    let drawing = expect Odg.load(path)
+    Swag.require(drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes.count == 1 and drawing.slides[0].shapes[0].unsupported)
+    Swag.require(Utf8.contains(drawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
 }
 
 // ODG pages inherit master backgrounds and objects unless their page style hides them.
@@ -193,7 +207,7 @@ using Core, Gui, Viewers
 // Unsupported Draw paint effects are surfaced even when the shape geometry is supported.
 #test
 {
-    for effect in ["draw:marker-end=\"Arrow\"", "draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:opacity=\"50%\"", "draw:fill-transparency=\"20%\"", "draw:image-opacity=\"50%\"", "draw:color-mode=\"greyscale\""]
+    for effect in ["draw:marker-end=\"Arrow\"", "draw:stroke=\"dash\"", "draw:shadow=\"visible\"", "draw:opacity=\"50%\"", "draw:fill-transparency=\"20%\"", "draw:image-opacity=\"50%\"", "draw:color-mode=\"greyscale\"", "svg:stroke-linejoin=\"round\"", "svg:stroke-linecap=\"round\"", "svg:stroke-miterlimit=\"8\""]
     {
         let styles  = Format.toString("""<office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0"><office:automatic-styles><style:style style:name="effect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" svg:stroke-color="#1f2937" svg:stroke-width="1pt" %/></style:style></office:automatic-styles></office:document-styles>""", effect)
         let path    = odgTestPackage("""<draw:rect draw:style-name="effect" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", styles)
@@ -202,6 +216,112 @@ using Core, Gui, Viewers
                      drawing.slides[0].shapes.count == 1 and
                      drawing.slides[0].shapes[0].unsupported)
     }
+}
+
+// Master-page bitmap backgrounds remain visible as a stated simplification.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink">
+          <office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout></office:automatic-styles>
+          <office:master-styles><style:master-page style:name="ImageMaster" style:page-layout-name="Layout"><style:background-image xlink:href="Pictures/background.png"/></style:master-page></office:master-styles>
+        </office:document-styles>
+        """
+    let path = odgTestPackage("""<draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""",
+                              styles,
+                              "draw:master-page-name=\"ImageMaster\"")
+    let drawing = expect Odg.load(path)
+    Swag.require(drawing.slides[0].simplified)
+}
+
+// Pages using a different master-page size keep an explicit simplification notice.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0">
+          <office:automatic-styles>
+            <style:page-layout style:name="Standard"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
+            <style:page-layout style:name="Wide"><style:page-layout-properties page-width="30cm" page-height="20cm"/></style:page-layout>
+          </office:automatic-styles>
+          <office:master-styles>
+            <style:master-page style:name="Standard" style:page-layout-name="Standard"/>
+            <style:master-page style:name="Wide" style:page-layout-name="Wide"/>
+          </office:master-styles>
+        </office:document-styles>
+        """
+    let pages = """
+        <draw:page draw:master-page-name="Standard"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/></draw:page>
+        <draw:page draw:master-page-name="Wide"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/></draw:page>
+        """
+    let path = odgTestPackage(pages, styles, rawPages: true)
+    let drawing = expect Odg.load(path)
+    Swag.require(drawing.slides.count == 2)
+    Swag.require(not drawing.slides[0].simplified and drawing.slides[1].simplified)
+}
+
+// Draw screen visibility follows layer display modes while missing modes stay visible.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:master-styles>
+            <draw:layer-set>
+              <draw:layer draw:name="default"/>
+              <draw:layer draw:name="screen" draw:display="screen"/>
+              <draw:layer draw:name="always" draw:display="always"/>
+              <draw:layer draw:name="printer" draw:display="printer"/>
+              <draw:layer draw:name="hidden" draw:display="none"/>
+            </draw:layer-set>
+          </office:master-styles>
+        </office:document-styles>
+        """
+    let body = """
+        <draw:rect draw:layer="default" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"><text:p>Default layer</text:p></draw:rect>
+        <draw:rect draw:layer="screen" svg:x="1cm" svg:y="3cm" svg:width="2cm" svg:height="1cm"><text:p>Screen layer</text:p></draw:rect>
+        <draw:rect draw:layer="always" svg:x="1cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Always layer</text:p></draw:rect>
+        <draw:rect draw:layer="printer" svg:x="1cm" svg:y="7cm" svg:width="2cm" svg:height="1cm"><text:p>Printer layer</text:p></draw:rect>
+        <draw:rect draw:layer="hidden" svg:x="1cm" svg:y="9cm" svg:width="2cm" svg:height="1cm"><text:p>Hidden layer</text:p></draw:rect>
+        <draw:g draw:layer="hidden"><draw:rect svg:x="1cm" svg:y="11cm" svg:width="2cm" svg:height="1cm"><text:p>Hidden group</text:p></draw:rect></draw:g>
+        """
+    let drawing = expect Odg.load(odgTestPackage(body, styles))
+    Swag.require(drawing.slides[0].shapes.count == 3)
+    Swag.require(not drawing.slides[0].simplified)
+    Swag.require(Utf8.contains(drawing.slides[0].readingHtml(), "Default layer"))
+    Swag.require(Utf8.contains(drawing.slides[0].readingHtml(), "Screen layer"))
+    Swag.require(Utf8.contains(drawing.slides[0].readingHtml(), "Always layer"))
+    Swag.require(not Utf8.contains(drawing.slides[0].readingHtml(), "Printer layer"))
+    Swag.require(not Utf8.contains(drawing.slides[0].readingHtml(), "Hidden layer"))
+    Swag.require(not Utf8.contains(drawing.slides[0].readingHtml(), "Hidden group"))
+}
+
+// Simple filled regular polygons retain their native vertex geometry.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        </office:document-styles>
+        """
+    let path = odgTestPackage("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
+    let drawing = expect Odg.load(path)
+    Swag.require(not drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes.count == 1)
+    Swag.require(drawing.slides[0].shapes[0].positioned)
+    Swag.require(drawing.slides[0].shapes[0].clipPolygon.count > 0)
+    Swag.require(not Utf8.contains(drawing.slides[0].shapes[0].html, Odp.texts().ui_ObjectOmitted))
+    let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(50.00% 0.00%"))
+
+    let concavePath = odgTestPackage("""<draw:regular-polygon draw:style-name="fill" draw:corners="7" draw:concave="true" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
+    let concave = expect Odg.load(concavePath)
+    Swag.require(concave.slides[0].simplified and concave.slides[0].shapes[0].unsupported)
+    Swag.require(Utf8.contains(concave.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+
+    var outlinedStyles: String = styles
+    outlinedStyles.replace("draw:stroke=\"none\"", "draw:stroke=\"solid\" draw:stroke-color=\"#1f2937\"")
+    let outlinedPath = odgTestPackage("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", outlinedStyles)
+    let outlined = expect Odg.load(outlinedPath)
+    Swag.require(outlined.slides[0].simplified and outlined.slides[0].shapes[0].unsupported)
 }
 
 // SVG-only flat drawings use an omission marker when no safe raster fallback is available.

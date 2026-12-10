@@ -104,6 +104,30 @@ private impl Paint
             }
         }
 
+        if let value = token.attribute("stroke-linejoin")
+        {
+            if value != "miter"
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("stroke-linecap")
+        {
+            if value != "butt"
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("stroke-miterlimit")
+        {
+            if value != "4"
+            {
+                .limited = true
+            }
+        }
+
         if let value = token.attribute("shadow")
         {
             if value != "hidden"
@@ -337,6 +361,13 @@ struct Master
     layout: String
     style:  String
     source: String
+    limited: bool
+}
+
+struct Layer
+{
+    visible: bool = true
+    limited: bool
 }
 
 struct Styles
@@ -347,6 +378,7 @@ struct Styles
     defaults:   HashTable!{String, Paint}
     layouts:    HashTable!{String, Math.Point}
     masters:    HashTable!{String, Master}
+    layers:     HashTable!{String, Layer}
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -390,6 +422,46 @@ impl Styles
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
                     }
                 }
+                else if token.isElement("background-image")
+                {
+                    if inStyle and current.family == "drawing-page"
+                    {
+                        current.paint.limited = true
+                    }
+
+                    if masterAt != Swag.U64.Max
+                    {
+                        master.limited = true
+                    }
+                }
+                else if token.isElement("layer")
+                {
+                    let name = token.attribute("name") orelse ""
+                    if name.count
+                    {
+                        var layer: Layer
+                        if let value = token.attribute("display")
+                        {
+                            if value == "none" or value == "printer"
+                            {
+                                layer.visible = false
+                            }
+                            else if value != "always" and value != "screen"
+                            {
+                                layer.limited = true
+                            }
+                        }
+
+                        if let entry = .layers.tryFind(String.from(name))
+                        {
+                            entry.value = layer
+                        }
+                        else
+                        {
+                            .layers.add(String.from(name), layer)
+                        }
+                    }
+                }
                 else if inStyle and (token.isElement("graphic-properties") or token.isElement("drawing-page-properties"))
                 {
                     current.paint.read(ref token)
@@ -421,6 +493,7 @@ impl Styles
 
                 if token.isElement("master-page")
                 {
+                    master        = {}
                     masterName    = token.attribute("name") orelse ""
                     master.layout = token.attribute("page-layout-name") orelse ""
                     master.style  = token.attribute("style-name") orelse ""
@@ -542,5 +615,15 @@ impl Styles
         }
 
         return result
+    }
+
+    mtd const layer(name: string)->Layer
+    {
+        if let entry = .layers.tryFind(String.from(name))
+        {
+            return entry.value
+        }
+
+        return {}
     }
 }

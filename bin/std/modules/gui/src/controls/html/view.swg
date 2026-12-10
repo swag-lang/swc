@@ -177,6 +177,13 @@ struct HtmlDocumentFacts
 //     Console.println(url)
 // }
 // ```
+// Reports whether horizontal page navigation can be used with the current layout.
+enum HtmlPaginationStatus
+{
+    Ready,       // The current layout uses horizontal pages, or the requested mode was already active.
+    Unsupported // The document contains layout that cannot be split safely; Flow remains active.
+}
+
 struct HtmlView
 {
     public
@@ -210,6 +217,9 @@ struct HtmlView
         styleSheetReaderMode: bool
         styleSheetAuthored:   bool
         readerStylesReady:    bool
+        horizontalPagination: bool
+        paginationStatus:     HtmlPaginationStatus
+        pageIndex:            u64
 
         late
         {
@@ -362,6 +372,93 @@ internal impl HtmlView
         return Math.Point{Math.max(rect.width, 1), Math.max(rect.height, 1)}
     }
 
+    // Enables one-page horizontal navigation for ordinary text flow.
+    mtd setHorizontalPaginationInternal(enabled: bool)->HtmlPaginationStatus
+    {
+        if .horizontalPagination == enabled
+        {
+            return enabled ? .paginationStatus : .Ready
+        }
+
+        if enabled
+        {
+            let viewport = .viewportSize()
+            let previous = .readingPosition()
+            let sourceTop = .scroll.scrollPosition().y
+            if .virtualSource or not .layout.paginate(viewport.x, viewport.y)
+            {
+                .paginationStatus = .Unsupported
+                return .paginationStatus
+            }
+
+            .horizontalPagination = true
+            .paginationStatus     = .Ready
+            .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
+            .scroll.horizontalScrollStep = viewport.x
+            .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+            .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
+            discard .showPage(.pageIndex)
+            return .Ready
+        }
+
+        let viewport  = .viewportSize()
+        let sourceTop = .layout.pages.isEmpty() ? 0 : .layout.pages[.pageIndex].top
+        let previous  = .readingPosition()
+        .horizontalPagination = false
+        .paginationStatus     = .Ready
+        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+        .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+        .scroll.setScrollPos(0, sourceTop)
+        if previous.isValid()
+        {
+            discard .restoreReadingPosition(previous)
+        }
+
+        .canvas.invalidate()
+        return .Ready
+    }
+
+    // Reports the page count when horizontal pagination is active.
+    mtd const pageCountInternal()->u64 => .horizontalPagination ? .layout.pages.count : 0
+
+    // Reports the zero-based current page.
+    mtd const currentPageInternal()->u64 => .pageIndex
+
+    // Moves to a page that exists in the current layout.
+    mtd showPageInternal(index: u64)->bool
+    {
+        if not .horizontalPagination or index >= .layout.pages.count
+        {
+            return false
+        }
+
+        .pageIndex = index
+        .scroll.setScrollPos(cast(f32, index) * .viewportSize().x, 0)
+        .canvas.invalidate()
+        return true
+    }
+}
+
+public impl HtmlView
+{
+    // Enables horizontal pages for supported ordinary text flow and reports when the layout cannot be paginated.
+    //
+    // Flow is the default. Unsupported content leaves Flow active. Disabling pagination restores vertical
+    // scrolling at the current page's source position. Page turns use [[Gui.HtmlView.showPage]].
+    mtd setHorizontalPagination(enabled: bool)->HtmlPaginationStatus => .setHorizontalPaginationInternal(enabled)
+
+    // Returns the current horizontal page count, or zero while Flow layout is active.
+    mtd const pageCount()->u64 => .pageCountInternal()
+
+    // Returns the zero-based current page. In Flow mode, this is the last selected page index.
+    mtd const currentPage()->u64 => .currentPageInternal()
+
+    // Shows a zero-based horizontal page and returns false when pagination is inactive or the index is outside the page count.
+    mtd showPage(index: u64)->bool => .showPageInternal(index)
+}
+
+internal impl HtmlView
+{
     // Appends stylesheets that became complete since the previous streaming rebuild.
     mtd collectStyleSheets()
     {
@@ -663,7 +760,45 @@ img, video, table { max-width: 100% !important; }
             return
         }
 
+        let previous = .horizontalPagination ? .readingPosition() : HtmlReadingPosition{}
+        let sourceTop = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
         .layout.layout(viewport.x, viewport.y)
+
+        if .horizontalPagination
+        {
+            if .layout.paginate(viewport.x, viewport.y)
+            {
+                .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+                if not .scroll.flags.has(.HideBars) or .scroll.flags.has(.DisableHorizontal)
+                {
+                    .scroll.updateFlags(.HideBars, remove: .DisableHorizontal)
+                }
+
+                .scroll.setScrollSize(viewport.x * cast(f32, .layout.pages.count), viewport.y)
+                .pageIndex = previous.isValid() ? .pageAtPosition(previous) : .layout.pageAt(sourceTop)
+                .scroll.setScrollPos(cast(f32, .pageIndex) * viewport.x, 0)
+                .canvas.invalidate()
+                return
+            }
+
+            .horizontalPagination = false
+            .paginationStatus     = .Unsupported
+            if not .scroll.flags.has(.DisableHorizontal) or .scroll.flags.has(.HideBars)
+            {
+                .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+            }
+
+            .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+            .scroll.setScrollPos(0, sourceTop)
+            if previous.isValid()
+            {
+                discard .restoreReadingPosition(previous)
+            }
+
+            .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+            .canvas.invalidate()
+            return
+        }
 
         // The canvas is one viewport tall whatever the document measures, and the paint applies
         // the scroll offset itself. A window as tall as the document would be a window of a
@@ -1232,6 +1367,11 @@ img, video, table { max-width: 100% !important; }
             clearance = .layout.resolveLength(style.scrollMarginTop, target.style, .layout.viewport.x)
         }
 
+        if .horizontalPagination
+        {
+            return .showPage(.layout.pageAt(top))
+        }
+
         let position = .scroll.scrollPosition()
         let origin   = .virtualSource ? .virtualOrigin : 0
         .scroll.setScrollPos(position.x, Math.max(origin + top - clearance, 0))
@@ -1649,8 +1789,15 @@ img, video, table { max-width: 100% !important; }
         result.layout      = ref .layout
         result.images      = ref .images
         result.renderer    = .app().renderer
-        result.scrollY     = .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0)
+        result.scrollY     = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0)
+        result.pageSlotX   = .horizontalPagination ? cast(f32, .pageIndex) * .viewportSize().x - .scroll.scrollPosition().x : 0
         result.visible     = .scroll.view.paddedClientRect()
+        result.canvasVisible = result.visible
+        result.pageBottom  = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].bottom : 0
+        if result.pageBottom > result.scrollY
+        {
+            result.visible.height = Math.min(result.visible.height, Math.max(result.pageBottom - result.scrollY - result.visible.y, 0))
+        }
         result.hotLink     = .themeColors().url_HotText
         result.hoverLink   = .linkElementAt(.hovered)
         result.searchNode  = .searchNode
@@ -1854,6 +2001,21 @@ img, video, table { max-width: 100% !important; }
 
         result.scroll.sigScrollPositionChanged += func|target = result|(_, oldPosition, newPosition)
         {
+            if target.horizontalPagination
+            {
+                let pageWidth = target.viewportSize().x
+                let nextPage  = cast(u64, Math.clamp(Math.round(newPosition.x / pageWidth), 0, cast(f32, target.layout.pages.count - 1)))
+                target.pageIndex = nextPage
+                let snappedX = cast(f32, nextPage) * pageWidth
+                if newPosition.x != snappedX or newPosition.y != 0
+                {
+                    target.scroll.setScrollPos(snappedX, 0)
+                    return
+                }
+
+                target.canvas.invalidate()
+            }
+
             target.sigScrolled.call(target)
             if target.virtualRepositioning
             {
@@ -2108,6 +2270,21 @@ internal impl IWnd for HtmlView
             {
                 .clearSelection()
                 return
+            }
+
+            if .horizontalPagination and evt.modifiers == .None
+            {
+                if evt.key == .PageDown
+                {
+                    discard .showPage(Math.min(.pageIndex + 1, .layout.pages.count - 1))
+                    return
+                }
+
+                if evt.key == .PageUp
+                {
+                    discard .showPage(.pageIndex > 0 ? .pageIndex - 1 : 0)
+                    return
+                }
             }
         }
 

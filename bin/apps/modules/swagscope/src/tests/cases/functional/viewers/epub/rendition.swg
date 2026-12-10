@@ -110,3 +110,44 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
                      chapter.viewportHeight == 0 and chapter.viewportHeightDevice)
     }
 }
+
+// Pre-paginated spine entries do not offer a Paged command in the reader lens.
+#test
+{
+    const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
+    const Page = "<html><head/><body>Fixed page</body></html>"
+    let fileName = renditionEpub(Metadata, "", "<itemref idref=\"one\"/><itemref idref=\"two\"/><itemref idref=\"three\"/>",
+                                Page, Page, Page)
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    var results: Lens.Results
+    var entries = Viewer.LensEntries.create(ref results, "EPUB", host.theme)
+    panel.describeLens(ref entries)
+    var paged: maybe *Lens.Entry
+    for ref entry in results.sections[0]!.entries where entry.title == Epub.texts().ui_Paged
+    {
+        paged = entry
+    }
+
+    Swag.require(paged != null and paged.disabled and not panel.isPaged())
+}
+
+// When HtmlView refuses a reflowable chapter's layout, Flow remains active and explains why.
+#test
+{
+    const Page = "<html><head/><body><table><tr><td>Complex content</td></tr></table></body></html>"
+    let fileName = renditionEpub("", "", "<itemref idref=\"one\"/><itemref idref=\"two\"/><itemref idref=\"three\"/>",
+                                Page, Page, Page)
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(panel.book.chapters[panel.chapter].renditionLayout == .Reflowable)
+    panel.setPaged(true)
+    Swag.require(not panel.isPaged() and panel.view!.pageCount() == 0)
+    Swag.require(panel.status.isLocallyVisible() and panel.status.text() == Epub.texts().ui_PagedUnavailable)
+}

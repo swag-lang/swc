@@ -167,6 +167,8 @@ struct Panel
     contents:        Array!{NavigationEntry}
     zoomPercent:     u32 = 100
     readingColumn:   ReadingColumn = .Comfortable
+    paged:           bool
+    paginationUnavailable: bool
     history:         Viewer.History!{ReadingVisit}
     bookmark:        ReadingVisit
     hasBookmark:     bool
@@ -525,11 +527,28 @@ private impl Panel
 
     mtd refreshNavigation()
     {
-        .previousButton.toolTip = texts().ui_Previous
-        .nextButton.toolTip     = texts().ui_Next
+        let paged = .isPaged()
+        .steps.unit = paged ? .Page : .Chapter
+        .previousButton.toolTip = paged ? appStrings().ui_PreviousPage : texts().ui_Previous
+        .nextButton.toolTip     = paged ? appStrings().ui_NextPage : texts().ui_Next
         .refreshOverlayControl()
+        if .paginationUnavailable
+        {
+            .status.setText(texts().ui_PagedUnavailable)
+            .status.show()
+        }
+
         let hasChapter = .chapter < .book.chapters.count
-        if .steps.updateSteps(.chapter, .book.chapters.count)
+        var index = .chapter
+        var count = .book.chapters.count
+        if paged
+        {
+            let view = unwrap .view
+            index = view.currentPage()
+            count = view.pageCount()
+        }
+
+        if .steps.updateSteps(index, count)
         {
             .services.chromeChanged(me)
         }
@@ -540,10 +559,106 @@ private impl Panel
         }
     }
 
+    internal mtd isPaged()->bool => .paged and .view and .view.pageCount() > 0
+
+    mtd canPageChapter(index: u64)->bool => index < .book.chapters.count and
+                                             .book.chapters[index].renditionLayout == .Reflowable
+
+    mtd showPagedUnavailable()
+    {
+        .paginationUnavailable = true
+        .status.setText(texts().ui_PagedUnavailable)
+        .status.show()
+    }
+
+    mtd applyPagedModeIfReady()
+    {
+        if not .paged or not .view or .view.isLoading()
+        {
+            return
+        }
+
+        if .view.setHorizontalPagination(true) == .Unsupported
+        {
+            .paged = false
+            .showPagedUnavailable()
+            .refreshNavigation()
+        }
+        else
+        {
+            .refreshNavigation()
+        }
+    }
+
+    internal mtd setPaged(enabled: bool)
+    {
+        if not .view or .chapter >= .book.chapters.count or not .resource.isEmpty()
+        {
+            return
+        }
+
+        if enabled
+        {
+            if not .canPageChapter(.chapter)
+            {
+                return
+            }
+
+            .paged                   = true
+            .paginationUnavailable = false
+            .status.hide()
+            .applyPagedModeIfReady()
+        }
+        else
+        {
+            discard .view.setHorizontalPagination(false)
+            .paged                   = false
+            .paginationUnavailable = false
+            .status.hide()
+        }
+
+        .refreshNavigation()
+        .followReading()
+    }
+
+    internal mtd selectStep(index: u64)
+    {
+        if .isPaged()
+        {
+            let view = unwrap .view
+            discard view.showPage(index)
+            .refreshNavigation()
+            .followReading()
+        }
+        else
+        {
+            .showChapter(index)
+        }
+    }
+
     internal mtd turn(delta: s32)
     {
         if .chapter >= .book.chapters.count
         {
+            return
+        }
+
+        if .isPaged()
+        {
+            let view    = unwrap .view
+            let current = view.currentPage()
+            let count   = view.pageCount()
+            if delta < 0 and current > 0
+            {
+                discard view.showPage(current - 1)
+            }
+            else if delta > 0 and current + 1 < count
+            {
+                discard view.showPage(current + 1)
+            }
+
+            .refreshNavigation()
+            .followReading()
             return
         }
 
@@ -810,6 +925,7 @@ private impl Panel
 
             .sigDocumentChanged += func|panel = me|(wnd)
             {
+                panel.applyPagedModeIfReady()
                 panel.restorePendingPosition()
                 if panel.resource.isEmpty()
                 {
@@ -827,6 +943,18 @@ private impl Panel
             // Only an open outline follows the reading as it moves; a closed one catches up as it opens.
             .sigScrolled += func|panel = me|(_)
             {
+                if panel.paged and panel.view and not panel.view.isLoading() and panel.view.pageCount() == 0
+                {
+                    panel.paged = false
+                    panel.showPagedUnavailable()
+                    panel.refreshNavigation()
+                }
+
+                if panel.isPaged()
+                {
+                    panel.refreshNavigation()
+                }
+
                 panel.outline.followOpenReading()
             }
 
@@ -844,7 +972,21 @@ private impl Panel
         }
 
         .status.hide()
+        .paginationUnavailable = false
         .applyLayout()
+        if .paged
+        {
+            if resourcePath.count > 0 or not .canPageChapter(index)
+            {
+                .paged = false
+                .showPagedUnavailable()
+            }
+            else
+            {
+                .applyPagedModeIfReady()
+            }
+        }
+
         if resourcePath.count == 0 and index == .resumeChapter and
            .resumeOffset != Swag.U64.Max and
            .resumeIdentity == .fileIdentity and
@@ -1130,7 +1272,7 @@ private impl Panel
 
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
-        // `:` and a chapter number go to that chapter of the spine.
+        // `:` and an ordinal address a page in Paged mode or a chapter in Flow mode.
         if entries.results.prefix == .Line
         {
             let typed = Latin1.trim(entries.query.toString())
@@ -1139,16 +1281,23 @@ private impl Panel
                 return
             }
 
-            let chapter = catch StrConv.toU64(typed) { return; }
-            if not chapter or chapter > .book.chapters.count
+            let number = catch StrConv.toU64(typed) { return; }
+            var count = .book.chapters.count
+            if .isPaged()
+            {
+                let view = unwrap .view
+                count = view.pageCount()
+            }
+            if not number or number > count
             {
                 return
             }
 
-            let entry = entries.add(Format.toString(appStrings().lens_GoToChapter, chapter), .GoTo, func|view = me, chapter|() { view.showChapter(chapter - 1) })
+            let title = .isPaged() ? Format.toString(appStrings().lens_GoToPage, number) : Format.toString(appStrings().lens_GoToChapter, number)
+            let entry = entries.add(title, .GoTo, func|view = me, number|() { view.selectStep(number - 1) })
             if entry
             {
-                entry.lead = Format.toString("%", chapter)
+                entry.lead = Format.toString("%", number)
             }
 
             return
@@ -1156,6 +1305,8 @@ private impl Panel
 
         entries.add(texts().ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.epub.back")
         entries.add(texts().ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.epub.forward")
+        entries.add(texts().ui_Flow, .Outline, func|view = me|() { view.setPaged(false) }, checked: not .isPaged(), bindId: "scope.epub.flow")
+        entries.add(texts().ui_Paged, .File, func|view = me|() { view.setPaged(true) }, checked: .isPaged(), disabled: not .view or not .canPageChapter(.chapter) or not .resource.isEmpty(), bindId: "scope.epub.paged")
         entries.add(texts().ui_SetBookmark,
                     .GoTo,
                     func|view = me|() { view.saveBookmark() },
@@ -1234,7 +1385,7 @@ private impl Panel
             .sigPressed += func|view = result|(_) { view.toggleOverlay() }
         }
 
-        result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showChapter(index) })
+        result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.selectStep(index) })
 
         with result.zoomLabel = Viewer.createZoomButton(readings, "scope.epub.zoom", appStrings().cmd_ZoomMenu)
         {

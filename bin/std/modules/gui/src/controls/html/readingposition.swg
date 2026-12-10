@@ -56,7 +56,7 @@ impl HtmlView
             return result
         }
 
-        let bottom = .scroll.scrollPosition().y + .scroll.view.paddedClientRect().height
+        let bottom = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].bottom : .scroll.scrollPosition().y + .scroll.view.paddedClientRect().height
         var best   = Swag.F32.Inf
         var left   = Swag.F32.Inf
         for box, index in .layout.boxes
@@ -112,7 +112,30 @@ impl HtmlView
     // an invalid position. Fixed/sticky content and independent scroll regions are excluded.
     // Streaming documents can capture text that has already been laid out.
     // The document origin is retained exactly, including leading margins.
-    mtd const readingPosition()->HtmlReadingPosition => .firstTextBelow(.scroll.scrollPosition().y)
+    private mtd const readingPageTop()->f32 => .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
+
+    private mtd const pageAtPosition(position: HtmlReadingPosition)->u64
+    {
+        if position.atStart
+        {
+            return 0
+        }
+
+        for box in .layout.boxes
+        {
+            for item in box.items where item.kind == .Text and item.node != HtmlNoNode and
+                                        item.sourceStart <= position.textOffset and
+                                        item.sourceEnd > position.textOffset and
+                                        .document.constNode(item.node).sourceOffset == position.sourceOffset
+            {
+                return .layout.pageAt(item.y)
+            }
+        }
+
+        return .pageIndex
+    }
+
+    mtd const readingPosition()->HtmlReadingPosition => .firstTextBelow(.readingPageTop())
 
     // Returns the source byte offset of the text being read, or `U64.Max` when there is none.
     //
@@ -123,7 +146,7 @@ impl HtmlView
     // text answers; the offset is unavailable wherever [[Gui.HtmlView.readingPosition]] is invalid.
     mtd const readingOffset()->u64
     {
-        let top     = .scroll.scrollPosition().y
+        let top     = .readingPageTop()
         var reading = .firstTextBelow(top + HtmlRevealClearance)
         if not reading.hasValue
         {
@@ -140,6 +163,11 @@ impl HtmlView
     // goes can stop half a pixel short of the extent: it is at the end all the same.
     mtd const readingProgress()->f32
     {
+        if .horizontalPagination
+        {
+            return .layout.pages.count <= 1 ? 1 : cast(f32, .pageIndex) / cast(f32, .layout.pages.count - 1)
+        }
+
         let extent   = .scroll.scrollSize.y - .scroll.clientRect().height
         let position = .scroll.scrollPosition().y
         return extent > 0 and extent - position > 0.5 ? Math.clamp(position / extent, 0, 1) : 1
@@ -167,6 +195,11 @@ impl HtmlView
 
         if position.atStart
         {
+            if .horizontalPagination
+            {
+                return .showPage(0)
+            }
+
             .scroll.setScrollPos(.scroll.scrollPosition().x, 0)
             return true
         }
@@ -206,6 +239,11 @@ impl HtmlView
                 }
 
                 let height = Math.max(item.ascent + item.descent, 1)
+                if .horizontalPagination
+                {
+                    return .showPage(.layout.pageAt(item.y + height * position.lineFraction))
+                }
+
                 .scroll.setScrollPos(.scroll.scrollPosition().x, Math.max(item.y + height * position.lineFraction, 0))
                 .canvas.invalidate()
                 return true

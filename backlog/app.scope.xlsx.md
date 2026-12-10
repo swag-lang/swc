@@ -90,9 +90,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   themed blue header and total fills and preserves direct cell formatting. In that copy, the
   bold 3 Jan label can overflow the saved column width with the available substitute face.
   Scope resolves the 84 built-in pivot style names against the workbook theme using the Apache
-  POI preset definitions. On the original workbook, the `PivotStyleLight16` result area now
-  matches the explicitly styled copy pixel for pixel. The information view identifies styles
-  with parts that are still omitted, including subtotal and subheading regions.
+  POI preset definitions. On the original workbook, the `PivotStyleLight16` result area matches
+  the explicitly styled copy pixel for pixel. In the projects workbook, the DPW heading uses
+  the preset's bold label and blue underline. Saved row items also identify nested headings,
+  subtotal rows and blank separators. The information view still reports unavailable parts.
   The page picker starts with the saved members checked. Choosing 11 and 12 Nov in the Apache
   POI workbook produces rows `x` and `y` with a total of 33 in Scope and Calc.
   Scope resolves shared numeric cache items and computes weighted averages, minimums, maximums

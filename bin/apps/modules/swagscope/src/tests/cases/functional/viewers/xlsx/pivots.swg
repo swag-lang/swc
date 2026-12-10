@@ -480,3 +480,46 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     Swag.require(values.values[0].number(.CountNumbers) == 2 and
                  values.values[1].number(.Minimum) == 5 and values.values[2].number(.Maximum) == 12)
 }
+
+// Saved row items distinguish nested headings, subtotals and blank pivot rows.
+#test
+{
+    let source = """
+        <pivotTableDefinition name='Departments'><location ref='A3:D9' firstDataRow='1' firstDataCol='1'/>
+          <rowFields><field x='0'/><field x='1'/><field x='2'/></rowFields>
+          <rowItems><i><x/></i><i r='1'><x/></i><i r='2'><x/></i>
+            <i t='default' r='1'><x/></i><i t='blank'/><i t='grand'><x/></i></rowItems>
+          <pivotTableStyleInfo name='DepartmentsStyle' showRowHeaders='1'/>
+        </pivotTableDefinition>"""
+    let fields = [String.from("Country"), String.from("Office"), String.from("Team")]
+    var pivot = expect Xlsx.readSavedPivot(source, fields)
+    let styleSource = """
+        <styleSheet><dxfs>
+          <dxf><fill><patternFill><bgColor rgb='FF6098BD'/></patternFill></fill></dxf>
+          <dxf><fill><patternFill><bgColor rgb='FFCD9476'/></patternFill></fill></dxf>
+          <dxf><fill><patternFill><bgColor rgb='FFDECE94'/></patternFill></fill></dxf>
+          <dxf><fill><patternFill><bgColor rgb='FFD4D4D4'/></patternFill></fill></dxf>
+        </dxfs><tableStyles><tableStyle name='DepartmentsStyle' table='0' pivot='1'>
+          <tableStyleElement type='firstRowSubheading' dxfId='0'/>
+          <tableStyleElement type='secondRowSubheading' dxfId='1'/>
+          <tableStyleElement type='secondSubtotalRow' dxfId='2'/>
+          <tableStyleElement type='blankRow' dxfId='3'/>
+        </tableStyle></tableStyles></styleSheet>"""
+    let theme = Package.OfficeTheme.defaults()
+    let colors = expect Xlsx.CellColors.parse(styleSource, ref theme)
+    let differential = Xlsx.readDifferentialStyles(styleSource, ref colors)
+    var catalog = Xlsx.readTableStyles(styleSource, differential.toSlice())
+    pivot.appearance.style = catalog.resolve(pivot.appearance.style.name, ref colors)
+    Swag.require(not pivot.appearance.style.limited and pivot.appearance.rowStyles.count == 4)
+
+    struct Mark {address: Xlsx.Address; fill: u32}
+    let marks = [Mark{{3, 0}, 0xFF6098BD}, Mark{{3, 1}, 0}, Mark{{4, 0}, 0xFFCD9476},
+                Mark{{5, 0}, 0}, Mark{{6, 3}, 0xFFDECE94}, Mark{{7, 3}, 0xFFD4D4D4}]
+    let base = Xlsx.CellLook{}
+    for mark in marks
+    {
+        var look = base
+        pivot.applyPivotLook(mark.address, ref base, ref look, true)
+        Swag.require(look.fill == mark.fill)
+    }
+}

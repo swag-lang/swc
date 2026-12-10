@@ -206,6 +206,49 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(Math.abs(resumedView.readingProgress() - progress) < 0.02)
 }
 
+// A paged EPUB records its logical page progress and resumes the same passage in Flow after reopen.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    window.openFile(scopeTestDataPath("viewer.navigation.epub"))
+    completeQueuedViewerFile(ref host, window)
+
+    let panel = assume cast(*Viewers.Epub.Panel, window.currentView)
+    panel.setPaged(true)
+    Swag.require(panel.isPaged() and panel.view!.pageCount() > 2)
+    let view = unwrap panel.view
+    let page = view.pageCount() / 2
+    Swag.require(view.showPage(page))
+    let progress = view.readingProgress()
+    Swag.require(progress > 0.01 and progress < 0.97)
+
+    let opened = String.from(window.currentFile)
+    let offset = view.readingOffset()
+    Swag.require(offset != Swag.U64.Max)
+    window.captureResume()
+    let point = window.resumePoint(opened)
+    Swag.require(point != null)
+    let captured = point
+    Swag.require(captured.page == page and captured.pages == view.pageCount())
+    Swag.require(Math.abs(captured.progress - progress) < 0.001 and captured.reading.epubSourceOffset == offset)
+    Swag.require(captured.positionText() == Format.toString(appStrings().home_ResumePage, page + 1, view.pageCount()))
+
+    window.closeFile()
+    completeHome(ref host, window)
+    window.home.openRow(0)
+    completeQueuedViewerFile(ref host, window)
+    for 64 where window.readingState.restoring
+    {
+        host.fireTimer(window.fileWatchTimer)
+    }
+
+    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
+    Swag.require(not resumed.isPaged() and resumed.view!.readingOffset() == offset)
+}
+
 // A recording is named by its time, anything else by the share already read.
 #test
 {

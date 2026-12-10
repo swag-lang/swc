@@ -43,10 +43,11 @@ EPUB book navigation, layout, and reading position.
   reflowable chapters. Paged mode fragments ordinary block and inline text at line-box boundaries;
   tables, floats, positioned content, nested scrolling regions and oversized replacements stay in
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
-  and the EPUB stays read-only. Line-spacing control is still absent. The shared resume state stores
-  an EPUB chapter and source offset so it can return to the same text after reopen or reflow. The
-  finer [[Gui.HtmlReadingPosition]] line fraction remains in memory only, and the shared
-  pixel-scroll fallback still uses child paths. EPUB package default and per-spine rendition
+  and the EPUB stays read-only. Line-spacing control is still absent. The home now measures EPUB
+  resume progress through [[Gui.HtmlView.readingProgress]], and paged resume points retain their
+  page ordinal for display. Reopening still restores the app-owned chapter and source offset in
+  Flow; the mode and finer [[Gui.HtmlReadingPosition]] line fraction are not persisted. The shared
+  pixel-scroll fallback for other viewers still uses child paths. EPUB package default and per-spine rendition
   layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
   direction are retained in the read-only book model, but fixed-layout rendering is not implemented.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
@@ -54,10 +55,10 @@ EPUB book navigation, layout, and reading position.
   app-owned state and must never be written back to the EPUB.
 - Next: use the retained rendition metadata to render fixed-layout spine items at their declared
   viewport and authored aspect ratio, with safe navigation for mixed fixed and reflowable books.
-  Extend app-owned resume to preserve the finer source location across reopen and reflow, and keep
-  the Flow/Paged choice coherent through TOC, landmarks, search, history and footnote visits. Add
-  line-spacing controls only after checking how authored line heights interact with the reader's
-  existing typography controls. Keep the EPUB bytes read-only.
+  Decide whether persisted resume should keep a line fraction alongside the logical source offset,
+  and keep the Flow/Paged choice coherent through TOC, landmarks, search, history and footnote
+  visits. Add line-spacing controls only after checking how authored line heights interact with the
+  reader's existing typography controls. Keep the EPUB bytes read-only.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

@@ -3,16 +3,13 @@
 Application integration for PDF reading and inspection. Parser, layout, and renderer work
 lives in [std.gui.pdf.md](std.gui.pdf.md).
 
-### app.scope.pdf.003 — PDF page links do not join the back/forward history
+### app.scope.pdf.003 — Put PDF page links and search reveals in navigation history
 
-- Evidence: bookmark, margin and typed-page jumps record their place in `Viewer.History` and
-  Alt+arrows or the lens restore its page point and zoom. The engine exposes annotation links
-  through `Reader.loadPageLinks`. The viewer still needs to route them into its navigation history.
-  Search reveals are also absent from that history.
-- Next: route supported page links through `PdfDocument.Panel.showBookmark`'s navigation
-  contract and name an unresolved target in place.
-- Done when: supported local links share the bookmark history behavior while invalid targets
-  remain visible.
+- Next: route local annotation links from `Reader.loadPageLinks` through the same navigation
+  contract as `PdfDocument.Panel.showBookmark`. Record a search reveal as a jump and name
+  unresolved targets in place.
+- Done when: Back/Forward restores the page point and zoom after a link or search jump, and
+  invalid targets remain visible.
 
 ### app.scope.pdf.001 — A PDF the module cannot fully decode is shown as a failure, not as a page
 
@@ -27,19 +24,12 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.009 — PDF inspection has no region and table selection tools
+### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
 
-- Evidence: the PDF view supports text selection, search and copy, while
-  [Okular's PDF tools](https://docs.kde.org/stable_kf6/en/okular/okular/menutools.html)
-  include area copy, table selection and a temporary magnifier. The current selection model
-  cannot preserve a rectangular image crop or a reconstructed table with provenance. Current-page
-  and page-range PNG export now work at a chosen DPI; selected-text export with source provenance
-  remains absent.
-- Next: add a bounded page-region selection and magnifier using the existing page transforms;
-  then export selected text and table cells with exact page/source bounds and an explicit
-  ambiguous-layout report.
-- Done when: a user can copy a page region as an image and a well-formed table as delimited text,
-  navigate the selected source bounds, and see when the table structure cannot be inferred.
+- Next: add a bounded region selection and magnifier using the existing page transforms.
+  Export selected text and table cells with exact source bounds and report ambiguous layouts.
+- Done when: a reader can copy a region as an image, export a well-formed table as delimited
+  text and navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
 ### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays

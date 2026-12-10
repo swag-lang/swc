@@ -39,56 +39,13 @@ owned by a viewer lives in the corresponding domain:
 
 Reusable engine work remains in the backlog of the standard module that owns it.
 
-### app.scope.013 — Each view needs one chrome: strip, stage and reading line
+### app.scope.013 — Use localized page units in framed Scope goldens
 
-- Evidence: the goldens show three models for the foot of a view. Image, PDF, EPUB, XLSX and
-  sound put a bordered box under the document in a band `Viewer.Host.createCommandGroup`
-  reserves (`viewers/image/viewer.swg` builds its transport there). Video floats its controls
-  over the picture on hover. Every viewer then adds the reading line. A single view closes its
-  file from a lone cross at the bottom right, far from the centred name; a grid cell closes it at
-  the far right of its foot; a tab closes it beside its name. Per-menu chevrons (zoom, options,
-  rotate, slideshow) are separate 7 px targets. A grid cell's active mark sits under the strip,
-  where it reads as a tab underline, and its facts are cut before less useful parts.
-- Next: replace the reserved command band with a stage transport the host draws over the
-  document, in the lens material, shown on pointer movement and kept while a menu is open, focus
-  is inside, playback is paused or nothing stands behind it (sound). Migrate image, sound, PDF,
-  EPUB and XLSX to it, then align video. Turn paged documents with edge zones and a
-  `p. 3 / 12` reading that opens Go to Page; give XLSX its sheet names on the reading line. Put
-  the close cross after the name it closes: beside the centred title in a single view, after the
-  cell name in a grid; remove the bottom-right cross. Make each value and its chevron one target.
-  Mark the active cell with an Arc rule along its own top edge and its name in Arc. Give the
-  strip the shared Commands launcher after the mark, as the charter asks of a menu application.
-- Outcome so far: the strip sets the window buttons apart from the application actions; a
-  single image now floats its transport over the picture like video, with no reserved band, and
-  the picture takes the whole stage. Every other viewer with commands now floats them the same
-  way: document viewers reveal them on pointer movement and let them go once it rests, and sound
-  keeps its transport on the stage in a single view, its wave above it. No viewer reserves the
-  band any more; only the dedicated comparison sheet keeps one for its two transports.
-  The close cross follows its name: a chip holding the name and its cross in the strip of a
-  single view, the cell's name in a grid. The active cell carries an Arc rule on its own top
-  edge and its name in Arc. A value and its chevron read as one control. Paged documents turn
-  from their edge zones and read `p. 3 / 12` on the reading line, which opens Go to Page; XLSX
-  and ODS list their sheets there. The strip opens with a Commands glyph after the mark that
-  opens the charter's anchored command menu, built from the lens registrations: File, Tabs,
-  View, Find, Folder, Playback and Application lead the root in that order
-  (`Lens.View.addMenuFamily`), each with at most one subgroup level (This File, Layout, Group
-  Playback, Theme, Language), current state, faint unavailable rows and keys; explorer controls,
-  search options, comparison settings, view links and grid controls stay in the lens. `Ctrl Space`
-  still opens the lens, and the tooltip names Commands only. An open popup menu now takes the
-  keys from the focused window, so Esc and the arrows reach it from the keyboard.
-  The tabs moved into the strip: one scene is one tab, drawn and handled as any number of them,
-  centred between the commands and the actions where a single file's chip and the plain title
-  used to be. The active tab is the raised chip with its cross; the others are faint names whose
-  cross shows under the pointer, in room every tab keeps so nothing moves. A grid scene carries
-  the grid glyph. Past what fits, inactive tabs close up to 84 px, then the rest go into a `+N`
-  chip, or `k / n` beside the lone active tab, that lists them. No row opens under the strip any
-  more, so a second file no longer moves the document; the explorer keeps its address in the
-  page whenever tabs show. A window outside any workspace still names its file on the chip.
-- Still open: French goldens read English page units because the framed test window does not
-  register the app strings.
-- Done when: every viewer and grid cell shows the same three layers, no viewer reserves a band
-  under its document, the close cross always follows its name, and the Scope goldens show it.
-- Related: app.scope.003
+- Evidence: `createFramedViewerWindow` builds the viewer without registering application strings.
+  French snapshots therefore render English page units.
+- Next: register Scope strings in the framed test host and verify paged readings in French.
+- Done when: French framed snapshots show localized page units with the existing strip, stage,
+  and reading-line layout.
 
 ### app.scope.012 — Explorer fixture-folder tests can stop without completing
 

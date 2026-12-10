@@ -200,81 +200,16 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Related: platform.portability.008, platform.portability.009, platform.portability.011
 - Done when: The chosen second host creates, waits for, and terminates processes with pipes, exit status, and declared resource capabilities through the common process API, including timeout and child-lifetime tests.
 
-### platform.portability.033 — Finish Linux filesystem services and ownership validation
+### platform.portability.033 — Close remaining Linux filesystem ownership and interruption checks
 
-- Evidence: Linux stream leaves implement descriptor ownership (including descriptor zero),
-  partial/interrupted I/O, 64-bit seeking, truncation, metadata queries and flushing. Mapped
-  regions align native views, own close-on-exec duplicate descriptors, and synchronize shared
-  writes after the parent handle closes. errno is captured before translation to domain errors.
-  Raw Linux tests pass in JIT and native ELF, including sparse files beyond 4 GiB, stat layout
-  canaries, EOF, invalid descriptors and mapping lifetime. A separate module imports the real
-  bindings and calls read/errno/strerror in both execution modes.
-  Linux directory creation/removal, current-directory queries/changes, existence checks and
-  absolute path construction now have native leaves. Paths reject embedded zero bytes and
-  preserve dot components so a symbolic link followed by '..' keeps filesystem semantics.
-  File removal, same-filesystem replacement and modification-time updates also have leaves;
-  touch preserves access time, and cross-filesystem moves report EXDEV. Raw filesystem tests pass
-  in JIT/native ELF, including symlinks, Linux-only filename characters, errno, replacement
-  identity, timestamps and open-descriptor lifetime after unlink.
-  statx supplies masked creation/access/write timestamps and explicit Linux attribute mappings.
-  Directory enumeration uses metadata relative to its open descriptor and distinguishes EOF
-  from readdir errors. Raw statx layout/canary and no-follow enumeration tests pass in JIT/native;
-  a separate consumer verifies the exported nested struct layout through a real native call.
-  Recursive deletion now inspects the requested root before enumerating it, including trailing
-  separator and '/.' spellings. Linux symlink-root cases pass through the public API in JIT/native;
-  the Windows junction regression still needs a Windows host.
-  File opening now maps all creation modes to openat, creates with 0666 filtered by umask,
-  sets close-on-exec atomically unless inheritance is requested, retries interrupted open/stat,
-  and closes failed directory handles. Create/Truncate reject read-only access before opening;
-  Append is an initial seek, so subsequent explicit seeks retain their effect.
-  Sixteen raw tests pass JIT/native, including exclusive creation preserving existing content,
-  close-on-exec/inheritable flags and truncation observed through an existing descriptor.
-  Nine public file/directory/stream tests and two mapping cases pass in JIT/native. They cover
-  opening modes, preservation on failed opens, inheritance flags, append seeks, directory rejection,
-  concurrent handles, unlink-while-open, root links and owned mappings. A public FileStream pipe
-  test proves that a short first read is completed from a later fragment in JIT/native.
-  Two more pipe tests signal a confirmed blocked read and a 128 KiB write with SA_RESTART
-  disabled. The public stream retries the read and delivers every written byte in JIT/native.
-  A non-root permission case verifies EACCES on new reads, writes, creation and directory
-  traversal while an already-open descriptor remains readable. Other interrupted I/O,
-  permission races and broader common conformance remain.
-- Linux sharing contract: this port adopts documented POSIX sharing. Read/Write/Delete/Zero
-  impose no Windows-style exclusion; Inheritable controls exec inheritance. The public FileShare,
-  open and openWrite documentation states this explicitly. No advisory lock is presented as a
-  mandatory sharing guarantee. This was the default implementation choice, not a user-confirmed
-  requirement; a request for stricter behavior would require an explicit capability/API decision.
-- Watcher ABI checkpoint: inotify and poll declarations now pass 19 raw tests in JIT/native,
-  including split-buffer rename cookies, nonblocking exhaustion, explicit watch removal and
-  a cancellation pipe waking poll. A separate consumer executes the exported structures/calls
-  in both modes. These raw tests do not establish public cancellation, recursive coverage or
-  ownership correctness.
-- Watcher backend: Linux owns a nonblocking inotify descriptor and a close-on-exec cancellation
-  pipe. Poll uses monotonic deadlines and permanent cancellation wakes an outstanding wait.
-  Recursive subscriptions skip directory links, reject inode aliases, update descendant paths
-  on paired directory renames, and retain rename cookies across calls for a 50 ms move-out grace.
-  Adding a subtree reports Overflow for the unavoidable pre-subscription gap. Queue loss, root
-  invalidation, unmount and events overlapping an unresolved moved path report Overflow then
-  Cancelled; native failures cancel and propagate. Recreate after terminal overflow before
-  rescanning. Recursive traversal races may fail the stream rather than silently omit paths.
-  Ten public integration cases pass JIT/native for cancellation, repeated close, timeout continuity,
-  filtering, recursive rename paths, subtree gaps, move-out expiry/name reuse, ancestor/root removal
-  and link exclusion. Recursive fixture setup now explicitly requests parent creation.
-  A separately tagged kernel-queue stress test exceeds the observed inotify queue limit
-  with alternating create/delete events, then verifies public Overflow followed by
-  permanent Cancelled in JIT/native.
-  Broader common coverage now passes 40 ordinary filesystem/path/stream/mapping cases and
-  four tagged watcher cases in JIT/native. This includes file mutation, text decoding,
-  mapped ownership, SCC and cancellation; Windows-only directory/junction cases remain
-  outside this Linux run.
-- Additional Linux services: `Directory.isRemote` identifies the mounted filesystem through the
-  descriptor mount ID, follows links and resolves the nearest existing ancestor. Fixtures cover
-  network filesystem names; actual NFS/SMB mounts remain untested. `Directory.freeSpace` uses
-  `fstatvfs` available blocks, rejects non-directories and checks byte-count overflow; real temporary
-  storage, procfs and invalid paths pass JIT/native. Three FileStream descriptor cases also pass
-  JIT/native with the Release compiler, including borrowed descriptor ownership.
-- Next: exercise remaining interrupted operations and permission races; run the remaining
-  common filesystem/stream/mapping cases, and compare Windows ownership behavior.
-- Done when: The chosen second host passes the common directory, file, stream, metadata, path-state, and mutation contract suite, including partial I/O, links, permissions, and error mapping.
+- Evidence: Linux raw and public filesystem suites cover partial stream I/O, mapped ownership,
+  root symlink handling, and inotify cancellation. POSIX sharing flags preserve the documented
+  nonexclusive behavior; `Inheritable` controls exec inheritance. Real NFS/SMB mount recognition,
+  permission races, and additional interrupted operations still need coverage.
+- Next: exercise interruption and permission races and compare platform ownership behavior using
+  the common filesystem, stream and mapping suites. Check Windows junction handling separately.
+- Done when: both hosts pass the intended directory, file, stream, metadata, path-state and
+  mutation contracts, including links, partial I/O, permissions and error mapping.
 
 ### platform.portability.034 — Finish the Linux thread lifecycle backend
 

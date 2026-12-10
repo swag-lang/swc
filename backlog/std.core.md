@@ -295,118 +295,17 @@ outcomes owned by `core` together.
   contract across the audited families, and a miss cannot be consumed as a valid result.
 - Related: language.design.053, language.design.055.
 
-### std.core.056 — Evolve TagBin into a portable, extensible value format
+### std.core.056 — Reduce owned TagBin decode cost and settle extension policies
 
-- Evidence: the independent Python reference and the Core TagBin codec share golden vectors
-  for the portable envelope, stable IDs, length-delimited values, resource limits, and
-  unknown-value relay. Capture documents and application state use SCC around TagBin metadata,
-  with large pixel payloads in separate SCC blocks. The wire major remains 2. A five-process,
-  same-compiler benchmark on the 500-row static corpus measures the optimized generic `Value`
-  path at 384/1,483 µs encode/decode versus 91/151 µs for the typed API; the generic rich corpus
-  is 1,491/4,372 µs. A newer tagged payload union uses 88 bytes per `Value`, down from 336, and
-  keeps the generic rich corpus at 1,361/2,529 µs. In five CPU-pinned alternating runs, decode
-  improves 33.7% on the static corpus and 47.0% on the rich corpus; rich encoding improves 6.3%.
-  Direct placement improves focused decoder medians 5.5% for 10,000 packed binary32 values and
-  16.6% for 5,000 packed text values.
-  Core tests exercise opaque relay for every unassigned value-kind tag from 13 through 255,
-  excluding the assigned packed-array tag. Core and Python reference tests cover canonical ordering
-  for heterogeneous map keys, including every Value kind.
-- The map profile with mixed key types measures 37.0% faster encoding after moving key encodings
-  from temporary buffers per key into shared storage; wire bytes are unchanged.
-- Reusing the existing short-ASCII UTF-8 check in the generic reader improved the static and rich
-  generic decode medians by 2.2% and 3.6% in five alternating CPU-pinned pairs. Typed and direct
-  paths showed no stable change; the benchmark ranges overlap.
-- After syncing and rebuilding the Release compiler at `98e1aeb6`, five CPU 2-pinned processes
-  alternated TagBin and native-library benchmarks on the same host. The five-run medians are
-  367/1,030 µs for generic static, 1,271/2,547 µs for generic rich, and 100/146 µs for typed
-  static encode/decode. A fresh ten-process map run measured 199 µs for text keys and 231 µs for
-  mixed keys. On the typed static corpus, TagBin encodes about 1.9 times slower than Protobuf
-  and FlatBuffers, but decodes about 8% faster than Protobuf parse-only; verified FlatBuffers
-  `UnPack` is about 1.7 times faster than TagBin. Generic rich decode is about 2.5 times slower
-  than the Protobuf parse path and 1.8 times slower than FlatBuffers `UnPack`, though those paths
-  use different output models. Shared Python/Swag golden coverage checks
-  map-key identity for signed zero and distinct NaN payload bits; duplicate encoded NaN keys fail
-  in the encoder and decoder in both references.
-- After syncing to `72f3e441` and rebuilding Release, five TagBin-only CPU-pinned runs measured
-  93/154 µs typed static, 370/1,059 µs generic static, and 1,303/2,555 µs generic rich encode/decode.
-  These are standalone current-code medians and are not paired with the native-library comparison.
-- Five alternating native pairs with the Release compiler and the final refreshed runtime measured
-  94/162 µs typed static and 1,291/2,562 µs generic rich encode/decode. Typed encoding is about 1.8
-  times slower than the native builders; generic rich encoding and owned-tree decode are about 4.4
-  and 2.6 times slower than the Protobuf integration path, while a FlexBuffers borrowed-view decoder
-  is about 13 times faster. The comparison profiles materialize different output models.
-- After refreshing the compiler's runtime from the final pushed `master`, five CPU-pinned map runs
-  measured 196 µs for 1,000 text keys and 229 µs for 1,000 mixed keys.
-- Reserving the known map sort-array counts and the mixed-key buffer minimum improved the median
-  paired encode time by 3 µs for text maps and 6 µs for mixed maps under the synchronized compiler;
-  the candidate was faster in 17/20 and 18/20 CPU-pinned pairs. The microprofile ranges overlap, so
-  this remains a small allocation reduction, not a broad throughput claim.
-- Five same-compiler A/B pairs of the full rich corpus measured generic encoding at 1,360 → 1,263 µs
-  (7.1% faster, candidate faster in all pairs); the output size remained 154,226 bytes. The typed
-  static path's encode/decode medians moved from 97/155 to 94/150 µs and were faster in four of five
-  pairs. This suggests the reserve also helps real nested maps without harming the typed path.
-- After syncing and rebuilding Release at `e62eb1ad`, packed-array decode seeds the known homogeneous
-  item kind once before filling its reserved `Value` array. Ten CPU-pinned alternating runs decoding
-  a record with 10,000 packed signed values measured a 358.5 µs baseline median (321–389) and a
-  333.5 µs candidate median (305–397); the candidate was faster in eight of ten pairs. Five earlier
-  full-corpus pairs were inconclusive. Ten fresh alternating corpus runs then measured generic
-  static decode at 994 → 936 µs (5.8% faster, candidate faster in eight of ten pairs); rich decode
-  measured 2,694 → 2,753.5 µs with overlapping ranges. Treat the gain as concentrated on packed
-  arrays, not a broad improvement to every generic decode workload.
-- Packed signed and unsigned array varints now read from one borrowed payload slice through a local
-  cursor, avoiding a `ByteStream` view/position update for every item. After the same compiler sync,
-  ten CPU-pinned pairs on 10,000 packed signed values measured 313.5 → 225.5 µs (28.0% faster,
-  candidate faster in all pairs). Five full-corpus pairs measured static generic decode at 963 →
-  876 µs (9.0% faster, candidate faster in four of five) and rich decode at 2,863 → 2,772 µs
-  (3.2% faster, candidate faster in four of five). The focused Core TagBin suite passes with
-  malformed truncated, noncanonical, and overflowing packed varints covered.
-- Reuse that slice-cursor varint path for standalone signed and unsigned generic values too, so the
-  decoder avoids opening a one-use `ByteStream` for each integer node. Ten alternating runs on a
-  record with 10,000 mixed signed/unsigned scalar pairs measured 3,341.5 → 2,798 µs decode (16.3%
-  faster, candidate faster in all ten pairs). Five full-corpus pairs showed overlapping static and
-  rich decode ranges; keep the claim scoped to scalar-heavy values.
-- Text-only map encoding now detects keys that are already in canonical wire order and writes them
-  directly, avoiding the temporary order array and sort. Ten CPU-pinned map runs with 1,000 sorted
-  text keys measured 176.5 → 102.5 µs encode (42% faster, candidate faster in all ten); mixed-map
-  medians remained within measurement noise. Five full-corpus pairs measured rich generic encoding
-  at 1,485 → 1,342 µs (9.6% faster, candidate faster in all five), with identical document bytes.
-- Legacy generic arrays now track homogeneous item kind in the decoder and emplace decoded values
-  into their reserved buffer without per-item initialization or public append checks. Ten
-  CPU-pinned same-compiler Release pairs against the previous master measured generic static
-  decode at 813 → 794.5 µs (2.3% faster, candidate faster in six of ten) and rich decode at
-  2,569 → 2,451 µs (4.6% faster, candidate faster in seven of ten). Rich encode moved 3.8% faster
-  at the median but candidate wins were split five to five; static encode was unchanged within
-  noise. The benchmark round-trips the document and focused TagBin tests pass.
-- Generic map key sorting now delegates the common prefix comparison to `Memory.compare`. The
-  tracked long-prefix case uses 1,000 32-byte binary keys with a shared 30-byte prefix in reverse
-  order. Ten CPU-pinned same-compiler Release pairs after the latest compiler sync measured
-  458.5 → 199 µs encode (56.6% faster, candidate faster in all ten) and 193.5 → 187 µs decode
-  (3.4% faster, candidate faster in seven of ten) for 37,931-byte documents. The standard
-  1,000-entry mixed-key map measured 237.5 → 224.5 µs encode (5.5% faster, candidate faster in
-  seven of ten); mixed-map decode was unchanged within noise. Keep the strongest claim scoped to
-  long keys with shared prefixes. The post-sync codec suite passes.
-- Packed float and bool writers reserve the complete payload and store it directly. The checked-in
-  `tagbin-packed-arrays` profile checks exact decode/re-encode bytes and times arrays of 10,000
-  values. With the compiler at `f214c1d7`, ten alternating CPU-pinned Release pairs measured bool
-  encoding at 32.5 → 20 µs for 1,308 bytes (38.5% lower, candidate faster in all ten). Packed
-  floats showed 23 → 23 µs for `f32` and 29 → 28.5 µs for `f64`, with overlapping ranges; the
-  compiler now optimizes the earlier ByteStream path to the same level. On the previous compiler,
-  direct float stores had reduced `f32` and `f64` medians by 56% and 52%. Keep the measurable claim
-  scoped to large homogeneous bool arrays, and the float profile as a compiler-sensitive check.
-  The focused TagBin codec, fast-path, schema, interop, and interface-array test files pass. The
-  codec tests also check bool counts 1, 7, 8, 9, 15, 16, and 17 around the byte and tail boundary.
-- Next: prototype a shared arena for generic text, bytes, and child storage. FlexBuffers traverses
-  the rich corpus in about 202 µs through a borrowed view, while TagBin takes about 2,547 µs to
-  construct an owned tree; these paths do different work, and a borrowed generic view is a separate
-  capability gap. Scalar writes now use their known payload lengths directly, and generic varints
-  use a direct slice reader. Five CPU-pinned A/B pairs replacing ten-byte compound-length
-  reservations with one-byte reservations showed no stable end-to-end gain, so retain that path
-  while prioritizing the arena. Then define compression and type/field registry policies and decide
-  whether adapters need numeric equality in addition to TagBin's exact width-and-bit float identity.
-- Done when: independent implementations pass the same golden and unknown-value round-trip
-  corpus, malformed lengths and resource limits are covered, SCC readers can inspect and
-  preserve unfamiliar payload chunks, and benchmarks report size and throughput for compact,
-  nested, large-binary, and evolving-schema corpora.
+- Evidence: FlexBuffers traverses the rich corpus in about 202 µs through a borrowed view;
+  TagBin took about 2,547 µs to construct an owned tree. These benchmarks measure different work.
+- Next: prototype shared storage for generic text, bytes, and children, and measure a borrowed
+  generic view separately. One-byte compound-length reservations showed no stable gain. Decide
+  compression and type/field registries and whether adapters need numeric equality beside exact
+  float width-and-bit identity.
+- Done when: compact, nested, large-binary and evolving-schema benchmarks report size and
+  throughput; independent golden and unknown-value round trips, malformed lengths and limits,
+  and SCC unfamiliar-chunk preservation remain covered.
 - Related: std.core.038, app.capture, app.scope.binary
 
 ### std.core.057 — Clear keyed BLAKE3 batch state

@@ -41,45 +41,17 @@ prove it. Operating-system integrations live in
   including tail latency and any remaining window-thread stalls.
 - Related: std.gui.049, std.gui.056, std.gui.057, platform.portability.066
 
-### std.gui.057 — Validate GPU presentation across displays and live resizing
+### std.gui.057 — Validate complete frames across physical displays and distinguish device resets
 
-- Evidence: Windows presents a premultiplied bitmap to a layered window using a fixed offscreen
-  WGL drawable. Linux X11 copies the retained target to an EGL back buffer before swapping.
-  Both redraw dirty regions in a retained GPU target. Windows live resize paints at the
-  committed geometry on the application clock. For maximize and restore, the native client
-  calculation publishes the proposed bounds and matching bitmap together. Presentation
-  comparisons check the settled result, and the Windows placement regression checks that the
-  new bitmap is ready before the client calculation returns.
-  Existing desktop captures at 12–30 fps cannot exclude a one-refresh artifact.
-- A Scope trace of the 3840x2160 FileSamples AVI recorded Win32 presentation turns over 100 ms
-  while recording and render-target submission generally took under 10 ms combined. Measure
-  the synchronous pixel readback and layered-window update separately against the 41.7 ms frame
-  budget of this source.
-- Heavy Windows paints now submit an OpenGL readback and present once its fence signals.
-  At an uncached Wuppertal zoom, the median window-thread turn fell from 1,027 to 790 ms
-  over four alternating runs. The complete frame arrived after 1,044 ms, and the published
-  bitmap matched the OpenGL target. Discrete placement still commits its pixels with the
-  native geometry.
-- A GPU reset tripped by a test process's own work leaves its offscreen host on a lost context:
-  it draws nothing and reads back stale bytes, which is how an offscreen Scope golden once came
-  out mostly black and diagonally torn (`viewer.outline.markdown`). `HeadlessHost` never runs
-  `RenderOgl.recoverLostDevice`, so it reports such a run as an ordinary golden mismatch.
-- A later incomplete frame in the same golden had zero alpha in the render target without a
-  reported device reset. Its OpenGL submission is tracked separately in std.pixel.035.
-- Every reset on the Intel Arc host also takes the `dlidusb4.dll` DisplayLink driver down with
-  its displays (DriverFrameworks events 10121 and 10111); that driver fault is outside Swag.
-- Rejected: a DirectComposition presenter does not bind the HWND geometry change to its
-  content commit, and cropped content appeared in every commit ordering tried.
-- Next: make `HeadlessHost` ask the renderer for a reset after each render and fail with a
-  device-reset message rather than a pixel mismatch. Measure physical border-drag latency
-  against std.gui.056 on both displays, and capture discrete placement at verified display
-  cadence across DPI and adapter boundaries. Separate a delayed swap from a clipped desktop
-  frame.
-- Capture constraint: target the verified Swag Scope HWND or its own window commands, never
-  global full-screen shortcuts, and always include normal/full-screen/normal first.
-- Done when: display-cadence captures across the supported monitors show only complete old
-  and new frames, and physical border dragging preserves the responsiveness measured in
-  std.gui.056 with an explicit sustained-presentation budget.
+- Evidence: desktop captures at 12–30 fps can miss a single-refresh artifact. The offscreen
+  golden harness can report a device reset as a pixel mismatch. A zero-alpha frame without
+  a reset belongs to std.pixel.035. Intel Arc resets also affected the DisplayLink driver.
+- Next: have `HeadlessHost` identify renderer resets after each render. Capture discrete placement
+  and physical border dragging at verified display cadence across DPI and adapter boundaries,
+  targeting the known Scope window and starting with normal/full-screen/normal. Separate stale
+  swaps from clipped desktop frames. Prior DirectComposition commit orderings all showed clipping.
+- Done when: captures show complete old and new frames only, reset failures are identified,
+  and physical drags meet the sustained presentation budget from std.gui.056.
 - Related: std.gui.054, std.gui.056, std.pixel.035
 
 ### std.gui.042 — Text outside a framed field is still centered on its line box, so its height follows the face
@@ -416,46 +388,17 @@ missing-monitor rectangles and ignores panes the application no longer registers
   representative GUI layouts across shipped palettes and scales, without changing hit bounds
   or clipping the atlas tile.
 
-### std.gui.056 — Reduce ordinary WGL resize latency with window-thread ownership preserved
+### std.gui.056 — Measure physical WGL resize latency and choose a budget
 
-- Evidence: when a worker thread rendered, a physical border drag of a large Swag Scope window
-  stalled for 0.9–3.3 s in `wglMakeCurrent`, drawing and `glFlush`. The worker sat in the
-  Intel driver's `NtGdiDdDDIDestroyAllocation2` while the window thread was resizing. With the
-  context on the window thread there were no multi-second calls, but the previous presenter
-  still reached 71–93 ms in `glFlush + SwapBuffers`. Remeasure physical dragging with the
-  current WGL presenter across monitors (std.gui.057). The default renderer
-  owns its context on the window thread, and `surface.renderthread.win32.swg` checks
-  that ownership across resized paints.
-- Measurement constraint: use a DPI-aware probe that actually presses, moves, and releases the
-  border. Cross-thread `SetWindowPos` probes and median-only round trips do not measure
-  physical-drag latency. Repeated right-border drags on the Windows host still show occasional
-  gaps of about one second between native geometry updates, followed by the correct final size.
-- On the Intel Arc Windows host at 150% scale, a physical Swag Scope drag spent up to 2.83 s
-  between `WM_WINDOWPOSCHANGING` and `WM_WINDOWPOSCHANGED`. Window layout and recording did not
-  account for those gaps. Disabling swap-interval synchronization or adding an explicit
-  GPU/compositor wait still left multi-second pauses. A layered-bitmap prototype kept redrawing
-  during the drag, but one presentation took 134 ms.
-- A sustained `SetWindowPos` sweep of a visible test window reproduced geometry stalls without
-  mouse input. The driver hung during the baseline sweep, with a native geometry call taking
-  9.68 s and Windows logging the USB graphics dock going offline (event 10111). The sweep was
-  stopped. Use an isolated graphics test host for sustained load. Keep short physical drags
-  as the input-to-display benchmark.
-- The presenter now gives the visible HWND a layered bitmap and keeps the WGL drawable
-  offscreen at a fixed size. The modal application clock publishes the latest committed size
-  while the drag continues. The bitmap retains capacity across adjacent sizes and reads only
-  the damaged pixels for an ordinary partial paint.
-- On a private Win32 desktop with Mesa llvmpipe, the native GUI tests cover intermediate and
-  final drag sizes, buffer reuse, partial paints and opacity. The Swag Scope placement test
-  passes its fullscreen and restore transitions on the same software renderer. The physical
-  adapter's input-to-display latency remains unmeasured with this presenter.
-- Next: measure input-to-present latency during physical drag and discrete maximize or
-  full-screen changes with the window-thread renderer. Compare any cheaper native presentation
-  backend under platform.portability.066 against this baseline. Before moving rendering off
-  the window thread, keep alpha and validate buffer lifetime during concurrent geometry
-  changes.
-- Done when: ordinary resize presentation has a measured latency budget and a validated
-  ownership contract on the chosen backend.
-- Related: std.gui.054, platform.portability.066
+- Evidence: the current presenter uses a fixed offscreen WGL drawable and a layered window
+  bitmap. Software-renderer tests cover intermediate sizes; input-to-present latency on physical
+  adapters still needs measurement. Earlier worker-owned contexts stalled during physical drags.
+- Next: measure border dragging and discrete maximize/full-screen transitions across physical
+  monitors with current window-thread ownership. Compare candidate backends only at equivalent
+  presentation work and verify alpha and buffer lifetime before changing thread ownership.
+- Done when: ordinary resize has a measured latency budget, and the chosen backend preserves
+  responsiveness and its ownership contract during geometry changes.
+- Related: std.gui.054, std.gui.057, platform.portability.066
 
 ### std.gui.058 — Guard application teardown against late task notifications
 

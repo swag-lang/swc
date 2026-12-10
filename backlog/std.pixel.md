@@ -138,91 +138,17 @@ ships; history lives in Git, not here.
   solution, or the branch is shown to be unreachable and says so.
 - Related: std.pixel.011
 
-### std.pixel.030 — Plain non-copy rectangles still use the general coverage shader
+### std.pixel.030 — Choose cheaper shaders for remaining triangle-routed rectangles
 
-- Evidence: `Painter.fillRectRaw` emits fully covered, device-aligned triangles, but ordinary
-  alpha-composited textures and solid widget backgrounds still execute `aa.frag`. That program
-  computes coverage derivatives and samples the glyph-mask texture even for these rectangles.
-  Replacing it blindly with `simple.frag` changes zero-alpha discard behavior in non-copy blend
-  modes, and can override explicit blur, resolve, font, or custom programs.
-  The CPU counterpart also remains expensive: a warm 1024x640 Capture lens frame takes about
-  278 ms in DevMode and 107 ms in Release while both Gaussian passes hit their cache in under
-  1 ms each. The material pass alone takes about 50-60 ms and 9-18 ms respectively; ordinary
-  textured batches account for much of the remainder. These are diagnostic scene timings,
-  not a portable performance threshold.
-- Evidence: the CPU aligned-rectangle path now uses exact packed BGRA8 alpha blending for
-  RGB-only masks and parallelizes large row spans. A matched Linux Release 1024 x 1024
-  translucent-rectangle comparison measured 59 ms median on the triangle route and 39 ms
-  median on the packed route across five runs. Integer-translation 1:1 texture blends now
-  reach the existing SIMD blit path; focused 4 x 4 and 1024 x 1024 comparisons preserve
-  every output pixel. In two matched Release runs, eight 1024 x 1024 translated texture
-  draws took 273-282 ms through triangles and 15 ms through the direct path; eight identity
-  draws took 11-12 ms. The Pixel functional and golden suites pass with these changes.
-- Evidence: scissored and target-clipped BGRA8 Copy blits now keep the direct row-copy path.
-  A matched Linux Release probe with five samples of eight 768 x 768 scissored copies into a
-  1024 x 1024 target measured a 1.7 ms median on the direct path and 289 ms on the triangle
-  fallback. The focused case compares the clipped draws against explicit source crops and
-  verifies pixels outside each clip remain untouched.
-- Evidence: OpenGL now routes only full-coverage solid-color rectangles under Alpha blending
-  through `shaderSimple`, restoring the AA program immediately after each batch. Clipping,
-  overlap and alpha-replay passes, other blend modes, texture brushes, mixed geometry and
-  non-default shaders remain on the general program. Nine paired Mesa Release runs measured
-  1.674 ms versus 1.412 ms for the 128-rectangle solid Alpha batch (15.7% lower), with exact
-  output including zero-alpha sources and the following AA draw. Recording 4096 rectangles
-  plus 1024 AA lines showed no stable regression (+0.8% median). Pixel's 33 OpenGL integration
-  tests pass; 61 focused painter and CPU-render tests pass. A separate viewport-cache probe
-  removed 128 of 385 viewport calls per stream but was 4.0% slower over 28 exact-output samples,
-  so that change was rejected.
-- Evidence: OpenGL now skips consecutive active texture unit selections inside a painter
-  submission and invalidates the mirror at each submission boundary, so public GL state changes
-  between draws remain visible. A 256-textured-rectangle workload matched the CPU renderer
-  exactly; on 21 warm samples from three paired Release runs, the median fell from 2.795 ms to
-  2.668 ms (4.6%). The focused external-state integration test and all 34 OpenGL integrations
-  pass.
-- Evidence: full-coverage texture rectangles under Alpha now use `shaderSimple` when the AA
-  shader is active and clipping, overlap and alpha-replay paths are inactive. Brush UV and size
-  uniforms are mirrored to the temporary shader, which restores AA before subsequent geometry.
-  The integration test checks transparent texels, FillSubRect, clipping and a following AA path;
-  GPU output is byte-exact against the AA path, with CPU parity on the texture and clipped areas.
-  Nine paired Mesa Release runs measured 7.3% lower time for eight separate textured draws,
-  2.9% lower for texture/AA alternation and 6.6% lower for alternating textures and font draws.
-  A single texture draw showed no reliable gain; each eligible draw adds two program transitions
-  and 20 uniform writes. The 35 OpenGL integrations pass.
-- Evidence: full-coverage solid rectangles under Copy now also use `shaderSimple` when clipping,
-  overlap and alpha replay are inactive. A 8,192-rectangle 8 × 8 grid repeats its 256 × 256
-  surface eight times with varying RGBA values, including zero alpha. Two interleaved Mesa Release
-  series measured baseline/simple medians of 5,145/3,540 µs and 5,815.5/4,328.5 µs, with 10 of
-  12 blocks faster. CPU and OpenGL readbacks were byte-exact at hash `3060326535016842021`; the
-  gain is established for this Copy-heavy workload.
-- Evidence: `Painter.fillRectRaw` now reserves the six vertices of an aligned rectangle once and
-  updates one batch's bounds from its four corners, preserving the previous vertex bytes and
-  coverage flags. Five interleaved Release pairs of 20,000 solid 7 × 9 rectangles reduced recording
-  time by a median 20.9% (four pairs improved 21.9–24.7%, the fifth 7.5%). All ten runs produced
-  the same packed vertex hash and exact CPU pixels; the offscreen OpenGL readback matched CPU at
-  zero channel delta.
-- Evidence: `Painter.setState` now emits a clip rectangle only when clip activation or the active
-  surface-space rectangle changes. A Release workload with 4,096 same-clip state restores drops
-  `SetClippingRect` commands from 4,097 to 1 and total commands from 12,296 to 8,200; seven
-  interleaved B-C-C-B blocks measured an 11.0% median recording-time reduction. CPU and OpenGL
-  transition scenes (including an active parent clip across a retained layer), the existing CPU
-  clipping cases, and mask/layer OpenGL cases preserve exact pixels across baseline and candidate.
-- Evidence: `Painter` now omits repeated blend-mode commands within a submission and invalidates
-  that memo when shader parameters, clipping-mask passes, overlap handling, or render-target
-  transitions can mutate blend state. Five interleaved Release pairs of 5,000 push/restore draws
-  reduced the recording median from 1,713 µs to 1,183 µs (30.9%) and removed 10,000 redundant
-  commands; target-heavy control streams retained the same command count. CPU byte hashes and
-  OpenGL layer, mask, and overlap scenes matched their references. Four layer-recording goldens
-  now omit only the redundant Alpha commands.
-- Next: profile the remaining triangle-routed textured and complex-shading batches against the
-  direct copy and blend paths. Establish exact equivalence for the safe blend and clip-mask
-  combinations, then select the cheapest correct program centrally. Include extra program
-  switches in the cost rather than counting fragment instructions alone.
-  Profile CPU sampling, color modulation, coverage and blending separately. Packing all four
-  bilinear channels into U32 SIMD preserved the reference pixels but did not demonstrate a frame
-  gain under shared-machine load; inspect its final instructions and use matched load before
-  revisiting it. Preserve the two 16.16 quantization steps covered by `render.bilinear.swg`.
-- Done when: the safe cases have a measured program-selection policy, transparent-texel and
-  clip-mask regressions cover its boundaries, and native CPU/GPU comparisons preserve output.
+- Evidence: remaining textured and complex-shading rectangles can still reach coverage work in
+  `aa.frag`. `simple.frag` differs on transparent texels in some blend modes; explicit blur,
+  resolve, font and custom programs need their existing behavior.
+- Next: profile triangle-routed batches against direct copy and blend routes, counting program
+  switches. Prove transparent-texel and clip-mask equivalence for each safe case. On CPU, profile
+  sampling, modulation, coverage and blend separately. Packed U32 bilinear arithmetic kept pixels
+  exact but needs matched-load evidence; preserve the two 16.16 steps in `render.bilinear.swg`.
+- Done when: a central selection policy measurably improves safe cases and exact boundary
+  regressions pass on native CPU and GPU.
 
 ### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
 
@@ -588,51 +514,14 @@ ships; history lives in Git, not here.
   path under feature dispatch, and retains a scalar fallback.
 - Related: std.core.042, std.core.044, std.core.047.
 
-### std.pixel.043 — CPU span packing stops before translucent blending and complex shading
+### std.pixel.043 — Extend packed CPU spans to remaining blend and shading cases
 
-- Evidence: `rendercpu.swg` already clears packed spans, evaluates four edge samples, and writes
-  full covered constant-color BGRA groups with channel masks. Its translucent alpha path keeps
-  scalar float rounding, and gradient, MSDF and general texture shading retain per-pixel work.
-- Evidence: aligned `RGBA8`, `RGB8`, `BGR8` and `Gray8` copy rectangles also used to fall through
-  triangle rasterization even though their mapping is one texel per device pixel. They now reuse
-  the clipped direct-copy path: RGBA reorders four pixels at a time into the `BGRA8` target, while
-  24-bit and gray inputs expand with a short scalar row loop. Clipped channel and alpha checks
-  cover the conversions. A Linux Release run of eight 1024x768 `RGB8` copies measured 8.2 ms
-  through the direct path and 143.3 ms through triangle sampling across two direct and one fallback
-  sample. A staged-buffer SIMD conversion measured 10.9 ms on the same workload, so the scalar
-  expansion stays in place.
-- Evidence: nearest `Copy` rectangles that scale a texture still rasterized two triangles and
-  shaded every covered pixel. The direct rectangle path now maps clipped destination pixel centers
-  with the renderer's 1/256-quantized nearest rule and copies the selected texels into `BGRA8`.
-  The 3x2-to-7x5 clipped regression checks that mapping. Eight Linux Release copies from 640x480 to
-  1024x768 measured 10.2 ms direct versus 115.5 ms through triangle sampling. Hoisting the x/y
-  scale factors first reduced the direct route from 35.6 ms to 30.4 ms median; caching the x map
-  once per rectangle reduced it again to a 10.2 ms median across three runs.
-- Evidence: nearest `Alpha` draws of straight `BGRA8` and `RGBA8` textures now use the same scaled
-  texel map and blend into the clipped `BGRA8` target while preserving its alpha channel; an active
-  white matte receives the same blend. A clipped RGBA8 3x2-to-7x5 comparison checks channel-mask
-  parity. Eight Linux Release draws of a 640x480 texture to 1024x768 measured a 17.4 ms direct
-  median versus 192.8 ms through triangle sampling across three runs.
-- Evidence: two-stop gradient samples bypass the ordered-stop search while preserving the same
-  endpoint handling and interpolation function. Eight Linux Release draws of a 1024x640 gradient
-  measured a 31.3 ms median, down from 42.0 ms across three matched runs.
-- Evidence: clipped horizontal two-stop gradient rectangles precompute the visible color row and
-  reuse it across destination rows with the existing packed Alpha blend. The scissored Repeat-gradient
-  test compares RGB output against the general triangle route and verifies the masked alpha byte.
-  Eight Linux Release draws at 1024x640 measured a 5.6 ms median, down from 31.3 ms through
-  triangle sampling across three runs.
-- Evidence: axis-aligned vertical two-stop gradient rectangles now sample once per destination row
-  and reuse the packed color across its span. Eight Linux Release draws at 1024x640 measured a 4 ms
-  median, down from 33 ms through the RGB-only triangle route across three runs.
-- Evidence: scaled nearest `BGRA8` and `RGBA8` copies gather four source texels per SIMD store,
-  swapping red and blue for RGBA sources; `RGB8`, `BGR8` and `Gray8` retain scalar expansion after
-  a three-run Release comparison found the attempted packed expansion slower. Clipped 3x2-to-7x5
-  and 5x3-to-11x7 tests check exact source texels across the formats. Eight Linux Release `BGRA8`
-  draws from 640x480 to 1024x768 measured a 4 ms median, down from 9 ms with the same source map
-  and scalar writes across three runs.
-- Next: extend profitable horizontal spans to those remaining cases, specializing by program,
-  blending and format rather than adding branches to one universal loop.
-- Done when: clip and layer boundaries remain exact, byte/golden parity or a deliberately
-  specified numeric tolerance protects rounding, and stage and application benchmarks justify
-  each retained path. Gather-dependent sampling needs its own measured decision.
+- Evidence: full-coverage fills, select copy formats and axis-aligned gradients already have
+  span paths. General texture, MSDF and more complex gradients retain per-pixel work, and
+  translucent blending must preserve its rounding. Packed expansion for scaled RGB8/BGR8/Gray8
+  was slower in the prior Release comparison.
+- Next: profile remaining cases by program, blend and source format. Measure gather-dependent
+  sampling independently and specialize only profitable spans.
+- Done when: retained paths improve measured renderer/application work and preserve clip and
+  layer boundaries and exact pixels or a documented numeric tolerance.
 - Related: std.core.042, std.core.044, std.core.047, std.core.049.

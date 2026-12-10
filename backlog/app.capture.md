@@ -51,34 +51,14 @@ whole recording loaded at once.
 - Done when: the combined call survives repeated runs from the maximized mixed-DPI state with a
   regression test at the owning boundary, or the current `Surface` is shown not to reproduce it.
 
-### app.capture.021 — Loading a capture blocks the interface during decode
+### app.capture.021 — Move remaining capture export work off the interface thread
 
-- Evidence: All recent selections, including library opens, explicit file opens, deletion
-  replacements and the first startup document, now decode through an owned background task.
-  The outgoing edited capture is snapshotted before switching and saved on a worker. Inactive
-  metadata edits and rename now queue a worker rewrite of only the model and SCC header, copying
-  the stored image chunks exactly. Consecutive edits and automatic saves share one writer lane,
-  so the interface does not wait for model form decoding or file replacement. Full `Capture.load`
-  has been removed from library Save as Image: the file dialog chooses a destination, then an
-  owned worker loads the full document before composition. For still images, the interface renders
-  the pixels and a second worker encodes and atomically replaces the output. Duplicate rewrites the
-  model on a worker while copying stored image chunks and timed-media files, and refreshes an
-  already-open library when complete. Duplicating the active editor now snapshots its unsaved
-  model and images at the click, then writes the new SCC and copies timed media on a worker;
-  the original keeps its dirty state for its normal save. Library Copy and selected-library
-  Export also decode on
-  workers. Exporting an unchanged video from the editor, an individual library selection or a
-  selected-library batch now copies its MP4 on a worker and publishes it atomically, without
-  borrowing the editable capture. The batch waits for each copy before reporting completion. Image
-  composition and timed-media encoding for edited captures still run on the interface thread. A
-  picture saved from the editor to another file is now encoded and written by the same
-  `CaptureImageWriteJob` as the library's; writing the linked image, and saving from the in-place
-  editor, which closes at once, still encode on the interface thread.
-  A 2341x1903 BGRA8 capture took a few hundred milliseconds on the old full-load path.
-- Next: move timed-media copy/export encoding away from the interface where renderer ownership
-  permits. Preserve save ordering and failure reports.
-- Done when: no user action decodes an inactive capture on the interface thread, and cancel,
-  failure and window-close paths release each background result.
+- Evidence: edited image composition, edited timed-media encoding, linked-image writes, and
+  the closing in-place editor's save still include interface-thread work.
+- Next: move encoding and eligible composition into owned jobs where renderer ownership permits.
+  Preserve save order and failure reports, including when the editor closes immediately.
+- Done when: these paths leave the interface responsive and cancel, failure and window-close
+  release each result without disturbing save ordering.
 - Related: app.capture.025, language.parallelism.001
 
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate
@@ -163,19 +143,13 @@ whole recording loaded at once.
 - Done when: a preset can be created, run, renamed and deleted, survives restart, and can be
   assigned a keyboard shortcut through the shared editor.
 
-### app.capture.030 — Verify recording-control exclusion on Windows
+### app.capture.030 — Assert recording-control exclusion in Windows capture pixels
 
-- Evidence: X11 excludes a pill overlapping the area during root grabs, covered by an isolated
-  display test. Windows applies `WDA_EXCLUDEFROMCAPTURE` to the pill and frame; the native browser
-  integration now checks that Windows accepted affinity `0x11` for the pill, and that the pill
-  overlaps the selected virtual desktop when all screens are recorded. Its last decoded frame
-  was visually inspected without recording controls. The scenario still does not assert their
-  removal from captured pixels. Video target visibility and sound servicing remain
-  app.capture.011/app.capture.013.
-- Next: the native full-screen runner now records one monitor and the virtual desktop; assert
-  that its frames contain neither the frame nor the pill, including a display where the pill
-  overlaps the selected area.
-- Done when: the Windows recording test passes and the controls remain usable throughout it.
+- Evidence: the native Windows runner checks accepted affinity `0x11` and can overlap the recording
+  pill with the selected desktop. It still lacks a pixel assertion for the pill and frame.
+- Next: assert both controls are absent in captured frames for single-monitor and virtual-desktop
+  runs, including an overlapped area on an unlocked interactive display.
+- Done when: the pixel assertions pass and the controls stay usable throughout the run.
 - Related: app.capture.011, app.capture.013, platform.portability.097
 
 ### app.capture.038 — The kind menu still needs sound-only and scrolling capture
@@ -202,170 +176,38 @@ whole recording loaded at once.
   the stored recording is unchanged.
 - Related: app.capture.011, app.capture.037
 
-### app.capture.011 — Make two-hour video recordings reliable
+### app.capture.011 — Prove two-hour capture endurance and interrupted-recording recovery
 
-- Evidence: `Recorder.recordVideo` has no duration limit and streams H.264/AAC into fragmented
-  MP4 while recording. The writer bounds picture, PCM and packet storage; retaining an untouched
-  recording needs a file copy rather than a final encode. `tools/capture-web.py` verifies actual
-  Windows browser pixels, native system sound, saved-library reopen, every picture and a full
-  editor playback loop with measured XAudio2 output. It accepts a native 1920x1080 browser source
-  and a missed-slot budget. Six-second samples do not establish two-hour endurance or drift.
-  The application fixes video capture at 30 fps and uses software H.264 with exact QP 0,
-  bounded parallel slices and no target bitrate. Screen acquisition now runs on its own thread;
-  a two-slot handoff overlaps it with video encoding while the interface handles controls and
-  window tracking. WASAPI servicing and AAC encoding have separate bounded workers, with
-  multimedia scheduling for the native source. A six-second Windows browser recording at
-  1920x1080 with a forced 250 ms interface stall missed zero slots with both compiler executables;
-  the previous interface-driven reader necessarily lost the slots during such a stall. At
-  2304x1296, GDI short runs ranged from zero to 83 missed slots out of about 179. The new
-  `Screen.Source` uses DXGI Desktop Duplication for Windows video and X11 MIT-SHM for Linux video;
-  Windows keeps GDI as fallback. A 2304x1296 DXGI browser run with cursor, sound and a forced UI
-  stall missed 11 slots while decoding all 179 frames and replaying sound without queue loss;
-  another missed two. The native full-screen runner records a 3840x2160 monitor and a 7680x2169
-  virtual desktop, with proportional H.264 output at 4096x1156 for the latter. Direct multi-output
-  composition reduced its missed slots from 28 to five in one three-second run, though another
-  missed 23. The source reports acquisition, readback and copy costs. These short runs do not
-  establish sustained throughput; storage use, source losses and performance under sustained
-  machine load still need measurement.
-  On a 3840×2160 Xorg dummy root, the warmed MIT-SHM `ScreenFrameSource` path captured 16
-  BGRA8 frames in 90.6 ms (5.66 ms/frame); its pixels matched the ordinary GetImage path
-  exactly. This isolates virtual-display readback, not DXGI acquisition or physical-display cost.
-  Explicitly missed slots now use the encoder's fast held-picture path. The editor also decodes
-  video directly into its reusable canvas image, avoiding a full-resolution RGB copy per shown
-  frame. A subsequent three-second virtual-desktop run decoded its 85-frame MP4, missed five
-  slots, and spent 29 µs in total on held-picture encoding. Fresh-picture encoding still took
-  539 ms and screen acquisition/composition 2.09 seconds in that run.
-  The recorder now uses the source's unchanged-pixel result to emit held pictures without
-  BGRA scaling or a cached-image copy when the pointer is excluded. A native 3840×2160 monitor
-  run decoded all 90 output frames, including five unchanged-source polls and six missed slots;
-  the short run does not isolate a whole-pipeline gain because the displayed content and DXGI
-  presentation rate varied between runs.
-  Full-desktop captures now reduce bottom-up BGRA with parallel 32-bit nearest-neighbor copies;
-  a large synthetic case matches both the serial and byte-copy references exactly. In one native
-  7680x2169 desktop run, reduction took 228 ms for 86 output frames, compared with 510 ms in an
-  earlier run before the parallel change. DXGI changed-region readback reduced CPU pixel copies
-  in that native run to 68.7 million; the 4096x1156 MP4 decoded and missed five slots. A separate
-  full-monitor run decoded 90 frames and missed one slot. A 1920x1080 browser-area run with sound,
-  editor replay and a forced 250 ms interface stall decoded 179 frames and missed one slot. The
-  scene and display activity varied, so these timings are diagnostic rather than a throughput
-  guarantee.
-  A new Windows full-screen pass captured a 3840x2160 monitor as 90 playable frames with four
-  missed slots. A 7680x2169 virtual desktop rendered at 4096x1156 as 90 playable frames with
-  three missed slots. With the cursor included, `ScreenFrameSource` now restores only the old
-  pointer rectangle before asking DXGI to mirror changed desktop regions. It compares the new
-  pointer pixels with the prior overlay so a stationary cursor can use a held picture. On one
-  three-second virtual-desktop pass, composition fell from 285 ms to 9 ms, scaling from 180 ms
-  to 20 ms, and fresh-picture encoding from 383 ms to 76 ms; both passes missed three slots.
-  Desktop activity varied between passes, so this establishes the avoided full-frame copies,
-  not a guaranteed end-to-end throughput gain.
-  The Windows fixture now stays visible above unrelated desktop windows, and monitor tests
-  target the display containing its moving video. A 3840x2160 monitor with a 3200x1800 moving
-  browser scene missed one slot in 90 before setup was separated from the timeline. On the
-  virtual desktop, the first screen grab took up to 161 ms and accounted for four early missed
-  slots. The producer now acquires a frame before starting the pacer, and the HUD clock starts
-  at the accepted video origin. A subsequent 3840x2160 monitor run and a 7680x2169 desktop run
-  each had zero missed slots over 91 frames; both files lasted 3.033 seconds. A six-second
-  1920x1080 browser-area run with sound and a 250 ms interface stall also had zero missed slots
-  and replayed its audio. Another area run missed one slot, so sustained throughput and
-  intermittent OS scheduling delays still need measurement. The HUD no longer blocks its
-  interface thread while the producer primes DXGI; its clock remains at zero until the first
-  accepted picture. The native browser journey and eight focused recorder tests cover that
-  start sequence.
-  A one-minute native run with a 3200x1800 moving browser scene on a 3840x2160 monitor
-  produced 1801 frames over 60.033 seconds with zero missed slots and zero source failures.
-  The maximum-detail QP 0 file was 1144 MiB. QP 18 produced 61.7 MiB with the same frame
-  count and no missed slots, while a static browser-chrome strip differed by 0.58 of 255
-  levels per color channel on average in three-second comparisons. QP 28 reached 2.2 MiB
-  versus 3.2 MiB for QP 18 in those short runs; the same static strip differed by 1.50
-  levels per channel on average. Swag Capture now defaults to Balanced (QP 18) and offers
-  Maximum and Compact in capture options. A six-second 1920x1080 area recording at the new
-  default retained continuous system sound through editor replay. It missed no frame slots
-  despite a 250 ms interface stall. These measurements use a low-motion browser fixture;
-  full-motion 4K and two-hour disk throughput still need measurement.
-  A separate one-minute 7680x2169 virtual-desktop run with the pointer included encoded
-  1801 frames at 4096x1156, missed no slots and produced 34.9 MiB with Balanced. The same
-  fixture at Maximum had produced 480.1 MiB; changing desktop activity limits a precise
-  ratio, but the size reduction is substantial.
-  A separate full-viewport color-and-motion fixture changed nearly every sampled pixel
-  between its first and last decoded 4K frames. At Balanced, a one-minute monitor recording
-  missed 13 of 1801 slots, spent 55.4 seconds encoding, and wrote 400.6 MB; at Compact it
-  missed one slot, spent 49.0 seconds encoding, and wrote 193.1 MB. The browser and desktop
-  workloads varied, so these are stress evidence rather than a controlled QP speed ratio.
-  Increasing the handoff queue from two pictures to four did not improve a subsequent run;
-  it missed 60 slots while encoding consumed 59.3 seconds, so the queue was left unchanged.
-  A later Windows session started an OLED screen saver. DXGI `DuplicateOutput` then failed
-  even in the isolated `screen` integration test, while the browser fixture remained ready.
-  The full-screen runner now fails after three source errors instead of waiting through the
-  requested recording length; it needs an unlocked interactive desktop for throughput evidence.
-  `recordVideo` now preserves a fragmented MP4 once frames exist, finalizes what it can after
-  late producer or audio errors, and returns an editable capture when that prefix is readable.
-  A failure toast exposes the retained file in the explorer. On startup and when the library
-  folder changes, a serial background scan recognizes orphan `video-<capture-stem>.mp4` files,
-  rebuilds SCC documents for readable prefixes in batches of four, and refreshes the library.
-  A functional test recovers a flushed, unfinalized MP4; a native journey checks the recovered
-  library entry.
-  A separate-process termination/reopen run remains to be done.
-  `VideoCaptureSession` now groups up to 30 video or 40 AAC packets per fragment, with a 4 MiB
-  payload cap and a final key-frame index. H.264 uses one-second key-frame intervals. Completed
-  fragments retain roughly a one-second recovery bound; the editor decodes ahead on a worker.
-  A pre-change 12.27-second 3840x2160 recording had 944 `moof`/`mdat` pairs, seven key frames
-  two seconds apart and no final index. A packet-identical remux into a standard indexed MP4
-  reduced PyAV open time from roughly 100-135 ms to 26 ms and made its seek at four seconds
-  land on the four-second key frame instead of the two-second key frame. `Video.Reader` still
-  scans fragment headers and builds its frame table when opening long recordings.
-  The low-space path checks once per second with a 64 MiB reserve and can finalize a prefix;
-  sudden disk errors, source loss and process termination have not been verified as one native
-  application lifecycle. Intermittent generated X11 test stalls remain unisolated around startup,
-  H.264 access-unit preparation and decode workers; instrumentation changes their location.
-- Next: add a separate-process termination/reopen scenario for recovery, including a fragment
-  interrupted in mid-write. Then measure a moving 1080p30 browser source with audio under
-  sustained load, select a bounded
-  recording-quality policy, and reduce multi-monitor readback and copying through std.screen.002
-  before promising 30 fps for large or multi-monitor areas.
-  Use the final index for fast opening/seeking through std.video.016 without scanning all
-  fragments. Preserve the resumable media prefix.
-  Add an explicit two-hour native endurance runner with a visible time code and synchronized
-  sound markers; sample drift, RSS, CPU, byte rate, free space, actual/repeated pictures and queue
-  losses at the beginning, middle and end. Its checks must include recording stop, reopen, seeking
-  near the end and playback. A short fixture loop and simulated timestamps are not that proof.
-  Define the destination separately from the library, report a low-space stop visibly, and verify
-  source/window loss and restoration without losing usable video or stopping sound servicing.
-- Done when: a real two-hour 1080p30 browser recording with system sound remains responsive,
-  keeps recording memory bounded, has no unreported losses, meets the drift bound in app.capture.013,
-  stops without a whole-recording encode, and opens/seeks/plays promptly. Disk failure or process
-  termination leaves the completed prefix recoverable. Higher-resolution/cadence encoder goals
-  remain in std.video.015; native control-exclusion coverage remains app.capture.030.
+- Evidence: sustained 1080p I/O and drift still need a native endurance run. `Video.Reader`
+  still scans fragment headers on open. DXGI
+  tests require an unlocked interactive desktop; intermittent X11 stalls around startup, H.264
+  preparation and decode workers remain unisolated.
+- Next: verify separate-process termination and reopen, including a partial fragment, disk errors,
+  low space and source loss. Preserve the completed prefix, show low-space stops, and handle
+  source/window restoration without stopping sound servicing. Decide recording destination
+  separately from the library.
+- Next: add a two-hour native moving 1080p30 browser recording with synchronized video and audio
+  markers. Measure drift, RSS, CPU, byte rate, free space, actual/repeated pictures and queue
+  losses at the start, middle and end. Select a bounded recording-quality policy and reduce
+  multi-monitor readback through std.screen.002 before promising larger areas.
+- Done when: the endurance run stays responsive with bounded memory and reported losses, meets
+  app.capture.013 drift bounds and stops without a whole-recording encode. The completed prefix
+  survives failures and reopens, seeks near the end and plays promptly using std.video.016.
 - Related: app.capture.013, app.capture.030, app.capture.037, std.video.015, std.video.016,
   platform.portability.097, std.screen.004
 
-### app.capture.013 — Keep recorded sound available and synchronized over long sessions
+### app.capture.013 — Verify long-session audio alignment and expose source health
 
-- Evidence: microphone and system-output loopback feed separate 48 kHz AAC tracks through bounded
-  timestamped queues and drift-correcting resampling. The microphone remains mono and now uses
-  AAC full bandwidth to Nyquist instead of the 4.1 kHz voice profile. Source loss inserts silence
-  while retrying;
-  native system-output recording and editor output are covered by the short Windows browser
-  integration. Microphone-device execution, sustained drift and device changes remain unverified.
-  Each sound queue holds up to 64 blocks of 1024 frames (about 1.37 seconds at 48 kHz; 384 KiB
-  for microphone and stereo loopback together). A WASAPI/resampler worker and a separate AAC/MP4
-  encoder worker keep source capture off both the interface and video-encoding threads; the UI
-  pump only observes worker errors. Audio continues while an attached window is hidden and its
-  video producer pauses, although the UI error poll waits for the window to resume. Device-open
-  and pump failures are caught for recovery without a visible source-health indication, so a
-  selected sound source can silently contribute silence. This case has no native regression.
-  The existing resampler stress checks isolate four-hour clock arithmetic and synthetic drift;
-  the browser's constant tone proves sound presence, not long-term audiovisual alignment.
-- Next: keep audio capture/draining active independently of window visibility and video work,
-  report unavailable/lost sources and expose a compact signal/health reading beside the capture.
-  Verify a microphone and system sound together, endpoint changes and unplug/replug on Windows.
-  Use synchronized visual flashes and sound markers in the two-hour runner from app.capture.011
-  to measure alignment throughout recording and after seek/export, including the first and last
-  audible samples. Correct drift against the common session clock rather than hiding it in playback.
-- Done when: a two-hour native recording keeps each available sound source within one video frame
-  of its visual markers, with bounded queues and reported source loss. Hiding/restoring the target
-  and changing an audio device preserve the usable recording and its timeline. Retain four-hour
-  drift coverage in std.audio.016. Sound-only capture and post-recording track controls are separate
-  product work and do not gate reliable video recording.
+- Evidence: the capture and drain workers can continue with video paused while the target is
+  hidden. The UI can delay error polling, and device-open or pump failures can contribute silence
+  without an indicator. Drift and device recovery need synchronized markers and device changes.
+- Next: expose unavailable or lost sources and a compact signal/health reading independently of
+  video and window visibility. Test microphone plus system audio, endpoint changes, and
+  unplug/replug on Windows. Use synchronized visual and sound markers in app.capture.011,
+  including after seek/export and at the first and last audible samples.
+- Done when: every available source stays within one video frame over the two-hour run with
+  bounded queues. Source changes and hide/restore preserve the recording and timeline, source
+  loss is reported, and std.audio.016 retains the four-hour drift control.
 - Related: std.audio.011, std.audio.013, std.audio.015, std.audio.016, app.capture.011,
   app.capture.038
 
@@ -398,21 +240,14 @@ whole recording loaded at once.
 
 ### app.capture.037 — Make export conversion explicit and cancellable
 
-- Evidence: compatible native H.264 trims now preserve compressed interiors and AAC packets,
-  encoding only the dependent head and timed annotation spans through their next original IDR.
-  The maintained two-hour fixture exercises that path through the native editor. Geometry changes,
-  incompatible imported AVC and non-frame-aligned cuts still fall back to full H.264/AAC conversion
-  synchronously. The app does not explain that slower path or expose cancellation, output quality,
-  encoder or cadence choices. Codec/FPS conversion choices are not implemented. FFmpeg decodes
-  every retained picture but exposes final AAC padding ignored by the native reader.
-- Next: expose a small export choice that distinguishes preserving the source from conversion,
-  with progress and cancellation for slow work. Keep the recording and existing destination intact
-  on cancellation. Offer only supported encoder/quality/cadence combinations and retain the source
-  cadence by default. Resolve the final AAC-padding interoperability in std.video.016 before
-  promising sample-exact external playback. Add realistic large-payload fixture measurements and
-  memory observations; the compact two-hour fixture proves timestamp/packet scale, not 1080p I/O.
-- Done when: a user can predict whether an export copies or converts, stop a slow export safely,
-  and choose supported conversion settings without turning the capture editor into a montage tool.
+- Evidence: geometry changes, incompatible imported AVC and non-frame-aligned cuts can force
+  a synchronous H.264/AAC conversion. The editor offers no progress, cancellation or explicit
+  encoder/quality/cadence choice. Reference players can expose final AAC padding.
+- Next: distinguish source-preserving export from conversion and add cancellable progress.
+  Keep the original and existing destination intact on cancellation. Retain source cadence by
+  default, test realistic 1080p I/O and memory, and resolve external AAC end edits in std.video.016.
+- Done when: the user can predict whether export copies or converts, stop slow work safely,
+  and select a supported conversion setting.
 - Related: app.capture.011, app.capture.014, std.video.016, std.video.017, std.audio.015
 
 ### app.capture.016 — No reusable capture layout templates

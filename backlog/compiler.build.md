@@ -27,45 +27,15 @@ before relying on them.
 - Next: reproduce from a retained dependency artifact after changing a GUI or application test source, then compare the imported generic body and specialization state with a forced rebuild.
 - Done when: incremental and rebuilt application compilations both resolve the `opSet` parameter, with a regression that preserves the failing dependency-reuse boundary.
 
-### compiler.build.082 — Hot-path node containers that need more than a container swap
+### compiler.build.082 — Preserve traversal order when replacing hot node maps
 
-- Evidence: several remaining node maps are iterated in ways that affect diagnostics or output:
-  sanitizer sparse facts, mem2reg `slots`, and SLP `locations`. Web-renaming's repeated-load
-  grouping now uses one composite-key first-index table and a source-ordered list of instruction refs,
-  instead of nested maps and per-location vectors. A worker-kept `FlatKeyMap` also clears its
-  largest previously used capacity on each rebuild.
-- Rejected for now: embedding `upperRegValues` in `SanitizerFlatMap` passed the compiler suites but
-  adds 16 bytes to every `SanitizerState`, including empty maps. Without occupancy evidence, fewer
-  node allocations do not prove that the larger, more frequently copied state is a net saving.
-- Next: choose another remaining map, establish its traversal order, and design an order-preserving
-  flat representation; leave the kept-table reset tradeoff for measurement.
-- Done when: each remaining map has an equivalent replacement, or code evidence shows that no
-  lower-work representation preserves its traversal contract.
-- Landed: large MemToReg slot tables now probe only possible starts in a narrow overlap window
-  for promotion conflicts, vector narrowing, zero-fill splitting, record-copy checks and field
-  splitting. Tables with at most 64 slots retain their linear scan. The DevMode build and C++ suite
-  passed; this removes repeated whole-table visits without changing slot or access order in emitted
-  rewrites.
-- Landed: SLP seed groups are generated in increasing offset order per root, so claimed 128-bit
-  groups now track only the final lane start per root instead of storing and probing every claimed
-  location in an unordered set.
-- Landed: SLP tuple memo insertion skips a second collision-chain walk after the caller has already
-  confirmed the tuple is absent; the sorted-tuple map still keeps its first entry.
-- Landed: SLP value interning now hashes only the fields used by equality for each value kind,
-  avoiding irrelevant mixes while retaining full equality checks for collisions.
-- Landed: SLP `VectorPlan` tuple memo tables now keep hash buckets in a compact open-addressed
-  table and tuple entries in contiguous vectors. Both tables are lookup-only; full tuple equality
-  still resolves hash collisions, and the sorted-tuple table keeps its first entry. This avoids
-  one node allocation per tuple. The DevMode build, C++ suite and focused native SLP case passed.
-- Landed: SLP vectorized-store membership now uses a flag in the existing per-location record,
-  removing the separate four-keys-per-group hash set and its node allocations. The flag occupies
-  padding before the aligned instruction reference, so the record size is unchanged. The DevMode
-  build, C++ suite and focused native SLP case passed.
-- Landed: the SLP tuple memo reuses the hash computed for its initial miss when inserting the
-  resulting tuple, including the canonical in-memory load tuple. The sorted-tuple memo also reuses
-  the hash from its permutation lookup when retaining the tuple, without changing first-entry
-  behavior. This avoids rehashing each newly interned result; DevMode build, C++ suite and focused
-  native SLP checks passed.
+- Evidence: sanitizer sparse facts, mem2reg `slots`, and SLP `locations` retain order-sensitive
+  uses. The worker-kept `FlatKeyMap` clears its high-water capacity on each rebuild.
+- Next: profile another remaining map, establish its traversal and equality contract, and compare
+  an order-preserving flat representation. Measure occupancy before putting `upperRegValues`
+  inline in `SanitizerFlatMap`; the trial adds 16 bytes to every state.
+- Done when: each remaining container has a measured replacement or evidence that its current
+  representation better preserves the required traversal and allocation cost.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -113,87 +83,15 @@ before relying on them.
   focused `std` tests green under both compiler executables.
 - Related: compiler.build.069, compiler.build.007
 
-### compiler.build.069 — Measure where a module build loses its workers beyond six cores
+### compiler.build.069 — Reprofile remaining module-build worker starvation
 
-- Evidence: `--dev-sched-stats` (DevMode) splits worker time into running jobs, serial phases,
-  scheduler lock waits and starvation, and charges serial and starved time to driver phases.
-  The earlier quiet 16-worker standard-library measurement found worker time lost to:
-  - starvation in semantic analysis (7.4%)
-  - code-generation starvation and serial time (7.0% and 2.2%, compiler.codegen.002)
-  - native-backend work around code generation (3.3% serial and 2.4% starved)
-  - deferred-link waits (3.2%, compiler.build.073)
-  - module API export (1.3% serial)
-  - the scheduler lock (0.5–0.9%, compiler.build.068)
-- Next: use a fresh profile to identify the remaining longest semantic wait and decide whether
-  deferred-link overlap (`compiler.build.073`) still merits a scaling-specific investigation.
-- Landed: `prepareBackend` now compares the global call-graph version with the last dependency
-  scan and skips a post-codegen rescan when no call-graph change occurred. When the version changes,
-  it retains the full rescan that discovers helpers added during lowering. The DevMode build,
-  C++ suite and focused native runtime-setup case passed. This is structural work reduction; no
-  timing claim is made.
-- Landed: the dependency scanner reuses one `SmallVector` while visiting functions and across
-  codegen scans, avoiding per-function or per-scan buffer allocation for call lists that exceed its
-  inline capacity. The buffer is released when dependency discovery stabilizes, before function
-  metadata is retained. Discovery order is unchanged.
-- Landed: compare/select flag reuse now collapses repeated SSA use sites from the same instruction
-  by checking the preceding use, removing a growing linear search while preserving use order.
-- Landed: native backend preparation passes its unique dependency closure to lazy-body scheduling
-  through a path that skips redundant membership insertions. The general sema helper retains
-  duplicate protection for callers that do not guarantee uniqueness; compile-time specialization
-  removes the set and per-body branch from the native path. DevMode build, C++ suite and focused
-  native runtime-setup checks passed.
-- Landed: rebuilding native function infos now inserts into the pointer map directly for the
-  already-unique function list, avoiding the preliminary lookup performed by `emplace`.
-- Landed: the runtime-hook path uses the same direct insertion when it rebuilds that map from
-  the unique function-info list.
-- Landed: closure adapters now build their signature sort key without first computing the source
-  location key that was immediately discarded.
-- Landed: native location-tie ordering reuses one temporary entry buffer across the root lists,
-  avoiding repeated allocation when generic instances share source tokens, then releases it before
-  codegen begins.
-- Landed: function-info lookup now binary-searches the source-sorted prefix and retains a scan of
-  the closure-adapter suffix, replacing full-list comparisons for imported symbol fallbacks. A
-  focused DebugInfo C++ case clears the direct index and verifies that the fallback returns the
-  same record.
-- Landed: native code-generation waves now reuse their function-order and cost-estimate buffers,
-  avoiding per-wave allocation as dependency discovery grows the function list. The buffers are
-  released once dependency discovery stabilizes, before function-info records are retained.
-- Landed: codegen scheduling now relies on the eligibility check that built its ordered worklist
-  and the scheduled-bit claim before enqueue, instead of re-reading completion and machine-code
-  state for every function in a second pass. DevMode build, C++ suite and focused native runtime
-  setup checks passed.
-- Landed: recursive sema wait waves now share the waiting-job snapshot and escape-summary callee
-  vectors, avoiding fresh allocations at each recursive drain while releasing their capacity when
-  the outer wait returns.
-  DevMode build, C++ suite and focused native runtime setup checks passed.
-- Landed: enum TypeInfo dependency collection now uses a four-entry inline symbol buffer instead
-  of allocating an output vector for each enum, while preserving declaration-order sorting. Tagged-
-  union semantic case scans, enum switch coverage and TypeInfo enum payload collection use the same
-  inline output for small enums. The DevMode build, C++ suite and focused native enum, tagged-union,
-  switch-coverage and TypeInfo checks passed. Enum array-dimension validation uses the inline
-  output as well; its focused native check passed.
-- Landed: TypeInfo enum payload generation no longer sorts its values again by token; the symbol
-  map already returns values from the same source view in that order. The DevMode build and focused
-  native TypeInfo reflection check passed.
-- Landed: enum payload collection keeps both its raw symbol list and filtered value list inline
-  when an enum has at most four symbols, avoiding two temporary-vector allocations during payload
-  initialization and relocation wiring. The DevMode build and focused native TypeInfo reflection
-  check passed.
-- Landed: enum constant validation uses the four-entry inline symbol buffer while checking member
-  identity, avoiding an output-vector allocation for enums with at most four symbols. The DevMode
-  build and focused native enum-cast check passed.
-- Landed: closure value construction now uses a four-entry inline symbol buffer while retaining
-  declaration order, avoiding an output-vector allocation for closures with at most four symbols.
-- Landed: quoted generic member resolution now walks the impl's existing homonym chain for the
-  requested identifier, instead of collecting, sorting and filtering every symbol in each impl.
-  The DevMode build, C++ suite and focused native static-member checks passed.
-- Landed: closure capture reuse now probes only symbols sharing the captured variable's identifier,
-  avoiding a full symbol collection and sort for each capture. The DevMode build and focused native
-  generic-closure capture check passed.
-- Rejected: four-entry inline buffers in recursive runtime-interface scans avoid leaf-map
-  allocations, but add 32 bytes to each recursion frame; without a bound on nesting, keep the
-  existing heap-backed buffers until the stack and allocation tradeoff is measured.
-- Done when: each share above has an owning entry.
+- Evidence: the quiet 16-worker standard-library profile attributed 7.4% worker time to semantic
+  starvation and 3.2% to deferred-link waits. Other shares have owners below. Recent structural
+  changes require a fresh `--dev-sched-stats` baseline.
+- Next: identify the longest remaining semantic wait and decide whether deferred-link overlap
+  still merits a scaling investigation. Measure stack depth and allocation pressure before
+  retrying recursive inline interface buffers; they add 32 bytes per frame.
+- Done when: the fresh profile attributes the remaining material waits to owning entries.
 - Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
   compiler.build.068, compiler.build.007
 

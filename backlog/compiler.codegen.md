@@ -37,36 +37,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   module's wall time at 16 workers, without a measurable loss in WebP decoding speed.
 - Related: compiler.build.069
 
-### compiler.codegen.005 — Keep hot SIMD values out of the frame
+### compiler.codegen.005 — Measure remaining SIMD spills in hot video loops
 
-- Evidence: `Video.H264.mcChroma`, `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` have had frame traffic in their hot loops. Previous measurements predate the split allocator and are no longer a current baseline.
-- Landed: an aligned pair of 128-bit reads can consume a private 256-bit value
-  from registers after a single store. The rewrite checks straight-line order,
-  overlapping accesses and address escape. In the experimental AVX2 JPEG reducer,
-  three MCU functions lose 24 vector stack references. On the same reducer,
-  13 paired runs on the d0e931be35 compiler base reduce 4K CPU time by 3.2% for
-  4:2:0 and 8.8% for 4:2:2 at Q80. The 960 controlled packets are byte-identical.
-- Evidence: a 16-output AVX2 horizontal HEVC luma prototype preserves all 264
-  pictures against FFmpeg 9.1, but Release 1186 writes both 256-bit accumulators
-  to stack slots at each update. The emitted `vpaddd` consumes those slots and
-  the pack reads four 128-bit halves from the frame. The eight-output control
-  keeps accumulators in XMM registers.
-- Landed: straight-line promotion now associates each aligned 128-bit half read and
-  full-width read with its preceding 256-bit write. The mutable HEVC kernel drops all
-  accumulator frame references. In 21 one-worker A/B/A triplets the exact kernel is
-  56.22% faster at 1920 × 96 and 57.52% faster at 64 × 64, against 2.22% and 2.41%
-  median absolute control drift. The HEVC prototype preserves 264 pictures against
-  FFmpeg 9.1. The Linux Release native SIMD suite passes 87 tests, and the 256-bit
-  JIT suite passes eight tests, including observing both halves across two updates.
-- Landed: the x64 peephole folds a single-use vector load into signed `vpmaddwd`
-  and commutes its operands subject to the existing memory and register checks.
-  The unchanged HEVC XMM interpolation kernel saves 7.50% CPU at 1920 × 96 and
-  6.39% at 64 × 64 in 21 brackets, against 1.07% and 2.67% median absolute A/A drift.
-  The decoded planes match FFmpeg 9.1 on 312 HEVC and 288 AVC pictures. Whole HEVC
-  camera, synthetic and WPP deltas stay within their A/A controls. The 87 native
-  SIMD tests, a targeted overlapping-store test, 54 JPEG and 15 Opus tests pass.
-- Next: dump the current Release functions and measure per-segment time. Attribute each remaining spill to register pressure or a missed allocation/hoist opportunity before changing the backend.
-- Done when: current evidence identifies a profitable change with byte-exact decoder output, or shows the remaining frame traffic is necessary and the entry is removed.
+- Evidence: previous frame-traffic measurements in `Video.H264.mcChroma`,
+  `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` predate the split allocator
+  or the straight-line promotion and cannot establish current spills.
+- Next: dump current Release functions and measure time by segment. Attribute each remaining
+  frame reference to register pressure or a missed allocation or hoist opportunity.
+- Done when: evidence supports a profitable change with byte-exact decoder output or explains
+  why the remaining frame traffic is necessary.
 
 ### compiler.codegen.006 — Extend carried-slot promotion beyond private 64-bit spills
 
@@ -178,69 +157,18 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.017 — Share one reflection descriptor per type across statically linked modules
+### compiler.codegen.017 — Measure Windows descriptor unification and resolve metadata precedence
 
-- Evidence: every module compiles its own descriptor for each type it reflects, and the final link
-  only merges the copies whose whole closure is byte-identical. A Release Swag Capture on Linux
-  keeps 5,493 live descriptors for 3,535 distinct types, in 2.3 MB of type metadata out of a
-  23.2 MB image (about 116,000 pointer slots, the base-relocation sites of the Windows image).
-  Importers of one module now agree with each other: a body compiled from a published API file
-  carries the published path in its location constants and in its declaration key, whichever
-  staged snapshot it was read from, and both linkers fold constants and functions to a fixed
-  point. A partition refinement over the link inputs of that image bounds what is left:
-  - 1,248 metadata allocations (169 KB) and 114 functions are equal but sit on a cycle that
-    crosses a function (a descriptor names a lifecycle function, which names a descriptor).
-    `foldCyclicContentGraph` only refines classes inside type metadata, and the iterative fold
-    cannot enter a cycle.
-  - Every module links its own copy of the runtime, with its own globals, so a function that
-    calls it differs from the same function in another module. Treating module globals as shared
-    would merge 2,016 more functions (368 KB) but only 50 more metadata allocations.
-  - The defining module compiles the real source and an importer the published API file, so their
-    location constants differ in file and line. Making them equal frees almost nothing on its
-    own.
-  - About 1,500 other duplicate descriptors differ in content. An importer does not see private
-    fields or every `impl`, so `fields`, `interfaces` and anonymous-tuple `crc` values diverge,
-    and every descriptor that reaches such a type differs with it.
-- Evidence: both linkers keep one descriptor per type among the content units of an executable.
-  The compiler names the type in the descriptor symbol: a 64-bit key over what the runtime compares
-  (kind, flags, size, stable hash, full name) and a rank that puts the declaring module first, then
-  the copy listing the most interfaces, fields and methods. The grouping and the reachability walk
-  that leaves out what nothing reaches any more are format-independent
-  (`unifyTypeDescriptors`, `reachContent`); each linker only maps its own objects onto them.
-  Release Linux Swag Capture: 23,182,432 bytes without the grouping, 22,016,448 with it (5.0%),
-  5,505 descriptors for 3,583 types among its inputs. Workspace, native, dynamic-library, core,
-  gui and pixel suites behave as before. The PE path is covered by linker unit tests only; no
-  Windows image has been measured.
-- Evidence: a content unit is an object holding one function or one read-only allocation: an
-  archive member, or one of the executable's own. An executable that links static dependencies
-  without debug information is partitioned that way on both targets. The ELF linker reads the
-  objects back from its link directory; the PE linker builds them in memory, lowers only the
-  startup code and the writable data into the image, and merges the rest after the reduction. The
-  executable's own objects are never left out for being unreached. Unit tests cover the PE path;
-  a Windows target cannot be compiled from Linux, so no Windows image has been linked or measured,
-  and neither has the cost of building and reading one object per function at link time.
-- Evidence: a Windows relink of an unchanged executable against changed static dependencies
-  reuses one whole-module object, so its own content is not split and that image is larger than a
-  full link's.
-- Evidence: a cyclic fold over classes that mix functions and type metadata is not worth its
-  code once descriptors are unified. A trial in the ELF linker, where an address-observed function
-  only joins another artifact's copies of its declaration, folds 140 constants (12 KB) and 33
-  functions (14 KB) in Release Swag Capture before the unification and nothing after it:
-  22,028,776 to 22,008,192 bytes (0.09%). The 169 KB the partition refinement attributed to such
-  cycles were copies of one type, which the unification now merges.
-- Evidence: pruning by type is not available soundly. Fields connect the type graph into one
-  component: treating descriptors rooted only by an interface table as identity-only frees 37 of
-  2,482 structs, and adding opacity behind pointers frees 197. `fields` arrays are 1.10 MB of the
-  metadata, struct payloads 0.59 MB, pointer descriptors 0.15 MB, sealed identities 0.13 MB.
-- Decisions: which copy stands for the others. The declaring module's copy wins, then the richest
-  one; neither is a proof that it lists everything another copy does, for instance when an importer
-  implements an interface for a type it does not define. A union of the copies would be.
-- Next: link and run Release Swag Capture on Windows, and measure image size and link time
-  against the previous compiler. Compare the 64-bit key against the earlier byte-read grouping,
-  which freed 185 KB more on the same image, to see which copies the key keeps apart.
-- Done when: a statically linked executable holds one descriptor per type, on Windows and Linux,
-  with type identity, reflection, serialization, dynamic dispatch, lifecycle callbacks, rebased
-  loading and native/JIT behavior preserved. Measure link time and memory as well as image size.
+- Evidence: the linkers group descriptors by the type key and prefer the declaring or richer copy.
+  An importer can implement an interface unseen by the declarer, so picking one copy can omit
+  metadata. Windows incremental relinks may reuse an unsplit executable object. Linux Release
+  Capture measured a 5.0% image reduction from the grouping; equivalent PE costs remain unmeasured.
+- Next: compare clean and incremental Release Capture links on Windows against the previous
+  grouping, measuring image size, relocation count, time, and memory. Compare the 64-bit key with
+  byte-based grouping and add an importer-only implementation fixture to decide whether metadata
+  requires merging. A mixed function/type cyclic fold saved nothing after unification in the ELF trial.
+- Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
+  serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
 ### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
@@ -255,19 +183,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: the opt-out is measured on a Release PE as well as ELF, while the default retains runtime
   frames.
 
-### compiler.codegen.019 — 256-bit vectors lack dynamic type information and a module-boundary fixture
+### compiler.codegen.019 — Verify the 256-bit SIMD module ABI and alignment
 
-- Landed: every 32-byte `#simd` shape compiles and runs on YMM registers, with operators,
-  intrinsics, arguments, returns, spills, constants and the `Math.Simd` wide aliases; lane-moving
-  operations work per 16-byte half. A register-cycle exchange now moves all 32 bytes. 128-bit
-  code generation is unchanged on the hot video kernels.
-- Next: boxing a `#simd` value into `any` yields a kind that differs from `#typeof` of the same
-  shape, and a 32-byte vector reports 16 bytes there; give both widths their own type information.
-  Add a fixture that calls a non-inline function taking and returning a 32-byte vector across a
-  module boundary. `#alignof` of a 32-byte shape is 16, and wide moves are unaligned; decide whether
-  32-byte alignment pays for its padding.
-- Done when: a boxed 32-byte vector reports its own shape and size, the cross-module fixture
-  passes in JIT and native builds, and the alignment decision is recorded.
+- Evidence: `TypeInfoSimd` is emitted, and boxed 16- and 32-byte values report their expected
+  descriptor and size in a focused native and JIT check. `simd_boundary.swg` exercises only
+  16-byte values. A 32-byte shape currently has 16-byte alignment and uses unaligned moves.
+- Next: extend the workspace fixture with a non-inline exported function taking and returning a
+  32-byte vector. Measure whether 32-byte alignment pays for its padding.
+- Done when: the wide module-boundary case passes in native and JIT builds and an alignment
+  decision is documented.
 - Related: platform.portability.103, compiler.codegen.023.
 
 ### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation
@@ -374,47 +298,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   storage through `#fwd` and `Array.add`, while named copy and explicit move controls retain their
   documented behavior.
 
-### compiler.codegen.030 — Decide a compact layout for reflection descriptors
+### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 
-- Evidence: in a Release Swag Capture, `TypeValue` (64 bytes) arrays hold 1.10 MB and
-  `TypeInfoStruct` (232 bytes) payloads 0.59 MB. A `TypeValue` spends 16 bytes on an `attributes`
-  slice that is empty for all but 135 arrays in the image, 4 on the public name CRC, and 4 on
-  padding. Each descriptor owns a 24-byte sealed identity object and three relocations.
-- Evidence: an image-level audit of Release Capture, Scope and Vault at `e59440fc9c` estimates
-  103 KB on Linux and 109 KB on Windows for a closed-interface policy that retains cast layout.
-  Assuming opacity behind pointers increases those totals to 420 KB and 491 KB. These policies
-  were simulated on the linked ELF and PE metadata. Unresolved references were pinned, and the
-  audit does not prove that app calls never observe the fields the policies would drop.
-- Evidence: a lossless prototype uses 16-byte member rows with two 32-bit references, dense
-  32-bit columns for the public CRC and a name filter, and optional constant values and
-  attributes. Exact name comparisons resolve filter collisions and retain declaration order.
-  The member rows and sparse descriptor tails together save a modeled 1.38 MB on ELF and
-  1.41 MB on PE across Release Capture, Scope and Vault at `538f344be3`. Scope contributes
-  0.69 and 0.70 MB. The model excludes final linker padding and relocation changes.
-  Separate ELF and PE fixtures link relative references in a read-only record. A reader of
-  the app data uses image-relative references and benchmarks field scans, exact-name lookup,
-  CRC lookup and full row access. The SIMD filter of the first and last four name bytes
-  improves exact-name lookup even for similar names, with field scans within or faster
-  than the baseline range on Linux and under Wine. Results and code live in
-  `/workspace/scratch/swc-reflection-native-pack-e42/`.
-- Evidence: struct fields and using-fields use 32-byte borrowed rows with optional attributes.
-  Against the wide emitter on the same `433c454214` application sources, Release Capture, Scope and
-  Vault save 870,816 bytes in ELF and 994,304 bytes in PE. The runtime reads the rows in place and
-  can copy a field into a standalone `TypeValue`.
-- Evidence: on `eefefb9a46`, a prototype with 24-byte field rows and separate relative references
-  for names, types and optional attributes saves 1,096,168 bytes in ELF and 1,236,480 bytes in PE
-  against the wide emitter. DevMode native reflection, field access, cast safety and the wide
-  fallback for a field name longer than 65,535 bytes passed on Linux and under Wine. Across twelve
-  paired Release trials, the attribute scan takes 14.6% and 7.7% longer than with 32-byte rows.
-  Lookup in a 256-field struct takes 22.4% and 23.7% longer. The 24-byte format stayed experimental.
-- Decisions: retain the 32-byte field rows and the sealed identity for dynamic casts. A relative
-  reference belongs to a stable row, including when a constant index is folded or a constexpr
-  receiver is borrowed by the JIT. Compiler-managed fields use a wide fallback if a relative
-  reference cannot reach its target.
-- Next: evaluate typed enum and function rows. Retain the attribute and name scan benchmarks while
-  testing each change.
-- Done when: the chosen layout is implemented in the compiler, the runtime and `bin/`, with image
-  size, relocation count and reflection-heavy workloads (serialization, property grid) measured.
+- Evidence: the selected 32-byte struct field rows and sealed dynamic identity are in place.
+  The experimental 24-byte form reduced image size further but slowed attribute and 256-field
+  lookups. Relative references need stable rows and a wide fallback when they cannot reach.
+- Next: evaluate typed enum and function rows, keeping the attribute and name scan benchmarks.
+  Include folded constant indexes and constexpr receivers borrowed by the JIT.
+- Done when: the chosen rows are implemented across compiler, runtime and consumers and their
+  image size, relocation count, serialization, and property-grid costs are measured.
 - Related: compiler.codegen.017.
 
 ### compiler.codegen.031 — Evaluate an SSE4.2 CRC32C instruction path

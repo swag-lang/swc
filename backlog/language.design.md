@@ -544,116 +544,23 @@ buys a proof nothing can infer.
   failure paths, and the allocation-leak proof is expressible as one instance of the rule.
 - Related: language.design.057, language.design.068, language.parallelism.015.
 
-### language.design.070 — Nothing in a type says which pointer owns its pointee
+### language.design.070 — Extend owning-pointer analysis to remaining release and chain cases
 
-- Evidence: the ownership analysis deliberately does not treat a plain `*T` field as owning,
-  because parent and callback back-references have the same type (language.parallelism.015,
-  linked-storage gap). The heap-side gaps listed in [compiler.safety.md](compiler.safety.md)
-  begin with "the shape nothing marks as an owner at all". `bin/std/modules/core` declares 113
-  pointer fields outside its tests. About 20 own their pointee, in two regular shapes: a buffer
-  beside a capacity (`String.buffer`, `Array.buffer`, `BitArray.buffer`, `HashTable.table`,
-  `HashSet.table`, `ConcatBufferBucket.data`), already owned as `[*] T`, and the head or link
-  of a chain (`List.head`, `ListEntry.next`, `ConcatBuffer.firstBucket`,
-  `ConcatBufferBucket.next`, `Deflate.state`, `MountPrivacy.reader`, `Event.state`). The rest
-  are back-references and cursors (`List.tail`, `ListEntry.prev`, every `Reversed*.source`,
-  `ConcatBuffer.curBucket`), views over storage owned elsewhere, and about 25 opaque `*void`
-  native handles.
-- Contract in place: `#[Swag.Owns]` on a pointer field makes it an owned payload of a struct
-  that has a lifecycle of its own. A pointer read out of the field roots at the holder, and a
-  method that releases or replaces the pointee invalidates it (`sanity_err_borrow_invalidated`);
-  an unmarked `*T` keeps today's meaning and stays silent.
-  [owns_pointer.swg](../bin/unittests/sanity/owns_pointer.swg) holds both cases.
-- Decided: an owned chain is one storage held through its head. Links are not marked: a
-  link belongs to a node, which has no lifecycle of its own, and marking it would say nothing.
-  Emptying or dropping the holder invalidates every node; removing one node is a release of
-  the pointer the caller passes, so it kills that pointer and no other. `Core.List` keeps its
-  documented promise that a node pointer survives changes to the rest of the list
-  ([list.swg](../bin/std/modules/core/src/tests/cases/functional/collections/list.swg)), and
-  a node read after `clear` or after its own `remove` is rejected
-  ([list_nodes.swg](../bin/unittests/workspace/modules/verify_expectations/src/tests/cases/functional/list_nodes.swg)).
-- Decisions: whether the marker stays an attribute or becomes a type spelling once it has
-  users. Whether an owning pointer names its allocator. Whether a marked field may be copied
-  out into another owner without `#move`. Whether a cursor into owned storage, such as
-  `List.tail`, gets a marker of its own; today it stays unmarked.
-- First user: `List.head` is marked, and the exported module API carries the attribute.
-  The `std`, `examples` and `apps` workspaces build with no
-  new report, and `let node = unwrap list.head; list.clear(); node.value` is rejected.
-  A local stored into a marked field becomes a view of the owner from that store on, so
-  a method that returns the node it linked says so in its inferred summary: a node returned by
-  `addFront` or `addBack` and read after `clear` is rejected. One limit remains in that shape:
-  `insertAfter` never assigns `head`, the node reaches the list only through the unmarked
-  `next` of another node, and its result stays untracked. A second limit is on the other side:
-  a method that frees the pointer it read out of the marked field, a `removeFront` say, is
-  summarized as changing the whole owned storage and would invalidate every node; `Core.List`
-  has no such method, and one written that way should release through a parameter. `ConcatBuffer.firstBucket` is not marked: it also addresses the
-  bucket embedded in the value, which the buffer does not release.
-- Declaration checks: a marked field that is not a pointer is `sema_err_owns_needs_pointer`,
-  and a marked field in a struct that declares no `opDrop` is `sema_err_owns_needs_drop`.
-  The stronger leak rule, a drop that never releases the field, was measured and not adopted
-  as written: the release summary only sees the language allocator, and `Swag.TaskGroup`
-  releases its blocks through the bootstrap allocator, so the rule reported a correct type.
-- Next: give a function a summary of the parameter fields it reads, so that a drop which never
-  reads a marked field, directly or through what it calls, is a proven leak whatever allocator
-  is used. Extend the release checks below to an owner reached through a pointer, and to a
-  method whose release and rewrite of the field are ordered. Let `insertAfter` say its result
-  joins the chain; the cursor decision above is one way.
-- Release checks: the backend field checks skip a type that has its own drop, because its
-  methods release under conditions a summary does not carry. A marked field is exempt from
-  that skip. A method that frees it and neither clears nor rewrites it marks the field
-  released in a caller that holds the owner in its frame: a second release is
-  `sanity_err_double_free` and a read through the field is `sanity_err_use_after_free`
-  ([owns_release.swg](../bin/unittests/sanity/owns_release.swg)). The owner's own drop is
-  never counted as a second release, and a method that writes the field at all is trusted to
-  have left it valid, since the summary keeps a release and a write without their order.
-  `Swag.TaskGroup.blocks` is marked.
-- Reach, measured: of about 1,900 pointer fields under `bin/std`, `bin/apps` and
-  `bin/runtime`, some thirty are released by the type that holds them. Seventeen are marked.
-  The rest are the two gaps below, the buffers of `Array` and `String` that the older
-  dynamic-storage rules already cover, and work buffers that live for one call and are not
-  owned at all (the PNG scanline and pixel buffers). On a counted block (`[*]`) in a type with
-  a drop the mark documents the owner and changes no verdict
-  ([owns_pointer.swg](../bin/unittests/sanity/owns_pointer.swg), `OwnsWords`): the coarse
-  rule already ended such a view. The gain is on `*T` fields, which were silent before.
-  Marking `LinePathList.fillCache` rejected three tests of `pixel` that held the cached list
-  across a call able to rebuild it; they now keep its address.
-- Wider marking: fifteen more owners carry the attribute, among them `BitArray.buffer` and
-  `LinePathList.fillCacheRevisions`, in `core` (`MountPrivacy.reader`),
-  `pixel` (`LinePathList.fillCache`, `Image.workingBuffer`, `ImageCanvas.renderer` and
-  `target`), `video` (`FileIndex.progressive`, `Decoder.fileIndex`), `gui` (tooltip
-  `State.pending`), Swag Capture and Swag Scope. Two rules came out of it. The declaration
-  checks judge a type where it is declared, not where an importing module sees it. A
-  reallocation summary that names no field, which is all a summary keeps across a module
-  boundary, no longer ends a view of an owning pointer unless the callee is recorded as
-  releasing, resetting or writing that very field: an owning pointer names one allocation that
-  is never regrown.
-- Gap, a parameter lent to owned state for one call: with `Deflate.state` marked, a store
-  through the state is a store in the encoder, and `flushBlock` parks a cursor into the
-  caller's destination array in `state.outputBufAddr` for the length of a block. The pointer is
-  stale after the call and never read again, yet the callers in `gzip` and `zlib` are reported
-  as `sanity_err_borrow_escape`. The scoped-store rule
-  ([borrow_escape_reentrant_store.swg](../bin/unittests/sanity/borrow_escape_reentrant_store.swg))
-  accepts a store cleared before return only when the slot is a field of the parameter itself
-  and nothing in between can observe it. It does not follow a local copy of the owning pointer
-  (`let d = unwrap .state`), and it rejects any call between the store and the clear, which is
-  the whole point of parking the cursor. A `defer` that clears the slot is not enough either:
-  a rule that accepted any store matched by a `defer ... = null` was tried and withdrawn,
-  because it also accepted a second deferred statement that reinstalls the borrow on exit.
-  `Deflate.state` stays unmarked until this is settled. What it needs: resolve the deferred
-  bodies before the store is judged, prove that the last write of the slot on every exit is
-  the clear, and accept the calls in between when they reach the slot only through the same
-  owner and are not recorded as copying it elsewhere. The encoder no longer keeps the
-  destination array itself, which was the other half of that report.
-- Gap, an owner released by hand: `Theme.ownedImages`, `TimelineBar.audioReader` and
-  `thumbReader`, `RecentWnd.readyCapture` and the Swag Scope `Panel.track` own their pointee
-  but release it from a method the application calls, not from an `opDrop`, so
-  `sema_err_owns_needs_drop` refuses the attribute. The svg `DeferredContours.paths` and
-  `ScanFillWork.paths` are the same case. Most are windows released from a destroy
-  handler, where a drop is not the natural place. The rule that fits is "a type with no drop
-  needs a function of its module that releases the field"; it has to be judged once every
-  function of the module is summarized, and no such pass exists yet.
-- Done when: a child reached only through a marked pointer is visible to use-after-free,
-  double-release and escape analysis, the chain containers of `core` are marked, and the
-  unmarked back-reference case stays silent.
+- Evidence: `#[Swag.Owns]` protects field-derived views, with release and read-after-release
+  checked for frame-owned values. The summary still loses release/write order and misses
+  `List.insertAfter`, where a new node joins through an unmarked link. A leak check based only
+  on allocator-release summaries misclassified bootstrap-allocator cleanup.
+- Next: summarize the parameter fields a function reads so a drop that omits an owning field
+  can be diagnosed across allocator implementations. Track release/write order and owners behind
+  pointers, and express the chain relationship of `insertAfter` results.
+- Next: for a temporary borrow stored through owned state such as `Deflate.state`, resolve
+  deferred bodies and prove the last slot write clears it on every exit. Check intervening calls
+  for copies or external observation and test a deferred write that reinstalls the borrow.
+- Next: decide how explicit destroy-handler releases (`Theme.ownedImages`, viewer track/readers,
+  and SVG work buffers) qualify once a module's functions have release summaries. Settle marker
+  spelling, allocator identity, cursor treatment, and moving fields between owners.
+- Done when: outstanding cases have focused release, double-release and escape coverage,
+  owned chains behave as documented, and ordinary back-references stay silent.
 - Related: language.parallelism.015, language.design.057, language.design.074.
 
 ### language.design.071 — What a function does besides returning is visible only to the analysis

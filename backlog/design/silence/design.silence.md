@@ -9,138 +9,29 @@ dialogs, then each application, then the written rules.
 
 ## Entries
 
-### design.silence.006 — The file box does not fit its rows as its pictures do
+### design.silence.006 — Fit file-box rows and columns to the dialog
 
-- Evidence: every mode has a golden in Encre and Papier (`dialogs.file.{folder,save,files,newfolder,replace}`
-  beside `dialogs.file`), the file list ends a long name with an ellipsis and has no header, as
-  `dialogs.file.modes.{paper,ink}.png` draws it; the new-folder form fits its text and the replace
-  question ends on its destructive action. Against the pictures, the box keeps a tall empty list
-  under a few rows instead of fitting them, the folder box's field says "Filter, or type a path"
-  where the picture says "Filter folders", and the bar beside the field has no recent-places glyph.
-  At a narrow dialog width, its file list also extends slightly past the view and exposes a short
-  horizontal scroll bar; the default date and size columns are now narrower to give the name room.
-- Next: let the box size its list to the rows it shows within a minimum and a maximum, give the
-  folder mode its own placeholder, decide on the recent-places glyph, and fit the file columns to
-  the list width before a horizontal bar is needed.
-- Done when: each `dialogs.file.*` golden matches its picture whole-screen.
+- Evidence: the current box leaves a tall empty list for few rows. Narrow widths can show an
+  avoidable horizontal scrollbar. Folder mode still uses the generic filter/path placeholder,
+  and the recent-places glyph in the charter picture is undecided.
+- Next: fit list height within bounds, fit columns to the list width, give folder mode its own
+  placeholder, and decide the recent-places control.
+- Done when: the `dialogs.file.*` goldens match their pictures in both themes.
 
-### design.silence.007 — Swag Scope viewers keep their pre-charter shapes
+### design.silence.007 — Close the remaining Scope charter golden differences
 
-- Evidence: the window follows the charter — no band; every command is a lens entry; readings in
-  the sheet (`I`) and faint at the foot; viewer controls on a floating mini-bar; panels are cards.
-  Built on their pictures, each golden compared whole-screen with its picture:
-  - Home (`home.paper`, `home.hover.paper`, `home.first.encre`, `menus.home.clear`): the card of
-    the last file with its preview, how far it was read and the action that resumes it; the tiles
-    of the files before it; the folders explored lately; a first launch with Open…, Explore
-    Folder and the system's places.
-  - Explorer header and foot: each cell carries Back, Forward and Parent Folder, the breadcrumb,
-    a search glyph, chips for active filters and one View button on a single header line, and a
-    single foot line (`explorer.header.chips.encre`, `explorer.header.chips.narrow.paper`,
-    `explorer.header.foot.paper`), with the View sheet per mode (`explorer.view.options.*`,
-    `menus.explorer.mode*`), choosable Details columns (`explorer.columns*`), a three-column
-    scene (`scene.columns.paper`), an explorer chain (`scene.chain.encre`) and the vacancy
-    invitation (`scene.vacant.paper`). The charter's Scope pictures (`scope.explorer*.png`,
-    `scope.archive*.png`, `scope.home*.png`, `scope.chain.paper.png`, `scope.vacant.png`) are
-    generated from the goldens of `golden/charter.swg` (generated fixtures, 1280 x 800) by
-    `tools/charter-images.py`; they are not composed by hand.
-  - Explorer boards: a mixed folder (`explorer.mixed`, `.paper`) — one even grid filling the page,
-    pictures and films cropped to the tile, faint line glyphs and extensions for the rest, name
-    and one mono line of facts; films (`explorer.films`) — upright posters, title then year and
-    length, the sheet headed by the poster beside its title with Open under it and the sources at
-    its foot. TMDB is consulted before Apple and the Wikipedia/Wikidata fallback; a local film frame is
-    published first and remains uncropped while the poster is fetched. Music (`explorer.music`)
-    reads tags and nearby cover files locally before MusicBrainz, with a quiet sleeve when no
-    cover exists; album folders now carry covers in the parent gallery and open into their track
-    page; one album
-    (`explorer.album`, `.paper`) with its cover, Play and Shuffle and its tracks; photographs
-    (`explorer.photos`) as a justified mosaic by day.
-  - The lens answers a typed query over code, text and Markdown with the lines of the file
-    ("In This File"), and `:` with a number goes to that line (`showcase.lens.query`).
-  - Archive (`explorer.archive`, `.paper`): rows with ratio bar, size and date, "Extract All…" and
-    "Extract…" with a toast, the member's sizes, compression, date and CRC-32 in the sheet; the
-    embedded host (`viewer.archive.document`) has no band: a quiet line with a quiet viewer menu,
-    the commands on a mini-bar.
-  - PDF (`viewer.pdf.page`, `.paper`): pages as paper with the floating shadow, the outline in
-    the left margin under "Contents".
-  - Code and text in their reading columns; Markdown in its reading column with the full outline
-    in the right panel. The
-    main splitter now hides its idle full-height dividers and keeps the resize affordance on hover;
-    the whole-window outline goldens cover both themes.
-  - Subtitles read as a list under the file's name and mono line: number, mono time range,
-    words, the current cue on the selection ground, the rhythm of the minute around it, its rank
-    and time at the foot (`viewer.subtitle.{ink,paper}`, in the shipped frame). A MIDI score reads
-    as one lane per track under the bar numbers, each track in its series hue with its name and
-    channel (`viewer.midi.{ink,paper}`); it has no transport nor play head, because Scope plays no
-    MIDI. A recording is laid out around its cover (`viewer.sound.{ink,paper}`): the sleeve stored beside
-    it, or a neutral record when there is none (the tags' own pictures are not read yet); the
-    transport is still the floating command bar rather than the compact one of the picture. A film takes the
-    whole window and nothing stands over it at rest; the pointer brings a top veil (title, facts
-    in mono) and a bottom veil (timeline with Arc progress, indexed part, white knob and a mono
-    time tip; play, time, chips for subtitles, sound track and speed)
-    (`viewer.video.{ink,paper}`, `viewer.video.hover.{ink,paper}`); Scope reads no chapters, so
-    the timeline shows no marks. The playhead and its outline now stay inside the rail at either
-    endpoint; paired Encre/Papier goldens show both ends without clipping.
-  What still differs from the pictures, screen by screen:
-  - Surface window shadows were reported as too dark. Their strength is now set independently
-    from floating panels and sheets, with a restrained shadow in each theme.
-  - Mixed board: a sound cell shows the thumbnailer's preview or its glyph, not a drawn
-    waveform; "Aa" is in the interface face, not the font's own; a film's facts have no size of
-    its picture. The title is Bold, not 800.
-  - Films: the resume time reads "1:12:12", not "1 h 12".
-  - Photos: the last row of a day stays at its aim when stretching it would make it much taller
-    than its aim; the tip names the file and its weight, not the camera's facts (Scope reads no
-    EXIF yet); "taken" is the file's modification date.
-  - Archive: the sheet asks for the member's picture but the golden holds it still without one;
-    dates are ISO, not the short day/month; the sheet's two buttons share the foot in halves.
-  - PDF: the reading line still carries previous/next arrows beside "1 / 2"; no position thread
-    at the right.
-  - The goldens of the window without the shipped frame start at the top edge: they need the
-    frame (StandardWindow) to sit under the strip as the pictures do; the boards, archive and PDF
-    goldens already have it. The viewer harnesses no longer photograph the old toolbar band
-    (`ViewerActionBar` is gone with its `viewer.{text,pdf,html,image,font}.document` goldens):
-    they stand their viewer on the real line of readings, and the window goldens show it.
-  - Panels not yet rebuilt as the PDF margin outline is: the file panel (`panel`) is a card
-    with an upper-case folder name and a filter. The viewer's media information panel
-    (`viewer.media.information`) now reads as a quiet one-column hierarchy in the margin, without
-    a card; film identity, genre, director and cast appear in the explorer sheet when available.
-  - The MusicBrainz choice box (`explorer.music.choice`) carries its menu label as title, with
-    its ellipsis.
-  - Not yet rebuilt on their pictures: image (`scope.image`), table, HTML (column, address,
-    outline), font (specimen page);
-    the "Column ▾" quiet menu of text; the progress thread under the strip with documents
-    scrolling under it.
-  - Viewers photographed in the shipped frame against their pictures (`pictured.*`): the image
-    viewer stands on `scope.image`; the table (`pictured.table.paper`) is a page — title, mono
-    facts, each column's kind under its name, figures in mono, hairlines, the sum of a column at
-    the foot — but its rows are tighter than the picture's; HTML (`pictured.html.paper`) reads in
-    its column with its address above and its sections in the right margin, its code on a card,
-    but the code is not coloured, no section is marked as the one being read, and over a page
-    that sets its own layout the address keeps the column's edge rather than the page's. The font
-    viewer (`pictured.font.paper`) is not the specimen page yet: no large "Aa", family and style
-    tabs, glyph row with the chosen glyph on Arc, the sample field and sizes with mono labels.
-    The font viewer now stands on its specimen page (`pictured.font.paper`) but shows only its own
-    style as a tab, the glyph line has no Unicode name, and the sample field stays on the floating
-    bar. Hex (`pictured.hex`, a PNG forced into it) stands on its picture: the binary readers'
-    structure as text tabs over an airy grid (the format, then Signature, IHDR, …, IDAT × 9,
-    IEND, the one holding the caret underlined in Arc), Arc selection, the Voltage cursor byte,
-    and the floating inspector — the value under the caret in large type, what it was read as,
-    its readings, then the fields of its chunk. What still differs: the grid does not tint the
-    chunk-type bytes; the reading line stands at the window's edge rather than the grid's and
-    keeps the zoom at its right; the inspector lists every field of the chunk (compression,
-    filter, CRC) where the picture keeps five, under the specification's names. An executable
-    opens on the binary viewer's report page (`pictured.binary.page`, a small console program):
-    its name over the mono identity line, the figures in large light type, the sections as one
-    proportional bar with its legend, the imports by library; the structure tree is a lens entry
-    away, and a search or a jump goes back to it. What still differs: only the four largest
-    sections take a hue (the theme has four series hues) and the hues are the theme's, brighter
-    than the picture's; the machine reads "x64"; the reading line gives the format summary, not
-    the parts of the report as lens entries; only PE images fill the page — ELF, Mach-O and the
-    other formats keep the tree (`pictured.binary`).
-- Next: persist film playback position and offer Resume / Start from Beginning; the binary report's parts in the reading line and the lens, and its page for ELF and
-  Mach-O; the hex grid's tint of a structure's tag bytes; the font's other styles, glyph names and sample field;
-  coloured code cards in HTML and the section being read marked; the table's row pitch; the mixed board's waveform cells,
-  "Aa" in the font's own face, a film's picture size in its facts, and an ExtraBold page title.
-- Done when: every Scope golden matches its picture as a whole screen.
+- Next: persist film position and offer Resume / Start from Beginning. Align film time labels,
+  timeline chapters and mixed-board film dimensions with the pictures. Give music the compact
+  transport and handle embedded artwork. Draw waveform cells, use the font's own face for “Aa”,
+  and match the mixed-board title weight.
+- Next: match photo tooltip and taken-date metadata, the archive member preview/date/actions,
+  the PDF reading line and position thread, the text column menu, and the remaining framed
+  window snapshots. Rework the file panel to match the margin treatment.
+- Next: match table row pitch, HTML colored code cards/current section/address alignment, and
+  the font styles, glyph names, sample field and size labels. Tint the hex structure tag bytes
+  and align its reading line and inspector fields. Expose binary report parts in the reading
+  line and lens, check section colors, and extend the report page to ELF and Mach-O.
+- Done when: the corresponding Scope goldens match the whole-screen charter pictures.
 
 ### design.silence.017 — All examples use Swag-drawn windows
 

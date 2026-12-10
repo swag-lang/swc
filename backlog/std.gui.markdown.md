@@ -26,19 +26,15 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
   the release still needs only the Swag Scope executable.
 - Related: app.scope.viewers.014
 
-### std.gui.markdown.005 — Inline TOC, fragment and footnote links do not navigate the document
+### std.gui.markdown.005 — Resolve Markdown TOC, fragment and footnote links in place
 
-- Evidence: `Markdown.parseHeadings` returns headings with distinct source byte offsets, and
-  `Markdown.View.revealHeading` navigates to one in a streamed document. Swag Scope uses these
-  APIs for its outline; `documentoutline.swg` covers heading parsing and navigation beyond
-  the initial resident window.
-- Remaining: `[TOC]` is still emitted as unlinked text, a `#fragment` link leaves through
-  `sigLinkActivated`, and a footnote reference has no local jump target. Programmatic heading
-  navigation does not give these inline references an identity or resolution rule.
-- Next: assign stable heading and footnote anchors, resolve inline targets against the document,
-  and route TOC and local-link activation through the existing heading/reveal operations.
-- Done when: TOC entries, in-document fragments and footnote references reach their targets
-  in both `createText` and streamed files, with duplicate headings and unloaded targets covered.
+- Evidence: `[TOC]` renders as text, `#fragment` activation leaves through `sigLinkActivated`, and
+  footnote references have no local target. `Markdown.View.revealHeading` already reveals an
+  unloaded heading by source offset.
+- Next: assign stable heading and footnote anchors, then route local links through existing
+  reveal operations. Cover duplicate headings and targets beyond the resident window.
+- Done when: TOC, fragments and footnote references navigate to the correct targets in both
+  resident and streamed documents.
 - Related: app.scope.markdown.001
 
 ### std.gui.markdown.010 — No opt-in smart punctuation

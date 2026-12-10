@@ -17,28 +17,15 @@ accepts hexadecimal byte/nibble wildcards, exact UTF-8, and the active scalar, m
 occurrences, and the information band inspects common scalar readings at the exact caret. The entries below
 are what separate that capable grid from a professional binary-analysis viewer.
 
-### app.scope.hexa.016 — Important hexadecimal commands need first-class actions and shortcuts
+### app.scope.hexa.016 — Expose byte comparison and finish hexadecimal shortcuts
 
-- Evidence: the visible command group exposes row width, value width, representation, byte
-  order, and the analysis action. Go To, copy-as-bytes, copy-as-text, copy-as-dump, and
-  select-all are in the context menu and the lens, with their shortcuts; the lens also copies the
-  caret's offset as a `0x` address. Pattern search is
-  discoverable through the shared search field, and only byte copy (Ctrl+C), select-all (Ctrl+A),
-  and Go To (Ctrl+G) have keyboard shortcuts. Go To is now also a first-class Go To icon in the
-  host action bar, disabled for empty files and translated with the viewer. Copy Bytes is also
-  a visible action; it stays disabled until there is a range selection and writes the same bounded
-  byte-pair text as the context command. A compact Copy Formats dropdown now exposes Copy Text
-  and Copy Dump, remains disabled without a selection, and dispatches the existing bounded copy
-  commands with their selection and limit behavior. The lens can set one session-local byte-offset
-  bookmark with Ctrl+Shift+B and return to it with Ctrl+Alt+B; the destination is shown in the
-  action label and disabled if it lies outside the current file size.
-- Next: add a bounded byte-range comparison surface, then rank it with row layout, endian and
-  analysis actions for the remaining toolbar space.
-- Done when: Go To, bookmark, compare, copy forms, row layout, endian, inspector,
-  and analysis panels are reachable without a right click; shortcuts are documented, conflict-free,
-  and remappable through the application convention; and the document remains the majority of the
-  minimum-size surface.
-- Related: app.scope.viewers.008
+- Next: add a bounded byte-range comparison surface and rank it alongside row layout, endian,
+  and analysis controls for the remaining toolbar space. Audit shortcut discoverability and
+  remapping, preserving bounded copy and disabled states for empty selections.
+- Done when: comparison and analysis are available through normal viewer actions, the important
+  commands have documented conflict-free shortcuts, and the document keeps most of the minimum
+  surface.
+- Related: app.scope.viewers.008, app.scope.hexa.004
 
 ### app.scope.hexa.008 — External file changes can make offsets and search results stale
 
@@ -99,19 +86,12 @@ are what separate that capable grid from a professional binary-analysis viewer.
   can synchronize, and previous/next difference remains bounded on multi-gigabyte inputs.
 - Related: app.scope.001, app.scope.003
 
-### app.scope.hexa.004 — Hexadecimal navigation has no landmarks or history
+### app.scope.hexa.004 — Persist named hexadecimal range bookmarks
 
-- Evidence: navigation is limited to scrolling, Home/End, host search, and a Go To dialog accepting
-  hexadecimal, decimal, percentage, `caret`, `filesize`, and caret-relative positions. There are no
-  named ranges or persistent list of visited offsets. An in-memory, 64-offset history now records
-  explicit Go To (dialog or lens), search/analysis reveals, structure jumps, and bookmark activation; Back and
-  Forward are available in the lens and on Alt+Left/Alt+Right, with forward history discarded on
-  a new visit.
-- Next: add named range bookmarks with labels and notes, previous/next bookmark navigation, and
-  listing, export, and identity-checked restoration.
-- Done when: back/forward returns through visited offsets, bookmarks carry an offset or range,
-  label, color, and note, previous/next bookmark is available, and bookmarks can be listed,
-  exported, and restored only when file identity still matches.
+- Next: extend the existing offset history and session-local bookmark with named ranges, color,
+  notes, previous/next navigation, listing, export, and identity-checked restoration.
+- Done when: range bookmarks retain their annotation and can be restored only for the matching
+  file identity, with existing Back/Forward still returning to visited offsets.
 
 ### app.scope.hexa.005 — The text lane is ASCII-only
 

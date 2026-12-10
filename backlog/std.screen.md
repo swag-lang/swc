@@ -31,82 +31,18 @@ continues to own media frames and codecs, not desktop access.
   retaining a frame safely across a consumer handoff on Windows and Linux.
 - Related: std.screen.002, std.screen.003, app.capture.011
 
-### std.screen.002 — Acquire Windows monitor and window frames without GDI polling
+### std.screen.002 — Reduce Windows capture readback and cover window and display changes
 
-- Evidence: a 2304x1296 `BitBlt` read took about 33 ms and a 5120x1440 desktop read about 50 ms
-  in a native probe; direct scaling and parallel GDI reads did not remove the cost. At 30 fps,
-  the latter exceeds the entire frame interval before encoding starts. A standalone DXGI probe
-  acquired 120 successive frames on each 3840x2160 output while a small window changed: GPU
-  copy plus CPU mapping averaged 7.4 and 11.0 ms, followed by about 4.4 ms to copy rows. The
-  GDI and DXGI probes used different DPI contexts, and this short sample does not measure crop,
-  compositing, encoding or sustained load. Native 2304x1296 browser recordings varied from zero
-  to 83 missed slots out of about 179, tracking `BitBlt` cost rather than interface stalls.
-  Direct3D 11/DXGI Desktop Duplication now reads single and adjacent monitors into
-  Swag Capture video, with a GDI fallback. A 2304x1296 browser recording with cursor and system
-  sound decoded 179 frames and missed 11 slots in one six-second run; another missed two. A
-  3840x2160 monitor recording missed six slots in three seconds. The 7680x2169 virtual desktop,
-  reduced to 4096x1156 for H.264, missed five to 29 slots in three-second runs after direct
-  multi-output composition. DXGI dirty and moved rectangles now limit GPU readback and CPU row
-  copies to changed bounds when the selection covers at least three quarters of an output. A
-  three-second virtual-desktop run used 166 partial reads and copied 68.7 million pixels, missing
-  five slots while decoding all 86 output frames. A single 3840x2160 monitor run used 57 partial
-  reads, copied 140.8 million pixels and missed one of 90 slots. On this device, partially
-  updating the staging texture for a 1920x1080 crop increased readback time, so smaller selections
-  retain a full staging copy; one six-second crop run decoded 179 frames, replayed sound and missed
-  one slot. The virtual-desktop source can now mirror only changed regions into the recorder's
-  stable capture image, while retaining its own composed cache. A three-second run with 170 DXGI
-  frames spent 115 ms in composition and 564 ms in the complete screen grab, decoding 90 output
-  frames with five missed slots. An earlier run with a complete composed-image copy spent 911 ms
-  in composition alone. The workloads differed, and missed slots varied between runs. These short
-  samples and changing desktop content do not establish sustained cadence. The Windows backend now
-  writes both single-output and multi-output frames into one owned composed cache. Large
-  cache-to-caller copies use parallel blocks: a 7680x2168 byte-for-byte test took 78 ms for 16
-  frames versus 200 ms with serial copying on Windows. A Linux run took 140 versus 150 ms for the
-  same case. Large pitched DXGI readbacks use parallel row groups, retaining the serial path for
-  smaller regions; a synthetic 7680x2168 pitched readback took 68 versus 143 ms for 16 frames,
-  with exact output. These are CPU copy measurements, not end-to-end readback timings. The first
-  acquired DXGI frame now counts as fresh even when it carries only pointer metadata. A later
-  dual-output live A/B/A check found that parallel copying each changed region reduced isolated
-  composition time but coincided with longer GPU readback and more missed slots; that change was
-  removed. Multi-output acquisition now submits both GPU readbacks before mapping either staging
-  texture. Native tests cover abort and final composed pixels; short full-desktop recordings can
-  run without missed slots, but sustained cadence remains sensitive to machine load. DXGI now
-  reports coalesced desktop updates and maximum acquisition/readback waits separately. A
-  30-second moving-fixture full-desktop recording decoded 901 pictures at 4096x1156 with no
-  missed slots. A 60-second run decoded 1778 pictures, missed 49 slots, and had one 302 ms
-  readback wait with no source failures; short runs can conceal GPU stalls. When at most eight
-  DXGI update rectangles cover less than half their union, the backend now queues each rectangle
-  separately and maps the staging texture once. A synthetic pitched-image test checks separate
-  top-down regions and bottom-up output. In a 30-second on/off/on comparison, pixel copies were
-  265/1051/258 million and CPU copy time 150/351/170 ms; all three files decoded and missed no
-  slots. Readback time was 2.55/4.05/4.82 s, so that comparison does not establish a GPU wait
-  improvement. A separate 60-second run with regional copies decoded 1801 pictures, missed no
-  slots and copied 513 million pixels, but desktop load differed from the earlier long run. The
-  stable caller image now receives those same rectangles instead of their union. A 30-second
-  full-desktop run mirrored 275 million pixels and spent 154 ms in composition, compared with
-  roughly 460-513 ms in the preceding runs that mirrored each union; it decoded 901 pictures
-  with no missed slots. The exact desktop workload varied between runs. Outputs on the same
-  adapter now share one D3D11 device/context and one command flush per capture. Reopening a
-  source releases its old duplication first, as DXGI allows only one duplication per output in
-  a process; native tests cover successful and failed reopen paths. A shared/separate/shared
-  30-second sequence spent 0.67/5.89/0.98 s in readback and missed 0/3/0 slots, but the
-  separate run copied roughly four times as many pixels under higher desktop load, so those
-  timings do not isolate the device-sharing benefit. A 60-second shared run still had a 319 ms
-  readback spike and missed 42 slots; long-tail GPU waits remain open.
-- Next: preserve pointer shape and position as metadata; detect selected-pixel changes for Windows
-  crops smaller than three quarters of an output, where the backend currently performs full reads
-  without filtering DXGI dirty rectangles. Handle rotation, adapters beyond the default adapter and
-  access loss. Add Windows Graphics Capture
-  for window targets, including occluded windows. Reduce readback and CPU copying for simultaneous
-  outputs after profiling GPU readback stalls, and measure sustained cadence under desktop motion
-  and machine load. A one-staging-texture deferred-map prototype acquired only 450 fresh frames
-  in 901 video slots because acquisition alternated with readback; evaluate two staging textures
-  and DXGI frame lifetime before attempting a pipelined readback again. `ReleaseFrame` invalidates
-  the acquired desktop surface, so queue all operations on that surface before releasing it
-  ([DXGI contract](https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgioutputduplication-releaseframe)).
-- Done when: the native consumer sustains 30 fps on a moving 5120x1440 desktop on a supported
-  Windows machine, reports source and readback losses separately, and resumes after display
-  changes. A covered window remains capturable through the window source.
+- Evidence: crops smaller than three quarters of an output can still trigger full reads without
+  filtering dirty rectangles. A 60-second run with shared DXGI readback saw a 319 ms spike and
+  missed 42 slots. One deferred staging texture acquired only 450 fresh frames in 901 slots.
+- Next: preserve pointer shape and position as metadata, filter small-crop updates, and handle
+  rotation, non-default adapters and access loss. Add Windows Graphics Capture for occluded
+  window targets. Profile simultaneous-output readback before attempting a two-texture pipeline.
+  Queue desktop-surface operations before releasing each acquired DXGI frame.
+- Done when: a moving 5120 × 1440 desktop sustains 30 fps under representative load, reports
+  source and readback losses separately, resumes after display changes, and captures a covered
+  window through the window source.
 - Related: std.screen.001, platform.portability.097, platform.portability.098
 
 ### std.screen.003 — Acquire Linux screen frames across X11 and Wayland

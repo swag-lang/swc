@@ -136,67 +136,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   after the per-voice filter boundary.
 - Related: platform.portability.064, std.audio.008, std.audio.009
 
-### std.audio.015 — AAC recording still needs precise timing and rate control
+### std.audio.015 — Improve capped AAC allocation and portable recording end edits
 
-- Evidence: `Wav.Writer` and `Flac.Writer` stream resumable PCM16 recordings.
-  The FLAC writer preserves encoded bytes with an exact Rice search and buffered bit writes.
-  In the ten-second cases it takes 5.82 ms for 48 kHz mono and 32.70 ms for 5.1.
-  Second-order fixed prediction reduces the structured files by a further 8.2–13.5%.
-  Partitioned Rice reduces the 5.1 file to 2,635,460 bytes and restores the source PCM.
-  Up to sixteen partitions and third- or fourth-order fixed prediction reduce the 5.1 file
-  further to 2,344,299 bytes at exact PCM, below both native level-0 reference outputs.
-  `Aac.Encoder`
-  now encodes mono/stereo 44.1/48 kHz PCM16 into AAC-LC in pure Swag, with full-band and voice
-  profiles; `Aac.StreamEncoder` accepts arbitrary input chunks, reports packet sample times,
-  pads the last block and drains the transform. `Aac.SilenceEncoder` covers source gaps.
-  The module and FFmpeg decode non-silent AAC inside fragmented MP4. The software encoder uses an
-  FFT-backed MDCT. Native Release encodes ten seconds of 48 kHz stereo PCM16 in about 9 ms on
-  the generated fixture. A stereo SIMD window path fuses PCM16 deinterleave, exact integer-to-float
-  conversion and window multiplication; it preserves byte-identical AAC and reduces 11x7 native
-  encode medians by 9.2% on FileSamples 44.1 kHz stereo (5.946 to 5.364 ms), 9.75% on 48 kHz
-  stereo (6.295 to 5.746 ms), and 13.15% on a tonal 48 kHz input (1.430 to 1.244 ms). It wins
-  69/77, 70/77 and 72/77 paired samples respectively without CPU throttling.
-  Bounded spectral gains per band now retain a 12 kHz component 43.5 dB below a 440 Hz tone
-  in the same channel: FFmpeg decodes amplitude 160.47 for an input of 160, instead of 0.01
-  before the change. Consecutive AAC sections with the same codebook now share their syntax.
-  Across ten stereo 48 kHz packets, tonal, music and impulse fixtures respectively fell
-  from 2,003 to 992 bytes, 3,751 to 2,859 bytes and 5,137 to 4,230 bytes. FFmpeg decoded
-  all three to PCM bit-identical to the previous output; Audio Release passed 200/200 tests,
-  including section-length boundaries 1, 30, 31, 32 and 49. A 10-second stereo capture
-  through 96→48 kHz resampling and AAC takes about 2.1 seconds in Release and produces
-  about 113 kb/s on the measured wide-band sample.
-  A retained-signal A/B against FFmpeg AAC-LC with two-loop search matched packet sizes
-  within 0.23% on three 3-second synthetic 48 kHz stereo clips. SNR was near-tied for
-  speech-like and mixed signals; a highly tonal music/transient signal favored Swag by SNR,
-  while a crude spectral-magnitude error favored FFmpeg on all three. These analytic signals
-  are not a perceptual test or real speech/music, so no additional encoder tuning was adopted.
-  A separate 48 kHz mono transient probe encodes 12 AAC packets with a +20,000 impulse
-  at input frame 6,400. SoundFile and FFmpeg find its decoded peak at frame 7,424,
-  exactly the 1,024-frame priming delay, with at most one PCM LSB of difference.
-  Pre-attack energy over 512 frames is 32.99 dB below post-attack energy for an isolated
-  impulse, but only 12.10 dB below for music plus impulse after subtracting the
-  music-only decode. The extra pre-attack RMS is 24.75 dB below the music alone;
-  pre-attack energy extends at least 1,536 frames before the peak. Subtraction also
-  reflects context-dependent quantization.
-  The optional `StreamEncoder.createAdaptive` uses a 1024-frame lookahead and switches to
-  short windows around detected attacks. All nine isolated attack phases decode with zero
-  PCM16 amplitude from 1536 to 256 frames before the peak. Mixed-signal pre-attack metrics
-  remain dependent on the background and quantization.
-  The optional `StreamEncoder.createRateLimited` enforces the AAC payload ceiling over
-  each coded prefix. The regular and adaptive outputs are byte-identical across the measured
-  inputs. At about 126 kb/s on FileSamples, FDK waveform SNR is 1.90 dB higher.
-  A finer 1/16-octave rate-price search stays under the 128 kb/s cap and improves
-  SNR by 0.008 dB on a 44.1 kHz FileSamples input and 0.304 dB on a synthetic 48 kHz
-  stereo input. It adds 2.8-4.5% encode time; FDK still leads SNR on both inputs.
-  Tests cover irregular input chunks and packet boundaries. The decoded AAC stream has 1024
-  priming frames; the MP4 presentation edit reports the exact audible final frame count to
-  `Video.Reader`, while FFmpeg currently ignores edits in fragmented MP4 and exposes at most
-  1023 padding frames at the end.
-- Next: refine capped AAC rate–distortion and mixed-signal pre-attack handling.
-  Test sample-accurate final trimming in other reference players while keeping the
-  resumable fragmented prefix and native codec implementation.
-- Done when: a captured non-silent recording plays in the module and reference players with
-  video/audio sync within one video frame, including its start, end, source gaps and long runs.
+- Evidence: FDK leads FileSamples waveform SNR by about 1.90 dB at 126 kb/s. The native reader
+  honors the exact audible final frame count; FFmpeg can expose up to 1,023 AAC padding frames
+  on fragmented MP4 despite the presentation edit.
+- Next: refine capped rate–distortion and mixed-signal pre-attack handling. Check sample-accurate
+  final trims in more reference players while preserving fragment-prefix playback and native codecs.
+- Done when: a captured non-silent recording stays within one video frame of alignment in the
+  module and reference players through start, end, gaps, and long runs.
 - Related: app.capture.013, std.video.016, platform.portability.099
 
 ### std.audio.016 — Capture resampler drift needs real-device validation
@@ -216,48 +164,15 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   a stream slaved to a clock drifting 100 ppm stays within one millisecond over four hours.
 - Related: std.audio.011, app.capture.013
 
-### std.audio.017 — Single-core audio decode gaps remain on selected fixtures
+### std.audio.017 — Recheck remaining single-core audio decode gaps
 
-- Evidence: native Linux Release compares opening and materializing ten seconds
-  of PCM16 on nine FileSamples and 38 generated inputs. Against FFmpeg 9.1,
-  Swag has the lower median on 9 FileSamples inputs on CPU 0,
-  8 on CPU 1 and 9 on four cores. The corpus exposes
-  the remaining channel-layout and single-core issues. libsndfile leads on
-  FileSamples WAV decoding in the independent library comparison.
-  Follow-up CPU4 paired campaigns added a fused Dolby stride-five path: generated
-  E-AC-3 5.0 decode improves 8.86% in 11/11 blocks; AC-3 5.0 improves 6.14% in
-  7/11 blocks. Both candidates stay within 1 PCM16 LSB and now beat FFmpeg 9.1
-  on those fixtures. A Dolby signed-mantissa pair read now shares an aligned
-  word load: AC-3 44.1 kHz stereo improves 2.0% in 7/11 blocks, and paired
-  AC-3 48 kHz stereo cohorts improve 1.86% across 15/22 blocks. PCM is bit-exact;
-  the 5.1 AC-3 and 5.1 E-AC-3 changes are small and stay ahead of FFmpeg 9.1.
-  A seven-bit DTS Huffman prefix improves generated 5.1 by
-  6.04% in 10/11 blocks and 5.0 at 24 kHz by 6.76% in 9/11, with bit-identical
-  PCM; stereo is neutral. Inlining the Huffman reader then reduces DTS 5.0 at
-  24 kHz from 17,491 to 12,804 us (26.96%, 11/11 blocks), 6.53% faster than
-  FFmpeg's 13,699 us. DTS 5.1 improves 2.53% to 24,244 us but remains 15.85%
-  slower than FFmpeg; both outputs are bit-identical. The PCM
-  destination API now converts directly into the caller's buffer: 11x7 paired
-  decode time on generated sample3 WAVs falls 73.0% for PCM24 (612 to 165 us),
-  16.1% for PCM32 (256 to 214 us), and 5.0% for Float64 (1126 to 1070 us),
-  with exact Swag PCM and lower medians than FFmpeg and libsndfile on these
-  fixtures. A 2 MiB read window is used only for PCM24; other conversions keep
-  the 256 KiB window. The MP3 reader now applies Xing/LAME end padding: an
-  MPEG-2.5 11.025 kHz fixture presents exactly 3,307 PCM frames after 1,105
-  leading and 196 trailing frames of trim. MP3 coverage also includes a 22.05 kHz
-  MPEG-2 joint-stereo fixture with distinct channels and an FFmpeg PCM reference.
-  Opus coverage now includes mono
-  CELT and checks explicit rejection of a valid 5.1 family-1 mapping. FLAC
-  encoding now deinterleaves six-channel PCM in SIMD batches: the 5.1 fixture's
-  paired median falls 2.3% (18,477 to 18,043 us), with byte-identical FLAC and
-  PCM. Smaller median gains appear on stereo and noise fixtures. Swag remains
-  ahead of FFmpeg 7.1.5 and libFLAC on all three measured fixtures.
-- Next: compare AAC decode and remaining WAV workloads on current FileSamples
-  inputs against FFmpeg/libsndfile; expand compressed-layout coverage where
-  Swag still trails FFmpeg.
-- Done when: Swag opens and materializes the same PCM16 windows faster than native
-  FFmpeg on all eight compressed inputs on one core, with format validation and
-  PCM tolerances intact. Repeat the four-core comparison to track scaling.
+- Evidence: DTS 5.1 still trailed FFmpeg by about 15.85% in the packed Huffman comparison.
+  Earlier direct PCM destination results cover generated WAV fixtures, so remeasure the
+  remaining FileSamples WAV and AAC shapes.
+- Next: compare AAC and remaining WAV workloads against FFmpeg/libsndfile at matching PCM16
+  output and expand compressed-layout coverage where Swag trails. Repeat the four-core comparison.
+- Done when: the eight maintained compressed inputs open and materialize their PCM16 windows
+  faster than single-core native FFmpeg with validation and PCM tolerances intact.
 - Related: app.scope.viewers.009.
 
 ---

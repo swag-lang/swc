@@ -9,16 +9,12 @@ whole layout.
 
 ## Entries
 
-### std.net.003 — DNS cancellation and resolution policy
+### std.net.003 — Add a cancellable DNS resolver
 
-- Evidence: `Dns.resolve` uses the platform resolver on Linux and Windows, preserves resolver
-  ordering, supports address-family filters, resolves numeric ports and named services, and
-  returns portable endpoints. Resolution is synchronous and cannot be cancelled; callers that
-  need responsiveness must run it on a worker.
-- Next: add an asynchronous resolver only with a cancellable platform contract; retain the
-  synchronous API as the simple blocking option.
-- Done when: tests cover resolver ordering, family filtering, named services, and failure, while
-  the synchronous API documents that platform lookup blocks and cannot be cancelled.
+- Evidence: `Dns.resolve` blocks in the platform resolver and cannot be cancelled.
+- Next: define a cancellable asynchronous contract and keep the synchronous API available.
+- Done when: cancellation and completion have defined results and tests preserve resolver ordering,
+  family filtering, named services, and failure handling on both hosts.
 
 ### std.net.004 — No non-blocking socket readiness API
 
@@ -38,26 +34,19 @@ whole layout.
   validation, handshake and shutdown failures, and stream ownership stated, with local-peer
   tests for accepted and rejected credentials.
 
-### std.net.006 — HTTP client needs streaming and portable transports
+### std.net.006 — Align HTTP cancellation and whole-transfer deadlines
 
-- Evidence: `Net.Http.get` streams response chunks and `Net.Http.post` reads request chunks on
-  Linux and Windows. Both bound the buffered response body when no handler is supplied and use
-  platform certificate validation. Responses expose ordered headers with duplicates preserved.
-  GET can follow a bounded number of redirects on both backends; HTTPS redirects cannot
-  downgrade to HTTP, POST never follows redirects, and callers cannot combine redirect following
-  with origin-sensitive headers. Active cancellation and identical end-to-end deadline
-  semantics remain open.
-- Next: align active cancellation and whole-transfer deadlines across both backends.
-- Done when: local-server tests cover streamed requests and responses, bounded redirects,
-  cancellation, deadlines, and rejection of oversized or malformed headers.
+- Evidence: the Linux and Windows HTTP clients still differ in active cancellation and
+  end-to-end deadline semantics.
+- Next: establish one deadline across the whole transfer and define cancellation during request
+  upload and response streaming.
+- Done when: local-server fixtures demonstrate equivalent cancellation and deadline behavior on
+  both backends and keep the existing redirect, streaming, and header bounds covered.
 - Related: std.net.005
 
-### std.net.008 — Secure WebSocket transport and interoperability
+### std.net.008 — Support secure WebSocket transport
 
-- Evidence: `WebSocket.connect` and `Http.ServerConnection.upgradeWebSocket` implement RFC 6455
-  over plain TCP, including masking, fragmentation, control frames, size limits, UTF-8 validation,
-  and the close handshake. TLS streams and secure `wss://` connections remain absent.
 - Next: add verified TLS transport to the WebSocket client and server after std.net.005.
-- Done when: secure client and server peers pass local tests for credential validation, masked
-  and fragmented frames, control frames, limits, and close handshakes.
+- Done when: local `wss://` peers test credential validation, masked and fragmented frames,
+  control frames, limits, and close handshakes over TLS.
 - Related: std.net.005, std.net.006

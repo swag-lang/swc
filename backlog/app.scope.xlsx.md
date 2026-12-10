@@ -2,204 +2,116 @@
 
 Reading and inspecting Excel workbooks in XLSX format.
 
-### app.scope.xlsx.001 — XLSX reading omits saved grid and chart details
+### app.scope.xlsx.001 — Complete XLSX grid and chart fidelity
 
-- Evidence: the XLSX reader orders sheets and shows values or uncached formula expressions in a
-  grid that supports all 16,384 Excel columns. One sheet is shown at a time, starting with the saved active sheet; the
-  filterable outline, arrows and Ctrl+Page Up/Down switch sheets. Hidden and very-hidden sheets
-  stay hidden until explicitly revealed. The native grid preserves declared column widths, row
-  heights, sparse addresses, disjoint merged cells and hidden rows/columns; a separate command
-  reveals hidden ranges. Cell selection, keyboard moves, copy and a theme-aware text view support
-  reading. In the lens, `:` selects a local or sheet-qualified A1 address. Only visible rows are
-  painted, including million-row address spans. Authored frozen row and column panes now remain
-  pinned above and beside the scrolling body. Direct and base
-  XFs now retain font size/emphasis, colors, solid fills, common borders, alignment, wrapping and
-  Normal-font indents. Spreadsheet theme/indexed colors and luminance tints are resolved; numeric
-  overflow stays explicit. Common built-in and custom currency, grouped decimal, percentage,
-  date and elapsed-time formats retain both Excel date systems and the fictitious 1900 leap day.
-  Unsupported formats keep the stored value and a notice; unsupported visual effects are labelled
-  simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
-  is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
-  confirm this precedence. The grid paints inherited fills and borders for absent cells in its
-  displayed range. Saved sheet views also restore the active cell or its selection rectangle and
-  the saved scrolling origin. On `xdropdown`, Scope and Calc start at `H2` with `H4` selected.
-  The UN population workbook starts at `L18` on both data tabs, with its frozen panes in place.
-  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
-  [57893-many-merges.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/57893-many-merges.xlsx)
-  contains 50,000 merges. Scope now opens the original workbook and selecting C50000
-  highlights the authored B50000:C50000 range, as in Calc. An interval index keeps painting
-  and hit testing local to the visible cells, and overlapping declarations still fail.
-  [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
-  illustrate why authored grid navigation matters to reading.
-  [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
-  graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: cover additional workbook locales. Keep unsupported codes explicit.
-  Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
-  a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
-  Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,
-  and with 11 pt DejaVu Sans about 280 and 253 pixels. Compare against Excel or another OOXML
+- Evidence: at 100%, a stored width of 28 with Calibri measures about 196 px in Scope and
+  228 px in Calc. At 11 pt, Liberation Sans gives about 224/221 px and DejaVu Sans about
+  280/253 px. Compare the Normal font metrics and substitutions against Excel or another OOXML
   reference before changing the conversion.
-  Add stacked upright cell text and compare automatic chart bounds, the remaining Cartesian
-  legend positions, and legend overlays. Check charts with a value axis but no series values.
-- Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
-  behave as declared, supported charts show their stored data, formulas stay inert, large sheets
-  stay bounded, and every omitted construct is explicitly reported.
+- Next: check more workbook locales and add stacked upright cell text. Compare automatic chart
+  bounds, remaining Cartesian legend positions and overlays, and value axes without series values.
+- Done when: fixtures establish the locale and width conversions, cover upright text and the
+  remaining chart cases, and name unsupported constructs without evaluating formulas or
+  sacrificing bounded sheet rendering.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
-
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 
-- Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-  has 18 sheets and 42 rules. The relative-date examples in Products1 and Products3 can be
-  reproduced with matching and nonmatching dates by changing only stored cell values.
-  Scope recognizes month periods and bounded conjunctions. Other date periods and formula
-  forms remain outside this support.
-- The [Sales Plan example](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/conditional_formatting_with_formula_on_second_sheet.xlsx) now highlights A10, C10 and D10 in yellow in both readers, while B10 stays white.
-  The saved rules evaluate numeric truth values and can style cells with no stored content.
-  Scope also accepts parenthesized cached-cell comparisons, string operands, and bounded LEN
-  and ISERROR predicates. Regression coverage distinguishes a saved error from identical literal text.
-- Next: check remaining conditional rules in producer workbooks. Keep arbitrary worksheet
-  formulas inert and report omitted rules.
-- Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
+- Evidence: [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+  has 42 rules over 18 sheets. Products1 and Products3 can exercise relative date rules by
+  changing stored cell values. Month periods are supported; other periods and formula forms remain.
+- Next: check the remaining date periods and conditional rules in producer workbooks. Use bounded
+  evaluation over cached values and keep arbitrary worksheet formulas inert.
+- Done when: each added rule has a focused fixture and the viewer reports omitted rules.
 
-### app.scope.xlsx.003 — Expose saved pivot table controls
+### app.scope.xlsx.003 — Extend pivot styles, filters, and summary functions
 
-- Evidence: Apache POI's [LIBRE_OFFICE-116306-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-116306-0.xlsx)
-  opens on `Documents Analysis`, with `PivotTable2` at `A1:O31`. Scope shows the cached worksheet
-  cells including the single `Row Labels` column and lists the saved row and value fields in
-  document information. Calc shows separate filterable `Implementing Agent` and `Project Status`
-  row fields. The XLSX declares two row fields, 14 value fields and 8,121 cache records.
-  For this compact layout, the worksheet header and lens can filter to one saved top-level group
-  and restore all groups. With DPW selected, Scope and Calc retain 15 status rows and show totals of 1,024, 483
-  and 441 for the first three measures. Scope leaves cells outside the pivot range in place.
-  Excel saved a grand count of 5,389 while Calc recomputes 5,388. The cache includes an empty
-  string counted as a project in the saved DOE group.
-  [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx)
-  has a cross-tabulated pivot on `Tabelle2`. Filtering its row field to `c` gives 3 for 3 Jan
-  and 3 overall in both viewers. Scope retains the authored 1 Jan column with empty results;
-  Calc removes it. Filtering the column field `Field3` to 3 Jan also shows just `c` with a total
-  of 3 in both viewers. Scope retains the authored column positions and can combine the row
-  and column filters. On `Tabelle3`, changing the saved page filter to 12 Nov restores the
-  previously omitted row `y` with a total of 22 in Scope and Calc. Scope can restore the saved
-  selection and extend the recalculated pivot into empty cells while protecting adjacent data.
-  Scope can filter a nested text row field for pivots that store two row fields and normal Count
-  or Sum measures in the columns. It reads the saved records only on first use. On the projects
-  workbook, `Project Status = Cancelled` totals 169, 65 and 74 for the first three measures.
-  Calc reaches those totals when all affected row groups are expanded. Scope includes all
-  matching records regardless of the displayed expansion state.
-  Scope applies explicitly defined workbook pivot styles to headers, totals, stripes and body
-  regions. A copy of the Apache POI workbook with its style defined explicitly shows the
-  themed blue header and total fills and preserves direct cell formatting. In that copy, the
-  bold 3 Jan label can overflow the saved column width with the available substitute face.
-  Scope resolves the 84 built-in pivot style names against the workbook theme using the Apache
-  POI preset definitions. On the original workbook, the `PivotStyleLight16` result area matches
-  the explicitly styled copy pixel for pixel. In the projects workbook, the DPW heading uses
-  the preset's bold label and blue underline. Saved row items also identify nested headings,
-  subtotal rows and blank separators. The information view still reports unavailable parts.
-  The page picker starts with the saved members checked. Choosing 11 and 12 Nov in the Apache
-  POI workbook produces rows `x` and `y` with a total of 33 in Scope and Calc.
-  Scope resolves shared numeric cache items and computes weighted averages, minimums, maximums
-  and numeric counts. In the Calc re-save, selecting all page values gives row averages of 16.5
-  and 33 and a weighted grand average of 22 in both viewers.
-- Next: implement the omitted pivot style regions and multi-member filters on other axes.
-  Check additional summary functions when a producer workbook exercises them. Keep formulas inert.
-- Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
-  aggregation reported explicitly.
+- Evidence: multi-member page filters are available; row and column selections still need their
+  equivalent. On [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx),
+  empty authored columns stay visible in Scope and are removed in Calc. On a themed copy, the
+  bold 3 Jan label can overflow the saved column width with a substitute face.
+- Next: implement omitted style regions and multi-member row and column filters. Check other
+  summary functions when exercised by a producer workbook and compare empty-column and label
+  placement. Keep formulas inert and cells outside the pivot intact.
+- Done when: fixtures exercise the remaining style regions and combined multi-member filters,
+  and the information view identifies unsupported filtering or aggregation.
 
-### app.scope.xlsx.004 — Preserve named styles in structured tables
+### app.scope.xlsx.004 — Apply per-column differential formats in structured tables
 
-- Evidence: [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
-  names `TableStyleDark11` for `FY months!A2:C14`. Both viewers previously showed a plain
-  background. Scope now shows the orange header and blue bands defined by the workbook theme.
-  Calc still displays plain cells. The published Budget workbook supplies the custom
-  `Simple Monthly Budget` style for the income and expenses tables. Scope reads its workbook
-  definitions and keeps directly authored fonts, fills and borders. Styles apply to tables
-  without an AutoFilter and to sparse cells inside the table range.
-- Per-column differential formats remain open. BookTour's Bike Rating table stores centering in
-  the data column DXFs and repeats it in the cell XF. Its Sales table stores the dollar format in
-  data and totals column DXFs and repeats it in the cell XF. Those two sheets already show these
-  properties through cell styles. The `tableStyle.xlsx` example saves a distinct totals DXF for
-  each column of `B2:E7`. Use a case where the table definition supplies formatting on its own
-  to validate precedence and appearance. The information view identifies named styles with
-  omitted formatting.
-- Done when: table-specific appearance matches its saved style and any omitted effects are reported.
+- Evidence: BookTour repeats its data and totals column DXFs in cell XFs, so those cells cannot
+  establish table-style precedence. `tableStyle.xlsx` stores distinct totals DXFs across `B2:E7`.
+- Next: test a workbook where the table definition is the sole source of per-column formatting.
+  Apply the table DXFs with the correct precedence against direct cell formatting.
+- Done when: table-only data and totals formatting is visible in the fixture, and omitted
+  effects are reported.
 
-### app.scope.xlsx.005 — Expose worksheet data validation
+### app.scope.xlsx.005 — Inspect remaining worksheet validation rules and prompts
 
-- On `Products2!G2` and `G5`, Scope and Calc show the same three product categories and five
-  amounts. Scope opens the saved lists by mouse or Alt+Down and keeps the selected cell's saved
-  value. Standard and extended literal lists are covered, including disjoint ranges and escaped
-  text. [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
-- On `County Ranking`, Scope reads saved choices from names that refer to cell ranges or table data
-  columns. Like Calc, it opens the 52-region list with Washington visible and shows 14 measures and
-  16 years. Home and End reach the limits of a long list, and Escape closes it.
-  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
-- The list at `G9` depends on a formula. Scope identifies the unavailable list and displays the saved
-  cell value. Check workbooks with saved validation prompts and other rule types.
+- Evidence: `Products2!G9` in [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
+  has a formula-dependent list. Scope displays the saved value and reports the unavailable list.
+- Next: check saved input prompts and validation rules beyond the supported literal and range
+  lists. Determine which formula-backed lists can be inspected without evaluating formulas.
+- Done when: fixtures cover the supported prompts and rule details, and unavailable choices are
+  identified while the saved cell value remains readable.
 
 ### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
-- Evidence: basic anchors, rotation, internal links, and linear fills are rendered. Grouped and
-  flipped drawings, other drawing effects, some label alignment, and external links remain open.
-  [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
 - Next: compare grouped and flipped drawing transforms against Calc, then check the remaining
-  effects, label alignment, and external-link behavior.
+  effects, label alignment, and external-link behavior on [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+  and fixtures that isolate those features.
 - Done when: supported shapes preserve their authored transforms, effects, and labels, and
   external-link handling follows the viewer's link policy.
 
-### app.scope.xlsx.010 — Render XY scatter charts
+### app.scope.xlsx.010 — Match automatic scatter bounds and smooth curves
 
-- In [DataTableCities.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/DataTableCities.xlsx), both readers now show longitude and latitude on independent scales,
-  with the same authored bounds, degree labels and unconnected city markers. Scope reads
-  signed coordinates from worksheet ranges and cached chart values.
-- [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx) shows the points (0, 0.5) and (1, 1.5) on its dedicated chart sheet
-  in both readers. Automatic bounds, legend placement, automatic titles and smooth curves
-  still differ.
+- Evidence: the automatic horizontal axis in [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx)
+  ends at 1 in Scope and 1.2 in Calc; the bottom legend and automatic title already agree.
+- Next: compare the bounds with a reference reader and add a saved scatter series with smoothing.
+- Done when: fixtures cover automatic XY bounds and smooth curves while authored bounds stay fixed.
+- Related: app.scope.xlsx.001
 
-### app.scope.xlsx.012 — Render pie and doughnut charts
+### app.scope.xlsx.012 — Preserve pie and doughnut label placement
 
-- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) shows the same six separated slices, title, colors and category numbers in Scope and Calc.
-- A doughnut regression checks the hole, first slice angle, per-point colors and explosion
-  overrides. The renderer also handles multiple rings and chart-level labels.
-- Three-dimensional pie effects, individual label positions and exact legend typography
-  remain to be compared.
+- Next: compare individual label positions and legend typography on `WithThreeCharts.xlsx` and
+  a labelled multi-ring doughnut fixture. Coordinate depth and wall effects with app.scope.xlsx.018.
+- Done when: fixture labels and legends follow their authored placement and typography, with
+  omitted effects reported.
+- Related: app.scope.xlsx.018
 
-### app.scope.xlsx.015 — Honor line series styles and chart axis titles
+### app.scope.xlsx.015 — Check automatic line-chart axes and smoothing
 
-- The line chart on Sheet2 of WithThreeCharts.xlsx now has the same blue squares, red diamonds
-  and numbered category ticks as Calc.
-- On [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx), Scope uses the five saved series colors and puts Year below the plot and Revenue
-  alongside the value axis. Year previously appeared as the chart title.
-- The regression checks explicit marker suppression, an authored line width and color,
-  distinct chart and axis titles, and ordinal categories. Automatic axes and smoothed
-  segments still need comparison.
+- Next: compare automatic axes and authored smooth line segments with Calc. Use
+  [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx)
+  and fixtures that distinguish default axes from explicit bounds and smoothed segments from lines.
+- Done when: tests cover the chosen automatic scaling and smoothing while series styles and
+  authored axis titles remain intact.
 
-### app.scope.xlsx.016 — Render saved worksheet sparklines
+### app.scope.xlsx.016 — Check sparkline date axes and filtered rows
 
-- In [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers display ten four-column sparklines at G3:G12 of Basic features, using the red,
-  green and gold roles declared by the group. Scope draws the indexed red low marker. Calc shows
-  that marker in black. Both keep G13 empty because its saved destination has no source range.
-- The regression checks an otherwise empty destination, a signed column and a line with markers
-  and a spanned blank. Date-axis spacing and recalculation after sheet filters still need comparison.
+- Next: compare date-axis spacing and recalculation after sheet filters, starting with the
+  sparklines on Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx).
+  Verify the red indexed low marker against the workbook specification before copying Calc's black.
+- Done when: fixtures demonstrate date spacing and filtered-row behavior and preserve authored
+  marker roles.
 
-### app.scope.xlsx.018 — Render three-dimensional pie charts
+### app.scope.xlsx.018 — Finish three-dimensional pie walls and effects
 
-- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show the four labeled slices, tilted face, shaded front wall and green chart background.
-  Scope retains the authored slice gradients and camera rotation, with small differences in size and title typography.
-- The regression checks three drawing gradient stops, the saved rotation and depth, the background fill,
-  and the wall pixels. Exploded side faces and other three-dimensional chart types remain open.
+- Next: add a fixture with exploded slices to test the exposed side faces. Compare sizing and
+  title metrics on Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx)
+  and identify which other three-dimensional chart forms warrant support.
+- Done when: exploded slice walls follow the authored camera and depth, chart and title sizes
+  are accounted for, and unsupported three-dimensional chart effects are reported.
 
-### app.scope.xlsx.019 — Render three-dimensional line ribbons
+### app.scope.xlsx.019 — Match three-dimensional ribbon perspective and axes
 
-- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show four gradient ribbons over ten categories on the dark green chart. Scope retains
-  their distinct depth positions and reads the saved worksheet values.
-- The regression checks camera settings, the absence of an explicitly disabled outline and both
-  visible ribbons. Perspective, automatic scaling and gridline styling still differ from Calc.
+- Evidence: Basic features in [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx)
+  still differs from Calc in perspective, automatic scaling, and gridlines.
+- Next: isolate those differences in a fixture with readable values and saved camera settings.
+- Done when: the fixture verifies the authored gridlines, perspective, and automatic scale.
 
-### app.scope.xlsx.021 — Lay out worksheet drawing equations
+### app.scope.xlsx.021 — Expand worksheet equation layout
 
-- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the equation under the green heading now displays its exponents and stacked factorial fractions.
-  Calc leaves the equation area blank on this file. Scope previously flattened the symbols into
-  a single text run.
-- The regression paints an exponent and a fraction from OOXML math markup. Standalone equations
-  support text, fractions and paired scripts. Other math structures and inline equations remain open.
+- Next: add fixtures for inline equations and OOXML math structures beyond text, fractions, and
+  paired scripts. The standalone equation in Basic features remains a regression reference.
+- Done when: supported structures preserve math layout and inline placement, and unsupported
+  math is identified at the drawing.

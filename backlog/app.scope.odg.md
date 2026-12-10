@@ -2,20 +2,11 @@
 
 Reading and inspecting OpenDocument Drawings.
 
-### app.scope.odg.001 — ODG reading omits common vector geometry and effects
+### app.scope.odg.001 — Complete ODG group transforms and remaining styles
 
-- Evidence: `.odg` packages and `.fodg` flat XML open in the fitted canvas. Real LibreOffice
-  fixtures retain page names, positioned text, rectangles, ellipses, circles, straight lines, filled freeform and regular polygons, standard custom triangles, diamonds,
-  stars, octagons, parallelograms, trapezoids, crosses, common arrows, process/decision/terminator/off-page flowchart nodes, straight connectors, solid fills and strokes, raster pictures, screen-visible
-  layers, static master objects, and unbounded groups with absolute child bounds. Nested translations are applied; unsupported geometry and style
-  effects use a simplified reading layout with omission labels. Rotated or scaled groups and shapes, paths, advanced
-  custom shapes, bitmap backgrounds, non-default stroke joins/caps, exact font metrics and
-  multiple page sizes remain limited.
-- Next: compare representative LibreOffice Draw files that use bounded, rotated or scaled groups, regular and
-  custom shapes, gradients, page backgrounds, and captions. Implement the common static geometry
-  families that can preserve authored bounds and appearance; keep text readable and omissions
-  explicit for unsupported content.
-- Done when: real Draw files retain the geometry and styles of common static drawings, unsupported
-  content is clearly identified, package limits hold, and functional plus visual goldens cover both
-  ODG packages and FODG flat XML.
+- Next: compare LibreOffice Draw fixtures for bounded, rotated and scaled groups; paths and
+  advanced custom shapes; gradients, bitmap backgrounds and captions; stroke joins and caps;
+  font metrics; and documents with multiple page sizes. Start with group bounds and transforms.
+- Done when: representative ODG and FODG fixtures preserve supported bounds and appearance and
+  explain omitted constructs, with package limits and readable text retained.
 - Related: app.scope.viewers.009

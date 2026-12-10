@@ -65,13 +65,15 @@ Reading and inspecting Excel workbooks in XLSX format.
   and 3 overall in both viewers. Scope retains the authored 1 Jan column with empty results;
   Calc removes it. Filtering the column field `Field3` to 3 Jan also shows just `c` with a total
   of 3 in both viewers. Scope retains the authored column positions and can combine the row
-  and column filters. The page field on `Tabelle3` remains read-only.
+  and column filters. On `Tabelle3`, changing the saved page filter to 12 Nov restores the
+  previously omitted row `y` with a total of 22 in Scope and Calc. Scope can restore the saved
+  selection and extend the recalculated pivot into empty cells while protecting adjacent data.
   Scope can filter a nested text row field for pivots that store two row fields and normal Count
   or Sum measures in the columns. It reads the saved records only on first use. On the projects
   workbook, `Project Status = Cancelled` totals 169, 65 and 74 for the first three measures.
   Calc reaches those totals when all affected row groups are expanded. Scope includes all
   matching records regardless of the displayed expansion state.
-- Next: check the page field controls and the authored pivot style. Extend the supported
-  summary calculations using producer workbooks. Keep formulas inert.
+- Next: check the authored pivot style and filtering several members of a field together. Extend
+  the supported summary calculations using producer workbooks. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

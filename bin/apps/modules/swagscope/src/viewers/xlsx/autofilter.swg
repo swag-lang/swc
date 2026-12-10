@@ -603,14 +603,21 @@ impl Grid
 
         for ref pivot in sheet.pivots where not pivot.groups.isEmpty()
         {
-            if not sheet.filterAt(pivot.filterHeader)
+            if pivot.hasRowFilter() and not sheet.filterAt(pivot.filterHeader)
             {
-                .paintFilterButton(painter, data, pivot.filterHeader, pivot.selected != Swag.U32.Max or pivot.status != Swag.U32.Max)
+                let active = pivot.selected != Swag.U32.Max or (not pivot.cache.page and pivot.status != Swag.U32.Max)
+                .paintFilterButton(painter, data, pivot.filterHeader, active)
             }
 
             if not pivot.columns.field.isEmpty() and not sheet.filterAt(pivot.columns.header)
             {
                 .paintFilterButton(painter, data, pivot.columns.header, pivot.columns.selected != Swag.U32.Max)
+            }
+
+            if pivot.cache.page and not sheet.filterAt(pivot.cache.pageCell)
+            {
+                let active = pivot.status != Swag.U32.Max or pivot.cache.savedPageFiltered
+                .paintFilterButton(painter, data, pivot.cache.pageCell, active)
             }
         }
     }
@@ -699,18 +706,29 @@ impl Grid
             }
         }
 
-        if not pivot.cache.choices.isEmpty()
+        if not pivot.cache.page and not pivot.cache.choices.isEmpty()
         {
-            let statuses = MenuCtrl.createPopup(me, owner: me)
-            statuses.addRadioItem(texts().ui_AllPivotGroups, Format.toString("s%", Swag.U32.Max), checked: pivot.status == Swag.U32.Max)
-            for ref choice, status in pivot.cache.choices
-            {
-                let label = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
-                statuses.addRadioItem(label, Format.toString("s%", status), checked: pivot.status == status)
-            }
-
             menu.addSeparator()
-            menu.addPopup(pivot.rows[1], statuses, icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+            menu.addPopup(pivot.cache.fieldName, .createPivotCacheMenu(pivot), icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+        }
+
+        return menu
+    }
+
+    private mtd createPivotCacheMenu(pivot: *const SavedPivot)->*MenuCtrl
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        if pivot.cache.page
+        {
+            menu.addLabel(pivot.cache.fieldName)
+        }
+
+        let all = pivot.cache.page ? texts().ui_RestorePivotPage : texts().ui_AllPivotGroups
+        menu.addRadioItem(all, Format.toString("s%", Swag.U32.Max), checked: pivot.status == Swag.U32.Max)
+        for ref choice, index in pivot.cache.choices
+        {
+            let label = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
+            menu.addRadioItem(label, Format.toString("s%", index), checked: pivot.status == index)
         }
 
         return menu
@@ -741,9 +759,10 @@ impl Grid
         let pivot = ref .sheet!.pivots[index]
         let column = header.row == pivot.columns.header.row and header.column == pivot.columns.header.column and
                      not pivot.columns.field.isEmpty()
+        let page   = pivot.cache.page and header.row == pivot.cache.pageCell.row and header.column == pivot.cache.pageCell.column
         let button = .filterButtonRect(header)
         let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
-        let menu   = column ? .createPivotColumnsMenu(index) : .createPivotFilterMenu(index)
+        let menu   = column ? .createPivotColumnsMenu(index) : page ? .createPivotCacheMenu(pivot) : .createPivotFilterMenu(index)
         let result = menu.doModal(below, autoDestroy: true, dispatchCommand: false)
         if result
         {
@@ -770,9 +789,7 @@ impl Grid
         let sheet = unwrap .sheet
         if sheet.setPivotGroup(index, group, .formats)
         {
-            .selectAddress(sheet.pivots[index].filterHeader)
-            .invalidate()
-            .sigFilterChanged.call(me)
+            .refreshPivotProjection(sheet.pivots[index].filterHeader)
         }
     }
 
@@ -781,10 +798,23 @@ impl Grid
         let sheet = unwrap .sheet
         if sheet.setPivotColumn(index, column, .formats)
         {
-            .selectAddress(sheet.pivots[index].columns.header)
-            .invalidate()
-            .sigFilterChanged.call(me)
+            .refreshPivotProjection(sheet.pivots[index].columns.header)
         }
+    }
+
+    mtd refreshPivotProjection(header: Address)
+    {
+        .hover(false, {})
+        if .rowOffsets.count != cast(u64, .sheet!.rowCount) + 1
+        {
+            let x = .originX
+            .buildGeometry()
+            .originX = x
+        }
+
+        .selectAddress(header)
+        .invalidate()
+        .sigFilterChanged.call(me)
     }
 
     mtd setColumnFilter(header: Address, value: string)

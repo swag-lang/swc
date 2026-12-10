@@ -477,7 +477,7 @@ impl Workbook
             try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults)
             if hasPivotCaches
             {
-                sheet.pivots = catch readWorksheetPivots(ref parts, reference.path) orelse {}
+                sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}
                 sheet.validatePivotGroups()
             }
             if Utf8.contains(source, "conditionalFormatting")

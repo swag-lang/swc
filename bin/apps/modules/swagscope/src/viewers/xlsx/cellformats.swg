@@ -111,7 +111,11 @@ impl CellFormats
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        let id = .styles[style]
+        return .formatId(value, .styles[style])
+    }
+
+    mtd const formatId(value: string, id: u32)->FormattedCell
+    {
         for custom in .custom where custom.id == id
         {
             return custom.format.format(value, .date1904)

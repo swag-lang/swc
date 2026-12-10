@@ -33,6 +33,8 @@ struct Texts
     ui_AllPivotColumns:   string = "All Saved Columns"
     ui_ResetPivotColumns: string = "Restore All Saved Columns for %"
     ui_AllPivotGroups:    string = "All Saved Groups"
+    ui_RestorePivotPage:  string = "Restore Saved Page Filter"
+    ui_PivotNeedsSpace:   string = "The filtered pivot would overlap existing worksheet content."
     ui_ReadingPivotCache: string = "Reading saved pivot records"
     ui_PivotCacheFailed:  string = "This pivot’s saved records could not be filtered."
     ui_ResetPivotStatus:  string = "Restore All Saved Values for %"

@@ -212,3 +212,85 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.requestPivotStatus(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({6, 1})!.text == "4" and sheet.cellAt({6, 2})!.text == "15")
 }
+
+// A saved page can reveal a group absent from the worksheet cache and grow into empty rows.
+#test
+{
+    var parts: [9] PivotFixturePart = [
+        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
+        {part: "xl/worksheets/summary.xml", source: """
+            <worksheet><sheetData>
+              <row r='1'><c r='A1' t='inlineStr'><is><t>Day</t></is></c><c r='B1' t='inlineStr'><is><t>13-Nov</t></is></c></row>
+              <row r='3'><c r='A3' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B3' t='inlineStr'><is><t>Effort</t></is></c></row>
+              <row r='4'><c r='A4' t='inlineStr'><is><t>East</t></is></c><c r='B4'><v>33</v></c></row>
+              <row r='5'><c r='A5' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B5'><v>33</v></c></row>
+              <row r='6'><c r='D6'><v>100</v></c></row>
+            </sheetData></worksheet>"""},
+        {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
+        {part: "xl/pivotTables/pivot.xml", source: """
+            <pivotTableDefinition name='Summary'>
+              <location ref='A3:B5' rowPageCount='1' colPageCount='1' firstDataRow='1' firstDataCol='1'/>
+              <pivotFields>
+                <pivotField><items><item x='0'/><item x='1'/><item x='2'/></items></pivotField>
+                <pivotField><items><item x='0' h='1'/><item x='1' h='1'/><item x='2'/></items></pivotField>
+                <pivotField/>
+              </pivotFields>
+              <rowFields><field x='0'/></rowFields><rowItems><i><x/></i><i t='grand'><x/></i></rowItems>
+              <colItems><i/></colItems><pageFields><pageField fld='1' item='2'/></pageFields>
+              <dataFields><dataField name='Effort' fld='2'/></dataFields>
+            </pivotTableDefinition>"""},
+        {part: "xl/pivotTables/_rels/pivot.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
+        {part: "xl/pivotCache/cache.xml", source: """
+            <pivotCacheDefinition><cacheFields>
+              <cacheField name='Region'><sharedItems><s v='East'/><s v='West'/><s v='North'/></sharedItems></cacheField>
+              <cacheField name='Day' numFmtId='16'><sharedItems><d v='2022-11-11T00:00:00'/><d v='2022-11-12T00:00:00'/><d v='2022-11-13T00:00:00'/></sharedItems></cacheField>
+              <cacheField name='Effort'/>
+            </cacheFields></pivotCacheDefinition>"""},
+        {part: "xl/pivotCache/_rels/cache.xml.rels", source: "<Relationships><Relationship Id='r' Type='local/pivotCacheRecords' Target='records.xml'/></Relationships>"},
+        {part: "xl/pivotCache/records.xml", source: """
+            <pivotCacheRecords>
+              <r><x v='0'/><x v='0'/><n v='4'/></r>
+              <r><x v='1'/><x v='0'/><n v='5'/></r>
+              <r><x v='2'/><x v='0'/><n v='6'/></r>
+              <r><x v='1'/><x v='1'/><n v='22'/></r>
+              <r><x v='0'/><x v='2'/><n v='33'/></r>
+            </pivotCacheRecords>"""}]
+    let path = writePivotFixture(parts)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let sheet = ref panel.workbook.sheets[0]
+    let grid = unwrap panel.grid
+    let pivot = ref sheet.pivots[0]
+    Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.choices[1].label == "12-Nov")
+    Swag.require(grid.filterButtonRect({0, 1}).width > 0 and not grid.filterButtonRect({2, 0}).width)
+    panel.requestPivotStatus(0, 0, 0)
+    panel.pivotLoad.task.wait()
+    host.pump()
+    host.finishAnimations()
+    Swag.require(sheet.cellAt({0, 1})!.text == "11-Nov" and sheet.cellAt({4, 0})!.text == "West")
+    Swag.require(sheet.cellAt({6, 0})!.text == "Grand Total" and sheet.cellAt({6, 1})!.text == "15")
+    Swag.require(sheet.rowCount == 7 and grid.rowOffsets.count == 8 and sheet.cellAt({5, 3})!.text == "100")
+
+    panel.requestPivotStatus(0, 0, 1)
+    Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
+    Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
+    panel.requestPivotStatus(0, 0, Swag.U32.Max)
+    Swag.require(sheet.cellAt({0, 1})!.text == "13-Nov" and sheet.cellAt({3, 0})!.text == "East" and sheet.cellAt({4, 1})!.text == "33")
+    Swag.require(sheet.pivotExtraRows.isEmpty() and sheet.cellAt({5, 3})!.text == "100")
+
+    var occupied = String.from(parts[2].source)
+    occupied.replace("<row r='6'>", "<row r='6'><c r='A6' t='inlineStr'><is><t>Keep</t></is></c>")
+    parts[2].source = occupied
+    let occupiedPath = writePivotFixture(parts)
+    defer discard catch File.delete(occupiedPath)
+    var workbook = expect Xlsx.Workbook.load(occupiedPath)
+    let blocked = ref workbook.sheets[0]
+    let cached = ref blocked.pivots[0]
+    cached.totals = expect Xlsx.loadPivotCacheTotals(occupiedPath, ref cached.cache)
+    Swag.require(not blocked.setPivotStatus(0, 0, ref workbook.formats))
+    Swag.require(blocked.cellAt({5, 0})!.text == "Keep" and blocked.cellAt({4, 1})!.text == "33")
+}

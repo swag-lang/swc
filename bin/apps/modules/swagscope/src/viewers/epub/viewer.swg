@@ -994,7 +994,7 @@ private impl Panel
         .chapter    = index
         .currentPath = path
         let inset = .themeMetrics().floating_Inset
-        with .view = HtmlView.createFile(me, path, .readingStyle())
+        with .view = HtmlView.createFile(me, path, .readingStyle(), .book.root.toString())
         {
             let chapter = me.book.chapters[index]
             if chapter.renditionLayout == .PrePaginated

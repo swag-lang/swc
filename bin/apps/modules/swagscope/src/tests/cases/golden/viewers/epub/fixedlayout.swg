@@ -19,7 +19,7 @@ html,body{margin:0;width:100%;height:100%}.page{position:relative;width:100%;hei
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
                                 {name: "book.opf", bytes: cast([..] const u8, Package)},
                                 {name: "page.xhtml", bytes: cast([..] const u8, Page)}])
-    let fileName = Testing.tempFilePath("scope-epub-fixed-golden-", ".epub")
+    let fileName = goldenTempFile("scope-epub-fixed-layout.epub")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, bytes.toSlice())
 

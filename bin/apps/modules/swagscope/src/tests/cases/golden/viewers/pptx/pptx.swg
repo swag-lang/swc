@@ -145,6 +145,19 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.euclidean-distance.encre")
 }
 
+// Text groups and their green band retain the source presentation's canvas arrangement.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(6)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.exclusions.encre")
+}
+
 
 // The second widescreen slide's three cards stay aligned at a narrower window size.
 #[Swag.TestTag("golden")]

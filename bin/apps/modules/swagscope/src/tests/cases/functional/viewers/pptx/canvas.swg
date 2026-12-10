@@ -147,6 +147,19 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(tables == 2 and euclidean.simplified and euclidean.omittedImages > 0)
 }
 
+// A licensed lecture slide keeps its green heading band and nested text content.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
+    let exclusions = ref deck.slides[6]
+    Swag.require(Utf8.contains(exclusions.title, "What is not Cluster Analysis"))
+    Swag.require(not exclusions.simplified)
+    let canvas = exclusions.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "Supervised classification"))
+    Swag.require(Utf8.contains(canvas, "Simple segmentation"))
+    Swag.require(Utf8.contains(canvas, "Results of a query"))
+}
+
 // The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
 #test
 {

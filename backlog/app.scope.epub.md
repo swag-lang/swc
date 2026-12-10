@@ -33,11 +33,12 @@ EPUB book navigation, layout, and reading position.
   and will not generate speech.
   The navigation reader retains the EPUB 3 `toc`, `landmarks`, and `page-list` sections and the
   EPUB 2 NCX `navMap` and `pageList`; bound print-page labels appear after the reading-order
-  outline and open their spine fragments. EPUB 2/3 parser and viewer tests cover labels, local and
-  external destinations, and chapter binding. The EPUB declarations do not currently drive a
-  dedicated print-page control or active printed-page indicator.
-- Next: compare print-page navigation and active-page indication against competing readers and
-  decide whether the existing outline is sufficient or a dedicated navigation affordance is needed.
+  outline and open their spine fragments; the outline's generic fragment matching can mark them
+  while reading. EPUB 2/3 parser tests cover labels, local and external destinations and chapter
+  binding; a complete EPUB viewer fixture covers the labels and destination. The EPUB declarations
+  do not currently drive a dedicated print-page control.
+- Next: compare the print-page list and active marking against competing readers and decide whether
+  the existing outline is sufficient or a dedicated navigation affordance is needed.
   Visually track the active text fragment during authored Media Overlay playback. Investigate
   resource-aware lazy extraction separately; only defer package members after relative CSS, image,
   font and footnote dependencies can be resolved safely.

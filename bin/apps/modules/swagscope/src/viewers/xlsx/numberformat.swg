@@ -84,6 +84,7 @@ impl NumberFormat
         case 40: code = "#,##0.00;[Red](#,##0.00)"
         case 45: code = "mm:ss"
         case 46: code = "[h]:mm:ss"
+        case 48: code = "##0.0E+0"
         case 49: code = "@"
         default: return {}
         }
@@ -791,12 +792,11 @@ func excelDate(number: f64, date1904: bool)->Time.DateTime fail
 }
 
 
-// Formats non-engineering scientific masks with one integer digit and explicit exponent padding.
+// Optional leading digit slots set the exponent step, as in ##0.0E+0.
 private func scientificFormat(items: [..] const FormatToken, marker: u64, number: f64, negativeSection: bool)->FormattedCell
 {
-    var failed: FormattedCell = {omitted: true}
-    if not marker or marker + 2 >= items.count or items[0].literal or items[0].value != '0'_u8 or
-       items[marker + 1].literal
+    let failed: FormattedCell = {omitted: true}
+    if not marker or marker + 2 >= items.count or items[marker + 1].literal
     {
         return failed
     }
@@ -807,15 +807,32 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
         return failed
     }
 
-    var decimals = 0_s64
-    if marker > 1
+    var slots = 0_u64
+    while slots < marker and not items[slots].literal and items[slots].value == '#'_u8
     {
-        if marker < 3 or marker > 17 or items[1].literal or items[1].value != '.'_u8
+        slots += 1
+    }
+
+    if slots >= marker or items[slots].literal or items[slots].value != '0'_u8
+    {
+        return failed
+    }
+
+    slots += 1
+    if slots > 15
+    {
+        return failed
+    }
+
+    var decimals = 0_s64
+    if marker > slots
+    {
+        if marker <= slots + 1 or marker > 17 or items[slots].literal or items[slots].value != '.'_u8
         {
             return failed
         }
 
-        for token in items[2 until marker]
+        for token in items[slots + 1 until marker]
         {
             if token.literal or token.value != '0'_u8
             {
@@ -840,38 +857,63 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
         }
     }
 
+    let magnitude = Math.abs(number)
+    let step = cast(s64, slots)
+    var shift = 0_s64
+    if slots > 1 and magnitude > 0
+    {
+        // Obtain the decimal exponent even for subnormals, without scaling the input by a power of ten.
+        let precise = generalNumber(magnitude, 17, scientific: true)
+        let split = Utf8.indexOf(precise.toString(), 'E'_rune)
+        let power = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed; }
+        shift = (power % step + step) % step
+    }
+
     var buffer = ConcatBuffer{granularity: 48}
-    StrConv.Dtoa.appendInvariant(ref buffer, Math.abs(number), 'E'_u8, decimals, false)
+    StrConv.Dtoa.appendInvariant(ref buffer, magnitude, 'E'_u8, decimals + shift, false)
     let rendered = buffer.toString()
     let exponent = Utf8.indexOf(rendered.toString(), 'E'_rune)
-    if exponent == Swag.U64.Max or exponent + 2 >= rendered.count
+    if exponent == Swag.U64.Max
     {
         return failed
     }
 
+    let power = catch StrConv.toS64(rendered.toString()[exponent + 1 to]) { return failed; }
+    // Rounding can carry into the next exponent group.
+    let leading = (power % step + step) % step + 1
+    let normalizedPower = power - leading + 1
+    var digits: String
+    for byte in rendered.toString()[until exponent] where byte != '.'_u8
+    {
+        digits += byte
+    }
+
     var text = String.from(number < 0 and not negativeSection ? "-" : "")
-    text += rendered.toString()[until exponent]
+    for index in 0 until cast(u64, leading + decimals)
+    {
+        if index == cast(u64, leading)
+        {
+            text += '.'
+        }
+
+        text += index < digits.count ? digits[index] : '0'_u8
+    }
+
     text += items[marker].value
-    let exponentSign = rendered[exponent + 1]
-    if exponentSign == '-'_u8 or sign == '+'_u8
+    if normalizedPower < 0 or sign == '+'_u8
     {
-        text += exponentSign
+        text += normalizedPower < 0 ? '-'_u8 : '+'_u8
     }
 
-    var start = exponent + 2
-    while start + 1 < rendered.count and rendered[start] == '0'_u8
+    let powerText = Format.toString("%", Math.abs(normalizedPower))
+    if powerText.count < places
     {
-        start += 1
-    }
-
-    if rendered.count - start < places
-    {
-        for places - (rendered.count - start)
+        for places - powerText.count
         {
             text += '0'
         }
     }
 
-    text += rendered.toString()[start to]
+    text += powerText
     return {text: #move text}
 }

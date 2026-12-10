@@ -26,6 +26,7 @@ struct SavedPivot
     range:  MergedCells
     rows:   Array!{String}
     values: Array!{String}
+    appearance: PivotAppearance
 
     filterHeader: Address
     columns:  PivotColumns
@@ -77,6 +78,8 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
             if result.name.isEmpty() and token.isElement("pivotTableDefinition")
             {
                 result.name = token.attribute("name") orelse ""
+                let totals = token.attribute("colGrandTotals")
+                result.appearance.columnTotals = totals != "0" and totals != "false"
             }
             else if token.isElement("location")
             {
@@ -84,6 +87,18 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
                 located = true
                 firstData  = catch StrConv.toU32(token.attribute("firstDataRow") orelse "") orelse Swag.U32.Max
                 firstValue = catch StrConv.toU32(token.attribute("firstDataCol") orelse "1") orelse Swag.U32.Max
+            }
+            else if token.isElement("pivotTableStyleInfo")
+            {
+                let rowHeaders = token.attribute("showRowHeaders")
+                let colHeaders = token.attribute("showColHeaders")
+                let rowBands   = token.attribute("showRowStripes")
+                let colBands   = token.attribute("showColStripes")
+                result.appearance.style.name    = token.attribute("name") orelse ""
+                result.appearance.rowHeaders    = rowHeaders != "0" and rowHeaders != "false"
+                result.appearance.columnHeaders = colHeaders != "0" and colHeaders != "false"
+                result.appearance.rowBands      = rowBands == "1" or rowBands == "true"
+                result.appearance.columnBands   = colBands == "1" or colBands == "true"
             }
             else if token.isElement("rowFields")
             {
@@ -123,6 +138,10 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
         fail Errors.InvalidFormatError{}
     }
 
+    let body = firstData <= result.range.last.row - result.range.first.row + 1 ? firstData : 1
+    result.appearance.firstDataRow = result.range.first.row + body
+    result.appearance.hasTotalRow = not result.groups.isEmpty() or pivotStyleHasTotalRow(source)
+
     if not ordinaryValues or result.rows.isEmpty() or result.values.isEmpty() or
        firstValue != 1 or result.range.first.column == result.range.last.column
     {
@@ -136,6 +155,31 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
     }
 
     return result
+}
+
+private func pivotStyleHasTotalRow(source: string)->bool
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var items = false
+    var total = false
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("rowItems")
+        {
+            items = not token.empty
+        }
+        else if items and token.kind == .Start and token.isElement("i")
+        {
+            total = token.attribute("t") == "grand"
+        }
+        else if items and token.kind == .End and token.isElement("rowItems")
+        {
+            return total
+        }
+    }
+
+    return false
 }
 
 // Each item corresponds to one cached grid row. A repeated prefix extends its current group.

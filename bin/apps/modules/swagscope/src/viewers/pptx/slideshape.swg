@@ -5,12 +5,99 @@ using Core
 
 struct SlideParagraphStyle
 {
-    bullet:           String
-    bulletColor:      String
-    marginLeft:       u64
-    hasBulletColor:   bool
-    hasBulletSetting: bool
-    hasMarginLeft:    bool
+    bullet:                String
+    bulletColor:           String
+    bulletFont:            String
+    marginLeft:            u64
+    indent:                s64
+    fontSize:              u32
+    bulletSizePercent:     u32
+    hasBulletColor:        bool
+    hasBulletFont:         bool
+    hasBulletSetting:      bool
+    hasBulletSizePercent:  bool
+    hasFontSize:           bool
+    hasIndent:             bool
+    hasMarginLeft:         bool
+}
+
+struct SlideParagraphStyles
+{
+    level0: SlideParagraphStyle
+    level1: SlideParagraphStyle
+}
+
+private struct SlideParagraph
+{
+    level:                u32
+    hasDirectBulletStyle: bool
+}
+
+impl SlideParagraphStyle
+{
+    mtd merge(source: *const SlideParagraphStyle)
+    {
+        if source.hasBulletSetting
+        {
+            .bullet = source.bullet
+            .hasBulletSetting = true
+        }
+
+        if source.hasBulletColor
+        {
+            .bulletColor = source.bulletColor
+            .hasBulletColor = true
+        }
+
+        if source.hasBulletFont
+        {
+            .bulletFont = source.bulletFont
+            .hasBulletFont = true
+        }
+
+        if source.hasBulletSizePercent
+        {
+            .bulletSizePercent = source.bulletSizePercent
+            .hasBulletSizePercent = true
+        }
+
+        if source.hasFontSize
+        {
+            .fontSize = source.fontSize
+            .hasFontSize = true
+        }
+
+        if source.hasIndent
+        {
+            .indent = source.indent
+            .hasIndent = true
+        }
+
+        if source.hasMarginLeft
+        {
+            .marginLeft = source.marginLeft
+            .hasMarginLeft = true
+        }
+    }
+}
+
+impl SlideParagraphStyles
+{
+    mtd forLevel(level: u32)->*SlideParagraphStyle
+    {
+        if level == 0
+        {
+            return ref .level0
+        }
+
+        return ref .level1
+    }
+
+    mtd merge(source: *const SlideParagraphStyles)
+    {
+        .level0.merge(ref source.level0)
+        .level1.merge(ref source.level1)
+    }
 }
 
 // One text or picture object, retaining its authored slide-space geometry and placeholder identity.
@@ -28,8 +115,8 @@ struct SlideShape
     placeholder:      bool
     placeholderKind:  String
     placeholderIndex: u32
-    bodyBulletEligible: Array!{bool}
-    paragraphStyle: SlideParagraphStyle
+    paragraphs:        Array!{SlideParagraph}
+    paragraphStyles:   SlideParagraphStyles
     fontSize:         u32
     textColor:        String
     fill:             String
@@ -105,6 +192,7 @@ impl SlideShape
         var inListStyle = false
         var inParagraphDefaults = false
         var inBulletColor = false
+        var paragraphStyleLevel = 0_u32
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -156,7 +244,7 @@ impl SlideShape
 
                 if token.isElement("p")
                 {
-                    result.bodyBulletEligible.add(true)
+                    result.paragraphs.add({})
                     inParagraph = not token.empty
                 }
                 else if token.isElement("ph")
@@ -169,24 +257,46 @@ impl SlideShape
                 {
                     inListStyle = not token.empty
                 }
-                else if inListStyle and token.isElement("lvl1pPr")
+                else if inListStyle and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
                 {
                     inParagraphDefaults = not token.empty
+                    paragraphStyleLevel = token.isElement("lvl1pPr") ? 0 : 1
+                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
                     if let marginLeft = token.attribute("marL")
                     {
-                        result.paragraphStyle.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
-                        result.paragraphStyle.hasMarginLeft = true
+                        style.marginLeft = catch StrConv.toU64(marginLeft) orelse 0
+                        style.hasMarginLeft = true
+                    }
+
+                    if let indent = token.attribute("indent")
+                    {
+                        style.indent = catch StrConv.toS64(indent) orelse 0
+                        style.hasIndent = true
                     }
                 }
                 else if inParagraphDefaults and token.isElement("buChar")
                 {
-                    result.paragraphStyle.hasBulletSetting = true
-                    result.paragraphStyle.bullet = String.from(token.attribute("char") orelse "")
+                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                    style.hasBulletSetting = true
+                    style.bullet = String.from(token.attribute("char") orelse "")
                 }
                 else if inParagraphDefaults and token.isElement("buNone")
                 {
-                    result.paragraphStyle.hasBulletSetting = true
-                    result.paragraphStyle.bullet.clear()
+                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                    style.hasBulletSetting = true
+                    style.bullet.clear()
+                }
+                else if inParagraphDefaults and token.isElement("buFont")
+                {
+                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                    style.bulletFont = String.from(token.attribute("typeface") orelse "")
+                    style.hasBulletFont = true
+                }
+                else if inParagraphDefaults and token.isElement("buSzPct")
+                {
+                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                    style.bulletSizePercent = catch StrConv.toU32(token.attribute("val") orelse "") orelse 0
+                    style.hasBulletSizePercent = true
                 }
                 else if inParagraphDefaults and token.isElement("buClr")
                 {
@@ -198,24 +308,35 @@ impl SlideShape
                     let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
                     if Package.isRgbHex(color)
                     {
-                        result.paragraphStyle.bulletColor = color
-                        result.paragraphStyle.hasBulletColor = true
+                        let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                        style.bulletColor = color
+                        style.hasBulletColor = true
+                    }
+                }
+                else if inParagraphDefaults and token.isElement("defRPr")
+                {
+                    if let size = token.attribute("sz")
+                    {
+                        let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                        style.fontSize = catch StrConv.toU32(size) orelse 0
+                        style.hasFontSize = style.fontSize > 0
                     }
                 }
                 else if token.isElement("pPr")
                 {
                     inParagraphProperties = not token.empty
-                    if inParagraph and token.attribute("lvl") != null and result.bodyBulletEligible.count
+                    if inParagraph and result.paragraphs.count
                     {
-                        result.bodyBulletEligible[result.bodyBulletEligible.count - 1] = false
+                        let paragraph = ref result.paragraphs[result.paragraphs.count - 1]
+                        paragraph.level = catch StrConv.toU32(token.attribute("lvl") orelse "0") orelse 0
                     }
                 }
                 else if inParagraphProperties and
                         (token.isElement("buChar") or token.isElement("buAutoNum") or token.isElement("buNone"))
                 {
-                    if result.bodyBulletEligible.count
+                    if result.paragraphs.count
                     {
-                        result.bodyBulletEligible[result.bodyBulletEligible.count - 1] = false
+                        result.paragraphs[result.paragraphs.count - 1].hasDirectBulletStyle = true
                     }
                 }
                 else if token.isElement("cNvPr")
@@ -544,7 +665,11 @@ impl SlideShape
                 {
                     inParagraphProperties = false
                 }
-                else if token.isElement("lvl1pPr")
+                else if token.isElement("p")
+                {
+                    inParagraph = false
+                }
+                else if token.isElement("lvl1pPr") or token.isElement("lvl2pPr")
                 {
                     inParagraphDefaults = false
                 }
@@ -659,16 +784,13 @@ impl SlideShape
         }
     }
 
-    mtd inheritBodyBullet(style: *const SlideParagraphStyle, theme: *const SlideTheme)
+    mtd inheritParagraphStyles(styles: *const SlideParagraphStyles, pageWidth: f32, theme: *const SlideTheme)
     {
-        if style.bullet.isEmpty() or .html.isEmpty()
+        if .html.isEmpty()
         {
             return
         }
 
-        let indent = cast(f32, style.marginLeft) / 9_144_000 * 100
-        let bulletColor = style.bulletColor.isEmpty() ? theme.color("accent1") : style.bulletColor
-        let bullet = style.bullet == "§" ? "▪" : style.bullet
         let source = .html.toString()
         var html: String
         var at = 0_u64
@@ -692,17 +814,51 @@ impl SlideShape
             }
 
             let contentEnd = contentStart + end
-            let shouldInheritBullet = paragraphIndex < .bodyBulletEligible.count and
-                                      .bodyBulletEligible[paragraphIndex] and
-                                      contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
-            html += source[at until start]
-            if shouldInheritBullet
+            let hasParagraphStyle = paragraphIndex < .paragraphs.count and .paragraphs[paragraphIndex].level <= 1
+            var style: *const SlideParagraphStyle = ref styles.level0
+            if hasParagraphStyle
             {
-                html += Format.toString("<p style=\"margin-left:%{f4}vw;text-indent:-%{f4}vw\"><span style=\"color:#%;\">%</span> ", indent, indent, bulletColor, bullet)
+                style = .paragraphs[paragraphIndex].level == 0 ? ref styles.level0 : ref styles.level1
+            }
+
+            let hasContent = contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
+            let hasBullet = hasParagraphStyle and style.hasBulletSetting and
+                            not style.bullet.isEmpty() and
+                            not .paragraphs[paragraphIndex].hasDirectBulletStyle and hasContent
+            html += source[at until start]
+            var paragraphStyle: String
+            if hasParagraphStyle and .paragraphs[paragraphIndex].level > 0 and style.hasFontSize
+            {
+                let fontPixels = cast(f32, style.fontSize) / 100 * 96 / 72
+                paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+            }
+
+            if hasParagraphStyle and style.hasMarginLeft
+            {
+                let marginLeft = cast(f32, style.marginLeft) / 9_144_000 * 100
+                paragraphStyle += Format.toString("margin-left:%{f4}vw;", marginLeft)
+            }
+
+            if hasParagraphStyle and style.hasIndent
+            {
+                let indent = cast(f32, style.indent) / 9_144_000 * 100
+                paragraphStyle += Format.toString("text-indent:%{f4}vw;", indent)
+            }
+
+            if paragraphStyle.isEmpty()
+            {
+                html += "<p>"
             }
             else
             {
-                html += "<p>"
+                html += Format.toString("<p style=\"%\">", paragraphStyle)
+            }
+
+            if hasBullet
+            {
+                let bullet = style.bulletFont == "Wingdings" and style.bullet == "§" ? "▪" : style.bullet
+                let bulletColor = style.hasBulletColor ? style.bulletColor : theme.color("tx1")
+                html += Format.toString("<span style=\"color:#%;\">%</span> ", bulletColor, bullet)
             }
 
             html += source[contentStart until contentEnd]

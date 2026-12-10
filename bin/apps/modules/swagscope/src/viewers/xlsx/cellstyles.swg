@@ -204,49 +204,8 @@ impl CellStyles
                         if side >= 0
                         {
                             let edge = ref border.edges[cast(u32, side)]
-                            edge.color = 0xFF000000
-                            switch kind
+                            if not edge.readStyle(kind)
                             {
-                            case "none":
-                                edge.width = 0
-
-                            case "hair":
-                                edge.width = 0.5
-
-                            case "thin":
-                                edge.width = 1
-
-                            case "medium":
-                                edge.width = 2
-
-                            case "thick":
-                                edge.width = 3
-
-                            case "double":
-                                edge.width      = 1
-                                edge.doubleLine = true
-
-                            case "dotted":
-                                edge.width = 1
-                                edge.dash  = .Dot
-
-                            case "dashed":
-                                edge.width = 1
-                                edge.dash  = .Dash
-
-                            case "mediumDashed":
-                                edge.width = 2
-                                edge.dash  = .Dash
-
-                            case "dashDot":
-                                edge.width = 1
-                                edge.dash  = .DashDot
-
-                            case "mediumDashDot":
-                                edge.width = 2
-                                edge.dash  = .DashDot
-
-                            default:
                                 border.limited = true
                             }
                         }

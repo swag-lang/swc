@@ -456,14 +456,8 @@ impl Workbook
         var colorsRead     = false
         var hasDataBars    = false
         let hasPivotCaches = Utf8.contains(source, "pivotCache")
-        var pivotStyles: PivotStyleCatalog
-        if hasPivotCaches
-        {
-            barColors = try CellColors.parse(styleSource, ref theme)
-            differential = readDifferentialStyles(styleSource, ref barColors)
-            colorsRead = true
-            pivotStyles = readPivotStyles(styleSource, differential.toSlice())
-        }
+        var tableStyles: TableStyleCatalog
+        var tableStylesRead = false
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
@@ -487,8 +481,26 @@ impl Workbook
             {
                 sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}
                 sheet.validatePivotGroups()
-                sheet.bindPivotStyles(ref pivotStyles, ref barColors)
             }
+
+            if not sheet.pivots.isEmpty() or not sheet.structuredTables.isEmpty()
+            {
+                if not tableStylesRead
+                {
+                    if not colorsRead
+                    {
+                        barColors = try CellColors.parse(styleSource, ref theme)
+                        differential = readDifferentialStyles(styleSource, ref barColors)
+                        colorsRead = true
+                    }
+
+                    tableStyles = readTableStyles(styleSource, differential.toSlice())
+                    tableStylesRead = true
+                }
+
+                sheet.bindNamedStyles(ref tableStyles, ref barColors)
+            }
+
             if Utf8.contains(source, "conditionalFormatting")
             {
                 if not colorsRead

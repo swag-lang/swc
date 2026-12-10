@@ -80,7 +80,7 @@ namespace
             return false;
 
         const auto& entry = it->second;
-        if (entry.state != TypeGen::TypeGenCache::State::Done || !entry.backRefPublished)
+        if (!entry.backRefPublished)
             return false;
 
         result.offset    = entry.offset;
@@ -177,35 +177,21 @@ Result TypeGen::makeTypeInfo(Sema& sema, DataSegment& storage, TypeRef typeRef, 
     if (tryGetCompletedTypeInfoResult(sema.ctx(), storage, cache, typeRef, result))
         return Result::Continue;
 
-    // Advance the iterative walk as far as possible. Continue only after the root
-    // and every dependency are complete.
-    SWC_RESULT(processTypeInfo(sema, result, storage, typeRef, ownerNodeRef, cache));
+    SmallVector<TypeRef> visited;
+    SWC_RESULT(processTypeInfo(sema, result, visited, storage, typeRef, ownerNodeRef, cache));
 
-    if (!cache.pendingBackRefs.empty())
+    // A semantic pause can leave wired nodes that still point into an unfinished
+    // cycle. Publish only the nodes reached by this successful walk.
+    const std::scoped_lock lk(ptrToTypeMutex_);
+    for (const TypeRef cachedTypeRef : visited)
     {
-        // Publish reverse mappings only after the payload is Done, so concurrent readers
-        // cannot discover partially emitted metadata.
-        const std::scoped_lock lk(ptrToTypeMutex_);
+        auto& entry = cache.entries.at(cachedTypeRef);
+        SWC_ASSERT(entry.state == TypeGenCache::State::Wired && !entry.backRefPublished);
+        SWC_ASSERT(std::ranges::all_of(entry.deps, [&](TypeRef dep) { return cache.entries.at(dep).state == TypeGenCache::State::Wired; }));
 
-        for (const TypeRef cachedTypeRef : cache.pendingBackRefs)
-        {
-            auto it = cache.entries.find(cachedTypeRef);
-            SWC_ASSERT(it != cache.entries.end());
-            if (it == cache.entries.end())
-                continue;
-
-            auto& entry = it->second;
-            if (entry.state != TypeGenCache::State::Done || entry.backRefPublished)
-                continue;
-
-            const auto ptr = reinterpret_cast<uintptr_t>(storage.ptr<std::byte>(entry.offset));
-
-            ptrToType_.getOrInsert(ptr) = cachedTypeRef;
-
-            entry.backRefPublished = true;
-        }
-
-        cache.pendingBackRefs.clear();
+        const auto ptr = reinterpret_cast<uintptr_t>(storage.ptr<std::byte>(entry.offset));
+        ptrToType_.getOrInsert(ptr) = cachedTypeRef;
+        entry.backRefPublished     = true;
     }
 
     return Result::Continue;

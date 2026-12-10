@@ -182,17 +182,24 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
   reports its origin and a long loop shows no failure.
 
-### compiler.frontend.016 — An imported comparison constraint once faulted at compile time
+### compiler.frontend.016 — Imported comparison read unfinished reflection metadata
 
 - Evidence: the Windows Release compiler building `aoc2018` with `-bc devmode` raised
   `EXCEPTION_ACCESS_VIOLATION` on a read at `0x2c` inside the imported `core.dll`. The
   semantic job was evaluating `Reflection.canCompare(T)` in the generated `sort.swg`
   API. The retained DLL maps the fault to `__concreteAlias`, called with a null
   descriptor by `__containsDynamicSubobject` while it traversed `usingFields`.
-  Rebuilding the consumer against cached and freshly generated dependencies did not
-  reproduce the fault with one or several compiler workers.
-- Next: instrument the generated descriptor's `usingFields` before an imported native
-  constexpr call. Check whether a field was observed before its relocation was wired
-  and capture the semantic pause and owning type if it was.
-- Done when: a bounded reproducer identifies the cause, and its regression test passes
-  repeatedly under the Release and DevMode compilers.
+  The original DevMode compiler reproduced the same fault with `tools/examples.bat dm build
+  aoc2018 -bc devmode --rebuild-module --seed 9`. Ordinary warm and cold builds can pass.
+- Cause: a semantic pause leaves wired nodes in an unfinished dependency cycle. An unrelated
+  successful walk used to publish the shared queue, exposing those nodes to JIT calls. A probe
+  observed `string` and `void` becoming visible while their `TypeInfoNative` descriptor still
+  had an unwired `using` field. The `core.dll` cast reads metadata owned by the consumer compiler.
+- Corrected behavior: publish the reverse mappings from the successful walk once all its
+  dependencies are wired. Revisit unpublished nodes after a pause and reuse their allocations.
+- Reduction: a standalone `Reflection.canCompare(s32)` plus `Slice.sort` build with the same
+  seed passed with the original compiler. The original seed depends on the surrounding semantic
+  jobs. The compiler test `Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle` forces the
+  semantic pause, completes an independent graph, and requests the recursive link before and
+  after the pending symbol completes. It fails with the old publication rules and passes with
+  the fix.

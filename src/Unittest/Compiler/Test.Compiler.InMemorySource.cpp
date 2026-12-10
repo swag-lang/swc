@@ -5,6 +5,7 @@
 #include "Backend/Micro/MicroRelocation.h"
 #include "Backend/Native/SymbolSort.h"
 #include "Backend/RuntimeName.h"
+#include "Backend/RuntimeTypeInfo.h"
 #include "Compiler/CodeGen/Core/CodeGen.h"
 #include "Compiler/Lexer/LangSpec.h"
 #include "Compiler/Lexer/Lexer.h"
@@ -16,6 +17,10 @@
 #include "Compiler/Sema/Core/NodePayload.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
+#include "Compiler/Sema/Symbol/Symbol.Struct.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Type/TypeGen.h"
+#include "Compiler/Sema/Type/TypeManager.h"
 #include "Compiler/SourceFile.h"
 #include "Compiler/Verify.h"
 #include "Main/Command/Command.h"
@@ -1550,6 +1555,83 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(Compiler_GenericUnionDeductionRemainsStableForHistoricalRandomSeed1002)
 {
     return runGenericUnionDeductionRandomizedSeed(ctx, 1002);
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(Compiler_TypeInfoWaitsForAnUnfinishedDependencyCycle)
+{
+    const fs::path sourcePath = Unittest::makeTestSourcePath("Compiler", "TypeInfoDependencyCycle");
+
+    CommandLine cmdLine;
+    cmdLine.command  = CommandKind::Sema;
+    cmdLine.targetOs = hostTargetOs();
+    cmdLine.name     = "compiler_type_info_dependency_cycle";
+    cmdLine.silent   = true;
+    cmdLine.numCores = Unittest::compilerWorkerCount(ctx);
+    cmdLine.files.insert(sourcePath);
+    CommandLineParser::refreshBuildCfg(cmdLine);
+
+    const uint64_t                    errorsBefore = Stats::getNumErrors();
+    Unittest::ScopedErrorCountRestore restoreErrors{errorsBefore};
+    CompilerInstance                  compiler(ctx.global(), cmdLine);
+    Unittest::registerTestSource(compiler, sourcePath, "");
+    Command::sema(compiler);
+    if (Stats::getNumErrors() != errorsBefore)
+        return Result::Error;
+
+    SourceFile* source = nullptr;
+    for (SourceFile* file : compiler.files())
+    {
+        if (FileSystem::pathEquals(file->path(), sourcePath))
+            source = file;
+    }
+    if (!source)
+        return Result::Error;
+
+    TaskContext testCtx(compiler);
+    Sema        sema(testCtx, source->nodePayloadContext(), false);
+
+    constexpr SymbolFlags flags = SymbolFlagsE::Declared | SymbolFlagsE::Typed;
+    const auto makeStruct = [&](const char* name) {
+        const auto id = testCtx.idMgr().addIdentifierOwned(name);
+        auto*      symbol = Symbol::make<SymbolStruct>(testCtx, nullptr, TokenRef::invalid(), id, flags);
+        symbol->setTypeRef(testCtx.typeMgr().addType(TypeInfo::makeStruct(symbol)));
+        return symbol;
+    };
+    auto* const record  = makeStruct("RecursiveRecord");
+    auto* const pending = makeStruct("PendingRecord");
+
+    const TypeRef recursiveLink = testCtx.typeMgr().addType(TypeInfo::makeValuePointer(record->typeRef(), TypeInfoFlagsE::Nullable));
+    const TypeRef pendingLink   = testCtx.typeMgr().addType(TypeInfo::makeValuePointer(pending->typeRef(), TypeInfoFlagsE::Nullable));
+    const auto addField = [&](const char* name, TypeRef type) {
+        const auto id = testCtx.idMgr().addIdentifierOwned(name);
+        auto*      field = Symbol::make<SymbolVariable>(testCtx, nullptr, TokenRef::invalid(), id, flags);
+        field->setTypeRef(type);
+        record->addField(field);
+    };
+    addField("next", recursiveLink);
+    addField("pending", pendingLink);
+    SWC_RESULT(record->computeLayout(testCtx));
+    SWC_RESULT(pending->computeLayout(testCtx));
+    record->setSemaCompleted(testCtx);
+
+    // The first field can be wired back to the record before the second field pauses.
+    // Completing an unrelated type must leave the recursive link unavailable.
+    DataSegment             storage;
+    TypeGen::TypeGenResult  result;
+    TypeGen&                typeGen = testCtx.typeGen();
+    const AstNodeRef        owner   = source->ast().root();
+    if (typeGen.makeTypeInfo(sema, storage, record->typeRef(), owner, result) != Result::Pause || testCtx.state().symbol != pending)
+        return Result::Error;
+    SWC_RESULT(typeGen.makeTypeInfo(sema, storage, testCtx.typeMgr().typeS32(), owner, result));
+    if (typeGen.makeTypeInfo(sema, storage, recursiveLink, owner, result) != Result::Pause || testCtx.state().symbol != pending)
+        return Result::Error;
+
+    pending->setSemaCompleted(testCtx);
+    SWC_RESULT(typeGen.makeTypeInfo(sema, storage, recursiveLink, owner, result));
+    const auto* link = storage.ptr<Runtime::TypeInfoPointer>(result.offset);
+    if (typeGen.getBackTypeRef(link) != recursiveLink || typeGen.getBackTypeRef(link->pointedType) != record->typeRef())
+        return Result::Error;
 }
 SWC_TEST_END()
 

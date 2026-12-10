@@ -26,19 +26,15 @@ namespace
 {
     struct TypeInfoWalk
     {
-        TypeGen::TypeGenCache* cache = nullptr;
+        TypeGen::TypeGenCache& cache;
+        SmallVector<TypeRef>&  visited;
         SmallVector<TypeRef>   stack;
 
         ~TypeInfoWalk()
         {
-            // A semantic pause abandons this walk before the cache ownership is released.
-            // Its next owner must revisit every unfinished dependency from the start.
-            for (const TypeRef typeRef : stack)
-            {
-                const auto found = cache->entries.find(typeRef);
-                if (found != cache->entries.end())
-                    found->second.onDfsStack = false;
-            }
+            // A later walk must revisit nodes left in an unpublished cycle.
+            for (const TypeRef typeRef : visited)
+                cache.entries.at(typeRef).visitedInWalk = false;
         }
     };
 
@@ -295,7 +291,7 @@ SmallVector<TypeRef> TypeGen::computeDeps(TypeManager& tm, Sema& sema, const Typ
     return deps;
 }
 
-Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& storage, TypeRef typeRef, AstNodeRef ownerNodeRef, TypeGenCache& cache)
+Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, SmallVector<TypeRef>& visited, DataSegment& storage, TypeRef typeRef, AstNodeRef ownerNodeRef, TypeGenCache& cache)
 {
     TaskContext&   ctx  = sema.ctx();
     TypeManager&   tm   = ctx.typeMgr();
@@ -304,7 +300,7 @@ Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& 
     // Allocate each payload before walking its dependencies, then wire relocations
     // when the walk returns to it. An explicit DFS stack avoids deep recursion
     // and lets semantic waits abandon the walk without discarding cached payloads.
-    TypeInfoWalk walk{.cache = &cache};
+    TypeInfoWalk walk{.cache = cache, .visited = visited};
     auto&        stack = walk.stack;
     stack.push_back(typeRef);
 
@@ -397,18 +393,12 @@ Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& 
         }
 
         auto& entry = it->second;
-        if (entry.state == TypeGenCache::State::Done)
-        {
-            entry.onDfsStack = false;
-            stack.pop_back();
-            continue;
-        }
-
-        if (!entry.onDfsStack)
+        if (!entry.visitedInWalk)
         {
             SWC_ASSERT(entry.deps.size() <= std::numeric_limits<uint32_t>::max());
 
-            entry.onDfsStack     = true;
+            visited.push_back(key);
+            entry.visitedInWalk  = true;
             entry.nextDependency = 0;
         }
 
@@ -422,13 +412,12 @@ Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& 
             const auto depIt = cache.entries.find(depKey);
             if (depIt != cache.entries.end())
             {
-                if (depIt->second.state == TypeGenCache::State::Done)
+                if (depIt->second.backRefPublished)
                     continue;
 
-                // Revisit unfinished entries left by an earlier semantic pause.
-                // An entry on this walk's stack instead closes a cycle: its payload
-                // already has a reserved offset, so relocation wiring can proceed.
-                if (depIt->second.onDfsStack)
+                // A node visited by this walk already has a reserved offset. A node
+                // wired by an earlier walk can still lead to unfinished dependencies.
+                if (depIt->second.visitedInWalk)
                     continue;
             }
 
@@ -440,18 +429,17 @@ Result TypeGen::processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& 
         if (pushedDep)
             continue;
 
-        // Cyclic dependencies already have payload offsets reserved for wiring.
-        wireRelocations(sema, cache, storage, key, entry, kind);
-        entry.state = TypeGenCache::State::Done;
+        if (entry.state != TypeGenCache::State::Wired)
+        {
+            wireRelocations(sema, cache, storage, key, entry, kind);
+            entry.state = TypeGenCache::State::Wired;
+        }
 
-        if (!entry.backRefPublished)
-            cache.pendingBackRefs.push_back(key);
+        stack.pop_back();
     }
 
     const auto it = cache.entries.find(typeRef);
-    if (it == cache.entries.end() || it->second.state != TypeGenCache::State::Done)
-        return Result::Pause;
-
+    SWC_ASSERT(it != cache.entries.end() && it->second.state == TypeGenCache::State::Wired);
     const auto& entry = it->second;
 
     result.offset    = entry.offset;

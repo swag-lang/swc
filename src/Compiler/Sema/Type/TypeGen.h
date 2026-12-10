@@ -50,7 +50,7 @@ public:
         enum class State : uint8_t
         {
             CommonInit,
-            Done,
+            Wired,
         };
 
         struct Entry
@@ -60,7 +60,7 @@ public:
 
             State    state            = State::CommonInit;
             bool     backRefPublished = false;
-            bool     onDfsStack       = false;
+            bool     visitedInWalk    = false;
             uint32_t nextDependency   = 0;
 
             SmallVector<TypeRef> deps;
@@ -110,7 +110,6 @@ public:
         std::atomic<uint64_t> ownership{0};
 
         std::unordered_map<TypeRef, Entry> entries;
-        SmallVector<TypeRef>               pendingBackRefs;
     };
 
     class CacheLock
@@ -168,7 +167,7 @@ private:
 
     static TypeRef resolveArrayFinalTypeRef(const TypeManager& tm, const TaskContext& ctx, const TypeInfo& arrayType);
 
-    static Result processTypeInfo(Sema& sema, TypeGenResult& result, DataSegment& storage, TypeRef typeRef, AstNodeRef ownerNodeRef, TypeGenCache& cache);
+    static Result processTypeInfo(Sema& sema, TypeGenResult& result, SmallVector<TypeRef>& visited, DataSegment& storage, TypeRef typeRef, AstNodeRef ownerNodeRef, TypeGenCache& cache);
 
     mutable std::shared_mutex                                             cachesMutex_;
     std::unordered_map<const DataSegment*, std::unique_ptr<TypeGenCache>> caches_;

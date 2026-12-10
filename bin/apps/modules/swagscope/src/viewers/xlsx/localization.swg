@@ -29,6 +29,8 @@ struct Texts
     ui_GoToSheetCell:      string = "Go to Cell % on %"
     ui_GoToPivot:          string = "Go to Pivot Table %"
     ui_PivotTable:         string = "Saved pivot table"
+    ui_FocusPivotGroup:   string = "Filter % to %"
+    ui_ResetPivotGroups:  string = "Restore All Saved Groups in %"
     ui_PivotRow:           string = "Row field"
     ui_PivotValue:         string = "Value field"
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"

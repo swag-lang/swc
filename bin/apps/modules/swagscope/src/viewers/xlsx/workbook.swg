@@ -477,6 +477,7 @@ impl Workbook
             if hasPivotCaches
             {
                 sheet.pivots = catch readWorksheetPivots(ref parts, reference.path) orelse {}
+                sheet.validatePivotGroups()
             }
             if Utf8.contains(source, "conditionalFormatting")
             {

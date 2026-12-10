@@ -132,6 +132,21 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 100%,4% 86%"))
 }
 
+// The licensed Euclidean-distance slide retains both native tables and reports its OLE plot.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let euclidean = ref deck.slides[49]
+    Swag.require(Utf8.contains(euclidean.title, "Euclidean Distance"))
+    var tables = 0_u32
+    for shape in euclidean.shapes
+    {
+        tables += Utf8.contains(shape.html, "<table") ? 1 : 0
+    }
+
+    Swag.require(tables == 2 and euclidean.simplified and euclidean.omittedImages > 0)
+}
+
 // The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
 #test
 {

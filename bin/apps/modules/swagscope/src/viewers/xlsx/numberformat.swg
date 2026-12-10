@@ -46,6 +46,7 @@ private struct DecodedFormat
     noMatch:         bool
     valid:           bool
     dateLocale:      string
+    systemLongDate:  bool
 }
 
 private enum ConditionMatch
@@ -325,6 +326,7 @@ impl NumberFormat
                         case "$-809": result.dateLocale = "en-GB"
                         case "$-40C", "$-40c": result.dateLocale = "fr-FR"
                         case "$-407": result.dateLocale = "de-DE"
+                        case "$-F800", "$-f800": result.systemLongDate = true
                         default: return result
                         }
                     }
@@ -654,6 +656,24 @@ impl NumberFormat
                                   token.value == 's'_u8)
         {
             date = true
+        }
+
+        if decoded.systemLongDate
+        {
+            if not date
+            {
+                return formatGeneral(stored)
+            }
+
+            let value = catch excelDate(number, date1904) { return result; }
+            if not value.isValid()
+            {
+                return result
+            }
+
+            let locale = Env.userLocaleName()
+            let culture = Globalization.CultureInfo.fromName(locale.toString())
+            return FormattedCell{text: culture.dateTimeFormat.formatDate(value, long: true), calendarDate: true}
         }
 
         if date

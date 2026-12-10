@@ -143,6 +143,17 @@ using Core, Viewers
     Swag.require(frenchWeekday.format("45292").text == "lundi, 1 janvier 2024")
     let germanWeekday = Xlsx.NumberFormat{String.from("[$-407]dddd, d mmmm yyyy")}
     Swag.require(germanWeekday.format("45292").text == "Montag, 1 Januar 2024")
+    let locale = Env.userLocaleName()
+    let culture = Globalization.CultureInfo.fromName(locale.toString())
+    let expected = culture.dateTimeFormat.formatDate(Time.DateTime{year: 2024, month: 1, day: 1}, long: true)
+    for code in ["[$-F800]dddd, mmmm d, yyyy", "[$-f800]yyyy-mm-dd"]
+    {
+        let formatted = Xlsx.NumberFormat{String.from(code)}.format("45292")
+        Swag.require(not formatted.omitted and formatted.calendarDate and formatted.text == expected)
+    }
+
+    let emptyLongDate = Xlsx.NumberFormat{String.from("[$-F800]")}.format("45292")
+    Swag.require(emptyLongDate.general and emptyLongDate.text == "45292")
     let shortWeekday = Xlsx.NumberFormat{String.from("ddd")}
     Swag.require(shortWeekday.format("45651").text == "Wed")
     let day = Xlsx.NumberFormat{String.from("d-mmm-yyyy")}.format("45292")
@@ -171,7 +182,7 @@ using Core, Viewers
 // Unsupported conditions, fractions, excessive precision and damaged formats retain the raw value.
 #test
 {
-    for code in ["[>=bad]0;0", "# ?/????", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F800]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
+    for code in ["[>=bad]0;0", "# ?/????", "0.0000000000000", "\"unclosed", "#0#E+0", "[$-F801]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
     {
         let formatted = Xlsx.NumberFormat{String.from(code)}.format("12.5")
         Swag.require(formatted.omitted and formatted.text == "12.5", Format.toString("format % produced %", code, formatted.text))

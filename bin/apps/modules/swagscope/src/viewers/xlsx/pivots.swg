@@ -18,6 +18,7 @@ struct SavedPivot
     rows:   Array!{String}
     values: Array!{String}
 
+    filterHeader: Address
     groups:   Array!{PivotGroup}
     original: Array!{Array!{Cell}}
     selected: u32 = Swag.U32.Max
@@ -51,6 +52,7 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
     var located = false
     var rowFields = false
     var firstData = Swag.U32.Max
+    var firstValue = 1_u32
     var ordinaryValues = true
     while scan.next(ref token)
     {
@@ -64,7 +66,8 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
             {
                 result.range = try conditionalRange(token.attribute("ref") orelse "")
                 located = true
-                firstData = catch StrConv.toU32(token.attribute("firstDataRow") orelse "") orelse Swag.U32.Max
+                firstData  = catch StrConv.toU32(token.attribute("firstDataRow") orelse "") orelse Swag.U32.Max
+                firstValue = catch StrConv.toU32(token.attribute("firstDataCol") orelse "1") orelse Swag.U32.Max
             }
             else if token.isElement("rowFields")
             {
@@ -77,11 +80,6 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
                 {
                     result.rows.add(fields[index])
                 }
-            }
-            else if token.isElement("colFields") and not token.empty
-            {
-                let valueAxis = readPivotValueAxis(scan)
-                ordinaryValues = ordinaryValues and valueAxis
             }
             else if token.isElement("rowItems") and not token.empty and located and firstData > 0 and
                     firstData <= result.range.last.row - result.range.first.row
@@ -110,33 +108,17 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
     }
 
     if not ordinaryValues or result.rows.isEmpty() or result.values.isEmpty() or
-       result.values.count != result.range.last.column - result.range.first.column
+       firstValue != 1 or result.range.first.column == result.range.last.column
     {
         result.groups.clear()
     }
 
-    return result
-}
-
-// The synthetic values field (-2) only places measures on the column axis.
-private func readPivotValueAxis(scan: *Package.Scanner)->bool
-{
-    var supported = true
-    var token: Package.Token
-    while scan.next(ref token)
+    if not result.groups.isEmpty()
     {
-        if token.kind == .End and token.isElement("colFields")
-        {
-            return supported
-        }
-
-        if token.kind == .Start and token.isElement("field")
-        {
-            supported = supported and token.attribute("x") == "-2"
-        }
+        result.filterHeader = {result.range.first.row + firstData - 1, result.range.first.column}
     }
 
-    return false
+    return result
 }
 
 // Each item corresponds to one cached grid row. A repeated prefix extends its current group.
@@ -278,8 +260,8 @@ impl Sheet
     mtd const pivotFilterAt(address: Address)->u64
     {
         for ref pivot, index in .pivots where not pivot.groups.isEmpty() and
-                                           pivot.range.first.row == address.row and
-                                           pivot.range.first.column == address.column
+                                           pivot.filterHeader.row == address.row and
+                                           pivot.filterHeader.column == address.column
         {
             return index
         }

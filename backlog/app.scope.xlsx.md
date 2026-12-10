@@ -60,9 +60,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   and 441 for the first three measures. Scope leaves cells outside the pivot range in place.
   Excel saved a grand count of 5,389 while Calc recomputes 5,388. The cache includes an empty
   string counted as a project in the saved DOE group.
-- Next: support the row field of cross-tabulated pivots, as in Apache POI's
-  [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx).
-  Filtering by a nested row field requires aggregating cache records while preserving the saved
-  count semantics. Keep formulas inert.
+  [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx)
+  has a cross-tabulated pivot on `Tabelle2`. Filtering its row field to `c` gives 3 for 3 Jan
+  and 3 overall in both viewers. Scope retains the authored 1 Jan column with empty results;
+  Calc removes it. Scope still omits the column and page field controls.
+- Next: filter by a nested row field using cache records. Preserve the saved count semantics.
+  Check column and page field controls and the authored pivot style. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

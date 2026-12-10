@@ -502,7 +502,7 @@ private impl Panel
 
     internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)
     {
-        let address = .workbook.sheets[sheetIndex].pivots[pivotIndex].range.first
+        let address = .workbook.sheets[sheetIndex].pivots[pivotIndex].filterHeader
         .showSheet(sheetIndex)
         .revealCell(address)
         .grid?.applyPivotGroup(pivotIndex, group)

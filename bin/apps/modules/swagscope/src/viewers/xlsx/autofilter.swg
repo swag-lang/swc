@@ -601,9 +601,9 @@ impl Grid
             .paintFilterRange(painter, data, range)
         }
 
-        for ref pivot in sheet.pivots where not pivot.groups.isEmpty() and not sheet.filterAt(pivot.range.first)
+        for ref pivot in sheet.pivots where not pivot.groups.isEmpty() and not sheet.filterAt(pivot.filterHeader)
         {
-            .paintFilterButton(painter, data, pivot.range.first, pivot.selected != Swag.U32.Max)
+            .paintFilterButton(painter, data, pivot.filterHeader, pivot.selected != Swag.U32.Max)
         }
     }
 
@@ -696,7 +696,7 @@ impl Grid
 
     private mtd editPivotFilter(index: u64)
     {
-        let header = .sheet!.pivots[index].range.first
+        let header = .sheet!.pivots[index].filterHeader
         let button = .filterButtonRect(header)
         let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
         let result = .createPivotFilterMenu(index).doModal(below, autoDestroy: true, dispatchCommand: false)
@@ -712,7 +712,7 @@ impl Grid
         let sheet = unwrap .sheet
         if sheet.setPivotGroup(index, group)
         {
-            .selectAddress(sheet.pivots[index].range.first)
+            .selectAddress(sheet.pivots[index].filterHeader)
             .invalidate()
             .sigFilterChanged.call(me)
         }

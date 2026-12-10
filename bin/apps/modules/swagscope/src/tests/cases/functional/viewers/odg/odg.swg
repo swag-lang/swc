@@ -7,7 +7,7 @@ using Core, Gui, Viewers
 #test
 {
     let registry = createViewerPluginRegistry()
-    let choices = registry.choices("viewer.odg")
+    let choices  = registry.choices("viewer.odg")
     Swag.require(choices.count and choices[0].key == "odg")
     Swag.require(registry.explicitlySupports("viewer.odg"))
     let flatChoices = registry.choices("viewer.fodg")
@@ -19,9 +19,10 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].shapes.count > 0)
     Swag.require(drawing.slides[0].shapes[0].picture)
     Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, "data:image/png;base64,"))
+    Swag.require(Utf8.contains(drawing.slides[0].shapes[0].html, "alt=\"Embedded image\""))
 
     let flatSource = expect File.readAllText(scopeTestDataPath("viewer.fodg"))
-    var flatScan = Package.Scanner.create(flatSource)
+    var flatScan   = Package.Scanner.create(flatSource)
     var flatRoot: Package.Token
     while flatScan.next(ref flatRoot) and flatRoot.kind != .Start {}
     Swag.require(flatRoot.isElement("document"))
@@ -31,12 +32,27 @@ using Core, Gui, Viewers
     Swag.require(flatDrawing.width > 0 and flatDrawing.height > 0)
     Swag.require(flatDrawing.slides[0].shapes[0].picture)
     Swag.require(Utf8.contains(flatDrawing.slides[0].shapes[0].html, "data:image/png;base64,"))
+
+    var describedSource = flatSource
+    describedSource.replace("<draw:image draw:mime-type=\"image/png\">",
+                            "<draw:image draw:mime-type=\"image/png\"><svg:title>Map:</svg:title><svg:desc>A &amp; B &quot;routes&quot;</svg:desc>")
+    let describedPath = Testing.tempFilePath("scope-odg-description-", ".fodg")
+    discard expect File.writeAllText(describedPath, describedSource)
+    let describedDrawing = expect Odg.load(describedPath)
+    var describedImage   = false
+    for shape in describedDrawing.slides[0].shapes where shape.picture
+    {
+        describedImage = Utf8.contains(shape.html, "alt=\"Map: A &amp; B &quot;routes&quot;\"")
+        break
+    }
+
+    Swag.require(describedImage)
 }
 
 // Rectangles, ellipses, circles, lines and embedded text keep their basic Draw geometry.
 #test
 {
-    let styles = """
+    let styles  = """
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
           <office:automatic-styles>
             <style:style style:name="solid" style:family="graphic">
@@ -45,7 +61,7 @@ using Core, Gui, Viewers
           </office:automatic-styles>
         </office:document-styles>
         """
-    let body = """
+    let body    = """
         <draw:rect draw:style-name="solid" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Draw label</text:p></draw:rect>
         <draw:ellipse draw:style-name="solid" svg:x="6cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
         <draw:circle draw:style-name="solid" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
@@ -53,7 +69,7 @@ using Core, Gui, Viewers
         <draw:line draw:style-name="solid" svg:x1="6cm" svg:y1="6cm" svg:x2="8cm" svg:y2="5cm"/>
         <draw:custom-shape draw:style-name="solid" svg:x="12cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="round-rectangle"/></draw:custom-shape>
         """
-    let path = odgTestPackage(body, styles)
+    let path    = odgTestPackage(body, styles)
     let drawing = expect Odg.load(path)
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 6)
     Swag.require(not drawing.slides[0].simplified)
@@ -103,33 +119,48 @@ using Core, Gui, Viewers
 // Unsupported polygon and grouped content take the reading layout instead of vanishing silently.
 #test
 {
-    let polygon = odgTestPackage("""<draw:polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,0 0.5,1"/>""")
-    let unknownShape = odgTestPackage("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
-    let stretched = odgTestPackage("""<draw:ellipse svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>""")
-    let connector = odgTestPackage("""<draw:connector svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
-    let gradient = odgTestPackage("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+    let polygon             = odgTestPackage("""<draw:polygon svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,0 0.5,1"/>""")
+    let unknownShape        = odgTestPackage("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
+    let stretched           = odgTestPackage("""<draw:ellipse svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>""")
+    let polyline            = odgTestPackage("""<draw:polyline svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,1 2,0"/>""")
+    let connector           = odgTestPackage("""<draw:connector svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
+    let gradient            = odgTestPackage("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
           <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
         </office:document-styles>
         """)
-    let grouped = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
-    let polygonDrawing = expect Odg.load(polygon)
+    let grouped             = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
+    let polygonDrawing      = expect Odg.load(polygon)
     let unknownShapeDrawing = expect Odg.load(unknownShape)
-    let stretchedDrawing = expect Odg.load(stretched)
-    let connectorDrawing = expect Odg.load(connector)
-    let gradientDrawing = expect Odg.load(gradient)
-    let groupDrawing = expect Odg.load(grouped)
-    let polygonPage = polygonDrawing.slides[0]
-    let unknownShapePage = unknownShapeDrawing.slides[0]
-    let stretchedPage = stretchedDrawing.slides[0]
-    let connectorPage = connectorDrawing.slides[0]
-    let gradientPage = gradientDrawing.slides[0]
-    let groupPage = groupDrawing.slides[0]
+    let stretchedDrawing    = expect Odg.load(stretched)
+    let polylineDrawing     = expect Odg.load(polyline)
+    let connectorDrawing    = expect Odg.load(connector)
+    let gradientDrawing     = expect Odg.load(gradient)
+    let groupDrawing        = expect Odg.load(grouped)
+    let polygonPage         = polygonDrawing.slides[0]
+    let unknownShapePage    = unknownShapeDrawing.slides[0]
+    let stretchedPage       = stretchedDrawing.slides[0]
+    let polylinePage        = polylineDrawing.slides[0]
+    let connectorPage       = connectorDrawing.slides[0]
+    let gradientPage        = gradientDrawing.slides[0]
+    let groupPage           = groupDrawing.slides[0]
     Swag.require(polygonPage.simplified and polygonPage.shapes.count == 1 and polygonPage.shapes[0].unsupported)
-    Swag.require(unknownShapePage.simplified and unknownShapePage.shapes.count == 1 and unknownShapePage.shapes[0].unsupported)
-    Swag.require(stretchedPage.simplified and stretchedPage.shapes.count == 1 and stretchedPage.shapes[0].unsupported)
-    Swag.require(connectorPage.simplified and connectorPage.shapes.count == 1 and connectorPage.shapes[0].unsupported)
-    Swag.require(gradientPage.simplified and gradientPage.shapes.count == 1 and gradientPage.shapes[0].unsupported)
+    Swag.require(unknownShapePage.simplified and
+                 unknownShapePage.shapes.count == 1 and
+                 unknownShapePage.shapes[0].unsupported)
+    Swag.require(stretchedPage.simplified and
+                 stretchedPage.shapes.count == 1 and
+                 stretchedPage.shapes[0].unsupported)
+    Swag.require(polylinePage.simplified and
+                 polylinePage.shapes.count == 1 and
+                 polylinePage.shapes[0].unsupported)
+    Swag.require(Utf8.contains(polylinePage.shapes[0].html, "[Drawing or embedded content not shown]"))
+    Swag.require(connectorPage.simplified and
+                 connectorPage.shapes.count == 1 and
+                 connectorPage.shapes[0].unsupported)
+    Swag.require(gradientPage.simplified and
+                 gradientPage.shapes.count == 1 and
+                 gradientPage.shapes[0].unsupported)
     Swag.require(groupPage.simplified and groupPage.shapes.count == 1)
     Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
 }

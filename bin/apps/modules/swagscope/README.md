@@ -270,7 +270,7 @@ are also available.
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas. Positioned text frames,
   rectangles, circular ellipses and circles, straight lines, solid fills and strokes, and embedded raster
-  pictures retain their authored order and supported bounds. Unsupported transforms, groups, polygons, paths,
+  pictures retain their authored order and supported bounds. Unsupported transforms, groups, polygons, polylines, paths,
   non-circular ellipses, connectors, advanced fills, vector pictures and embedded objects use a simplified
   reading layout or omission marker.
   Macros and external resources remain inert.

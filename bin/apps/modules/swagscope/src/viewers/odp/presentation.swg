@@ -56,12 +56,13 @@ private impl Reader
                                  cast(f32, Math.min(y1.value, y2.value) * 4 / 3),
                                  cast(f32, Math.abs(x2.value - x1.value) * 4 / 3),
                                  cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
-                result.positioned = true
+                result.positioned       = true
                 result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
             }
 
             result.connector = true
         }
+
         var drawStyle         = root.attribute("draw:style-name") orelse ""
         var presentationStyle = root.attribute("presentation:style-name") orelse ""
         if not drawStyle.count and not presentationStyle.count
@@ -155,7 +156,7 @@ private impl Reader
         var mediaTypes:  Array!{String}
         var inlineData:  Array!{String}
         var binaryImage = Swag.U64.Max
-        var binaryData: String
+        var binaryData:  String
         var description: String
         scan = Package.Scanner.create(source)
         var token: Package.Token
@@ -177,6 +178,11 @@ private impl Reader
 
                 if token.isElement("title") or token.isElement("desc")
                 {
+                    if description.count
+                    {
+                        description += " "
+                    }
+
                     inDescription = true
                 }
                 else if token.isElement("binary-data")
@@ -240,6 +246,7 @@ private impl Reader
         {
             result.picture = true
             result.html.clear()
+            let imageDescription = description.isEmpty() ? Pptx.texts().ui_ImageDescription : description
             for path, index in paths
             {
                 var image: String
@@ -247,7 +254,7 @@ private impl Reader
                 {
                     if not path.isEmpty()
                     {
-                        image = Odf.imageHtml(.fileName, archive, path.toString(), 0, 0, description, ref .encodedBytes)
+                        image = Odf.imageHtml(.fileName, archive, path.toString(), 0, 0, imageDescription, ref .encodedBytes)
                     }
                 }
 
@@ -256,7 +263,7 @@ private impl Reader
                     let bytes = catch Base64.decode(inlineData[index], 2 * 1024 * 1024) { continue }
                     if .encodedBytes + bytes.count <= 8 * 1024 * 1024
                     {
-                        image = Package.embeddedImageHtml(bytes.toSlice(), mediaTypes[index], 0, 0, description)
+                        image = Package.embeddedImageHtml(bytes.toSlice(), mediaTypes[index], 0, 0, imageDescription)
                         if not image.isEmpty()
                         {
                             .encodedBytes += bytes.count
@@ -412,9 +419,9 @@ private impl Reader
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
 func loadGraphics(fileName, invalid, tooLarge, encrypted: string)->Pptx.Presentation fail
 {
-    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
-    let parts   = Package.PartReader{fileName, ref archive, invalid, tooLarge}
-    let content = try parts.text("content.xml")
+    let archive     = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.graphics", invalid, tooLarge, encrypted)
+    let parts       = Package.PartReader{fileName, ref archive, invalid, tooLarge}
+    let content     = try parts.text("content.xml")
     let styleSource = try parts.text("styles.xml", required: false, limit: 8 * 1024 * 1024)
     return try loadGraphicsSource(fileName, content, styleSource, ref archive, invalid, tooLarge)
 }
@@ -435,13 +442,13 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     reader.archive  = archive
     reader.styles   = ref styles
     var result:     Pptx.Presentation
-    var scan = Package.Scanner.create(content)
-    var token: Package.Token
-    var depth = 0_u64
-    var drawing = Swag.U64.Max
-    var pageAt = Swag.U64.Max
+    var scan      = Package.Scanner.create(content)
+    var token:      Package.Token
+    var depth     = 0_u64
+    var drawing   = Swag.U64.Max
+    var pageAt    = Swag.U64.Max
     var pageDepth = Swag.U64.Max
-    var pageStyle: String
+    var pageStyle:  String
     var masterName: String
     while true
     {
@@ -484,7 +491,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
         {
             if depth == pageDepth
             {
-                var page = try reader.page(content[pageAt until scan.offset])
+                var page  = try reader.page(content[pageAt until scan.offset])
                 var background: String
                 let paint = styles.paint(pageStyle, "drawing-page")
                 if let master = styles.masters.tryFind(masterName)
@@ -519,7 +526,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 }
 
                 page.simplified = page.simplified or paint.limited or masterName.count > 0 and not styles.masters.tryFind(masterName)
-                page.title = Format.toString(Pptx.texts().ui_Page, result.slides.count + 1)
+                page.title      = Format.toString(Pptx.texts().ui_Page, result.slides.count + 1)
                 for shape in page.shapes where not shape.plainText.isEmpty()
                 {
                     if shape.isTitle()
@@ -578,8 +585,8 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string)->Pptx.Presentation fa
         fail Errors.UnsupportedFormatError{tooLarge}
     }
 
-    let content = try File.readAllText(fileName)
-    var scan = Package.Scanner.create(content)
+    let content   = try File.readAllText(fileName)
+    var scan      = Package.Scanner.create(content)
     var root: Package.Token
     var foundRoot = false
     while scan.next(ref root)

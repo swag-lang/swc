@@ -448,7 +448,7 @@ impl Workbook
         var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
-        let digitWidth     = maximumDigitWidth(ref result.styles.normalFont, result.styles.normalFamily)
+        let digitWidth     = maximumDigitWidth(ref result.styles.normalFont)
         var barColors: CellColors
         var colorsRead     = false
         var hasDataBars    = false

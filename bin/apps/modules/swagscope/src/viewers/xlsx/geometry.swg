@@ -15,25 +15,12 @@ private func dimension(value: string, maximum: f64)->f32 fail
 }
 
 // The width is the largest advance of the decimal digits in the Normal style at 96 dpi.
-func maximumDigitWidth(normal: *const CellFont, family: string)->f32
+func maximumDigitWidth(normal: *const CellFont)->f32
 {
-    let style  = normal.bold ? (normal.italic ? FontFamilyStyle.BoldItalic : .Bold) : (normal.italic ? FontFamilyStyle.Italic : .Regular)
-    let lower  = String.toLower(family)
-    var face   = not family.count ? null : (catch FontFamily.createTypeFace(family, style) orelse null)
-    if not face and lower == "calibri"
-    {
-        face = catch FontFamily.createTypeFace("Carlito", style) orelse null
-    }
-    else if not face and lower == "arial"
-    {
-        face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
-    }
-
-    if face
+    if let face = normal.face
     {
         var cache: FontCache
-        let size = cast(u32, Math.max(Math.round(normal.size * 4 / 3), 1))
-        let font = cache.createFont(face, size, .Bitmap)
+        let font = cache.createFont(face, normal.pixelSize(), .Bitmap)
         var width = 0.0_f32
         for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
         {

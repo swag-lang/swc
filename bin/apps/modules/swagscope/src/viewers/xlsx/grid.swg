@@ -565,12 +565,13 @@ impl Grid
 
         let look      = .styles.look(cell.style)
         let available = not reserved and textWidth >= 0 ? textWidth : rect.width
-        let font      = look.font.create(.theme())
+        let fontCache = painter.renderer().fontCache()
+        let font      = look.font.create(.theme(), fontCache)
         var indent    = 0.0_f32
         if look.alignment.indent
         {
             // Spreadsheet indentation is measured in the Normal style's spaces, not this cell's font.
-            let normalFont = .styles.normalFont.create(.theme())
+            let normalFont = .styles.normalFont.create(.theme(), fontCache)
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 

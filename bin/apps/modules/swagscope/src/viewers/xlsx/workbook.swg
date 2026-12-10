@@ -8,6 +8,8 @@ private struct SheetReference
     name:   String
     path:   String
     hidden: bool
+    drawingId: String
+    dataBars: Array!{DataBarSource}
 }
 
 // The readable cells of a spreadsheet, in workbook sheet order.
@@ -119,6 +121,8 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
 {
     var display = value
     var formatted: String
+    var calendarDate = kind == "d"
+    var general = false
     let numericCell = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
@@ -137,6 +141,8 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     else if numericCell
     {
         var rendered = try formats.format(value, style)
+        calendarDate = rendered.calendarDate
+        general = rendered.general
         formatted = #move rendered.text
         display   = formatted
         if rendered.omitted
@@ -167,8 +173,9 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
         }
     }
 
-    row.cells.add(Cell{column: column, text: result.storeCellString(display),
-                       formula: result.storeCellString(formula), style: style, numeric: numericCell})
+    let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : 0
+    row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
+                       formula: result.storeCellString(formula), style: style, numeric: numericCell, general: general})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64)->String fail
@@ -396,7 +403,7 @@ impl Workbook
         let parts       = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source      = try parts.text("xl/workbook.xml")
         let relations   = try parts.relationships("xl/workbook.xml")
-        let sheets      = try readSheets(source, relations.toSlice())
+        var sheets      = try readSheets(source, relations.toSlice())
         var activeSheet = 0_u64
         var date1904    = false
         var scan        = Package.Scanner.create(source)
@@ -444,6 +451,10 @@ impl Workbook
         var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
+        let digitWidth     = maximumDigitWidth(ref result.styles.normalFont, result.styles.normalFamily)
+        var barColors: CellColors
+        var colorsRead     = false
+        var hasDataBars    = false
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
@@ -456,14 +467,23 @@ impl Workbook
             sheet.hidden = reference.hidden
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
             let source = try parts.text(reference.path, limit: Swag.U64.Max)
-            let drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
-            if not drawingId.isEmpty()
-            {
-                sheet.pictures = catch readWorksheetPictures(ref parts, reference.path, drawingId, ref pictureBudget) orelse {}
-            }
+            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
 
             modelBudget -= sheet.readingBytes
-            try sheet.readGeometry(source)
+            sheet.autoFilter.date1904 = date1904
+            sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
+            try sheet.readGeometry(source, digitWidth, ref parts, reference.path)
+            if Utf8.contains(source, "conditionalFormatting")
+            {
+                if not colorsRead
+                {
+                    barColors  = try CellColors.parse(styleSource, ref theme)
+                    colorsRead = true
+                }
+
+                reference.dataBars = readDataBars(source, ref barColors)
+                hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
+            }
             for ref row in sheet.rows
             {
                 for ref cell in row.cells where result.styles.look(cell.style).limited
@@ -481,6 +501,22 @@ impl Workbook
             }
 
             result.sheets.add(#move sheet)
+        }
+
+        if hasDataBars
+        {
+            let names = readDataBarNames(source)
+            for ref reference, index in sheets where not reference.dataBars.isEmpty()
+            {
+                let bars = resolveDataBars(reference.dataBars.toSlice(), names.toSlice(), result.sheets.toSlice(), index)
+                result.sheets[index].dataBars = bars
+            }
+        }
+
+        for ref reference, index in sheets where not reference.drawingId.isEmpty()
+        {
+            result.sheets[index].pictures = catch readWorksheetPictures(ref parts, reference.path, reference.drawingId,
+                                                                         result.sheets.toSlice(), index, ref theme, ref pictureBudget) orelse {}
         }
 
         return result

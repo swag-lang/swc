@@ -25,3 +25,9 @@ ui_Chapters          % chapitres
 ui_Search            Rechercher dans ce livre
 ui_SearchTip         Livre entier par défaut. Utilisez chapitre: texte ou livre: texte pour choisir la portée.
 ui_SearchIncomplete  Certains chapitres sont trop volumineux ou illisibles pour être recherchés.
+ui_ReadAloud "Lire à voix haute"
+ui_PauseReading "Mettre la lecture en pause"
+ui_StopReading "Arrêter la lecture"
+ui_ReadAloudTip "Lire la narration synchronisée de ce chapitre."
+err_UnsupportedAudio "La narration de ce chapitre ne contient aucune piste audio lisible."
+err_AudioEngine "Le moteur de lecture audio n’a pas pu démarrer."

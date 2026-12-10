@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Epub
 
-using Core, Gui
+using Core, Gui, Audio, Video
 
 // Offers the book's declared chapter order before the generic archive structure.
 func viewerPlugin()->Viewer.Plugin
@@ -170,6 +170,17 @@ struct Panel
     canvasColor:     Color
     searchSkipped:   bool
 
+    overlayReader:        Video.Reader
+    overlaySoundFile:     SoundFile
+    overlaySound:         maybe *const SoundFile
+    overlayVoice:         maybe *Voice
+    overlayAudioPath:     String
+    overlayCueIndex:      u64 = Swag.U64.Max
+    overlayClipEnd:       f64
+    overlayPlaying:       bool
+    overlayEngineAcquired: bool
+    overlayTimer:         maybe *Timer
+
     using steps: Viewer.PageSteps
     edges:       Viewer.PageEdges
 
@@ -179,11 +190,31 @@ struct Panel
         status:       *Label
         chapterLabel: *IconButton
         zoomLabel:    *IconButton
+        readAloudButton: *IconButton
     }
 }
 
 private impl IWnd for Panel
 {
+    mtd impl onStateEvent(evt: *StateEvent)
+    {
+        if evt.kind == .Hide and .overlayPlaying
+        {
+            .pauseOverlay()
+        }
+    }
+
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        if evt.timer != .overlayTimer
+        {
+            evt.accepted = false
+            return
+        }
+
+        .advanceOverlay()
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if not .load.claim(evt)
@@ -234,6 +265,197 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    mtd hasMediaOverlay()->bool => .chapter < .book.chapters.count and not .book.chapters[.chapter].mediaOverlay.cues.isEmpty()
+
+    mtd refreshOverlayControl()
+    {
+        if .readAloudButton == null
+        {
+            return
+        }
+
+        let icon = .overlayPlaying ? ThemeIcons.Pause : ThemeIcons.Play
+        .readAloudButton.setIcon(.theme().icon(icon, themeActionIconSize(.themeMetrics())))
+        .readAloudButton.setChecked(.overlayPlaying)
+        .readAloudButton.toolTip = .overlayPlaying ? texts().ui_PauseReading : texts().ui_ReadAloudTip
+        .readAloudButton.enable(.hasMediaOverlay())
+    }
+
+    mtd toggleOverlay()
+    {
+        if .overlayPlaying
+        {
+            .pauseOverlay()
+        }
+        else if .overlayCueIndex == Swag.U64.Max
+        {
+            .playOverlayCue(0)
+        }
+        else
+        {
+            if not .overlayVoice
+            {
+                .playOverlayCue(.overlayCueIndex)
+                return
+            }
+
+            catch .overlayVoice.play() as e
+            {
+                .services.failed(me, Viewer.failureText(e))
+                return
+            }
+
+            .overlayPlaying = true
+            .refreshOverlayControl()
+        }
+    }
+
+    mtd playOverlayCue(index: u64)
+    {
+        if not .hasMediaOverlay() or index >= .book.chapters[.chapter].mediaOverlay.cues.count
+        {
+            .stopOverlay()
+            return
+        }
+
+        if not .overlayEngineAcquired
+        {
+            if not Sound.acquireEngine()
+            {
+                .services.failed(me, texts().err_AudioEngine)
+                return
+            }
+
+            .overlayEngineAcquired = true
+        }
+
+        let cue = ref .book.chapters[.chapter].mediaOverlay.cues[index]
+        let path = Path.combine(.book.root, cue.audioPath.toString())
+        if .overlayAudioPath != cue.audioPath or not .overlayVoice
+        {
+            .destroyOverlayVoice()
+            .overlayReader.close()
+            .overlaySoundFile = {}
+            .overlaySound = null
+            if Path.lowercaseExtension(path) == ".mp4"
+            {
+                catch { .overlayReader = try Video.Reader.open(path) } as e
+                {
+                    .services.failed(me, Viewer.failureText(e))
+                    .stopOverlay()
+                    return
+                }
+
+                .overlaySound = .overlayReader.audioTrack(0)
+            }
+            else
+            {
+                catch { .overlaySoundFile = try SoundFile.load(path, false) } as e
+                {
+                    .services.failed(me, Viewer.failureText(e))
+                    .stopOverlay()
+                    return
+                }
+
+                .overlaySound = ref .overlaySoundFile
+            }
+
+            if not .overlaySound
+            {
+                .services.failed(me, texts().err_UnsupportedAudio)
+                .stopOverlay()
+                return
+            }
+
+            .overlayAudioPath = cue.audioPath
+            .overlayVoice = catch Voice.create(.overlaySound) as e
+            {
+                .services.failed(me, Viewer.failureText(e))
+                .stopOverlay()
+                return
+            }
+        }
+
+        let sound = unwrap .overlaySound
+        let begin = Math.max(cue.clipBegin - sound.timelineStartSeconds(), 0)
+        let frame = cast(u64, begin * cast(f64, sound.sampleRateHz()))
+        catch .overlayVoice.seekSampleFrame(frame) as e
+        {
+            .services.failed(me, Viewer.failureText(e))
+            .stopOverlay()
+            return
+        }
+
+        catch .overlayVoice.play() as e
+        {
+            .services.failed(me, Viewer.failureText(e))
+            .stopOverlay()
+            return
+        }
+
+        .overlayCueIndex = index
+        .overlayClipEnd  = cue.clipEnd
+        .overlayPlaying  = true
+        if .view and .view.navigateToFragment(Format.toString("#%", cue.fragment.toString()))
+        {
+            .fragment = cue.fragment
+            .followReading()
+        }
+
+        .refreshOverlayControl()
+    }
+
+    mtd pauseOverlay()
+    {
+        if .overlayVoice
+        {
+            catch .overlayVoice.pause()
+        }
+
+        .overlayPlaying = false
+        .refreshOverlayControl()
+    }
+
+    mtd stopOverlay()
+    {
+        .destroyOverlayVoice()
+        .overlayCueIndex = Swag.U64.Max
+        .overlayClipEnd  = 0
+        .overlayPlaying  = false
+        .refreshOverlayControl()
+    }
+
+    mtd advanceOverlay()
+    {
+        if not .overlayPlaying or not .overlayVoice
+        {
+            return
+        }
+
+        if not .overlaySound
+        {
+            .stopOverlay()
+            return
+        }
+
+        let sound = .overlaySound
+        let position = sound.timelineStartSeconds() + .overlayVoice.playbackPositionSeconds()
+        if position >= .overlayClipEnd or not .overlayVoice.isPlaying()
+        {
+            .playOverlayCue(.overlayCueIndex + 1)
+        }
+    }
+
+    mtd destroyOverlayVoice()
+    {
+        if .overlayVoice
+        {
+            catch .overlayVoice.stop()
+            .overlayVoice.destroy()
+            .overlayVoice = null
+        }
+    }
+
     mtd publishContents()
     {
         .contents.clear()
@@ -269,6 +491,7 @@ private impl Panel
     {
         .previousButton.toolTip = texts().ui_Previous
         .nextButton.toolTip     = texts().ui_Next
+        .refreshOverlayControl()
         let hasChapter = .chapter < .book.chapters.count
         if .steps.updateSteps(.chapter, .book.chapters.count)
         {
@@ -466,6 +689,8 @@ private impl Panel
         {
             return
         }
+
+        .stopOverlay()
 
         if index == .chapter and .view
         {
@@ -809,6 +1034,18 @@ private impl Panel
         .steps.addPageJump(entries, "scope.epub.goToPage")
         entries.add(texts().ui_Previous, .ChevronLeft, func|view = me|() { view.turn(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageUp}, bindId: "scope.epub.previous")
         entries.add(texts().ui_Next, .ChevronRight, func|view = me|() { view.turn(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .Control, key: .PageDown}, bindId: "scope.epub.next")
+        if .hasMediaOverlay()
+        {
+            entries.add(.overlayPlaying ? texts().ui_PauseReading : texts().ui_ReadAloud,
+                        .overlayPlaying ? .Pause : .Play,
+                        func|view = me|() { view.toggleOverlay() },
+                        defaultKey: {modifiers: .None, key: .Space},
+                        bindId: "scope.epub.readAloud")
+            if .overlayPlaying or .overlayCueIndex != Swag.U64.Max
+            {
+                entries.add(texts().ui_StopReading, .Stop, func|view = me|() { view.stopOverlay() }, bindId: "scope.epub.stopReading")
+            }
+        }
         entries.addZoom(.In, .zoomPercent, func|view = me|() { view.setZoom(Viewer.zoomIn(view.zoomPercent)) })
         entries.addZoom(.Out, .zoomPercent, func|view = me|() { view.setZoom(Viewer.zoomOut(view.zoomPercent)) })
         entries.addZoom(.Reset, .zoomPercent, func|view = me|() { view.setZoom(100) })
@@ -818,7 +1055,20 @@ private impl Panel
         entries.add(texts().ui_WideColumn, .Wrap, func|view = me|() { view.setReadingColumn(.Wide) }, checked: .readingColumn == .Wide, bindId: "scope.epub.wideColumn")
     }
 
-    internal mtd retire()->bool => .load.retire()
+    internal mtd retire()->bool
+    {
+        .stopTimer(ref .overlayTimer)
+        .destroyOverlayVoice()
+        .overlayReader.close()
+        .overlaySoundFile = {}
+        if .overlayEngineAcquired
+        {
+            Sound.releaseEngine()
+            .overlayEngineAcquired = false
+        }
+
+        return .load.retire()
+    }
 
     func create(host: Viewer.Host)->*Panel
     {
@@ -829,8 +1079,16 @@ private impl Panel
             .services        = host.services()
         }
 
-        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(result.themeMetrics()))
+        let metrics  = result.themeMetrics()
+        let commands = host.createCommandGroup(Viewer.pageArrowsWidth(metrics) + Viewer.themeActionButtonSize(metrics))
         let readings = host.createInfoGroup(Viewer.PageReadoutWidth + Viewer.ZoomSlotWidth)
+        with result.readAloudButton = Viewer.createActionButton(commands, .Play, .Toggle)
+        {
+            .dockStyle = .Left
+            .toolTip   = texts().ui_ReadAloudTip
+            .sigPressed += func|view = result|(_) { view.toggleOverlay() }
+        }
+
         result.chapterLabel = result.steps.createReading(commands, readings, "scope.epub.page", .Chapter, func|view = result|(dir) { view.turn(dir) }, func|view = result|(index) { view.showChapter(index) })
 
         with result.zoomLabel = Viewer.createZoomButton(readings, "scope.epub.zoom", appStrings().cmd_ZoomMenu)
@@ -839,6 +1097,7 @@ private impl Panel
         }
 
         result.zoomLabel.setText(Viewer.zoomText(result.zoomPercent))
+        result.overlayTimer = result.addTimer(33_ms)
         result.status = Viewer.createLoadingLabel(result, texts().ui_Preparing)
         result.status.setLocalizedText(ref texts().ui_Preparing)
 

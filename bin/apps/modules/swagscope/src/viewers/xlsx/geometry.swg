@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Xlsx
 
-using Core
+using Core, Pixel
 
 private func dimension(value: string, maximum: f64)->f32 fail
 {
@@ -14,19 +14,51 @@ private func dimension(value: string, maximum: f64)->f32 fail
     return cast(f32, number)
 }
 
-private func columnPixels(value: f32)->f32
+// The width is the largest advance of the decimal digits in the Normal style at 96 dpi.
+func maximumDigitWidth(normal: *const CellFont, family: string)->f32
 {
-    if value < 1
+    let style  = normal.bold ? (normal.italic ? FontFamilyStyle.BoldItalic : .Bold) : (normal.italic ? FontFamilyStyle.Italic : .Regular)
+    let lower  = String.toLower(family)
+    var face   = not family.count ? null : (catch FontFamily.createTypeFace(family, style) orelse null)
+    if not face and lower == "calibri"
     {
-        return Math.floor(value * 12 + 0.5)
+        face = catch FontFamily.createTypeFace("Carlito", style) orelse null
+    }
+    else if not face and lower == "arial"
+    {
+        face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
     }
 
-    return Math.floor(value * 7 + 5)
+    if face
+    {
+        var cache: FontCache
+        let size = cast(u32, Math.max(Math.round(normal.size * 4 / 3), 1))
+        let font = cache.createFont(face, size, .Bitmap)
+        var width = 0.0_f32
+        for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        {
+            width = Math.max(width, Painter.measureStringSnapped(digit, font))
+        }
+
+        if width >= 1
+        {
+            return Math.round(width)
+        }
+    }
+
+    // Estimate a missing face from its Normal point size, anchored to common Office metrics.
+    return Math.max(Math.floor(normal.size * (normal.mono ? 0.8 : 0.625) + 1), 1)
+}
+
+private func columnPixels(value, digitWidth: f32)->f32
+{
+    // OOXML stores the width with cell padding already included, in 1/256-character steps.
+    return Math.floor((value + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }
 
 impl Sheet
 {
-    mtd readGeometry(source: string) fail
+    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "") fail
     {
         var columnCount = 1_u32
         for row in .rows
@@ -37,10 +69,19 @@ impl Sheet
             }
         }
 
+        for ref note in .notes
+        {
+            columnCount = Math.max(columnCount, note.address.column + 1)
+            .rowCount   = Math.max(.rowCount, note.address.row + 1)
+        }
+
         var defaultWidth  = 64.0_f32
         var authoredWidth = false
         var defaultHeight = 20.0_f32
         var scan          = Package.Scanner.create(source)
+        var tableLinks: Array!{Package.Relationship}
+        var resolvedTables: HashSet!{string}
+        var readTableLinks = false
         var token: Package.Token
         while scan.next(ref token)
         {
@@ -57,7 +98,7 @@ impl Sheet
             {
                 if let width = token.attribute("defaultColWidth")
                 {
-                    defaultWidth  = columnPixels(try dimension(width, 255))
+                    defaultWidth  = columnPixels(try dimension(width, 255), digitWidth)
                     authoredWidth = true
                 }
 
@@ -68,11 +109,39 @@ impl Sheet
             }
             else if token.isElement("autoFilter")
             {
-                .readAutoFilter(token.attribute("ref") orelse "")
+                .autoFilter = .readFilter(ref scan, ref token, extendHeader: true)
+
                 if .autoFilter.enabled
                 {
                     columnCount = Math.max(columnCount, .autoFilter.last.column + 1)
                     .rowCount   = Math.max(.rowCount, .autoFilter.last.row + 1)
+                }
+            }
+            else if parts and token.isElement("tablePart")
+            {
+                if not readTableLinks
+                {
+                    tableLinks = catch parts.relationships(partPath) orelse {}
+                    readTableLinks = true
+                }
+
+                let id = token.attribute("id") orelse ""
+                for ref link in tableLinks where link.id == id and Utf8.endsWith(link.kind, "/table")
+                {
+                    let path = link.path.toString()
+                    if not resolvedTables.contains(path)
+                    {
+                        resolvedTables.add(path)
+                        var filter = catch .readTableFilter(parts, path) orelse {}
+                        if filter.enabled
+                        {
+                            columnCount = Math.max(columnCount, filter.last.column + 1)
+                            .rowCount   = Math.max(.rowCount, filter.last.row + 1)
+                            .tableFilters.add(#move filter)
+                        }
+                    }
+
+                    break
                 }
             }
             else if token.isElement("mergeCell")
@@ -152,7 +221,7 @@ impl Sheet
                 var width = defaultWidth
                 if let authored = token.attribute("width")
                 {
-                    width = columnPixels(try dimension(authored, 255))
+                    width = columnPixels(try dimension(authored, 255), digitWidth)
                 }
 
                 let hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
@@ -178,6 +247,11 @@ impl Sheet
                 }
 
                 row.hidden    = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
+                if row.hidden and .wasHiddenBySavedFilter(row)
+                {
+                    row.hidden = false
+                }
+
                 .hiddenRanges = .hiddenRanges or row.hidden or row.height == 0
                 rowIndex      += 1
             }

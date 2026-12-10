@@ -5,13 +5,16 @@ using Core
 
 struct Cell
 {
-    column:  u32
-    text:    string = ""     // Borrowed from the owning sheet.
-    formula: string = ""     // Borrowed from the owning sheet.
-    style:   u32
-    numeric: bool
-    merge:   u32 = Swag.U32.Max
-    covered: bool
+    text:         string = ""  // Borrowed from the owning sheet.
+    formula:      string = ""  // Borrowed from the owning sheet.
+    number:       f64
+    column:       u32
+    style:        u32
+    merge:        u32 = Swag.U32.Max
+    numeric:      bool
+    covered:      bool
+    calendarDate: bool
+    general: bool
 }
 
 struct Row
@@ -120,7 +123,10 @@ struct Sheet
     columns:          Array!{Column}
     merges:           Array!{MergedCells}
     pictures:         Array!{WorksheetPicture}
+    notes:            Array!{WorksheetNote}
+    dataBars:         Array!{DataBar}
     autoFilter:       WorksheetFilter
+    tableFilters:     Array!{WorksheetFilter}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64
@@ -227,7 +233,7 @@ impl Sheet
         }
 
         html += "</tr>"
-        for ref row in .rows where (includeHidden or not row.hidden) and .autoFilter.accepts(row.index, row)
+        for ref row in .rows where (includeHidden or not row.hidden) and .acceptsFilteredRow(row.index, row)
         {
             html += Format.toString("<tr><th style=\"padding-right:8px\">%</th>", row.index + 1)
             var nextColumn = 0_u32

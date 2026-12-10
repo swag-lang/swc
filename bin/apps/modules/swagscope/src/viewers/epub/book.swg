@@ -6,8 +6,10 @@ using Core
 // One reading document named by the EPUB spine.
 struct Chapter
 {
-    path: String
-    id:   String
+    path:              String
+    id:                String
+    mediaOverlayPath:  String
+    mediaOverlay:      MediaOverlay
 }
 
 private struct ManifestItem
@@ -16,6 +18,7 @@ private struct ManifestItem
     path:       String
     mediaType:  String
     properties: String
+    mediaOverlay: String
 }
 
 private func requiredEntry(archive: *const Archive.Zip, path: string)->*const Archive.ZipEntry fail
@@ -103,6 +106,11 @@ impl Book
         var index        = try readPackage(fileName, packageEntry, ref archive)
         result.chapters = #move index.chapters
         result.metadata = #move index.metadata
+        for ref chapter in result.chapters where chapter.mediaOverlayPath.count
+        {
+            chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive, chapter.mediaOverlayPath.toString(), chapter.path.toString())
+        }
+
         let navigationPath = index.navPath.isEmpty() ? index.ncxPath.toString() : index.navPath.toString()
         if navigationPath.count
         {
@@ -228,6 +236,18 @@ private func readNavigation(fileName: string, archive: *const Archive.Zip, path:
     return try Navigation.parse(cast(string, bytes.toSlice()), path, ncx)
 }
 
+private func readMediaOverlay(fileName: string, archive: *const Archive.Zip, path, chapterPath: string)->MediaOverlay fail
+{
+    let entry = try requiredEntry(archive, path)
+    if entry.uncompressedSize > 4 * 1024 * 1024
+    {
+        fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
+    }
+
+    let bytes = try Archive.Zip.loadEntry(fileName, entry)
+    return try MediaOverlay.parse(cast(string, bytes.toSlice()), path, chapterPath)
+}
+
 // Resolves manifest entries and follows the spine instead of ZIP or alphabetical order.
 private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archive: *const Archive.Zip)->PackageIndex fail
 {
@@ -332,7 +352,7 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             let href      = try requiredAttribute(ref token, "href")
             let mediaType = try requiredAttribute(ref token, "media-type")
             let path      = try requiredPath(base, href)
-            items.add(ManifestItem{id, path, mediaType, token.attribute("properties") orelse ""})
+            items.add(ManifestItem{id, path, mediaType, token.attribute("properties") orelse "", token.attribute("media-overlay") orelse ""})
         }
         else if token.isElement("meta") and (token.attribute("name") orelse "") == "cover"
         {
@@ -413,7 +433,25 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        result.chapters.add(Chapter{item.path, item.id})
+        var mediaOverlayPath: String
+        if item.mediaOverlay.count
+        {
+            let overlay = itemById.tryFind(item.mediaOverlay.toString())
+            if not overlay
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            let overlayItem = ref items[overlay.value]
+            if overlayItem.mediaType != "application/smil+xml"
+            {
+                fail Errors.InvalidFormatError{texts().err_Invalid}
+            }
+
+            mediaOverlayPath = overlayItem.path
+        }
+
+        result.chapters.add(Chapter{item.path, item.id, mediaOverlayPath, {}})
     }
 
     if result.chapters.isEmpty()

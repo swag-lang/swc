@@ -8,6 +8,29 @@ struct FormattedCell
 {
     text:    String
     omitted: bool
+    calendarDate: bool
+    general: bool
+}
+
+const GeneralPrecision = 15_s64
+
+func generalNumber(value: f64, precision = GeneralPrecision, scientific = false)->String
+{
+    var buffer = ConcatBuffer{granularity: 32}
+    let number = value == 0 ? 0.0 : value
+    StrConv.Dtoa.appendInvariant(ref buffer, number, scientific ? 'E'_u8 : 'G'_u8, scientific ? precision - 1 : precision, false)
+    return buffer.toString()
+}
+
+func formatGeneral(stored: string)->FormattedCell
+{
+    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)}; }
+    if not Math.isFinite(number)
+    {
+        return FormattedCell{String.from(stored)}
+    }
+
+    return FormattedCell{text: generalNumber(number), general: true}
 }
 
 private struct FormatToken
@@ -61,6 +84,7 @@ impl NumberFormat
         case 40: code = "#,##0.00;[Red](#,##0.00)"
         case 45: code = "mm:ss"
         case 46: code = "[h]:mm:ss"
+        case 48: code = "##0.0E+0"
         case 49: code = "@"
         default: return {}
         }
@@ -223,41 +247,11 @@ impl NumberFormat
         func dateText(items: [..] const FormatToken, number: f64, date1904: bool)->FormattedCell
         {
             var result: #returntype = {omitted: true}
-            let maximum = date1904 ? 2_957_003.0 : 2_958_465.0
-            if number < 0 or number >= maximum + 1
-            {
-                return result
-            }
-
+            let date = catch excelDate(number, date1904) { return result; }
             let totalSeconds = cast(u64, Math.round(number * 86400))
-            let days         = totalSeconds / 86400
-            if days > cast(u64, maximum)
-            {
-                return result
-            }
-
-            let seconds = totalSeconds % 86400
-            var date: Time.DateTime
-            if not date1904 and days == 0
-            {
-                // Excel formats serial zero as day zero of January 1900.
-                date = Time.DateTime{year: 1900, month: 1, day: 0}
-            }
-            else if not date1904 and days == 60
-            {
-                // Excel intentionally retains Lotus's non-existent 1900 leap day.
-                date = Time.DateTime{year: 1900, month: 2, day: 29}
-            }
-            else
-            {
-                let epoch    = Time.Timestamp.fromDateTime(date1904 ? Time.DateTime{year: 1904, month: 1, day: 1} : Time.DateTime{year: 1899, month: 12, day: 31})
-                let realDays = not date1904 and days > 60 ? days - 1 : days
-                date = Time.Timestamp.fromTicks(epoch.ticks + realDays * Time.TicksPerDay).toDateTime()
-            }
-
-            let hour   = seconds / 3600
-            let minute = seconds / 60 % 60
-            let second = seconds % 60
+            let hour   = cast(u64, date.hour)
+            let minute = cast(u64, date.minute)
+            let second = cast(u64, date.second)
             var amPm   = false
             for token, index in items where not token.literal and token.value == 'A'_u8 and index + 4 < items.count
             {
@@ -441,6 +435,7 @@ impl NumberFormat
             }
 
             result.omitted = false
+            result.calendarDate = true
             return result
         }
 
@@ -480,8 +475,13 @@ impl NumberFormat
             return result
         }
 
+        if Utf8.compare(.code, "General", .Latin1NoCase) == 0 and stored.count
+        {
+            return formatGeneral(stored)
+        }
+
         var result = FormattedCell{String.from(stored)}
-        if .code == "General" or .code == "@" or not stored.count
+        if .code == "@" or not stored.count
         {
             return result
         }
@@ -522,6 +522,12 @@ impl NumberFormat
         var percent = 0_u32
         for token, index in items where not token.literal
         {
+            if token.value == 'E'_u8 or token.value == 'e'_u8
+            {
+                let formatted = scientificFormat(items, index, number, decoded.negativeSection)
+                return formatted.omitted ? result : formatted
+            }
+
             if token.value == '%'_u8
             {
                 percent += 1
@@ -742,4 +748,172 @@ impl NumberFormat
         result.omitted = false
         return result
     }
+}
+
+// Decode Excel serials consistently for display and date filters.
+func excelDate(number: f64, date1904: bool)->Time.DateTime fail
+{
+    let maximum = date1904 ? 2_957_003.0 : 2_958_465.0
+    if not Math.isFinite(number) or number < 0 or number >= maximum + 1
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    let totalSeconds = cast(u64, Math.round(number * 86400))
+    let days         = totalSeconds / 86400
+    if days > cast(u64, maximum)
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    let seconds = totalSeconds % 86400
+    var date: Time.DateTime
+    if not date1904 and days == 0
+    {
+        // Excel formats serial zero as day zero of January 1900.
+        date = Time.DateTime{year: 1900, month: 1, day: 0}
+    }
+    else if not date1904 and days == 60
+    {
+        // Excel intentionally retains Lotus's non-existent 1900 leap day.
+        date = Time.DateTime{year: 1900, month: 2, day: 29}
+    }
+    else
+    {
+        let epoch    = Time.Timestamp.fromDateTime(date1904 ? Time.DateTime{year: 1904, month: 1, day: 1} : Time.DateTime{year: 1899, month: 12, day: 31})
+        let realDays = not date1904 and days > 60 ? days - 1 : days
+        date = Time.Timestamp.fromTicks(epoch.ticks + realDays * Time.TicksPerDay).toDateTime()
+    }
+
+    date.hour   = cast(u16, seconds / 3600)
+    date.minute = cast(u16, seconds / 60 % 60)
+    date.second = cast(u16, seconds % 60)
+    return date
+}
+
+
+// Optional leading digit slots set the exponent step, as in ##0.0E+0.
+private func scientificFormat(items: [..] const FormatToken, marker: u64, number: f64, negativeSection: bool)->FormattedCell
+{
+    let failed: FormattedCell = {omitted: true}
+    if not marker or marker + 2 >= items.count or items[marker + 1].literal
+    {
+        return failed
+    }
+
+    let sign = items[marker + 1].value
+    if sign != '+'_u8 and sign != '-'_u8
+    {
+        return failed
+    }
+
+    var slots = 0_u64
+    while slots < marker and not items[slots].literal and items[slots].value == '#'_u8
+    {
+        slots += 1
+    }
+
+    if slots >= marker or items[slots].literal or items[slots].value != '0'_u8
+    {
+        return failed
+    }
+
+    slots += 1
+    if slots > 15
+    {
+        return failed
+    }
+
+    var decimals = 0_s64
+    if marker > slots
+    {
+        if marker <= slots + 1 or marker > 17 or items[slots].literal or items[slots].value != '.'_u8
+        {
+            return failed
+        }
+
+        for token in items[slots + 1 until marker]
+        {
+            if token.literal or token.value != '0'_u8
+            {
+                return failed
+            }
+
+            decimals += 1
+        }
+    }
+
+    let places = items.count - marker - 2
+    if places > 32
+    {
+        return failed
+    }
+
+    for token in items[marker + 2 to]
+    {
+        if token.literal or token.value != '0'_u8
+        {
+            return failed
+        }
+    }
+
+    let magnitude = Math.abs(number)
+    let step = cast(s64, slots)
+    var shift = 0_s64
+    if slots > 1 and magnitude > 0
+    {
+        // Obtain the decimal exponent even for subnormals, without scaling the input by a power of ten.
+        let precise = generalNumber(magnitude, 17, scientific: true)
+        let split = Utf8.indexOf(precise.toString(), 'E'_rune)
+        let power = catch StrConv.toS64(precise.toString()[split + 1 to]) { return failed; }
+        shift = (power % step + step) % step
+    }
+
+    var buffer = ConcatBuffer{granularity: 48}
+    StrConv.Dtoa.appendInvariant(ref buffer, magnitude, 'E'_u8, decimals + shift, false)
+    let rendered = buffer.toString()
+    let exponent = Utf8.indexOf(rendered.toString(), 'E'_rune)
+    if exponent == Swag.U64.Max
+    {
+        return failed
+    }
+
+    let power = catch StrConv.toS64(rendered.toString()[exponent + 1 to]) { return failed; }
+    // Rounding can carry into the next exponent group.
+    let leading = (power % step + step) % step + 1
+    let normalizedPower = power - leading + 1
+    var digits: String
+    for byte in rendered.toString()[until exponent] where byte != '.'_u8
+    {
+        digits += byte
+    }
+
+    var text = String.from(number < 0 and not negativeSection ? "-" : "")
+    for index in 0 until cast(u64, leading + decimals)
+    {
+        if index == cast(u64, leading)
+        {
+            text += '.'
+        }
+
+        text += index < digits.count ? digits[index] : '0'_u8
+    }
+
+    text += items[marker].value
+    if normalizedPower < 0 or sign == '+'_u8
+    {
+        text += normalizedPower < 0 ? '-'_u8 : '+'_u8
+    }
+
+    let powerText = Format.toString("%", Math.abs(normalizedPower))
+    if powerText.count < places
+    {
+        for places - powerText.count
+        {
+            text += '0'
+        }
+    }
+
+    text += powerText
+    return {text: #move text}
 }

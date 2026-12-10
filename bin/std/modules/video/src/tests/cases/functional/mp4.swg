@@ -430,6 +430,17 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(reader.frameAtTime(Swag.F64.Max) == reader.frameCount())
 }
 
+// An audio-only MP4 remains available to readers that use the shared container decoder.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("audio-only-aac.mp4"))
+    Swag.require(reader.frameCount() == 0 and reader.audioTrackCount() == 1)
+    let sound = unwrap reader.audioTrack(0)
+    Swag.require(sound.sampleEncoding() == .AacLc)
+    Swag.require(sound.sampleRateHz() == 44_100 and sound.numChannels() == 1)
+    Swag.require(sound.packetCount() > 0 and not sound.isDataPreloaded())
+}
+
 // A sample table states presentation durations, and a writer is free to spread them so a track's
 // total lands where it wants. What a packet decodes to is the codec's business, so a table stating
 // 1023 and 1025 either side of 1024 changes nothing about the sound that comes out of it.

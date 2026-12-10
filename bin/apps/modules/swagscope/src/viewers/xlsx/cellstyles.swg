@@ -45,11 +45,12 @@ private func styleIndex(token: *const Package.Token, name: string)->u32
 // Flattens direct and base XFs once; painting never follows a style inheritance chain.
 struct CellStyles
 {
-    normalFont: CellFont
-    fonts:      Array!{CellFont}
-    fills:      Array!{FillStyle}
-    borders:    Array!{BorderStyle}
-    styles:     Array!{CellLook}
+    normalFont:   CellFont
+    normalFamily: String
+    fonts:        Array!{CellFont}
+    fills:        Array!{FillStyle}
+    borders:      Array!{BorderStyle}
+    styles:       Array!{CellLook}
 }
 
 impl CellStyles
@@ -63,6 +64,9 @@ impl CellStyles
         var normalIndex       = 0_u32
         var section:   string = ""
         var font:      CellFont
+        var fontName:  String
+        var fontScheme: string = ""
+        var families:  Array!{String}
         var fill:      FillStyle
         var border:    BorderStyle
         var reference: StyleReference
@@ -101,7 +105,9 @@ impl CellStyles
                 {
                     if token.isElement("font")
                     {
-                        font = {}
+                        font       = {}
+                        fontName.clear()
+                        fontScheme = ""
                     }
                     else if token.isElement("b")
                     {
@@ -141,13 +147,18 @@ impl CellStyles
                     }
                     else if token.isElement("name")
                     {
-                        let name = String.from(token.attribute("val") orelse "").toLower()
+                        fontName = token.attribute("val") orelse ""
+                        let name = fontName.toLower()
                         font.mono = name == "courier new" or
                                     name == "courier" or
                                     name == "consolas" or
                                     name == "cascadia mono" or
                                     name == "cascadia code" or
                                     name == "monospace"
+                    }
+                    else if token.isElement("scheme")
+                    {
+                        fontScheme = token.attribute("val") orelse ""
                     }
                     else if (token.isElement("outline") or token.isElement("shadow")) and styleEnabled(token.attribute("val"))
                     {
@@ -282,7 +293,17 @@ impl CellStyles
             {
                 if section == "fonts" and token.isElement("font")
                 {
+                    if fontScheme == "major" and not theme.majorFont.isEmpty()
+                    {
+                        fontName = theme.majorFont
+                    }
+                    else if fontScheme == "minor" and not theme.minorFont.isEmpty()
+                    {
+                        fontName = theme.minorFont
+                    }
+
                     result.fonts.add(font)
+                    families.add(#move fontName)
                 }
                 else if section == "fills" and token.isElement("fill")
                 {
@@ -346,10 +367,16 @@ impl CellStyles
         if normalIndex < parents.count
         {
             result.normalFont = parents[normalIndex].font
+            let reference = ref bases[normalIndex]
+            if reference.applyFont and reference.font < families.count
+            {
+                result.normalFamily = #move families[reference.font]
+            }
         }
         else if not result.fonts.isEmpty()
         {
-            result.normalFont = result.fonts[0]
+            result.normalFont   = result.fonts[0]
+            result.normalFamily = #move families[0]
         }
 
         for cell in cells

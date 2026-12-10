@@ -1,5 +1,5 @@
 //! Format: ISO Base Media File Format (MP4/M4V/MOV) decoder component.
-//! Supported: Classic sample-table files containing Motion JPEG, H.264, or H.265 video and AAC-LC or MPEG Layer III audio, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
+//! Supported: Classic sample-table files containing Motion JPEG, H.264, or H.265 video and AAC-LC or MPEG Layer III audio, classic AAC-LC or MPEG Layer III audio-only files, plus bounded H.264 and AAC-LC movie fragments with simple final audio edits.
 //! Not supported: Classic tracks with more than 1,048,576 samples, complex edit lists, multiple tracks in one movie fragment, encrypted media, unsupported sample-entry versions, picture codecs other than Motion JPEG/H.264/H.265, and audio codecs other than AAC-LC or Layer III.
 //! Role: This file owns box parsing, sample tables, track selection, timestamps, and top-level decoding.
 //
@@ -597,12 +597,12 @@ impl Layout
             fail InvalidFormatError{"MP4 stream has no movie box"}
         }
 
-        if not .hasVideo
+        if not .hasVideo and .audioTracks.isEmpty()
         {
-            fail UnsupportedFormatError{"MP4 file has no video track"}
+            fail UnsupportedFormatError{"MP4 file has no playable video or audio track"}
         }
 
-        if not .track.hasDescription
+        if .hasVideo and not .track.hasDescription
         {
             if .unsupportedCodec
             {
@@ -1983,75 +1983,78 @@ impl IDecoder for Decoder
         var frames: Array!{FrameEntry}
         var times:  Array!{s64}
         var presentationEndTime = Swag.S64.Min
-        if layout.hasFragments
-        {
-            frames.reserve(layout.fragments.count)
-            times.reserve(layout.fragments.count)
-            for sample in layout.fragments
-            {
-                frames.add({sample.offset, sample.size})
-                times.add(sample.presentationTime)
-                let delta = cast(s64, sample.duration)
-                if sample.presentationTime > Swag.S64.Max - delta
-                {
-                    fail InvalidFormatError{"MP4 sample presentation end overflows"}
-                }
-
-                presentationEndTime = Math.max(presentationEndTime, sample.presentationTime + delta)
-            }
-        }
-        else
-        {
-            frames = try layout.track.buildFrames(source.size())
-            times  = try layout.track.sampleTimes()
-            presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
-        }
-
-        .presentationTimescale = layout.track.timescale
-        .presentationTimes.reserve(times.count)
-        if layout.track.isCodedVideo()
-        {
-            var order: Array!{u32}
-            order.reserve(times.count)
-            for index in times.count where times[index] != NoDisplaySampleTime
-            {
-                var position = order.count
-                while position > 0 and times[cast(u64, order[position - 1])] > times[index]
-                {
-                    position -= 1
-                }
-
-                order.insertAt(position, cast(u32, index))
-            }
-
-            for sample in order
-            {
-                .presentationTimes.add(times[sample])
-            }
-        }
-        else
-        {
-            .presentationTimes = #move times
-        }
-
         var videoOrigin = 0_s64
-        if layout.track.handler == PictureHandlerId and
-           layout.track.isHevc and
-           layout.track.editList.kind
+        if layout.hasVideo
         {
-            try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
-        }
-        else if not .presentationTimes.isEmpty()
-        {
-            videoOrigin = .presentationTimes[0]
-            for ref time in .presentationTimes
+            if layout.hasFragments
             {
-                deref time -= videoOrigin
+                frames.reserve(layout.fragments.count)
+                times.reserve(layout.fragments.count)
+                for sample in layout.fragments
+                {
+                    frames.add({sample.offset, sample.size})
+                    times.add(sample.presentationTime)
+                    let delta = cast(s64, sample.duration)
+                    if sample.presentationTime > Swag.S64.Max - delta
+                    {
+                        fail InvalidFormatError{"MP4 sample presentation end overflows"}
+                    }
+
+                    presentationEndTime = Math.max(presentationEndTime, sample.presentationTime + delta)
+                }
+            }
+            else
+            {
+                frames = try layout.track.buildFrames(source.size())
+                times  = try layout.track.sampleTimes()
+                presentationEndTime = try layout.track.samplePresentationEnd(times.toSlice())
             }
 
-            if presentationEndTime != Swag.S64.Min
+            .presentationTimescale = layout.track.timescale
+            .presentationTimes.reserve(times.count)
+            if layout.track.isCodedVideo()
             {
-                .presentationEndTime = presentationEndTime - videoOrigin
+                var order: Array!{u32}
+                order.reserve(times.count)
+                for index in times.count where times[index] != NoDisplaySampleTime
+                {
+                    var position = order.count
+                    while position > 0 and times[cast(u64, order[position - 1])] > times[index]
+                    {
+                        position -= 1
+                    }
+
+                    order.insertAt(position, cast(u32, index))
+                }
+
+                for sample in order
+                {
+                    .presentationTimes.add(times[sample])
+                }
+            }
+            else
+            {
+                .presentationTimes = #move times
+            }
+
+            if layout.track.handler == PictureHandlerId and
+               layout.track.isHevc and
+               layout.track.editList.kind
+            {
+                try .applyPictureEdits(source, layout.track.editList, layout.movieTimescale, presentationEndTime)
+            }
+            else if not .presentationTimes.isEmpty()
+            {
+                videoOrigin = .presentationTimes[0]
+                for ref time in .presentationTimes
+                {
+                    deref time -= videoOrigin
+                }
+
+                if presentationEndTime != Swag.S64.Min
+                {
+                    .presentationEndTime = presentationEndTime - videoOrigin
+                }
             }
         }
 
@@ -2082,8 +2085,11 @@ impl IDecoder for Decoder
                         packets.add({sample.offset, sample.size, AacFrameSamples})
                     }
 
-                    var start = cast(f64, samples[0].decodeTime) / audioTrack.sampleRate -
-                                cast(f64, videoOrigin) / layout.track.timescale
+                    var start = cast(f64, samples[0].decodeTime) / audioTrack.sampleRate
+                    if layout.hasVideo
+                    {
+                        start -= cast(f64, videoOrigin) / layout.track.timescale
+                    }
                     var trim = 0_u64
                     if start < 0
                     {
@@ -2143,7 +2149,7 @@ impl IDecoder for Decoder
                 {
                     let packetLayout = try audioTrack.buildSoundPackets(source)
                     var options: PacketStreamOptions
-                    if audioTrack.isMp3 or audioTrack.isAc3
+                    if layout.hasVideo and (audioTrack.isMp3 or audioTrack.isAc3)
                     {
                         let audioTimes = try audioTrack.sampleTimes()
                         if audioTimes.count and audioTrack.timescale
@@ -2210,65 +2216,77 @@ impl IDecoder for Decoder
             }
         }
 
-        .info.frameRate  = try layout.track.frameRate()
-        .info.frameCount = .presentationTimes.count
-        if not .info.frameCount and layout.track.handler == PictureHandlerId
-        {
-            fail InvalidFormatError{"HEIF picture track has no displayable samples"}
-        }
-
-        .info.codecName = layout.track.isHevc ? "H.265 / HEVC" :
-                          (layout.track.isAvc ? "H.264 / AVC" :
-                           (layout.track.isJpeg ? "Motion JPEG" : "MPEG-4 Part 2"))
         .nextIndex = 0
-
-        if layout.track.isCodedVideo()
+        if layout.hasVideo
         {
-            var syncFlags: Array!{u8}
-            syncFlags.resize(frames.count)
-            if layout.track.syncSamples.count
+            .info.frameRate  = try layout.track.frameRate()
+            .info.frameCount = .presentationTimes.count
+            if not .info.frameCount and layout.track.handler == PictureHandlerId
             {
-                for sample in layout.track.syncSamples where cast(u64, sample) < syncFlags.count
+                fail InvalidFormatError{"HEIF picture track has no displayable samples"}
+            }
+
+            .info.codecName = layout.track.isHevc ? "H.265 / HEVC" :
+                              (layout.track.isAvc ? "H.264 / AVC" :
+                               (layout.track.isJpeg ? "Motion JPEG" : "MPEG-4 Part 2"))
+
+            if layout.track.isCodedVideo()
+            {
+                var syncFlags: Array!{u8}
+                syncFlags.resize(frames.count)
+                if layout.track.syncSamples.count
                 {
-                    syncFlags[cast(u64, sample)] = 1
+                    for sample in layout.track.syncSamples where cast(u64, sample) < syncFlags.count
+                    {
+                        syncFlags[cast(u64, sample)] = 1
+                    }
                 }
+                else
+                {
+                    for ref flag in syncFlags
+                    {
+                        deref flag = 1
+                    }
+                }
+
+                if syncFlags.count
+                {
+                    syncFlags[0] = 1
+                }
+
+                var samples: Array!{SampleEntry}
+                samples.reserve(frames.count)
+                for frame, index in frames
+                {
+                    samples.add(SampleEntry{frame.offset, frame.size, times[index], syncFlags[index] != 0})
+                }
+
+                .isCoded = true
+                try .video.open(layout.track.isHevc, layout.track.videoConfig.toSlice(), #move samples)
+                .info.width  = .video.width()
+                .info.height = .video.height()
+                let display = .video.displaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)
+                .info.displayWidth  = display.width
+                .info.displayHeight = display.height
             }
             else
             {
-                for ref flag in syncFlags
-                {
-                    deref flag = 1
-                }
+                .frames      = #move frames
+                .info.width  = layout.track.width
+                .info.height = layout.track.height
+                let display = pictureDisplaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)
+                .info.displayWidth  = display.width
+                .info.displayHeight = display.height
             }
-
-            if syncFlags.count
-            {
-                syncFlags[0] = 1
-            }
-
-            var samples: Array!{SampleEntry}
-            samples.reserve(frames.count)
-            for frame, index in frames
-            {
-                samples.add(SampleEntry{frame.offset, frame.size, times[index], syncFlags[index] != 0})
-            }
-
-            .isCoded = true
-            try .video.open(layout.track.isHevc, layout.track.videoConfig.toSlice(), #move samples)
-            .info.width  = .video.width()
-            .info.height = .video.height()
-            let display = .video.displaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)
-            .info.displayWidth  = display.width
-            .info.displayHeight = display.height
         }
         else
         {
-            .frames      = #move frames
-            .info.width  = layout.track.width
-            .info.height = layout.track.height
-            let display = pictureDisplaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)
-            .info.displayWidth  = display.width
-            .info.displayHeight = display.height
+            if .soundTracks.isEmpty()
+            {
+                fail UnsupportedFormatError{"MP4 file has no playable audio samples"}
+            }
+
+            .info.codecName = .soundTracks[0].sampleEncoding() == .AacLc ? "AAC-LC audio" : "MPEG audio"
         }
 
         return .info

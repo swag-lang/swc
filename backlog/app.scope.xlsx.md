@@ -20,18 +20,19 @@ Reading and inspecting Excel workbooks in XLSX format.
   Unsupported formats keep the stored value and a notice; unsupported visual effects are labelled
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
-  confirm this precedence. Unsaved blank regions still have no inherited paint. Exact named
-  font matching remains absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
+  confirm this precedence. The grid paints inherited fills and borders for absent cells in its
+  displayed range. Exact named font matching remains absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
-  Cover named font matching, rectangular selection and sheet-qualified addresses with producer
+- Next: cover named font matching, rectangular selection and sheet-qualified addresses with producer
   fixtures.
-  Cover localized abbreviations and additional workbook locales. Keep unsupported codes explicit.
-  Check the Normal font metrics used to convert column widths. In the locale fixture, width 28
-  measures about 228 pixels in Calc and 196 pixels in Scope at 100%. The French December date
-  fits in Calc and shows the overflow marker in Scope.
+  Cover additional workbook locales. Keep unsupported codes explicit.
+  Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
+  a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
+  Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,
+  and with 11 pt DejaVu Sans about 280 and 253 pixels. Compare against Excel or another OOXML
+  reference before changing the conversion.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.

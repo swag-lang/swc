@@ -58,9 +58,17 @@ private func columnPixels(value, digitWidth: f32)->f32
 
 impl Sheet
 {
-    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "") fail
+    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "", defaults: maybe *const SheetStyleDefaults = null) fail
     {
         var columnCount = 1_u32
+        if defaults
+        {
+            for style, index in defaults.columns where style != 0
+            {
+                columnCount = cast(u32, index + 1)
+            }
+        }
+
         for row in .rows
         {
             for cell in row.cells
@@ -189,10 +197,11 @@ impl Sheet
         .defaultRowHeight = defaultHeight
         .hiddenRanges     = defaultHeight == 0 or defaultWidth == 0
         .columns.resize(columnCount)
-        for ref column in .columns
+        for ref column, index in .columns
         {
             column.width    = defaultWidth
             column.authored = authoredWidth
+            column.style    = defaults and index < defaults.columns.count ? defaults.columns[index] : 0
         }
 
         for ref row in .rows
@@ -228,8 +237,14 @@ impl Sheet
                 var index  = first - 1
                 while index < .columns.count and index < last
                 {
-                    .columns[index] = Column{width, hidden or width == 0, authoredWidth or token.attribute("width") != null}
-                    .hiddenRanges   = .hiddenRanges or hidden or width == 0
+                    with ref .columns[index]
+                    {
+                        .width    = width
+                        .hidden   = hidden or width == 0
+                        .authored = authoredWidth or token.attribute("width") != null
+                    }
+
+                    .hiddenRanges = .hiddenRanges or hidden or width == 0
                     index           += 1
                 }
             }

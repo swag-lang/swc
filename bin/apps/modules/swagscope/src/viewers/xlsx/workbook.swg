@@ -178,11 +178,8 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
                        formula: result.storeCellString(formula), style: style, numeric: numericCell, general: general})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64)->String fail
+private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults)->String fail
 {
-    let defaults       = try SheetStyleDefaults.parse(source)
-    var rowStyle       = 0_u32
-    var hasRowStyle    = false
     var scan           = Package.Scanner.create(source)
     var token:   Package.Token
     var row:     Row
@@ -249,10 +246,10 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                 }
 
                 nextRow     = rowNumber + 1
-                hasRowStyle = token.attribute("customFormat") == "1" or token.attribute("customFormat") == "true"
-                if hasRowStyle
+                row.defaultStyle = Swag.U32.Max
+                if token.attribute("customFormat") == "1" or token.attribute("customFormat") == "true"
                 {
-                    rowStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
+                    row.defaultStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 }
 
                 row.index           = cast(u32, rowNumber - 1)
@@ -297,7 +294,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                 }
                 else
                 {
-                    style = hasRowStyle ? rowStyle : defaults.columns[nextColumn]
+                    style = row.defaultStyle != Swag.U32.Max ? row.defaultStyle : defaults.columns[nextColumn]
                 }
 
                 if token.empty
@@ -467,12 +464,13 @@ impl Workbook
             sheet.hidden = reference.hidden
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
             let source = try parts.text(reference.path, limit: Swag.U64.Max)
-            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
+            let defaults = try SheetStyleDefaults.parse(source)
+            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults)
 
             modelBudget -= sheet.readingBytes
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
-            try sheet.readGeometry(source, digitWidth, ref parts, reference.path)
+            try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults)
             if Utf8.contains(source, "conditionalFormatting")
             {
                 if not colorsRead

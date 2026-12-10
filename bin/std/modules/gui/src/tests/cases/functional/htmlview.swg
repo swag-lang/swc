@@ -192,7 +192,7 @@ using Core, Pixel
     Swag.require(image.pixelColor(image.width / 2, image.height / 2).argb == 0xFF285078)
 }
 
-// Every offline resource path uses the same lexical boundary before filesystem access.
+// Every offline resource path rejects non-local URL forms before filesystem access.
 #test
 {
     Swag.require(Path.equals(htmlLocalResourcePath("pages", "images/title.png").toString(), "pages/images/title.png"))
@@ -202,6 +202,13 @@ using Core, Pixel
     Swag.require(htmlLocalResourcePath("pages", "file:picture.png").isEmpty())
     Swag.require(htmlLocalResourcePath("pages", "bad\x00.png").isEmpty())
     Swag.require(htmlLocalResourcePath("//server/share", "image.png").isEmpty())
+    let root = "swagscope-epub-private"
+    let base = Path.combine(root, "OPS/Text")
+    let contained = htmlLocalResourcePath(base, "../Images/title.png", root)
+    Swag.require(Path.equals(contained.toString(), Path.combine(root, "OPS/Images/title.png")))
+    Swag.require(htmlLocalResourcePath(root, "page.xhtml", root).count > 0)
+    Swag.require(htmlLocalResourcePath(base, "../../../outside.png", root).isEmpty())
+    Swag.require(htmlLocalResourcePath(base, "/tmp/outside.png", root).isEmpty())
     if WINDOWS
     {
         Swag.require(htmlLocalResourcePath("pages", #raw "\\server\share\image.png").isEmpty())

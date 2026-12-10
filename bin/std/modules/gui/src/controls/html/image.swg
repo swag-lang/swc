@@ -10,8 +10,72 @@ private const HtmlSvgRasterPixels = 8 * 1024 * 1024_u64
 // Bound concurrent parsing because each drawing may own full-resolution decoded photographs.
 private const HtmlImageParseLimit = 4_u64
 
-// Resolves an offline resource without accepting URL schemes, UNC paths, or device namespaces.
-internal func htmlLocalResourcePath(basePath, source: string)->String
+// Resolves a package resource lexically, without allowing it above the extracted package root.
+private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)->String
+{
+    if resourceRoot.count == 0 or Path.isRooted(source)
+    {
+        return {}
+    }
+
+    var base = String.from(basePath)
+    var root = String.from(resourceRoot)
+    Path.normalize(ref base)
+    Path.normalize(ref root)
+    if base.count < root.count or
+       not Path.equals(root.toString(), base[until root.count]) or
+       (base.count > root.count and not Path.isDirectorySeparator(base[root.count]))
+    {
+        return {}
+    }
+
+    var parts: Array!{String}
+    if base.count > root.count
+    {
+        for part in Tokenize.split(base[root.count + 1 to], '/'_rune) where part.count
+        {
+            parts.add(part)
+        }
+    }
+
+    var relative = String.from(source)
+    Path.normalize(ref relative)
+    for part in Tokenize.split(relative.toString(), '/'_rune)
+    {
+        if not part.count or part == "."
+        {
+            continue
+        }
+
+        if part == ".."
+        {
+            if parts.isEmpty()
+            {
+                return {}
+            }
+
+            discard parts.popBack()
+            continue
+        }
+
+        parts.add(part)
+    }
+
+    if parts.isEmpty()
+    {
+        return {}
+    }
+
+    var result = String.from(root)
+    for part in parts
+    {
+        result = Path.combine(result.toString(), deref part)
+    }
+
+    return result
+}
+
+internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: string = "")->String
 {
     if not Path.isValidPathName(source) or
        Utf8.contains(source, "://") or
@@ -29,6 +93,11 @@ internal func htmlLocalResourcePath(basePath, source: string)->String
     if basePath.count and not Path.isValidPathName(basePath)
     {
         return {}
+    }
+
+    if resourceRoot.count
+    {
+        return htmlResourcePathInsideRoot(basePath, source, resourceRoot)
     }
 
     let fileName = Path.isRooted(source) ? String.from(source) : Path.combine(basePath, source)
@@ -122,6 +191,7 @@ struct HtmlImageParse
 struct HtmlImageCache
 {
     basePath:     String
+    resourceRoot: String
     entries:      Array!{HtmlImageEntry}
     index:        HashTable!{String, u32}
     renderer:     maybe IRenderer
@@ -170,7 +240,7 @@ impl HtmlImageCache
         {
             let parsing = Memory.new!{HtmlImageParse}()
             parsing.slot     = slot
-            parsing.fileName = htmlLocalResourcePath(.basePath.toString(), source)
+            parsing.fileName = htmlLocalResourcePath(.basePath.toString(), source, .resourceRoot.toString())
             .parsing.add(parsing)
             parsing.task.submit(func|parsing|() fail
             {
@@ -402,7 +472,7 @@ impl HtmlImageCache
             return ref .entries[slot]
         }
 
-        let fileName = htmlLocalResourcePath(.basePath.toString(), source)
+        let fileName = htmlLocalResourcePath(.basePath.toString(), source, .resourceRoot.toString())
         if fileName.isEmpty()
         {
             return null

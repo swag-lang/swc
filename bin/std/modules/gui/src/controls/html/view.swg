@@ -225,6 +225,7 @@ struct HtmlView
         fixedViewportZoom:    u32 = 100
         fixedResizeAnchor:    Math.Point
         fixedResizePending:   bool
+        localResourceRoot:    String
 
         late
         {
@@ -653,7 +654,7 @@ img, video, table { max-width: 100% !important; }
             return
         }
 
-        let fileName = htmlLocalResourcePath(.images.basePath.toString(), href)
+        let fileName = htmlLocalResourcePath(.images.basePath.toString(), href, .localResourceRoot.toString())
         if fileName.isEmpty()
         {
             return
@@ -1526,7 +1527,7 @@ img, video, table { max-width: 100% !important; }
             return false
         }
 
-        var fileName = htmlLocalResourcePath(.images.basePath.toString(), path)
+        var fileName = htmlLocalResourcePath(.images.basePath.toString(), path, .localResourceRoot.toString())
         if fileName.isEmpty()
         {
             return false
@@ -1543,7 +1544,7 @@ img, video, table { max-width: 100% !important; }
             return hash == Swag.U64.Max ? true : .navigateToFragment(Format.toString("#%", fragment).toString())
         }
 
-        .loadFile(fileName.toString(), fragment)
+        .loadFile(fileName.toString(), fragment, .localResourceRoot.toString())
         return true
     }
 
@@ -2291,7 +2292,7 @@ img, video, table { max-width: 100% !important; }
     }
 
     // Replaces the source state and begins one progressive local-file load.
-    private mtd loadFile(fileName: string, fragment: string = "")
+    private mtd loadFile(fileName: string, fragment: string = "", resourceRoot: string = "")
     {
         // A local link's fragment can point into the current document's attribute storage, which
         // is released below. Own it before clearing the document.
@@ -2309,6 +2310,8 @@ img, video, table { max-width: 100% !important; }
 
         .fileName             = fileName
         .images.basePath      = Path.directoryName(fileName) orelse ""
+        .localResourceRoot    = resourceRoot
+        .images.resourceRoot  = resourceRoot
         .fileSize             = 0
         .bytesRead            = 0
         .sourceDone           = false
@@ -2432,10 +2435,11 @@ img, video, table { max-width: 100% !important; }
     // or its bytes — so a legacy code page 1252 page reads as the accented text it means.
     // File-open and decoding failures remain visible in the document and are also exposed through
     // [[Gui.HtmlView.failureReason]] and [[Gui.HtmlView.sigLoadFailed]].
-    public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {})->*HtmlView
+    // When supplied, `localResourceRoot` confines linked stylesheets and images to that folder.
+    public func createFile(contentParent: *Wnd, fileName: string, documentStyle: HtmlStyle = {}, localResourceRoot: string = "")->*HtmlView
     {
         let result = HtmlView.createBase(contentParent, documentStyle)
-        result.loadFile(fileName)
+        result.loadFile(fileName, resourceRoot: localResourceRoot)
         return result
     }
 }

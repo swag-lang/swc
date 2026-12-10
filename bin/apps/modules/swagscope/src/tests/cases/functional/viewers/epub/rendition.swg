@@ -271,3 +271,23 @@ html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1 and panel.isPaged())
 }
+
+// Local CSS references in an EPUB cannot read files beside the extracted package.
+#test
+{
+    let outsideCss = Testing.tempFilePath("scope-epub-outside-", ".css")
+    defer discard catch File.delete(outsideCss)
+    expect File.writeAllText(outsideCss, "body{background:#ff0000}")
+
+    let href = Path.fileName(outsideCss) orelse ""
+    let first = Format.toString("<html><head><link rel=\"stylesheet\" href=\"../../%\"/></head><body>Offline chapter</body></html>", href)
+    const Page = "<html><head/><body>Chapter</body></html>"
+    let fileName = renditionEpub("", "", "<itemref idref=\"one\"/><itemref idref=\"two\"/><itemref idref=\"three\"/>",
+                                first, Page, Page)
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(panel.view!.authoredCanvasBackground().argb != 0xFFFF0000)
+}

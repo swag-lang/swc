@@ -52,8 +52,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   reproduced with matching and nonmatching dates by changing only stored cell values.
   Scope recognizes month periods and bounded conjunctions. Other date periods and formula
   forms remain outside this support.
-- Next: find a producer workbook that exhibits a remaining conditional-formatting difference.
-  Keep arbitrary workbook formulas inert and report omitted rules.
+- The [Sales Plan example](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/conditional_formatting_with_formula_on_second_sheet.xlsx) now highlights A10, C10 and D10 in yellow in both readers, while B10 stays white.
+  The saved rules evaluate numeric truth values and can style cells with no stored content.
+  Scope also accepts parenthesized cached-cell comparisons, string operands, and bounded LEN
+  and ISERROR predicates. Regression coverage distinguishes a saved error from identical literal text.
+- Next: check remaining conditional rules in producer workbooks. Keep arbitrary worksheet
+  formulas inert and report omitted rules.
 - Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
 
 ### app.scope.xlsx.003 — Expose saved pivot table controls

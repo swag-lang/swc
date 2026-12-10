@@ -137,12 +137,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), true, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(49)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.euclidean-distance.encre")
+    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.euclidean-distance.paper")
 }
 
 // Text groups and their green band retain the source presentation's canvas arrangement.
@@ -150,12 +150,12 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     var host: Testing.HeadlessHost
-    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), false, 1100, 700)
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), true, 1100, 700)
     let view   = assume cast(*Pptx.Panel, window.currentView)
     view.showSlide(6)
     window.applyLayout()
     var image = host.renderSettled(window)
-    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.exclusions.encre")
+    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.exclusions.paper")
 }
 
 

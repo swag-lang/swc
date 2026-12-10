@@ -126,10 +126,39 @@ private impl Reader
         else if root.isElement("ellipse") or root.isElement("circle")
         {
             result.ellipse = true
+            if root.isElement("ellipse") and root.attribute("kind") != null and root.attribute("kind") != "full"
+            {
+                result.unsupported = true
+            }
+        }
+        else if root.isElement("regular-polygon")
+        {
+            let corners = catch StrConv.toU64(root.attribute("corners") orelse "") orelse 0
+            let concave = root.attribute("concave") orelse "false"
+            if corners < 3 or corners > 32 or concave != "false" and concave != "0" or paint.lineEnabled != .Off or result.fill.isEmpty()
+            {
+                result.unsupported = true
+            }
+            else
+            {
+                for index in corners
+                {
+                    if index > 0
+                    {
+                        result.clipPolygon += ","
+                    }
+
+                    let angle = -Math.ConstF64.Pi / 2.0_f64 + Math.ConstF64.TwoPi * cast(f64, index) / cast(f64, corners)
+                    let x = 50.0_f64 + 50.0_f64 * Math.cos(angle)
+                    let y = 50.0_f64 + 50.0_f64 * Math.sin(angle)
+                    result.clipPolygon += Format.toString("%{f2}%% %{f2}%%", x, y)
+                }
+            }
         }
         else if not root.isElement("frame") and
                 not root.isElement("rect") and
                 not root.isElement("circle") and
+                not root.isElement("regular-polygon") and
                 not root.isElement("line")
         {
             result.unsupported = true
@@ -139,11 +168,16 @@ private impl Reader
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
+        if result.unsupported and result.html.isEmpty()
+        {
+            result.html = texts().ui_ObjectOmitted
+        }
         if not root.isElement("frame") and
            not root.isElement("rect") and
            not root.isElement("ellipse") and
            not root.isElement("circle") and
            not root.isElement("line") and
+           not root.isElement("regular-polygon") and
            not root.isElement("custom-shape") and
            result.html.isEmpty()
         {
@@ -372,7 +406,15 @@ private impl Reader
                     {
                         if token.isElement("g")
                         {
-                            result.simplified = true
+                            let layer = .styles.layer(token.attribute("layer") orelse "")
+                            if layer.visible
+                            {
+                                result.simplified = true
+                            }
+                            else
+                            {
+                                skip = depth
+                            }
                         }
                         else if token.isElement("frame") or
                                 token.isElement("rect") or
@@ -395,8 +437,17 @@ private impl Reader
                             }
                             else
                             {
-                                shapeAt    = at
-                                shapeDepth = depth
+                                let layer = .styles.layer(token.attribute("layer") orelse "")
+                                result.simplified = result.simplified or layer.limited
+                                if not layer.visible
+                                {
+                                    skip = depth
+                                }
+                                else
+                                {
+                                    shapeAt    = at
+                                    shapeDepth = depth
+                                }
                             }
                         }
                     }
@@ -486,6 +537,8 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     var pageDepth = Swag.U64.Max
     var pageStyle:  String
     var masterName: String
+    var pageTitle:  String
+    var pageGeometryLimited = false
     while true
     {
         let at = scan.offset
@@ -507,6 +560,8 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 pageDepth  = depth
                 pageStyle  = token.attribute("style-name") orelse ""
                 masterName = token.attribute("master-page-name") orelse ""
+                pageTitle  = token.attribute("name") orelse ""
+                pageGeometryLimited = false
                 if let master = styles.masters.tryFind(masterName)
                 {
                     if let layout = styles.layouts.tryFind(master.value.layout)
@@ -517,6 +572,10 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                             reader.height = layout.value.y
                             result.width  = reader.width
                             result.height = reader.height
+                        }
+                        else if Math.abs(layout.value.x - reader.width) > 0.01 or Math.abs(layout.value.y - reader.height) > 0.01
+                        {
+                            pageGeometryLimited = true
                         }
                     }
                 }
@@ -561,8 +620,13 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                     page.background = background
                 }
 
-                page.simplified = page.simplified or paint.limited or masterName.count > 0 and not styles.masters.tryFind(masterName)
-                page.title      = Format.toString(Pptx.texts().ui_Page, result.slides.count + 1)
+                page.simplified = page.simplified or pageGeometryLimited or paint.limited or masterName.count > 0 and not styles.masters.tryFind(masterName)
+                if let master = styles.masters.tryFind(masterName)
+                {
+                    page.simplified = page.simplified or master.value.limited
+                }
+
+                page.title = pageTitle.isEmpty() ? Format.toString(Pptx.texts().ui_Page, result.slides.count + 1) : pageTitle
                 for shape in page.shapes where not shape.plainText.isEmpty()
                 {
                     if shape.isTitle()

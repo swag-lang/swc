@@ -123,8 +123,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.006 — Render horizontal worksheet bar charts
 
-- On `County Ranking`, Calc shows the ranking chart to the right of the table. Scope leaves the area
-  below the selected provider blank. The workbook stores 38 categories, two overlapping bar series,
-  a reversed category axis and a cached chart title.
+- On `County Ranking`, Scope previously left the chart area blank. It now renders both saved
+  overlapping series with the cached title and the saved category order. The first county is
+  Okanogan, and both Scope and Calc highlight King and Snohomish in yellow.
   [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
-- Compare the category order, both series and the highlighted counties against Calc.
+- The regression checks that the two series overlap, retain their authored fills, and put the
+  highlighted category above the second category on the reversed axis.

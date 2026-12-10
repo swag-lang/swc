@@ -1,6 +1,6 @@
 # Swag Scope viewer feature audit
 
-This audit compares all 25 plugins registered by `createViewerPluginRegistry` with published
+This audit compares all 26 plugins registered by `createViewerPluginRegistry` with published
 features of dedicated readers. It is a feature inventory for local, read-only opening, reading,
 navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
 Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
@@ -34,6 +34,7 @@ the named reference. `app.scope.viewers.014` covers clean-machine single-executa
 | Table | [Modern CSV](https://www.moderncsv.com/documentation/basics/) | Virtualized CSV/TSV grid up to 32 MiB | Streamed huge files, dialect corrections, sort/filter/freeze, formatting, selection/export | `app.scope.table.001–007` |
 | RTF | [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word) | Formatted prose and simple tables | Fonts/colors, pagination, images, complex tables, encoded text | `app.scope.rtf.001` |
 | DOCX | [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word) | Styled prose and lists; nested tables and vertical merges; bounded inline images; default header/footer text; navigable footnotes, endnotes, classic comments, bookmarks and safe HTTP(S)/mailto links | Authored page/section geometry and pagination, exact footnote/comment placement, repeated header/footer variants, complex table/drawing fidelity, search and restore | `app.scope.docx.001–004` |
+| OpenDocument Drawing | [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG75/DG75-DrawGuide.pdf) | Fitted `.odg` and `.fodg` pages, named outline, text frames, common vector primitives and simple filled regular polygons, solid paint, raster pictures, screen-visible layers and static master objects | Groups, transforms, paths, advanced shapes, bitmap backgrounds, complex stroke effects and exact font metrics | `app.scope.odg.001` |
 | OpenDocument Presentation | [LibreOffice Impress Guide](https://books.libreoffice.org/en/IG75/IG75-ImpressGuide.pdf) | Ordered slide text and pictures | Master/theme fidelity, authored geometry, notes, overview and animation | `app.scope.odp.001` |
 | OpenDocument Spreadsheet | [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG75/CG75-CalcGuide.pdf) | Sheets and displayed cell values | Number styles, charts, annotations, advanced geometry and exact font metrics | `app.scope.ods.001` |
 | OpenDocument Text | [LibreOffice Writer Guide](https://books.libreoffice.org/en/WG75/WG75-WriterGuide.pdf) | Paragraphs, lists, simple tables and pictures | Physical pages, headers/footers, notes, comments and complex drawings | `app.scope.odt.001` |

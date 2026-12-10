@@ -28,6 +28,12 @@ struct Texts
     ui_Search:              string = "Search this book"
     ui_SearchTip:           string = "Search the whole book by default. Use chapter: text or book: text to choose a scope."
     ui_SearchIncomplete:    string = "Some chapters are too large or unreadable to search."
+    ui_ReadAloud:           string = "Read Aloud"
+    ui_PauseReading:        string = "Pause Reading"
+    ui_StopReading:         string = "Stop Reading"
+    ui_ReadAloudTip:        string = "Play the chapter's synchronized narration."
+    err_UnsupportedAudio:   string = "This chapter's narration has no playable audio track."
+    err_AudioEngine:        string = "The audio playback engine could not be started."
 }
 
 private const FrenchStringsName = "lang/fr/scope.epub.tweak"

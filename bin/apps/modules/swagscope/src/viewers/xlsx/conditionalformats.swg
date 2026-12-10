@@ -1,0 +1,397 @@
+#global internal
+#global namespace Viewers.Xlsx
+
+using Core, Pixel
+
+private const MaxVisualRules = 256
+private const MaxVisualSamples = 1_000_000
+
+private enum VisualRuleKind
+{
+    None
+    Scale
+    TrafficLights
+    Stop
+}
+
+private struct VisualLimit
+{
+    kind:      String
+    value:     f64
+    exclusive: bool
+}
+
+struct VisualRule
+{
+    kind:      VisualRuleKind
+    ranges:    Array!{MergedCells}
+    priority:  u32
+    stops:     [3] f64
+    colors:    [3] u32
+    exclusive: [3] bool
+    count:     u32
+    reverse:   bool
+    showValue: bool = true
+    bordered:  bool
+    op:        String
+}
+
+struct ConditionalVisual
+{
+    fill:      u32
+    icon:      u32
+    showValue: bool = true
+    bordered:  bool
+}
+
+private func visualNumber(value: string)->f64
+{
+    return catch StrConv.toF64(value) orelse Swag.F64.NaN
+}
+
+private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
+{
+    if limit.kind == "num"
+    {
+        return limit.value
+    }
+
+    if not values.count
+    {
+        return Swag.F64.NaN
+    }
+
+    let low = values[0]
+    let high = values[values.count - 1]
+    switch limit.kind.toString()
+    {
+    case "min": return low
+    case "max": return high
+    case "percent", "percentile":
+        if not Math.isFinite(limit.value) or limit.value < 0 or limit.value > 100
+        {
+            return Swag.F64.NaN
+        }
+
+        let fraction = limit.value / 100
+        if limit.kind == "percent"
+        {
+            return Math.lerp(low, high, fraction)
+        }
+
+        let position = cast(f64, values.count - 1) * fraction
+        let first = cast(u64, position)
+        let last = Math.min(first + 1, values.count - 1)
+        return Math.lerp(values[first], values[last], position - cast(f64, first))
+    }
+
+    return Swag.F64.NaN
+}
+
+private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [..] const VisualLimit, colorCount: u32, sheet: *const Sheet)->bool
+{
+    var start = 0_u64
+    for at in 0 until rangeSource.count + 1
+    {
+        if at < rangeSource.count and not Latin1.isSpace(rangeSource[at])
+        {
+            continue
+        }
+
+        if at > start
+        {
+            if rule.ranges.count >= MaxVisualRules
+            {
+                return false
+            }
+
+            let range = catch conditionalRange(rangeSource[start until at]) { return false; }
+            rule.ranges.add(range)
+        }
+
+        start = at + 1
+    }
+
+    if rule.ranges.isEmpty() or rule.kind == .None
+    {
+        return false
+    }
+
+    if rule.kind == .Stop
+    {
+        return Math.isFinite(rule.stops[0])
+    }
+
+    if (rule.kind == .Scale and (limits.count != colorCount or limits.count < 2)) or
+       (rule.kind == .TrafficLights and limits.count != 3)
+    {
+        return false
+    }
+
+    var needsSamples = false
+    for limit in limits where limit.kind != "num"
+    {
+        needsSamples = true
+        break
+    }
+
+    var values: Array!{f64}
+    if needsSamples
+    {
+        for range in rule.ranges
+        {
+            for index in sheet.findRow(range.first.row) until sheet.rows.count
+            {
+                let row = ref sheet.rows[index]
+                if row.index > range.last.row
+                {
+                    break
+                }
+
+                for ref cell in row.cells where cell.column >= range.first.column and
+                                                cell.column <= range.last.column and
+                                                cell.numeric and Math.isFinite(cell.number)
+                {
+                    if values.count >= MaxVisualSamples
+                    {
+                        return false
+                    }
+
+                    values.add(cell.number)
+                }
+            }
+        }
+
+        values.sort(func(a, b) => a <=> b)
+    }
+
+    rule.count = cast(u32, limits.count)
+    for limit, index in limits
+    {
+        let value = visualLimit(limit, values.toSlice())
+        if not Math.isFinite(value) or (rule.kind == .Scale and index > 0 and value < rule.stops[index - 1])
+        {
+            return false
+        }
+
+        rule.stops[index] = value
+        rule.exclusive[index] = limit.exclusive
+    }
+
+    return true
+}
+
+func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sheet)->Array!{VisualRule}
+{
+    var result: #returntype
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var ranges: String
+    var rule: VisualRule = {}
+    var limits: [3] VisualLimit
+    var limitCount = 0_u32
+    var colorCount = 0_u32
+    var formula = false
+    var operand: String
+    while scan.next(ref token) and result.count < MaxVisualRules
+    {
+        if token.kind == .Start
+        {
+            if token.isElement("conditionalFormatting")
+            {
+                ranges = token.attribute("sqref") orelse ""
+            }
+            else if not ranges.isEmpty() and token.isElement("cfRule")
+            {
+                rule = {}
+                limitCount = 0
+                colorCount = 0
+                operand.clear()
+                rule.priority = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
+                switch token.attribute("type") orelse ""
+                {
+                case "colorScale": rule.kind = .Scale
+                case "iconSet": rule.kind = .TrafficLights
+                case "cellIs":
+                    if token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
+                    {
+                        rule.kind = .Stop
+                        rule.op = token.attribute("operator") orelse ""
+                    }
+                }
+            }
+            else if rule.kind == .TrafficLights and token.isElement("iconSet")
+            {
+                let family = token.attribute("iconSet") orelse "3TrafficLights1"
+                if family != "3TrafficLights1" and family != "3TrafficLights2"
+                {
+                    rule.kind = .None
+                }
+
+                rule.bordered = family == "3TrafficLights2"
+                rule.reverse = token.attribute("reverse") == "1" or token.attribute("reverse") == "true"
+                rule.showValue = token.attribute("showValue") != "0" and token.attribute("showValue") != "false"
+            }
+            else if (rule.kind == .Scale or rule.kind == .TrafficLights) and token.isElement("cfvo")
+            {
+                if limitCount < limits.count
+                {
+                    let exclusive = token.attribute("gte") == "0" or token.attribute("gte") == "false"
+                    limits[limitCount] = VisualLimit{String.from(token.attribute("type") orelse ""), visualNumber(token.attribute("val") orelse ""), exclusive}
+                }
+
+                limitCount += 1
+            }
+            else if rule.kind == .Scale and token.isElement("color")
+            {
+                if colorCount < rule.colors.count
+                {
+                    let color = colors.color(ref token)
+                    if not color.valid
+                    {
+                        rule.kind = .None
+                    }
+
+                    rule.colors[colorCount] = color.argb
+                }
+
+                colorCount += 1
+            }
+            else if rule.kind == .Stop and token.isElement("formula")
+            {
+                if not operand.isEmpty()
+                {
+                    rule.kind = .None
+                }
+
+                formula = not token.empty
+            }
+        }
+        else if token.kind == .End
+        {
+            if token.isElement("formula")
+            {
+                formula = false
+            }
+            else if token.isElement("cfRule") and rule.kind != .None
+            {
+                if rule.kind == .Stop
+                {
+                    operand.trim()
+                    rule.stops[0] = visualNumber(operand)
+                }
+
+                if limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
+                {
+                    result.add(#move rule)
+                }
+
+                rule = {}
+            }
+            else if token.isElement("conditionalFormatting")
+            {
+                ranges.clear()
+            }
+        }
+        else if formula and token.kind == .Text
+        {
+            operand += token.text
+        }
+    }
+
+    result.sort(func(a, b) => a.priority <=> b.priority)
+    return result
+}
+
+private func scaleColor(rule: *const VisualRule, number: f64)->u32
+{
+    if number <= rule.stops[0]
+    {
+        return rule.colors[0]
+    }
+
+    for index in 1 until rule.count
+    {
+        if number <= rule.stops[index]
+        {
+            let from = rule.stops[index - 1]
+            let span = rule.stops[index] - from
+            let ratio = span > 0 ? cast(f32, (number - from) / span) : 1
+            return Color.lerpRgb(Color.fromArgb(rule.colors[index - 1]), Color.fromArgb(rule.colors[index]), ratio).argb
+        }
+    }
+
+    return rule.colors[rule.count - 1]
+}
+
+private func stopVisualRule(op: string, value, operand: f64)->bool
+{
+    switch op
+    {
+    case "greaterThan": return value > operand
+    case "greaterThanOrEqual": return value >= operand
+    case "lessThan": return value < operand
+    case "lessThanOrEqual": return value <= operand
+    case "equal": return value == operand
+    case "notEqual": return value != operand
+    }
+
+    return false
+}
+
+impl Sheet
+{
+    mtd const conditionalVisual(address: Address, number: f64)->ConditionalVisual
+    {
+        var result: #returntype
+        if not Math.isFinite(number)
+        {
+            return result
+        }
+
+        for ref rule in .visualRules
+        {
+            var contains = false
+            for range in rule.ranges where address.row >= range.first.row and address.row <= range.last.row and
+                                           address.column >= range.first.column and address.column <= range.last.column
+            {
+                contains = true
+                break
+            }
+
+            if not contains
+            {
+                continue
+            }
+
+            if rule.kind == .Stop and stopVisualRule(rule.op, number, rule.stops[0])
+            {
+                break
+            }
+
+            if rule.kind == .Scale and not result.fill
+            {
+                result.fill = scaleColor(rule, number)
+            }
+            else if rule.kind == .TrafficLights and not result.icon
+            {
+                var index = 0_u32
+                for threshold in 1 until rule.count
+                {
+                    let stop = rule.stops[threshold]
+                    if number > stop or (number == stop and not rule.exclusive[threshold])
+                    {
+                        index = threshold
+                    }
+                }
+
+                let lights = [0xFFF86A62_u32, 0xFFFFCE55_u32, 0xFF63BE7B_u32]
+                result.icon = lights[rule.reverse ? 2 - index : index]
+                result.showValue = rule.showValue
+                result.bordered = rule.bordered
+            }
+        }
+
+        return result
+    }
+}

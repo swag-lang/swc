@@ -240,7 +240,7 @@ private func mergeBarExtension(base: *DataBarSource, ext: *const DataBarSource)
     base.negative  = ext.negative ? ext.negative : base.negative
 }
 
-private func dataBarRange(source: string)->MergedCells fail
+func conditionalRange(source: string)->MergedCells fail
 {
     let colon = Utf8.indexOf(source, ':'_rune)
     let first = try Address.parse(colon == Swag.U64.Max ? source : source[until colon])
@@ -394,7 +394,7 @@ func resolveDataBars(drafts: [..] DataBarSource, names: [..] const DataBarName, 
             {
                 let rangeSource = ranges[start until at]
                 start = at + 1
-                let range = catch dataBarRange(rangeSource) { continue }
+                let range = catch conditionalRange(rangeSource) { continue }
                 let lower = resolveBarLimit(ref item.limits[0], range, names, sheets, index)
                 let upper = resolveBarLimit(ref item.limits[1], range, names, sheets, index)
                 if Math.isFinite(lower) and Math.isFinite(upper) and upper >= lower

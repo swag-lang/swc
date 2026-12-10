@@ -738,26 +738,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Related: compiler.optimization.110, compiler.optimization.114, compiler.optimization.115,
   compiler.optimization.119.
 
-### compiler.optimization.085 — Reduce call overhead in short-key comparisons
-
-- Evidence: a `HashTable!{string, u32}` probe of 4 to 20 byte keys in separate buffers runs about
-  133 instructions per hit (callgrind, 1024 keys, the probe loop included), against about 90 for an
-  equivalent C probe (gcc and clang -O2, same hash and layout). Reading the slots before the hash
-  call, hashing a string without its null fallback and leaving `Swag.stringCmp` frameless (its
-  long path now ends in a tail call) took it from 150. Three calls remain on the hit path:
-  `tryFind` (37 instructions), `hashBytes32` (40) and `Swag.stringCmp`, whose size-class compare
-  of 1 to 32 bytes is about 29.
-  A hash hit compares equal lengths almost always, so lowering string `==` with the length and
-  pointer-identity tests inline at the compare site only moved that work out of the callee and
-  raised the hit path by 8 to 11 instructions; that lowering helps unequal lengths and shared
-  buffers only, and is not worth its call-site code on the table path.
-- Next: attack the cost of the remaining string-compare call on a hit: the result
-  materialization (`setne` then a second test) after the call, and the spills `tryFind` keeps
-  around it; or compare a short equal-length pair at the site for a bounded size class.
-  Keep equal, unequal and long (over 32 byte) inputs among the controls.
-- Done when: a short-key probe is within about 1.5 times a C equivalent, or the remaining gap is
-  attributed to a named mechanism.
-
 ### compiler.optimization.133 — Calibrate optional optimizer work independently of convergence guards
 
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
@@ -1084,4 +1064,3 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   first part saves nothing.
 - Done when: the null fast paths of `Memory.free` and `tryFind` run without stack traffic on
   Windows, and the native unwind and stack-trace tests pass there.
-- Related: compiler.optimization.085.

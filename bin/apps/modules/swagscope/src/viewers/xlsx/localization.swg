@@ -10,6 +10,7 @@ struct Texts
     ui_ReadText:           string = "Read Worksheet as Text"
     ui_ReadNote:           string = "Read Cell Note"
     ui_CopyCell:           string = "Copy Cell Value"
+    ui_CopyRange:          string = "Copy Selected Range"
     ui_FilterColumn:       string = "Filter Column %"
     ui_FilterValue:        string = "Enter a cell value to keep matching rows. Leave empty to clear this filter."
     ui_SavedFilterVisibility: string = "This workbook uses a filter type that Swag Scope cannot edit. The saved row visibility is preserved."

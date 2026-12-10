@@ -25,7 +25,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: cover rectangular selection and sheet-qualified addresses with producer fixtures.
+- Next: cover sheet-qualified addresses with producer fixtures.
   Cover additional workbook locales. Keep unsupported codes explicit.
   Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
   a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.

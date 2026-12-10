@@ -88,11 +88,14 @@ EPUB book navigation, layout, and reading position.
   without retaining its filename, while the shared image cache resolves every URL from the XHTML
   directory. Preserve the stylesheet base on its background-image value while continuing to pass
   the package root to the safe local-resource resolver; changing the document base would also move
-  ordinary `<img>` references. Readium has a fixed two-page
-  spread model, while this reader still presents one spine item at a time and does not parse
-  `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`, which the [EPUB 3.2
-  package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
-  defines. Readium's [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
+  ordinary `<img>` references. The book model now retains package `rendition:spread` and
+  `rendition:orientation`, plus each spine item's `page-spread-left/right/center` hint. Parser
+  fixtures cover text and attribute metadata, RTL progression, and conflicting side hints; the
+  reader does not yet use these values to plan or render paired pages. Readium has a fixed two-page
+  spread model, while this reader still presents one spine item at a time. The [EPUB 3.2 package
+  specification](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
+  defines this metadata. Readium's
+  [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
   alone. The current reader owns one HTML view and one logical spine index; a spread needs a
   separate left/right display pair so search, chapter links, resume, and visit history keep their
@@ -108,10 +111,10 @@ EPUB book navigation, layout, and reading position.
   `text-combine-upright` support. `ruby` and `rt` parse as generic inline elements without annotation
   placement, so vertical CJK EPUB typography cannot currently follow the [CSS Writing Modes 3
   model](https://www.w3.org/TR/css-writing-modes-3/).
-- Next: parse package and spine spread/orientation hints and build a pure spread planner before
-  changing the panel's single-view rendering. Keep the display pair separate from the logical spine
-  position. Cover LTR/RTL, `none`, forced portrait/landscape, left/right/center hints, solo covers,
-  odd trailing pages, mixed reflow/fixed boundaries and deep links with tests and goldens. Extend
+- Next: build a pure spread planner over the parsed package and spine hints before changing the
+  panel's single-view rendering. Keep the display pair separate from the logical spine position.
+  Cover LTR/RTL, `none`, forced portrait/landscape, left/right/center hints, solo covers, odd trailing
+  pages, mixed reflow/fixed boundaries and deep links with tests and goldens. Extend
   CSS background images with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
   package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
   `@font-face` support against EPUB

@@ -24,6 +24,27 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     return fileName
 }
 
+// Package spread defaults and spine page-side hints are retained for the layout planner.
+#test
+{
+    const Metadata = """<meta property="rendition:spread" content="none"/>
+                   <meta property="rendition:orientation">portrait</meta>"""
+    const Page = "<html><head/><body>Page</body></html>"
+    let fileName = renditionEpub(Metadata, "page-progression-direction=\"rtl\"",
+                                """<itemref idref="one" properties="page-spread-left"/>
+                                <itemref idref="two" properties="page-spread-center"/>
+                                <itemref idref="three" properties="page-spread-left page-spread-right"/>""",
+                                Page, Page, Page)
+    defer discard catch File.delete(fileName)
+
+    let book = expect Epub.Book.load(fileName)
+    Swag.require(book.renditionSpread == .None and book.renditionOrientation == .Portrait and
+                 book.pageProgressionDirection == .RightToLeft)
+    Swag.require(book.chapters[0].pageSpreadSide == .Left and
+                 book.chapters[1].pageSpreadSide == .Center and
+                 book.chapters[2].pageSpreadSide == .Auto)
+}
+
 // A refined rendition value does not replace the reflowable package default or automatic progression.
 #test
 {

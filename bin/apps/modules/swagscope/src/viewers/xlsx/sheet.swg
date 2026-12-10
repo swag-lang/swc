@@ -123,7 +123,10 @@ struct Sheet
     columns:          Array!{Column}
     merges:           Array!{MergedCells}
     pictures:         Array!{WorksheetPicture}
+    notes:            Array!{WorksheetNote}
+    dataBars:         Array!{DataBar}
     autoFilter:       WorksheetFilter
+    tableFilters:     Array!{WorksheetFilter}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64
@@ -230,7 +233,7 @@ impl Sheet
         }
 
         html += "</tr>"
-        for ref row in .rows where (includeHidden or not row.hidden) and .autoFilter.accepts(row.index, row)
+        for ref row in .rows where (includeHidden or not row.hidden) and .acceptsFilteredRow(row.index, row)
         {
             html += Format.toString("<tr><th style=\"padding-right:8px\">%</th>", row.index + 1)
             var nextColumn = 0_u32

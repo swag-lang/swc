@@ -21,39 +21,18 @@ Reading and inspecting Excel workbooks in XLSX format.
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
   confirm this precedence. Unsaved blank regions still have no inherited paint. Exact named
-  font matching and comments remain absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
+  font matching remains absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
   illustrate why authored grid navigation matters to reading.
-  Calc renders the column chart in `viewer.monthly-budget.xlsx`. Swag Scope supports
-  worksheet-referenced line charts, but the budget chart area remains blank. The budget chart
-  uses `barChart` with `barDir="col"` and stores the Income and Expenses points as 3750 and 2336.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: use the monthly budget fixture to preserve the saved column chart and display its
-  bounded series from referenced worksheet values. Extend inherited blank-cell paint,
-  named font matching, rectangular selection and sheet-qualified addresses with producer fixtures.
-  Cover conditional number formats, fractions, scientific notation and localized dates. Keep
-  unsupported codes explicit.
+- Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
+  Cover named font matching, rectangular selection and sheet-qualified addresses with producer
+  fixtures.
+  Cover localized abbreviations and additional workbook locales. Keep unsupported codes explicit.
+  Check the Normal font metrics used to convert column widths. In the locale fixture, width 28
+  measures about 228 pixels in Calc and 196 pixels in Scope at 100%. The French December date
+  fits in Calc and shows the overflow marker in Scope.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
-
-### app.scope.xlsx.007 — Render conditional data bars and honor hidden values
-
-- Next: read the data-bar rule and its extension for the budget worksheet, including the saved
-  maximum, color, and `showValue` flag. Resolve locally stored values without running formulas.
-- Done when: `viewer.monthly-budget.xlsx` shows the data bar at `E4:G5` and the stored number is
-  hidden as requested. Ordinary cell text and static fills outside the rule remain intact.
-- Evidence: the workbook declares a `dataBar` at `E4` with `showValue="0"` and an extended
-  solid-color rule. Calc shows the green bar over the blue fill. Swag Scope shows the blue fill
-  and the raw cell display `2336`.
-
-### app.scope.xlsx.008 — Read filters declared by embedded Excel tables
-
-- Next: resolve worksheet `tablePart` relationships and feed each table's `autoFilter` range
-  into the existing XLSX filter controls.
-- Done when: the income and expenses tables expose their own header filters and applying or
-  clearing a criterion preserves the other table's view on the same worksheet.
-- Evidence: in `viewer.monthly-budget.xlsx`, the table parts declare filters at `B4:C7` and
-  `B10:C23`. Calc shows drop-downs on both header rows. Swag Scope shows the labels without
-  the controls.

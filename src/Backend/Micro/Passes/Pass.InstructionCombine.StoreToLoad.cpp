@@ -556,7 +556,11 @@ namespace InstructionCombine
             if (cache.empty())
                 continue;
 
-            if (isControlOrCall(inst) || writesMemory(inst))
+            // A conditional jump changes neither memory nor registers: the path that falls
+            // through it still holds everything cached, and a label ends the run where another
+            // path can join.
+            const bool fallsThrough = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::ConditionalJump);
+            if (!fallsThrough && (isControlOrCall(inst) || writesMemory(inst)))
             {
                 cache.clear();
                 continue;

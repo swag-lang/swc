@@ -24,6 +24,8 @@ namespace
     // 'makePublished' hands the address of its result out and 'viaPublished' keeps the borrow.
     // 'viaLocal' registers none either: its local is named by this function alone; 'viaExposed'
     // hands the address of its local out first.
+    // A parameter read before the callee writes anything needs no borrow either, so 'storeGlobal'
+    // and 'consume' write first.
     // A callee whose body writes nothing its caller can see has no borrow to violate, whatever
     // it receives: 'sumGlobal' only reads and assigns its own locals, so neither the call that
     // passes it a global nor its own entry registers a borrow, and the same holds through the
@@ -79,6 +81,7 @@ func viaWriter(quad: Quad)->s64
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, false)]
 func consume(quad: Quad)
 {
+    counter += 1
     counter += quad.a
 }
 
@@ -174,14 +177,14 @@ func viaCallArgument()->s64 => readBeside(globalQuad, pickNumber(2))
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
 func storeGlobal(quad: Quad)->s64
 {
-    counter = quad.a
-    return counter
+    counter = 1
+    return counter + quad.a
 }
 
 #[Swag.NoInline, Swag.Safety(.ValueBorrow, true)]
 func sumThroughPointer(quad: Quad, target: *s64)->s64
 {
-    target[0] = quad.a
+    deref target = quad.a
     return quad.d
 }
 
@@ -195,7 +198,7 @@ func viaPointerWriter()->s64 => sumThroughPointer(globalQuad, ref counter)
 {
     Swag.assert(viaReader() == 11)
     Swag.assert(viaCallArgument() == 4)
-    Swag.assert(viaStorer() == 1)
+    Swag.assert(viaStorer() == 2)
     Swag.assert(viaPointerWriter() == 4)
     viaConstant()
     viaResult()

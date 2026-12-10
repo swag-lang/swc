@@ -107,7 +107,7 @@ private func readPictureMarker(scan: *Package.Scanner, name: string)->PictureMar
 
 private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader,
                                   links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64,
-                                  budget: *u64)->WorksheetPicture
+                                  theme: *const Package.OfficeTheme, budget: *u64)->WorksheetPicture
 {
     var anchor: PictureAnchor
     if element == "absoluteAnchor" or editAs == "absolute"
@@ -216,7 +216,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     for ref link in links where link.id == chartId and Utf8.endsWith(link.kind, "/chart")
     {
         let source = catch parts.text(link.path, limit: 2 * 1024 * 1024) { return {} }
-        var chart = WorksheetChart.parse(source, sheets, sheetIndex)
+        var chart = WorksheetChart.parse(source, sheets, sheetIndex, theme)
         let bytes = chart.retainedBytes()
         if bytes > deref budget
         {
@@ -254,7 +254,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
 
 // Optional, package-local drawings do not prevent displaying the cells.
 func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, drawingId: string,
-                           sheets: [..] const Sheet, sheetIndex: u64, budget: *u64)->Array!{WorksheetPicture} fail
+                           sheets: [..] const Sheet, sheetIndex: u64, theme: *const Package.OfficeTheme, budget: *u64)->Array!{WorksheetPicture} fail
 {
     var result: #returntype
     let worksheetLinks = try parts.relationships(worksheetPath)
@@ -273,7 +273,7 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
 
             for name in ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"] where token.isElement(name)
             {
-                var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, budget)
+                var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, theme, budget)
                 if picture.image.isValid() or not picture.chart.series.isEmpty()
                 {
                     result.add(#move picture)

@@ -91,7 +91,7 @@ impl Grid
                 height = Math.max(sheet.defaultRowHeight, 20)
             }
 
-            let visible = (.showHidden or not hidden) and sheet.autoFilter.accepts(index, row)
+            let visible = (.showHidden or not hidden) and sheet.acceptsFilteredRow(index, row)
             .rowOffsets[index + 1] = .rowOffsets[index] + (visible ? cast(f64, height) : 0)
         }
 
@@ -407,7 +407,21 @@ impl Grid
         }
 
         let range = .mergedRange(address)
-        if let cell = .sheet!.cellAt(range.first)
+        let note = .sheet!.noteAt(range.first)
+        if note
+        {
+            let message = note.message()
+            var count = Math.min(message.count, 512)
+            while count < message.count and count > 0 and (message[count] & 0xC0) == 0x80
+            {
+                count -= 1
+            }
+
+            .toolTip = message.toString()[until count]
+            return
+        }
+
+        if let cell = .sheet.cellAt(range.first)
         {
             let text  = cell.text
             var count = Math.min(text.count, 512)
@@ -498,7 +512,7 @@ impl Grid
         return range.first.row == range.last.row and range.first.column == range.last.column
     }
 
-    mtd drawCell(painter: *Painter, cellRect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32, row: maybe *const Row = null, position = 0_u64, filterHeader = false)
+    mtd drawCell(painter: *Painter, cellRect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32, row: maybe *const Row = null, position = 0_u64, filterHeader = false, addressRow = Swag.U32.Max)
     {
         var rect = cellRect
         if rect.width <= 0 or rect.height <= 0 or cell.covered
@@ -506,7 +520,37 @@ impl Grid
             return
         }
 
-        let reserved = filterHeader or (row and .sheet!.autoFilter.isHeader({row.index, cell.column}))
+        let sheet    = unwrap .sheet
+        if cell.numeric and Math.isFinite(cell.number) and not sheet.dataBars.isEmpty()
+        {
+            let location = Address{row ? row.index : addressRow, cell.column}
+            if let bar = sheet.dataBarAt(location)
+            {
+                let width = Math.max(rect.width - 4, 0) * bar.fraction(cell.number)
+                if width > 0 and rect.height > 4
+                {
+                    let color = Color.fromArgb(cell.number < 0 and bar.negative ? bar.negative : bar.color)
+                    let bounds = Math.Rectangle{rect.x + 2, rect.y + 2, width, rect.height - 4}
+                    if bar.gradient
+                    {
+                        let brush = Brush.createLinearGradient({bounds.x, bounds.y}, {bounds.x + bounds.width, bounds.y},
+                                                               color, color.withAlpha(48))
+                        painter.fillRect(bounds, brush)
+                    }
+                    else
+                    {
+                        painter.fillRect(bounds, color)
+                    }
+                }
+
+                if not bar.showValue
+                {
+                    return
+                }
+            }
+        }
+
+        let reserved = filterHeader or (row and sheet.filterAt({row.index, cell.column}) != null)
         if reserved
         {
             if rect.height >= FilterControlWidth * 2
@@ -532,8 +576,9 @@ impl Grid
 
         let innerWidth = available - 6
         let singleLineNumber = cell.numeric and not look.alignment.wrap
+        let canReduceIndent  = singleLineNumber or (reserved and indent > 0 and not look.alignment.wrap)
         var width = Math.max(innerWidth - indent, 0)
-        if innerWidth <= 0 or (width <= 0 and not singleLineNumber)
+        if innerWidth <= 0 or (width <= 0 and not canReduceIndent)
         {
             return
         }
@@ -570,16 +615,21 @@ impl Grid
         }
 
         let deviceScale = .deviceScale()
-        let numberWidth = singleLineNumber ? Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale) : 0
-        if numberWidth > width and numberWidth <= innerWidth
+        let measuredWidth = canReduceIndent ? Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale) : 0
+        if measuredWidth > width and measuredWidth <= innerWidth
         {
-            // Keep the full number and as much of the authored indent as the cell can fit.
-            indent = innerWidth - numberWidth
-            width  = numberWidth
+            // Keep the complete value or filter label with as much of the authored indent as fits.
+            indent = innerWidth - measuredWidth
+            width  = measuredWidth
+        }
+
+        if width <= 0 and not singleLineNumber
+        {
+            return
         }
 
         // General can trade digits for space before showing overflow marks.
-        if numberWidth > width
+        if singleLineNumber and measuredWidth > width
         {
             .scratch.clear()
             if cell.general
@@ -827,7 +877,7 @@ impl IWnd for Grid
             {
                 if .filterButtonRect(hit.address).contains(local)
                 {
-                    .editColumnFilter(hit.address.column)
+                    .editColumnFilter(hit.address)
                     return
                 }
 
@@ -881,9 +931,9 @@ impl IWnd for Grid
             return
         }
 
-        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .sheet!.autoFilter.isHeader(.selected)
+        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .sheet!.filterAt(.selected)
         {
-            .editColumnFilter(.selected.column)
+            .editColumnFilter(.selected)
             return
         }
 
@@ -1055,7 +1105,7 @@ impl IWnd for Grid
             let rect = .cellRect(range.first, range.last)
             if let cell = sheet.cellAt(range.first)
             {
-                .drawCell(painter, rect, cell)
+                .drawCell(painter, rect, cell, addressRow: range.first.row)
             }
         }
 
@@ -1181,7 +1231,7 @@ impl IWnd for Grid
                     for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
                     {
                         let address = Address{row, cell.column}
-                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: sheet.autoFilter.isHeader(address))
+                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: sheet.filterAt(address) != null, addressRow: address.row)
                     }
                 }
 
@@ -1206,6 +1256,10 @@ impl IWnd for Grid
 
         .pictures.paint(me, painter, data)
         .paintFilterHeaders(painter, data)
+        if not sheet.notes.isEmpty()
+        {
+            .paintNotes(painter, data)
+        }
         painter.popClippingRect()
 
         painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)

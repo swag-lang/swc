@@ -281,7 +281,7 @@ func readDrawingSolidFill(scan: *Package.Scanner, theme: *const Package.OfficeTh
     return ink.withAlpha(cast(u8, Math.round(Math.saturate(alpha) * 255))).argb
 }
 
-private struct ChartPaintStyle
+struct DrawingPaintStyle
 {
     fill:      u32
     gradient:  ChartGradient
@@ -291,9 +291,9 @@ private struct ChartPaintStyle
     noLine:    bool
 }
 
-private func readChartShapeStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartPaintStyle
+func readDrawingPaint(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->DrawingPaintStyle
 {
-    var style: ChartPaintStyle
+    var style: DrawingPaintStyle
     var lineDepth = 0_u32
     var depth = 1_u32
     var token: Package.Token
@@ -387,7 +387,7 @@ private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.O
         }
         else if token.isElement("spPr") and not token.empty
         {
-            var paint = readChartShapeStyle(scan, theme)
+            var paint = readDrawingPaint(scan, theme)
             result.color = paint.fill
             if not paint.gradient.stops.isEmpty()
             {
@@ -412,7 +412,7 @@ private struct ChartReferences
     xValues:    ChartData
     marker:     ChartMarker
     labels:     bool
-    paintStyle: ChartPaintStyle
+    paintStyle: DrawingPaintStyle
     pointColors: Array!{u32}
     pointGradients: Array!{ChartPointGradient}
     explosions: Array!{u32}
@@ -458,7 +458,7 @@ private func readChartMarker(scan: *Package.Scanner, theme: *const Package.Offic
         }
         else if token.isElement("spPr") and not token.empty
         {
-            let style = readChartShapeStyle(scan, theme)
+            let style = readDrawingPaint(scan, theme)
             mark.color = style.fill ? style.fill : style.line
         }
     }
@@ -524,7 +524,7 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         }
         else if token.isElement("spPr") and not token.empty
         {
-            result.paintStyle = readChartShapeStyle(scan, theme)
+            result.paintStyle = readDrawingPaint(scan, theme)
         }
         else if token.isElement("dPt") and not token.empty
         {
@@ -968,11 +968,11 @@ impl WorksheetChart
                 else if plot and (result.stack != .None or result.area) and not categoryAxis and not valueAxis and
                         not bar and not area and token.isElement("spPr") and not token.empty
                 {
-                    result.plotFill = readChartShapeStyle(ref scan, theme).fill
+                    result.plotFill = readDrawingPaint(ref scan, theme).fill
                 }
                 else if afterChart and token.isElement("spPr") and not token.empty
                 {
-                    let paint = readChartShapeStyle(ref scan, theme)
+                    let paint = readDrawingPaint(ref scan, theme)
                     afterChart = false
                     result.transparent = paint.noFill
                     result.background = paint.fill

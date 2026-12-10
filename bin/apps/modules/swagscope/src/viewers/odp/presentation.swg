@@ -3,6 +3,101 @@
 
 using Core
 
+private struct DrawPoint
+{
+    x: f64
+    y: f64
+}
+
+private func polygonClipPath(pointsText, viewBoxText: string)->String
+{
+    if pointsText.count == 0 or pointsText.count > 8192
+    {
+        return {}
+    }
+
+    let points = Tokenize.split(pointsText, ' '_rune)
+    let viewBox = Tokenize.split(viewBoxText, ' '_rune)
+    if points.count < 3 or points.count > 128 or viewBox.count != 4
+    {
+        return {}
+    }
+
+    let left = catch StrConv.toF64(viewBox[0]) { return {}; }
+    let top = catch StrConv.toF64(viewBox[1]) { return {}; }
+    let width = catch StrConv.toF64(viewBox[2]) { return {}; }
+    let height = catch StrConv.toF64(viewBox[3]) { return {}; }
+    if not Math.isFinite(left) or
+       not Math.isFinite(top) or
+       not Math.isFinite(width) or
+       not Math.isFinite(height) or
+       not Math.isFinite(left + width) or
+       not Math.isFinite(top + height) or
+       width <= 0 or height <= 0
+    {
+        return {}
+    }
+
+    var result: String
+    var parsedPoints: Array!{DrawPoint}
+    for pair, index in points
+    {
+        let coordinates = Tokenize.split(pair, ','_rune)
+        if coordinates.count != 2
+        {
+            return {}
+        }
+
+        let x = catch StrConv.toF64(coordinates[0]) { return {}; }
+        let y = catch StrConv.toF64(coordinates[1]) { return {}; }
+        if not Math.isFinite(x) or
+           not Math.isFinite(y) or
+           x < left or x > left + width or y < top or y > top + height
+        {
+            return {}
+        }
+
+        var parsed: DrawPoint = {x, y}
+        parsedPoints.add(parsed)
+
+        if index > 0
+        {
+            result += ","
+        }
+
+        result += Format.toString("%{f2}%% %{f2}%%", (x - left) / width * 100, (y - top) / height * 100)
+    }
+
+    for first in parsedPoints.count
+    {
+        let nextFirst = (first + 1) % parsedPoints.count
+        for second in first + 1 until parsedPoints.count
+        {
+            let nextSecond = (second + 1) % parsedPoints.count
+            if second == nextFirst or first == 0 and nextSecond == 0
+            {
+                continue
+            }
+
+            let a = parsedPoints[first]
+            let b = parsedPoints[nextFirst]
+            let c = parsedPoints[second]
+            let d = parsedPoints[nextSecond]
+            let abC = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+            let abD = (b.x - a.x) * (d.y - a.y) - (b.y - a.y) * (d.x - a.x)
+            let cdA = (d.x - c.x) * (a.y - c.y) - (d.y - c.y) * (a.x - c.x)
+            let cdB = (d.x - c.x) * (b.y - c.y) - (d.y - c.y) * (b.x - c.x)
+            if (abC > 0 and abD < 0 or abC < 0 and abD > 0) and
+               (cdA > 0 and cdB < 0 or cdA < 0 and cdB > 0)
+            {
+                return {}
+            }
+        }
+    }
+
+    return result
+}
+
 private struct Reader
 {
     fileName:     string = ""
@@ -261,12 +356,25 @@ private impl Reader
                 }
             }
         }
+        else if root.isElement("polygon")
+        {
+            let points = polygonClipPath(root.attribute("draw:points") orelse "", root.attribute("svg:viewBox") orelse "")
+            if points.count == 0 or paint.lineEnabled != .Off or result.fill.count == 0
+            {
+                result.unsupported = true
+            }
+            else
+            {
+                result.clipPolygon = points
+            }
+        }
         else if not root.isElement("frame") and
                 not root.isElement("rect") and
                 not root.isElement("circle") and
                 not root.isElement("regular-polygon") and
                 not root.isElement("line") and
-                not root.isElement("connector")
+                not root.isElement("connector") and
+                not root.isElement("polygon")
         {
             result.unsupported = true
         }
@@ -287,6 +395,7 @@ private impl Reader
            not root.isElement("circle") and
            not root.isElement("line") and
            not root.isElement("connector") and
+           not root.isElement("polygon") and
            not root.isElement("regular-polygon") and
            not root.isElement("custom-shape") and
            result.html.isEmpty()

@@ -9,10 +9,14 @@ struct WorksheetShape
     fontName:    String
     size:        f32 = 11
     color:       u32 = 0xFF000000
+    palette:     [3] u32
     fill:        u32
+    gradient:    ChartGradient
     line:        u32
     lineWidth:   f32
     inset:       Math.Vector4
+    insetMask:   u8
+    wrap:        bool = true
     round:       bool
     ellipse:     bool
     horizontal: StringHorzAlignment
@@ -56,6 +60,7 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     result.line = shapeHexColor(shape.line)
     result.lineWidth = shape.lineWidth
     result.inset = shape.inset
+    result.insetMask = shape.insetMask
     result.vertical = shape.centered ? .Center : shape.bottomed ? .Bottom : .Top
     switch shape.textAlign.toString()
     {
@@ -73,11 +78,12 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     var scan = Package.Scanner.create(source)
     var token: Package.Token
     var run: RichStyle
+    var paragraph: RichStyle
     var insideBody = false
     var insideText = false
     var insideProperties = false
     var haveSize = false
-    var haveColor = false
+    var haveAlignment = false
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -91,25 +97,68 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                     break
                 }
             }
+            else if not insideBody and token.isElement("spPr") and not token.empty
+            {
+                var paint = readDrawingPaint(ref scan, theme)
+                if paint.fill or paint.noFill
+                {
+                    result.fill = paint.fill
+                }
+                if paint.line or paint.noLine
+                {
+                    result.line = paint.line
+                    result.lineWidth = paint.lineWidth
+                }
+                result.gradient = #move paint.gradient
+            }
             else if token.isElement("txBody")
             {
                 insideBody = not token.empty
             }
-            else if insideBody and token.isElement("p") and not result.text.isEmpty()
+            else if insideBody and token.isElement("bodyPr")
             {
-                result.text.append("\n")
+                result.wrap = token.attribute("wrap") != "none"
+            }
+            else if insideBody and token.isElement("pPr") and not haveAlignment
+            {
+                if let alignment = token.attribute("algn")
+                {
+                    result.horizontal = alignment == "ctr" ? .Center : alignment == "r" ? .Right : .Left
+                    haveAlignment = true
+                }
+            }
+            else if insideBody and token.isElement("p")
+            {
+                if not result.text.isEmpty()
+                {
+                    result.text.append("\n")
+                }
+                paragraph = {}
+                run = paragraph
             }
             else if insideBody and token.isElement("r")
             {
-                run = {}
+                run = paragraph
             }
             else if insideBody and (token.isElement("rPr") or token.isElement("defRPr"))
             {
                 insideProperties = not token.empty
-                run.bold   = token.attribute("b") == "1" or token.attribute("b") == "true"
-                run.italic = token.attribute("i") == "1" or token.attribute("i") == "true"
-                let under  = token.attribute("u")
-                run.underline = under == "dbl" ? .DoubleUnderline : under == "sng" ? .Underline : .None
+                if let bold = token.attribute("b")
+                {
+                    run.bold = bold == "1" or bold == "true"
+                }
+                if let italic = token.attribute("i")
+                {
+                    run.italic = italic == "1" or italic == "true"
+                }
+                if let under = token.attribute("u")
+                {
+                    run.underline = under == "dbl" ? .DoubleUnderline : under == "sng" ? .Underline : .None
+                }
+                if token.empty and token.isElement("defRPr")
+                {
+                    paragraph = run
+                }
                 if not haveSize
                 {
                     if let size = token.attribute("sz")
@@ -127,13 +176,12 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
             {
                 result.fontName = style.fontFamily(token.attribute("typeface") orelse "")
             }
-            else if insideProperties and token.isElement("solidFill") and not token.empty and not haveColor
+            else if insideProperties and token.isElement("solidFill") and not token.empty
             {
                 let color = readDrawingSolidFill(ref scan, theme)
                 if color
                 {
-                    result.color = color
-                    haveColor = true
+                    run.paletteIndex = result.textPalette(color)
                 }
             }
             else if insideBody and token.isElement("t")
@@ -153,6 +201,10 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
             }
             else if token.isElement("rPr") or token.isElement("defRPr")
             {
+                if token.isElement("defRPr")
+                {
+                    paragraph = run
+                }
                 insideProperties = false
             }
             else if token.isElement("txBody")
@@ -172,23 +224,43 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         result.fontName = theme.minorFont
     }
 
-    result.present = result.fill != 0 or result.line != 0 or not result.text.isEmpty()
+    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or not result.text.isEmpty()
     return result
 }
 
 impl WorksheetShape
 {
+    private mtd textPalette(color: u32)->u32
+    {
+        if color == .color
+        {
+            return 0
+        }
+
+        for slot in 0 until .palette.count
+        {
+            if not .palette[slot] or .palette[slot] == color
+            {
+                .palette[slot] = color
+                return cast(u32, slot + 1)
+            }
+        }
+
+        return 0
+    }
+
     mtd const readingBytes()->u64
     {
-        return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan))
+        return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) +
+               .gradient.stops.count * #sizeof(GradientStop)
     }
 
     mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme)
     {
         let radius = Math.min(rect.width, rect.height) / 6
-        if .fill
+        if .fill or not .gradient.stops.isEmpty()
         {
-            let ink = Color.fromArgb(.fill)
+            let ink = .gradient.stops.isEmpty() ? Brush.createSolid(Color.fromArgb(.fill)) : .gradient.brush(rect)
             if .ellipse
             {
                 painter.fillEllipse(rect, ink)
@@ -230,14 +302,46 @@ impl WorksheetShape
         var format: RichStringFormat
         format.font = cellRunFamily(ref font, theme, painter.renderer().fontCache())
         format.palette[0] = Color.fromArgb(.color)
+        for color, index in .palette where color
+        {
+            format.palette[index + 1] = Color.fromArgb(color)
+        }
+
         format.horzAlignment = .horizontal
         format.vertAlignment = .vertical
-        format.flags = .WordWrap | .Clip
+        format.flags = .wrap ? (.WordWrap | .Clip) : .Clip
         let actualHeight = format.font.regular!.height
         let maxVerticalInset = Math.max((rect.height - actualHeight) * 0.5, 0)
         let top = Math.min(.inset.y, maxVerticalInset)
         let bottom = Math.min(.inset.w, maxVerticalInset)
-        let box = Math.Rectangle{rect.x + .inset.x, rect.y + top, rect.width - .inset.x - .inset.z, rect.height - top - bottom}
+        var left = .inset.x
+        var right = .inset.z
+        if rect.height < actualHeight * 2 and not Utf8.contains(.text.text, '\n'_u8)
+        {
+            // A one-line control can use the implicit padding when the installed font is wider.
+            if (.insetMask & 5) != 5
+            {
+                var natural = format
+                natural.flags = .Default
+                natural.horzAlignment = .Left
+                .text.compute()
+                Painter.computeLayout({0, 0, Math.max(rect.width, 4096), actualHeight * 2}, ref .text, natural)
+                let needed = Math.max(.text.boundRect.width + 2 - (rect.width - left - right), 0)
+                let flexibleLeft = (.insetMask & 1) == 0 ? left : 0
+                let flexibleRight = (.insetMask & 4) == 0 ? right : 0
+                let flexible = flexibleLeft + flexibleRight
+                if flexible > 0
+                {
+                    let trim = Math.min(needed / flexible, 1)
+                    left  -= flexibleLeft * trim
+                    right -= flexibleRight * trim
+                }
+            }
+
+            format.flags = .Clip
+        }
+
+        let box = Math.Rectangle{rect.x + left, rect.y + top, rect.width - left - right, rect.height - top - bottom}
         if not box.isEmpty()
         {
             painter.drawRichString(box, ref .text, format, forceCompute: true)

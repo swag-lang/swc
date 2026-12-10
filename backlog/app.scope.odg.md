@@ -5,7 +5,7 @@ Reading and inspecting OpenDocument Drawings.
 ### app.scope.odg.001 — ODG reading omits common vector geometry and effects
 
 - Evidence: `.odg` packages and `.fodg` flat XML open in the fitted canvas. Real LibreOffice
-  fixtures retain page names, positioned text, rectangles, ellipses, circles, straight lines, simple filled regular polygons, standard custom triangles, diamonds,
+  fixtures retain page names, positioned text, rectangles, ellipses, circles, straight lines, filled freeform and regular polygons, standard custom triangles, diamonds,
   stars, octagons, parallelograms, trapezoids, crosses, common arrows, process/decision/terminator/off-page flowchart nodes, straight connectors, solid fills and strokes, raster pictures, screen-visible
   layers, and static master objects. Unsupported geometry and style
   effects use a simplified reading layout with omission labels. Group transforms, paths, advanced

@@ -39,24 +39,26 @@ EPUB book navigation, layout, and reading position.
 
 - Evidence: the chapter reader offers compact, comfortable and wide default reading measures,
   plus zoom. A logical text location preserves the visible passage through those changes, while
-  authored CSS keeps priority. There is no book-level paged/continuous-flow choice, line-spacing
-  control. The shared resume state stores an EPUB chapter and source offset so it can return to the
-  same text after reopen or reflow. The finer [[Gui.HtmlReadingPosition]] line fraction remains in
-  memory only, and the shared pixel-scroll fallback still uses child paths. EPUB package default
-  and per-spine rendition layout, XHTML fixed viewport dimensions (including device dimensions),
-  and package progression direction are now retained in the read-only book model; no fixed or
-  paged presentation is implemented yet.
+  authored CSS keeps priority. A book-level Flow/Paged choice is now available for supported
+  reflowable chapters. Paged mode fragments ordinary block and inline text at line-box boundaries;
+  tables, floats, positioned content, nested scrolling regions and oversized replacements stay in
+  Flow with a localized chapter message. Page navigation and positions use logical text locations,
+  and the EPUB stays read-only. Line-spacing control is still absent. The shared resume state stores
+  an EPUB chapter and source offset so it can return to the same text after reopen or reflow. The
+  finer [[Gui.HtmlReadingPosition]] line fraction remains in memory only, and the shared
+  pixel-scroll fallback still uses child paths. EPUB package default and per-spine rendition
+  layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
+  direction are retained in the read-only book model, but fixed-layout rendering is not implemented.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: add true horizontal fragmentation to the shared HTML layout as an EPUB opt-in. Start with
-  normal block/inline text and use the existing line boxes as page-break points. The same fragment
-  map must drive paint, hit testing, search, links and reading-position restore; preserve the
-  current flow renderer pixel-identically by default. Keep tables, floats, positioned content,
-  nested scrolling regions and oversized replacements in flow with a clear per-chapter reason
-  until their fragmentation rules are covered. Then integrate Flow/Paged controls with TOC,
-  landmarks, search, history and identity-checked app-owned resume; render fixed-layout pages to
-  their declared viewport and authored aspect ratio. Keep EPUB bytes read-only.
-- Done when: readers can choose fit-to-width flow or pages, adjust typography without corrupting
-  authored content, and reopen at the same logical passage across window and theme changes.
+- Next: use the retained rendition metadata to render fixed-layout spine items at their declared
+  viewport and authored aspect ratio, with safe navigation for mixed fixed and reflowable books.
+  Extend app-owned resume to preserve the finer source location across reopen and reflow, and keep
+  the Flow/Paged choice coherent through TOC, landmarks, search, history and footnote visits. Add
+  line-spacing controls only after checking how authored line heights interact with the reader's
+  existing typography controls. Keep the EPUB bytes read-only.
+- Done when: fixed and reflowable chapters present according to their rendition metadata; readers
+  can move between Flow and Paged where supported, navigate and resume at the same logical
+  passage, and change reader typography without altering the EPUB.
 - Related: app.scope.epub.001, app.scope.viewers.003

@@ -17,7 +17,10 @@ struct HtmlPainter
     loadingWnd:   maybe *Wnd
 
     visible: Math.Rectangle
+    canvasVisible: Math.Rectangle
     scrollY: f32
+    pageSlotX: f32
+    pageBottom: f32
 
     // The link under the pointer, and the colour it takes. A state pseudo-class would have to
     // restyle the document to answer the pointer; lighting the run while it is painted costs one
@@ -1066,6 +1069,12 @@ impl HtmlPainter
                                         .searchEnd > item.sourceStart and
                                         .searchStart < item.sourceEnd
             {
+                if .pageBottom > .scrollY and
+                   (item.y >= .pageBottom or item.y + item.ascent + item.descent <= .scrollY)
+                {
+                    continue
+                }
+
                 let span = .coveredSpan(item, .searchStart, .searchEnd, item.x)
                 if span.width <= 0
                 {
@@ -1074,7 +1083,7 @@ impl HtmlPainter
 
                 let padTop    = item.ascent * 0.28
                 let padBottom = item.descent * 0.4
-                let rect      = Math.Rectangle{span.left, item.y - .scrollY - padTop, span.width,
+                let rect      = Math.Rectangle{span.left + .pageSlotX, item.y - .scrollY - padTop, span.width,
                                                item.ascent + item.descent + padTop + padBottom}
                 if not found
                 {
@@ -1497,10 +1506,10 @@ impl HtmlPainter
         .canvasBox = canvas.box
         if canvas.box != HtmlNoNode
         {
-            .painter.fillRect(.visible, canvas.color)
+            .painter.fillRect(.canvasVisible, canvas.color)
         }
 
-        .paintBox(.layout.root, Math.Point{0, -.scrollY}, 1)
+        .paintBox(.layout.root, Math.Point{.pageSlotX, -.scrollY}, 1)
     }
 }
 
@@ -1515,7 +1524,7 @@ impl HtmlPainter
             return {}
         }
 
-        return .scrollBarAtBox(.layout.root, point, Math.Point{0, -.scrollY})
+        return .scrollBarAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
     }
 
     private mtd const scrollBarAtStackedChildren(box: u32, point: Math.Point, offset: Math.Point, positive: bool)->HtmlRegionScrollBar
@@ -1635,12 +1644,12 @@ impl HtmlPainter
     // Returns the innermost node drawn at a point, or `HtmlNoNode` when nothing is.
     mtd const nodeAt(point: Math.Point)->u32
     {
-        if .layout.root == HtmlNoNode
+        if .layout.root == HtmlNoNode or (.pageBottom > .scrollY and not .visible.contains(point))
         {
             return HtmlNoNode
         }
 
-        return .nodeAtBox(.layout.root, point, Math.Point{0, -.scrollY})
+        return .nodeAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
     }
 
     // Hit-tests one sign of positioned stacking levels from front to back.
@@ -1799,7 +1808,7 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        return .scrollableAtBox(.layout.root, point, Math.Point{0, -.scrollY})
+        return .scrollableAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
     }
 
     // Finds a scrollable box through one sign of positioned stacking levels, frontmost first.
@@ -1924,9 +1933,9 @@ impl HtmlPainter
     {
         var result: #returntype
         result.distance = Swag.F32.Max
-        if .layout.root != HtmlNoNode
+        if .layout.root != HtmlNoNode and (.pageBottom <= .scrollY or .visible.contains(point))
         {
-            .textHitBox(.layout.root, point, Math.Point{0, -.scrollY}, ref result)
+            .textHitBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY}, ref result)
         }
 
         return result

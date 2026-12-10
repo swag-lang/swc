@@ -224,6 +224,11 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
         {
             let xml = anchoredShapeSource(scan, start)
             shape = readWorksheetShape(xml, theme, links)
+            if element != "absoluteAnchor" and anchor.kind == .Absolute and not shape.savedBounds.isEmpty()
+            {
+                anchor.position = {shape.savedBounds.x, shape.savedBounds.y}
+                anchor.size = {shape.savedBounds.width, shape.savedBounds.height}
+            }
             hasPicture = true
         }
         else if token.isElement("grpSp") and not token.empty
@@ -390,7 +395,7 @@ impl WorksheetPictureLayer
         let sheet = unwrap grid.sheet
         for ref drawing in sheet.pictures
         {
-            let bounds = drawing.bounds(grid)
+            let bounds = drawing.shape.visualBounds(drawing.bounds(grid))
             .extent.x = Math.max(.extent.x, bounds.right())
             .extent.y = Math.max(.extent.y, bounds.bottom())
         }
@@ -428,7 +433,7 @@ impl WorksheetPictureLayer
         for var index = cast(s64, sheet.pictures.count) - 1; index >= 0; index -= 1
         {
             let picture = ref sheet.pictures[cast(u64, index)]
-            if picture.bounds(grid).contains(point)
+            if picture.shape.contains(picture.bounds(grid), point)
             {
                 return picture.shape.link.isEmpty() ? Swag.U64.Max : cast(u64, index)
             }
@@ -475,7 +480,7 @@ impl WorksheetPictureLayer
                 var destination = bounds
                 let shift = shifts[paneIndex]
                 destination.offset(data.x - shift.x, data.y - shift.y)
-                if not destination.intersects(pane)
+                if not picture.shape.visualBounds(destination).intersects(pane)
                 {
                     continue
                 }

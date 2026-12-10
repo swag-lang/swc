@@ -105,6 +105,15 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
                 </xdr:sp>
                 <xdr:clientData/>
               </xdr:oneCellAnchor>
+              <xdr:twoCellAnchor editAs="absolute">
+                <xdr:from><xdr:col>1</xdr:col><xdr:row>0</xdr:row></xdr:from>
+                <xdr:to><xdr:col>2</xdr:col><xdr:row>1</xdr:row></xdr:to>
+                <xdr:sp><xdr:spPr>
+                  <a:xfrm rot="5400000"><a:off x="2286000" y="1143000"/><a:ext cx="762000" cy="285750"/></a:xfrm>
+                  <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="1E8054"/></a:solidFill>
+                </xdr:spPr></xdr:sp>
+                <xdr:clientData/>
+              </xdr:twoCellAnchor>
             </xdr:wsDr>"""},
         {"xl/drawings/_rels/drawing.xml.rels", "<Relationships><Relationship Id='link' Type='local/hyperlink' Target='#Details!B2'/></Relationships>"}]
     var entries: Array!{ZipFixtureEntry}
@@ -133,6 +142,14 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var point = grid.localToSurface(Math.Point{data.x + rect.right() - 12, data.y + rect.y + 8})
     let frame = host.render(window)
     Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == 0xFFA0C6E8)
+    let worksheet = grid.sheet
+    Swag.require(worksheet.pictures.count == 2)
+    let rotated = ref worksheet.pictures[1]
+    let fixed = rotated.bounds(grid)
+    Swag.require(fixed == Math.Rectangle{240, 120, 80, 30} and rotated.shape.rotation == 90)
+    Swag.require(rotated.shape.contains(fixed, {280, 100}) and not rotated.shape.contains(fixed, {245, 135}))
+    let green = grid.localToSurface(Math.Point{data.x + 280, data.y + 100})
+    Swag.require(frame.pixelColor(cast(s32, green.x), cast(s32, green.y)).argb == 0xFF1E8054)
     host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(view.sheet == 1 and view.grid.selected.label() == "B2" and view.grid.selectedText() == "Saved destination")
@@ -167,4 +184,59 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(shape.palette[0] == 0xFFC52B46 and shape.palette[1] == 0xFF29729B)
     shape.text.compute()
     Swag.require(shape.text.chunks.count == 2 and shape.text.chunks[0].colorIdx == 1 and shape.text.chunks[1].colorIdx == 2)
+}
+
+// An equation in a worksheet drawing paints its exponent and a stacked fraction.
+#test
+{
+    let source = """
+        <xdr:sp><xdr:spPr><a:prstGeom prst="rect"/>
+          <a:solidFill><a:srgbClr val="E1EED4"/></a:solidFill>
+        </xdr:spPr><xdr:txBody><a:bodyPr/><a:p>
+          <mc:AlternateContent><mc:Choice Requires="a14"><a14:m><m:oMathPara><m:oMath>
+            <m:sSup><m:e><m:r><m:t>𝑥</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+            <m:r><m:t>=</m:t></m:r>
+            <m:f><m:num><m:r><m:t>12</m:t></m:r></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f>
+          </m:oMath></m:oMathPara></a14:m></mc:Choice><mc:Fallback/></mc:AlternateContent>
+        </a:p></xdr:txBody></xdr:sp>"""
+    let theme = Package.OfficeTheme.defaults()
+    var shape = Xlsx.readWorksheetShape(source, ref theme, [])
+    Swag.require(shape.present and shape.text.isEmpty() and not shape.equation.isEmpty())
+    Swag.require(shape.equation.retainedBytes() > 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let view = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap view.grid
+    let drawing = ref grid.sheet!.pictures[0]
+    drawing.shape = #move shape
+    let bounds = drawing.bounds(grid)
+    let data = grid.dataRect()
+    let center = grid.localToSurface(Math.Point{bounds.horzCenter() + data.x, bounds.vertCenter() + data.y})
+    let frame = host.render(window)
+
+    var above = false
+    var below = false
+    var bar = false
+    for dy in -28_s32 until 28
+    {
+        var run = 0_u32
+        for dx in -30_s32 until 40
+        {
+            let ink = frame.pixelColor(cast(s32, center.x) + dx, cast(s32, center.y) + dy)
+            if ink.r < 90 and ink.g < 90 and ink.b < 90
+            {
+                above = above or dy < -4
+                below = below or dy > 4
+                run += 1
+                bar = bar or run >= 11
+            }
+            else
+            {
+                run = 0
+            }
+        }
+    }
+
+    Swag.require(above and below and bar)
 }

@@ -6,6 +6,7 @@ using Core, Gui, Pixel
 struct WorksheetShape
 {
     text:        RichString
+    equation:    WorksheetMath
     fontName:    String
     size:        f32 = 11
     color:       u32 = 0xFF000000
@@ -14,6 +15,8 @@ struct WorksheetShape
     gradient:    ChartGradient
     line:        u32
     lineWidth:   f32
+    rotation:    f32
+    savedBounds: Math.Rectangle
     inset:       Math.Vector4
     insetMask:   u8
     wrap:        bool = true
@@ -59,6 +62,11 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
     result.fill = shapeHexColor(shape.fill)
     result.line = shapeHexColor(shape.line)
     result.lineWidth = shape.lineWidth
+    result.rotation = shape.rotation
+    if shape.hasOffset and shape.hasExtent
+    {
+        result.savedBounds = shape.bounds
+    }
     result.inset = shape.inset
     result.insetMask = shape.insetMask
     result.vertical = shape.centered ? .Center : shape.bottomed ? .Bottom : .Top
@@ -184,6 +192,10 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                     run.paletteIndex = result.textPalette(color)
                 }
             }
+            else if insideBody and token.isElement("oMath") and not token.empty
+            {
+                result.equation.read(ref scan)
+            }
             else if insideBody and token.isElement("t")
             {
                 insideText = not token.empty
@@ -224,7 +236,8 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         result.fontName = theme.minorFont
     }
 
-    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or not result.text.isEmpty()
+    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or
+                     not result.text.isEmpty() or not result.equation.isEmpty()
     return result
 }
 
@@ -252,11 +265,57 @@ impl WorksheetShape
     mtd const readingBytes()->u64
     {
         return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) +
-               .gradient.stops.count * #sizeof(GradientStop)
+               .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
+    }
+
+    mtd const visualBounds(rect: Math.Rectangle)->Math.Rectangle
+    {
+        if not .rotation
+        {
+            return rect
+        }
+
+        let radians = Math.Angle.fromDegrees(.rotation).radians
+        let sin = Math.abs(Math.sin(radians))
+        let cos = Math.abs(Math.cos(radians))
+        let width  = rect.width * cos + rect.height * sin
+        let height = rect.width * sin + rect.height * cos
+        return {rect.horzCenter() - width * 0.5, rect.vertCenter() - height * 0.5, width, height}
+    }
+
+    mtd const contains(rect: Math.Rectangle, point: Math.Point)->bool
+    {
+        if not .rotation
+        {
+            return rect.contains(point)
+        }
+
+        let radians = Math.Angle.fromDegrees(.rotation).radians
+        let sin = Math.sin(radians)
+        let cos = Math.cos(radians)
+        let x = point.x - rect.horzCenter()
+        let y = point.y - rect.vertCenter()
+        return rect.contains(Math.Point{rect.horzCenter() + x * cos + y * sin, rect.vertCenter() - x * sin + y * cos})
     }
 
     mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme)
     {
+        if .rotation
+        {
+            let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
+            painter.pushClippingRect(.visualBounds(rect))
+            painter.pushTransform()
+            painter.rotateTransform(Math.Angle.fromDegrees(.rotation), pivot.x, pivot.y)
+        }
+        defer
+        {
+            if .rotation
+            {
+                painter.popTransform()
+                painter.popClippingRect()
+            }
+        }
+
         let radius = Math.min(rect.width, rect.height) / 6
         if .fill or not .gradient.stops.isEmpty()
         {
@@ -294,6 +353,13 @@ impl WorksheetShape
 
         if .text.isEmpty()
         {
+            if not .equation.isEmpty()
+            {
+                var box = rect
+                box.applyPadding(.inset)
+                let size = Math.clamp(.size, 1, 160) * 4 / 3
+                .equation.paint(painter, box, theme, size, Color.fromArgb(.color), clip: not .rotation)
+            }
             return
         }
 
@@ -309,7 +375,11 @@ impl WorksheetShape
 
         format.horzAlignment = .horizontal
         format.vertAlignment = .vertical
-        format.flags = .wrap ? (.WordWrap | .Clip) : .Clip
+        format.flags = .wrap ? .WordWrap : .Default
+        if not .rotation
+        {
+            format.flags |= .Clip
+        }
         let actualHeight = format.font.regular!.height
         let maxVerticalInset = Math.max((rect.height - actualHeight) * 0.5, 0)
         let top = Math.min(.inset.y, maxVerticalInset)
@@ -338,7 +408,7 @@ impl WorksheetShape
                 }
             }
 
-            format.flags = .Clip
+            format.flags = .rotation ? .Default : .Clip
         }
 
         let box = Math.Rectangle{rect.x + left, rect.y + top, rect.width - left - right, rect.height - top - bottom}

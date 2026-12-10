@@ -123,11 +123,6 @@ private impl Reader
 
         result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
-        if root.attribute("transform") != null
-        {
-            result.unsupported = true
-        }
-
         let x      = Odf.points(root.attribute("x") orelse "0pt")
         let y      = Odf.points(root.attribute("y") orelse "0pt")
         let width  = Odf.points(root.attribute("width") orelse "")
@@ -139,6 +134,12 @@ private impl Reader
                             width.value > 0 and
                             height.value > 0
         result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+        if root.attribute("draw:transform") != null or root.attribute("transform") != null
+        {
+            result.positioned = false
+            result.unsupported = true
+        }
+
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -594,6 +595,7 @@ private impl Reader
         var skip       = Swag.U64.Max
         var shapeAt    = Swag.U64.Max
         var shapeDepth = Swag.U64.Max
+        var groupDepth = Swag.U64.Max
         var notesAt    = Swag.U64.Max
         while true
         {
@@ -629,6 +631,10 @@ private impl Reader
                             if layer.visible
                             {
                                 result.simplified = true
+                                if groupDepth == Swag.U64.Max
+                                {
+                                    groupDepth = depth
+                                }
                             }
                             else
                             {
@@ -694,6 +700,12 @@ private impl Reader
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
                     let shape = try .shape(source[shapeAt until scan.offset])
+                    if groupDepth != Swag.U64.Max
+                    {
+                        shape.positioned = false
+                        shape.unsupported = true
+                    }
+
                     if not shape.hidden
                     {
                         result.shapes.add(shape)
@@ -707,6 +719,11 @@ private impl Reader
 
                     shapeAt    = Swag.U64.Max
                     shapeDepth = Swag.U64.Max
+                }
+
+                if groupDepth == depth
+                {
+                    groupDepth = Swag.U64.Max
                 }
 
                 depth -= 1

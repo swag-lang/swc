@@ -198,3 +198,49 @@ Reading and inspecting Excel workbooks in XLSX format.
   like Calc, including the Revenue pie with five saved product groups, colors and rotation.
 - The archive regression covers exact paths, unique ASCII case variants and ambiguous variants.
   Line styles and axis titles still differ on the same workbook.
+
+### app.scope.xlsx.014 — Render worksheet area charts
+
+- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) now shows the two area series on Sheet3. Scope and Calc put the red Squares series in front
+  of Base Numbers and use categories 1 through 6. The saved values rise from 25 to 100.
+- The regression covers overlaid areas, signed values and missing points. Scope also supports
+  stacked and percent-stacked areas. Calc uses a gradient and extends this chart axis to 120.
+
+### app.scope.xlsx.015 — Honor line series styles and chart axis titles
+
+- The line chart on Sheet2 of WithThreeCharts.xlsx now has the same blue squares, red diamonds
+  and numbered category ticks as Calc.
+- On [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx), Scope uses the five saved series colors and puts Year below the plot and Revenue
+  alongside the value axis. Year previously appeared as the chart title.
+- The regression checks explicit marker suppression, an authored line width and color,
+  distinct chart and axis titles, and ordinal categories. Automatic axes and smoothed
+  segments still need comparison.
+
+### app.scope.xlsx.016 — Render saved worksheet sparklines
+
+- In [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers display ten four-column sparklines at G3:G12 of Basic features, using the red,
+  green and gold roles declared by the group. Scope draws the indexed red low marker. Calc shows
+  that marker in black. Both keep G13 empty because its saved destination has no source range.
+- The regression checks an otherwise empty destination, a signed column and a line with markers
+  and a spanned blank. Date-axis spacing and recalculation after sheet filters still need comparison.
+
+### app.scope.xlsx.017 — Render rotated worksheet text
+
+- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the merged label A15:A19 now reads vertically inside its green cell in both viewers.
+  Scope retains the authored right alignment, wrapping and white lettering.
+- Regressions cover both right-angle directions and a direct zero rotation overriding an inherited
+  angle. Stacked upright characters still use the simplified-style notice.
+
+### app.scope.xlsx.018 — Render three-dimensional pie charts
+
+- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show the four labeled slices, tilted face, shaded front wall and green chart background.
+  Scope retains the authored slice gradients and camera rotation, with small differences in size and title typography.
+- The regression checks three drawing gradient stops, the saved rotation and depth, the background fill,
+  and the wall pixels. Exploded side faces and other three-dimensional chart types remain open.
+
+### app.scope.xlsx.019 — Render three-dimensional line ribbons
+
+- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show four gradient ribbons over ten categories on the dark green chart. Scope retains
+  their distinct depth positions and reads the saved worksheet values.
+- The regression checks camera settings, the absence of an explicitly disabled outline and both
+  visible ribbons. Perspective, automatic scaling and gridline styling still differ from Calc.

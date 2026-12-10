@@ -11,7 +11,7 @@ struct WorksheetVector
     cols:  u32
 }
 
-private func referenceAddress(reference: string)->Address fail
+func referenceAddress(reference: string)->Address fail
 {
     var cleaned: String
     for byte in reference where byte != '$'_u8

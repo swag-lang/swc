@@ -404,6 +404,61 @@ using Core, Gui, Viewers
     }
 }
 
+// LibreOffice-authored straight connectors keep their endpoints and stroke.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.connectors.fodg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 3)
+    Swag.require(not drawing.slides[0].simplified)
+    for shape, index in drawing.slides[0].shapes
+    {
+        Swag.require(shape.connector and shape.connectorLine and not shape.unsupported)
+        Swag.require(shape.positioned and not shape.line.isEmpty())
+        if index == 0
+        {
+            Swag.require(shape.bounds.width > 0 and shape.bounds.height > 0 and not shape.connectorReverse)
+        }
+        else if index == 1
+        {
+            Swag.require(shape.bounds.width > 0 and shape.bounds.height == 0)
+        }
+        else
+        {
+            Swag.require(shape.bounds.width > 0 and shape.bounds.height > 0 and shape.connectorReverse)
+        }
+    }
+
+    var routedSource = expect File.readAllText(scopeTestDataPath("viewer.connectors.fodg"))
+    routedSource.replace("draw:type=\"line\"", "draw:type=\"standard\"")
+    let routedPath = Testing.tempFilePath("scope-odg-routed-connectors-", ".fodg")
+    discard expect File.writeAllText(routedPath, routedSource)
+    let routed = expect Odg.load(routedPath)
+    Swag.require(routed.slides[0].simplified)
+    for shape in routed.slides[0].shapes
+    {
+        Swag.require(shape.unsupported)
+        Swag.require(Utf8.contains(shape.html, Odp.texts().ui_ObjectOmitted))
+    }
+    Swag.require(Utf8.contains(routed.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+}
+
+// The common LibreOffice flowchart nodes retain their filled geometry.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.flowchart.fodg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
+    Swag.require(not drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
+    Swag.require(drawing.slides[0].shapes[1].diamond)
+    Swag.require(drawing.slides[0].shapes[2].roundFull)
+    Swag.require(drawing.slides[0].shapes[3].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[4].flowChartExtract)
+    for shape in drawing.slides[0].shapes
+    {
+        Swag.require(not shape.unsupported)
+    }
+}
+
 // SVG-only flat drawings use an omission marker when no safe raster fallback is available.
 #test
 {

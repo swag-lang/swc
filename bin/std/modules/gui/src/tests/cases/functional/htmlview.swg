@@ -2212,6 +2212,42 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(image.pixelColor(20, 12).argb == 0xFF0000FF)
 }
 
+// A local CSS background image resolves relative to its document and fits inside the styled box.
+#test
+{
+    let htmlPath = Testing.tempFilePath("html-background-image-", ".html")
+    let imageName = Format.toString("html-background-image-%.svg", Guid64.random())
+    let imagePath = Path.combine(Path.directoryName(htmlPath) orelse "", imageName.toString())
+    defer discard catch File.delete(htmlPath)
+    defer discard catch File.delete(imagePath)
+    expect File.writeAllText(imagePath, "<svg width='8' height='4'><rect width='8' height='4' fill='#ff0000'/></svg>")
+    let source = Format.toString("<style>body{margin:0}div{width:40px;height:40px;background:#0000ff;background-image:url('%')}</style><div></div>", imageName.toString())
+    expect File.writeAllText(htmlPath, source.toString())
+
+    var host: Testing.HeadlessHost
+    host.setup(60, 60)
+    let view = HtmlView.createFile(ref host.root, htmlPath)
+    view.resize(60, 60)
+    view.applyLayout()
+    view.rebuild()
+
+    let image = host.render(view)
+    Swag.require(image.pixelColor(20, 20).argb == 0xFFFF0000)
+    Swag.require(image.pixelColor(20, 4).argb == 0xFF0000FF)
+    view.destroyNow()
+
+    let pageSource = Format.toString("<style>body{margin:0;height:60px;background:#0000ff;background-image:url('%')}</style><html><body></body></html>", imageName.toString())
+    expect File.writeAllText(htmlPath, pageSource.toString())
+    let page = HtmlView.createFile(ref host.root, htmlPath)
+    defer page.destroyNow()
+    page.resize(60, 60)
+    page.applyLayout()
+    page.rebuild()
+    let canvas = host.render(page)
+    Swag.require(canvas.pixelColor(30, 30).argb == 0xFFFF0000)
+    Swag.require(canvas.pixelColor(30, 4).argb == 0xFF0000FF)
+}
+
 // Content written inside the table structure but outside any cell renders before the table,
 // where browsers foster-parent it, and the grid keeps only its rows.
 #test

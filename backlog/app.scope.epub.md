@@ -31,13 +31,18 @@ EPUB book navigation, layout, and reading position.
   Extraction still prepares every package member before the first chapter is shown.
   Publication content stays read-only: Swag Scope will not write marks or notes into the book,
   and will not generate speech.
+  The navigation reader retains the EPUB 3 `toc` and `landmarks` sections and the EPUB 2 NCX
+  `navMap`, but does not parse EPUB 3 `page-list` or NCX `pageList`; publications that declare
+  print-page labels therefore have no page-number navigation in Swag Scope.
 - Next: visually track the active text fragment during authored Media Overlay playback.
-  Investigate resource-aware lazy extraction separately; only defer package members after relative
-  CSS, image, font and footnote dependencies can be resolved safely.
-- Done when: TOC, landmarks, previous/next, internal links, footnotes, stable app-owned EPUB
-  resume, Back/Forward history and book-wide and chapter-scoped search work across a representative
-  EPUB 2/3 corpus; Media Overlay playback follows and marks authored text cues without synthesizing
-  speech; opening and reading never changes the EPUB.
+  Audit print-page navigation against competing readers, then add a separate page-label list mapped
+  to bound spine destinations with EPUB 2/3 fixtures. Investigate resource-aware lazy extraction
+  separately; only defer package members after relative CSS, image, font and footnote dependencies
+  can be resolved safely.
+- Done when: TOC, landmarks, print-page navigation where declared, previous/next, internal links,
+  footnotes, stable app-owned EPUB resume, Back/Forward history and book-wide and chapter-scoped
+  search work across a representative EPUB 2/3 corpus; Media Overlay playback follows and marks
+  authored text cues without synthesizing speech; opening and reading never changes the EPUB.
 - Related: app.scope.archive.001
 
 ### app.scope.epub.002 — EPUB needs paged layout and stable logical reading positions
@@ -73,30 +78,46 @@ EPUB book navigation, layout, and reading position.
   stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements
   remain clipped to the fixed CSS page after zoom and pan, and pointer hit testing still activates
   a link at the transformed document point.
-  The HTML renderer recognizes the CSS `background-image` property but currently paints no image
-  from that property, so fixed-layout EPUB pages that rely on CSS background artwork remain a
-  rendering gap; gradients and ordinary `<img>` elements do render. Readium has a fixed two-page
+  CSS `background-image:url(...)` now draws one local image centered and contained in its box,
+  including a page background carried by `body`; the request stays offline and EPUB resource-root
+  checks use the same image cache. It does not yet implement repeat, position, size, multiple
+  layers, or the linked stylesheet's own base URL, so artwork referenced from an external CSS file
+  may resolve relative to the XHTML instead. `HtmlView.appendExternalStyleSheet` parses linked CSS
+  without retaining its filename, while the shared image cache resolves every URL from the XHTML
+  directory. Preserve the stylesheet base on its background-image value while continuing to pass
+  the package root to the safe local-resource resolver; changing the document base would also move
+  ordinary `<img>` references. Readium has a fixed two-page
   spread model, while this reader still presents one spine item at a time and does not parse
   `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`, which the [EPUB 3.2
   package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
   defines. Readium's [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
-  alone. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
+  alone. The current reader owns one HTML view and one logical spine index; a spread needs a
+  separate left/right display pair so search, chapter links, resume, and visit history keep their
+  existing logical spine positions. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
   also document fixed-layout and mixed-layout improvements. The shared CSS parser ignores
   [`@font-face`](https://www.w3.org/TR/css-fonts-3/#font-face-rule), and HTML style resolution
   only selects system font families, so EPUB-declared embedded fonts currently fall back to a
   system face. The EPUB package spec's manifest declares
   font resources like other publication resources; supporting them needs safe package-root loading,
   the formats and obfuscation rules EPUB allows, and a stable lifetime for loaded faces. Any restored
-  position belongs to Swag's app-owned state and must never be written back to the EPUB.
-- Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine
-  order, chapter links, search and resume mappings. Cover LTR/RTL, solo covers, odd trailing pages,
-  mixed reflow/fixed boundaries and deep links with tests and goldens. Follow with local
-  `background-image:url(...)` rendering after preserving the stylesheet-relative URL base and package
-  root boundary; keep the image-loading path offline. Then audit `@font-face` support against EPUB
+  position belongs to Swag's app-owned state and must never be written back to the EPUB. The HTML
+  property registry and layout also have no `writing-mode`, `text-orientation`, or
+  `text-combine-upright` support. `ruby` and `rt` parse as generic inline elements without annotation
+  placement, so vertical CJK EPUB typography cannot currently follow the [CSS Writing Modes 3
+  model](https://www.w3.org/TR/css-writing-modes-3/).
+- Next: parse package and spine spread/orientation hints and build a pure spread planner before
+  changing the panel's single-view rendering. Keep the display pair separate from the logical spine
+  position. Cover LTR/RTL, `none`, forced portrait/landscape, left/right/center hints, solo covers,
+  odd trailing pages, mixed reflow/fixed boundaries and deep links with tests and goldens. Extend
+  CSS background images with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
+  package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
+  `@font-face` support against EPUB
   font resource requirements and add licensed embedded-font fixtures, package-root escape tests, and
-  deterministic rendering goldens for supported formats. Keep EPUB bytes read-only; do not add editing
-  or speech features.
+  deterministic rendering goldens for supported formats. Audit vertical writing and ruby layout
+  against EPUB examples, then model block/inline axes, vertical glyph orientation, ruby annotation
+  placement, page progression, hit testing, and search geometry with CJK fixtures and goldens. Keep
+  EPUB bytes read-only; do not add editing or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

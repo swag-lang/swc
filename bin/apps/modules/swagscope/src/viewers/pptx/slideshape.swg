@@ -37,6 +37,7 @@ struct SlideShape
     line:             String
     lineWidth:        f32
     round:            bool
+    roundFull:        bool
     ellipse:          bool
     diamond:          bool
     triangle:         bool

@@ -235,6 +235,37 @@ html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;
                  device.layoutViewport().y == display.height)
 }
 
+// Inline CSS background images in a fixed page resolve from the XHTML directory inside the EPUB.
+#test
+{
+    const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
+    const Package = """<package><metadata><meta property="rendition:layout">pre-paginated</meta></metadata>
+<manifest><item id="page" href="Text/page.xhtml" media-type="application/xhtml+xml"/><item id="art" href="Images/art.svg" media-type="image/svg+xml"/></manifest>
+<spine><itemref idref="page"/></spine></package>"""
+    const Page = """<html><head><meta name="viewport" content="width=8,height=4"/><style>
+html,body{margin:0;width:100%;height:100%;background:#0000ff;background-image:url("../Images/art.svg")}
+</style></head><body/></html>"""
+    const Art = "<svg width='2' height='1'><rect width='2' height='1' fill='#ff0000'/></svg>"
+    let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+                                {name: "book.opf", bytes: cast([..] const u8, Package)},
+                                {name: "Text/page.xhtml", bytes: cast([..] const u8, Page)},
+                                {name: "Images/art.svg", bytes: cast([..] const u8, Art)}])
+    let fileName = Testing.tempFilePath("scope-epub-background-", ".epub")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false, 620, 340)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    let view   = unwrap panel.view
+    Swag.require(panel.book.chapters[0].renditionLayout == .PrePaginated)
+    let image = host.render(window)
+    var center = view.surfaceRect().center()
+    panel.surface!.surfaceToScreen(ref center)
+    Swag.require(image.pixelColor(cast(s32, center.x), cast(s32, center.y)).r > 240)
+}
+
 // When HtmlView refuses a reflowable chapter's layout, Flow remains active and explains why.
 #test
 {

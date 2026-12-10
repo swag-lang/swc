@@ -44,8 +44,9 @@ private impl Reader
                             width.value > 0 and
                             height.value > 0
         result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
-        if root.isElement("line")
+        if root.isElement("line") or root.isElement("connector")
         {
+            let straightConnector = root.isElement("line") or root.attribute("type") == "line"
             let x1 = Odf.points(root.attribute("x1") orelse "")
             let y1 = Odf.points(root.attribute("y1") orelse "")
             let x2 = Odf.points(root.attribute("x2") orelse "")
@@ -56,11 +57,17 @@ private impl Reader
                                  cast(f32, Math.min(y1.value, y2.value) * 4 / 3),
                                  cast(f32, Math.abs(x2.value - x1.value) * 4 / 3),
                                  cast(f32, Math.abs(y2.value - y1.value) * 4 / 3)}
-                result.positioned       = true
-                result.connectorReverse = (x2.value - x1.value) * (y2.value - y1.value) < 0
+                result.positioned        = straightConnector
+                result.connectorReverse  = (x2.value - x1.value) * (y2.value - y1.value) < 0
+                result.unsupported       = result.unsupported or not straightConnector
+            }
+            else
+            {
+                result.unsupported = true
             }
 
-            result.connector = true
+            result.connector     = true
+            result.connectorLine = straightConnector
         }
 
         var drawStyle         = root.attribute("draw:style-name") orelse ""
@@ -116,9 +123,10 @@ private impl Reader
                 }
             }
 
-            result.round   = kind == "round-rectangle" or kind == "round-rect"
-            result.ellipse = kind == "ellipse"
-            result.diamond         = kind == "diamond"
+            result.round            = kind == "round-rectangle" or kind == "round-rect"
+            result.roundFull        = kind == "flowchart-terminator"
+            result.ellipse          = kind == "ellipse"
+            result.diamond          = kind == "diamond" or kind == "flowchart-decision"
             result.triangle        = kind == "triangle" or kind == "isosceles-triangle"
             result.star5           = kind == "star5"
             result.star4           = kind == "star4"
@@ -182,6 +190,10 @@ private impl Reader
             {
                 result.clipPolygon = "25% 0,75% 0,75% 75%,100% 75%,50% 100%,0 75%,25% 75%"
             }
+            else if kind == "flowchart-off-page-connector"
+            {
+                result.clipPolygon = "0 0,100% 0,100% 79.4%,50% 100%,0 79.4%"
+            }
             if polygonCorners
             {
                 for index in polygonCorners
@@ -202,8 +214,8 @@ private impl Reader
                     result.clipPolygon += Format.toString("%{f2}%% %{f2}%%", x, y)
                 }
             }
-            if kind != "rectangle" and kind != "rect" and
-               not result.round and not result.ellipse and
+            if kind != "rectangle" and kind != "rect" and kind != "flowchart-process" and
+               not result.round and not result.roundFull and not result.ellipse and
                not result.diamond and not result.triangle and
                not result.star5 and not result.star4 and
                not result.octagon and not result.flowChartExtract and
@@ -253,7 +265,8 @@ private impl Reader
                 not root.isElement("rect") and
                 not root.isElement("circle") and
                 not root.isElement("regular-polygon") and
-                not root.isElement("line")
+                not root.isElement("line") and
+                not root.isElement("connector")
         {
             result.unsupported = true
         }
@@ -262,7 +275,9 @@ private impl Reader
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
-        if result.unsupported and result.html.isEmpty()
+        var plainText = result.plainText
+        plainText.trim()
+        if result.unsupported and plainText.isEmpty()
         {
             result.html = texts().ui_ObjectOmitted
         }
@@ -271,6 +286,7 @@ private impl Reader
            not root.isElement("ellipse") and
            not root.isElement("circle") and
            not root.isElement("line") and
+           not root.isElement("connector") and
            not root.isElement("regular-polygon") and
            not root.isElement("custom-shape") and
            result.html.isEmpty()

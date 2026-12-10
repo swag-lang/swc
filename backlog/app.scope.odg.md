@@ -6,7 +6,7 @@ Reading and inspecting OpenDocument Drawings.
 
 - Evidence: `.odg` packages and `.fodg` flat XML open in the fitted canvas. Real LibreOffice
   fixtures retain page names, positioned text, rectangles, ellipses, circles, straight lines, simple filled regular polygons, standard custom triangles, diamonds,
-  stars, octagons, parallelograms, trapezoids, crosses, common arrows, flowchart extracts, solid fills and strokes, raster pictures, screen-visible
+  stars, octagons, parallelograms, trapezoids, crosses, common arrows, process/decision/terminator/off-page flowchart nodes, straight connectors, solid fills and strokes, raster pictures, screen-visible
   layers, and static master objects. Unsupported geometry and style
   effects use a simplified reading layout with omission labels. Group transforms, paths, advanced
   custom shapes, bitmap backgrounds, non-default stroke joins/caps, exact font metrics and

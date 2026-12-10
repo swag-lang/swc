@@ -23,18 +23,18 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let theme     = Package.OfficeTheme.defaults()
-    let source    = "<styleSheet><fonts><font><b val='0'/><sz val='11'/></font><font><b/><sz val='20'/></font></fonts><fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FF102030'/></patternFill></fill></fills><borders><border/><border><bottom style='double'><color indexed='2'/></bottom></border></borders><cellStyleXfs><xf fontId='1' fillId='1' borderId='1'><alignment horizontal='right' vertical='top' wrapText='1' indent='2'/></xf></cellStyleXfs><cellXfs><xf xfId='0' fontId='0' fillId='0' borderId='0' applyFont='0' applyFill='0' applyBorder='0' applyAlignment='0'><alignment wrapText='0'/></xf><xf xfId='0' fontId='0' fillId='0' borderId='0'><alignment horizontal='left' wrapText='0' indent='0'/></xf></cellXfs></styleSheet>"
+    let source    = "<styleSheet><fonts><font><b val='0'/><sz val='11'/></font><font><b/><sz val='20'/></font></fonts><fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FF102030'/></patternFill></fill></fills><borders><border/><border><bottom style='double'><color indexed='2'/></bottom></border></borders><cellStyleXfs><xf fontId='1' fillId='1' borderId='1'><alignment horizontal='right' vertical='top' wrapText='1' indent='2' textRotation='90'/></xf></cellStyleXfs><cellXfs><xf xfId='0' fontId='0' fillId='0' borderId='0' applyFont='0' applyFill='0' applyBorder='0' applyAlignment='0'><alignment wrapText='0'/></xf><xf xfId='0' fontId='0' fillId='0' borderId='0'><alignment horizontal='left' wrapText='0' indent='0' textRotation='0'/></xf></cellXfs></styleSheet>"
     let styles    = expect Xlsx.CellStyles.parse(source, ref theme)
     let inherited = styles.look(0)
     let direct    = styles.look(1)
     Swag.require(inherited.font.bold and inherited.font.size == 20 and inherited.fill == 0xFF102030)
     Swag.require(inherited.edges[3].doubleLine and inherited.edges[3].color == 0xFFFF0000)
     Swag.require(inherited.alignment.wrap and
-                 inherited.alignment.indent == 2 and
+                 inherited.alignment.indent == 2 and inherited.alignment.rotation == -90 and
                  inherited.alignment.horizontal == .Right)
     Swag.require(not direct.font.bold and direct.font.size == 11 and direct.fill == 0 and not direct.hasBorder())
     Swag.require(not direct.alignment.wrap and
-                 direct.alignment.indent == 0 and
+                 direct.alignment.indent == 0 and direct.alignment.rotation == 0 and
                  direct.alignment.horizontal == .Left)
 }
 
@@ -117,4 +117,75 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
     let themeFace = expect Pixel.FontFamily.createTypeFace("DejaVu Serif", .Regular)
     Swag.require(styles.normalFont.face == themeFace)
+}
+
+// A right-angle worksheet label keeps its ink inside the authored cell.
+#test
+{
+    let parts = [
+        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Labels' id='s'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
+        {part: "xl/styles.xml", source: """
+            <styleSheet>
+              <fonts><font/><font><sz val='11'/><color rgb='FF5F2583'/></font></fonts>
+              <cellXfs><xf/><xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='90'/></xf>
+                <xf fontId='1'><alignment horizontal='center' vertical='center' textRotation='180'/></xf>
+              </cellXfs>
+            </styleSheet>"""},
+        {part: "xl/worksheets/sheet.xml", source: """
+            <worksheet><cols><col min='1' max='2' width='17'/></cols><sheetData>
+              <row r='1' ht='93' customHeight='1'>
+                <c r='A1' s='1' t='inlineStr'><is><t>Vertical label</t></is></c>
+                <c r='B1' s='2' t='inlineStr'><is><t>Vertical label</t></is></c>
+              </row>
+            </sheetData></worksheet>"""}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref member in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = member.part
+        entry.plain.add(member.source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-worksheet-rotated-text-", ".xlsx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+
+    let workbook = expect Xlsx.Workbook.load(path)
+    Swag.require(workbook.styles.look(1).alignment.rotation == -90 and workbook.styles.look(2).alignment.rotation == 90)
+    Swag.require(not workbook.sheets[0].simplifiedStyles)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 660, height: 440)
+    let view = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap view.grid
+    let frame = host.render(window)
+    for address in [Xlsx.Address{}, Xlsx.Address{0, 1}]
+    {
+        let bounds = grid.cellRect(address, address)
+        let point = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+        var minX = Swag.S32.Max
+        var maxX = Swag.S32.Min
+        var minY = Swag.S32.Max
+        var maxY = Swag.S32.Min
+        for y in 1 until cast(s32, bounds.height - 1)
+        {
+            for x in 1 until cast(s32, bounds.width - 1)
+            {
+                let ink = frame.pixelColor(cast(s32, point.x) + x, cast(s32, point.y) + y)
+                if ink.argb == 0xFF5F2583
+                {
+                    minX = Math.min(minX, x)
+                    maxX = Math.max(maxX, x)
+                    minY = Math.min(minY, y)
+                    maxY = Math.max(maxY, y)
+                }
+            }
+        }
+
+        Swag.require(minX <= maxX and minY <= maxY)
+        Swag.require(maxY - minY > 50 and maxX - minX < 22)
+    }
 }

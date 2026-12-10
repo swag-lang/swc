@@ -241,6 +241,31 @@ impl HtmlPainter
         discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
     }
 
+    // Draws a single local CSS background image, centered and contained in its box.
+    private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
+    {
+        if style.backgroundImage == HtmlNoNode or not .images or not .renderer
+        {
+            return
+        }
+
+        let source = .layout.pool.text(style.backgroundImage)
+        let entry  = .images.fetch(source)
+        if not entry or entry.naturalSize.x <= 0 or entry.naturalSize.y <= 0
+        {
+            return
+        }
+
+        let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
+        var fitted = rect
+        fitted.width  = entry.naturalSize.x * scale
+        fitted.height = entry.naturalSize.y * scale
+        fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
+        fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale,
+                                   HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
+    }
+
     // Fills the background and strokes the borders of one box.
     private mtd paintDecorations(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, skipBackground = false)
     {
@@ -274,6 +299,11 @@ impl HtmlPainter
             {
                 .painter.fillRect(area, ground)
             }
+        }
+
+        if not skipBackground
+        {
+            .paintBackgroundImage(rect, style, alpha)
         }
 
         if style.gradient != HtmlNoNode and not skipBackground
@@ -1445,15 +1475,16 @@ impl HtmlPainter
     //
     // Boxes are placed in document coordinates and the whole tree is drawn through one offset, so
     // scrolling costs a translation rather than a relayout.
-    // Returns the box whose background the canvas takes, and that color.
+    // Returns the box whose background the canvas takes, and its painted layers.
     //
     // CSS hands the canvas the root element's background, or the body's when the root sets none,
     // and the element that gave it does not paint it again. Without that rule a page asking for a
     // white ground paints white over its own box and leaves the host's theme showing beside it.
-    mtd const canvasBackground()->{ color: Color, box: u32 }
+    mtd const canvasBackground()->{ color: Color, image: u32, box: u32 }
     {
         var result: #returntype
         result.box = HtmlNoNode
+        result.image = HtmlNoNode
 
         let document = .layout.document
         for child in document.children(0) where document.constNode(child).tag == .Html
@@ -1475,10 +1506,11 @@ impl HtmlPainter
         return result
     }
 
-    private mtd const backgroundOf(node: u32)->{ color: Color, box: u32 }
+    private mtd const backgroundOf(node: u32)->{ color: Color, image: u32, box: u32 }
     {
         var result: #returntype
         result.box = HtmlNoNode
+        result.image = HtmlNoNode
 
         let box = .layout.nodeBox.tryFind(node)
         if not box
@@ -1487,12 +1519,13 @@ impl HtmlPainter
         }
 
         let style = .layout.constStyle(.layout.constBox(box.value).style)
-        if not style.background.a or style.masked
+        if style.masked or (not style.background.a and style.backgroundImage == HtmlNoNode)
         {
             return result
         }
 
         result.color = style.background
+        result.image = style.backgroundImage
         result.box   = box.value
         return result
     }
@@ -1521,7 +1554,16 @@ impl HtmlPainter
         .canvasBox = canvas.box
         if canvas.box != HtmlNoNode
         {
-            .painter.fillRect(.canvasVisible, canvas.color)
+            if canvas.color.a
+            {
+                .painter.fillRect(.canvasVisible, canvas.color)
+            }
+
+            if canvas.image != HtmlNoNode
+            {
+                let style = .layout.constStyle(.layout.constBox(canvas.box).style)
+                .paintBackgroundImage(.canvasVisible, style, 1)
+            }
         }
 
         .paintBox(.layout.root, Math.Point{.pageSlotX, -.scrollY}, 1)

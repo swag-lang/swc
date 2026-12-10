@@ -186,7 +186,7 @@ private func scatterLabel(scale: *const ScatterScale, ratio: f64, axis: *const S
     return axis.format.code.isEmpty() ? stored : axis.format.format(stored).text
 }
 
-private func drawScatterMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2, ink: Color)
+func drawChartMarker(painter: *Painter, marker: ChartMarker, point: Math.Vector2, ink: Color)
 {
     let color = marker.color ? Color.fromArgb(marker.color) : ink
     let size = marker.size
@@ -361,13 +361,13 @@ impl WorksheetChart
                 let fx = Math.clamp(xScale.ratio(series.xValues[pointIndex]), -4, 5)
                 let fy = Math.clamp(yScale.ratio(y), -4, 5)
                 let point = Math.Vector2{plot.x + fx * plot.width, plot.bottom() - fy * plot.height}
-                if series.scatterLine and hasPrevious
+                if series.curveVisible and hasPrevious
                 {
-                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.scatterLineWidth)
+                    painter.drawLine(previous.x, previous.y, point.x, point.y, color, series.curveWidth)
                 }
                 if fx >= 0 and fx <= 1 and fy >= 0 and fy <= 1
                 {
-                    drawScatterMarker(painter, series.scatterMarker, point, color)
+                    drawChartMarker(painter, series.curveMarker, point, color)
                 }
 
                 previous = point
@@ -379,11 +379,11 @@ impl WorksheetChart
             {
                 let x = plot.right() + 12
                 let y = plot.y + plot.height * 0.5 - cast(f32, .series.count - 1) * 8 + cast(f32, index) * 16
-                if series.scatterLine
+                if series.curveVisible
                 {
-                    painter.drawLine(x, y, x + 12, y, color, series.scatterLineWidth)
+                    painter.drawLine(x, y, x + 12, y, color, series.curveWidth)
                 }
-                drawScatterMarker(painter, series.scatterMarker, {x + 6, y}, color)
+                drawChartMarker(painter, series.curveMarker, {x + 6, y}, color)
                 painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
             }
         }

@@ -347,9 +347,14 @@ using Core, Gui, Viewers
         <draw:custom-shape draw:style-name="fill" svg:x="21cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="trapezoid"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="25cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="cross"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="29cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="right-triangle"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="33cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="left-right-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="37cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="right-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="41cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="left-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="45cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="up-arrow"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="49cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="down-arrow"/></draw:custom-shape>
         """
     let drawing = expect Odg.load(odgTestPackage(body, styles))
-    Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 14)
+    Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 19)
     Swag.require(drawing.slides[0].shapes[0].triangle)
     Swag.require(drawing.slides[0].shapes[1].diamond)
     Swag.require(drawing.slides[0].shapes[2].star5)
@@ -364,6 +369,11 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].shapes[11].clipPolygon.count)
     Swag.require(drawing.slides[0].shapes[12].clipPolygon.count)
     Swag.require(drawing.slides[0].shapes[13].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[14].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[15].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[16].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[17].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[18].clipPolygon.count)
     let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,100% 100%,0 100%)"))
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,61% 35%"))
@@ -374,6 +384,24 @@ using Core, Gui, Viewers
     let stroked = expect Odg.load(strokedPath)
     Swag.require(stroked.slides[0].simplified and stroked.slides[0].shapes[0].unsupported)
     Swag.require(Utf8.contains(stroked.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+}
+
+// LibreOffice-authored flat XML arrows retain their normalized filled outlines.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.arrows.fodg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 5)
+    Swag.require(not drawing.slides[0].simplified)
+    for shape, index in drawing.slides[0].shapes
+    {
+        Swag.require(not shape.unsupported and shape.clipPolygon.count)
+        let expected = index == 0 ? "0 50%,20% 0,20% 25%,80% 25%,80% 0,100% 50%,80% 100%,80% 75%,20% 75%,20% 100%" :
+                       index == 1 ? "0 25%,75% 25%,75% 0,100% 50%,75% 100%,75% 75%,0 75%" :
+                       index == 2 ? "100% 25%,25% 25%,25% 0,0 50%,25% 100%,25% 75%,100% 75%" :
+                       index == 3 ? "25% 100%,25% 25%,0 25%,50% 0,100% 25%,75% 25%,75% 100%" :
+                                    "25% 0,75% 0,75% 75%,100% 75%,50% 100%,0 75%,25% 75%"
+        Swag.require(shape.clipPolygon == expected)
+    }
 }
 
 // SVG-only flat drawings use an omission marker when no safe raster fallback is available.

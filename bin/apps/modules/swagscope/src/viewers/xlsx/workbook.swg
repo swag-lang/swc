@@ -457,7 +457,7 @@ impl Workbook
         var hasDataBars    = false
         let hasPivotCaches = Utf8.contains(source, "pivotCache")
         var pivotStyles: PivotStyleCatalog
-        if hasPivotCaches and Utf8.contains(styleSource, "tableStyle")
+        if hasPivotCaches
         {
             barColors = try CellColors.parse(styleSource, ref theme)
             differential = readDifferentialStyles(styleSource, ref barColors)
@@ -487,7 +487,7 @@ impl Workbook
             {
                 sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}
                 sheet.validatePivotGroups()
-                sheet.bindPivotStyles(ref pivotStyles)
+                sheet.bindPivotStyles(ref pivotStyles, ref barColors)
             }
             if Utf8.contains(source, "conditionalFormatting")
             {

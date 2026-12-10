@@ -363,3 +363,29 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == sample.color)
     }
 }
+
+// A built-in style resolves against each workbook's theme and is cached within that workbook.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    theme.colors[4] = "FF0000"
+    let red = expect Xlsx.CellColors.parse("", ref theme)
+    theme.colors[4] = "0000FF"
+    let blue = expect Xlsx.CellColors.parse("", ref theme)
+    var first: Xlsx.PivotStyleCatalog
+    var second: Xlsx.PivotStyleCatalog
+    let warm = first.resolve("PivotStyleLight16", ref red)
+    let cool = second.resolve("PivotStyleLight16", ref blue)
+    Swag.require(warm.name == "PivotStyleLight16" and warm.elements.count >= 6 and cool.elements.count == warm.elements.count)
+    var checked = false
+    for ref item, index in warm.elements where item.part == .Header
+    {
+        Swag.require(item.format.fill == 0xFFFFCCCC and item.format.edges[3].color == 0xFFFF6666,
+                     Format.toString("Header fill % and border %", item.format.fill, item.format.edges[3].color))
+        Swag.require(cool.elements[index].format.fill == 0xFFCCCCFF and item.format.bold == 1)
+        checked = true
+    }
+
+    discard first.resolve("PivotStyleLight16", ref red)
+    Swag.require(checked and first.styles.count == 1 and second.styles.count == 1)
+}

@@ -36,6 +36,7 @@ struct Grid
     validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
+    richText:             [..] const CellRichText = []
     pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
     sigFilterChanged:     SigArray!{func||(*Wnd)}
@@ -872,6 +873,8 @@ impl Grid
         }
 
         let text = raw[until count]
+        let richIndex = hasFormat ? Swag.U32.Max : sheet.richCellIndex(address)
+        let rich = richIndex < .richText.count ? ref .richText[richIndex] : null
         if not look.alignment.wrap and not cell.numeric and
            (Utf8.contains(text, '\n'_u8) or Utf8.contains(text, '\r'_u8) or Utf8.contains(text, '\t'_u8))
         {
@@ -882,11 +885,11 @@ impl Grid
                 inlineText[index] = value == '\n' or value == '\r' or value == '\t' ? ' '_u8 : value
             }
 
-            .scratch.set(cast(string, inlineText[until count]))
+            .setCellText(cast(string, inlineText[until count]), rich, ref look.font)
         }
         else
         {
-            .scratch.set(text)
+            .setCellText(text, rich, ref look.font)
         }
         if count < raw.count
         {
@@ -947,14 +950,21 @@ impl Grid
         }
 
         .scratch.compute()
-        for ref chunk in .scratch.chunks
-        {
-            chunk.under = look.font.doubleUnderline ? .DoubleUnderline :
-                          look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
-        }
-
         var format: RichStringFormat
-        format.font.regular = font
+        if rich
+        {
+            format.font = cellRunFamily(ref look.font, .theme(), fontCache)
+        }
+        else
+        {
+            for ref chunk in .scratch.chunks
+            {
+                chunk.under = look.font.doubleUnderline ? .DoubleUnderline :
+                              look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
+            }
+
+            format.font.regular = font
+        }
         format.palette[0]   = Color.fromArgb(look.font.color)
         format.flags        = .Clip
         if look.alignment.wrap
@@ -997,6 +1007,18 @@ impl Grid
         }
 
         painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+    }
+
+    private mtd setCellText(text: string, rich: maybe *const CellRichText, font: *const CellFont)
+    {
+        if rich
+        {
+            rich.setString(ref .scratch, text, font)
+        }
+        else
+        {
+            .scratch.set(text)
+        }
     }
 
     // Default rules are centered on cell edges. Cover their stroke before drawing authored borders.

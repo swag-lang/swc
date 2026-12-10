@@ -263,7 +263,7 @@ private impl Panel
         {
             var style = HtmlStyle.theme()
             style.maxContentWidth = 680
-            with .view = HtmlView.createText(me, sheet.readingHtml(.showHiddenRanges), style)
+            with .view = HtmlView.createText(me, sheet.readingHtml(.showHiddenRanges, .workbook.richText.toSlice()), style)
             {
                 .dockStyle = .Center
                 .margin    = {.themeMetrics().floating_Inset, 0, .themeMetrics().floating_Inset, 0}
@@ -280,6 +280,7 @@ private impl Panel
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.validationSheets = .workbook.sheets.toSlice()
+            .grid.richText = .workbook.richText.toSlice()
             .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
             .grid.sigPivotPage += func|view = me|(_, index, choices, edited) { view.requestPivotPage(view.sheet, index, choices, edited) }
             .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }

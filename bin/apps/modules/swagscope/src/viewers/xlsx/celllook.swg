@@ -49,6 +49,7 @@ impl CellFont
             {
             case "calibri": .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
             case "arial":   .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
+            case "times new roman": .face = catch FontFamily.createTypeFace("Liberation Serif", style) orelse null
             }
         }
     }

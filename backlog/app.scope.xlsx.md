@@ -136,9 +136,18 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.007 — Preserve styled runs within worksheet strings
 
-- On the `Home` sheet, the words Worksheet and Home have bold runs in the saved strings.
-  Calc shows the emphasis. Scope displays the entire cell in one style.
+- On the `Home` sheet, Scope and Calc now show Worksheet and Home in bold within their
+  surrounding regular text. The regression covers shared and inline strings, multibyte
+  characters, and the same emphasis in the text view.
   [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-- The `Exp1!A26` footnote italicizes Recte within the cell. Check this run and the adjacent plain
-  text when comparing the readers.
+- The `Exp1!A26` footnote italicizes Recte while leaving the adjacent text upright.
+  On Linux, Scope uses Liberation Serif when Times New Roman is unavailable.
   [Tables.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/Tables.xlsx)
+
+### app.scope.xlsx.008 — Render anchored worksheet shapes
+
+- On `Home`, Scope leaves the title and the labels in the Worksheet column blank. Calc draws
+  17 saved text shapes. The workbook includes rounded title and navigation shapes, worksheet
+  anchors and links to named tabs.
+  [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+- Compare the saved labels, anchors and internal navigation against Calc.

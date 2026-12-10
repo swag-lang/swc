@@ -18,6 +18,7 @@ struct Workbook
     styles:         CellStyles
     formats:        CellFormats
     sheets:         Array!{Sheet}
+    richText:       Array!{CellRichText}
     activeSheet:    u64
     hiddenSheets:   u64
     cells:          u64
@@ -70,7 +71,13 @@ private func readSheets(source: string, relations: [..] const Package.Relationsh
     return result
 }
 
-private func readSharedStrings(source: string)->Array!{String} fail
+private struct SharedStrings
+{
+    values: Array!{String}
+    rich:   HashTable!{u64, u32}
+}
+
+private func readSharedStrings(source: string, formats: *Array!{CellRichText})->SharedStrings fail
 {
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
@@ -78,6 +85,9 @@ private func readSharedStrings(source: string)->Array!{String} fail
     var value:  String
     var inItem = false
     var inText = false
+    var inRun  = false
+    var run: CellTextRun
+    var rich: CellRichText
     while scan.next(ref token)
     {
         if token.kind == .Start
@@ -85,23 +95,48 @@ private func readSharedStrings(source: string)->Array!{String} fail
             if token.isElement("si")
             {
                 value.clear()
-                inItem = true
+                inItem = not token.empty
+                if token.empty
+                {
+                    result.values.add(value)
+                }
             }
             else if inItem and token.isElement("t")
             {
-                inText = true
+                inText = not token.empty
+            }
+            else if inItem and token.isElement("r") and not token.empty
+            {
+                inRun = true
+                run = {first: value.count}
+            }
+            else if inRun and token.isElement("rPr") and not token.empty
+            {
+                readCellRunProperties(ref run, ref scan)
             }
         }
         else if token.kind == .End
         {
             if token.isElement("si")
             {
-                result.add(value)
+                if not rich.runs.isEmpty()
+                {
+                    discard result.rich.add(result.values.count, cast(u32, formats.count))
+                    formats.add(#move rich)
+                    rich = {}
+                }
+
+                result.values.add(value)
                 inItem = false
             }
             else if token.isElement("t")
             {
                 inText = false
+            }
+            else if inRun and token.isElement("r")
+            {
+                rich.addRun(run, value.count)
+                inRun = false
             }
         }
         else if inItem and inText
@@ -118,9 +153,10 @@ private func readSharedStrings(source: string)->Array!{String} fail
     return result
 }
 
-private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
+private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, numeric = true, formula: string = "", inlineRich = Swag.U32.Max) fail
 {
     var display = value
+    var richIndex = inlineRich
     var formatted: String
     var calendarDate = kind == "d"
     var general = false
@@ -128,12 +164,13 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     if kind == "s"
     {
         let index = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{texts().err_Invalid} }
-        if index >= shared.count
+        if index >= shared.values.count
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        display = shared[index]
+        display = shared.values[index]
+        richIndex = shared.rich.getOrDefault(index, Swag.U32.Max)
     }
     else if kind == "b"
     {
@@ -154,6 +191,12 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     if display.count > 1024 * 1024 or formula.count > 64 * 1024
     {
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+    }
+
+    if richIndex != Swag.U32.Max
+    {
+        result.richCells.add({{row.index, column}, richIndex})
+        result.readingBytes += 2 * #sizeof(RichCellReference)
     }
 
     result.cells        += 1
@@ -180,7 +223,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
                        formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean, general: general})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults)->String fail
+private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText})->String fail
 {
     var scan           = Package.Scanner.create(source)
     var token:   Package.Token
@@ -189,6 +232,9 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     var inCell         = false
     var inValue        = false
     var inInlineText   = false
+    var inInlineRun    = false
+    var inlineRun: CellTextRun
+    var inlineStyle: CellRichText
     var inFormula      = false
     var hasFormula     = false
     var hasCachedValue = false
@@ -293,7 +339,16 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
             }
             else if inCell and token.isElement("t")
             {
-                inInlineText = true
+                inInlineText = not token.empty
+            }
+            else if inCell and kind == "inlineStr" and token.isElement("r") and not token.empty
+            {
+                inlineRun = {first: value.count}
+                inInlineRun = true
+            }
+            else if inInlineRun and token.isElement("rPr") and not token.empty
+            {
+                readCellRunProperties(ref inlineRun, ref scan)
             }
         }
         else if token.kind == .End
@@ -309,6 +364,11 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
             else if token.isElement("t")
             {
                 inInlineText = false
+            }
+            else if inInlineRun and token.isElement("r")
+            {
+                inlineStyle.addRun(inlineRun, value.count)
+                inInlineRun = false
             }
             else if token.isElement("c")
             {
@@ -326,8 +386,21 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                     }
                 }
 
+                var inlineRich = Swag.U32.Max
+                if not inlineStyle.runs.isEmpty()
+                {
+                    if kind == "inlineStr"
+                    {
+                        inlineRich = cast(u32, richText.count)
+                        result.readingBytes += inlineStyle.readingBytes()
+                        richText.add(#move inlineStyle)
+                    }
+
+                    inlineStyle = {}
+                }
+
                 try appendCell(result, ref row, cast(u32, nextColumn), value, kind, shared, formats, style,
-                               numeric: not hasFormula or hasCachedValue, formula: formula)
+                               numeric: not hasFormula or hasCachedValue, formula: formula, inlineRich: inlineRich)
                 nextColumn += 1
                 inCell     = false
             }
@@ -412,7 +485,8 @@ impl Workbook
         }
 
         theme.read(try parts.text(themePath, required: false))
-        var shared: Array!{String}
+        var result: #returntype
+        var shared: SharedStrings
         var sharedPath = Package.relationshipPath(relations.toSlice(), "/sharedStrings")
         if sharedPath.isEmpty()
         {
@@ -421,10 +495,9 @@ impl Workbook
 
         if archive.tryFindEntry(sharedPath)
         {
-            shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max))
+            shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max), ref result.richText)
         }
 
-        var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
         let digitWidth     = maximumDigitWidth(ref result.styles.normalFont)
@@ -440,6 +513,17 @@ impl Workbook
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
         var modelBudget   = memory.valid ? memory.bytes / 4 : Swag.U64.Max
+        for ref text in result.richText
+        {
+            let bytes = text.readingBytes()
+            if bytes > modelBudget
+            {
+                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            }
+
+            modelBudget -= bytes
+        }
+
         var pictureBudget = 64 * 1024 * 1024_u64
         for ref reference in sheets
         {
@@ -449,7 +533,7 @@ impl Workbook
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
             let source = try parts.text(reference.path, limit: Swag.U64.Max)
             let defaults = try SheetStyleDefaults.parse(source)
-            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults)
+            reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults, ref result.richText)
 
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}

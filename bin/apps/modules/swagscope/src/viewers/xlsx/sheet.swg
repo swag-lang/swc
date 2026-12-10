@@ -185,6 +185,7 @@ struct Sheet
     tableFilters:     Array!{WorksheetFilter}
     structuredTables: Array!{StructuredTable}
     validationLists:  Array!{ValidationList}
+    richCells:        Array!{RichCellReference}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64
@@ -287,7 +288,7 @@ impl Sheet
     mtd const canReadAsText()->bool => .readingBytes <= 32 * 1024 * 1024
 
     // A theme-aware reflow remains available when the authored grid is not the desired reading mode.
-    mtd const readingHtml(includeHidden = false)->String
+    mtd const readingHtml(includeHidden = false, richText: [..] const CellRichText = [])->String
     {
         var html: String = "<html><body>"
         if .omittedFormats
@@ -331,7 +332,16 @@ impl Sheet
                 }
 
                 html += cell.numeric ? "<td style=\"text-align:right;padding-right:8px\">" : "<td>"
-                Package.appendHtmlEscaped(ref html, cell.text)
+                let rich = .richCellIndex({row.index, cell.column})
+                if rich < richText.count
+                {
+                    richText[rich].appendHtml(ref html, cell.text)
+                }
+                else
+                {
+                    Package.appendHtmlEscaped(ref html, cell.text)
+                }
+
                 html += "</td>"
             }
 

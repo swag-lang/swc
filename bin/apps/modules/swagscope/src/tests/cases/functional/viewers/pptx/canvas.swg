@@ -62,6 +62,14 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(deck.slides.count == 97)
     Swag.require(Utf8.contains(deck.slides[8].title, "Notion of a Cluster"))
     Swag.require(Utf8.contains(deck.slides[8].readingHtml(), "How many clusters?"))
+    var hasSerifCaption = false
+    for shape in deck.slides[8].shapes where Utf8.contains(shape.plainText, "How many clusters?")
+    {
+        hasSerifCaption = Utf8.contains(shape.html, "font-family:'Times New Roman';") and
+                          Utf8.contains(shape.html, "font-size:")
+    }
+
+    Swag.require(hasSerifCaption)
     var hasDiamond = false
     var hasTriangle = false
     var hasStar = false

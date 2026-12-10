@@ -20,13 +20,14 @@ private struct RunStyle
     strike:    bool
     size:      u32
     color:     String
+    family:    String
 }
 
 private impl RunStyle
 {
     mtd append(paragraph, run: *String, pageWidth: f32, readerStyle: bool)
     {
-        if not readerStyle and (.size or not .color.isEmpty())
+        if not readerStyle and (.size or not .color.isEmpty() or not .family.isEmpty())
         {
             deref paragraph += "<span style=\""
             if .size
@@ -38,6 +39,11 @@ private impl RunStyle
             if not .color.isEmpty()
             {
                 deref paragraph += Format.toString("color:#%;", .color)
+            }
+
+            if not .family.isEmpty()
+            {
+                deref paragraph += Format.toString("font-family:'%';", .family)
             }
 
             deref paragraph += "\">"
@@ -84,7 +90,7 @@ private impl RunStyle
             deref paragraph += "</b>"
         }
 
-        if not readerStyle and (.size or not .color.isEmpty())
+        if not readerStyle and (.size or not .color.isEmpty() or not .family.isEmpty())
         {
             deref paragraph += "</span>"
         }
@@ -251,6 +257,14 @@ impl SlideText
                 else if inRunProperties and token.isElement("solidFill")
                 {
                     inRunFill = not token.empty
+                }
+                else if inRunProperties and (token.isElement("latin") or token.isElement("cs"))
+                {
+                    let family = theme.fontFamily(token.attribute("typeface") orelse "")
+                    if token.isElement("latin") or runStyle.family.isEmpty()
+                    {
+                        runStyle.family = family
+                    }
                 }
                 else if inRunFill and (token.isElement("srgbClr") or token.isElement("schemeClr"))
                 {

@@ -38,6 +38,35 @@ impl SlideTheme
         return .office.color(scheme)
     }
 
+    mtd const fontFamily(value: string)->String
+    {
+        var name = value
+        if Utf8.startsWith(value, "+mj-")
+        {
+            name = .office.majorFont.toString()
+        }
+        else if Utf8.startsWith(value, "+mn-")
+        {
+            name = .office.minorFont.toString()
+        }
+
+        if name.count > 256
+        {
+            return {}
+        }
+
+        for byte in name where byte < 128 and
+                               not Latin1.isLetterOrDigit(byte) and
+                               byte != ' '_u8 and
+                               byte != '-'_u8 and
+                               byte != '.'_u8
+        {
+            return {}
+        }
+
+        return String.from(name)
+    }
+
     // Applies a DrawingML tint or shade to an RGB color. `value` uses OOXML's 100000 scale.
     mtd const transformColor(color: string, value: u32, tint: bool)->String
     {

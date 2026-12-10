@@ -82,15 +82,20 @@ EPUB book navigation, layout, and reading position.
   defines. Readium's [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
   alone. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
-  also document fixed-layout and mixed-layout improvements. Any restored
-  position belongs to Swag's app-owned state and must never be written back to
-  the EPUB.
+  also document fixed-layout and mixed-layout improvements. The shared CSS parser ignores
+  `@font-face`, and HTML style resolution only selects system font families, so EPUB-declared
+  embedded fonts currently fall back to a system face. The EPUB package spec's manifest declares
+  font resources like other publication resources; supporting them needs safe package-root loading,
+  the formats and obfuscation rules EPUB allows, and a stable lifetime for loaded faces. Any restored
+  position belongs to Swag's app-owned state and must never be written back to the EPUB.
 - Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine
   order, chapter links, search and resume mappings. Cover LTR/RTL, solo covers, odd trailing pages,
   mixed reflow/fixed boundaries and deep links with tests and goldens. Follow with local
   `background-image:url(...)` rendering after preserving the stylesheet-relative URL base and package
-  root boundary; keep the image-loading path offline. Keep EPUB bytes read-only; do not add editing or
-  speech features.
+  root boundary; keep the image-loading path offline. Then audit `@font-face` support against EPUB
+  font resource requirements and add licensed embedded-font fixtures, package-root escape tests, and
+  deterministic rendering goldens for supported formats. Keep EPUB bytes read-only; do not add editing
+  or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

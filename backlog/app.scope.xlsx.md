@@ -113,8 +113,13 @@ Reading and inspecting Excel workbooks in XLSX format.
   `Simple Monthly Budget` style for the income and expenses tables. Scope reads its workbook
   definitions and keeps directly authored fonts, fills and borders. Styles apply to tables
   without an AutoFilter and to sparse cells inside the table range.
-- Next: compare per-column differential formats and table styles with a reference that renders
-  those formats. The information view identifies named styles with omitted formatting.
+- Per-column differential formats remain open. BookTour's Bike Rating table stores centering in
+  the data column DXFs and repeats it in the cell XF. Its Sales table stores the dollar format in
+  data and totals column DXFs and repeats it in the cell XF. Those two sheets already show these
+  properties through cell styles. The `tableStyle.xlsx` example saves a distinct totals DXF for
+  each column of `B2:E7`. Use a case where the table definition supplies formatting on its own
+  to validate precedence and appearance. The information view identifies named styles with
+  omitted formatting.
 - Done when: table-specific appearance matches its saved style and any omitted effects are reported.
 
 ### app.scope.xlsx.005 — Expose worksheet data validation
@@ -281,3 +286,19 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Ctrl-clicking UPDATE FLAG at `KYC!B3` opens `KYC Update Type!A1` in Scope and Calc. Scope also
   supports Ctrl+Enter from the grid and the Follow Cell Link command. Tests cover a multi-cell link,
   a web link, a disallowed local file target and navigation to the last worksheet column.
+
+### app.scope.xlsx.024 — Honor chart legends below the plot and saved automatic titles
+
+- On [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx), both readers show Y as the automatic chart title and center the blue Y legend below the axes.
+  Scope previously omitted the title and drew the legend on the right. The horizontal axis still
+  ends at 1 in Scope and 1.2 in Calc when the workbook leaves the upper bound automatic.
+- The regression paints both bottom legend markers and checks automatic titles when explicitly
+  enabled or deleted. Legends save room for the plot and wrap by series name. Other cartesian
+  legend positions and overlays remain open.
+
+### app.scope.xlsx.025 — Accept integer frozen panes stored as decimal numbers
+
+- The original [65016.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/65016.xlsx) saves `ySplit="2.0"` on Splits. Scope previously rejected the workbook and now keeps rows 1 and 2
+  pinned when the body scrolls past row 30, as in Calc. The regression checks both decimal split
+  axes, the frozen active pane and the scrolling origin. The workbook's separate chart provides no
+  series values. Calc draws an empty value axis there and Scope leaves that chart area blank.

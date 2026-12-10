@@ -16,7 +16,10 @@ EPUB book navigation, layout, and reading position.
   expression choices apply to either scope. Search jumps within the current chapter now add the
   passage left behind to Back/Forward history, just as cross-chapter jumps do. Chapters larger
   than 32 MiB or unreadable chapters are skipped with an explanation. The reader plays
-  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments. A single
+  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments, but does
+  not paint an active-cue highlight. Thorium 3.5.0 release notes list configurable highlight styles
+  for authored Media Overlays; Swag's open gap is that visual cue marking, without synthesized
+  speech. A single
   return bookmark and the Back/Forward history last only while the book is open. EPUB 3 landmarks
   now appear separately from the table of contents in the book outline and open bound spine
   destinations. Marked local footnote and endnote references open only manifest-listed non-spine
@@ -36,9 +39,13 @@ EPUB book navigation, layout, and reading position.
   outline and open their spine fragments; the outline's generic fragment matching can mark them
   while reading. EPUB 2/3 parser tests cover labels, local and external destinations and chapter
   binding; a complete EPUB viewer fixture covers the labels and destination. The EPUB declarations
-  do not currently drive a dedicated print-page control.
-- Next: compare the print-page list and active marking against competing readers and decide whether
-  the existing outline is sufficient or a dedicated navigation affordance is needed.
+  do not currently drive a dedicated print-page control. Thorium's
+  [reading-location events](https://github.com/edrlab/thorium-reader/blob/009e66a1c7d429e5be009ead25f4261e3f604a9e/src/r2-xxx-js/r2-navigator-js/electron/common/events.ts)
+  also report the nearest `epub:type="pagebreak"` or `role="doc-pagebreak"`; Swag currently relies
+  on `page-list` entries and does not read those inline page-break markers.
+- Next: compare the print-page list, inline page-break markers and active marking against competing
+  readers and decide whether the existing outline is sufficient or a dedicated navigation
+  affordance is needed.
   Visually track the active text fragment during authored Media Overlay playback. Investigate
   resource-aware lazy extraction separately; only defer package members after relative CSS, image,
   font and footnote dependencies can be resolved safely.
@@ -93,9 +100,12 @@ EPUB book navigation, layout, and reading position.
   `rendition:orientation`, plus each spine item's `page-spread-left/right/center` hint. Parser
   fixtures cover text and attribute metadata, RTL progression, and conflicting side hints; the
   pure planner pairs hinted fixed pages by progression and declared spread preference. Tests cover
-  LTR/RTL ordering, disabled/portrait spreads, reflowable boundaries, centered pages and odd tails.
-  The panel does not yet render pairs or identify solo covers. Readium has a fixed two-page
-  spread model, while this reader still presents one spine item at a time. The [EPUB 3.2 package
+  LTR/RTL ordering, disabled/portrait spreads, reflowable boundaries, centered pages, odd tails and
+  the first unhinted fixed page centered alone. The panel does not yet render pairs. Readium has a
+  fixed two-page spread model: consecutive fixed resources pair as `left,right` in LTR and
+  `right,left` in RTL, and its default first unhinted fixed resource is centered alone. This reader
+  still presents one spine item at a time. The [EPUB
+  3.2 package
   specification](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
   defines this metadata. Readium's
   [EPUBSpread](https://github.com/readium/swift-toolkit/blob/develop/Sources/Navigator/EPUB/EPUBSpread.swift)
@@ -115,9 +125,8 @@ EPUB book navigation, layout, and reading position.
   placement, so vertical CJK EPUB typography cannot currently follow the [CSS Writing Modes 3
   model](https://www.w3.org/TR/css-writing-modes-3/).
 - Next: integrate the planner into a separate left/right display pair while keeping search,
-  navigation, resume and history tied to logical spine positions. Resolve solo-cover detection and
-  per-spine rendition refinements, then cover forced landscape, cover pages, and deep links with
-  tests and goldens. Extend
+  navigation, resume and history tied to logical spine positions. Add a first-page offset preference,
+  read per-spine rendition refinements, and cover deep links with tests and goldens. Extend
   CSS background images with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
   package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
   `@font-face` support against EPUB

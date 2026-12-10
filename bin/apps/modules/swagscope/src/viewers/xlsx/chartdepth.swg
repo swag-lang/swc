@@ -90,7 +90,7 @@ impl WorksheetChart
                 maximum = Math.max(maximum, value)
             }
 
-            if .legend
+            if .legendOnRight()
             {
                 legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
             }
@@ -195,15 +195,13 @@ impl WorksheetChart
             paintRibbon(painter, ref projection, values, count, low, high, front, front + depthSlot * 0.64, brush, series)
         }
 
-        if .legend
+        if .legendOnRight()
         {
-            for ref series, index in .series
+            for index in .series.count
             {
                 let x = plot.right() + 8
                 let y = plot.vertCenter() - cast(f32, .series.count - 1) * 8 + cast(f32, index) * 16
-                let color = Color.fromArgb(series.color ? series.color : ChartSeriesColors[index])
-                painter.fillRect(x, y - 4, 12, 8, color)
-                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+                .paintLegendEntry(painter, labelFont, index, x, y, ink)
             }
         }
     }

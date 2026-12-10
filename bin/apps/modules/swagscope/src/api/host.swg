@@ -32,6 +32,9 @@ alias ReportChromeChanged = func(*Wnd)
 // Notifies the host that [[Viewer.LifecycleApi.isLoading]] may now answer differently.
 alias ReportLoadingChanged = func(*Wnd)
 
+// Notifies the host that the active document query must be rerun against changed visible content.
+alias ReportSearchChanged = func(*Wnd)
+
 // Requests a neighboring file when a plugin assigns meaning to that direction.
 alias NavigateFile = func(*Wnd, s32)
 
@@ -77,6 +80,7 @@ struct HostServices
         reportInformationChanged: maybe ReportInformationChanged     // Describes an open information sheet again.
         reportChromeChanged:      maybe ReportChromeChanged          // Requests another contributed-group layout pass.
         reportLoadingChanged:     maybe ReportLoadingChanged         // Notifies the host of changed loading state.
+        reportSearchChanged:      maybe ReportSearchChanged          // Refreshes an active search after visible content changes.
         navigateFile:             maybe NavigateFile                 // Requests a neighboring file by signed direction.
         reportFinished:           maybe ReportFinished               // Reports the end of a file that has one, and learns what follows.
         reportShown:              maybe ReportShown                  // Reports content with no end of its own, for a slideshow to time.
@@ -118,6 +122,15 @@ impl HostServices
         if .reportLoadingChanged
         {
             .reportLoadingChanged(view)
+        }
+    }
+
+    // Requests fresh results while keeping the reader's viewport in place.
+    mtd searchChanged(view: *Wnd)
+    {
+        if .reportSearchChanged
+        {
+            .reportSearchChanged(view)
         }
     }
 

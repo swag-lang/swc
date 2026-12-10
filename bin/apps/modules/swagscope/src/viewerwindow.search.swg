@@ -353,7 +353,15 @@ impl ViewerWindow
             options.expression = ref expression
         }
 
-        return instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
+        let complete = instance.collectMatches!(.searchQuery, options, ref .searchProgress, ref .searchMatches)
+        if .searchMatches.count > SearchMatchLimit
+        {
+            .searchMatches.resize(SearchMatchLimit)
+            .searchMatchesCapped = true
+            return true
+        }
+
+        return complete
     }
 
     // Comes back to a viewer still reading its document from the search timer.

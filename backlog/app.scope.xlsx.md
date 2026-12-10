@@ -21,16 +21,17 @@ Reading and inspecting Excel workbooks in XLSX format.
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
   confirm this precedence. Unsaved blank regions still have no inherited paint. Exact named
-  font matching, filters, comments
-  and charts remain absent. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
+  font matching, comments and charts remain absent. Saved filters using custom comparisons or
+  date groups retain their saved row visibility. [Excel's frozen panes](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns)
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
 - Next: use a workbook with visible charts to preserve its saved grid
   behavior and display a bounded chart from stored values. Extend inherited blank-cell paint,
-  named font matching, rectangular selection, sheet-qualified addresses and sheet-wide search
-  with producer fixtures. Cover conditional number formats, fractions, scientific notation and
-  localized dates, and keep unsupported codes explicit.
+  named font matching, rectangular selection and sheet-qualified addresses with producer fixtures.
+  Cover conditional number formats, fractions, scientific notation and localized dates. Add a
+  producer fixture with custom comparison or date-group filters to restore editable criteria. Keep
+  unsupported codes explicit.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.

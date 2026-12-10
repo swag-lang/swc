@@ -119,6 +119,8 @@ struct Sheet
     rows:             Array!{Row}
     columns:          Array!{Column}
     merges:           Array!{MergedCells}
+    pictures:         Array!{WorksheetPicture}
+    autoFilter:       WorksheetFilter
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64
@@ -225,7 +227,7 @@ impl Sheet
         }
 
         html += "</tr>"
-        for row in .rows where includeHidden or not row.hidden
+        for ref row in .rows where (includeHidden or not row.hidden) and .autoFilter.accepts(row.index, row)
         {
             html += Format.toString("<tr><th style=\"padding-right:8px\">%</th>", row.index + 1)
             var nextColumn = 0_u32

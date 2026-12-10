@@ -27,7 +27,9 @@ struct Grid
     hovering:             bool
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
+    pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
+    sigFilterChanged:     SigArray!{func||(*Wnd)}
 }
 
 impl Grid
@@ -74,10 +76,12 @@ impl Grid
         {
             var height = sheet.defaultRowHeight
             var hidden = false
+            var row: maybe *const Row
             if actualRow < sheet.rows.count and sheet.rows[actualRow].index == index
             {
-                height    = sheet.rows[actualRow].height
-                hidden    = sheet.rows[actualRow].hidden
+                row       = ref sheet.rows[actualRow]
+                height    = row.height
+                hidden    = row.hidden
                 actualRow += 1
             }
 
@@ -86,7 +90,8 @@ impl Grid
                 height = Math.max(sheet.defaultRowHeight, 20)
             }
 
-            .rowOffsets[index + 1] = .rowOffsets[index] + ((.showHidden or not hidden) ? cast(f64, height) : 0)
+            let visible = (.showHidden or not hidden) and sheet.autoFilter.accepts(index, row)
+            .rowOffsets[index + 1] = .rowOffsets[index] + (visible ? cast(f64, height) : 0)
         }
 
         .originY = .frozenOffset()
@@ -97,7 +102,8 @@ impl Grid
 
     mtd totalHeight()->f64 => .rowOffsets.isEmpty() ? 0 : .rowOffsets.back()
     mtd totalWidth()->f32  => .columnOffsets.isEmpty() ? 0 : .columnOffsets.back()
-    mtd maxOrigin()->f64   => Math.max(Math.max(.totalHeight() + HeaderHeight - .clientRect().height, 0), .frozenOffset())
+    mtd bodyHeight()->f64  => Math.max(cast(f64, .clientRect().height - HeaderHeight) - .frozenOffset(), 0)
+    mtd maxOrigin()->f64   => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
 
     mtd frozenOffset()->f64
     {
@@ -141,7 +147,7 @@ impl Grid
         .syncing = true
         defer .syncing = false
         .originY = Math.clamp(.originY, .frozenOffset(), .maxOrigin())
-        let span = cast(f32, Math.min(.totalHeight() + HeaderHeight, cast(f64, ScrollSpan)))
+        let span = cast(f32, Math.min(.totalHeight() + HeaderHeight + .frozenOffset(), cast(f64, ScrollSpan)))
         .scroll.setScrollSize(.totalWidth() + HeaderWidth, span)
         .originX = Math.clamp(.originX, .frozenWidth(), .maxOriginX())
         let usable = Math.max(span - .clientRect().height, 0)
@@ -412,15 +418,107 @@ impl Grid
         }
     }
 
-    mtd drawCell(painter: *Painter, rect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32)
+    // Returns the run of empty, visually compatible cells into which a label may extend.
+    // The label keeps its authored alignment inside its own cell, including in a frozen pane.
+    mtd textOverflow(cells: [..] const Cell, position: u64, row: u32)->Math.Rectangle
     {
+        let cell = ref cells[position]
+        let rect = .cellRect({row, cell.column}, {row, cell.column})
+        let look = .styles.look(cell.style)
+        if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or look.alignment.wrap or look.alignment.indent or look.hasBorder()
+        {
+            return rect
+        }
+
+        let sheet = unwrap .sheet
+        let first = .frozenColumn(cell.column) ? 0 : sheet.frozenColumns
+        let end   = .frozenColumn(cell.column) ? sheet.frozenColumns : cast(u32, sheet.columns.count)
+        var left  = cell.column
+        var right = cell.column
+        var previous = position
+        while left > first
+        {
+            let candidate = left - 1
+            let neighbor  = previous and cells[previous - 1].column == candidate ? ref cells[previous - 1] : null
+            if not .canOverflowInto(neighbor, look.fill, row, candidate)
+            {
+                break
+            }
+
+            left = candidate
+            if neighbor
+            {
+                previous -= 1
+            }
+        }
+
+        var next = position + 1
+        while right + 1 < end
+        {
+            let candidate = right + 1
+            let neighbor  = next < cells.count and cells[next].column == candidate ? ref cells[next] : null
+            if not .canOverflowInto(neighbor, look.fill, row, candidate)
+            {
+                break
+            }
+
+            right = candidate
+            if neighbor
+            {
+                next += 1
+            }
+        }
+
+        var bounds = .cellRect({row, left}, {row, right})
+        if right + 1 == end and end == sheet.columns.count and not look.fill
+        {
+            bounds.width = Math.max(bounds.width, .clientRect().width - bounds.x)
+        }
+
+        return bounds
+    }
+
+    private mtd canOverflowInto(neighbor: maybe *const Cell, fill, row, column: u32)->bool
+    {
+        if neighbor
+        {
+            let look = .styles.look(neighbor.style)
+            return not neighbor.text.count and not neighbor.formula.count and
+                   neighbor.merge == Swag.U32.Max and look.fill == fill and not look.hasBorder()
+        }
+
+        if fill
+        {
+            return false
+        }
+
+        let range = .mergedRange({row, column})
+        return range.first.row == range.last.row and range.first.column == range.last.column
+    }
+
+    mtd drawCell(painter: *Painter, cellRect: Math.Rectangle, cell: *const Cell, textWidth = -1.0_f32, row: maybe *const Row = null, position = 0_u64, filterHeader = false)
+    {
+        var rect = cellRect
         if rect.width <= 0 or rect.height <= 0 or cell.covered
         {
             return
         }
 
+        let reserved = filterHeader or (row and .sheet!.autoFilter.isHeader({row.index, cell.column}))
+        if reserved
+        {
+            if rect.height >= FilterControlWidth * 2
+            {
+                rect.height -= FilterControlWidth
+            }
+            else
+            {
+                rect.width = Math.max(rect.width - FilterControlWidth, 0)
+            }
+        }
+
         let look      = .styles.look(cell.style)
-        let available = textWidth >= 0 ? textWidth : rect.width
+        let available = not reserved and textWidth >= 0 ? textWidth : rect.width
         let font      = look.font.create(.theme())
         var indent    = 0.0_f32
         if look.alignment.indent
@@ -445,7 +543,23 @@ impl Grid
             count -= 1
         }
 
-        .scratch.set(raw[until count])
+        let text = raw[until count]
+        if not look.alignment.wrap and not cell.numeric and
+           (Utf8.contains(text, '\n'_u8) or Utf8.contains(text, '\r'_u8) or Utf8.contains(text, '\t'_u8))
+        {
+            // A non-wrapped cell displays authored line breaks and tabs as inline spacing.
+            var inlineText: [4096] u8
+            for value, index in text
+            {
+                inlineText[index] = value == '\n' or value == '\r' or value == '\t' ? ' '_u8 : value
+            }
+
+            .scratch.set(cast(string, inlineText[until count]))
+        }
+        else
+        {
+            .scratch.set(text)
+        }
         if count < raw.count
         {
             .scratch.append("…")
@@ -490,9 +604,44 @@ impl Grid
             painter.fillRect(rect.x + 1, rect.y + 1, Math.max(Math.min(painted + 6, available) - 2, 0), Math.max(rect.height - 2, 0), Argb.White)
         }
 
-        let content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
+        var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
+        if row and not reserved and format.horzAlignment == .Center and not cell.numeric and not look.alignment.wrap and not .scratch.isEmpty()
+        {
+            let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
+            if painted > width
+            {
+                let overflow = .textOverflow(row.cells.toSlice(), position, row.index)
+                if overflow.width > rect.width
+                {
+                    let extra = painted - width
+                    content.x     -= extra / 2
+                    content.width += extra
+
+                    // Suppress default grid rules only where the spill actually paints text.
+                    painter.pushClippingRect(overflow)
+                    let fill = look.fill ? Color.fromArgb(look.fill) : Argb.White
+                    painter.fillRect(content.x, rect.y + 1, content.width, Math.max(rect.height - 2, 0), fill)
+                    painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+                    painter.popClippingRect()
+                    return
+                }
+            }
+        }
+
         painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+    }
+
+    // Default rules are centered on cell edges. Cover their stroke before drawing authored borders.
+    mtd paintSolidFill(painter: *Painter, rect: Math.Rectangle, fill: u32)
+    {
+        if rect.width <= 0 or rect.height <= 0
+        {
+            return
+        }
+
+        let edge = .sheet!.showGridLines ? 1.0_f32 : 0.0_f32
+        painter.fillRect(rect.x - edge, rect.y - edge, rect.width + edge * 2, rect.height + edge * 2, Color.fromArgb(fill))
     }
 
     mtd paintFills(painter: *Painter, firstRow, lastRow, firstColumn, lastColumn: u32)
@@ -511,7 +660,7 @@ impl Grid
                     let look = .styles.look(cell.style)
                     if look.fill
                     {
-                        painter.fillRect(.cellRect({row, cell.column}, {row, cell.column}), Color.fromArgb(look.fill))
+                        .paintSolidFill(painter, .cellRect({row, cell.column}, {row, cell.column}), look.fill)
                     }
                 }
             }
@@ -531,20 +680,23 @@ impl Grid
                                         range.first.column <= lastColumn
         {
             let rect = .cellRect(range.first, range.last)
-            var fill = 0xFFFFFFFF_u32
+            var fill = 0_u32
             if let cell = sheet.cellAt(range.first)
             {
-                let look = .styles.look(cell.style)
-                if look.fill
-                {
-                    fill = look.fill
-                }
+                fill = .styles.look(cell.style).fill
             }
 
-            painter.fillRect(rect, Color.fromArgb(fill))
-            if sheet.showGridLines
+            if fill
             {
-                painter.drawRect(rect, Color.fromArgb(0xFFE1E5E8))
+                .paintSolidFill(painter, rect, fill)
+            }
+            else
+            {
+                painter.fillRect(rect, Argb.White)
+                if sheet.showGridLines
+                {
+                    painter.drawRect(rect, Color.fromArgb(0xFFE1E5E8))
+                }
             }
         }
     }
@@ -636,6 +788,12 @@ impl IWnd for Grid
         case .Pressed where evt.button == .Left:
             if hit.found
             {
+                if .filterButtonRect(hit.address).contains(local)
+                {
+                    .editColumnFilter(hit.address.column)
+                    return
+                }
+
                 .selectAddress(hit.address)
             }
 
@@ -667,6 +825,12 @@ impl IWnd for Grid
         if evt.kind != .Pressed
         {
             evt.accepted = false
+            return
+        }
+
+        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .sheet!.autoFilter.isHeader(.selected)
+        {
+            .editColumnFilter(.selected.column)
             return
         }
 
@@ -704,7 +868,7 @@ impl IWnd for Grid
 
         case .PageUp, .PageDown where evt.modifiers == .None:
             let direction = evt.key == .PageUp ? -1.0 : 1.0
-            .originY = Math.clamp(.originY + direction * Math.max(.clientRect().height - HeaderHeight, 1), 0, .maxOrigin())
+            .originY = Math.clamp(.originY + direction * Math.max(.bodyHeight(), 1), 0, .maxOrigin())
             .selectAddress({Math.max(.rowAt(.originY), .sheet!.frozenRows), .selected.column}, reveal: false)
             .syncScroll()
 
@@ -712,6 +876,8 @@ impl IWnd for Grid
             evt.accepted = false
         }
     }
+
+    mtd impl onDestroyEvent(_: *DestroyEvent) => .pictures.clear(.app().renderer)
 
     mtd impl onPaint(evt: *PaintEvent)
     {
@@ -731,7 +897,7 @@ impl IWnd for Grid
         let data = Math.Rectangle{HeaderWidth, HeaderHeight, Math.max(client.width - HeaderWidth, 0), Math.max(client.height - HeaderHeight, 0)}
         painter.pushClippingRect(data)
         let firstRow    = .rowAt(.originY)
-        let lastRow     = .rowAt(.originY + Math.max(client.height - HeaderHeight, 0))
+        let lastRow     = .rowAt(.originY + .bodyHeight())
         var firstColumn = 0_u32
         while firstColumn + 1 < .columnOffsets.count and .columnOffsets[firstColumn + 1] <= .originX
         {
@@ -767,7 +933,7 @@ impl IWnd for Grid
             for column in firstColumn until lastColumn + 2
             {
                 let x = HeaderWidth + (.frozenColumn(column) ? .columnOffsets[column] : .columnOffsets[column] - .originX + .frozenWidth())
-                painter.drawLine(x, HeaderHeight, x, Math.min(HeaderHeight + cast(f32, .totalHeight() - .originY), client.height), rule)
+                painter.drawLine(x, HeaderHeight, x, Math.min(HeaderHeight + cast(f32, .totalHeight() - .originY + .frozenOffset()), client.height), rule)
             }
         }
 
@@ -815,7 +981,7 @@ impl IWnd for Grid
                         available = Math.max(right - .columnOffsets[cell.column], rect.width)
                     }
 
-                    .drawCell(painter, rect, cell, available)
+                    .drawCell(painter, rect, cell, available, ref sheet.rows[index], position)
                 }
             }
 
@@ -853,33 +1019,57 @@ impl IWnd for Grid
         {
             painter.pushClippingRect(data)
             let visibleFrozenRows = Math.min(Math.min(sheet.frozenRows, sheet.rowCount), .rowAt(cast(f64, Math.max(client.height - HeaderHeight, 0))) + 1)
+            let bottom = HeaderHeight + cast(f32, .rowOffsets[visibleFrozenRows])
+            painter.fillRect(HeaderWidth, HeaderHeight, data.width, bottom - HeaderHeight, paper)
+            if sheet.showGridLines
+            {
+                for row in 0 until visibleFrozenRows + 1
+                {
+                    let y = HeaderHeight + cast(f32, .rowOffsets[row])
+                    painter.drawLine(HeaderWidth, y, client.width, y, rule)
+                }
+
+                for boundary in 1 until sheet.frozenColumns + 1
+                {
+                    let x = HeaderWidth + .columnOffsets[boundary]
+                    painter.drawLine(x, HeaderHeight, x, bottom, rule)
+                }
+
+                for boundary in Math.max(firstColumn, sheet.frozenColumns + 1) until lastColumn + 2
+                {
+                    let x = HeaderWidth + .columnOffsets[boundary] - .originX + .frozenWidth()
+                    if x >= HeaderWidth + .frozenWidth()
+                    {
+                        painter.drawLine(x, HeaderHeight, x, bottom, rule)
+                    }
+                }
+            }
+
+            if sheet.frozenColumns
+            {
+                .paintFills(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+            }
+
+            .paintFills(painter, 0, visibleFrozenRows - 1, Math.max(firstColumn, sheet.frozenColumns), lastColumn)
+            if sheet.frozenColumns
+            {
+                .paintBorders(painter, 0, visibleFrozenRows - 1, 0, Math.min(sheet.frozenColumns, lastColumn + 1) - 1)
+            }
+
+            .paintBorders(painter, 0, visibleFrozenRows - 1, Math.max(firstColumn, sheet.frozenColumns), lastColumn)
+
             for row in 0 until visibleFrozenRows
             {
-                let rect = Math.Rectangle{HeaderWidth, HeaderHeight + cast(f32, .rowOffsets[row]),
-                                          Math.max(client.width - HeaderWidth, 0), cast(f32, .rowOffsets[row + 1] - .rowOffsets[row])}
-                painter.fillRect(rect, paper)
                 let index = sheet.findRow(row)
                 if index < sheet.rows.count and sheet.rows[index].index == row
                 {
-                    for ref cell in sheet.rows[index].cells where cell.merge == Swag.U32.Max and
-                                                                  (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
-                                                                  cell.column <= lastColumn
+                    let cells = ref sheet.rows[index].cells
+                    for ref cell, position in deref cells where cell.merge == Swag.U32.Max and
+                                                                (cell.column < sheet.frozenColumns or cell.column >= firstColumn) and
+                                                                cell.column <= lastColumn
                     {
-                        let cellRect = .cellRect({row, cell.column}, {row, cell.column})
-                        let look     = .styles.look(cell.style)
-                        if look.fill
-                        {
-                            painter.fillRect(cellRect, Color.fromArgb(look.fill))
-                        }
-
-                        look.paintBorders(painter, cellRect)
-                        .drawCell(painter, cellRect, cell)
+                        .drawCell(painter, .cellRect({row, cell.column}, {row, cell.column}), cell, row: ref sheet.rows[index], position: position)
                     }
-                }
-
-                if sheet.showGridLines
-                {
-                    painter.drawLine(HeaderWidth, rect.bottom(), client.width, rect.bottom(), rule)
                 }
             }
 
@@ -895,11 +1085,40 @@ impl IWnd for Grid
         // Fixed columns are painted after the scrolling body, just like frozen header rows.
         if sheet.frozenColumns
         {
-            painter.pushClippingRect(data)
             // The frozen rows already painted the intersection of both panes.
             let top = HeaderHeight + cast(f32, .frozenOffset())
             let frozenBand = Math.Rectangle{HeaderWidth, top, .frozenWidth(), Math.max(client.height - top, 0)}
+            painter.pushClippingRect({HeaderWidth, top, data.width, frozenBand.height})
             painter.fillRect(frozenBand, paper)
+            if sheet.showGridLines
+            {
+                for boundary in 1 until sheet.frozenColumns + 1
+                {
+                    let x = HeaderWidth + .columnOffsets[boundary]
+                    painter.drawLine(x, top, x, client.height, rule)
+                }
+
+                row = firstRow
+                while row <= lastRow
+                {
+                    let y = .cellRect({row, 0}, {row, 0}).bottom()
+                    if y >= top
+                    {
+                        painter.drawLine(HeaderWidth, y, frozenBand.right(), y, rule)
+                    }
+
+                    let next = .nextRow(row)
+                    if next <= row
+                    {
+                        break
+                    }
+
+                    row = next
+                }
+            }
+
+            .paintFills(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
+            .paintBorders(painter, firstRow, lastRow, 0, sheet.frozenColumns - 1)
             row = firstRow
             while row <= lastRow
             {
@@ -908,15 +1127,8 @@ impl IWnd for Grid
                 {
                     for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
                     {
-                        let cellRect = .cellRect({row, cell.column}, {row, cell.column})
-                        let look     = .styles.look(cell.style)
-                        if look.fill
-                        {
-                            painter.fillRect(cellRect, Color.fromArgb(look.fill))
-                        }
-
-                        look.paintBorders(painter, cellRect)
-                        .drawCell(painter, cellRect, cell)
+                        let address = Address{row, cell.column}
+                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: sheet.autoFilter.isHeader(address))
                     }
                 }
 
@@ -929,14 +1141,6 @@ impl IWnd for Grid
                 row = next
             }
 
-            if sheet.showGridLines
-            {
-                for boundary in 1 until sheet.frozenColumns + 1
-                {
-                    let x = HeaderWidth + .columnOffsets[boundary]
-                    painter.drawLine(x, HeaderHeight, x, client.height, rule)
-                }
-            }
 
             if .hasSelection and .frozenColumn(.selected.column)
             {
@@ -947,6 +1151,8 @@ impl IWnd for Grid
             painter.popClippingRect()
         }
 
+        .pictures.paint(me, painter, data)
+        .paintFilterHeaders(painter, data)
         painter.popClippingRect()
 
         painter.fillRect(0, 0, client.width, HeaderHeight, colors.view_Bk)

@@ -262,6 +262,7 @@ private impl Panel
 
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, .showHiddenRanges)
+            .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
             .grid.selectAddress(address)
             .selection        = .grid.selected
             .grid.sigSelected += func|view = me|(_)
@@ -351,6 +352,90 @@ private impl Panel
 
         .turn(direction)
         return true
+    }
+
+    // Search displayed values in workbook and row order. The cursor holds a sheet index and
+    // an index into its sparse rows so each timer tick can yield without rescanning a sheet.
+    mtd collectCellMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
+    {
+        if .load.isPending()
+        {
+            return false
+        }
+
+        var matcher = catch Viewer.createNameMatcher(query, options) { return true }
+        var sheetIndex = deref progress >> 32
+        var rowIndex   = deref progress & 0xFFFF_FFFF
+        var remaining  = 8_192_s64
+        while sheetIndex < .workbook.sheets.count
+        {
+            let sheet = ref .workbook.sheets[sheetIndex]
+            if .showHidden or not sheet.hidden
+            {
+                while rowIndex < sheet.rows.count
+                {
+                    let row = ref sheet.rows[rowIndex]
+                    rowIndex += 1
+                    if (.showHiddenRanges or (not row.hidden and row.height > 0)) and sheet.autoFilter.accepts(row.index, row)
+                    {
+                        for ref cell in row.cells where not cell.covered and cell.text.count
+                        {
+                            let column = sheet.columns[cell.column]
+                            if not .showHiddenRanges and (column.hidden or column.width <= 0)
+                            {
+                                continue
+                            }
+
+                            // One result per matching cell, including cells with repeated text.
+                            if matcher.isMatch(cell.text)
+                            {
+                                let address = (cast(u64, row.index) << 32) | cell.column
+                                matches.add(Viewer.SearchMatch{sheetIndex, address, 0, cell.text.count})
+                            }
+                        }
+                    }
+
+                    remaining -= cast(s64, row.cells.count + 1)
+                    if remaining <= 0
+                    {
+                        deref progress = (sheetIndex << 32) | rowIndex
+                        return false
+                    }
+                }
+            }
+
+            sheetIndex += 1
+            rowIndex    = 0
+        }
+
+        return true
+    }
+
+    mtd revealCellMatch(match: Viewer.SearchMatch)->bool
+    {
+        if match.major >= .workbook.sheets.count
+        {
+            return false
+        }
+
+        let address = Address{cast(u32, match.minor >> 32), cast(u32, match.minor & 0xFFFF_FFFF)}
+        let sheet   = ref .workbook.sheets[match.major]
+        let rowIndex = sheet.findRow(address.row)
+        if (sheet.hidden and not .showHidden) or not sheet.cellAt(address)
+        {
+            return false
+        }
+
+        let row    = ref sheet.rows[rowIndex]
+        let column = sheet.columns[address.column]
+        if not sheet.autoFilter.accepts(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0))
+        {
+            return false
+        }
+
+        .showSheet(match.major)
+        .revealCell(address)
+        return .grid and .grid.hasSelection and .grid.selected.row == address.row and .grid.selected.column == address.column
     }
 
     // Shows the cell at `address` of the sheet in view in the grid, selected and in view.
@@ -473,6 +558,9 @@ func createWorkbookViewer(host: Viewer.Host, loader: func(string)->Workbook fail
     view.outline = DocumentOutline.create(host)
     view.outline.sigSelected += func|view|(_, index) { view.showSheet(index) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
+    host.setSearch({
+        collectMatches: func|view|(query, options, progress, matches) => view.collectCellMatches(query, options, progress, matches),
+        revealMatch:    func|view|(match, _) => view.revealCellMatch(match)})
     view.load.start(host.fileName(), loader, view)
     host.setLifecycle(Viewer.loadLifecycle(view))
 }

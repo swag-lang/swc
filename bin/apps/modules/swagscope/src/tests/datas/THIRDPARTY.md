@@ -336,6 +336,15 @@ documents under Creative Commons Attribution 4.0 International; retain the autho
 - License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated by the source repository.
 - SHA-256: `ecc42f66a27aff603fb34d4e58707a5f39dee346486e8652a1a2ad5e0d668a58`
 
+`viewer.chap2-data.pptx` is an unmodified 71-slide lecture presentation for Chapter 2,
+“Data,” by Michael Hahsler. It contains 19 DrawingML tables and 8 embedded OLE frames; its source
+repository licenses the documents under Creative Commons Attribution 4.0 International. Retain
+the author attribution.
+
+- Source: [`slides/chap2_data.pptx`](https://github.com/mhahsler/Introduction_to_Data_Mining_R_Examples/blob/20c7552f3463b6f676e7e26af4824e7161c5e6c9/slides/chap2_data.pptx)
+- License: [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), as stated by the source repository.
+- SHA-256: `c5c37fee416e27823754218da5aeae7807eb46ba13896992144b0f05969f412e`
+
 `viewer.openmp-reference.pdf` is an unmodified 67-page LLVM OpenMP runtime reference manual
 already present in the GUI test corpus. It exercises both the beginning and end of a real
 technical document.

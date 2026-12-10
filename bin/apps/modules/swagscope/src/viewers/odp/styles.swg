@@ -11,6 +11,7 @@ struct Paint
     inset:          [4] f32
     mask:           u32
     centered:       Docx.FormatSwitch
+    bottomed:       Docx.FormatSwitch
     textAlign:      String
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
@@ -46,6 +47,11 @@ private impl Paint
         if other.centered != .Inherit
         {
             .centered = other.centered
+        }
+
+        if other.bottomed != .Inherit
+        {
+            .bottomed = other.bottomed
         }
 
         if other.textAlign.count
@@ -132,6 +138,49 @@ private impl Paint
                 {
                     .limited = true
                 }
+            }
+        }
+
+        if let value = token.attribute("image-opacity")
+        {
+            if value != "100%"
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("color-mode")
+        {
+            if value != "standard"
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("gamma")
+        {
+            if value != "100%"
+            {
+                .limited = true
+            }
+        }
+
+        for name in ["luminance", "contrast", "red", "green", "blue"]
+        {
+            if let value = token.attribute(name)
+            {
+                if value != "0%"
+                {
+                    .limited = true
+                }
+            }
+        }
+
+        if let value = token.attribute("mirror")
+        {
+            if value != "none"
+            {
+                .limited = true
             }
         }
 
@@ -252,7 +301,25 @@ private impl Paint
 
         if let value = token.attribute("textarea-vertical-align")
         {
-            .centered = value == "middle" ? .On : .Off
+            if value == "middle"
+            {
+                .centered = .On
+                .bottomed = .Off
+            }
+            else if value == "bottom"
+            {
+                .centered = .Off
+                .bottomed = .On
+            }
+            else if value == "top"
+            {
+                .centered = .Off
+                .bottomed = .Off
+            }
+            else
+            {
+                .limited = true
+            }
         }
     }
 }

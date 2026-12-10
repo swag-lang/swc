@@ -97,7 +97,7 @@ Its embedded photograph is reused unchanged from `viewer.pictures.pptx` and reta
 fixture's recorded provenance and licence. No external resources are included.
 
 `viewer.chap2-data.pptx` is an unmodified 71-slide Michael Hahsler lecture deck under CC BY 4.0.
-It adds repeated DrawingML tables and inert embedded OLE previews to the PowerPoint comparisons;
+It adds styled DrawingML tables with embedded image previews and inert embedded OLE previews to the PowerPoint comparisons;
 its 19 tables and 8 OLE frames are documented in `THIRDPARTY.md` with source and attribution.
 
 `viewer.chart.pptx` is a repository-authored one-slide presentation with a cached two-series
@@ -186,6 +186,9 @@ sheet, a hidden intermediate sheet and literal sheet labels. It contains no exte
 
 `viewer.styles.rtf` is a repository-authored reading note with two fonts, a color table,
 highlights, paragraph indents and spacing, and grouped character formatting. It has no external assets.
+
+`viewer.pivot.average.xlsx` is a Calc re-save of an Apache POI workbook with a weighted pivot
+average and shared numeric cache items. See [THIRDPARTY.md](THIRDPARTY.md).
 
 `viewer.geometry.xlsx` derives from the repository-authored numeric-format workbook. Its first
 sheet adds declared dimensions, horizontal/vertical merges, hidden ranges and distant totals;

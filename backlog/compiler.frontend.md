@@ -85,17 +85,6 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the remaining by-reference failure is explained and regression coverage verifies its
   intended behavior under both compiler executables.
 
-### compiler.frontend.006 — Verify runtime fault evidence across Windows run modes
-
-- Evidence: the [bounds and panic fixtures](../src/Unittest/Compiler/Test.Compiler.Failure.cpp)
-  exercise index, slice and count faults in scripts, JIT tests and native tests on Linux.
-  Windows needs execution coverage for the same diagnostics and termination paths.
-- Next: run the DevMode filesystem tests on Windows. Check that the native runner records
-  the failed test and that a script reports the fault once and runs its drop hooks.
-- Done when: the decisive values and original source location agree across the three modes,
-  and a compile-time panic remains distinguishable from a script runtime panic.
-- Related: compiler.command.test.001, compiler.command.002, compiler.safety.032.
-
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
 - Evidence: [the semantic wait checker](../src/Compiler/Sema/Helpers/SemaCycle.cpp)
@@ -107,7 +96,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   be linked to the failed declaration or publication.
 - Done when: the primary and independent diagnostics remain visible, with no secondary
   report caused by the failed declaration in that fixture.
-- Related: compiler.frontend.006, compiler.query.001, compiler.query.003.
+- Related: compiler.query.001, compiler.query.003.
 
 ### compiler.frontend.012 — Let a script's top-level `#run` see the script's declarations
 

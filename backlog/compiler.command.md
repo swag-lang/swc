@@ -36,4 +36,4 @@ This file owns behavior shared across swc commands, including command effects an
 - Done when: program output can be consumed independently, text resembling a compiler
   record stays program output, and failures and final command results remain identifiable
   when a child exits early or a JIT test panics.
-- Related: compiler.frontend.006, compiler.query.001, compiler.command.test.001, compiler.command.001.
+- Related: compiler.query.001, compiler.command.test.001, compiler.command.001.

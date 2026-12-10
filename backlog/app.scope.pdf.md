@@ -6,14 +6,13 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 ### app.scope.pdf.003 — PDF page links do not join the back/forward history
 
 - Evidence: bookmark, margin and typed-page jumps record their place in `Viewer.History` and
-  Alt+arrows or the lens restore its page point and zoom. Page-link annotations are not exposed
-  by the engine (std.gui.pdf.017), so a link inside a page cannot be followed or returned from,
-  and a search reveal is not recorded as a jump.
-- Next: when the engine exposes link annotations, route supported page links through
-  `PdfDocument.Panel.showBookmark`'s navigation contract and name an unresolved target in place.
+  Alt+arrows or the lens restore its page point and zoom. The engine exposes annotation links
+  through `Reader.loadPageLinks`. The viewer still needs to route them into its navigation history.
+  Search reveals are also absent from that history.
+- Next: route supported page links through `PdfDocument.Panel.showBookmark`'s navigation
+  contract and name an unresolved target in place.
 - Done when: supported local links share the bookmark history behavior while invalid targets
   remain visible.
-- Related: std.gui.pdf.017
 
 ### app.scope.pdf.001 — A PDF the module cannot fully decode is shown as a failure, not as a page
 

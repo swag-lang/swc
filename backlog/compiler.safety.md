@@ -50,18 +50,6 @@ is the current scorecard.
 
 [README.md](README.md) defines the shared backlog conventions.
 
-### compiler.safety.032 — Confirm native terminal-expect reporting on Windows
-
-- Evidence: commit `017485df` changed the fixtures to match the safe contract: a terminal panic
-  cleans up captured errors and records one failed test, then stops the native process instead of
-  running another test after its frame was abandoned. The current tests are
-  `Compiler_NativePanicReleasesCapturedErrorsBeforeStop` and
-  `Compiler_ExplicitExpectStopsThroughInlineExpansion`; both pass in the Linux DevMode C++
-  filesystem suite. Windows has not been rechecked against these updated expectations.
-- Next: run `swc.dm unittest --dev-full` on Windows and verify both fixtures report
-  the failed tally before the native process stops.
-- Done when: both fixtures pass with the terminal panic contract on Windows.
-
 ### compiler.safety.031 — Preserve inline-string views across interface calls
 
 - Evidence: `Core.Log.print` produced fourteen zero bytes when it passed a local `String`'s

@@ -39,6 +39,8 @@ Reading and inspecting Excel workbooks in XLSX format.
   Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,
   and with 11 pt DejaVu Sans about 280 and 253 pixels. Compare against Excel or another OOXML
   reference before changing the conversion.
+  Add stacked upright cell text and compare automatic chart bounds, the remaining Cartesian
+  legend positions, and legend overlays. Check charts with a value axis but no series values.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.
@@ -135,46 +137,15 @@ Reading and inspecting Excel workbooks in XLSX format.
 - The list at `G9` depends on a formula. Scope identifies the unavailable list and displays the saved
   cell value. Check workbooks with saved validation prompts and other rule types.
 
-### app.scope.xlsx.006 — Render horizontal worksheet bar charts
+### app.scope.xlsx.008 — Complete worksheet shape transforms and effects
 
-- On `County Ranking`, Scope previously left the chart area blank. It now renders both saved
-  overlapping series with the cached title and the saved category order. The first county is
-  Okanogan, and both Scope and Calc highlight King and Snohomish in yellow.
-  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
-- The regression checks that the two series overlap, retain their authored fills, and put the
-  highlighted category above the second category on the reversed axis.
-
-### app.scope.xlsx.007 — Preserve styled runs within worksheet strings
-
-- On the `Home` sheet, Scope and Calc now show Worksheet and Home in bold within their
-  surrounding regular text. The regression covers shared and inline strings, multibyte
-  characters, and the same emphasis in the text view.
+- Evidence: basic anchors, rotation, internal links, and linear fills are rendered. Grouped and
+  flipped drawings, other drawing effects, some label alignment, and external links remain open.
   [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-- The `Exp1!A26` footnote italicizes Recte while leaving the adjacent text upright.
-  On Linux, Scope uses Liberation Serif when Times New Roman is unavailable.
-  [Tables.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/Tables.xlsx)
-
-### app.scope.xlsx.008 — Render anchored worksheet shapes
-
-- On `Home`, Scope leaves the title and the labels in the Worksheet column blank. Calc draws
-  17 saved text shapes. The workbook includes rounded title and navigation shapes, worksheet
-  anchors and links to named tabs.
-  [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-- Compare the saved labels, anchors and internal navigation against Calc.
-
-- Scope now renders the title, button labels and rounded shapes.
-  On the original workbook, clicking Products1 then Home opens the saved destination tabs.
-  Gradient and 3D effects, some label alignment and external links remain different from Calc.
-
-### app.scope.xlsx.009 — Open dedicated chart sheets
-
-- A chartsheet used to reject the whole workbook. Scope now opens its saved tab, draws
-  its absolute anchor without worksheet headers and keeps ordinary worksheets accessible.
-- In [chart_sheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/chart_sheet.xlsx), both Scope and Calc start on Chart1 and show
-  the two colored series and four implicit category labels. Calc's automatic axis adds a
-  tick above the largest value. Scope ends the scale at that value.
-- Dedicated chart sheets stay accessible even when the viewer cannot render their chart type.
-  Stacked bars and the saved pivot chart in WithChartSheet.xlsx are covered below.
+- Next: compare grouped and flipped drawing transforms against Calc, then check the remaining
+  effects, label alignment, and external-link behavior.
+- Done when: supported shapes preserve their authored transforms, effects, and labels, and
+  external-link handling follows the viewer's link policy.
 
 ### app.scope.xlsx.010 — Render XY scatter charts
 
@@ -185,14 +156,6 @@ Reading and inspecting Excel workbooks in XLSX format.
   in both readers. Automatic bounds, legend placement, automatic titles and smooth curves
   still differ.
 
-### app.scope.xlsx.011 — Render stacked bars and cached pivot charts
-
-- [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx) now shows six saved columns on Chart2, grouped under 2005, 2006 and 2007.
-  Scope retains the authored gray plot area, violet columns and black borders. Calc rebuilds
-  the chart from the pivot and shows a different scale and values.
-- The regression checks that actual stacked series share the same slots, positive and negative
-  segments accumulate separately, and percentage stacks normalize each category.
-
 ### app.scope.xlsx.012 — Render pie and doughnut charts
 
 - [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) shows the same six separated slices, title, colors and category numbers in Scope and Calc.
@@ -200,21 +163,6 @@ Reading and inspecting Excel workbooks in XLSX format.
   overrides. The renderer also handles multiple rings and chart-level labels.
 - Three-dimensional pie effects, individual label positions and exact legend typography
   remain to be compared.
-
-### app.scope.xlsx.013 — Resolve case variations in worksheet package paths
-
-- [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx) refers to Sheet1.xml with an uppercase S and stores the relationship part as sheet1.xml.rels.
-  Scope previously left all four charts blank. It now resolves the parts and draws the four charts
-  like Calc, including the Revenue pie with five saved product groups, colors and rotation.
-- The archive regression covers exact paths, unique ASCII case variants and ambiguous variants.
-  Line styles and axis titles still differ on the same workbook.
-
-### app.scope.xlsx.014 — Render worksheet area charts
-
-- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) now shows the two area series on Sheet3. Scope and Calc put the red Squares series in front
-  of Base Numbers and use categories 1 through 6. The saved values rise from 25 to 100.
-- The regression covers overlaid areas, signed values and missing points. Scope also supports
-  stacked and percent-stacked areas. Calc uses a gradient and extends this chart axis to 120.
 
 ### app.scope.xlsx.015 — Honor line series styles and chart axis titles
 
@@ -234,13 +182,6 @@ Reading and inspecting Excel workbooks in XLSX format.
 - The regression checks an otherwise empty destination, a signed column and a line with markers
   and a spanned blank. Date-axis spacing and recalculation after sheet filters still need comparison.
 
-### app.scope.xlsx.017 — Render rotated worksheet text
-
-- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the merged label A15:A19 now reads vertically inside its green cell in both viewers.
-  Scope retains the authored right alignment, wrapping and white lettering.
-- Regressions cover both right-angle directions and a direct zero rotation overriding an inherited
-  angle. Stacked upright characters still use the simplified-style notice.
-
 ### app.scope.xlsx.018 — Render three-dimensional pie charts
 
 - On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), both readers show the four labeled slices, tilted face, shaded front wall and green chart background.
@@ -255,14 +196,6 @@ Reading and inspecting Excel workbooks in XLSX format.
 - The regression checks camera settings, the absence of an explicitly disabled outline and both
   visible ribbons. Perspective, automatic scaling and gridline styling still differ from Calc.
 
-### app.scope.xlsx.020 — Honor worksheet shape fills and text alignment
-
-- On the Home sheet of [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx), the navigation buttons now use the light blue tint declared by the workbook, center their labels
-  and show Compare to totals in full, as in Calc. Internal links remain functional.
-- Scope reads linear gradients, explicit no-fill and no-outline styles, and inline text colors.
-  In the feature demo this restores the authored light green background behind the equation.
-  Equation structure, shape rotation and some drawing effects remain open.
-
 ### app.scope.xlsx.021 — Lay out worksheet drawing equations
 
 - In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the equation under the green heading now displays its exponents and stacked factorial fractions.
@@ -270,35 +203,3 @@ Reading and inspecting Excel workbooks in XLSX format.
   a single text run.
 - The regression paints an exponent and a fraction from OOXML math markup. Standalone equations
   support text, fractions and paired scripts. Other math structures and inline equations remain open.
-
-### app.scope.xlsx.022 — Preserve worksheet drawing rotation and absolute anchors
-
-- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the Diagonal text box now uses its stored angle of about seven degrees. Its transparent
-  fill keeps the worksheet visible underneath.
-- The regression paints outside the original unrotated bounds and checks the corresponding
-  hit area and a saved absolute transform. Grouped and flipped drawings remain open.
-
-### app.scope.xlsx.023 — Open wide worksheets and follow saved cell links
-
-- The original [KYC workbook](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/CVLKRA-KYC_Download_File_Structure_V3.1.xlsx) reaches column XFD on Company Type. Scope now opens the whole workbook and keeps wide
-  cells, column defaults and merges at their stored addresses. An isolated far-away empty column
-  style still leaves the initial grid compact.
-- Ctrl-clicking UPDATE FLAG at `KYC!B3` opens `KYC Update Type!A1` in Scope and Calc. Scope also
-  supports Ctrl+Enter from the grid and the Follow Cell Link command. Tests cover a multi-cell link,
-  a web link, a disallowed local file target and navigation to the last worksheet column.
-
-### app.scope.xlsx.024 — Honor chart legends below the plot and saved automatic titles
-
-- On [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx), both readers show Y as the automatic chart title and center the blue Y legend below the axes.
-  Scope previously omitted the title and drew the legend on the right. The horizontal axis still
-  ends at 1 in Scope and 1.2 in Calc when the workbook leaves the upper bound automatic.
-- The regression paints both bottom legend markers and checks automatic titles when explicitly
-  enabled or deleted. Legends save room for the plot and wrap by series name. Other cartesian
-  legend positions and overlays remain open.
-
-### app.scope.xlsx.025 — Accept integer frozen panes stored as decimal numbers
-
-- The original [65016.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/65016.xlsx) saves `ySplit="2.0"` on Splits. Scope previously rejected the workbook and now keeps rows 1 and 2
-  pinned when the body scrolls past row 30, as in Calc. The regression checks both decimal split
-  axes, the frozen active pane and the scrolling origin. The workbook's separate chart provides no
-  series values. Calc draws an empty value axis there and Scope leaves that chart area blank.

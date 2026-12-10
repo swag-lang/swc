@@ -13,7 +13,7 @@ This file owns test selection and failure reports provided by compiler test comm
   distinguishing a failed test from later tests skipped when the run had to stop.
 - Done when: a printed command reruns one reported failure after a line-only edit and
   the result clearly identifies unmatched selections and incomplete runs in JIT and native.
-- Related: compiler.frontend.006, compiler.command.test.002, compiler.command.002.
+- Related: compiler.command.test.002, compiler.command.002.
 
 ### compiler.command.test.002 — Show both values of a failed test comparison
 
@@ -26,4 +26,4 @@ This file owns test selection and failure reports provided by compiler test comm
 - Done when: the report includes actual and expected values at the same source location
   in JIT and native tests, and evaluation-order tests prove operands and overloaded
   comparisons execute exactly once.
-- Related: compiler.frontend.006, compiler.command.test.001.
+- Related: compiler.command.test.001.

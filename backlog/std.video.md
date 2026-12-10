@@ -785,22 +785,6 @@ ms with a maximum per-sample difference of one level.
   and malformed input stays within the configured limits.
 - Related: std.video.005
 
-### std.video.012 — Decode progressive 8-bit H.264 4:2:2
-
-- Evidence: 4:2:2 stores half-width, full-height chroma, so its macroblock carries eight
-  chroma blocks per plane. It uses a 2x4 chroma DC transform with a different scan, DC
-  quantizer offset `+3`, and its own CAVLC tables and CABAC contexts.
-- Landed: the H.264 decoder keeps the 4:2:2 plane geometry through motion compensation,
-  intra prediction, residual reconstruction, and the loop filter. Planar frames use the
-  existing half-width, full-height texture layout. Two 50x35 x264 High 4:2:2 fixtures cover
-  CABAC with two slices and reordered B pictures, and CAVLC with one slice and I/P pictures.
-  All three planes across sixteen pictures, plus forward and backward seeks, match FFmpeg 9.1
-  byte for byte. The existing 4:2:0 and 4:4:4 reference fixtures also match.
-  A one-lane 1920x1080 High 4:2:2 clip matches FFmpeg 9.1 on all 199,065,600 visible samples.
-  Over seven trials of 40 timed pictures after eight warmup pictures, the median is 7.56 ms
-  per picture in Swag and 4.26 ms in FFmpeg.
-- Related: std.video.014
-
 ### std.video.013 — H.264 multi-slice scheduling needs its own cost and progress contract
 
 - Evidence: split from std.video.001. The recorded six-slice 4K run used a banded parse/reconstruct
@@ -956,7 +940,6 @@ ms with a maximum per-sample difference of one level.
   nonmonotone seeks and incomplete-plane failure before widening the slice forms.
 - Done when: fixtures match reference planes across the newly supported slice
   forms, incomplete plane sets fail safely, and common-mode pictures remain exact.
-- Related: std.video.012
 
 ### std.video.010 — Decode VP9 pictures in Matroska and WebM
 

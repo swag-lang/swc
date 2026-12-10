@@ -100,16 +100,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   snapshot separately from lazy trailer/page indexing, and the parser refuses to allocate past
   a stated budget.
 
-### std.gui.pdf.017 — Read passive link annotations
-
-- Implemented: `Reader.loadPageLinks` reads annotation bounds, URI strings and local destinations.
-  Link bounds and destinations use displayed page coordinates, including CropBox and rotation.
-  Direct and named destinations use the same resolver as outline entries.
-- Evidence: the synthetic fixtures cover local `GoTo`, named destinations, URI base, page
-  deletion and malformed actions. The PDFium comparisons check 121 links after content
-  rewrites and 733 links in a metadata-only pass of the OpenMP reference. Actions remain data.
-- Related: std.gui.pdf.003, app.scope.pdf.003
-
 ### std.gui.pdf.038 — PdfView has no facing-page layout
 
 - Evidence: `PdfPageLayout` exposes Single and Continuous. `PdfView` already shares navigation,
@@ -262,7 +252,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   searchable and copyable; the standard faces remain the default so a Latin document still carries
   no font program; and a character that cannot be represented is reported with enough context to
   name it.
-- Related: std.gui.pdf.020, std.gui.pdf.021
+- Related: std.gui.pdf.020
 
 ### std.gui.pdf.025 — Decoding a page costs five times what MuPDF charges for it
 
@@ -297,11 +287,9 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   resources. The 3,000-placement control loads in 2.57 instead of 3.16 ms.
   The repeated stencil control loads in 2.98 instead of 3.37 ms. Ten rasters
   and extracted texts match.
-- Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then use
-  accumulators inside `decodePage` to split image cost between the decode and the copy an
-  image item takes (std.gui.pdf.026).
+- Next: rebaseline against MuPDF on a quiet machine by the same alternated method, then measure
+  the remaining image decode and page-item preparation costs separately inside `decodePage`.
 - Done when: the corpus decodes within twice MuPDF, measured the same way.
-- Related: std.gui.pdf.026
 
 ### std.gui.pdf.030 — Corpus rendering has no fixed page goldens
 
@@ -316,7 +304,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Done when: a representative page from each corpus family has a golden, the fixtures that
   exercise text, images, strokes and forms compare rendered output rather than model fields, and a
   round trip through the writer is judged on its rendered result.
-- Related: std.gui.pdf.021
 
 ### std.gui.pdf.007 — A soft-masked text run takes one coverage for the whole run
 
@@ -354,7 +341,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   no-view flags honoured, and annotations without an appearance stream skipped rather than
   synthesized.
 - Note: draw appearances only. Never execute an `/AA`, an `/A` action, or embedded JavaScript.
-- Related: std.gui.pdf.017
 
 ### std.gui.pdf.005 — Shading coverage is limited to selected direct shadings
 
@@ -587,9 +573,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.020 — Pages cannot be merged, split, or reordered without being redrawn
 
-- Intent: `Document` can add and remove whole `Page` values, but a page loaded from a reader has
-  been decoded into items and can only be written back through the writer — which re-encodes its
-  some text with a standard face and rewrites supported items through std.gui.pdf.021.
+- Intent: `Document` can add and remove whole `Page` values. Saving a decoded page rewrites its
+  content from items and can re-encode text with a standard face.
   Merging two documents and splitting one are the two most common things anyone does to a PDF, and
   neither can be done here without degrading the pages. There is also no insert-at-index and no
   reorder.
@@ -600,33 +585,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   can be inserted at a position and moved, and a merge of two files that this module can open
   produces pages byte-identical in content to their sources.
 - Related: std.gui.pdf.019, std.gui.pdf.024
-
-### std.gui.pdf.021 — Preserve fill rules, clipping, and text placements when saving
-
-- Implemented: the writer emits even-odd fill operators and retains eligible embedded font codes
-  and per-code `TJ` positions. Adjacent runs can share `BT`, `ET`, and `Tf`, with a `Tm` for each
-  placement. `sample3.pdf` saves in 16.17 instead of 17.30 ms and uses 891 text blocks instead
-  of 14,979. The comparison preserves 89 PDFium page rasters and 418,044 character positions.
-- The writer encloses item clips in `q` and `Q`, with `W` or `W*` for the clipping rule. Adjacent
-  items can share a clip. The repeated clip control saves in 1.07 instead of 2.35 ms. The
-  public map at one pixel per point has 307 pixels that differ from its PDFium source raster,
-  down from 46,640. The cumulative RGB error falls from 7,571,012 to 445 levels.
-- The writer records constant fill and stroke alpha and the supported blend
-  modes in page ExtGState resources. A mixed clipping, line, text, and image
-  control with byte-aligned alpha matches PDFium at 1x, 2x, and 4x. On the
-  public blend page, cumulative RGB error against the source falls from
-  69,463,771 to 267,917 levels at 1x. The opaque controls keep their bytes.
-- The reader applies line caps, joins, miter limits and dash patterns from
-  ExtGState, including partial state changes. On the 5,000-stroke control,
-  page load takes 15.08 instead of 15.66 ms. At 1x, cumulative RGB error
-  against PDFium falls from 10,450,026 to 30,949 levels.
-- Simple standard-font runs retain the source advances with character and word spacing
-  or `TJ` adjustments. Three controls match their PDFium source rasters at three sizes.
-  On the custom-width control, the largest saved glyph position error falls from
-  0.828 to 0.000015 points.
-- Pages without CID fonts can share their standard-font resource dictionary. The
-  2,200-page label control shrinks from 953,328 to 894,002 bytes and keeps its rasters.
-- Related: std.gui.pdf.019, std.gui.pdf.030
 
 ### std.gui.pdf.022 — Preserve encoded and natural-depth images
 
@@ -845,15 +803,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   bilevel or small-palette image is written at its natural depth or through an indexed space, and
   an image written more than once shares one object.
 
-### std.gui.pdf.023 — Write PDF metadata and navigation
-
-- Implemented: the writer emits URI and local page links, outline trees, page labels, and Info
-  dates. Page removal preserves document order and remaps local destinations and labels.
-  Outline entries preserve Unicode titles, depth and expansion state. Local positions use XYZ.
-- Evidence: 739 outline entries match PDFium on ten public documents, with position
-  differences at most 0.000061 pt. Four no-outline controls keep their complete PDF bytes.
-- Related: std.gui.pdf.017, std.gui.pdf.018
-
 ### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
 - `Document.encode` and `Document.save` can select a binary cross-reference stream.
@@ -866,21 +815,6 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   document opened from a file can be saved as an incremental update that appends rather than
   rewrites.
 - Related: std.gui.pdf.020
-
-### std.gui.pdf.026 — An image is copied once per page item that shows it
-
-- Evidence: shared decoded images
-  take 16 warmed loads of the same large JPEG page from 228 to 0.072 ms and
-  lower peak memory from 624,876 to 79,212 KiB. Pages keep their own references
-  and isolate page-specific alpha edits.
-- Evidence: sharing device images across page resources
-  reduces four warmed page loads on the public shared-resource document from 49 to 1.8 ms.
-  Named spaces keep their resource context and all 52 supported rasters match.
-- Image stencil XObjects reuse decoded coverage across fill colors and share
-  their tinted image when the paint and retention mode match. On the public page
-  with 700 placements, load falls from 7.05 to 3.59 ms in the 2400 px series.
-  Ten bitmaps and object counts match. Both caches use the document image budget.
-- Related: std.gui.pdf.025.
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union
 

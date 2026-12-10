@@ -389,12 +389,6 @@ ships; history lives in Git, not here.
   explicitly.
 - Related: std.pixel.001, std.pixel.image.036
 
-### std.pixel.image.041 — Texture subresources cannot expose their encoded block payload
-
-- Evidence: `ImageReader` now indexes DDS/KTX2 mip levels, array layers, cubemap faces, and volume
-  slices; array, cube, volume, and zlib-KTX2 fixtures cover independent reads. Its public read still
-  returns decoded pixels. The original compressed block format and payload cannot be obtained for
-  one indexed subresource without reparsing the container outside the reader.
 ### std.pixel.image.047 — Extend lossy WebP encoding and measure compression tradeoffs
 
 - Evidence: the opaque RGB8 VP8 path exposes a quality setting and keeps VP8L

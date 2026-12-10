@@ -841,27 +841,6 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Done when: Chinese, Japanese, Korean, and Vietnamese composition works on Windows, headless
   tests cover the common model, and platform.portability.061 can add another OS without changing editor APIs.
 
-### platform.portability.088 — Network transports need portable host backends
-
-- Owner: the `net` module.
-- Evidence: Windows and Linux leaves implement blocking IPv4/IPv6 TCP, UDP, and DNS behind
-  portable address and socket owners. Linux uses close-on-exec sockets, suppresses SIGPIPE per send,
-  retries interrupted transfers/accept, and completes interrupted connects through poll and SO_ERROR.
-  TCP exposes a portable send-side shutdown operation. UDP broadcast and IPv4/IPv6 multicast
-  membership use platform socket options behind `DatagramSocket`.
-  Linux focused tests cover loopback, EOF, UDP delivery, broadcast and IPv4/IPv6 multicast options,
-  IPv6 TCP, resolver behavior, and HTTP streaming.
-  Windows bindings and implementations exist, but equivalent runtime coverage has not been run.
-  Linux HTTPS still uses a lazily loaded libcurl backend with system trust, bounded bodies and
-  headers, explicit redirects, and whole-transfer deadlines. HTTP servers now parse bounded
-  requests and stream responses. TLS streams, readiness, and cancellation remain separate contracts.
-- Next: run equivalent Windows integration coverage for IPv6, UDP, resolver failures, and socket
-  lifetime; keep native handles and error translation inside host leaves, and add readiness only
-  after the common concurrency contract is decided.
-- Done when: both host backends pass equivalent loopback, partial-transfer, resolution-failure,
-  and handle-lifetime tests without exposing native types to callers.
-- Related: std.net.002, std.net.003, std.net.004, language.parallelism.001.
-
 ### platform.portability.081 — Foreign vector ABIs are unavailable
 
 - Intent: support explicitly selected platform vector ABIs for foreign declarations where the ABI

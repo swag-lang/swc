@@ -111,3 +111,30 @@ using Core, Gui, Gui.Testing, Viewers
     grid.setColumnFilter(2, "")
     Swag.require(grid.rowOffsets[4] == grid.rowOffsets[5] and grid.rowOffsets[5] < grid.rowOffsets[6])
 }
+
+// Comparisons use stored numeric values and match Excel wildcard text.
+#test
+{
+    var amount = Xlsx.Cell{text: "1,000.0", number: 999.96, numeric: true}
+    let atLeast = expect Xlsx.parseFilterComparison(">=1000")
+    Swag.require(not atLeast.matches(ref amount))
+    amount.number = 1000
+    Swag.require(atLeast.matches(ref amount))
+    let label = Xlsx.Cell{text: "São *"}
+    let starts = expect Xlsx.parseFilterComparison("=s?o*~*")
+    Swag.require(starts.matches(ref label))
+    let different = expect Xlsx.parseFilterComparison("<>s?o*~*")
+    Swag.require(not different.matches(ref label))
+}
+
+// Date groups match the authored calendar rather than the formatted text.
+#test
+{
+    let cell = Xlsx.Cell{text: "01/01/04", number: 0.5, numeric: true, calendarDate: true}
+    let group = expect Xlsx.FilterDateGroup.parse("1904-01-01T12")
+    Swag.require(group.matches(Xlsx.filterDateKey(ref cell, true)))
+    Swag.require(not group.matches(Xlsx.filterDateKey(ref cell, false)))
+    let leap = Xlsx.Cell{text: "2/29/00", number: 60, numeric: true, calendarDate: true}
+    let february = expect Xlsx.FilterDateGroup.parse("1900-02")
+    Swag.require(february.matches(Xlsx.filterDateKey(ref leap, false)))
+}

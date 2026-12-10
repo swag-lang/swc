@@ -5,10 +5,20 @@ using Core, Gui, Pixel
 
 const FilterControlWidth = 19.0_f32
 
+enum FilterEditKind
+{
+    Value
+    Comparison
+    DateGroup
+}
+
 private struct ColumnFilter
 {
     column: u32
     values: Array!{String}
+    comparisons: Array!{FilterComparison}
+    dates: Array!{FilterDateGroup}
+    andComparisons: bool
     blanks: bool
     savedVisibilityOnly: bool
 }
@@ -16,6 +26,7 @@ private struct ColumnFilter
 struct WorksheetFilter
 {
     enabled: bool
+    date1904: bool
     first:   Address
     last:    Address
     private criteria: Array!{ColumnFilter}
@@ -85,6 +96,112 @@ impl WorksheetFilter
         }
     }
 
+    mtd const editKind(column: u32)->FilterEditKind
+    {
+        for ref criterion in .criteria where criterion.column == column
+        {
+            if not criterion.comparisons.isEmpty()
+            {
+                return .Comparison
+            }
+
+            if not criterion.dates.isEmpty()
+            {
+                return .DateGroup
+            }
+
+            break
+        }
+
+        return .Value
+    }
+
+    mtd const editText(column: u32)->String
+    {
+        for ref criterion in .criteria where criterion.column == column
+        {
+            var text: String
+            for ref comparison, index in criterion.comparisons
+            {
+                if index
+                {
+                    text += criterion.andComparisons ? " && " : " || "
+                }
+
+                text += comparison.label()
+            }
+
+            for ref date, index in criterion.dates
+            {
+                if index
+                {
+                    text += ", "
+                }
+
+                text += date.label
+            }
+
+            if not text.isEmpty()
+            {
+                return text
+            }
+        }
+
+        return String.from(.value(column))
+    }
+
+    mtd setAdvanced(column: u32, kind: FilterEditKind, text: string) fail
+    {
+        if not .isHeader({.first.row, column}) or .usesSavedVisibility(column)
+        {
+            return
+        }
+
+        if not Latin1.trim(text).count
+        {
+            .setValue(column, "")
+            return
+        }
+
+        var edited = ColumnFilter{column: column}
+        if kind == .Comparison
+        {
+            edited.andComparisons = Utf8.contains(text, " && ")
+            let clauses = Tokenize.split(text, edited.andComparisons ? " && " : " || ", removeEmpty: false)
+            if clauses.count > 2
+            {
+                fail Errors.InvalidFormatError{}
+            }
+
+            for clause in clauses
+            {
+                edited.comparisons.add(try parseFilterComparison(Latin1.trim(clause)))
+            }
+        }
+        else
+        {
+            for group in Tokenize.split(text, ','_u8, removeEmpty: false)
+            {
+                edited.dates.add(try FilterDateGroup.parse(Latin1.trim(group)))
+            }
+        }
+
+        for ref old, index in .criteria where old.column == column
+        {
+            // Date groups can share an OOXML list with ordinary values and blanks.
+            if kind == .DateGroup
+            {
+                edited.values = #move old.values
+                edited.blanks = old.blanks
+            }
+
+            .criteria.removeAt(index)
+            break
+        }
+
+        .criteria.add(#move edited)
+    }
+
     mtd readColumn(scan: *Package.Scanner, offset: u32)
     {
         var criterion = ColumnFilter{column: .first.column + offset}
@@ -105,6 +222,8 @@ impl WorksheetFilter
             if token.isElement("filters")
             {
                 recognized = true
+                let calendar = token.attribute("calendarType") orelse "gregorian"
+                criterion.savedVisibilityOnly = criterion.savedVisibilityOnly or calendar != "gregorian"
                 criterion.blanks = token.attribute("blank") == "1" or token.attribute("blank") == "true"
             }
             else if token.isElement("filter")
@@ -121,6 +240,34 @@ impl WorksheetFilter
                     }
                 }
             }
+            else if token.isElement("customFilters")
+            {
+                recognized = true
+                criterion.andComparisons = token.attribute("and") == "1" or token.attribute("and") == "true"
+            }
+            else if token.isElement("customFilter")
+            {
+                let op = catch savedFilterOperator(token.attribute("operator") orelse "equal")
+                {
+                    criterion.savedVisibilityOnly = true
+                    continue
+                }
+
+                if let operand = token.attribute("val")
+                {
+                    criterion.comparisons.add(FilterComparison.create(op, operand))
+                }
+            }
+            else if token.isElement("dateGroupItem")
+            {
+                let group = catch savedDateGroup(ref token)
+                {
+                    criterion.savedVisibilityOnly = true
+                    continue
+                }
+
+                criterion.dates.add(group)
+            }
             else if not token.isElement("extLst")
             {
                 criterion.savedVisibilityOnly = true
@@ -128,7 +275,8 @@ impl WorksheetFilter
         }
 
         if .enabled and offset <= .last.column - .first.column and
-           (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty())))
+           (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty() or
+                                                   not criterion.comparisons.isEmpty() or not criterion.dates.isEmpty())))
         {
             .criteria.add(#move criterion)
         }
@@ -155,16 +303,34 @@ impl WorksheetFilter
 
         for ref criterion in .criteria where not criterion.savedVisibilityOnly
         {
-            var text = ""
+            var selected: maybe *const Cell = null
             if row
             {
                 for ref cell in row.cells where cell.column == criterion.column and not cell.covered
                 {
-                    text = cell.text
+                    selected = cell
                     break
                 }
             }
 
+            if not criterion.comparisons.isEmpty()
+            {
+                var passes = criterion.andComparisons
+                for ref comparison in criterion.comparisons
+                {
+                    let match = comparison.matches(selected)
+                    passes = criterion.andComparisons ? passes and match : passes or match
+                }
+
+                if not passes
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            let text = selected ? selected.text : ""
             if not text.count and criterion.blanks
             {
                 continue
@@ -174,6 +340,16 @@ impl WorksheetFilter
             for ref value in criterion.values
             {
                 if Utf8.compare(text, value.toString(), .UnicodeNoCase) == 0
+                {
+                    match = true
+                    break
+                }
+            }
+
+            if not match and selected and not criterion.dates.isEmpty()
+            {
+                let key = filterDateKey(selected, .date1904)
+                for ref group in criterion.dates where group.matches(key)
                 {
                     match = true
                     break
@@ -309,8 +485,20 @@ impl Grid
             return
         }
 
-        let header = Address{sheet.autoFilter.first.row, column}
         sheet.autoFilter.setValue(column, value)
+        .refreshFilter(column)
+    }
+
+    mtd setAdvancedFilter(column: u32, kind: FilterEditKind, value: string) fail
+    {
+        let sheet = unwrap .sheet
+        try sheet.autoFilter.setAdvanced(column, kind, value)
+        .refreshFilter(column)
+    }
+
+    mtd refreshFilter(column: u32)
+    {
+        let header = Address{.sheet!.autoFilter.first.row, column}
 
         // Rebuild offsets while preserving worksheet addresses. Scroll to the filtered header
         // and first matching rows, keeping the horizontal view on the same column.
@@ -332,14 +520,32 @@ impl Grid
             return
         }
 
+        let kind = sheet.autoFilter.editKind(column)
+        var message = texts().ui_FilterValue
+        switch kind
+        {
+        case .Value:      break
+        case .Comparison: message = texts().ui_FilterComparison
+        case .DateGroup:  message = texts().ui_FilterDates
+        }
+
         let dialog = EditDlg.createSingleLine(unwrap .surface,
                                               {title: Format.toString(texts().ui_FilterColumn, columnName(column)),
-                                               message: texts().ui_FilterValue,
-                                               text: sheet.autoFilter.value(column),
+                                               message: message,
+                                               text: sheet.autoFilter.editText(column),
                                                confirmButtonText: texts().ui_ApplyFilter})
         if dialog.doModal() == Dialog.BtnOk
         {
-            .setColumnFilter(column, dialog.text())
+            if kind == .Value
+            {
+                .setColumnFilter(column, dialog.text())
+                return
+            }
+
+            catch .setAdvancedFilter(column, kind, dialog.text())
+            {
+                MessageDlg.ok(.surface, texts().ui_InvalidFilter)
+            }
         }
     }
 }

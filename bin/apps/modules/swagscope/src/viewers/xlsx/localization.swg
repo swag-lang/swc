@@ -12,6 +12,9 @@ struct Texts
     ui_FilterColumn:       string = "Filter Column %"
     ui_FilterValue:        string = "Enter a cell value to keep matching rows. Leave empty to clear this filter."
     ui_SavedFilterVisibility: string = "This workbook uses a filter type that Swag Scope cannot edit. The saved row visibility is preserved."
+    ui_FilterComparison:   string = "Use =, <>, <, <=, > or >=. Join two conditions with && (both) or || (either). Clear the field to remove the filter."
+    ui_FilterDates:        string = "Enter comma-separated dates, such as 2024, 2024-06 or 2024-06-15. Clear the field to remove the filter."
+    ui_InvalidFilter:      string = "Check the comparison operators or the dates and try again."
     ui_ApplyFilter:        string = "Apply Filter"
     ui_GoToCell:           string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"

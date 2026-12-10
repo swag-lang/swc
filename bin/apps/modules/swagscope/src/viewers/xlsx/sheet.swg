@@ -5,13 +5,15 @@ using Core
 
 struct Cell
 {
-    column:  u32
-    text:    string = ""     // Borrowed from the owning sheet.
-    formula: string = ""     // Borrowed from the owning sheet.
-    style:   u32
-    numeric: bool
-    merge:   u32 = Swag.U32.Max
-    covered: bool
+    text:         string = ""  // Borrowed from the owning sheet.
+    formula:      string = ""  // Borrowed from the owning sheet.
+    number:       f64
+    column:       u32
+    style:        u32
+    merge:        u32 = Swag.U32.Max
+    numeric:      bool
+    covered:      bool
+    calendarDate: bool
 }
 
 struct Row

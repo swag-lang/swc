@@ -119,6 +119,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
 {
     var display = value
     var formatted: String
+    var calendarDate = kind == "d"
     let numericCell = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
@@ -137,6 +138,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     else if numericCell
     {
         var rendered = try formats.format(value, style)
+        calendarDate = rendered.calendarDate
         formatted = #move rendered.text
         display   = formatted
         if rendered.omitted
@@ -167,7 +169,8 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
         }
     }
 
-    row.cells.add(Cell{column: column, text: result.storeCellString(display),
+    let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : 0
+    row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
                        formula: result.storeCellString(formula), style: style, numeric: numericCell})
 }
 
@@ -463,6 +466,7 @@ impl Workbook
             }
 
             modelBudget -= sheet.readingBytes
+            sheet.autoFilter.date1904 = date1904
             try sheet.readGeometry(source)
             for ref row in sheet.rows
             {

@@ -8,6 +8,7 @@ struct FormattedCell
 {
     text:    String
     omitted: bool
+    calendarDate: bool
 }
 
 private struct FormatToken
@@ -223,41 +224,11 @@ impl NumberFormat
         func dateText(items: [..] const FormatToken, number: f64, date1904: bool)->FormattedCell
         {
             var result: #returntype = {omitted: true}
-            let maximum = date1904 ? 2_957_003.0 : 2_958_465.0
-            if number < 0 or number >= maximum + 1
-            {
-                return result
-            }
-
+            let date = catch excelDate(number, date1904) { return result; }
             let totalSeconds = cast(u64, Math.round(number * 86400))
-            let days         = totalSeconds / 86400
-            if days > cast(u64, maximum)
-            {
-                return result
-            }
-
-            let seconds = totalSeconds % 86400
-            var date: Time.DateTime
-            if not date1904 and days == 0
-            {
-                // Excel formats serial zero as day zero of January 1900.
-                date = Time.DateTime{year: 1900, month: 1, day: 0}
-            }
-            else if not date1904 and days == 60
-            {
-                // Excel intentionally retains Lotus's non-existent 1900 leap day.
-                date = Time.DateTime{year: 1900, month: 2, day: 29}
-            }
-            else
-            {
-                let epoch    = Time.Timestamp.fromDateTime(date1904 ? Time.DateTime{year: 1904, month: 1, day: 1} : Time.DateTime{year: 1899, month: 12, day: 31})
-                let realDays = not date1904 and days > 60 ? days - 1 : days
-                date = Time.Timestamp.fromTicks(epoch.ticks + realDays * Time.TicksPerDay).toDateTime()
-            }
-
-            let hour   = seconds / 3600
-            let minute = seconds / 60 % 60
-            let second = seconds % 60
+            let hour   = cast(u64, date.hour)
+            let minute = cast(u64, date.minute)
+            let second = cast(u64, date.second)
             var amPm   = false
             for token, index in items where not token.literal and token.value == 'A'_u8 and index + 4 < items.count
             {
@@ -441,6 +412,7 @@ impl NumberFormat
             }
 
             result.omitted = false
+            result.calendarDate = true
             return result
         }
 
@@ -742,4 +714,45 @@ impl NumberFormat
         result.omitted = false
         return result
     }
+}
+
+// Decode Excel serials consistently for display and date filters.
+func excelDate(number: f64, date1904: bool)->Time.DateTime fail
+{
+    let maximum = date1904 ? 2_957_003.0 : 2_958_465.0
+    if not Math.isFinite(number) or number < 0 or number >= maximum + 1
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    let totalSeconds = cast(u64, Math.round(number * 86400))
+    let days         = totalSeconds / 86400
+    if days > cast(u64, maximum)
+    {
+        fail Errors.InvalidFormatError{}
+    }
+
+    let seconds = totalSeconds % 86400
+    var date: Time.DateTime
+    if not date1904 and days == 0
+    {
+        // Excel formats serial zero as day zero of January 1900.
+        date = Time.DateTime{year: 1900, month: 1, day: 0}
+    }
+    else if not date1904 and days == 60
+    {
+        // Excel intentionally retains Lotus's non-existent 1900 leap day.
+        date = Time.DateTime{year: 1900, month: 2, day: 29}
+    }
+    else
+    {
+        let epoch    = Time.Timestamp.fromDateTime(date1904 ? Time.DateTime{year: 1904, month: 1, day: 1} : Time.DateTime{year: 1899, month: 12, day: 31})
+        let realDays = not date1904 and days > 60 ? days - 1 : days
+        date = Time.Timestamp.fromTicks(epoch.ticks + realDays * Time.TicksPerDay).toDateTime()
+    }
+
+    date.hour   = cast(u16, seconds / 3600)
+    date.minute = cast(u16, seconds / 60 % 60)
+    date.second = cast(u16, seconds % 60)
+    return date
 }

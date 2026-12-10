@@ -97,12 +97,18 @@ using Core, Gui, Gui.Testing, Viewers
                                "<td>Safe &amp; sound</td><td></td><td>=SUM(2,3)</td><td>[Formula result unavailable]</td><td style=\"text-align:right;padding-right:8px\">4</td>"))
 }
 
-// A column outside the bounded reading grid cannot be silently shifted into view.
+// Sparse data keeps the last worksheet column addressable and in its authored position.
 #test
 {
-    var loadError: Swag.Error
-    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.wide-column.xlsx")) into loadError
-    Swag.require(loadError.value() is Errors.UnsupportedFormatError)
+    let path = scopeTestDataPath("viewer.wide-column.xlsx")
+    let last = expect Xlsx.Address.parse("XFD1")
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 640, height: 420)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap panel.grid
+    grid.setFocus()
+    host.keyPress(.End, .Control)
+    Swag.require(grid.selected == last and grid.selectedText() == "12.5")
 }
 
 // The grid admits a large worksheet and keeps the final row addressable.

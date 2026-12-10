@@ -18,7 +18,7 @@ struct SlidePage
 
 impl SlidePage
 {
-    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [])->SlidePage fail
+    func parse(source: string, theme: *const SlideTheme, images: maybe *Package.ImageCatalog = null, pageWidth = 960.0, charts: [..] const SlideChart = [], tableStyles: string = "")->SlidePage fail
     {
         var result:    #returntype
         var scan         = Package.Scanner.create(source)
@@ -166,7 +166,7 @@ impl SlidePage
                     }
                     else
                     {
-                        let table = try SlideTable.parse(shapeSource, theme, pageWidth)
+                        let table = try SlideTable.parse(shapeSource, theme, pageWidth, tableStyles)
                         if not table.html.isEmpty()
                         {
                             shape.html        = table.html.toString()
@@ -258,10 +258,11 @@ impl SlidePage
 
         let source = try parts.text(path)
         let charts = try chartsForSlide(source, parts, path)
+        let tableStyles = try parts.text("ppt/tableStyles.xml", required: false)
         theme.read(layoutSource)
         theme.read(source)
         var images    = try imageCatalog(parts, path)
-        var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice())
+        var result    = try SlidePage.parse(source, ref theme, ref images, pageWidth, charts.toSlice(), tableStyles)
         let notesPath = Package.relationshipPath(relations.toSlice(), "/notesSlide")
         if not notesPath.isEmpty()
         {

@@ -37,6 +37,7 @@ struct SlideShape
     lineTail:         bool
     star5:            bool
     star4:            bool
+    clipPolygon:      String
     flowChartExtract: bool
     centered:         bool
     bottomed:         bool

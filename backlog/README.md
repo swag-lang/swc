@@ -47,6 +47,7 @@ file. Do not add status, dates, or progress summaries to the index.
 | [app.scope.md](app.scope.md) | Swag Scope shell and document lifecycle |
 | [app.scope.midi.md](app.scope.midi.md) | Swag Scope MIDI viewer |
 | [app.scope.notebook.md](app.scope.notebook.md) | Swag Scope notebook viewer |
+| [app.scope.odg.md](app.scope.odg.md) | Swag Scope OpenDocument Drawing viewer |
 | [app.scope.odp.md](app.scope.odp.md) | Swag Scope ODP viewer |
 | [app.scope.ods.md](app.scope.ods.md) | Swag Scope ODS viewer |
 | [app.scope.odt.md](app.scope.odt.md) | Swag Scope ODT viewer |

@@ -96,7 +96,11 @@ EPUB book navigation, layout, and reading position.
   system face. The EPUB package spec's manifest declares
   font resources like other publication resources; supporting them needs safe package-root loading,
   the formats and obfuscation rules EPUB allows, and a stable lifetime for loaded faces. Any restored
-  position belongs to Swag's app-owned state and must never be written back to the EPUB.
+  position belongs to Swag's app-owned state and must never be written back to the EPUB. The HTML
+  property registry and layout also have no `writing-mode`, `text-orientation`, or
+  `text-combine-upright` support. `ruby` and `rt` parse as generic inline elements without annotation
+  placement, so vertical CJK EPUB typography cannot currently follow the [CSS Writing Modes 3
+  model](https://www.w3.org/TR/css-writing-modes-3/).
 - Next: parse package and spine spread/orientation hints and build a pure spread planner before
   changing the panel's single-view rendering. Keep the display pair separate from the logical spine
   position. Cover LTR/RTL, `none`, forced portrait/landscape, left/right/center hints, solo covers,
@@ -105,8 +109,10 @@ EPUB book navigation, layout, and reading position.
   package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
   `@font-face` support against EPUB
   font resource requirements and add licensed embedded-font fixtures, package-root escape tests, and
-  deterministic rendering goldens for supported formats. Keep EPUB bytes read-only; do not add editing
-  or speech features.
+  deterministic rendering goldens for supported formats. Audit vertical writing and ruby layout
+  against EPUB examples, then model block/inline axes, vertical glyph orientation, ruby annotation
+  placement, page progression, hit testing, and search geometry with CJK fixtures and goldens. Keep
+  EPUB bytes read-only; do not add editing or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

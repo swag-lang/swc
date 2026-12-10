@@ -260,3 +260,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   a single text run.
 - The regression paints an exponent and a fraction from OOXML math markup. Standalone equations
   support text, fractions and paired scripts. Other math structures and inline equations remain open.
+
+### app.scope.xlsx.022 — Preserve worksheet drawing rotation and absolute anchors
+
+- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the Diagonal text box now uses its stored angle of about seven degrees. Its transparent
+  fill keeps the worksheet visible underneath.
+- The regression paints outside the original unrotated bounds and checks the corresponding
+  hit area and a saved absolute transform. Grouped and flipped drawings remain open.

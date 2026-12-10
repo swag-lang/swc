@@ -9,6 +9,28 @@ struct FormattedCell
     text:    String
     omitted: bool
     calendarDate: bool
+    general: bool
+}
+
+const GeneralPrecision = 15_s64
+
+func generalNumber(value: f64, precision = GeneralPrecision, scientific = false)->String
+{
+    var buffer = ConcatBuffer{granularity: 32}
+    let number = value == 0 ? 0.0 : value
+    StrConv.Dtoa.appendInvariant(ref buffer, number, scientific ? 'E'_u8 : 'G'_u8, scientific ? precision - 1 : precision, false)
+    return buffer.toString()
+}
+
+func formatGeneral(stored: string)->FormattedCell
+{
+    let number = catch StrConv.toF64(stored) { return FormattedCell{String.from(stored)}; }
+    if not Math.isFinite(number)
+    {
+        return FormattedCell{String.from(stored)}
+    }
+
+    return FormattedCell{text: generalNumber(number), general: true}
 }
 
 private struct FormatToken
@@ -452,8 +474,13 @@ impl NumberFormat
             return result
         }
 
+        if Utf8.compare(.code, "General", .Latin1NoCase) == 0 and stored.count
+        {
+            return formatGeneral(stored)
+        }
+
         var result = FormattedCell{String.from(stored)}
-        if .code == "General" or .code == "@" or not stored.count
+        if .code == "@" or not stored.count
         {
             return result
         }

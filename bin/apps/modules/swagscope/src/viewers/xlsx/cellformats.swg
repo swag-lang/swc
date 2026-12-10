@@ -103,7 +103,7 @@ impl CellFormats
     {
         if .styles.isEmpty() and style == 0
         {
-            return FormattedCell{String.from(value)}
+            return formatGeneral(value)
         }
 
         if style >= .styles.count

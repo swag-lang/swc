@@ -31,6 +31,7 @@ struct WorksheetPicture
 {
     private anchor: PictureAnchor
     image:          Image
+    chart:          WorksheetChart
 }
 
 private const EmuPerPixel = 9525.0_f64
@@ -105,7 +106,8 @@ private func readPictureMarker(scan: *Package.Scanner, name: string)->PictureMar
 }
 
 private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: string, parts: *const Package.PartReader,
-                                  links: [..] const Package.Relationship, budget: *u64)->WorksheetPicture
+                                  links: [..] const Package.Relationship, sheets: [..] const Sheet, sheetIndex: u64,
+                                  budget: *u64)->WorksheetPicture
 {
     var anchor: PictureAnchor
     if element == "absoluteAnchor" or editAs == "absolute"
@@ -119,6 +121,8 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
 
     var token:   Package.Token
     var imageId: String
+    var chartId: String
+    var inFrame = false
     var inPicture   = false
     var hasPicture  = false
     var endMarker   = false
@@ -135,6 +139,11 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
             if token.isElement("pic")
             {
                 inPicture = false
+            }
+
+            if token.isElement("graphicFrame")
+            {
+                inFrame = false
             }
 
             continue
@@ -174,13 +183,22 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
             inPicture  = not token.empty
             hasPicture = true
         }
+        else if token.isElement("graphicFrame")
+        {
+            inFrame    = not token.empty
+            hasPicture = true
+        }
+        else if inFrame and token.isElement("chart") and chartId.isEmpty()
+        {
+            chartId = token.attribute("id") orelse ""
+        }
         else if inPicture and token.isElement("blip") and imageId.isEmpty()
         {
             imageId = token.attribute("embed") orelse ""
         }
     }
 
-    if imageId.isEmpty() or
+    if (imageId.isEmpty() and chartId.isEmpty()) or
        (anchor.kind != .Absolute and not firstMarker) or
        (anchor.kind == .TwoCell and not endMarker) or
        anchor.first.column >= 16_384 or anchor.first.row >= 1_048_576 or
@@ -193,6 +211,20 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     if anchor.kind == .OneCell and endMarker and (anchor.size.x <= 0 or anchor.size.y <= 0)
     {
         anchor.kind = .TwoCell
+    }
+
+    for ref link in links where link.id == chartId and Utf8.endsWith(link.kind, "/chart")
+    {
+        let source = catch parts.text(link.path, limit: 2 * 1024 * 1024) { return {} }
+        var chart = WorksheetChart.parse(source, sheets, sheetIndex)
+        let bytes = chart.retainedBytes()
+        if bytes > deref budget
+        {
+            return {}
+        }
+
+        deref budget -= bytes
+        return WorksheetPicture{anchor: anchor, chart: #move chart}
     }
 
     for ref link in links where link.id == imageId and Utf8.endsWith(link.kind, "/image")
@@ -220,8 +252,9 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
     return {}
 }
 
-// Resolves only embedded, package-local pictures. Optional drawing failures do not hide the cells.
-func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, drawingId: string, budget: *u64)->Array!{WorksheetPicture} fail
+// Optional, package-local drawings do not prevent displaying the cells.
+func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, drawingId: string,
+                           sheets: [..] const Sheet, sheetIndex: u64, budget: *u64)->Array!{WorksheetPicture} fail
 {
     var result: #returntype
     let worksheetLinks = try parts.relationships(worksheetPath)
@@ -240,8 +273,8 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
 
             for name in ["twoCellAnchor", "oneCellAnchor", "absoluteAnchor"] where token.isElement(name)
             {
-                var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), budget)
-                if picture.image.isValid()
+                var picture = readWorksheetPicture(ref scan, name, token.attribute("editAs") orelse "", parts, links.toSlice(), sheets, sheetIndex, budget)
+                if picture.image.isValid() or not picture.chart.series.isEmpty()
                 {
                     result.add(#move picture)
                 }
@@ -291,10 +324,23 @@ impl WorksheetPicture
 struct WorksheetPictureLayer
 {
     private textures: Array!{Texture}
+    extent:           Math.Vector2
 }
 
 impl WorksheetPictureLayer
 {
+    mtd measure(grid: *Grid)
+    {
+        .extent = {}
+        let sheet = unwrap grid.sheet
+        for ref drawing in sheet.pictures
+        {
+            let bounds = drawing.bounds(grid)
+            .extent.x = Math.max(.extent.x, bounds.right())
+            .extent.y = Math.max(.extent.y, bounds.bottom())
+        }
+    }
+
     mtd clear(renderer: IRenderer)
     {
         for ref texture in .textures where texture.isValid()
@@ -345,6 +391,14 @@ impl WorksheetPictureLayer
                 destination.offset(data.x - shift.x, data.y - shift.y)
                 if not destination.intersects(pane)
                 {
+                    continue
+                }
+
+                if not picture.chart.series.isEmpty()
+                {
+                    painter.pushClippingRect(pane)
+                    picture.chart.paint(painter, destination, grid.theme().createDefaultFont(11), grid.theme().createDefaultFont(22, .Bold))
+                    painter.popClippingRect()
                     continue
                 }
 

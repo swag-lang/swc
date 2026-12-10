@@ -99,12 +99,30 @@ using Core, Gui, Gui.Testing, Viewers
     let window = framedViewerWindow(ref host, path, false)
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     let grid   = unwrap panel.grid
-    let filter = ref (unwrap grid.sheet).autoFilter
+    let sheet  = unwrap grid.sheet
+    let filter = ref sheet.autoFilter
     Swag.require(not filter.active(0) and filter.active(1) and filter.active(2))
     Swag.require(grid.rowOffsets[1] < grid.rowOffsets[2])
     Swag.require(grid.rowOffsets[2] == grid.rowOffsets[3])
     Swag.require(grid.rowOffsets[3] < grid.rowOffsets[4])
     Swag.require(grid.rowOffsets[4] == grid.rowOffsets[5] and grid.rowOffsets[5] == grid.rowOffsets[6])
+
+    let dialog = Dialog.create(unwrap grid.surface)
+    let picker = Xlsx.FilterValuePicker.create(dialog, filter.valueChoices(sheet, 1))
+    Swag.require(picker.list.isLineChecked(0) and picker.list.isLineChecked(1) and not picker.list.isLineChecked(2))
+    picker.rebuild("pan")
+    Swag.require(picker.list.isLineChecked(0))
+    picker.list.setLineChecked(0, false)
+    picker.rebuild("world")
+    Swag.require(not picker.list.isLineChecked(0))
+    picker.list.setLineChecked(0)
+    let selected = picker.selections()
+    Swag.require(selected.count == 2 and Utf8.compare(selected[0], "Costa Rica", .UnicodeNoCase) == 0 and selected[1] == "World")
+    filter.setValues(1, selected.toSlice())
+    grid.refreshFilter(1)
+    Swag.require(filter.active(2) and grid.rowOffsets[2] < grid.rowOffsets[3] and grid.rowOffsets[3] == grid.rowOffsets[4])
+    let reopened = filter.valueChoices(sheet, 1)
+    Swag.require(reopened.count == 3 and reopened[0].checked and not reopened[1].checked and reopened[2].checked)
 
     grid.setColumnFilter(1, "")
     Swag.require(not filter.active(1) and filter.active(2) and grid.rowOffsets[2] < grid.rowOffsets[3])

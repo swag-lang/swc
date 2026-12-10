@@ -23,6 +23,40 @@ private struct ColumnFilter
     savedVisibilityOnly: bool
 }
 
+private impl ColumnFilter
+{
+    mtd const selects(text: string)->bool
+    {
+        if not text.count
+        {
+            return .blanks
+        }
+
+        var first = 0_u64
+        var last  = .values.count
+        while first < last
+        {
+            let middle = (first + last) / 2
+            let order  = Utf8.compare(.values[middle].toString(), text, .UnicodeNoCase)
+            if order == 0
+            {
+                return true
+            }
+
+            if order < 0
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        return false
+    }
+}
+
 struct WorksheetFilter
 {
     enabled: bool
@@ -94,6 +128,109 @@ impl WorksheetFilter
             criterion.values.add(String.from(value))
             .criteria.add(#move criterion)
         }
+    }
+
+    mtd setValues(column: u32, values: [..] const string)
+    {
+        if not .isHeader({.first.row, column}) or .usesSavedVisibility(column)
+        {
+            return
+        }
+
+        var edited = ColumnFilter{column: column}
+        for value in values
+        {
+            if value.count
+            {
+                edited.values.add(String.from(value))
+            }
+            else
+            {
+                edited.blanks = true
+            }
+        }
+
+        edited.values.sort(func(a, b) => Utf8.compare(a.toString(), b.toString(), .UnicodeNoCase))
+        for ref old, index in .criteria where old.column == column
+        {
+            .criteria.removeAt(index)
+            break
+        }
+
+        .criteria.add(#move edited)
+    }
+
+    mtd const valueChoices(sheet: *const Sheet, column: u32)->Array!{FilterValueChoice}
+    {
+        var seen: HashSet!{string}
+        var next = .first.row + 1
+        let start = sheet.findRow(next)
+        for index in start until sheet.rows.count
+        {
+            let row = ref sheet.rows[index]
+            if row.index > .last.row
+            {
+                break
+            }
+
+            if row.index > next
+            {
+                seen.add("")
+            }
+
+            var text = ""
+            for ref cell in row.cells where cell.column == column and not cell.covered
+            {
+                text = cell.text
+                break
+            }
+
+            seen.add(text)
+            next = row.index + 1
+        }
+
+        if next <= .last.row
+        {
+            seen.add("")
+        }
+
+        var current: maybe *const ColumnFilter
+        for ref criterion in .criteria where criterion.column == column
+        {
+            current = criterion
+            for ref value in criterion.values
+            {
+                seen.add(value.toString())
+            }
+
+            if criterion.blanks
+            {
+                seen.add("")
+            }
+
+            break
+        }
+
+        var ordered: Array!{string}
+        ordered.reserve(seen.count)
+        for text in seen
+        {
+            ordered.add(text)
+        }
+
+        ordered.sort(func(a, b) => Utf8.compare(a, b, .UnicodeNoCase))
+        var result: #returntype
+        for text, index in ordered
+        {
+            if index and Utf8.compare(text, ordered[index - 1], .UnicodeNoCase) == 0
+            {
+                continue
+            }
+
+            result.add(FilterValueChoice{text, current and current.selects(text)})
+        }
+
+        return result
     }
 
     mtd const editKind(column: u32)->FilterEditKind
@@ -278,6 +415,7 @@ impl WorksheetFilter
            (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty() or
                                                    not criterion.comparisons.isEmpty() or not criterion.dates.isEmpty())))
         {
+            criterion.values.sort(func(a, b) => Utf8.compare(a.toString(), b.toString(), .UnicodeNoCase))
             .criteria.add(#move criterion)
         }
     }
@@ -331,20 +469,7 @@ impl WorksheetFilter
             }
 
             let text = selected ? selected.text : ""
-            if not text.count and criterion.blanks
-            {
-                continue
-            }
-
-            var match = false
-            for ref value in criterion.values
-            {
-                if Utf8.compare(text, value.toString(), .UnicodeNoCase) == 0
-                {
-                    match = true
-                    break
-                }
-            }
+            var match = criterion.selects(text)
 
             if not match and selected and not criterion.dates.isEmpty()
             {
@@ -449,7 +574,6 @@ impl Grid
             return
         }
 
-        let colors = .themeColors()
         let splitX = data.x + .frozenWidth()
         let splitY = data.y + cast(f32, .frozenOffset())
         let top    = range.first.row < sheet.frozenRows ? data.y : splitY
@@ -460,19 +584,26 @@ impl Grid
             let left   = frozen ? data.x : splitX
             let right  = frozen ? splitX : data.right()
             let pane   = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
-            let button = .filterButtonRect({range.first.row, column})
+            let address = Address{range.first.row, column}
+            let button  = .filterButtonRect(address)
             if button.width < 5 or not pane.intersects(button)
             {
                 continue
             }
 
-            let active = range.active(column)
-            let size   = Math.max(button.width - 6, 4)
-            let icon   = .theme().icon(active ? .Filter : .ChevronDown, size)
+            var ground: Color = Argb.White
+            if let cell = sheet.cellAt(address)
+            {
+                let fill = .styles.look(cell.style).fill
+                if fill
+                {
+                    ground = Color.fromArgb(fill)
+                }
+            }
+
+            let hot = .filterHot and .hovered.row == address.row and .hovered.column == address.column
             painter.pushClippingRect(pane)
-            painter.fillRect(button, active ? colors.selection : colors.view_Bk)
-            icon.paint(painter, button.x + (button.width - size) / 2, button.y + (button.height - size) / 2,
-                       active ? colors.arc : colors.softText)
+            ComboBox.paintCompactDropDown(.theme(), painter, button, ground, hot, range.active(column))
             painter.popClippingRect()
         }
     }
@@ -521,6 +652,12 @@ impl Grid
         }
 
         let kind = sheet.autoFilter.editKind(column)
+        if kind == .Value and sheet.autoFilter.active(column)
+        {
+            .editFilterValues(column)
+            return
+        }
+
         var message = texts().ui_FilterValue
         switch kind
         {

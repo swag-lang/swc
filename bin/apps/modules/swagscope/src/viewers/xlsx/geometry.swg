@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Xlsx
 
-using Core
+using Core, Pixel
 
 private func dimension(value: string, maximum: f64)->f32 fail
 {
@@ -14,19 +14,51 @@ private func dimension(value: string, maximum: f64)->f32 fail
     return cast(f32, number)
 }
 
-private func columnPixels(value: f32)->f32
+// The width is the largest advance of the decimal digits in the Normal style at 96 dpi.
+func maximumDigitWidth(normal: *const CellFont, family: string)->f32
 {
-    if value < 1
+    let style  = normal.bold ? (normal.italic ? FontFamilyStyle.BoldItalic : .Bold) : (normal.italic ? FontFamilyStyle.Italic : .Regular)
+    let lower  = String.toLower(family)
+    var face   = not family.count ? null : (catch FontFamily.createTypeFace(family, style) orelse null)
+    if not face and lower == "calibri"
     {
-        return Math.floor(value * 12 + 0.5)
+        face = catch FontFamily.createTypeFace("Carlito", style) orelse null
+    }
+    else if not face and lower == "arial"
+    {
+        face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
     }
 
-    return Math.floor(value * 7 + 5)
+    if face
+    {
+        var cache: FontCache
+        let size = cast(u32, Math.max(Math.round(normal.size * 4 / 3), 1))
+        let font = cache.createFont(face, size, .Bitmap)
+        var width = 0.0_f32
+        for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        {
+            width = Math.max(width, Painter.measureStringSnapped(digit, font))
+        }
+
+        if width >= 1
+        {
+            return Math.round(width)
+        }
+    }
+
+    // Estimate a missing face from its Normal point size, anchored to common Office metrics.
+    return Math.max(Math.floor(normal.size * (normal.mono ? 0.8 : 0.625) + 1), 1)
+}
+
+private func columnPixels(value, digitWidth: f32)->f32
+{
+    // OOXML stores the width with cell padding already included, in 1/256-character steps.
+    return Math.floor((value + Math.floor(128 / digitWidth) / 256) * digitWidth)
 }
 
 impl Sheet
 {
-    mtd readGeometry(source: string) fail
+    mtd readGeometry(source: string, digitWidth: f32) fail
     {
         var columnCount = 1_u32
         for row in .rows
@@ -57,7 +89,7 @@ impl Sheet
             {
                 if let width = token.attribute("defaultColWidth")
                 {
-                    defaultWidth  = columnPixels(try dimension(width, 255))
+                    defaultWidth  = columnPixels(try dimension(width, 255), digitWidth)
                     authoredWidth = true
                 }
 
@@ -169,7 +201,7 @@ impl Sheet
                 var width = defaultWidth
                 if let authored = token.attribute("width")
                 {
-                    width = columnPixels(try dimension(authored, 255))
+                    width = columnPixels(try dimension(authored, 255), digitWidth)
                 }
 
                 let hidden = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"

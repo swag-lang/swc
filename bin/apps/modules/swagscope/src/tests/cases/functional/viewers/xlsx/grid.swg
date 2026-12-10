@@ -9,12 +9,28 @@ using Core, Gui, Gui.Testing, Viewers
     let workbook = expect Xlsx.Workbook.load(scopeTestDataPath("viewer.geometry.xlsx"))
     let sheet    = ref workbook.sheets[0]
     Swag.require(sheet.rowCount == 12 and sheet.columns.count == 4 and sheet.merges.count == 2)
-    Swag.require(sheet.columns[0].width == 201 and sheet.columns[1].width == 117 and sheet.columns[2].hidden)
+    Swag.require(sheet.columns[0].width == 196 and sheet.columns[1].width == 112 and sheet.columns[2].hidden)
     Swag.require(Math.abs(sheet.rows[0].height - 136.0 / 3) < 0.01 and sheet.rows[4].hidden)
     Swag.require(sheet.cellAt({0, 2})!.covered and sheet.cellAt({0, 0})!.merge == 0)
     Swag.require(sheet.cellAt({11, 3})!.text == "$1,327.80" and sheet.cellAt({11, 3})!.formula == "SUM(D3:D6)")
     Swag.require(not Utf8.contains(sheet.readingHtml(), "Private adjustment") and not Utf8.contains(sheet.readingHtml(), "Internal note"))
     Swag.require(Utf8.contains(sheet.readingHtml(true), "Private adjustment") and Utf8.contains(sheet.readingHtml(true), "Internal note"))
+}
+
+// Column width in an XLSX already includes padding and uses the workbook's Normal font.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    theme.minorFont = "Swag Test Unavailable Font"
+    let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><sz val='11'/></font><font><name val='Unused'/><sz val='8'/><scheme val='minor'/></font></fonts><cellStyleXfs><xf fontId='0'/><xf fontId='1'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='1' builtinId='0'/></cellStyles></styleSheet>", ref theme)
+    Swag.require(styles.normalFont.size == 8 and styles.normalFamily == theme.minorFont)
+
+    let digit = Xlsx.maximumDigitWidth(ref styles.normalFont, styles.normalFamily)
+    Swag.require(digit == 6)
+    var sheet: Xlsx.Sheet
+    sheet.frozenColumns = 2
+    expect sheet.readGeometry("<worksheet><sheetFormatPr defaultColWidth='8.83203125'/><cols><col min='1' max='1' width='116.83203125'/><col min='2' max='2' width='0.5'/></cols></worksheet>", digit)
+    Swag.require(sheet.columns[0].width == 701 and sheet.columns[1].width == 3 and sheet.columns[2].width == 53)
 }
 
 // Native cell selection, copy and keyboard navigation skip hidden rows and columns.
@@ -44,7 +60,7 @@ using Core, Gui, Gui.Testing, Viewers
     grid.selectAddress({7, 2})
     Swag.require(grid.selected.label() == "A7" and grid.selectedText() == "Bring receipts to the next meeting.")
     let merged = grid.cellRect({6, 0}, {7, 3})
-    Swag.require(merged.width == 449 and merged.height == 40)
+    Swag.require(merged.width == 434 and merged.height == 40)
 }
 
 // Frozen authored header rows stay at the top while the worksheet body scrolls below them.

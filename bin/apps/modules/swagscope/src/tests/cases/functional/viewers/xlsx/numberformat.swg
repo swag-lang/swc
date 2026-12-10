@@ -22,13 +22,46 @@ using Core, Viewers
         Case{"0.0,,\" million\"", "1250000", "1.3 million"},
         Case{"[$€-407]#,##0.00", "2500", "€2,500.00"},
         Case{"0.00;", "-1", ""},
-        Case{"General", "1.23E+09", "1.23E+09"},
+        Case{"General", "1.23E+09", "1230000000"},
+        Case{"General", "74.43600000000001", "74.436"},
+        Case{"GENERAL", "80.95699999999999", "80.957"},
         Case{"0.00\"%\"", "0.25", "0.25%"}]
     for test in cases
     {
         let formatted = Xlsx.NumberFormat{String.from(test.code)}.format(test.stored)
         Swag.require(not formatted.omitted and formatted.text == test.expected)
     }
+}
+
+#test
+{
+    let rendered = Xlsx.formatGeneral("74.43600000000001")
+    Swag.require(rendered.general and Xlsx.generalNumber(74.43600000000001, 4) == "74.44")
+    Swag.require(Xlsx.generalNumber(0.0001234, 1, scientific: true) == "1E-04")
+    Swag.require(Xlsx.generalNumber(-0.0) == "0")
+    Swag.require(not Xlsx.formatGeneral("invalid").general)
+}
+
+// General's displayed precision leaves the workbook's stored numbers available for comparisons.
+#test
+{
+    let source = """
+                 <worksheet><sheetData>
+                   <row r='5'><c r='D5'><v>74.43600000000001</v></c></row>
+                   <row r='8'><c r='D8'><v>80.95699999999999</v></c></row>
+                 </sheetData></worksheet>
+                 """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+
+    let workbook = expect Xlsx.Workbook.load(path)
+    let sheet = ref workbook.sheets[0]
+    let d5 = unwrap sheet.cellAt({4, 3})
+    let d8 = unwrap sheet.cellAt({7, 3})
+    Swag.require(d5.general and d8.general and d5.text == "74.436" and d8.text == "80.957")
+    let storedD5 = expect StrConv.toF64("74.43600000000001")
+    let storedD8 = expect StrConv.toF64("80.95699999999999")
+    Swag.require(d5.number == storedD5 and d8.number == storedD8)
 }
 
 // Escaped separators occupy authored digit slots, including leading space and sign positions.

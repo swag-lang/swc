@@ -90,6 +90,24 @@ struct ComboBox
     aniText:   BlendColor     // Color animation of the label.
 }
 
+private func paintComboBoxFrame(theme: *Theme, painter: *Painter, fieldRect: Math.Rectangle, fill, border: Color,
+                                strong, transparent: bool)
+{
+    let rects = ref theme.rects
+    if not transparent
+    {
+        theme.drawSubRect(painter, fieldRect, ref rects.edit_SquareBk, fill)
+    }
+
+    let borderRect = strong ? ref rects.edit_SquareStrongBorder : ref rects.edit_SquareBorder
+    theme.drawSubRect(painter, fieldRect, borderRect, border)
+}
+
+private func paintComboBoxGlyph(painter: *Painter, icon: Icon, center: Math.Point, ink: Color)
+{
+    icon.paint(painter, center.x - icon.sizeX * 0.5, center.y - icon.sizeY * 0.5, ink)
+}
+
 impl IWnd for ComboBox
 {
     mtd impl onFocusEvent(evt: *FocusEvent)
@@ -143,16 +161,11 @@ impl IWnd for ComboBox
         let metrics = .themeMetrics()
         let rects   = .themeRects()
 
-        var subRectBk:     maybe *ThemeImageRect
-        var subRectBorder: maybe *ThemeImageRect
-        var colorBk:       Color
-        var colorBorder:   Color
-        var colorText:     Color
+        var colorBk:     Color
+        var colorBorder: Color
+        var colorText:   Color
 
-        subRectBk     = ref rects.edit_SquareBk
-        subRectBorder = ref rects.edit_SquareBorder
-
-        .focusRingRadius = subRectBk.radius
+        .focusRingRadius = rects.edit_SquareBk.radius
 
         switch
         {
@@ -164,10 +177,9 @@ impl IWnd for ComboBox
         // An open list is where the reader is acting, so the field wears the two-pixel ring of
         // what acts, exactly as a focused field does.
         case .popup != null:
-            colorBorder   = colors.comboBox_SelectedBorder
-            colorBk       = colors.comboBox_SelectedBk
-            colorText     = colors.comboBox_SelectedText
-            subRectBorder = ref rects.edit_SquareStrongBorder
+            colorBorder = colors.comboBox_SelectedBorder
+            colorBk     = colors.comboBox_SelectedBk
+            colorText   = colors.comboBox_SelectedText
 
         case .isHot:
             colorBorder = colors.comboBox_HotBorder
@@ -195,12 +207,8 @@ impl IWnd for ComboBox
         let framed = .popup != null or (not .quietCell and (not .flags.has(.Flat) or .isHot))
         if framed
         {
-            if not .flags.has(.TransparentBackground)
-            {
-                theme.drawSubRect(painter, fieldRect, subRectBk, .aniBk.cur())
-            }
-
-            theme.drawSubRect(painter, fieldRect, subRectBorder, .aniBorder.cur())
+            paintComboBoxFrame(theme, painter, fieldRect, .aniBk.cur(), .aniBorder.cur(),
+                               not bc.isDisabled and .popup != null, .flags.has(.TransparentBackground))
         }
 
         let textInset = .quietCell ? metrics.property_FieldGap : metrics.comboBox_Padding
@@ -248,7 +256,7 @@ impl IWnd for ComboBox
         }
 
         let iconColor = bc.isDisabled or .isHot or .popup ? colorText : colors.faintText
-        icon.paint(painter, iconX, fieldRect.vertCenter() - icon.sizeY * 0.5, iconColor)
+        paintComboBoxGlyph(painter, icon, {iconX + icon.sizeX * 0.5, fieldRect.vertCenter()}, iconColor)
     }
 
     // Reports the room the widest item needs beside the icon column and the drop-down arrow.
@@ -757,6 +765,34 @@ private impl ComboBox
 
 impl ComboBox
 {
+    // Paints the drop-down affordance for a compact, host-managed field such as a grid cell.
+    //
+    // The host keeps input, hit testing, focus, and popup lifecycle. `ground` is the color
+    // under the flat field at rest. `applied` paints the filter mark for an active criterion.
+    func paintCompactDropDown(theme: *Theme, painter: *Painter, field: Math.Rectangle, ground: Color, hot, applied: bool)
+    {
+        let inset = theme.metrics.comboBox_SegmentInset
+        let size = Math.min(theme.metrics.chevron_Size, Math.min(field.width, field.height) - inset * 2)
+        if size <= 0
+        {
+            return
+        }
+
+        let colors = ref theme.colors
+        var background = ground
+        if hot
+        {
+            let fill = applied ? colors.selection : colors.comboBox_HotBk
+            paintComboBoxFrame(theme, painter, field, fill, colors.comboBox_HotBorder, false, false)
+            background = fill
+        }
+
+        let icon = theme.icon(applied ? .Filter : .ChevronDown, size)
+        let base = applied ? colors.arc : hot ? colors.comboBox_HotText : colors.faintText
+        let ink = base.ensuredContrast(background, applied ? 4.5 : 3.0)
+        paintComboBoxGlyph(painter, icon, {field.horzCenter(), field.vertCenter()}, ink)
+    }
+
     // Closes the drop-down list, emitting `sigPopupChanged` before its borrowed popup is destroyed.
     mtd closePopup() => .hidePopup()
 

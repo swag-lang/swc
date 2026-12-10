@@ -16,6 +16,13 @@ struct Texts
     ui_FilterDates:        string = "Enter comma-separated dates, such as 2024, 2024-06 or 2024-06-15. Clear the field to remove the filter."
     ui_InvalidFilter:      string = "Check the comparison operators or the dates and try again."
     ui_ApplyFilter:        string = "Apply Filter"
+    ui_ClearFilter:        string = "Clear Filter"
+    ui_FilterSearch:       string = "Find values"
+    ui_FilterBlank:        string = "(Blank)"
+    ui_FilterPage:         string = "%–% of % values"
+    ui_FilterPrevious:     string = "Previous values"
+    ui_FilterNext:         string = "Next values"
+    ui_FilterEmpty:        string = "No matching values."
     ui_GoToCell:           string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"
     ui_Name:               string = "Workbook"

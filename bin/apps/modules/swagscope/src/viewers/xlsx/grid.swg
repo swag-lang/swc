@@ -25,6 +25,7 @@ struct Grid
     keepSelectionVisible: bool
     syncing:              bool
     hovering:             bool
+    filterHot:            bool
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
     pictures:             WorksheetPictureLayer
@@ -94,14 +95,15 @@ impl Grid
             .rowOffsets[index + 1] = .rowOffsets[index] + (visible ? cast(f64, height) : 0)
         }
 
+        .pictures.measure(me)
         .originY = .frozenOffset()
         .originX = .frozenWidth()
         .selectAddress({}, reveal: false)
         .syncScroll()
     }
 
-    mtd totalHeight()->f64 => .rowOffsets.isEmpty() ? 0 : .rowOffsets.back()
-    mtd totalWidth()->f32  => .columnOffsets.isEmpty() ? 0 : .columnOffsets.back()
+    mtd totalHeight()->f64 => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
+    mtd totalWidth()->f32  => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
     mtd bodyHeight()->f64  => Math.max(cast(f64, .clientRect().height - HeaderHeight) - .frozenOffset(), 0)
     mtd maxOrigin()->f64   => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
 
@@ -373,7 +375,7 @@ impl Grid
         let localY  = cast(f64, point.y - HeaderHeight)
         let frozen  = .frozenOffset()
         let y       = localY < frozen ? localY : localY + .originY - frozen
-        if x >= .totalWidth() or y >= .totalHeight()
+        if x >= .columnOffsets.back() or y >= .rowOffsets.back()
         {
             return {Address{}, false}
         }
@@ -528,8 +530,10 @@ impl Grid
             indent = cast(f32, look.alignment.indent) * Painter.measureStringSnapped("   ", normalFont, deviceScale: .deviceScale())
         }
 
-        let width = Math.max(available - 6 - indent, 0)
-        if width <= 0
+        let innerWidth = available - 6
+        let singleLineNumber = cell.numeric and not look.alignment.wrap
+        var width = Math.max(innerWidth - indent, 0)
+        if innerWidth <= 0 or (width <= 0 and not singleLineNumber)
         {
             return
         }
@@ -565,18 +569,51 @@ impl Grid
             .scratch.append("…")
         }
 
-        // A number too wide for its cell shows as a row of hashes, as a spreadsheet shows it.
         let deviceScale = .deviceScale()
-        if cell.numeric and
-           not look.alignment.wrap and
-           Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale) > width
+        let numberWidth = singleLineNumber ? Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale) : 0
+        if numberWidth > width and numberWidth <= innerWidth
         {
-            let hashWidth = Math.max(Painter.measureStringSnapped("#", font, deviceScale: deviceScale), 1)
-            let hashes    = Math.max(cast(u32, Math.floor(width / hashWidth)), 1)
+            // Keep the full number and as much of the authored indent as the cell can fit.
+            indent = innerWidth - numberWidth
+            width  = numberWidth
+        }
+
+        // General can trade digits for space before showing overflow marks.
+        if numberWidth > width
+        {
             .scratch.clear()
-            for hashes
+            if cell.general
             {
-                .scratch.append("#")
+                for offset in 0 until GeneralPrecision - 1
+                {
+                    let candidate = generalNumber(cell.number, GeneralPrecision - 1 - offset)
+                    if Painter.measureStringSnapped(candidate, font, deviceScale: deviceScale) <= width
+                    {
+                        .scratch.set(candidate)
+                        break
+                    }
+                }
+
+                if not .scratch.text.count
+                {
+                    let candidate = generalNumber(cell.number, 1, scientific: true)
+                    if Painter.measureStringSnapped(candidate, font, deviceScale: deviceScale) <= width
+                    {
+                        .scratch.set(candidate)
+                    }
+                }
+            }
+
+            if not .scratch.text.count
+            {
+                let hashWidth = Math.max(Painter.measureStringSnapped("#", font, deviceScale: deviceScale), 1)
+                indent        = Math.min(indent, Math.max(innerWidth - hashWidth, 0))
+                width         = innerWidth - indent
+                let hashes    = Math.max(cast(u32, Math.floor(width / hashWidth)), 1)
+                for hashes
+                {
+                    .scratch.append("#")
+                }
             }
         }
 
@@ -800,7 +837,23 @@ impl IWnd for Grid
             .setFocus()
 
         case .Move:
+            let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
+            if filterHot != .filterHot or (filterHot and hit.address.column != .hovered.column)
+            {
+                .filterHot = filterHot
+                .invalidate()
+            }
+
             .hover(hit.found, hit.address)
+
+        case .Leave:
+            if .filterHot
+            {
+                .filterHot = false
+                .invalidate()
+            }
+
+            evt.accepted = false
 
         case .Wheel:
             .keepSelectionVisible = false

@@ -1,0 +1,188 @@
+#global internal
+#global namespace Viewers.Xlsx
+
+using Core, Gui
+
+struct FilterValueChoice
+{
+    value:   string
+    checked: bool
+}
+
+private const VisibleChoices = 256
+private const ClearFilterAction = "scope.xlsx.filter.clear"
+
+struct FilterValuePicker
+{
+    using wnd: Wnd
+    choices:   Array!{FilterValueChoice}
+    matches:   Array!{u64}
+    first:     u64
+    late list: *ListCtrl
+    late footer: *Wnd
+    late note: *Label
+    late previous: *IconButton
+    late next: *IconButton
+}
+
+impl FilterValuePicker
+{
+    func create(dialog: *Dialog, choices: Array!{FilterValueChoice})->*FilterValuePicker
+    {
+        let picker = Wnd.create!{FilterValuePicker}(dialog.createContentView())
+        picker.choices = #move choices
+        picker.dockStyle = .Center
+
+        let metrics = picker.themeMetrics()
+        let field = EditBox.create(picker, "", {0, 0, 0, metrics.control_DialogHeight}, flags: .ClearButton)
+        field.dockStyle = .Top
+        field.setForm(.RoundedRectangle)
+        field.setIcon(picker.theme().icon(.Search, themeRowIconSize(metrics)))
+        field.setPlaceholder(texts().ui_FilterSearch)
+        field.sigTextChanged += func|picker|(edit) { picker.rebuild(edit.text()) }
+        field.setFocus()
+
+        let size = metrics.control_DialogHeight
+        with picker.footer = Wnd.create!{Wnd}(picker)
+        {
+            .dockStyle       = .Bottom
+            .position.height = size
+        }
+
+        with picker.previous = IconButton.create(picker.footer, picker.theme().icon(.ChevronLeft, themeRowIconSize(metrics)), {0, 0, size, size})
+        {
+            .dockStyle = .Left
+            .toolTip   = texts().ui_FilterPrevious
+            .sigPressed += func|picker|(_)
+            {
+                if picker.first >= VisibleChoices
+                {
+                    picker.first -= VisibleChoices
+                    picker.showPage()
+                }
+            }
+        }
+
+        with picker.next = IconButton.create(picker.footer, picker.theme().icon(.ChevronRight, themeRowIconSize(metrics)), {0, 0, size, size})
+        {
+            .dockStyle = .Right
+            .toolTip   = texts().ui_FilterNext
+            .sigPressed += func|picker|(_)
+            {
+                if picker.first + VisibleChoices < picker.matches.count
+                {
+                    picker.first += VisibleChoices
+                    picker.showPage()
+                }
+            }
+        }
+
+        with picker.note = Label.create(picker.footer, "", flags: .SecondaryText)
+        {
+            .dockStyle = .Center
+            .setTextAlignment(.Center, .Center)
+        }
+
+        with picker.list = ListCtrl.createSimple(picker, {}, "scope.xlsx.filter.values")
+        {
+            .dockStyle = .Center
+            .margin.y  = metrics.dialog_BtnPadding * 2
+            .backgroundStyle = .Transparent
+            .listView.backgroundStyle = .Transparent
+            .updateFlags(.HotTrack | .Ellipsis)
+            .setFirstColumnIconMargin(false)
+            .sigCheckedChanged += func|picker|(list)
+            {
+                let end = Math.min(picker.first + VisibleChoices, picker.matches.count)
+                for index in picker.first until end
+                {
+                    picker.choices[picker.matches[index]].checked = list.isLineChecked(cast(u32, index - picker.first))
+                }
+            }
+        }
+
+        picker.rebuild("")
+        let rows   = Math.clamp(picker.choices.count, 2, 8)
+        let footer = picker.choices.count > VisibleChoices ? metrics.control_DialogHeight : 0
+        let listHeight = picker.list.lineHeight() * cast(f32, rows) + metrics.dialog_BtnPadding * 3
+        dialog.fitHeightToContent(size + metrics.dialog_BtnPadding * 2 + footer + listHeight)
+        dialog.surface!.center(unwrap dialog.parentSurface)
+        return picker
+    }
+
+    mtd rebuild(query: string)
+    {
+        .matches.clear()
+        .first = 0
+        for ref choice, index in .choices
+        {
+            let title = choice.value.count ? choice.value : texts().ui_FilterBlank
+            if not query.count or Utf8.indexOf(title, query, 0, .UnicodeNoCase) != Swag.U64.Max
+            {
+                .matches.add(index)
+            }
+        }
+
+        .showPage()
+    }
+
+    mtd showPage()
+    {
+        .list.clear()
+        let end = Math.min(.first + VisibleChoices, .matches.count)
+        for index in .first until end
+        {
+            let choice = ref .choices[.matches[index]]
+            let line = .list.createLine(choice.value.count ? choice.value : texts().ui_FilterBlank)
+            line.canCheck = true
+            .list.setLineChecked(cast(u32, index - .first), choice.checked, notify: false)
+        }
+
+        .list.computeLayout()
+        .list.scrollWnd.setScrollPos(0, 0)
+        let paged = .matches.count > VisibleChoices
+        .previous.show(paged)
+        .next.show(paged)
+        .previous.enable(.first != 0)
+        .next.enable(end < .matches.count)
+        .note.setText(paged ? Format.toString(texts().ui_FilterPage, .first + 1, end, .matches.count) : texts().ui_FilterEmpty)
+        .footer.show(paged or .matches.isEmpty())
+        .applyLayout()
+    }
+
+    mtd const selections()->Array!{string}
+    {
+        var result: #returntype
+        for ref choice in .choices where choice.checked
+        {
+            result.add(choice.value)
+        }
+
+        return result
+    }
+}
+
+impl Grid
+{
+    mtd editFilterValues(column: u32)
+    {
+        let sheet = unwrap .sheet
+        let dialog = Dialog.create(unwrap .surface, height: 0,
+                                    title: Format.toString(texts().ui_FilterColumn, columnName(column)))
+        dialog.addButton(texts().ui_ClearFilter, ClearFilterAction)
+        dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
+        dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
+        let picker = FilterValuePicker.create(dialog, sheet.autoFilter.valueChoices(sheet, column))
+        let action = dialog.doModal()
+        if action == ClearFilterAction
+        {
+            .setColumnFilter(column, "")
+        }
+        else if action == Dialog.BtnOk
+        {
+            let chosen = picker.selections()
+            sheet.autoFilter.setValues(column, chosen.toSlice())
+            .refreshFilter(column)
+        }
+    }
+}

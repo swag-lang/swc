@@ -14,6 +14,7 @@ struct Cell
     numeric:      bool
     covered:      bool
     calendarDate: bool
+    general: bool
 }
 
 struct Row

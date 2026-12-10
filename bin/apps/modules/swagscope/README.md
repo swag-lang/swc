@@ -270,7 +270,7 @@ are also available.
   in a theme-aware reading flow. Notes-page counters, thumbnails, dates and footers stay out.
 - `OpenDocument Drawing` opens `.odg` packages and `.fodg` flat XML pages in the fitted canvas. Positioned text frames,
   rectangles, ellipses and circles, straight lines, filled regular and freeform polygons, triangles, diamonds, pentagons, hexagons, stars, octagons, parallelograms, trapezoids, crosses, arrows and common flowchart nodes, straight connectors, solid fills and strokes, and embedded raster
-  pictures retain their authored order and supported bounds. Page names and screen-visible layers are retained. Unsupported transforms, groups, stroked or self-intersecting freeform polygons, partial ellipses, concave or stroked regular polygons, custom-shape outlines,
+  pictures retain their authored order and supported bounds. Page names and screen-visible layers are retained; unbounded translate-only groups preserve placement. Bounded, rotated or scaled groups and shapes, stroked or self-intersecting freeform polygons, partial ellipses, concave or stroked regular polygons, custom-shape outlines,
   polylines, paths, other custom shapes, captions, measurements, 3D scenes,
   curved or multi-segment connectors and advanced fills, bitmap page backgrounds, line joins and caps outside the defaults,
   line dashes and markers, visible shadows, transparency, image filters, vector pictures and embedded objects

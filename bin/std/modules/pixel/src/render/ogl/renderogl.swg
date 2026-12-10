@@ -426,11 +426,6 @@ private impl RenderOgl
             baseBuilder.appendString(KhrAdvancedBlendShaderHeader)
         }
 
-        // Every renderer compiles this shared fragment shader into several programs during
-        // context startup. Keep the common 2-, 3- and 4-stop paths specialized; larger gradients
-        // use the shared loop so a fresh driver cache need not compile every unrolled branch.
-        baseBuilder.appendString("#define SWAG_COMPACT_GRADIENTS\n")
-
         baseBuilder.appendString(shaderSource(BasePixelShader))
         let baseSource = baseBuilder.moveToString()
 

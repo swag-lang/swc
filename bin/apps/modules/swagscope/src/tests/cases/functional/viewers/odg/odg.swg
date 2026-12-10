@@ -495,6 +495,7 @@ using Core, Gui, Viewers
         </office:document-styles>
         """)
     let grouped               = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
+    let transformed           = odgTestPackage("""<draw:rect draw:transform="rotate(0.5)" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Transformed label</text:p></draw:rect>""")
     let polygonDrawing        = expect Odg.load(polygon)
     let regularPolygonDrawing = expect Odg.load(regularPolygon)
     let sceneDrawing          = expect Odg.load(scene)
@@ -506,6 +507,7 @@ using Core, Gui, Viewers
     let gradientDrawing       = expect Odg.load(gradient)
     let advancedPaintDrawing  = expect Odg.load(advancedPaint)
     let groupDrawing          = expect Odg.load(grouped)
+    let transformedDrawing    = expect Odg.load(transformed)
     let polygonPage           = polygonDrawing.slides[0]
     let regularPolygonPage    = regularPolygonDrawing.slides[0]
     let scenePage             = sceneDrawing.slides[0]
@@ -550,8 +552,16 @@ using Core, Gui, Viewers
     Swag.require(advancedPaintPage.simplified and
                  advancedPaintPage.shapes.count == 1 and
                  advancedPaintPage.shapes[0].unsupported)
-    Swag.require(groupPage.simplified and groupPage.shapes.count == 1)
+    Swag.require(groupPage.simplified and
+                 groupPage.shapes.count == 1 and
+                 not groupPage.shapes[0].positioned and
+                 groupPage.shapes[0].unsupported)
     Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
+    Swag.require(transformedDrawing.slides[0].simplified and
+                 transformedDrawing.slides[0].shapes.count == 1 and
+                 not transformedDrawing.slides[0].shapes[0].positioned and
+                 transformedDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(transformedDrawing.slides[0].readingHtml(), "Transformed label"))
 }
 
 // LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.

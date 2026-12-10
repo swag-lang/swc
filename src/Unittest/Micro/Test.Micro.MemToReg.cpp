@@ -1372,6 +1372,60 @@ SWC_TEST_BEGIN(MemToReg_RecordCopyStoresWhereTheCopyGoes)
 }
 SWC_TEST_END()
 
+// A local struct copied in and out whole while the body reads and writes two of its fields:
+// the 16-byte copies split into one scalar copy per piece, the bytes between the fields
+// included, and the next run promotes every piece.
+SWC_TEST_BEGIN(MemToReg_WholeCopiesSplitIntoFieldPieces)
+{
+    const MicroReg     sp      = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg source  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg target  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg low     = MicroReg::virtualIntReg(4);
+    constexpr MicroReg range   = MicroReg::virtualIntReg(5);
+    constexpr MicroReg vecIn   = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg vecOut  = MicroReg::virtualFloatReg(2);
+    MicroBuilder       builder(ctx);
+    builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(vecIn, source, 0, MicroOpBits::B128);
+    builder.emitLoadMemReg(frame, 0x20, vecIn, MicroOpBits::B128);
+    builder.emitLoadRegMem(low, frame, 0x20, MicroOpBits::B64);
+    builder.emitLoadRegMem(range, frame, 0x28, MicroOpBits::B32);
+    builder.emitOpBinaryRegImm(low, ApInt(3, 64), MicroOp::Add, MicroOpBits::B64);
+    builder.emitOpBinaryRegImm(range, ApInt(5, 64), MicroOp::Add, MicroOpBits::B32);
+    builder.emitLoadMemReg(frame, 0x20, low, MicroOpBits::B64);
+    builder.emitLoadMemReg(frame, 0x28, range, MicroOpBits::B32);
+    builder.emitLoadRegMem(vecOut, frame, 0x20, MicroOpBits::B128);
+    builder.emitLoadMemReg(target, 0, vecOut, MicroOpBits::B128);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder));
+    SWC_RESULT(runMemToRegPass(builder));
+
+    uint32_t sourceLoads  = 0;
+    uint32_t targetStores = 0;
+    for (const MicroInstr& inst : builder.instructions().view())
+    {
+        const auto* ops = inst.ops(builder.operands());
+        if (inst.op == MicroInstrOpcode::LoadRegMem)
+        {
+            if (ops[1].reg == frame || ops[2].opBits == MicroOpBits::B128)
+                return Result::Error;
+            sourceLoads += ops[1].reg == source;
+        }
+        else if (inst.op == MicroInstrOpcode::LoadMemReg)
+        {
+            if (ops[0].reg == frame || ops[2].opBits == MicroOpBits::B128)
+                return Result::Error;
+            targetStores += ops[0].reg == target;
+        }
+    }
+
+    // Eight bytes, four bytes and the four bytes of padding after them, each way.
+    return sourceLoads == 3 && targetStores == 3 ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

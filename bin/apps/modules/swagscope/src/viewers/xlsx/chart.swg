@@ -22,6 +22,9 @@ struct WorksheetChartSeries
     outline: u32
     outlineWidth: f32
     pointColors: Array!{u32}
+    explosions: Array!{u32}
+    explosion:  u32
+    pieLabels:  PieLabels
 }
 
 private struct ChartCategoryGroup
@@ -40,6 +43,7 @@ struct WorksheetChart
     groups:     Array!{ChartCategoryGroup}
     levels:     u32
     legend:     bool
+    legendPosition: u8 = 'r'
     gridLines:  bool
     columns:    bool
     horizontal: bool
@@ -53,6 +57,12 @@ struct WorksheetChart
     stack:      ChartStack
     pivot:      bool
     plotFill:   u32
+    pie:        PieKind
+    pieRotation: u32
+    pieHole:    u32 = 50
+    pieVaryColors: bool
+    pieColors:  [MaxChartSeries] u32 = ChartSeriesColors
+    pieLabels:  PieLabels
     scatter:    ScatterStyle
     xAxis:      ScatterAxis
     yAxis:      ScatterAxis
@@ -272,9 +282,9 @@ private func readChartShapeStyle(scan: *Package.Scanner, theme: *const Package.O
     return style
 }
 
-private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32}
+private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->{index: u32, color: u32, explosion: u32}
 {
-    var result = {index: MaxChartPoints, color: 0_u32}
+    var result = {index: MaxChartPoints, color: 0_u32, explosion: Swag.U32.Max}
     var token: Package.Token
     while scan.next(ref token)
     {
@@ -291,6 +301,10 @@ private func readChartPointStyle(scan: *Package.Scanner, theme: *const Package.O
         if token.isElement("idx")
         {
             result.index = catch StrConv.toU32(token.attribute("val") orelse "") orelse MaxChartPoints
+        }
+        else if token.isElement("explosion")
+        {
+            result.explosion = Math.min(100, catch StrConv.toU32(token.attribute("val") orelse "") orelse 0)
         }
         else if token.isElement("spPr") and not token.empty
         {
@@ -311,6 +325,9 @@ private struct ChartReferences
     labels:     bool
     paintStyle: ChartPaintStyle
     pointColors: Array!{u32}
+    explosions: Array!{u32}
+    explosion:  u32
+    pieLabels:  PieLabels
 }
 
 private func readChartMarker(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartMarker
@@ -358,7 +375,7 @@ private func readChartMarker(scan: *Package.Scanner, theme: *const Package.Offic
     return mark
 }
 
-private func readChartSeries(scan: *Package.Scanner, theme: *const Package.OfficeTheme)->ChartReferences
+private func readChartSeries(scan: *Package.Scanner, theme: *const Package.OfficeTheme, pie: bool)->ChartReferences
 {
     var result: ChartReferences
     var token: Package.Token
@@ -398,6 +415,14 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
         {
             result.marker = readChartMarker(scan, theme)
         }
+        else if pie and token.isElement("dLbls") and not token.empty
+        {
+            result.pieLabels = readPieLabels(scan)
+        }
+        else if pie and token.isElement("explosion")
+        {
+            result.explosion = Math.min(100, catch StrConv.toU32(token.attribute("val") orelse "") orelse 0)
+        }
         else if token.isElement("showVal")
         {
             result.labels = (token.attribute("val") orelse "1") != "0"
@@ -417,6 +442,15 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
                 }
 
                 result.pointColors[style.index] = style.color
+            }
+            if pie and style.index < MaxChartPoints and style.explosion != Swag.U32.Max
+            {
+                while style.index >= result.explosions.count
+                {
+                    result.explosions.add(Swag.U32.Max)
+                }
+
+                result.explosions[style.index] = style.explosion
             }
         }
     }
@@ -473,7 +507,14 @@ impl WorksheetChart
         var entry = WorksheetChartSeries{marker: references.marker.kind != .None and references.marker.kind != .Unspecified,
                                          labels: references.labels}
         entry.pointColors = #move references.pointColors
-        if .scatter != .None
+        if .pie != .None
+        {
+            entry.color = references.paintStyle.fill
+            entry.explosion = references.explosion
+            entry.explosions = #move references.explosions
+            entry.pieLabels = references.pieLabels
+        }
+        else if .scatter != .None
         {
             entry.xValues = chartValues(ref references.xValues, sheets, sheetIndex)
             entry.scatterMarker = references.marker
@@ -595,6 +636,7 @@ impl WorksheetChart
         var line      = false
         var bar       = false
         var scatter   = false
+        var pie       = false
         var firstScatterAxis = true
         var valueAxis = false
         var categoryAxis = false
@@ -623,6 +665,28 @@ impl WorksheetChart
                 else if token.isElement("barChart")
                 {
                     bar = not token.empty and result.series.isEmpty()
+                }
+                else if (token.isElement("pieChart") or token.isElement("doughnutChart")) and not token.empty and result.series.isEmpty()
+                {
+                    pie = true
+                    result.pie = token.isElement("pieChart") ? .Pie : .Doughnut
+                }
+                else if pie and token.isElement("varyColors")
+                {
+                    let value = token.attribute("val")
+                    result.pieVaryColors = value != "0" and value != "false"
+                }
+                else if pie and token.isElement("firstSliceAng")
+                {
+                    result.pieRotation = (catch StrConv.toU32(token.attribute("val") orelse "") orelse 0) % 360
+                }
+                else if pie and token.isElement("holeSize")
+                {
+                    result.pieHole = Math.clamp(catch StrConv.toU32(token.attribute("val") orelse "") orelse 50, 10, 90)
+                }
+                else if pie and token.isElement("dLbls") and not token.empty
+                {
+                    result.pieLabels = readPieLabels(ref scan)
                 }
                 else if token.isElement("scatterChart") and not token.empty and result.series.isEmpty()
                 {
@@ -657,9 +721,10 @@ impl WorksheetChart
                         bar = false
                     }
                 }
-                else if (line or scatter or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and not token.empty and result.series.count < MaxChartSeries
+                else if (line or scatter or pie or (bar and (result.columns or result.horizontal))) and token.isElement("ser") and
+                        not token.empty and result.series.count < MaxChartSeries and (result.pie != .Pie or result.series.isEmpty())
                 {
-                    var references = readChartSeries(ref scan, theme)
+                    var references = readChartSeries(ref scan, theme, pie)
                     result.appendSeries(ref references, sheets, sheetIndex, theme)
                 }
                 else if token.isElement("title") and result.title.isEmpty()
@@ -673,6 +738,14 @@ impl WorksheetChart
                 else if token.isElement("legend")
                 {
                     result.legend = true
+                }
+                else if token.isElement("legendPos")
+                {
+                    let position = token.attribute("val") orelse ""
+                    if position.count == 1
+                    {
+                        result.legendPosition = position[0]
+                    }
                 }
                 else if bar and token.isElement("gapWidth")
                 {
@@ -759,6 +832,10 @@ impl WorksheetChart
                 {
                     scatter = false
                 }
+                else if token.isElement("pieChart") or token.isElement("doughnutChart")
+                {
+                    pie = false
+                }
                 else if token.isElement("plotArea")
                 {
                     plot = false
@@ -791,6 +868,19 @@ impl WorksheetChart
             else if title and titleText
             {
                 result.title += token.text
+            }
+        }
+
+        if result.pie != .None
+        {
+            const Accents = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+            for name, index in Accents
+            {
+                let color = drawingHexColor(theme.color(name))
+                if color
+                {
+                    result.pieColors[index] = color
+                }
             }
         }
 
@@ -827,7 +917,8 @@ impl WorksheetChart
         bytes += .xAxis.title.count + .yAxis.title.count + .xAxis.format.code.count + .yAxis.format.code.count
         for ref series in .series
         {
-            bytes += (series.values.count + series.xValues.count) * #sizeof(f64) + series.pointColors.count * #sizeof(u32)
+            bytes += (series.values.count + series.xValues.count) * #sizeof(f64)
+            bytes += (series.pointColors.count + series.explosions.count) * #sizeof(u32)
         }
 
         return bytes
@@ -859,6 +950,12 @@ impl WorksheetChart
         {
             painter.fillRect(bounds, Color.fromArgb(0xFFFFFFFF))
             painter.drawRect(bounds, border)
+        }
+
+        if .pie != .None
+        {
+            .paintPie(painter, bounds, labelFont, titleFont)
+            return
         }
 
         if .scatter != .None

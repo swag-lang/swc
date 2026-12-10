@@ -182,3 +182,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   the chart from the pivot and shows a different scale and values.
 - The regression checks that actual stacked series share the same slots, positive and negative
   segments accumulate separately, and percentage stacks normalize each category.
+
+### app.scope.xlsx.012 — Render pie and doughnut charts
+
+- [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithThreeCharts.xlsx) shows the same six separated slices, title, colors and category numbers in Scope and Calc.
+- A doughnut regression checks the hole, first slice angle, per-point colors and explosion
+  overrides. The renderer also handles multiple rings and chart-level labels.
+- Three-dimensional pie effects, individual label positions and exact legend typography
+  remain to be compared.

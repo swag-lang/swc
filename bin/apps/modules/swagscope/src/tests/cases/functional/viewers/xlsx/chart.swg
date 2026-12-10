@@ -465,3 +465,60 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(stacked)
 }
+
+// A doughnut retains its opening, saved slice angle and individual slice styles.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart><c:plotArea>
+          <c:doughnutChart>
+            <c:varyColors val="1"/><c:firstSliceAng val="90"/><c:holeSize val="65"/>
+            <c:ser>
+              <c:explosion val="12"/>
+              <c:dPt><c:idx val="0"/><c:explosion val="0"/>
+                <c:spPr><a:solidFill><a:srgbClr val="604999"/></a:solidFill></c:spPr>
+              </c:dPt>
+              <c:dPt><c:idx val="1"/>
+                <c:spPr><a:solidFill><a:srgbClr val="A0BA38"/></a:solidFill></c:spPr>
+              </c:dPt>
+              <c:cat><c:strLit><c:pt idx="0"><c:v>March</c:v></c:pt><c:pt idx="1"><c:v>April</c:v></c:pt></c:strLit></c:cat>
+              <c:val><c:numLit><c:pt idx="0"><c:v>25</c:v></c:pt><c:pt idx="1"><c:v>75</c:v></c:pt></c:numLit></c:val>
+            </c:ser>
+            <c:dLbls><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
+          </c:doughnutChart>
+        </c:plotArea></c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.pie == .Doughnut and chart.pieHole == 65 and chart.pieRotation == 90)
+    Swag.require(chart.pieLabels.percent and not chart.pieLabels.value)
+    Swag.require(chart.series.count == 1 and chart.categories[1] == "April")
+    Swag.require(chart.series[0].pointColors[0] == 0xFF604999 and chart.series[0].pointColors[1] == 0xFFA0BA38)
+    Swag.require(chart.series[0].explosion == 12 and chart.series[0].explosions[0] == 0)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let picture = ref grid.sheet!.pictures[0]
+    picture.chart = #move chart
+    let bounds = picture.bounds(grid)
+    let data = grid.dataRect()
+    let center = grid.localToSurface(Math.Point{bounds.horzCenter() + data.x, bounds.vertCenter() + data.y})
+    let frame = host.render(window)
+    let x = cast(s32, center.x)
+    let y = cast(s32, center.y)
+    Swag.require(frame.pixelColor(x, y).argb == 0xFFFFFFFF)
+    let radius = (Math.min(bounds.width, bounds.height) * 0.5 - 15) / 1.12
+    var purple = false
+    var green  = false
+    for dy in 8 until cast(s32, radius)
+    {
+        for dx in 8 until cast(s32, radius)
+        {
+            purple = purple or frame.pixelColor(x + dx, y + dy).argb == 0xFF604999
+            green  = green or frame.pixelColor(x - dx, y - dy).argb == 0xFFA0BA38
+        }
+    }
+
+    Swag.require(purple and green)
+}

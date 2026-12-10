@@ -10,7 +10,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   stay hidden until explicitly revealed. The native grid preserves declared column widths, row
   heights, sparse addresses, disjoint merged cells and hidden rows/columns; a separate command
   reveals hidden ranges. Cell selection, keyboard moves, copy and a theme-aware text view support
-  reading, and `:` with a cell address in the lens selects that cell. Only visible rows are
+  reading. In the lens, `:` selects a local or sheet-qualified A1 address. Only visible rows are
   painted, including million-row address spans. Authored frozen row and column panes now remain
   pinned above and beside the scrolling body. Direct and base
   XFs now retain font size/emphasis, colors, solid fills, common borders, alignment, wrapping and
@@ -25,8 +25,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   illustrate why authored grid navigation matters to reading.
   [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) documents charts,
   graphics, cell formatting and print preview. It also reads XLS, XLSM and workbook templates.
-- Next: cover sheet-qualified addresses with producer fixtures.
-  Cover additional workbook locales. Keep unsupported codes explicit.
+- Next: cover additional workbook locales. Keep unsupported codes explicit.
   Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
   a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
   Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,

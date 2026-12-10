@@ -365,7 +365,7 @@ impl WorksheetMath
         }
     }
 
-    mtd const paint(painter: *Painter, box: Math.Rectangle, theme: *Theme, size: f32, ink: Color)
+    mtd const paint(painter: *Painter, box: Math.Rectangle, theme: *Theme, size: f32, ink: Color, clip = true)
     {
         if .isEmpty() or box.isEmpty()
         {
@@ -390,8 +390,14 @@ impl WorksheetMath
         let metrics = .measure(.root, size, ref fonts, layout.toSlice())
         let x = box.x + Math.max((box.width - metrics.width) * 0.5, 0)
         let baseline = box.y + Math.max((box.height - metrics.above - metrics.below) * 0.5, 0) + metrics.above
-        painter.pushClippingRect(box)
+        if clip
+        {
+            painter.pushClippingRect(box)
+        }
         .paintNode(painter, .root, x, baseline, ink, layout.toSlice())
-        painter.popClippingRect()
+        if clip
+        {
+            painter.popClippingRect()
+        }
     }
 }

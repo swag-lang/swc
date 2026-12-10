@@ -16,7 +16,7 @@ using Core, Viewers
     {
         bodyPlaceholders += 1
         Swag.require(Utf8.contains(shape.html,
-                                   "<p style=\"margin-left:1.8750vw;text-indent:-1.8750vw\"><span style=\"color:#156082;\">▪</span> If data objects"))
+                                   "<p style=\"margin-left:1.8750vw;text-indent:-1.8750vw;\"><span style=\"color:#156082;\">▪</span> If data objects"))
         Swag.require(Utf8.contains(shape.html,
                                    "<span style=\"color:#156082;\">▪</span> Such data set"))
     }
@@ -33,4 +33,22 @@ using Core, Viewers
     }
 
     Swag.require(emptyParagraphs > 0)
+
+    let lectureDeck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let noise = ref lectureDeck.slides[23]
+    var noiseBodyPlaceholders = 0_u32
+    for shape in noise.shapes where shape.placeholderKind == "obj" and shape.placeholderIndex == 1 and
+                                   Utf8.contains(shape.plainText, "Noise refers")
+    {
+        noiseBodyPlaceholders += 1
+        Swag.require(Utf8.contains(shape.html,
+                                   "<p style=\"margin-left:1.8750vw;text-indent:-1.8750vw;\"><span style=\"color:#156082;\">▪</span> Noise refers"))
+        Swag.require(Utf8.contains(shape.html,
+                                   "<p style=\"font-size:2.5000vw;margin-left:5.6250vw;text-indent:-1.8750vw;\"><span style=\"color:#156082;\">—</span> Examples:"))
+        Swag.require(Utf8.contains(shape.html,
+                                   "<p style=\"font-size:2.5000vw;margin-left:5.6250vw;text-indent:-1.8750vw;\">&nbsp;</p>"))
+        Swag.require(not Utf8.contains(shape.html, "—</span> &nbsp;</p>"))
+    }
+
+    Swag.require(noiseBodyPlaceholders == 1)
 }

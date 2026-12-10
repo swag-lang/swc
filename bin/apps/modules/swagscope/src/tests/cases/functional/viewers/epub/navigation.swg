@@ -3,6 +3,33 @@
 
 using Core, Gui, Gui.Testing, Viewers
 
+func pageListEpub()->String
+{
+    const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
+    const Package = """<package><metadata/><manifest>
+                   <item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+                   <item id="one" href="one.xhtml" media-type="application/xhtml+xml"/>
+                   <item id="two" href="two.xhtml" media-type="application/xhtml+xml"/>
+                   </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"""
+    const Navigation = """<html><body><nav epub:type="toc"><ol>
+                       <li><a href="one.xhtml">One</a></li><li><a href="two.xhtml">Two</a></li>
+                       </ol></nav><nav epub:type="page-list"><ol>
+                       <li><a href="one.xhtml#page-one">i</a></li>
+                       <li><a href="two.xhtml#page-two">1</a></li>
+                       </ol></nav></body></html>"""
+    const FirstChapter = "<html><body><p id=\"page-one\">First printed page</p></body></html>"
+    const SecondChapter = "<html><body><p id=\"page-two\">Second printed page</p></body></html>"
+    let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+                                {name: "book.opf", bytes: cast([..] const u8, Package)},
+                                {name: "nav.xhtml", bytes: cast([..] const u8, Navigation)},
+                                {name: "one.xhtml", bytes: cast([..] const u8, FirstChapter)},
+                                {name: "two.xhtml", bytes: cast([..] const u8, SecondChapter)}])
+    let fileName = Testing.tempFilePath("scope-epub-pages-", ".epub")
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+    return fileName
+}
+
 // EPUB 2 and EPUB 3 expose the same authored titles, nesting, order and fragment destinations.
 #test
 {
@@ -86,6 +113,62 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(navigation.landmarks[0].chapter == 0)
     Swag.require(navigation.landmarks[1].chapter == Swag.U64.Max and
                  navigation.landmarks[2].chapter == Swag.U64.Max)
+}
+
+// EPUB 3 print page labels remain separate from the table of contents and bind to spine fragments.
+#test
+{
+    let source = """<html><body>
+                 <nav epub:type="toc"><ol><li><a href="chapter.xhtml">Chapter</a></li></ol></nav>
+                 <nav epub:type="page-list"><ol>
+                   <li><a href="chapter.xhtml#page-iii">iii</a></li>
+                   <li><a href="chapter.xhtml#page-1">1</a></li>
+                   <li><a href="https://example.org/2">2</a></li>
+                 </ol></nav></body></html>"""
+    var navigation = expect Epub.Navigation.parse(source, "OPS/nav.xhtml", false)
+    Swag.require(navigation.entries.count == 1 and navigation.landmarks.isEmpty())
+    Swag.require(navigation.pages.count == 3)
+    Swag.require(navigation.pages[0].pageLabel and navigation.pages[0].title == "iii" and
+                 navigation.pages[0].path == "OPS/chapter.xhtml" and navigation.pages[0].fragment == "page-iii")
+    var chapter: Epub.Chapter
+    chapter.path = "OPS/chapter.xhtml"
+    var chapters: Array!{Epub.Chapter}
+    chapters.add(#move chapter)
+    navigation.bind(chapters.toSlice())
+    Swag.require(navigation.pages[0].chapter == 0 and navigation.pages[1].chapter == 0)
+    Swag.require(navigation.pages[2].chapter == Swag.U64.Max)
+}
+
+// EPUB 2 NCX pageList entries resolve through pageTarget, navLabel and content.
+#test
+{
+    let source = """<?xml version="1.0"?><ncx><navMap><navPoint>
+                 <navLabel><text>Chapter</text></navLabel><content src="chapter.xhtml"/>
+                 </navPoint></navMap><pageList>
+                 <pageTarget type="normal" value="1"><navLabel><text>1</text></navLabel><content src="chapter.xhtml#p1"/></pageTarget>
+                 <pageTarget type="normal" value="2"><navLabel><text>2</text></navLabel><content src="chapter.xhtml#p2"/></pageTarget>
+                 </pageList></ncx>"""
+    let navigation = expect Epub.Navigation.parse(source, "OPS/toc.ncx", true)
+    Swag.require(navigation.entries.count == 1 and navigation.pages.count == 2)
+    Swag.require(navigation.pages[0].title == "1" and navigation.pages[0].fragment == "p1" and
+                 navigation.pages[1].title == "2" and navigation.pages[1].fragment == "p2")
+}
+
+// Print page labels in a complete EPUB appear in the outline and open their spine fragments.
+#test
+{
+    let fileName = pageListEpub()
+    defer discard catch File.delete(fileName)
+
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, fileName, false)
+    let view   = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(view.contents.count == 4 and view.outline.headings.count == 4)
+    Swag.require(view.outline.headings[2].title == Format.toString(Epub.texts().ui_PrintPage, "i"))
+    Swag.require(view.outline.headings[3].title == Format.toString(Epub.texts().ui_PrintPage, "1"))
+    view.selectContents(3)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(view.chapter == 1 and view.fragment == "page-two")
 }
 
 // Broken navigation and external entities cannot start an unbounded or external parse.

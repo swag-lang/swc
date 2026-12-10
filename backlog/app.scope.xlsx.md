@@ -5,7 +5,7 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.001 — XLSX reading omits saved grid and chart details
 
 - Evidence: the XLSX reader orders sheets and shows values or uncached formula expressions in a
-  512-column grid. One sheet is shown at a time, starting with the saved active sheet; the
+  grid that supports all 16,384 Excel columns. One sheet is shown at a time, starting with the saved active sheet; the
   filterable outline, arrows and Ctrl+Page Up/Down switch sheets. Hidden and very-hidden sheets
   stay hidden until explicitly revealed. The native grid preserves declared column widths, row
   heights, sparse addresses, disjoint merged cells and hidden rows/columns; a separate command
@@ -52,8 +52,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   reproduced with matching and nonmatching dates by changing only stored cell values.
   Scope recognizes month periods and bounded conjunctions. Other date periods and formula
   forms remain outside this support.
-- Next: find a producer workbook that exhibits a remaining conditional-formatting difference.
-  Keep arbitrary workbook formulas inert and report omitted rules.
+- The [Sales Plan example](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/conditional_formatting_with_formula_on_second_sheet.xlsx) now highlights A10, C10 and D10 in yellow in both readers, while B10 stays white.
+  The saved rules evaluate numeric truth values and can style cells with no stored content.
+  Scope also accepts parenthesized cached-cell comparisons, string operands, and bounded LEN
+  and ISERROR predicates. Regression coverage distinguishes a saved error from identical literal text.
+- Next: check remaining conditional rules in producer workbooks. Keep arbitrary worksheet
+  formulas inert and report omitted rules.
 - Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
 
 ### app.scope.xlsx.003 — Expose saved pivot table controls
@@ -86,9 +90,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   themed blue header and total fills and preserves direct cell formatting. In that copy, the
   bold 3 Jan label can overflow the saved column width with the available substitute face.
   Scope resolves the 84 built-in pivot style names against the workbook theme using the Apache
-  POI preset definitions. On the original workbook, the `PivotStyleLight16` result area now
-  matches the explicitly styled copy pixel for pixel. The information view identifies styles
-  with parts that are still omitted, including subtotal and subheading regions.
+  POI preset definitions. On the original workbook, the `PivotStyleLight16` result area matches
+  the explicitly styled copy pixel for pixel. In the projects workbook, the DPW heading uses
+  the preset's bold label and blue underline. Saved row items also identify nested headings,
+  subtotal rows and blank separators. The information view still reports unavailable parts.
   The page picker starts with the saved members checked. Choosing 11 and 12 Nov in the Apache
   POI workbook produces rows `x` and `y` with a total of 33 in Scope and Calc.
   Scope resolves shared numeric cache items and computes weighted averages, minimums, maximums
@@ -108,8 +113,13 @@ Reading and inspecting Excel workbooks in XLSX format.
   `Simple Monthly Budget` style for the income and expenses tables. Scope reads its workbook
   definitions and keeps directly authored fonts, fills and borders. Styles apply to tables
   without an AutoFilter and to sparse cells inside the table range.
-- Next: compare per-column differential formats and table styles with a reference that renders
-  those formats. The information view identifies named styles with omitted formatting.
+- Per-column differential formats remain open. BookTour's Bike Rating table stores centering in
+  the data column DXFs and repeats it in the cell XF. Its Sales table stores the dollar format in
+  data and totals column DXFs and repeats it in the cell XF. Those two sheets already show these
+  properties through cell styles. The `tableStyle.xlsx` example saves a distinct totals DXF for
+  each column of `B2:E7`. Use a case where the table definition supplies formatting on its own
+  to validate precedence and appearance. The information view identifies named styles with
+  omitted formatting.
 - Done when: table-specific appearance matches its saved style and any omitted effects are reported.
 
 ### app.scope.xlsx.005 — Expose worksheet data validation
@@ -260,3 +270,35 @@ Reading and inspecting Excel workbooks in XLSX format.
   a single text run.
 - The regression paints an exponent and a fraction from OOXML math markup. Standalone equations
   support text, fractions and paired scripts. Other math structures and inline equations remain open.
+
+### app.scope.xlsx.022 — Preserve worksheet drawing rotation and absolute anchors
+
+- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the Diagonal text box now uses its stored angle of about seven degrees. Its transparent
+  fill keeps the worksheet visible underneath.
+- The regression paints outside the original unrotated bounds and checks the corresponding
+  hit area and a saved absolute transform. Grouped and flipped drawings remain open.
+
+### app.scope.xlsx.023 — Open wide worksheets and follow saved cell links
+
+- The original [KYC workbook](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/CVLKRA-KYC_Download_File_Structure_V3.1.xlsx) reaches column XFD on Company Type. Scope now opens the whole workbook and keeps wide
+  cells, column defaults and merges at their stored addresses. An isolated far-away empty column
+  style still leaves the initial grid compact.
+- Ctrl-clicking UPDATE FLAG at `KYC!B3` opens `KYC Update Type!A1` in Scope and Calc. Scope also
+  supports Ctrl+Enter from the grid and the Follow Cell Link command. Tests cover a multi-cell link,
+  a web link, a disallowed local file target and navigation to the last worksheet column.
+
+### app.scope.xlsx.024 — Honor chart legends below the plot and saved automatic titles
+
+- On [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx), both readers show Y as the automatic chart title and center the blue Y legend below the axes.
+  Scope previously omitted the title and drew the legend on the right. The horizontal axis still
+  ends at 1 in Scope and 1.2 in Calc when the workbook leaves the upper bound automatic.
+- The regression paints both bottom legend markers and checks automatic titles when explicitly
+  enabled or deleted. Legends save room for the plot and wrap by series name. Other cartesian
+  legend positions and overlays remain open.
+
+### app.scope.xlsx.025 — Accept integer frozen panes stored as decimal numbers
+
+- The original [65016.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/65016.xlsx) saves `ySplit="2.0"` on Splits. Scope previously rejected the workbook and now keeps rows 1 and 2
+  pinned when the body scrolls past row 30, as in Calc. The regression checks both decimal split
+  axes, the frozen active pane and the scrolling origin. The workbook's separate chart provides no
+  series values. Calc draws an empty value axis there and Scope leaves that chart area blank.

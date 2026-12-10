@@ -12,6 +12,7 @@ struct NavigationEntry
     level:    u32 = 1
     chapter:  u64 = Swag.U64.Max
     landmark: bool
+    pageLabel: bool
 }
 
 private const NavigationLimit      = 4096_u64
@@ -22,6 +23,7 @@ struct Navigation
 {
     entries:   Array!{NavigationEntry}
     landmarks: Array!{NavigationEntry}
+    pages:     Array!{NavigationEntry}
     failure:   String
 }
 
@@ -81,18 +83,20 @@ private struct NavigationReader
     ncx:                 bool
     inNavigation:        bool
     landmarksNavigation: bool
+    pagesNavigation:     bool
     navigationDepth:     u64
     depth:               u64
     listDepth:           u32
     labelDepth:          u64
     anchor:              u64 = Swag.U64.Max
+    pageTarget:          u64 = Swag.U64.Max
 }
 
 private impl NavigationReader
 {
     mtd add(reference: string, level: u32)->u64 fail
     {
-        if .navigation.entries.count + .navigation.landmarks.count >= NavigationLimit
+        if .navigation.entries.count + .navigation.landmarks.count + .navigation.pages.count >= NavigationLimit
         {
             fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
         }
@@ -100,10 +104,17 @@ private impl NavigationReader
         var entry = NavigationEntry.resolve(.basePath, reference)
         entry.level = Math.max(level, 1_u32)
         entry.landmark = .landmarksNavigation
+        entry.pageLabel = .pagesNavigation
         if .landmarksNavigation
         {
             .navigation.landmarks.add(#move entry)
             return .navigation.landmarks.count - 1
+        }
+
+        if .pagesNavigation
+        {
+            .navigation.pages.add(#move entry)
+            return .navigation.pages.count - 1
         }
 
         .navigation.entries.add(#move entry)
@@ -121,9 +132,10 @@ private impl NavigationReader
         .elements.add(token.name)
         if not .inNavigation
         {
-            var selected = .ncx and token.isElement("navMap")
+            var selected = .ncx and (token.isElement("navMap") or token.isElement("pageList"))
             var toc       = false
             var landmarks = false
+            var pages     = .ncx and token.isElement("pageList")
             if not .ncx and token.isElement("nav")
             {
                 for word in Tokenize.split(token.attribute("epub:type") orelse "", ' '_u8)
@@ -136,15 +148,20 @@ private impl NavigationReader
                     {
                         landmarks = true
                     }
+                    else if word == "page-list"
+                    {
+                        pages = true
+                    }
                 }
 
-                selected = toc or landmarks
+                selected = toc or landmarks or pages
             }
 
             if selected
             {
                 .inNavigation        = true
                 .landmarksNavigation = landmarks and not toc
+                .pagesNavigation     = pages and not toc and not landmarks
                 .navigationDepth     = .depth
             }
 
@@ -153,14 +170,25 @@ private impl NavigationReader
 
         if .ncx
         {
-            if token.isElement("navPoint")
+            if token.isElement("navPoint") and not .pagesNavigation
             {
                 let index = try .add("", cast(u32, .stack.count + 1))
                 .stack.add(index)
             }
-            else if not .stack.isEmpty() and token.isElement("navLabel")
+            else if token.isElement("pageTarget") and .pagesNavigation
+            {
+                .pageTarget = try .add("", 1)
+            }
+            else if ((not .stack.isEmpty() and not .pagesNavigation) or
+                     (.pagesNavigation and .pageTarget != Swag.U64.Max)) and token.isElement("navLabel")
             {
                 .labelDepth = .depth
+            }
+            else if token.isElement("content") and .pagesNavigation and .pageTarget != Swag.U64.Max
+            {
+                let target = NavigationEntry.resolve(.basePath, token.attribute("src") orelse "")
+                .navigation.pages[.pageTarget].path     = target.path
+                .navigation.pages[.pageTarget].fragment = target.fragment
             }
             else if not .stack.isEmpty() and token.isElement("content")
             {
@@ -204,6 +232,11 @@ private impl NavigationReader
                 discard .stack.popBack()
             }
 
+            if .ncx and token.isElement("pageTarget")
+            {
+                .pageTarget = Swag.U64.Max
+            }
+
             if not .ncx and (token.isElement("ol") or token.isElement("ul")) and .listDepth
             {
                 .listDepth -= 1
@@ -213,6 +246,7 @@ private impl NavigationReader
             {
                 .inNavigation = false
                 .landmarksNavigation = false
+                .pagesNavigation = false
             }
         }
 
@@ -226,14 +260,19 @@ private impl NavigationReader
             return
         }
 
-        let index = .ncx and not .stack.isEmpty() ? .stack.back() : .anchor
+        let index = .pagesNavigation and .ncx ? .pageTarget :
+                    (.ncx and not .stack.isEmpty() ? .stack.back() : .anchor)
         if index == Swag.U64.Max
         {
             return
         }
 
         var titleLength: u64
-        if .landmarksNavigation
+        if .pagesNavigation
+        {
+            titleLength = .navigation.pages[index].title.count
+        }
+        else if .landmarksNavigation
         {
             titleLength = .navigation.landmarks[index].title.count
         }
@@ -247,7 +286,11 @@ private impl NavigationReader
             fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
         }
 
-        if .landmarksNavigation
+        if .pagesNavigation
+        {
+            .navigation.pages[index].title += text
+        }
+        else if .landmarksNavigation
         {
             .navigation.landmarks[index].title += text
         }
@@ -313,6 +356,21 @@ impl Navigation
         }
 
         for ref entry in .landmarks
+        {
+            entry.title.trim()
+            if entry.title.isEmpty() or entry.path.isEmpty()
+            {
+                continue
+            }
+
+            for chapter, index in chapters where chapter.path == entry.path
+            {
+                entry.chapter = index
+                break
+            }
+        }
+
+        for ref entry in .pages
         {
             entry.title.trim()
             if entry.title.isEmpty() or entry.path.isEmpty()

@@ -228,7 +228,8 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     let boolean = kind == "b" and (value == "0" or value == "1")
     let number = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
     row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
-                       formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean, general: general})
+                       formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean,
+                       general: general, error: kind == "e"})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText})->String fail
@@ -314,9 +315,9 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     nextColumn = address.column
                 }
 
-                if nextColumn >= 512
+                if nextColumn >= WorksheetColumnCount
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
                 if let direct = token.attribute("s")
@@ -325,7 +326,8 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                 }
                 else
                 {
-                    style = row.defaultStyle != Swag.U32.Max ? row.defaultStyle : defaults.columns[nextColumn]
+                    style = row.defaultStyle != Swag.U32.Max ? row.defaultStyle :
+                            nextColumn < defaults.columns.count ? defaults.columns[nextColumn] : 0
                 }
 
                 if token.empty
@@ -565,6 +567,11 @@ impl Workbook
                 }
 
                 try sheet.readSparklines(source, ref barColors, modelBudget)
+            }
+
+            if Utf8.contains(source, "hyperlink")
+            {
+                try sheet.readHyperlinks(source, ref parts, reference.path, modelBudget)
             }
 
             sheet.autoFilter.date1904 = date1904

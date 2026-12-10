@@ -20,6 +20,7 @@ struct Texts
     err_ContentsTooLarge:   string = "This book's table of contents is too large to display in full."
     ui_Name:                string = "EPUB book"
     ui_Landmark:            string = "Landmark"
+    ui_PrintPage:           string = "Print page %"
     ui_Previous:            string = "Previous Chapter"
     ui_Next:                string = "Next Chapter"
     ui_Preparing:           string = "Preparing book…"

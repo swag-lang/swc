@@ -24,6 +24,130 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     return fileName
 }
 
+// Package spread defaults and spine page-side hints are retained for the layout planner.
+#test
+{
+    const Metadata = """<meta property="rendition:spread" content="none"/>
+                   <meta property="rendition:orientation">portrait</meta>"""
+    const Page = "<html><head/><body>Page</body></html>"
+    let fileName = renditionEpub(Metadata, "page-progression-direction=\"rtl\"",
+                                """<itemref idref="one" properties="page-spread-left"/>
+                                <itemref idref="two" properties="page-spread-center"/>
+                                <itemref idref="three" properties="page-spread-left page-spread-right"/>""",
+                                Page, Page, Page)
+    defer discard catch File.delete(fileName)
+
+    let book = expect Epub.Book.load(fileName)
+    Swag.require(book.renditionSpread == .None and book.renditionOrientation == .Portrait and
+                 book.pageProgressionDirection == .RightToLeft)
+    Swag.require(book.chapters[0].pageSpreadSide == .Left and
+                 book.chapters[1].pageSpreadSide == .Center and
+                 book.chapters[2].pageSpreadSide == .Auto)
+}
+
+// Spread pairing follows physical left/right order for both progression directions.
+#test
+{
+    var chapters: Array!{Epub.Chapter}
+    var first: Epub.Chapter
+    first.renditionLayout = .PrePaginated
+    first.pageSpreadSide = .Left
+    chapters.add(#move first)
+    var second: Epub.Chapter
+    second.renditionLayout = .PrePaginated
+    second.pageSpreadSide = .Right
+    chapters.add(#move second)
+    var third: Epub.Chapter
+    third.renditionLayout = .PrePaginated
+    third.pageSpreadSide = .Left
+    chapters.add(#move third)
+
+    let ltr = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Auto, true)
+    Swag.require(ltr.count == 2 and ltr[0].left == 0 and ltr[0].right == 1)
+    Swag.require(ltr[1].single == 2 and ltr[1].singleSide == .Left)
+
+    var rtlChapters: Array!{Epub.Chapter}
+    var left: Epub.Chapter
+    left.renditionLayout = .PrePaginated
+    left.pageSpreadSide = .Right
+    rtlChapters.add(#move left)
+    var right: Epub.Chapter
+    right.renditionLayout = .PrePaginated
+    right.pageSpreadSide = .Left
+    rtlChapters.add(#move right)
+    let rtl = Epub.planSpreads(rtlChapters.toSlice(), .RightToLeft, .Auto, true)
+    Swag.require(rtl.count == 1 and rtl[0].left == 1 and rtl[0].right == 0)
+}
+
+// Spread preference and reflowable boundaries keep unrelated spine items out of fixed pairs.
+#test
+{
+    var pairChapters: Array!{Epub.Chapter}
+    var first: Epub.Chapter
+    first.renditionLayout = .PrePaginated
+    first.pageSpreadSide = .Left
+    pairChapters.add(#move first)
+    var second: Epub.Chapter
+    second.renditionLayout = .PrePaginated
+    second.pageSpreadSide = .Right
+    pairChapters.add(#move second)
+
+    let noSpread = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .None, true)
+    Swag.require(noSpread.count == 2 and noSpread[0].single == 0 and noSpread[0].singleSide == .Left and
+                 noSpread[1].single == 1 and noSpread[1].singleSide == .Right)
+    let landscape = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Landscape, true)
+    Swag.require(landscape.count == 1 and landscape[0].left == 0 and landscape[0].right == 1)
+    let portrait = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, false)
+    Swag.require(portrait.count == 1 and portrait[0].left == 0 and portrait[0].right == 1)
+    let portraitOnly = Epub.planSpreads(pairChapters.toSlice(), .LeftToRight, .Portrait, true)
+    Swag.require(portraitOnly.count == 2 and portraitOnly[0].single == 0)
+
+    var mixedChapters: Array!{Epub.Chapter}
+    var fixed: Epub.Chapter
+    fixed.renditionLayout = .PrePaginated
+    mixedChapters.add(#move fixed)
+    var flow: Epub.Chapter
+    mixedChapters.add(#move flow)
+    var trailing: Epub.Chapter
+    trailing.renditionLayout = .PrePaginated
+    mixedChapters.add(#move trailing)
+    let mixed = Epub.planSpreads(mixedChapters.toSlice(), .LeftToRight, .Auto, true)
+    Swag.require(mixed.count == 3 and mixed[1].single == 1)
+}
+
+// Centered pages and odd trailing pages remain single entries in the plan.
+#test
+{
+    var chapters: Array!{Epub.Chapter}
+    for index in 0 until 3
+    {
+        var chapter: Epub.Chapter
+        chapter.renditionLayout = .PrePaginated
+        if index == 0
+        {
+            chapter.pageSpreadSide = .Center
+        }
+
+        chapters.add(#move chapter)
+    }
+
+    let plan = Epub.planSpreads(chapters.toSlice(), .LeftToRight, .Auto, true)
+    Swag.require(plan.count == 2 and plan[0].single == 0 and plan[0].singleSide == .Center)
+    Swag.require(plan[1].single == Swag.U64.Max and plan[1].left == 1 and plan[1].right == 2)
+
+    var coverPages: Array!{Epub.Chapter}
+    for 2
+    {
+        var chapter: Epub.Chapter
+        chapter.renditionLayout = .PrePaginated
+        coverPages.add(#move chapter)
+    }
+
+    let coverPlan = Epub.planSpreads(coverPages.toSlice(), .LeftToRight, .Auto, true)
+    Swag.require(coverPlan.count == 2 and coverPlan[0].single == 0 and coverPlan[0].centered and
+                 coverPlan[1].single == 1)
+}
+
 // A refined rendition value does not replace the reflowable package default or automatic progression.
 #test
 {

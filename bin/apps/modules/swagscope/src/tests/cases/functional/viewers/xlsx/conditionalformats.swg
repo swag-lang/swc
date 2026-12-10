@@ -184,3 +184,47 @@ using Core, Viewers
     sheet.autoFilter.date1904 = true
     Swag.require(sheet.conditionalVisual({8, 0}, 46370 - 1462, december).fill == 0xFFDCE6F1)
 }
+
+// Literal results and bounded cached-cell predicates can style empty worksheet cells.
+#test
+{
+    let source = """
+        <worksheet><sheetData>
+          <row r='1'><c r='A1' t='inlineStr'><is><t>Name</t></is></c>
+            <c r='B1' t='inlineStr'><is><t> </t></is></c>
+            <c r='C1' t='e'><f>NA()</f><v>#N/A</v></c>
+            <c r='D1' t='inlineStr'><is><t>#N/A</t></is></c>
+          </row>
+          <row r='2'><c r='A2' t='inlineStr'><is><t>NAME</t></is></c></row>
+          <row r='4'/>
+        </sheetData>
+        <conditionalFormatting sqref='B1:C1'><cfRule type='cellIs' dxfId='0' priority='1' operator='equal'><formula>&quot; &quot;</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='A3'><cfRule type='expression' dxfId='0' priority='2'><formula>1</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='B3'><cfRule type='expression' dxfId='0' priority='3'><formula>0</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='C3'><cfRule type='expression' dxfId='0' priority='4'><formula>-1</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='A4'><cfRule type='expression' dxfId='0' priority='5'><formula>($A$1=A2)</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='B4'><cfRule type='expression' dxfId='0' priority='6'><formula>AND(B1=&quot; &quot;,LEN(A1)&gt;1)</formula></cfRule></conditionalFormatting>
+        <conditionalFormatting sqref='C4:D4'><cfRule type='expression' dxfId='0' priority='7'><formula>ISERROR(C1)</formula></cfRule></conditionalFormatting>
+        </worksheet>"""
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var workbook = expect Xlsx.Workbook.load(path)
+    let sheet = ref workbook.sheets[0]
+
+    let styles = "<styleSheet><dxfs><dxf><fill><patternFill><bgColor rgb='FFFFE850'/></patternFill></fill></dxf></dxfs></styleSheet>"
+    let theme = Package.OfficeTheme.defaults()
+    let colors = expect Xlsx.CellColors.parse(styles, ref theme)
+    let differential = Xlsx.readDifferentialStyles(styles, ref colors)
+    sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
+    Swag.require(sheet.visualRules.count == 7 and sheet.cellAt({0, 2})!.error and not sheet.cellAt({0, 3})!.error)
+
+    for address in [Xlsx.Address{0, 1}, Xlsx.Address{2, 0}, Xlsx.Address{2, 2}, Xlsx.Address{3, 0}, Xlsx.Address{3, 1}, Xlsx.Address{3, 2}]
+    {
+        Swag.require(sheet.conditionalVisual(address, Swag.F64.NaN).fill == 0xFFFFE850)
+    }
+
+    for address in [Xlsx.Address{0, 2}, Xlsx.Address{2, 1}, Xlsx.Address{3, 3}]
+    {
+        Swag.require(not sheet.conditionalVisual(address, Swag.F64.NaN).fill)
+    }
+}

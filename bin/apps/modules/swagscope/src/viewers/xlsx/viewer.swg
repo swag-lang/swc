@@ -281,8 +281,14 @@ private impl Panel
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.validationSheets = .workbook.sheets.toSlice()
             .grid.richText = .workbook.richText.toSlice()
-            .grid.sigShapeLink += func|view = me|(_, link)
+            .grid.sigDocumentLink += func|view = me|(_, link, external)
             {
+                if external
+                {
+                    Env.openUrl(link)
+                    return
+                }
+
                 let target = catch view.cellDestination(link) { return; }
                 view.showSheet(target.sheet)
                 view.revealCell(target.address)
@@ -740,6 +746,12 @@ private impl Panel
             if .grid.hasSelection and .workbook.sheets[.sheet].noteAt(.grid.selected)
             {
                 entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
+            }
+
+            if .grid.hasSelection and .workbook.sheets[.sheet].hyperlinkAt(.grid.selected)
+            {
+                entries.add(texts().ui_FollowLink, .GoTo, func|view = me|() { discard (view.grid?.openSelectedLink() orelse false) },
+                            defaultKey: {modifiers: .Control, key: .Return}, bindId: "scope.xlsx.followLink")
             }
 
             let copyTitle = .grid.hasRectangle() ? texts().ui_CopyRange : texts().ui_CopyCell

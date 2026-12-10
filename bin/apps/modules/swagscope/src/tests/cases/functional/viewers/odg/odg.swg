@@ -140,6 +140,18 @@ using Core, Gui, Viewers
     Swag.require(flatDrawing.slides[1].simplified)
 }
 
+// LibreOffice's saved group wrappers retain absolute child bounds and can be flattened safely.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.polygons-grouped.odg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].title == "Free polygons")
+    Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 3)
+    Swag.require(drawing.slides[0].shapes[0].positioned and
+                 not drawing.slides[0].shapes[0].unsupported and
+                 drawing.slides[0].shapes[0].fill == "216a56" and
+                 drawing.slides[0].shapes[0].bounds.x > 0)
+}
+
 // Partial Draw ellipses are not shown as complete ellipses without an explicit fallback.
 #test
 {
@@ -495,6 +507,11 @@ using Core, Gui, Viewers
         </office:document-styles>
         """)
     let grouped               = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
+    let nestedGrouped         = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)"><draw:g draw:transform="translate(2cm 3cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/></draw:g></draw:g>""")
+    let rotatedGroup          = odgTestPackage("""<draw:g draw:transform="rotate(0.5)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Rotated group label</text:p></draw:rect></draw:g>""")
+    let boundedGroup          = odgTestPackage("""<draw:g draw:transform="translate(1cm 1cm)" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm" svg:viewBox="0 0 400 200"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Bounded group label</text:p></draw:rect></draw:g>""")
+    let transformed           = odgTestPackage("""<draw:rect draw:transform="rotate(0.5)" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Transformed label</text:p></draw:rect>""")
+    let transformedLine       = odgTestPackage("""<draw:line draw:transform="rotate(0.5)" svg:x1="1cm" svg:y1="1cm" svg:x2="4cm" svg:y2="3cm"/>""")
     let polygonDrawing        = expect Odg.load(polygon)
     let regularPolygonDrawing = expect Odg.load(regularPolygon)
     let sceneDrawing          = expect Odg.load(scene)
@@ -506,6 +523,11 @@ using Core, Gui, Viewers
     let gradientDrawing       = expect Odg.load(gradient)
     let advancedPaintDrawing  = expect Odg.load(advancedPaint)
     let groupDrawing          = expect Odg.load(grouped)
+    let nestedGroupDrawing    = expect Odg.load(nestedGrouped)
+    let rotatedGroupDrawing   = expect Odg.load(rotatedGroup)
+    let boundedGroupDrawing   = expect Odg.load(boundedGroup)
+    let transformedDrawing    = expect Odg.load(transformed)
+    let transformedLineDrawing = expect Odg.load(transformedLine)
     let polygonPage           = polygonDrawing.slides[0]
     let regularPolygonPage    = regularPolygonDrawing.slides[0]
     let scenePage             = sceneDrawing.slides[0]
@@ -550,8 +572,35 @@ using Core, Gui, Viewers
     Swag.require(advancedPaintPage.simplified and
                  advancedPaintPage.shapes.count == 1 and
                  advancedPaintPage.shapes[0].unsupported)
-    Swag.require(groupPage.simplified and groupPage.shapes.count == 1)
+    Swag.require(not groupPage.simplified and
+                 groupPage.shapes.count == 1 and
+                 groupPage.shapes[0].positioned and
+                 not groupPage.shapes[0].unsupported and
+                 groupPage.shapes[0].bounds.x > 45 and
+                 groupPage.shapes[0].bounds.y > 45)
     Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
+    Swag.require(not nestedGroupDrawing.slides[0].simplified and
+                 nestedGroupDrawing.slides[0].shapes[0].positioned and
+                 nestedGroupDrawing.slides[0].shapes[0].bounds.x > 145 and
+                 nestedGroupDrawing.slides[0].shapes[0].bounds.y > 180)
+    Swag.require(rotatedGroupDrawing.slides[0].simplified and
+                 not rotatedGroupDrawing.slides[0].shapes[0].positioned and
+                 rotatedGroupDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(rotatedGroupDrawing.slides[0].readingHtml(), "Rotated group label"))
+    Swag.require(boundedGroupDrawing.slides[0].simplified and
+                 not boundedGroupDrawing.slides[0].shapes[0].positioned and
+                 boundedGroupDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(boundedGroupDrawing.slides[0].readingHtml(), "Bounded group label"))
+    Swag.require(transformedDrawing.slides[0].simplified and
+                 transformedDrawing.slides[0].shapes.count == 1 and
+                 not transformedDrawing.slides[0].shapes[0].positioned and
+                 transformedDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(transformedDrawing.slides[0].readingHtml(), "Transformed label"))
+    Swag.require(transformedLineDrawing.slides[0].simplified and
+                 transformedLineDrawing.slides[0].shapes.count == 1 and
+                 not transformedLineDrawing.slides[0].shapes[0].positioned and
+                 transformedLineDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(transformedLineDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
 }
 
 // LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.

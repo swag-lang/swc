@@ -21,6 +21,13 @@ enum TableStylePart
     LastTotal
     PageLabel
     PageValue
+    FirstRowSubheading
+    SecondRowSubheading
+    ThirdRowSubheading
+    FirstSubtotalRow
+    SecondSubtotalRow
+    ThirdSubtotalRow
+    BlankPivotRow
 }
 
 struct TableStyleElement
@@ -45,6 +52,12 @@ struct TableStyleCatalog
     styles:      Array!{TableStyleDefinition}
 }
 
+struct PivotStyledRow
+{
+    row:  u32
+    part: TableStylePart
+}
+
 struct PivotAppearance
 {
     style:          TableStyleDefinition
@@ -56,6 +69,8 @@ struct PivotAppearance
     hasTotalRow:    bool
 
     firstDataRow:   u32
+    labelColumns:   u32 = 1
+    rowStyles:      Array!{PivotStyledRow}
 }
 
 private func tableStylePart(source: string)->TableStylePart
@@ -77,6 +92,13 @@ private func tableStylePart(source: string)->TableStylePart
     case "lastTotalCell":       return .LastTotal
     case "pageFieldLabels":     return .PageLabel
     case "pageFieldValues":     return .PageValue
+    case "firstRowSubheading":  return .FirstRowSubheading
+    case "secondRowSubheading": return .SecondRowSubheading
+    case "thirdRowSubheading":  return .ThirdRowSubheading
+    case "firstSubtotalRow":    return .FirstSubtotalRow
+    case "secondSubtotalRow":   return .SecondSubtotalRow
+    case "thirdSubtotalRow":    return .ThirdSubtotalRow
+    case "blankRow":            return .BlankPivotRow
     default:                    return .Unknown
     }
 }
@@ -383,6 +405,29 @@ private func applyNamedStyle(style: *const TableStyleDefinition, layout: *const 
     }
 }
 
+impl PivotAppearance
+{
+    private mtd const rowStyle(row: u32)->TableStylePart
+    {
+        var first = 0_u64
+        var last = .rowStyles.count
+        while first < last
+        {
+            let middle = first + (last - first) / 2
+            if .rowStyles[middle].row < row
+            {
+                first = middle + 1
+            }
+            else
+            {
+                last = middle
+            }
+        }
+
+        return first < .rowStyles.count and .rowStyles[first].row == row ? .rowStyles[first].part : .Unknown
+    }
+}
+
 impl SavedPivot
 {
     mtd const applyPivotLook(address: Address, base: *const CellLook, look: *CellLook, includeFont: bool)
@@ -400,6 +445,22 @@ impl SavedPivot
                                   colHeaders: appearance.columnHeaders, firstColumn: appearance.rowHeaders, lastColumn: true,
                                   rowBands: appearance.rowBands, columnBands: appearance.columnBands}
         applyNamedStyle(ref appearance.style, ref layout, address, base, look, includeFont)
+
+        if appearance.rowHeaders and not .projectedRows and inTableRange(range, address)
+        {
+            let part = appearance.rowStyle(address.row)
+            if part != .Unknown
+            {
+                let subheading = part == .FirstRowSubheading or part == .SecondRowSubheading or part == .ThirdRowSubheading
+                let last = subheading ? range.first.column + appearance.labelColumns - 1 : range.last.column
+                let row = MergedCells{{address.row, range.first.column}, {address.row, last}}
+                for ref element in appearance.style.elements where element.part == part
+                {
+                    applyNamedPart(ref element.format, row, address, base, look, includeFont)
+                    break
+                }
+            }
+        }
 
         if .cache.page and address.row == .cache.pageCell.row
         {

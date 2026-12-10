@@ -63,6 +63,7 @@ struct VisualRule
     stopOnMatch: bool
     hasStyle: bool
     text: String
+    textOperand: bool
     duplicates: HashSet!{u64}
     rank: u32
     percentage: bool
@@ -226,7 +227,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
 
     if rule.kind == .CellComparison
     {
-        return Math.isFinite(rule.stops[0]) or rule.expression.isReference()
+        return Math.isFinite(rule.stops[0]) or rule.textOperand or rule.expression.isReference()
     }
 
     if rule.kind == .CalendarPeriod
@@ -497,7 +498,16 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                 rule.stops[0] = visualNumber(operand)
                 if not Math.isFinite(rule.stops[0])
                 {
-                    rule.expression = parseConditionalExpression(operand)
+                    var literal = conditionalTextLiteral(operand)
+                    if literal.valid
+                    {
+                        rule.textOperand = true
+                        rule.text = #move literal.value
+                    }
+                    else
+                    {
+                        rule.expression = parseConditionalExpression(operand)
+                    }
                 }
             }
             else if rule.kind == .Differential and rule.hasStyle
@@ -576,6 +586,10 @@ private impl VisualRule
         case .Differential:
             return .expression.matches(address, .ranges[0].first, sheet, today)
         case .CellComparison:
+            if .textOperand
+            {
+                return compareConditionalText(sheet.cellAt(address), .text, .op)
+            }
             if .expression.isReference()
             {
                 return .expression.matchesCellComparison(address, .ranges[0].first, sheet, .op)

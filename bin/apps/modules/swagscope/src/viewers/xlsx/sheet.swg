@@ -3,6 +3,8 @@
 
 using Core
 
+const WorksheetColumnCount = 16_384
+
 struct Cell
 {
     text:         string = ""  // Borrowed from the owning sheet.
@@ -16,6 +18,7 @@ struct Cell
     covered:      bool
     calendarDate: bool
     general: bool
+    error:   bool
 }
 
 struct Row
@@ -97,9 +100,9 @@ impl Address
         while at < reference.count and reference[at] >= 'A'_u8 and reference[at] <= 'Z'_u8
         {
             column = column * 26 + reference[at] - 'A'_u8 + 1
-            if column > 512
+            if column > WorksheetColumnCount
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.InvalidFormatError{texts().err_Invalid}
             }
 
             at += 1
@@ -174,6 +177,7 @@ struct Sheet
     mergeLastRows:    Array!{u32}
     pictures:         Array!{WorksheetPicture}
     notes:            Array!{WorksheetNote}
+    hyperlinks:       Array!{WorksheetHyperlink}
     dataBars:         Array!{DataBar}
     sparklines:       Array!{Sparkline}
     sparklineGroups:  Array!{SparklineGroup}

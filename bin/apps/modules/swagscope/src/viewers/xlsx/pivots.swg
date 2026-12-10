@@ -142,6 +142,8 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
 
     let body = firstData <= result.range.last.row - result.range.first.row + 1 ? firstData : 1
     result.appearance.firstDataRow = result.range.first.row + body
+    result.appearance.labelColumns = firstValue <= result.range.last.column - result.range.first.column ? firstValue : 1
+    result.appearance.rowStyles = readPivotRowStyles(source, result.appearance.firstDataRow, result.range.last.row, cast(u32, result.rows.count))
     result.appearance.hasTotalRow = not result.groups.isEmpty() or pivotStyleHasTotalRow(source)
 
     if not ordinaryValues or result.rows.isEmpty() or result.values.isEmpty() or
@@ -154,6 +156,84 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
     {
         result.filterHeader = {result.range.first.row + firstData - 1, result.range.first.column}
         result.columns = readPivotColumns(source, fields, ref result)
+    }
+
+    return result
+}
+
+private func pivotItemRole(kind: string, repeated, members, fieldCount: u32)->TableStylePart
+{
+    if kind == "blank"
+    {
+        return .BlankPivotRow
+    }
+    if not members or not fieldCount or repeated >= fieldCount
+    {
+        return .Unknown
+    }
+
+    let level = Math.min(repeated + members, 3)
+    switch kind
+    {
+    case "data":
+        if repeated + members < fieldCount
+        {
+            return level == 1 ? .FirstRowSubheading : level == 2 ? .SecondRowSubheading : .ThirdRowSubheading
+        }
+
+    case "default", "sum", "countA", "avg", "max", "min", "product", "count", "stdDev", "stdDevP", "var", "varP":
+        return level == 1 ? .FirstSubtotalRow : level == 2 ? .SecondSubtotalRow : .ThirdSubtotalRow
+    }
+
+    return .Unknown
+}
+
+// A row item exposes both its explicitly repeated prefix depth and the items written locally.
+private func readPivotRowStyles(source: string, first, last, fieldCount: u32)->Array!{PivotStyledRow}
+{
+    var result: #returntype
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var row = first
+    var inside = false
+    while scan.next(ref token) and row <= last
+    {
+        if token.kind == .Start and token.isElement("rowItems")
+        {
+            inside = not token.empty
+        }
+        else if inside and token.kind == .End and token.isElement("rowItems")
+        {
+            break
+        }
+        else if inside and token.kind == .Start and token.isElement("i")
+        {
+            let kind = token.attribute("t") orelse "data"
+            let repeated = catch StrConv.toU32(token.attribute("r") orelse "") orelse 0
+            var members = 0_u32
+            if not token.empty
+            {
+                var item: Package.Token
+                while scan.next(ref item)
+                {
+                    if item.kind == .End and item.isElement("i")
+                    {
+                        break
+                    }
+                    if item.kind == .Start and item.isElement("x")
+                    {
+                        members += 1
+                    }
+                }
+            }
+
+            let part = pivotItemRole(kind, repeated, members, fieldCount)
+            if part != .Unknown
+            {
+                result.add({row, part})
+            }
+            row += 1
+        }
     }
 
     return result

@@ -105,6 +105,15 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
                 </xdr:sp>
                 <xdr:clientData/>
               </xdr:oneCellAnchor>
+              <xdr:twoCellAnchor editAs="absolute">
+                <xdr:from><xdr:col>1</xdr:col><xdr:row>0</xdr:row></xdr:from>
+                <xdr:to><xdr:col>2</xdr:col><xdr:row>1</xdr:row></xdr:to>
+                <xdr:sp><xdr:spPr>
+                  <a:xfrm rot="5400000"><a:off x="2286000" y="1143000"/><a:ext cx="762000" cy="285750"/></a:xfrm>
+                  <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="1E8054"/></a:solidFill>
+                </xdr:spPr></xdr:sp>
+                <xdr:clientData/>
+              </xdr:twoCellAnchor>
             </xdr:wsDr>"""},
         {"xl/drawings/_rels/drawing.xml.rels", "<Relationships><Relationship Id='link' Type='local/hyperlink' Target='#Details!B2'/></Relationships>"}]
     var entries: Array!{ZipFixtureEntry}
@@ -133,6 +142,14 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var point = grid.localToSurface(Math.Point{data.x + rect.right() - 12, data.y + rect.y + 8})
     let frame = host.render(window)
     Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == 0xFFA0C6E8)
+    let worksheet = grid.sheet
+    Swag.require(worksheet.pictures.count == 2)
+    let rotated = ref worksheet.pictures[1]
+    let fixed = rotated.bounds(grid)
+    Swag.require(fixed == Math.Rectangle{240, 120, 80, 30} and rotated.shape.rotation == 90)
+    Swag.require(rotated.shape.contains(fixed, {280, 100}) and not rotated.shape.contains(fixed, {245, 135}))
+    let green = grid.localToSurface(Math.Point{data.x + 280, data.y + 100})
+    Swag.require(frame.pixelColor(cast(s32, green.x), cast(s32, green.y)).argb == 0xFF1E8054)
     host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(view.sheet == 1 and view.grid.selected.label() == "B2" and view.grid.selectedText() == "Saved destination")

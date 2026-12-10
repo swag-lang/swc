@@ -16,6 +16,29 @@ enum PageProgressionDirection
     RightToLeft
 }
 
+enum RenditionSpread
+{
+    Auto
+    None
+    Landscape
+    Portrait
+}
+
+enum RenditionOrientation
+{
+    Auto
+    Landscape
+    Portrait
+}
+
+enum PageSpreadSide
+{
+    Auto
+    Left
+    Right
+    Center
+}
+
 private const EpubFootnoteSourceLimit = 16 * 1024 * 1024_u64
 private const EpubViewportSourceLimit = 32 * 1024 * 1024_u64
 
@@ -27,6 +50,7 @@ struct Chapter
     mediaOverlayPath:  String
     mediaOverlay:      MediaOverlay
     renditionLayout:   RenditionLayout = .Reflowable
+    pageSpreadSide:    PageSpreadSide = .Auto
     viewportWidth:     u32
     viewportHeight:    u32
     viewportWidthDevice:  bool
@@ -234,6 +258,8 @@ struct Book
     metadata:   BookMetadata
     renditionLayout:         RenditionLayout = .Reflowable
     pageProgressionDirection: PageProgressionDirection = .Default
+    renditionSpread:         RenditionSpread = .Auto
+    renditionOrientation:    RenditionOrientation = .Auto
 }
 
 impl Book
@@ -271,6 +297,8 @@ impl Book
         result.metadata = #move index.metadata
         result.renditionLayout          = index.renditionLayout
         result.pageProgressionDirection = index.pageProgressionDirection
+        result.renditionSpread          = index.renditionSpread
+        result.renditionOrientation     = index.renditionOrientation
         let spine = result.chapters.toSlice()
         for chapter, sourceChapter in spine
         {
@@ -433,12 +461,15 @@ private struct PackageIndex
     metadata:                 BookMetadata
     renditionLayout:          RenditionLayout = .Reflowable
     pageProgressionDirection: PageProgressionDirection = .Default
+    renditionSpread:          RenditionSpread = .Auto
+    renditionOrientation:     RenditionOrientation = .Auto
 }
 
 private struct SpineItem
 {
-    idref:      String
-    properties: String
+    idref:          String
+    properties:     String
+    pageSpreadSide: PageSpreadSide = .Auto
 }
 
 private func renditionLayout(value: string, fallback: RenditionLayout)->RenditionLayout
@@ -493,6 +524,63 @@ private func pageProgressionDirection(value: string)->PageProgressionDirection
     }
 }
 
+private func renditionSpread(value: string, fallback: RenditionSpread)->RenditionSpread
+{
+    switch Latin1.trim(value)
+    {
+    case "auto":      return .Auto
+    case "none":      return .None
+    case "landscape": return .Landscape
+    case "portrait":  return .Portrait
+    default:           return fallback
+    }
+}
+
+private func renditionOrientation(value: string, fallback: RenditionOrientation)->RenditionOrientation
+{
+    switch Latin1.trim(value)
+    {
+    case "auto":      return .Auto
+    case "landscape": return .Landscape
+    case "portrait":  return .Portrait
+    default:           return fallback
+    }
+}
+
+private func pageSpreadSide(properties: string)->PageSpreadSide
+{
+    var left = false
+    var right = false
+    var center = false
+    var tokenStart = 0_u64
+    for index in 0 until properties.count + 1
+    {
+        let atEnd = index == properties.count
+        if not atEnd and properties[index] != ' '_u8 and properties[index] != '\t'_u8 and
+           properties[index] != '\n'_u8 and properties[index] != '\r'_u8
+        {
+            continue
+        }
+
+        if index > tokenStart
+        {
+            let property = properties[tokenStart until index]
+            left = left or property == "page-spread-left"
+            right = right or property == "page-spread-right"
+            center = center or property == "page-spread-center"
+        }
+
+        tokenStart = index + 1
+    }
+
+    if cast(u32, left) + cast(u32, right) + cast(u32, center) != 1
+    {
+        return .Auto
+    }
+
+    return left ? .Left : (right ? .Right : .Center)
+}
+
 private func readNavigation(fileName: string, archive: *const Archive.Zip, path: string, ncx: bool)->Navigation fail
 {
     let entry = try requiredEntry(archive, path)
@@ -539,15 +627,17 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     var field:    String
     var text:     String
     var renditionText: String
-    var readingRenditionText = false
+    var readingRenditionProperty: String
     var packageLayout = RenditionLayout.Reflowable
+    var packageSpread = RenditionSpread.Auto
+    var packageOrientation = RenditionOrientation.Auto
     var progression  = PageProgressionDirection.Default
 
     while scan.next(ref token)
     {
         if token.kind == .Text
         {
-            if readingRenditionText
+            if not readingRenditionProperty.isEmpty()
             {
                 renditionText += token.text
             }
@@ -562,10 +652,16 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
         if token.kind == .End
         {
-            if readingRenditionText and token.isElement("meta")
+            if not readingRenditionProperty.isEmpty() and token.isElement("meta")
             {
-                packageLayout = renditionLayout(renditionText.toString(), packageLayout)
-                readingRenditionText = false
+                switch readingRenditionProperty.toString()
+                {
+                case "rendition:layout": packageLayout = renditionLayout(renditionText.toString(), packageLayout)
+                case "rendition:spread": packageSpread = renditionSpread(renditionText.toString(), packageSpread)
+                case "rendition:orientation": packageOrientation = renditionOrientation(renditionText.toString(), packageOrientation)
+                }
+
+                readingRenditionProperty.clear()
                 renditionText.clear()
             }
 
@@ -640,16 +736,24 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             items.add(ManifestItem{id, path, mediaType, token.attribute("properties") orelse "", token.attribute("media-overlay") orelse ""})
         }
         else if token.isElement("meta") and not token.attribute("refines") and
-                (token.attribute("property") orelse "") == "rendition:layout"
+                ((token.attribute("property") orelse "") == "rendition:layout" or
+                 (token.attribute("property") orelse "") == "rendition:spread" or
+                 (token.attribute("property") orelse "") == "rendition:orientation")
         {
+            let property = token.attribute("property") orelse ""
             let content = token.attribute("content")
             if content
             {
-                packageLayout = renditionLayout(content, packageLayout)
+                switch property
+                {
+                case "rendition:layout": packageLayout = renditionLayout(content, packageLayout)
+                case "rendition:spread": packageSpread = renditionSpread(content, packageSpread)
+                case "rendition:orientation": packageOrientation = renditionOrientation(content, packageOrientation)
+                }
             }
             else if not token.empty
             {
-                readingRenditionText = true
+                readingRenditionProperty = property
                 renditionText.clear()
             }
         }
@@ -666,7 +770,8 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
         else if token.isElement("itemref")
         {
             let id = try requiredAttribute(ref token, "idref")
-            order.add(SpineItem{id, token.attribute("properties") orelse ""})
+            let properties = token.attribute("properties") orelse ""
+            order.add(SpineItem{id, properties, pageSpreadSide(properties)})
         }
     }
 
@@ -679,6 +784,8 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     result.metadata = #move metadata
     result.renditionLayout = packageLayout
     result.pageProgressionDirection = progression
+    result.renditionSpread = packageSpread
+    result.renditionOrientation = packageOrientation
     for item in items
     {
         if item.mediaType == "application/xhtml+xml" or item.mediaType == "text/html"
@@ -763,6 +870,7 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
         chapter.id              = item.id
         chapter.mediaOverlayPath = mediaOverlayPath
         chapter.renditionLayout = spineRenditionLayout(spineItem.properties.toString(), packageLayout)
+        chapter.pageSpreadSide = spineItem.pageSpreadSide
         result.chapters.add(#move chapter)
     }
 

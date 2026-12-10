@@ -223,7 +223,7 @@ using Core, Gui, Gui.Testing, Viewers
     let source = """
         <worksheet>
           <sheetViews><sheetView workbookViewId="0">
-            <pane xSplit="2" ySplit="2" topLeftCell="F12" activePane="topLeft" state="frozen"/>
+            <pane xSplit="2.0" ySplit="2.0" topLeftCell="F12" activePane="topLeft" state="frozen"/>
             <selection pane="bottomRight" activeCell="F14" sqref="F14"/>
             <selection pane="topLeft" activeCell="B1" sqref="B1"/>
           </sheetView></sheetViews>

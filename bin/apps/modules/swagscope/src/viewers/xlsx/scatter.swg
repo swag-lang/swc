@@ -248,7 +248,7 @@ impl WorksheetChart
                 }
             }
 
-            if .legend
+            if .legendOnRight()
             {
                 legendWidth = Math.max(legendWidth, Painter.measureStringSnapped(series.name, labelFont) + 32)
             }
@@ -375,16 +375,11 @@ impl WorksheetChart
             }
             painter.popClippingRect()
 
-            if .legend
+            if .legendOnRight()
             {
                 let x = plot.right() + 12
                 let y = plot.y + plot.height * 0.5 - cast(f32, .series.count - 1) * 8 + cast(f32, index) * 16
-                if series.curveVisible
-                {
-                    painter.drawLine(x, y, x + 12, y, color, series.curveWidth)
-                }
-                drawChartMarker(painter, series.curveMarker, {x + 6, y}, color)
-                painter.drawString(x + 16, labelFont.opticalLineTop(y), series.name, labelFont, ink)
+                .paintLegendEntry(painter, labelFont, index, x, y, ink)
             }
         }
     }

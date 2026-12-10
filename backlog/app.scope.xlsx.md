@@ -244,3 +244,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   their distinct depth positions and reads the saved worksheet values.
 - The regression checks camera settings, the absence of an explicitly disabled outline and both
   visible ribbons. Perspective, automatic scaling and gridline styling still differ from Calc.
+
+### app.scope.xlsx.020 — Honor worksheet shape fills and text alignment
+
+- On the Home sheet of [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx), the navigation buttons now use the light blue tint declared by the workbook, center their labels
+  and show Compare to totals in full, as in Calc. Internal links remain functional.
+- Scope reads linear gradients, explicit no-fill and no-outline styles, and inline text colors.
+  In the feature demo this restores the authored light green background behind the equation.
+  Equation structure, shape rotation and some drawing effects remain open.

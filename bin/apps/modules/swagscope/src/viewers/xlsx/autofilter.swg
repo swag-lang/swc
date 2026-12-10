@@ -603,7 +603,7 @@ impl Grid
 
         for ref pivot in sheet.pivots where not pivot.groups.isEmpty() and not sheet.filterAt(pivot.filterHeader)
         {
-            .paintFilterButton(painter, data, pivot.filterHeader, pivot.selected != Swag.U32.Max)
+            .paintFilterButton(painter, data, pivot.filterHeader, pivot.selected != Swag.U32.Max or pivot.status != Swag.U32.Max)
         }
     }
 
@@ -691,6 +691,20 @@ impl Grid
             }
         }
 
+        if not pivot.cache.choices.isEmpty()
+        {
+            let statuses = MenuCtrl.createPopup(me, owner: me)
+            statuses.addRadioItem(texts().ui_AllPivotGroups, Format.toString("s%", Swag.U32.Max), checked: pivot.status == Swag.U32.Max)
+            for ref choice, status in pivot.cache.choices
+            {
+                let label = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
+                statuses.addRadioItem(label, Format.toString("s%", status), checked: pivot.status == status)
+            }
+
+            menu.addSeparator()
+            menu.addPopup(pivot.rows[1], statuses, icon: .theme().icon(.Filter, themeRowIconSize(.themeMetrics())))
+        }
+
         return menu
     }
 
@@ -702,15 +716,23 @@ impl Grid
         let result = .createPivotFilterMenu(index).doModal(below, autoDestroy: true, dispatchCommand: false)
         if result
         {
-            let group = catch StrConv.toU32(result) { return; }
-            .applyPivotGroup(index, group)
+            if Utf8.startsWith(result, "s")
+            {
+                let status = catch StrConv.toU32(result[1 to]) { return; }
+                .sigPivotStatus.call(me, index, status)
+            }
+            else
+            {
+                let group = catch StrConv.toU32(result) { return; }
+                .applyPivotGroup(index, group)
+            }
         }
     }
 
     mtd applyPivotGroup(index: u64, group: u32)
     {
         let sheet = unwrap .sheet
-        if sheet.setPivotGroup(index, group)
+        if sheet.setPivotGroup(index, group, .formats)
         {
             .selectAddress(sheet.pivots[index].filterHeader)
             .invalidate()

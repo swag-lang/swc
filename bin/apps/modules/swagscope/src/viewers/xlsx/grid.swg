@@ -14,6 +14,7 @@ struct Grid
 
     late scroll:          *ScrollWnd
     late styles:          *CellStyles
+    late formats:         *const CellFormats
     sheet:                maybe *Sheet
     rowOffsets:           Array!{f64}
     columnOffsets:        Array!{f32}
@@ -34,11 +35,12 @@ struct Grid
     pictures:             WorksheetPictureLayer
     sigSelected:          SigArray!{func||(*Wnd)}
     sigFilterChanged:     SigArray!{func||(*Wnd)}
+    sigPivotStatus:       SigArray!{func||(*Wnd, u64, u32)}
 }
 
 impl Grid
 {
-    func create(parent: *Wnd, sheet: *Sheet, styles: *CellStyles, showHidden: bool)->*Grid
+    func create(parent: *Wnd, sheet: *Sheet, styles: *CellStyles, formats: *const CellFormats, showHidden: bool)->*Grid
     {
         let scroll = Wnd.create!{ScrollWnd}(parent, "", {})
         scroll.dockStyle = .Center
@@ -47,6 +49,7 @@ impl Grid
             .scroll          = scroll
             .sheet           = sheet
             .styles          = styles
+            .formats         = formats
             .showHidden      = showHidden
             .focusPolicy     = .Tab
             .wndFlags        |= .NoScroll | .NoFocusRing | .ClipChildren

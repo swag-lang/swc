@@ -16,6 +16,7 @@ private struct SheetReference
 struct Workbook
 {
     styles:         CellStyles
+    formats:        CellFormats
     sheets:         Array!{Sheet}
     activeSheet:    u64
     hiddenSheets:   u64
@@ -527,6 +528,7 @@ impl Workbook
                                                                          result.sheets.toSlice(), index, ref theme, ref pictureBudget) orelse {}
         }
 
+        result.formats = #move formats
         return result
     }
 }

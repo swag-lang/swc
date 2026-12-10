@@ -19,10 +19,33 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
+struct PivotFixturePart
+{
+    part:   string
+    source: string
+}
+
+func writePivotFixture(parts: [..] const PivotFixturePart)->String
+{
+    var entries: Array!{ZipFixtureEntry}
+    for member in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = member.part
+        entry.plain.add(member.source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = Gui.Testing.tempFilePath("scope-pivot-groups-", ".xlsx")
+    discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    return path
+}
+
 // A cross-tabulated pivot keeps the saved column headings and narrows to a whole row group.
 #test
 {
-    let parts = [
+    let parts: [7] PivotFixturePart = [
         {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {part: "xl/worksheets/summary.xml", source: """
@@ -47,19 +70,8 @@ using Core, Gui, Gui.Testing, Viewers
         {part: "xl/pivotTables/_rels/pivot.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
         {part: "xl/pivotCache/cache.xml", source: "<pivotCacheDefinition><cacheFields><cacheField name='Region'/><cacheField name='Status'/><cacheField name='Project'/><cacheField name='Quarter'/></cacheFields></pivotCacheDefinition>"}]
 
-    var entries: Array!{ZipFixtureEntry}
-    for member in parts
-    {
-        var entry: ZipFixtureEntry
-        entry.name = member.part
-        entry.plain.add(member.source)
-        entry.packed = entry.plain
-        entries.add(#move entry)
-    }
-
-    let path = Gui.Testing.tempFilePath("scope-pivot-groups-", ".xlsx")
+    let path = writePivotFixture(parts)
     defer discard catch File.delete(path)
-    discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, path, false)
@@ -110,4 +122,81 @@ using Core, Gui, Gui.Testing, Viewers
     panel.setPivotGroup(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({2, 0})!.text == "North" and sheet.cellAt({3, 0})!.text == "South")
     Swag.require(sheet.cellAt({6, 0})!.text == "Grand Total" and sheet.cellAt({6, 1})!.number == 5)
+}
+
+// A nested filter reads the saved record cache once and updates the projected subtotals.
+#test
+{
+    let parts: [9] PivotFixturePart = [
+        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
+        {part: "xl/worksheets/summary.xml", source: """
+            <worksheet><sheetData>
+              <row r='1'><c r='A1' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B1' t='inlineStr'><is><t>Count</t></is></c><c r='C1' t='inlineStr'><is><t>Effort</t></is></c></row>
+              <row r='2'><c r='A2' t='inlineStr'><is><t>North</t></is></c><c r='B2'><v>2</v></c><c r='C2'><v>7</v></c></row>
+              <row r='3'><c r='A3' t='inlineStr'><is><t>South</t></is></c></row>
+              <row r='4'><c r='A4' t='inlineStr'><is><t>Closed</t></is></c><c r='B4'><v>2</v></c><c r='C4'><v>7</v></c></row>
+              <row r='5'><c r='A5' t='inlineStr'><is><t>Open</t></is></c><c r='C5'><v>1</v></c></row>
+              <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>2</v></c><c r='C6'><v>8</v></c></row>
+              <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>4</v></c><c r='C7'><v>15</v></c></row>
+            </sheetData></worksheet>"""},
+        {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
+        {part: "xl/pivotTables/pivot.xml", source: """
+            <pivotTableDefinition name='Summary'>
+              <location ref='A1:C7' firstDataRow='1' firstDataCol='1'/>
+              <pivotFields>
+                <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
+                <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
+                <pivotField/><pivotField/>
+              </pivotFields>
+              <rowFields><field x='0'/><field x='1'/></rowFields>
+              <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i r='1'><x v='1'/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
+              <colFields><field x='-2'/></colFields><colItems><i/><i i='1'/></colItems>
+              <dataFields><dataField name='Count' fld='2' subtotal='count'/><dataField name='Effort' fld='3'/></dataFields>
+            </pivotTableDefinition>"""},
+        {part: "xl/pivotTables/_rels/pivot.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
+        {part: "xl/pivotCache/cache.xml", source: """
+            <pivotCacheDefinition><cacheFields>
+              <cacheField name='Region'><sharedItems><s v='South'/><s v='North'/></sharedItems></cacheField>
+              <cacheField name='Status'><sharedItems><s v='Open'/><s v='Closed'/></sharedItems></cacheField>
+              <cacheField name='Project'/><cacheField name='Effort'/>
+            </cacheFields></pivotCacheDefinition>"""},
+        {part: "xl/pivotCache/_rels/cache.xml.rels", source: "<Relationships><Relationship Id='r' Type='local/pivotCacheRecords' Target='records.xml'/></Relationships>"},
+        {part: "xl/pivotCache/records.xml", source: """
+            <pivotCacheRecords>
+              <r><x v='1'/><x v='1'/><s v=''/><n v='4'/></r>
+              <r><x v='1'/><x v='0'/><s v='p'/><n v='3'/></r>
+              <r><x v='0'/><x v='1'/><s v='q'/><n v='5'/></r>
+              <r><x v='0'/><x v='1'/><s v='r'/><n v='2'/></r>
+              <r><x v='0'/><x v='0'/><m/><n v='1'/></r>
+            </pivotCacheRecords>"""}]
+    let path = writePivotFixture(parts)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let sheet = ref panel.workbook.sheets[0]
+    let pivot = ref sheet.pivots[0]
+    Swag.require(pivot.cache.choices.count == 2 and pivot.cache.choices[0].label == "Closed" and pivot.totals.present.isEmpty())
+    host.keyPress(.Space, .Control)
+    window.lens.setQuery(">Filter Status to Closed")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    host.keyPress(.Return)
+    panel.pivotLoad.task.wait()
+    host.pump()
+    host.finishAnimations()
+    Swag.require(not panel.pivotLoad.started and pivot.status == 0)
+    Swag.require(sheet.cellAt({1, 0})!.text == "North" and sheet.cellAt({1, 1})!.text == "1")
+    Swag.require(sheet.cellAt({3, 0})!.text == "Closed" and sheet.cellAt({3, 2})!.text == "7")
+    Swag.require(sheet.cellAt({5, 0})!.text == "Grand Total" and sheet.cellAt({5, 1})!.text == "3" and sheet.cellAt({5, 2})!.text == "11")
+
+    panel.setPivotGroup(0, 0, 1)
+    Swag.require(sheet.cellAt({1, 0})!.text == "South" and sheet.cellAt({4, 1})!.text == "2")
+    panel.requestPivotStatus(0, 0, 1)
+    Swag.require(not panel.pivotLoad.started and not sheet.cellAt({4, 1})!.text.count and sheet.cellAt({4, 2})!.text == "1")
+    panel.setPivotGroup(0, 0, Swag.U32.Max)
+    panel.requestPivotStatus(0, 0, Swag.U32.Max)
+    Swag.require(sheet.cellAt({6, 1})!.text == "4" and sheet.cellAt({6, 2})!.text == "15")
 }

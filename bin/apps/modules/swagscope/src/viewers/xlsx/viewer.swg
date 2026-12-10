@@ -31,6 +31,10 @@ struct Panel
 
     workbook:         Workbook
     load:             Viewer.BackgroundLoad!{Workbook}
+    pivotLoad:        Viewer.BackgroundLoad!{PivotCacheTotals}
+    pivotLoadSheet:   u64
+    pivotLoadIndex:   u64
+    pivotLoadStatus:  u32
     services:         Viewer.HostServices
     view:             maybe *HtmlView
     grid:             maybe *Grid
@@ -61,6 +65,12 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .pivotLoad.claim(evt)
+        {
+            .finishPivotFilter()
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -112,7 +122,12 @@ private impl Panel
         .gridHost.margin = {side, vertical, side, vertical}
     }
 
-    internal mtd retire()->bool => .load.retire()
+    internal mtd retire()->bool
+    {
+        let workbookReady = .load.retire()
+        let pivotReady    = .pivotLoad.retire()
+        return workbookReady and pivotReady
+    }
 
     mtd refreshNavigation()
     {
@@ -261,7 +276,8 @@ private impl Panel
             }
 
             .fitGridMargins()
-            .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, .showHiddenRanges)
+            .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
+            .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
             .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
             .grid.selectAddress(address)
             .selection        = .grid.selected
@@ -508,6 +524,74 @@ private impl Panel
         .grid?.applyPivotGroup(pivotIndex, group)
     }
 
+    internal mtd requestPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
+    {
+        let pivot = ref .workbook.sheets[sheetIndex].pivots[pivotIndex]
+        if .pivotLoad.started or status == pivot.status
+        {
+            return
+        }
+
+        if status == Swag.U32.Max or not pivot.totals.present.isEmpty()
+        {
+            .showSheet(sheetIndex)
+            .applyPivotStatus(sheetIndex, pivotIndex, status)
+            return
+        }
+
+        let plan = ref pivot.cache
+        if plan.records.isEmpty() or status >= plan.choices.count
+        {
+            return
+        }
+
+        .pivotLoadSheet  = sheetIndex
+        .pivotLoadIndex  = pivotIndex
+        .pivotLoadStatus = status
+        .showSheet(sheetIndex)
+        .services.showDetails(me, texts().ui_ReadingPivotCache)
+        .pivotLoad.start(func|view = me|()->PivotCacheTotals fail
+        {
+            let inputs = ref view.workbook.sheets[view.pivotLoadSheet].pivots[view.pivotLoadIndex].cache
+            return try loadPivotCacheTotals(view.load.fileName, inputs)
+        }, me)
+    }
+
+    mtd finishPivotFilter()
+    {
+        var totals: PivotCacheTotals
+        let failure = .pivotLoad.finish(ref totals)
+        if failure.count
+        {
+            .refreshNavigation()
+            if .sheet == .pivotLoadSheet
+            {
+                MessageDlg.ok(unwrap .surface, texts().ui_PivotCacheFailed)
+            }
+
+            return
+        }
+
+        .workbook.sheets[.pivotLoadSheet].pivots[.pivotLoadIndex].totals = #move totals
+        .applyPivotStatus(.pivotLoadSheet, .pivotLoadIndex, .pivotLoadStatus)
+    }
+
+    mtd applyPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
+    {
+        let sheet = ref .workbook.sheets[sheetIndex]
+        if sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
+        {
+            let address = sheet.pivots[pivotIndex].filterHeader
+            if .sheet == sheetIndex
+            {
+                .revealCell(address)
+                .grid?.invalidate()
+            }
+
+            .services.searchChanged(me)
+        }
+    }
+
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         if entries.results.prefix == .Line
@@ -587,6 +671,23 @@ private impl Panel
                 {
                     entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter,
                                 func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
+                }
+
+                for ref choice, statusIndex in pivot.cache.choices
+                {
+                    let status = cast(u32, statusIndex)
+                    let label  = choice.label.isEmpty() ? texts().ui_FilterBlank : choice.label.toString()
+                    let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.rows[1], label)
+                    entries.add(title, .Filter,
+                                func|view = me, index, pivotIndex, status|() { view.requestPivotStatus(index, pivotIndex, status) },
+                                checked: pivot.status == status, disabled: .pivotLoad.started)
+                }
+
+                if pivot.status != Swag.U32.Max
+                {
+                    entries.add(Format.toString(texts().ui_ResetPivotStatus, pivot.rows[1]), .Filter,
+                                func|view = me, index, pivotIndex|() { view.requestPivotStatus(index, pivotIndex, Swag.U32.Max) },
+                                disabled: .pivotLoad.started)
                 }
             }
         }

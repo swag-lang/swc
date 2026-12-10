@@ -39,10 +39,10 @@ EPUB book navigation, layout, and reading position.
   to bound spine destinations with EPUB 2/3 fixtures. Investigate resource-aware lazy extraction
   separately; only defer package members after relative CSS, image, font and footnote dependencies
   can be resolved safely.
-- Done when: TOC, landmarks, previous/next, internal links, footnotes, stable app-owned EPUB
-  resume, Back/Forward history and book-wide and chapter-scoped search work across a representative
-  EPUB 2/3 corpus; Media Overlay playback follows and marks authored text cues without synthesizing
-  speech; opening and reading never changes the EPUB.
+- Done when: TOC, landmarks, print-page navigation where declared, previous/next, internal links,
+  footnotes, stable app-owned EPUB resume, Back/Forward history and book-wide and chapter-scoped
+  search work across a representative EPUB 2/3 corpus; Media Overlay playback follows and marks
+  authored text cues without synthesizing speech; opening and reading never changes the EPUB.
 - Related: app.scope.archive.001
 
 ### app.scope.epub.002 — EPUB needs paged layout and stable logical reading positions

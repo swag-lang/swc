@@ -187,6 +187,65 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(grid.sheet!.name == "Dates & time" and grid.selected.label() == "B2")
 }
 
+// The primary saved view restores both its scroll origin and its active rectangle.
+#test
+{
+    let source = """
+        <worksheet>
+          <sheetViews>
+            <sheetView workbookViewId="1" topLeftCell="A2"><selection activeCell="A2" sqref="A2"/></sheetView>
+            <sheetView workbookViewId="0" topLeftCell="C30">
+              <selection activeCell="F34" sqref="D1 E33:G36"/>
+            </sheetView>
+          </sheetViews>
+          <cols><col min="1" max="20" width="12"/></cols>
+          <sheetData>
+            <row r="34"><c r="F34" t="inlineStr"><is><t>Saved selection</t></is></c></row>
+            <row r="120"><c r="T120"><v>1</v></c></row>
+          </sheetData>
+        </worksheet>
+        """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false, 620, 420)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    Swag.require(grid.selected.label() == "F34" and grid.selectionLabel() == "E33:G36")
+    Swag.require(grid.originX == grid.columnOffsets[2] and grid.originY == grid.rowOffsets[29])
+    Swag.require(not grid.keepSelectionVisible and Utf8.contains(grid.selectedText(), "Saved selection"))
+}
+
+// A frozen view takes its selection from the saved active pane and its origin from the scrolling pane.
+#test
+{
+    let source = """
+        <worksheet>
+          <sheetViews><sheetView workbookViewId="0">
+            <pane xSplit="2" ySplit="2" topLeftCell="F12" activePane="topLeft" state="frozen"/>
+            <selection pane="bottomRight" activeCell="F14" sqref="F14"/>
+            <selection pane="topLeft" activeCell="B1" sqref="B1"/>
+          </sheetView></sheetViews>
+          <cols><col min="1" max="20" width="12"/></cols>
+          <sheetData>
+            <row r="1"><c r="B1" t="inlineStr"><is><t>Frozen selection</t></is></c></row>
+            <row r="120"><c r="T120"><v>1</v></c></row>
+          </sheetData>
+        </worksheet>
+        """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, 620, 420)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    Swag.require(grid.sheet!.frozenRows == 2 and grid.sheet.frozenColumns == 2)
+    Swag.require(grid.selected.label() == "B1" and grid.selectedText() == "Frozen selection")
+    Swag.require(grid.originX == grid.columnOffsets[5] and grid.originY == grid.rowOffsets[11])
+}
+
 // Frozen authored header rows stay at the top while the worksheet body scrolls below them.
 #test
 {

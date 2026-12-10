@@ -21,7 +21,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   simplified. Saved cells now inherit custom row XFs and then column XFs when their own style
   is absent; explicit cell XF zero remains an override. Producer output and a LibreOffice re-save
   confirm this precedence. The grid paints inherited fills and borders for absent cells in its
-  displayed range. [57893-many-merges.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/57893-many-merges.xlsx)
+  displayed range. Saved sheet views also restore the active cell or its selection rectangle and
+  the saved scrolling origin. On `xdropdown`, Scope and Calc start at `H2` with `H4` selected.
+  The UN population workbook starts at `L18` on both data tabs, with its frozen panes in place.
+  [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
+  [57893-many-merges.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/57893-many-merges.xlsx)
   contains 50,000 merges. Scope now opens the original workbook and selecting C50000
   highlights the authored B50000:C50000 range, as in Calc. An interval index keeps painting
   and hit testing local to the visible cells, and overlapping declarations still fail.
@@ -129,3 +133,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   [dataValidationTableRange.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/dataValidationTableRange.xlsx)
 - The regression checks that the two series overlap, retain their authored fills, and put the
   highlighted category above the second category on the reversed axis.
+
+### app.scope.xlsx.007 — Preserve styled runs within worksheet strings
+
+- On the `Home` sheet, the words Worksheet and Home have bold runs in the saved strings.
+  Calc shows the emphasis. Scope displays the entire cell in one style.
+  [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
+- The `Exp1!A26` footnote italicizes Recte within the cell. Check this run and the adjacent plain
+  text when comparing the readers.
+  [Tables.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/Tables.xlsx)

@@ -255,7 +255,7 @@ private impl Panel
 
     mtd buildSheet(preserveSelection = false)
     {
-        let address = preserveSelection ? .selection : Address{}
+        let address = .selection
         .clearSheet()
         let sheet = ref .workbook.sheets[.sheet]
         .textMode = .textMode and sheet.canReadAsText()
@@ -283,9 +283,23 @@ private impl Panel
             .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
             .grid.sigPivotPage += func|view = me|(_, index, choices, edited) { view.requestPivotPage(view.sheet, index, choices, edited) }
             .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
-            .grid.selectAddress(address)
-            .selection        = .grid.selected
-            .grid.sigSelected += func|view = me|(_)
+        }
+
+        .status.hide()
+        .applyLayout()
+        if let grid = .grid
+        {
+            if preserveSelection
+            {
+                grid.selectAddress(address)
+            }
+            else
+            {
+                grid.restoreSavedView(sheet.savedView)
+            }
+
+            .selection = grid.selected
+            grid.sigSelected += func|view = me|(_)
             {
                 if view.grid
                 {
@@ -296,8 +310,6 @@ private impl Panel
             }
         }
 
-        .status.hide()
-        .applyLayout()
         .refreshNavigation()
     }
 

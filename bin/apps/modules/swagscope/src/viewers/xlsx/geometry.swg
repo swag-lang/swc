@@ -77,6 +77,7 @@ impl Sheet
         var tableLinks: Array!{Package.Relationship}
         var resolvedTables: HashSet!{string}
         var readTableLinks = false
+        var readPrimaryView = false
         var token: Package.Token
         while scan.next(ref token)
         {
@@ -85,9 +86,10 @@ impl Sheet
                 continue
             }
 
-            if token.isElement("sheetView")
+            if token.isElement("sheetView") and not readPrimaryView and (token.attribute("workbookViewId") orelse "0") == "0"
             {
-                .showGridLines = (token.attribute("showGridLines") orelse "1") != "0" and token.attribute("showGridLines") != "false"
+                try .readSavedWorksheetView(ref scan, ref token)
+                readPrimaryView = true
             }
             else if token.isElement("sheetFormatPr")
             {
@@ -190,6 +192,12 @@ impl Sheet
         if scan.damaged
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        for address in [.savedView.topLeft, .savedView.selection.active, .savedView.selection.range.last] where address.row != UnsetWorksheetAddress.row
+        {
+            .rowCount   = Math.max(.rowCount, address.row + 1)
+            columnCount = Math.max(columnCount, address.column + 1)
         }
 
         .rowCount         = Math.max(.rowCount, .frozenRows + 1)

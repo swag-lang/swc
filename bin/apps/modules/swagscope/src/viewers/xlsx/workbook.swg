@@ -208,32 +208,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
 
         if token.kind == .Start
         {
-            if token.isElement("pane") and (token.attribute("state") == "frozen" or token.attribute("state") == "frozenSplit")
-            {
-                // Frozen panes split at integral cells; reject fractional or unbounded requests.
-                if let split = token.attribute("xSplit")
-                {
-                    let columns = catch StrConv.toU32(split) { fail Errors.InvalidFormatError{texts().err_Invalid} }
-                    if columns > 255
-                    {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                    }
-
-                    result.frozenColumns = columns
-                }
-
-                if let split = token.attribute("ySplit")
-                {
-                    let rows = catch StrConv.toU32(split) { fail Errors.InvalidFormatError{texts().err_Invalid} }
-                    if rows > 256
-                    {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-                    }
-
-                    result.frozenRows = rows
-                }
-            }
-            else if token.isElement("drawing") and drawingId.isEmpty()
+            if token.isElement("drawing") and drawingId.isEmpty()
             {
                 drawingId = token.attribute("id") orelse ""
             }
@@ -404,6 +379,7 @@ impl Workbook
         let relations   = try parts.relationships("xl/workbook.xml")
         var sheets      = try readSheets(source, relations.toSlice())
         var activeSheet = 0_u64
+        var readActiveView = false
         var date1904    = false
         var scan        = Package.Scanner.create(source)
         var token: Package.Token
@@ -413,9 +389,10 @@ impl Workbook
             {
                 date1904 = token.attribute("date1904") == "1" or token.attribute("date1904") == "true"
             }
-            else if token.kind == .Start and token.isElement("workbookView")
+            else if token.kind == .Start and token.isElement("workbookView") and not readActiveView
             {
                 activeSheet = catch StrConv.toU64(token.attribute("activeTab") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
+                readActiveView = true
             }
         }
 

@@ -311,24 +311,7 @@ impl Grid
 
         if preserveAnchor and .hasRectangle()
         {
-            // A merged cell touched by the rectangle is selected as a whole.
-            var changed = true
-            while changed
-            {
-                changed = false
-                for merge in sheet.intersectingMerges(.selection)
-                {
-                    if merge.first.row < .selection.first.row or merge.last.row > .selection.last.row or
-                       merge.first.column < .selection.first.column or merge.last.column > .selection.last.column
-                    {
-                        .selection.first.row = Math.min(.selection.first.row, merge.first.row)
-                        .selection.first.column = Math.min(.selection.first.column, merge.first.column)
-                        .selection.last.row = Math.max(.selection.last.row, merge.last.row)
-                        .selection.last.column = Math.max(.selection.last.column, merge.last.column)
-                        changed = true
-                    }
-                }
-            }
+            .expandSelectionMerges()
         }
 
         .keepSelectionVisible = reveal
@@ -367,6 +350,53 @@ impl Grid
 
         .sigSelected.call(me)
         .invalidate()
+    }
+
+    private mtd expandSelectionMerges()
+    {
+        let sheet = unwrap .sheet
+        // A merged cell touched by the rectangle is selected as a whole.
+        var changed = true
+        while changed
+        {
+            changed = false
+            for merge in sheet.intersectingMerges(.selection)
+            {
+                if merge.first.row < .selection.first.row or merge.last.row > .selection.last.row or
+                   merge.first.column < .selection.first.column or merge.last.column > .selection.last.column
+                {
+                    .selection.first.row = Math.min(.selection.first.row, merge.first.row)
+                    .selection.first.column = Math.min(.selection.first.column, merge.first.column)
+                    .selection.last.row = Math.max(.selection.last.row, merge.last.row)
+                    .selection.last.column = Math.max(.selection.last.column, merge.last.column)
+                    changed = true
+                }
+            }
+        }
+    }
+
+    mtd restoreSavedView(view: SavedWorksheetView)
+    {
+        let hasTopLeft = view.topLeft != UnsetWorksheetAddress
+        let active = view.selection.active == UnsetWorksheetAddress ? Address{} : view.selection.active
+        .selectAddress(active, reveal: not hasTopLeft)
+        let range = view.selection.range
+        if .hasSelection and range.first != UnsetWorksheetAddress and range.first != range.last and
+           (range.first != .selection.first or range.last != .selection.last)
+        {
+            .selection.first = {Math.min(range.first.row, .selection.first.row), Math.min(range.first.column, .selection.first.column)}
+            .selection.last = {Math.max(range.last.row, .selection.last.row), Math.max(range.last.column, .selection.last.column)}
+            .expandSelectionMerges()
+            .selectionAnchor = .selection.first == .selected ? .selection.last : .selection.first
+            .invalidate()
+        }
+
+        if hasTopLeft
+        {
+            .originX = .columnOffsets[view.topLeft.column]
+            .originY = .rowOffsets[view.topLeft.row]
+            .syncScroll()
+        }
     }
 
     mtd move(dx, dy: s32, extend = false)

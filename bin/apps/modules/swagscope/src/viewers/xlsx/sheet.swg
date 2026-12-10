@@ -191,6 +191,7 @@ struct Sheet
     readingBytes:     u64
     simplifiedStyles: bool
     showGridLines:    bool = true
+    savedView:        SavedWorksheetView
     omittedFormats:   u64
     hidden:           bool
     hiddenRanges:     bool

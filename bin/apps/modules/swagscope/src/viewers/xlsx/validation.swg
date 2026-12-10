@@ -10,27 +10,6 @@ struct ValidationList
     vector: WorksheetVector
 }
 
-private func validationRanges(source: string)->Array!{MergedCells}
-{
-    var result: #returntype
-    var first = 0_u64
-    for last in 0 until source.count + 1
-    {
-        if last == source.count or Latin1.isSpace(source[last])
-        {
-            if first < last
-            {
-                let range = catch conditionalRange(source[first until last]) { first = last + 1; continue; }
-                result.add(range)
-            }
-
-            first = last + 1
-        }
-    }
-
-    return result
-}
-
 func readValidationList(scan: *Package.Scanner, token: *const Package.Token)->ValidationList
 {
     var result: #returntype
@@ -73,7 +52,7 @@ func readValidationList(scan: *Package.Scanner, token: *const Package.Token)->Va
 
     if shown
     {
-        result.ranges = validationRanges(addresses)
+        result.ranges = worksheetRangeList(addresses)
         result.source.trim()
     }
 

@@ -66,6 +66,27 @@ impl WorksheetVector
     }
 }
 
+func worksheetRangeList(source: string)->Array!{MergedCells}
+{
+    var result: #returntype
+    var first = 0_u64
+    for last in 0 until source.count + 1
+    {
+        if last == source.count or Latin1.isSpace(source[last])
+        {
+            if first < last
+            {
+                let range = catch conditionalRange(source[first until last]) { first = last + 1; continue; }
+                result.add(range)
+            }
+
+            first = last + 1
+        }
+    }
+
+    return result
+}
+
 private const MaxDefinedNames = 1024
 
 struct DefinedName

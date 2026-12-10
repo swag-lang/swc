@@ -14,6 +14,7 @@ struct SlideTable
     html:      String
     plainText: String
     requiresSimplified: bool
+    omittedImages: u64
 }
 
 private struct SlideTableStyle
@@ -30,7 +31,7 @@ private struct SlideTableStyle
 
 impl SlideTable
 {
-    func parse(source: string, theme: *const SlideTheme, pageWidth: f32, styleSource: string = "")->SlideTable fail
+    func parse(source: string, theme: *const SlideTheme, pageWidth: f32, styleSource: string = "", images: maybe *Package.ImageCatalog = null)->SlideTable fail
     {
         var result:       #returntype
         var scan                     = Package.Scanner.create(source)
@@ -57,6 +58,9 @@ impl SlideTable
         var firstColEnabled = false
         var bandRowEnabled = false
         var columnWidths: Array!{u64}
+        var authoredColumnWidths: Array!{u64}
+        var totalAuthoredColumnWidth = 0_u64
+        var frameWidth = 0_u64
         var coveredRows:  Array!{u64}
         for TableColumnLimit
         {
@@ -68,9 +72,22 @@ impl SlideTable
         var heightScan = Package.Scanner.create(source)
         var heightToken: Package.Token
         var inHeightTable = false
+        var inFrameTransform = false
         while heightScan.next(ref heightToken)
         {
-            if heightToken.kind == .Start and heightToken.isElement("tbl")
+            if heightToken.kind == .Start and heightToken.isElement("xfrm")
+            {
+                inFrameTransform = not heightToken.empty
+            }
+            else if inFrameTransform and heightToken.kind == .Start and heightToken.isElement("ext") and not frameWidth
+            {
+                frameWidth = catch StrConv.toU64(heightToken.attribute("cx") orelse "") orelse 0
+            }
+            else if heightToken.kind == .End and heightToken.isElement("xfrm")
+            {
+                inFrameTransform = false
+            }
+            else if heightToken.kind == .Start and heightToken.isElement("tbl")
             {
                 inHeightTable = not heightToken.empty
             }
@@ -110,6 +127,24 @@ impl SlideTable
                 {
                     rowHeights.add(rowHeight)
                     totalRowHeight += rowHeight
+                }
+            }
+            else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("gridCol")
+            {
+                if authoredColumnWidths.count == TableColumnLimit
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                }
+
+                let width = catch StrConv.toU64(heightToken.attribute("w") orelse "") orelse 0
+                if width and width <= 100_000_000
+                {
+                    authoredColumnWidths.add(width)
+                    totalAuthoredColumnWidth += width
+                }
+                else
+                {
+                    result.requiresSimplified = true
                 }
             }
             else if heightToken.kind == .End and heightToken.isElement("tbl")
@@ -298,6 +333,58 @@ impl SlideTable
             return result
         }
 
+        func cellImage(source: string, images: maybe *Package.ImageCatalog, widthPercent: f32)->String
+        {
+            if not images
+            {
+                return {}
+            }
+
+            var imageScan = Package.Scanner.create(source)
+            var imageToken: Package.Token
+            var inCellProperties = false
+            var inBlipFill = false
+            var imageId: String
+            while imageScan.next(ref imageToken)
+            {
+                if imageToken.kind == .Start and imageToken.isElement("tcPr")
+                {
+                    inCellProperties = not imageToken.empty
+                }
+                else if inCellProperties and imageToken.kind == .Start and imageToken.isElement("blipFill")
+                {
+                    inBlipFill = not imageToken.empty
+                }
+                else if inBlipFill and imageToken.kind == .Start and imageToken.isElement("blip")
+                {
+                    imageId = imageToken.attribute("r:embed") orelse ""
+                    break
+                }
+                else if imageToken.kind == .End and imageToken.isElement("tcPr")
+                {
+                    inCellProperties = false
+                }
+                else if imageToken.kind == .End and imageToken.isElement("blipFill")
+                {
+                    inBlipFill = false
+                }
+            }
+
+            if not imageId.count
+            {
+                return {}
+            }
+
+            var result = images.html(imageId, 0, 0, "")
+            if widthPercent > 0
+            {
+                result.replace("max-width:100%;height:auto",
+                               Format.toString("display:block;width:%{f4}vw;height:auto;max-width:none;object-fit:contain", widthPercent))
+            }
+
+            return result
+        }
+
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -306,7 +393,19 @@ impl SlideTable
                 {
                     sawTable    = true
                     inTable     = not token.empty
-                    result.html = "<table style=\"width:100%;height:100%;border-collapse:collapse;table-layout:fixed\"><tbody>"
+                    result.html = "<table style=\"width:100%;height:100%;border-collapse:collapse;table-layout:fixed\">"
+                    if authoredColumnWidths.count and totalAuthoredColumnWidth
+                    {
+                        result.html += "<colgroup>"
+                        for index in 0 until authoredColumnWidths.count
+                        {
+                            result.html += Format.toString("<col style=\"width:%{f4}%%\">", cast(f32, authoredColumnWidths[index]) / totalAuthoredColumnWidth * 100)
+                        }
+
+                        result.html += "</colgroup>"
+                    }
+
+                    result.html += "<tbody>"
                 }
                 else if inTable and token.isElement("tr")
                 {
@@ -504,12 +603,28 @@ impl SlideTable
                 if token.isElement("tc") and cellStart != Swag.U64.Max
                 {
                     let cellSource = source[cellStart until scan.offset]
-                    var images: Package.ImageCatalog
-                    let cellText   = try SlideText.parse(cellSource, ref images, theme, pageWidth)
+                    var fallbackImages: Package.ImageCatalog
+                    var cellText: SlideText
+                    if images
+                    {
+                        cellText = try SlideText.parse(cellSource, images, theme, pageWidth)
+                    }
+                    else
+                    {
+                        cellText = try SlideText.parse(cellSource, ref fallbackImages, theme, pageWidth)
+                    }
                     result.requiresSimplified = result.requiresSimplified or cellText.requiresSimplified
                     var cellPlainText = cellText.plainText
                     cellPlainText.trim()
                     let fill = try cellFill(cellSource, theme)
+                    var imageWidthPercent = 0.0_f32
+                    if frameWidth and pageWidth > 0 and cellStartColumn < authoredColumnWidths.count and totalAuthoredColumnWidth
+                    {
+                        imageWidthPercent = cast(f32, frameWidth) / 9525 * cast(f32, authoredColumnWidths[cellStartColumn]) /
+                                            cast(f32, totalAuthoredColumnWidth) / pageWidth * 100
+                    }
+
+                    let image = cellImage(cellSource, images, imageWidthPercent)
                     if not cellVerticalContinue and
                        nextColumn < TableColumnLimit and
                        coveredRows[nextColumn] and
@@ -565,7 +680,7 @@ impl SlideTable
                         {
                             result.requiresSimplified = true
                             result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;\">"
-                            result.html += cellText.html.toString()
+                            result.html += image.isEmpty() ? cellText.html.toString() : image
                             result.html += "</td>"
                         }
                     }
@@ -623,7 +738,19 @@ impl SlideTable
                         result.html += roleBold ? "font-weight:bold;" : ""
 
                         result.html += "\">"
-                        result.html += cellText.html.toString()
+                        if image.isEmpty()
+                        {
+                            result.html += cellText.html.toString()
+                        }
+                        else if cellPlainText.isEmpty()
+                        {
+                            result.html += image
+                        }
+                        else
+                        {
+                            result.html += cellText.html.toString()
+                            result.html += image
+                        }
                         result.html += "</td>"
                     }
 

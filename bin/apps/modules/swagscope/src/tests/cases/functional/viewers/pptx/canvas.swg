@@ -126,6 +126,8 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(distances.title, "Minkowski"))
     var tables = 0_u32
     var styledTables = 0_u32
+    var imageTables = 0_u32
+    var sizedTables = 0_u32
     for shape in distances.shapes where Utf8.contains(shape.html, "<table")
     {
         tables += 1
@@ -133,9 +135,19 @@ using Core, Gui, Gui.Testing, Viewers
         {
             styledTables += 1
         }
+
+        if Utf8.contains(shape.html, "data:image/png;base64,")
+        {
+            imageTables += 1
+        }
+
+        if Utf8.contains(shape.html, "<colgroup><col style=\"width:")
+        {
+            sizedTables += 1
+        }
     }
 
-    Swag.require(tables == 4 and styledTables == 4 and not distances.simplified)
+    Swag.require(tables == 4 and styledTables == 4 and imageTables == 3 and sizedTables == 4 and not distances.simplified)
 }
 
 

@@ -51,10 +51,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.003 — Expose saved pivot table controls
 
 - Evidence: Apache POI's [LIBRE_OFFICE-116306-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-116306-0.xlsx)
-  opens on `Documents Analysis`, with a saved pivot table at `A1:O31`. Scope shows the cached
-  worksheet cells including the single `Row Labels` column. Calc exposes the pivot field headers
-  and filter controls, and lays out the row fields in separate columns.
-- Next: use the saved pivot metadata to determine which field controls can operate on cached
-  results. Preserve the worksheet layout and keep workbook formulas inert.
+  opens on `Documents Analysis`, with `PivotTable2` at `A1:O31`. Scope shows the cached worksheet
+  cells including the single `Row Labels` column and lists the saved row and value fields in
+  document information. Calc shows separate filterable `Implementing Agent` and `Project Status`
+  row fields. The XLSX declares two row fields, 14 value fields and 8,121 cache records.
+- Next: check which saved field selections can be applied to cached rows and which require
+  recomputing counts, subtotals or totals. Preserve the worksheet layout and keep workbook
+  formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

@@ -281,3 +281,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Ctrl-clicking UPDATE FLAG at `KYC!B3` opens `KYC Update Type!A1` in Scope and Calc. Scope also
   supports Ctrl+Enter from the grid and the Follow Cell Link command. Tests cover a multi-cell link,
   a web link, a disallowed local file target and navigation to the last worksheet column.
+
+### app.scope.xlsx.024 — Honor chart legends below the plot and saved automatic titles
+
+- On [SimpleScatterChart.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/SimpleScatterChart.xlsx), both readers show Y as the automatic chart title and center the blue Y legend below the axes.
+  Scope previously omitted the title and drew the legend on the right. The horizontal axis still
+  ends at 1 in Scope and 1.2 in Calc when the workbook leaves the upper bound automatic.
+- The regression paints both bottom legend markers and checks automatic titles when explicitly
+  enabled or deleted. Legends save room for the plot and wrap by series name. Other cartesian
+  legend positions and overlays remain open.

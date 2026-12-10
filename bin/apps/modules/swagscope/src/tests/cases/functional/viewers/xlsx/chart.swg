@@ -330,12 +330,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
             <c:title><c:tx><c:rich><a:p><a:r><a:t>Latitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
             <c:majorGridlines/><c:majorUnit val="30"/>
           </c:valAx>
-        </c:plotArea></c:chart></c:chartSpace>"""
+        </c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>"""
     let theme = Package.OfficeTheme.defaults()
     var chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.scatter == .LinesAndMarkers and chart.title.isEmpty() and chart.series.count == 2)
     Swag.require(chart.xAxis.title == "Longitude" and chart.xAxis.minimum == -180 and chart.xAxis.unit == 60 and chart.xAxis.grid)
     Swag.require(chart.yAxis.title == "Latitude" and chart.yAxis.maximum == 90 and chart.yAxis.unit == 30 and chart.yAxis.grid)
+    Swag.require(chart.legend and not chart.legendOnRight())
     let series = ref chart.series[0]
     Swag.require(series.xValues.count == 3 and series.xValues[0] == -105 and not Math.isFinite(series.xValues[1]))
     Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.curveVisible)
@@ -358,11 +359,19 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var lowerRight = false
     var average = false
     var blueCount = 0_u64
+    var blueLegend = false
+    var orangeLegend = false
     for y in cast(s32, first.y) until cast(s32, last.y)
     {
         for x in cast(s32, first.x) until cast(s32, last.x)
         {
             let color = frame.pixelColor(x, y).argb
+            if cast(f32, y) >= last.y - 22
+            {
+                blueLegend = blueLegend or color == 0xFF2063C4
+                orangeLegend = orangeLegend or color == 0xFFF89716
+                continue
+            }
             if color == 0xFF2063C4
             {
                 upperLeft  = upperLeft or (cast(f32, x) < (first.x + last.x) / 2 and cast(f32, y) < (first.y + last.y) / 2)
@@ -374,6 +383,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     Swag.require(upperLeft and lowerRight and average and blueCount >= 30 and blueCount < 150)
+    Swag.require(blueLegend and orangeLegend)
 }
 
 // A pivot chart renders its saved multi-level categories and stacks values on either side of zero.
@@ -729,4 +739,17 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     Swag.require(red > 300 and blue > 300)
+}
+
+// Excel saves a title shell and enables the automatic label for a single named series.
+#test
+{
+    const Series = """
+        <c:plotArea><c:lineChart><c:ser><c:tx><c:v>Revenue</c:v></c:tx>
+          <c:val><c:numLit><c:pt idx='0'><c:v>12</c:v></c:pt></c:numLit></c:val>
+        </c:ser></c:lineChart></c:plotArea></c:chart>"""
+    let theme = Package.OfficeTheme.defaults()
+    let enabled = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title><c:layout/></c:title><c:autoTitleDeleted val='0'/>", Series), [], 0, ref theme)
+    let deleted = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title/><c:autoTitleDeleted val='1'/>", Series), [], 0, ref theme)
+    Swag.require(enabled.title == "Revenue" and deleted.title.isEmpty())
 }

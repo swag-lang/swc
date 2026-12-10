@@ -39,7 +39,7 @@ the named reference. `app.scope.viewers.014` covers clean-machine single-executa
 | OpenDocument Text | [LibreOffice Writer Guide](https://books.libreoffice.org/en/WG75/WG75-WriterGuide.pdf) | Paragraphs, lists, simple tables and pictures | Physical pages, headers/footers, notes, comments and complex drawings | `app.scope.odt.001` |
 | XLSX | [Excel](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns) | Sheets and values in bounded grid | Authored widths/merges/styles/number formats, freeze/filter, large-sheet navigation | `app.scope.xlsx.001` |
 | PPTX | [PowerPoint Reading View](https://support.microsoft.com/en-us/powerpoint/how-certain-features-behave-in-web-based-powerpoint) | Ordered slide text and pictures | Object geometry, masters/themes, notes, slide overview and presentation | `app.scope.pptx.001` |
-| EPUB | [calibre viewer](https://manual.calibre-ebook.com/viewer.html) and [Thorium Reader](https://thorium.edrlab.org/) | EPUB 2/3 TOC; EPUB 3 landmarks; ordered XHTML spine; book/chapter search; session-only return bookmark and Back/Forward history; flow columns/zoom; authored SMIL audio playback; same-file chapter/source-offset resume; marked footnote/endnote navigation with reference return | Paged/flow choice, finer line-level restore across reopen, resource-aware lazy extraction and visual SMIL cue tracking | `app.scope.epub.001–002`, `app.scope.viewers.003` |
+| EPUB | [calibre viewer](https://manual.calibre-ebook.com/viewer.html) and [Thorium Reader](https://thorium.edrlab.org/) | EPUB 2/3 TOC; EPUB 3 landmarks; ordered XHTML spine; book/chapter search; session-only return bookmark and Back/Forward history; flow columns/zoom; authored SMIL audio playback; same-file chapter/source-offset resume; marked footnote/endnote navigation with reference return | True paged/flow choice; fixed-layout and mixed-rendition handling; finer line-level restore across reopen; resource-aware lazy extraction; visual SMIL cue tracking | `app.scope.epub.001–002`, `app.scope.viewers.003` |
 | Comic book | [OpenComic](https://github.com/ollm/OpenComic) | Natural-order single CBZ pages | Spread, manga direction, continuous scroll, thumbnails, ComicInfo and position restore | `app.scope.comic.001` |
 | Archive | [7-Zip](https://www.7-zip.org/) | ZIP/ZIP64 tree and bounded stored/Deflate entry preview | ZIP variant/integrity contract, nested provenance, encrypted-entry policy; other families later | `app.scope.archive.001–002`, `app.scope.viewers.020` |
 | Plain text | [VS Code editor](https://code.visualstudio.com/docs/editing/codebasics) | Streamed text and encoding detection | Exact Go To, whole-file search/result navigation, bookmarks, invisible characters, non-resident copy | `app.scope.text.002–005`, `app.scope.text.027–030`, `app.scope.viewers.016` |
@@ -85,12 +85,23 @@ still requires bounded local reading in one executable with its own Swag impleme
 
 ## Proposed EPUB update order
 
-1. Improve reading layout: add reader-controlled paged/flow modes and preserve stable logical
-   locations through layout changes and reopen.
-2. Improve authored Media Overlay playback: visually track the active text cue while playing the
+1. Model EPUB rendition metadata: package default layout, per-spine overrides, fixed viewport and
+   progression direction. Keep reflowable and pre-paginated spine entries distinct and test mixed
+   publications.
+2. Add real pagination to the shared HTML layout path, opt-in for EPUB. Preserve the existing flow
+   renderer by default; page composition must fragment content horizontally and restore the same
+   source passage after mode, zoom and viewport changes. PageUp/PageDown viewport steps alone do not
+   satisfy this parity item.
+3. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
+   authored. Preserve chapter, mode and logical source location in app-owned, identity-checked resume
+   state; keep TOC, landmarks, search, footnote return and Back/Forward usable in either mode.
+4. Validate both layouts with functional tests for page bounds, passage restoration, fixed-layout
+   aspect/viewport, mixed-spine transitions and progression direction. Add and review a focused EPUB
+   paged golden; keep existing flow goldens unchanged.
+5. Improve authored Media Overlay playback: visually track the active text cue while playing the
    EPUB's supplied audio. This displays authored cues; it does not generate speech.
 
-3. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
+6. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
    resources stay available and bounded. Do not defer package members until that resource contract
    is clear.
 

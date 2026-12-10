@@ -154,6 +154,7 @@ namespace PostRaPeephole
     bool tryUseTestForDeadMask(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryEraseDeadCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryEraseRepeatedCompare(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
+    bool tryReuseFlagsForBooleanTest(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryEraseCompareAtJoin(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConstantBooleanSet(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);
     bool tryFoldConditionalBitwiseNot(Context& ctx, MicroInstrRef ref, const MicroInstr& inst);

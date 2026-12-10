@@ -1291,6 +1291,207 @@ namespace PostRaPeephole
         }
     }
 
+    // A boolean byte made by `setcc` and tested again needs no test while the flags
+    // of the compare that made it are still there. One condition read three times,
+    // as a branchless range update does, left a `test` per reader:
+    //
+    //     cmp  a, b                    cmp  a, b
+    //     setae B                      setae B
+    //     mov  T, a                    mov  T, a
+    //     sub  T, b                    sub  T, b          ; flags of `cmp a, b` again
+    //     test B, B                    cmovb T, a
+    //     cmove T, a              ->
+    //
+    // Each reader tests B for zero, so it takes the condition of the `setcc`
+    // itself, inverted for `e`. The flags are those of the compare when nothing
+    // between redefines them, or when the only redefinition is a copy of `a`
+    // minus `b`, whose subtraction sets the flags `cmp a, b` sets.
+    bool tryReuseFlagsForBooleanTest(Context& ctx, MicroInstrRef testRef, const MicroInstr& testInst)
+    {
+        using MicroOptimizationLimits::PostRAPeepholeFlags::K_BOOLEAN_TEST_WINDOW;
+
+        if (ctx.isClaimed(testRef) || !ctx.builder)
+            return false;
+        const MicroInstrOperand* testOps = testInst.ops(*ctx.operands);
+        if (!testOps)
+            return false;
+
+        MicroReg boolReg;
+        if (testInst.op == MicroInstrOpcode::CmpRegImm)
+        {
+            if (testOps[1].opBits != MicroOpBits::B8 || testOps[2].hasWideImmediateValue() || testOps[2].valueU64 != 0)
+                return false;
+            boolReg = testOps[0].reg;
+        }
+        else
+        {
+            if (testOps[0].reg != testOps[1].reg || testOps[2].opBits != MicroOpBits::B8)
+                return false;
+            boolReg = testOps[0].reg;
+        }
+        if (!boolReg.isInt() || !boolReg.isAnyInt())
+            return false;
+
+        // The setcc that made the byte, with what ran after it.
+        SmallVector<MicroInstrRef, 8> between;
+        MicroInstrRef                 setRef = MicroInstrRef::invalid();
+        MicroInstrRef                 cursor = ctx.previousRef(testRef);
+        for (uint32_t step = 0; step < K_BOOLEAN_TEST_WINDOW && cursor.isValid(); ++step, cursor = ctx.previousRef(cursor))
+        {
+            const MicroInstr* previous = ctx.instruction(cursor);
+            if (!previous || ctx.isClaimed(cursor))
+                return false;
+            const MicroInstrOperand* previousOps = previous->ops(*ctx.operands);
+            if (isTriviallyErasableNoEffect(*previous, previousOps))
+                continue;
+            if (previous->op == MicroInstrOpcode::SetCondReg && previousOps && previousOps[0].reg == boolReg)
+            {
+                setRef = cursor;
+                break;
+            }
+            const MicroInstrDef& info = MicroInstr::info(previous->op);
+            if (previous->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                info.flags.has(MicroInstrFlagsE::JumpInstruction) || info.flags.has(MicroInstrFlagsE::TerminatorInstruction) ||
+                regTouch(ctx, *previous, boolReg).def)
+                return false;
+            between.push_back(cursor);
+        }
+        if (!setRef.isValid())
+            return false;
+        const MicroCond setCond = ctx.instruction(setRef)->ops(*ctx.operands)[1].cpuCond;
+
+        // `between` runs backwards. Flags-neutral code keeps the compare's flags.
+        // A redefinition is accepted as `T = a; T -= b` after `cmp a, b`.
+        SmallVector<MicroInstrRef, 4> claims;
+        claims.push_back(setRef);
+        bool needsRestore = false;
+        for (const MicroInstrRef betweenRef : between)
+        {
+            const MicroInstr* inst = ctx.instruction(betweenRef);
+            if (MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, inst->ops(*ctx.operands)))
+                needsRestore = true;
+        }
+        if (needsRestore)
+        {
+            MicroInstrRef     cmpRef = MicroInstrRef::invalid();
+            const MicroInstr* cmp    = previousMeaningfulInstr(ctx, setRef, cmpRef);
+            if (!cmp || cmp->op != MicroInstrOpcode::CmpRegReg || ctx.isClaimed(cmpRef))
+                return false;
+            const MicroInstrOperand* cmpOps = cmp->ops(*ctx.operands);
+            const MicroReg           left   = cmpOps[0].reg;
+            const MicroReg           right  = cmpOps[1].reg;
+            const MicroOpBits        bits   = cmpOps[2].opBits;
+            if (!left.isInt() || !right.isInt() || left == boolReg || right == boolReg)
+                return false;
+
+            bool restored = false;
+            for (size_t i = between.size(); i-- > 0;)
+            {
+                const MicroInstr*        inst = ctx.instruction(between[i]);
+                const MicroInstrOperand* ops  = inst->ops(*ctx.operands);
+                if (regTouch(ctx, *inst, left).def || regTouch(ctx, *inst, right).def)
+                {
+                    // Only the copy's destination may differ from both operands.
+                    return false;
+                }
+                if (!MicroPassHelpers::instructionActuallyDefinesCpuFlags(*inst, ops))
+                {
+                    // A copy of the left operand opens the pair; anything else that
+                    // writes `left` or `right` was refused above.
+                    continue;
+                }
+                // The flags definition must be `T -= right` right after `T = left`.
+                if (inst->op != MicroInstrOpcode::OpBinaryRegReg || ops[3].microOp != MicroOp::Subtract || ops[1].reg != right ||
+                    ops[2].opBits != bits || i + 1 >= between.size() || ops[0].reg == boolReg || ops[0].reg == left || ops[0].reg == right)
+                    return false;
+                const MicroInstr*        copy    = ctx.instruction(between[i + 1]);
+                const MicroInstrOperand* copyOps = copy->ops(*ctx.operands);
+                if (copy->op != MicroInstrOpcode::LoadRegReg || copyOps[0].reg != ops[0].reg || copyOps[1].reg != left ||
+                    getNumBits(copyOps[2].opBits) < getNumBits(bits))
+                    return false;
+                claims.push_back(between[i]);
+                claims.push_back(between[i + 1]);
+                restored = true;
+            }
+            if (!restored)
+                return false;
+            claims.push_back(cmpRef);
+        }
+        for (const MicroInstrRef betweenRef : between)
+        {
+            if (ctx.isClaimed(betweenRef))
+                return false;
+        }
+
+        // The readers of the test, up to the next definition of the flags.
+        SmallVector<MicroInstrRef, 4> readers;
+        auto                          scanIt = MicroStorage::Iterator{ctx.storage, testRef};
+        ++scanIt;
+        for (; scanIt.current.isValid(); ++scanIt)
+        {
+            const MicroInstrRef scanRef  = scanIt.current;
+            const MicroInstr*   scanInst = &*scanIt;
+            if (!scanInst || ctx.isClaimed(scanRef))
+                return false;
+            const MicroInstrOperand* scanOps = scanInst->ops(*ctx.operands);
+            if (isTriviallyErasableNoEffect(*scanInst, scanOps))
+                continue;
+
+            if (MicroPassHelpers::instructionActuallyUsesCpuFlags(*scanInst, scanOps))
+            {
+                MicroCond cond;
+                if (!flagConsumerCond(*scanInst, scanOps, cond) || (cond != MicroCond::Equal && cond != MicroCond::NotEqual &&
+                                                                      cond != MicroCond::Zero && cond != MicroCond::NotZero))
+                    return false;
+                readers.push_back(scanRef);
+            }
+
+            const MicroInstrDef& info = MicroInstr::info(scanInst->op);
+            if (info.flags.has(MicroInstrFlagsE::JumpInstruction))
+            {
+                if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef))
+                    return false;
+                break;
+            }
+            if (scanInst->op == MicroInstrOpcode::Label || info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                info.flags.has(MicroInstrFlagsE::TerminatorInstruction))
+            {
+                if (!MicroPassHelpers::areCpuFlagsDeadAfterInCfg(*ctx.builder, scanRef))
+                    return false;
+                break;
+            }
+            if (MicroPassHelpers::instructionOverwritesCpuFlags(*scanInst, scanOps))
+                break;
+        }
+        if (readers.empty())
+            return false;
+
+        MicroCond inverted = MicroCond::Unconditional;
+        if (!MicroPassHelpers::invertCondition(inverted, setCond))
+            return false;
+
+        claims.push_back(testRef);
+        for (const MicroInstrRef readerRef : readers)
+            claims.push_back(readerRef);
+        if (!ctx.claimAll(std::span{claims.data(), claims.size()}))
+            return false;
+
+        for (const MicroInstrRef readerRef : readers)
+        {
+            const MicroInstr*        reader    = ctx.instruction(readerRef);
+            const MicroInstrOperand* readerOps = reader->ops(*ctx.operands);
+            uint8_t                  condIndex = 0;
+            MicroPassHelpers::conditionOperandIndex(reader->op, condIndex);
+            MicroInstrOperand rewritten[Action::K_MAX_OPS];
+            std::ranges::copy(std::span{readerOps, reader->numOperands}, rewritten);
+            const MicroCond readCond  = readerOps[condIndex].cpuCond;
+            rewritten[condIndex].cpuCond = readCond == MicroCond::NotEqual || readCond == MicroCond::NotZero ? setCond : inverted;
+            ctx.emitRewrite(readerRef, reader->op, std::span{rewritten, reader->numOperands});
+        }
+        ctx.emitErase(testRef);
+        return true;
+    }
+
     // The same with the result in memory: a read-modify-write of a slot sets ZF/SF/PF
     // from the value it stores, so comparing that slot with zero right after it reads
     // memory to learn nothing new.

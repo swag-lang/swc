@@ -1445,11 +1445,13 @@ namespace
         r.add(MicroInstrOpcode::CmpRegImm, tryFactorCommonConditionalShiftNoCopy);
         r.add(MicroInstrOpcode::CmpRegImm, tryFactorCommonConditionalShiftBare);
         r.add(MicroInstrOpcode::CmpRegImm, tryReuseFlagsForCompare);
+        r.add(MicroInstrOpcode::CmpRegImm, tryReuseFlagsForBooleanTest);
         r.add(MicroInstrOpcode::CmpMemImm, tryReuseMemoryFlagsForCompare);
         r.add(MicroInstrOpcode::TestMemReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestMemImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegReg, tryFoldSignedAddOverflow);
         r.add(MicroInstrOpcode::TestRegReg, tryReuseFlagsForSelfTest);
+        r.add(MicroInstrOpcode::TestRegReg, tryReuseFlagsForBooleanTest);
         r.add(MicroInstrOpcode::TestRegReg, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryEraseDeadCompare);
         r.add(MicroInstrOpcode::TestRegImm, tryFoldCanonicalMaskTest);

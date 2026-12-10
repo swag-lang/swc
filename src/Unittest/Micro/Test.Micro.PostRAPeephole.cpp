@@ -273,6 +273,45 @@ SWC_TEST_BEGIN(PostRAPeephole_ReusesFlagsForSelfTest)
 }
 SWC_TEST_END()
 
+// A boolean made by `setae` and tested again takes the compare's flags while they hold. A copy
+// of the left operand minus the right one sets the same flags again; a copy minus something
+// else does not, and the test stays.
+SWC_TEST_BEGIN(PostRAPeephole_ReusesCompareFlagsForBooleanTest)
+{
+    constexpr MicroReg rcx = MicroReg::intReg(2);
+    constexpr MicroReg rdx = MicroReg::intReg(3);
+    constexpr MicroReg rsi = MicroReg::intReg(6);
+    constexpr MicroReg rdi = MicroReg::intReg(7);
+    constexpr MicroReg r8  = MicroReg::intReg(8);
+    constexpr MicroReg r9  = MicroReg::intReg(9);
+    for (const bool sameOperands : {true, false})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitCmpRegReg(rcx, rdx, MicroOpBits::B64);
+        builder.emitSetCondReg(rsi, MicroCond::AboveOrEqual);
+        builder.emitLoadRegReg(r9, rcx, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(r9, sameOperands ? rdx : r8, MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitCmpRegImm(rsi, ApInt(0, 64), MicroOpBits::B8);
+        builder.emitLoadCondRegReg(rdi, rcx, MicroCond::Equal, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaPeepholePass(builder));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::CmpRegImm) != (sameOperands ? 0u : 1u))
+            return Result::Error;
+
+        bool readsBelow = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op == MicroInstrOpcode::LoadCondRegReg)
+                readsBelow = inst.ops(builder.operands())[2].cpuCond == MicroCond::Below;
+        }
+        if (readsBelow != sameOperands)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_CompareFlagsAcrossJump_Preserved)
 {
     constexpr MicroReg value = MicroReg::intReg(0);

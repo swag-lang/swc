@@ -28,7 +28,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
   Cover named font matching, rectangular selection and sheet-qualified addresses with producer
   fixtures.
-  Cover conditional number formats and localized dates. Keep
+  Cover day names (ddd/dddd) and date locale overrides. A Calc comparison of the same XLSX
+  shows serial 45292 as Monday, 1 January 2024, as lundi, 1 janvier 2024 with [$-40C],
+  and as Montag, 1 Januar 2024 with [$-407]. Scope currently displays the serial. Keep
   unsupported codes explicit.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets

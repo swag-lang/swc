@@ -39,12 +39,61 @@ private struct FormatToken
     literal: bool
 }
 
+private enum ConditionMatch
+{
+    None
+    Invalid
+    Matched
+    MatchedNegative
+    Unmatched
+}
+
+private func matchCondition(option: string, value: f64)->ConditionMatch
+{
+    if not option.count or (option[0] != '<' and option[0] != '>' and option[0] != '=')
+    {
+        return .None
+    }
+
+    var length = 1_u64
+    if option.count > 1 and
+       ((option[0] != '=' and option[1] == '=') or (option[0] == '<' and option[1] == '>'))
+    {
+        length = 2
+    }
+
+    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid; }
+    if not Math.isFinite(threshold)
+    {
+        return .Invalid
+    }
+
+    var matches: bool
+    var negativeOnly: bool
+    switch option[0 until length]
+    {
+    case "<":  matches = value < threshold; negativeOnly = threshold <= 0
+    case "<=": matches = value <= threshold; negativeOnly = threshold < 0
+    case ">":  matches = value > threshold
+    case ">=": matches = value >= threshold
+    case "=":  matches = value == threshold; negativeOnly = threshold < 0
+    case "<>": matches = value != threshold
+    }
+
+    if not matches
+    {
+        return .Unmatched
+    }
+
+    return negativeOnly ? .MatchedNegative : .Matched
+}
+
 private const ShortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
 private const FullMonthNames = ["January", "February", "March", "April", "May", "June",
                                 "July", "August", "September", "October", "November", "December"]
 
-// A bounded, declarative Excel number format; formulas and conditions never execute.
+// A bounded, declarative Excel number format. Conditions compare only numeric scalars.
 struct NumberFormat
 {
     code: String
@@ -95,7 +144,7 @@ impl NumberFormat
     }
 
     // Splits only unquoted sections, then decodes literal and display-only format tokens.
-    private mtd const tokens(number: f64)->{items: Array!{FormatToken}, negativeSection: bool, valid: bool}
+    private mtd const tokens(number: f64)->{items: Array!{FormatToken}, negativeSection: bool, noMatch: bool, valid: bool}
     {
         var result:   #returntype
         let source  = .code.toString()
@@ -135,8 +184,56 @@ impl NumberFormat
             return result
         }
 
+        var conditions: [3] ConditionMatch
+        let numericSections = Math.min(sections.count, 3)
+        for index in numericSections
+        {
+            let candidate = sections[index]
+            var at = 0_u64
+            while at < candidate.count and candidate[at] == '['
+            {
+                let end = Utf8.indexOf(candidate[at to], ']'_rune)
+                if end == Swag.U64.Max
+                {
+                    return result
+                }
+
+                let comparison = matchCondition(candidate[at + 1 until at + end], number)
+                if comparison != .None
+                {
+                    if comparison == .Invalid or conditions[index] != .None or index == 2
+                    {
+                        return result
+                    }
+
+                    conditions[index] = comparison
+                }
+
+                at += end + 1
+            }
+        }
+
         var section = 0_u64
-        if number < 0 and sections.count >= 2
+        if conditions[0] != .None
+        {
+            while section < numericSections and conditions[section] == .Unmatched
+            {
+                section += 1
+            }
+
+            if section == numericSections
+            {
+                result.noMatch = true
+                return result
+            }
+
+            result.negativeSection = conditions[section] == .MatchedNegative or conditions[section] == .None
+        }
+        else if conditions[1] != .None
+        {
+            return result
+        }
+        else if number < 0 and sections.count >= 2
         {
             section = 1
             result.negativeSection = true
@@ -222,7 +319,8 @@ impl NumberFormat
                         result.items.add(FormatToken{byte, true})
                     }
                 }
-                else if option != "Black" and
+                else if matchCondition(option, number) == .None and
+                        option != "Black" and
                         option != "Blue" and
                         option != "Cyan" and
                         option != "Green" and
@@ -496,6 +594,11 @@ impl NumberFormat
         }
 
         let decoded = .tokens(number)
+        if decoded.noMatch
+        {
+            return formatGeneral(stored)
+        }
+
         if not decoded.valid
         {
             return result

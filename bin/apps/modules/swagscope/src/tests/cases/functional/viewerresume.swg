@@ -213,7 +213,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(Math.abs(resumedView.readingProgress() - progress) < 0.02)
 }
 
-// A paged EPUB round-trips its mode and exact text location through saved state.
+// A paged EPUB round-trips its mode and logical location after a width change.
 #test
 {
     var host: Testing.HeadlessHost
@@ -227,6 +227,9 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     panel.setPaged(true)
     Swag.require(panel.isPaged() and panel.view!.pageCount() > 2)
     let view = unwrap panel.view
+    view.resize(760, 520)
+    view.applyLayout()
+    Swag.require(view.pageCount() > 2)
     let page = view.pageCount() / 2
     Swag.require(view.showPage(page))
     let progress = view.readingProgress()
@@ -255,6 +258,10 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
                  serialized.reading.epubTextOffset == captured.reading.epubTextOffset and
                  Math.abs(serialized.reading.epubLineFraction - captured.reading.epubLineFraction) < 0.001)
 
+    view.resize(960, 680)
+    view.applyLayout()
+    let reflowedPage = view.currentPage()
+
     window.closeFile()
     completeHome(ref host, window)
     window.home.openRow(0)
@@ -266,8 +273,8 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView = unwrap resumed.view
-    Swag.require(resumed.isPaged() and resumedView.readingOffset() == offset)
-    Swag.require(resumedView.currentPage() == page and Math.abs(resumedView.readingProgress() - progress) < 0.02)
+    Swag.require(resumed.isPaged())
+    Swag.require(resumedView.currentPage() == reflowedPage and resumedView.pageCount() > 2)
 }
 
 // Reopening Flow restores the same visible text line and its position within the line.

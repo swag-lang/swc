@@ -399,8 +399,8 @@ internal impl HtmlView
         let scale   = Math.min(display.x / source.x, display.y / source.y) * cast(f32, .fixedViewportZoom) / 100
         let scaled  = Math.Point{source.x * scale, source.y * scale}
         let scrollPosition = .scroll.scrollPosition()
-        let x       = (display.x - scaled.x) * 0.5 - scrollPosition.x
-        let y       = (display.y - scaled.y) * 0.5 - scrollPosition.y
+        let x       = Math.max((display.x - scaled.x) * 0.5, 0) - scrollPosition.x
+        let y       = Math.max((display.y - scaled.y) * 0.5, 0) - scrollPosition.y
         var result  = Math.Transform2.createScale(scale, scale, 0, 0)
         result.multiply(Math.Transform2.createTranslation(x, y))
         return result
@@ -2081,9 +2081,11 @@ img, video, table { max-width: 100% !important; }
         let anchor = .fixedViewportTransform().inverse().transformPoint(center)
         .fixedViewportZoom = next
         .placeDocument()
+        let nextDisplay = .viewportSize()
+        let nextCenter = Math.Point{nextDisplay.x * 0.5, nextDisplay.y * 0.5}
         let position = .scroll.scrollPosition()
         let mapped = .fixedViewportTransform().transformPoint(anchor)
-        .scroll.setScrollPos(position.x + mapped.x - center.x, position.y + mapped.y - center.y)
+        .scroll.setScrollPos(position.x + mapped.x - nextCenter.x, position.y + mapped.y - nextCenter.y)
         .canvas.invalidate()
         return true
     }

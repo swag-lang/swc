@@ -38,6 +38,7 @@ struct SlideShape
     star4:            bool
     flowChartExtract: bool
     centered:         bool
+    textAlign:        String
     bodyProperties:   bool
     insetMask:        u8
     inset:            Math.Vector4 = {9.6, 4.8, 9.6, 4.8}
@@ -479,6 +480,7 @@ impl SlideShape
         if not .bodyProperties
         {
             .centered       = parent.centered
+            .textAlign      = parent.textAlign
             .bodyProperties = parent.bodyProperties
         }
 

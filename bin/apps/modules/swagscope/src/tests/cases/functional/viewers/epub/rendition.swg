@@ -166,13 +166,18 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     panel.showChapter(0)
     completeQueuedViewerFile(ref host, window)
     Swag.require(not panel.isPaged() and not panel.status.isLocallyVisible())
+
+    panel.prepareResume(1, 120, "stale identity", true, 1, 24, 0.5, false)
+    panel.showChapter(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and not panel.isPaged() and not panel.status.isLocallyVisible())
 }
 
 // Fixed chapters use the authored viewport; mixed reflowable chapters return to the display viewport.
 #test
 {
     const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
-    const FirstPage = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body>Fixed</body></html>"
+    const FirstPage = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body><a href=\"two.xhtml\">Continue</a></body></html>"
     const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Flow</body></html>"
     const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Device</body></html>"
     let fileName = renditionEpub(Metadata, "",
@@ -195,7 +200,7 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     Swag.require(html.fixedViewportZoomPercent() == 150 and
                  html.documentStyle.bodyFontSize == 18)
 
-    panel.showChapter(1)
+    panel.followLink("two.xhtml")
     completeQueuedViewerFile(ref host, window)
     let flow = panel.view
     Swag.require(panel.book.chapters[1].renditionLayout == .Reflowable and

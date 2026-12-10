@@ -428,6 +428,11 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
+            if shape.textAlign.count
+            {
+                let alignment = shape.textAlign == "start" ? "left" : shape.textAlign == "end" ? "right" : shape.textAlign
+                result += Format.toString("text-align:%;", alignment)
+            }
             if not shape.picture and not shape.connector and not shape.lineShape and not shape.plainText.isEmpty()
             {
                 let inset = shape.inset

@@ -101,6 +101,7 @@ private impl Reader
         result.lineWidth   = paint.lineWidth
         result.inset       = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
         result.centered    = paint.centered == .On
+        result.textAlign   = paint.textAlign
         result.unsupported = result.unsupported or paint.limited
         if root.isElement("custom-shape")
         {
@@ -194,7 +195,8 @@ private impl Reader
                 if token.isElement("object") or
                    token.isElement("object-ole") or
                    token.isElement("plugin") or
-                   token.isElement("table")
+                   token.isElement("table") or
+                   token.isElement("scene")
                 {
                     result.html        += texts().ui_ObjectOmitted
                     result.unsupported = true
@@ -347,7 +349,9 @@ private impl Reader
                                 token.isElement("circle") or
                                 token.isElement("path") or
                                 token.isElement("polygon") or
+                                token.isElement("regular-polygon") or
                                 token.isElement("polyline") or
+                                token.isElement("scene") or
                                 token.isElement("caption") or
                                 token.isElement("measure") or
                                 token.isElement("line") or

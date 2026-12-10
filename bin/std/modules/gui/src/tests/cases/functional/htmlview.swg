@@ -224,6 +224,30 @@ using Core, Pixel
     }
 }
 
+// The image cache keeps packaged assets loadable while refusing a real file outside the package.
+#test
+{
+    let tempDirectory = Env.getSpecialDirectory(.Temp)
+    let root = Path.combine(tempDirectory, Format.toString("scope-epub-resource-root-%", Guid64.random()))
+    let base = Path.combine(root, "OPS/Text")
+    let inside = Path.combine(root, "OPS/Images/local.svg")
+    let outside = Path.combine(tempDirectory, Format.toString("scope-epub-resource-outside-%.svg", Guid64.random()))
+    defer discard catch Directory.delete(root, recurse: true)
+    defer discard catch File.delete(outside)
+    expect Directory.create(base, recurse: true)
+    expect Directory.create(Path.directoryName(inside) orelse "", recurse: true)
+    expect File.writeAllText(inside, "<svg width='4' height='3'><rect width='4' height='3' fill='#285078'/></svg>")
+    expect File.writeAllText(outside, "<svg width='9' height='7'><rect width='9' height='7' fill='#285078'/></svg>")
+
+    var cache: HtmlImageCache
+    cache.basePath = base
+    cache.resourceRoot = root
+    let packaged = cache.fetch("../Images/local.svg")
+    Swag.require(packaged != null and packaged.naturalSize.x == 4 and packaged.naturalSize.y == 3)
+    let escaped = Format.toString("../../../%", Path.fileName(outside) orelse "")
+    Swag.require(cache.fetch(escaped) == null)
+}
+
 // Returns the first element of a document carrying a tag, so a test can name what it inspects.
 func findTag(document: *const HtmlDocument, tag: HtmlTag)->u32
 {

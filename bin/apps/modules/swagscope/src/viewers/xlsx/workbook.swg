@@ -452,6 +452,7 @@ impl Workbook
         var barColors: CellColors
         var colorsRead     = false
         var hasDataBars    = false
+        let hasPivotCaches = Utf8.contains(source, "pivotCache")
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
@@ -471,6 +472,10 @@ impl Workbook
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
             try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults)
+            if hasPivotCaches
+            {
+                sheet.pivots = catch readWorksheetPivots(ref parts, reference.path) orelse {}
+            }
             if Utf8.contains(source, "conditionalFormatting")
             {
                 if not colorsRead

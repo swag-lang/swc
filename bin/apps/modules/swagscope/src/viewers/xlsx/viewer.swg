@@ -493,6 +493,24 @@ private impl Panel
             entries.add(texts().ui_CopyCell, .Copy, func|view = me|() { view.grid?.copy() }, disabled: not .grid.hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.xlsx.copyCell")
         }
 
+        for index in .visible
+        {
+            for ref pivot in .workbook.sheets[index].pivots
+            {
+                let address = pivot.range.first
+                let entry = entries.add(Format.toString(texts().ui_GoToPivot, pivot.name), .GoTo,
+                                        func|view = me, index, address|()
+                                        {
+                                            view.showSheet(index)
+                                            view.revealCell(address)
+                                        })
+                if entry
+                {
+                    entry.lead = address.label()
+                }
+            }
+        }
+
         if .sheet < .workbook.sheets.count and .workbook.sheets[.sheet].hiddenRanges
         {
             entries.add(texts().ui_HiddenRanges, .File, func|view = me|() { view.setHiddenRanges(not view.showHiddenRanges) }, checked: .showHiddenRanges, bindId: "scope.xlsx.hiddenRanges")
@@ -551,6 +569,23 @@ impl Panel
 
         var data: MediaInfoData
         .properties.describe(ref data)
+        if .sheet < .workbook.sheets.count
+        {
+            for ref pivot in .workbook.sheets[.sheet].pivots
+            {
+                data.addText(texts().ui_PivotTable, Format.toString("% · %–%", pivot.name, pivot.range.first.label(), pivot.range.last.label()))
+                for field in pivot.rows
+                {
+                    data.addText(texts().ui_PivotRow, field.toString())
+                }
+
+                for field in pivot.values
+                {
+                    data.addText(texts().ui_PivotValue, field.toString())
+                }
+            }
+        }
+
         data.describe(sheet)
     }
 }

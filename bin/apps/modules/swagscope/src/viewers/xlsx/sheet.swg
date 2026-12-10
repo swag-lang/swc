@@ -128,6 +128,7 @@ struct Sheet
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
     visualRules:      Array!{VisualRule}
+    pivots:           Array!{SavedPivot}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}
     defaultRowHeight: f32  = 20

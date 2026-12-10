@@ -241,6 +241,7 @@ private impl Panel
         let address = preserveSelection ? .selection : Address{}
         .clearSheet()
         let sheet = ref .workbook.sheets[.sheet]
+        .textMode = .textMode and sheet.canReadAsText()
         if .textMode
         {
             var style = HtmlStyle.theme()
@@ -281,7 +282,7 @@ private impl Panel
 
     internal mtd setTextMode(enabled: bool)
     {
-        if .textMode == enabled
+        if .textMode == enabled or (enabled and (.sheet >= .workbook.sheets.count or not .workbook.sheets[.sheet].canReadAsText()))
         {
             return
         }
@@ -395,7 +396,8 @@ private impl Panel
         }
 
         entries.add(texts().ui_Grid, .File, func|view = me|() { view.setTextMode(false) }, checked: not .textMode, bindId: "scope.xlsx.grid")
-        entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, checked: .textMode, bindId: "scope.xlsx.readText")
+        let canReadAsText = .sheet < .workbook.sheets.count and .workbook.sheets[.sheet].canReadAsText()
+        entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, disabled: not canReadAsText, checked: .textMode, bindId: "scope.xlsx.readText")
         if .grid
         {
             entries.add(texts().ui_CopyCell, .Copy, func|view = me|() { view.grid?.copy() }, disabled: not .grid.hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.xlsx.copyCell")

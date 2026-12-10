@@ -85,3 +85,33 @@ using Core, Gui, Gui.Testing, Viewers
     discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.wide-column.xlsx")) into loadError
     Swag.require(loadError.value() is Errors.UnsupportedFormatError)
 }
+
+// The grid admits a large worksheet and keeps the final row addressable.
+#[Swag.TestTag("stress")]
+#test
+{
+    var worksheet: StrConv.StringBuilder
+    worksheet.appendString("<worksheet><sheetData>")
+    let cell = "<c t=\"inlineStr\"><is><t>Demographic estimates by region, subregion and country. Annual projections by variant and year. Source: Population Division.</t></is></c>"
+    for 11_000
+    {
+        worksheet.appendString("<row>")
+        for 10
+        {
+            worksheet.appendString(cell)
+        }
+
+        worksheet.appendString("</row>")
+    }
+
+    worksheet.appendString("</sheetData></worksheet>")
+    let xml = worksheet.moveToString()
+    Swag.require(xml.count > 16 * 1024 * 1024)
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", xml, replacePart: true)
+    defer discard catch File.delete(path)
+
+    let workbook = expect Xlsx.Workbook.load(path)
+    let sheet = ref workbook.sheets[0]
+    Swag.require(sheet.cells == 110_000 and sheet.rowCount == 11_000)
+    Swag.require(Utf8.startsWith((unwrap sheet.cellAt({10_999, 9})).text, "Demographic estimates"))
+}

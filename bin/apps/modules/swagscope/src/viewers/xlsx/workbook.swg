@@ -157,7 +157,6 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
     }
 
-    result.rows.backPtr().cells.add(cell)
     result.cells        += 1
     result.readingBytes += cell.text.count + cell.formula.count + 80
     for byte in cell.text
@@ -175,9 +174,11 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
             result.readingBytes += 5
         }
     }
+
+    result.rows.backPtr().cells.add(#move cell)
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, cellBudget, htmlBudget: u64) fail
+private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64) fail
 {
     let defaults       = try SheetStyleDefaults.parse(source)
     var rowStyle       = 0_u32
@@ -199,7 +200,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     var formula: String
     while scan.next(ref token)
     {
-        if result.cells > cellBudget or result.readingBytes > htmlBudget
+        if result.readingBytes > modelBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -435,24 +436,29 @@ impl Workbook
 
         if archive.tryFindEntry(sharedPath)
         {
-            shared = try readSharedStrings(try parts.text(sharedPath))
+            shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max))
         }
 
         var result: #returntype
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
-        var htmlBytes = 0_u64
+        // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
+        // and the rest of the application, using available memory instead of a cell count.
+        let memory      = Swag.availablePhysicalMemory()
+        var modelBudget = memory.valid ? memory.bytes / 4 : Swag.U64.Max
         for ref reference in sheets
         {
             var sheet: Sheet
             sheet.name   = reference.name
             sheet.hidden = reference.hidden
-            let source = try parts.text(reference.path)
-            try appendSheet(ref sheet, source, ref shared, ref formats, 100_000 - result.cells, 32 * 1024 * 1024 - htmlBytes)
+            // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
+            let source = try parts.text(reference.path, limit: Swag.U64.Max)
+            try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget)
+            modelBudget -= sheet.readingBytes
             try sheet.readGeometry(source)
-            for row in sheet.rows
+            for ref row in sheet.rows
             {
-                for cell in row.cells where result.styles.look(cell.style).limited
+                for ref cell in row.cells where result.styles.look(cell.style).limited
                 {
                     sheet.simplifiedStyles = true
                 }
@@ -460,18 +466,13 @@ impl Workbook
 
             result.cells += sheet.cells
             result.omittedFormats += sheet.omittedFormats
-            htmlBytes    += sheet.readingBytes
-            if result.cells > 100_000 or htmlBytes > 32 * 1024 * 1024
-            {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
-            }
 
             if sheet.hidden
             {
                 result.hiddenSheets += 1
             }
 
-            result.sheets.add(sheet)
+            result.sheets.add(#move sheet)
         }
 
         return result

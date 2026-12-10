@@ -186,6 +186,9 @@ impl Sheet
         return null
     }
 
+    // Reflow builds an HTML document in memory. The grid paints only the visible rows.
+    mtd const canReadAsText()->bool => .readingBytes <= 32 * 1024 * 1024
+
     // A theme-aware reflow remains available when the authored grid is not the desired reading mode.
     mtd const readingHtml(includeHidden = false)->String
     {

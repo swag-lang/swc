@@ -896,7 +896,9 @@ impl IWnd for Grid
         if sheet.frozenColumns
         {
             painter.pushClippingRect(data)
-            let frozenBand = Math.Rectangle{HeaderWidth, HeaderHeight, .frozenWidth(), Math.max(client.height - HeaderHeight, 0)}
+            // The frozen rows already painted the intersection of both panes.
+            let top = HeaderHeight + cast(f32, .frozenOffset())
+            let frozenBand = Math.Rectangle{HeaderWidth, top, .frozenWidth(), Math.max(client.height - top, 0)}
             painter.fillRect(frozenBand, paper)
             row = firstRow
             while row <= lastRow

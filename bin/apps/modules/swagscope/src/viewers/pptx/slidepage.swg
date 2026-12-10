@@ -422,7 +422,16 @@ impl SlidePage
         result += Format.toString("<body style=\"background-color:#%;color:#000000\">", .background)
         for shape in .shapes where shape.positioned
         {
-            let bounds = shape.bounds
+            var bounds = shape.bounds
+            let horizontalBrace = shape.rightBrace and (shape.rotation == 90 or shape.rotation == 270 or shape.rotation == -90 or shape.rotation == -270)
+            let rotation = horizontalBrace ? 0.0_f32 : shape.rotation
+            if horizontalBrace
+            {
+                bounds = Math.Rectangle{shape.bounds.x + (shape.bounds.width - shape.bounds.height) * 0.5,
+                                        shape.bounds.y + (shape.bounds.height - shape.bounds.width) * 0.5,
+                                        shape.bounds.height,
+                                        shape.bounds.width}
+            }
             result += Format.toString("<div style=\"position:absolute;box-sizing:border-box;left:%{f4}%%;top:%{f4}%%;width:%{f4}%%;height:%{f4}%%;",
                                       bounds.x / width * 100,
                                       bounds.y / height * 100,
@@ -481,7 +490,7 @@ impl SlidePage
                     }
                 }
             }
-            else if not shape.line.isEmpty() and not shape.wedgeRectCallout
+            else if not shape.line.isEmpty() and not shape.wedgeRectCallout and not shape.rightBrace
             {
                 result += Format.toString("border:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
             }
@@ -520,13 +529,25 @@ impl SlidePage
             {
                 result += "clip-path:polygon(29.3% 0,70.7% 0,100% 29.3%,100% 70.7%,70.7% 100%,29.3% 100%,0 70.7%,0 29.3%);"
             }
+            else if shape.rightBrace and not shape.line.isEmpty()
+            {
+                result += Format.toString("background-color:#%;", shape.line)
+                if horizontalBrace
+                {
+                    result += "clip-path:polygon(0 100%,4% 86%,17% 77%,32% 69%,43% 56%,47% 17%,53% 17%,57% 56%,68% 69%,83% 77%,96% 86%,100% 100%,92% 90%,80% 84%,65% 76%,55% 65%,51% 43%,49% 43%,45% 65%,35% 76%,20% 84%,8% 90%);"
+                }
+                else
+                {
+                    result += "clip-path:polygon(100% 0,86% 4%,77% 17%,69% 32%,56% 43%,17% 47%,17% 53%,56% 57%,69% 68%,77% 83%,86% 96%,100% 100%,90% 92%,84% 80%,76% 65%,65% 55%,43% 51%,43% 49%,65% 45%,76% 35%,84% 20%,90% 8%);"
+                }
+            }
 
-            if not shape.connector and (shape.rotation or shape.flipHorizontal or shape.flipVertical)
+            if not shape.connector and (rotation or shape.flipHorizontal or shape.flipVertical)
             {
                 result += "transform:"
-                if shape.rotation
+                if rotation
                 {
-                    result += Format.toString("rotate(%{f2}deg) ", shape.rotation)
+                    result += Format.toString("rotate(%{f2}deg) ", rotation)
                 }
 
                 if shape.flipHorizontal
@@ -551,12 +572,12 @@ impl SlidePage
                 result += "display:flex;flex-direction:column;justify-content:flex-end;"
             }
 
-            if shape.rotation or shape.flipHorizontal or shape.flipVertical
+            if rotation or shape.flipHorizontal or shape.flipVertical
             {
                 var transform: String
-                if shape.rotation
+                if rotation
                 {
-                    transform = Format.toString("rotate(%{f4}deg)", shape.rotation)
+                    transform = Format.toString("rotate(%{f4}deg)", rotation)
                 }
 
                 if shape.flipHorizontal

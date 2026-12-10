@@ -29,6 +29,7 @@ struct SlideShape
     diamond:          bool
     triangle:         bool
     octagon:          bool
+    rightBrace:       bool
     wedgeRectCallout: bool
     calloutTailLeft:  bool
     lineShape:        bool
@@ -220,6 +221,7 @@ impl SlideShape
                     result.diamond       = kind == "diamond"
                     result.triangle      = kind == "triangle"
                     result.octagon       = kind == "octagon"
+                    result.rightBrace    = kind == "rightBrace"
                     result.wedgeRectCallout = kind == "wedgeRectCallout"
                     result.lineShape     = kind == "line" and not result.connector
                     result.star5         = kind == "star5"
@@ -237,6 +239,7 @@ impl SlideShape
                        kind != "diamond" and
                        kind != "triangle" and
                        kind != "octagon" and
+                       kind != "rightBrace" and
                        kind != "wedgeRectCallout" and
                        kind != "line" and
                        kind != "star5" and

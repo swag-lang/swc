@@ -37,6 +37,21 @@ func footnoteEpub()->String
     return fileName
 }
 
+func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
+{
+    for 64 where not window.home.isLocallyVisible()
+    {
+        Swag.drainWork()
+        host.pump()
+        if window.startupTimer
+        {
+            host.fireTimer(window.startupTimer)
+        }
+    }
+
+    Swag.require(window.home.isLocallyVisible())
+}
+
 // Only marked links to real, non-spine XHTML note fragments enter the catalog.
 #test
 {
@@ -125,6 +140,45 @@ func footnoteEpub()->String
     panel.goBack()
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.resource == "Notes/end.xhtml" and panel.fragment == "fn1")
+}
+
+// Closing from a marked note keeps a resume point at its referring spine passage.
+#test
+{
+    let fileName = footnoteEpub()
+    defer discard catch File.delete(fileName)
+    var host: HeadlessHost
+    host.setup(860, 640)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let panel = assume cast(*Epub.Panel, window.currentView)
+    panel.setPaged(true)
+    Swag.require(panel.isPaged())
+    panel.followLink("../Notes/end.xhtml#fn1")
+    completeQueuedViewerFile(ref host, window)
+
+    let referrer = panel.history.backVisits.back()
+    Swag.require(referrer.position.isValid())
+    window.captureResume()
+    let point = window.resumePoint(fileName)
+    Swag.require(point != null and point.reading.epubChapter == 0 and
+                 point.reading.epubSourceOffset == referrer.position.sourceByteOffset())
+
+    let offset = referrer.position.sourceByteOffset()
+    window.closeFile()
+    completeEpubHome(ref host, window)
+    window.home.openRow(0)
+    completeQueuedViewerFile(ref host, window)
+    for 64 where window.readingState.restoring
+    {
+        host.fireTimer(window.fileWatchTimer)
+    }
+
+    let resumed = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(resumed.isPaged() and resumed.resource.isEmpty() and resumed.chapter == 0 and
+                 resumed.view!.readingPosition().sourceByteOffset() == offset)
 }
 
 // Unmarked, external, missing and out-of-package links cannot open note resources.

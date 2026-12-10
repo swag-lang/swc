@@ -60,7 +60,34 @@ impl ViewerResumePoint
         case Viewers.Epub.Panel as view:
             if view.view
             {
-                .progress = view.view.readingProgress()
+                if view.resource.isEmpty()
+                {
+                    .progress = view.view.readingProgress()
+                }
+                else
+                {
+                    // A note is a separate document. Measure the referring spine location so
+                    // closing at the top of a short note still keeps a useful resume point.
+                    for index in 0 until view.history.backVisits.count
+                    {
+                        let visit = view.history.backVisits[view.history.backVisits.count - index - 1]
+                        if not visit.resource.isEmpty() or visit.chapter >= view.book.chapters.count or
+                           not visit.position.isValid()
+                        {
+                            continue
+                        }
+
+                        let path = Path.combine(view.book.root, view.book.chapters[visit.chapter].path)
+                        let info = catch File.info(path) { break; }
+                        if info.size
+                        {
+                            .progress = cast(f32, visit.position.sourceByteOffset()) / cast(f32, info.size)
+                        }
+
+                        break
+                    }
+                }
+
                 if view.chapter < view.book.chapters.count and
                    view.book.chapters[view.chapter].renditionLayout == .PrePaginated and
                    view.book.chapters.count > 1

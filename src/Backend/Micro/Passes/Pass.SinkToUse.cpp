@@ -156,6 +156,152 @@ namespace
         return changed;
     }
 
+    // A copy into a variable's home that only the branches leaving a straight run
+    // read: `d = s`, then conditional jumps out of the run, then an unconditional
+    // jump that no longer reaches `d`. The run's own path never needs the copy,
+    // so it moves to the head of each label those jumps alone reach. A decoder's
+    // fast path that keeps `literalLength` for its slow path stops copying it.
+    bool sinkCopiesIntoColdTargets(MicroPassContext& context)
+    {
+        if (!context.builder)
+            return false;
+        // Only a loop's fast path pays for the copy on every trip; a function without labels
+        // has none, and must not build the graph for this.
+        bool hasLabel = false;
+        for (auto it = context.instructions->view().begin(), endIt = context.instructions->view().end(); it != endIt && !hasLabel; ++it)
+            hasLabel = it->op == MicroInstrOpcode::Label;
+        if (!hasLabel)
+            return false;
+        const MicroControlFlowGraph& cfg = context.builder->controlFlowGraph();
+        if (!cfg.supportsDeadCodeLiveness() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.hasLoop())
+            return false;
+
+        MicroStorage&                        storage  = *context.instructions;
+        MicroOperandStorage&                 operands = *context.operands;
+        const std::span<const MicroInstrRef> refs     = cfg.instructionRefs();
+        const uint32_t                       count    = static_cast<uint32_t>(refs.size());
+
+        struct Sink
+        {
+            MicroInstrRef                eraseRef;
+            std::array<MicroInstrOperand, 3> copy{};
+            SmallVector<MicroInstrRef, 2> before;
+        };
+        std::vector<Sink> sinks;
+        uint32_t          queries = 0;
+
+        for (uint32_t i = 0; i < count; ++i)
+        {
+            const MicroInstr* copyInst = storage.ptr(refs[i]);
+            if (!copyInst || copyInst->op != MicroInstrOpcode::LoadRegReg)
+                continue;
+            const MicroInstrOperand* copy = copyInst->ops(operands);
+            const MicroReg           dst  = copy[0].reg;
+            const MicroReg           src  = copy[1].reg;
+            if (!dst.isVirtualInt() || !src.isVirtualInt() || dst == src)
+                continue;
+
+            SmallVector<uint32_t, 4> targets;
+            uint32_t                 exitIndex = MicroControlFlowGraph::K_NO_INDEX;
+            bool                     failed    = false;
+            const uint32_t           limit     = std::min(count, i + 1 + MicroOptimizationLimits::SinkToUse::K_COLD_COPY_WINDOW);
+            for (uint32_t j = i + 1; j < limit && !failed; ++j)
+            {
+                const MicroInstr* inst = storage.ptr(refs[j]);
+                if (!inst || inst->op == MicroInstrOpcode::Label || inst->op == MicroInstrOpcode::JumpCondImm ||
+                    inst->op == MicroInstrOpcode::JumpReg || inst->op == MicroInstrOpcode::Ret)
+                {
+                    failed = true;
+                    break;
+                }
+                if (MicroPassHelpers::regTouch(*inst, operands, dst, context.encoder).any() ||
+                    MicroPassHelpers::regTouch(*inst, operands, src, context.encoder).def)
+                {
+                    failed = true;
+                    break;
+                }
+                if (inst->op != MicroInstrOpcode::JumpCond)
+                    continue;
+                const MicroInstrOperand* jump = inst->ops(operands);
+                if (jump[0].cpuCond == MicroCond::Unconditional)
+                {
+                    exitIndex = j;
+                    break;
+                }
+                const uint32_t target = cfg.indexOfLabel(jump[2].valueU64);
+                if (target == MicroControlFlowGraph::K_NO_INDEX)
+                {
+                    failed = true;
+                    break;
+                }
+                if (std::ranges::find(targets, target) == targets.end())
+                    targets.push_back(target);
+            }
+            if (failed || exitIndex == MicroControlFlowGraph::K_NO_INDEX || targets.empty() || targets.size() > 4)
+                continue;
+
+            // The run must be straight-line up to its exit, and the labels each target
+            // opens must be reached only by the run's own jumps or by the label before.
+            // A run of adjacent labels is one landing site.
+            SmallVector<uint32_t, 2> landings;
+            bool                     shape = true;
+            for (const uint32_t target : targets)
+            {
+                uint32_t first = target;
+                while (first > 0 && storage.ptr(refs[first - 1]) && storage.ptr(refs[first - 1])->op == MicroInstrOpcode::Label)
+                    --first;
+                uint32_t last = target;
+                while (last + 1 < count && storage.ptr(refs[last + 1]) && storage.ptr(refs[last + 1])->op == MicroInstrOpcode::Label)
+                    ++last;
+                if (first <= exitIndex || last + 1 >= count)
+                {
+                    shape = false;
+                    break;
+                }
+                for (uint32_t label = first; label <= last; ++label)
+                {
+                    if (std::ranges::find(cfg.addressTakenLabelIndices(), label) != cfg.addressTakenLabelIndices().end())
+                        shape = false;
+                    for (const uint32_t pred : cfg.predecessors(label))
+                        if ((pred <= i || pred >= exitIndex) && !(label > first && pred == label - 1))
+                            shape = false;
+                }
+                if (std::ranges::find(landings, last) == landings.end())
+                    landings.push_back(last);
+            }
+            if (!shape || landings.size() > 2)
+                continue;
+
+            if (queries + 1 + landings.size() > MicroOptimizationLimits::SinkToUse::K_COLD_COPY_QUERIES)
+                break;
+            queries += 1 + static_cast<uint32_t>(landings.size());
+            if (MicroPassHelpers::isRegisterLiveAfterInstruction(context, refs[exitIndex], dst))
+                continue;
+
+            Sink sink;
+            sink.eraseRef = refs[i];
+            std::copy_n(copy, 3, sink.copy.begin());
+            for (const uint32_t landing : landings)
+                if (MicroPassHelpers::isRegisterLiveAfterInstruction(context, refs[landing], dst))
+                    sink.before.push_back(refs[landing + 1]);
+            if (sink.before.empty())
+                continue;
+            sinks.push_back(std::move(sink));
+        }
+
+        if (sinks.empty())
+            return false;
+
+        for (const Sink& sink : sinks)
+            for (const MicroInstrRef beforeRef : sink.before)
+                storage.insertDerivedBefore(operands, beforeRef, MicroInstrOpcode::LoadRegReg, sink.copy);
+        for (const Sink& sink : sinks)
+            storage.erase(sink.eraseRef);
+
+        MicroPassHelpers::invalidateCfgAndSsa(context);
+        return true;
+    }
+
     bool sinkRound(MicroPassContext& context)
     {
         MicroStorage&        storage  = *context.instructions;
@@ -523,6 +669,7 @@ Result MicroSinkToUsePass::run(MicroPassContext& context)
     if (context.optimizerStats)
         context.optimizerStats->observeBudget("sink-to-use-rounds", rounds, K_MAX_ROUNDS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
 
+    changedAny |= sinkCopiesIntoColdTargets(context);
     changedAny |= hoistCopiesAcrossCalls(context);
     if (changedAny)
         context.passChanged = true;

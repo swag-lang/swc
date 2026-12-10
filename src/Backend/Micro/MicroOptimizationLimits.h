@@ -704,6 +704,10 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound the operand chain followed to the consumer a tree ends in; exhaustion makes the chain's last member its root.
         inline constexpr uint32_t K_MAX_TREE_DEPTH = 32;
+
+        // [analysis-budget] Bound the run a copy may sink across and the liveness queries spent on such copies per function.
+        inline constexpr uint32_t K_COLD_COPY_WINDOW  = 64;
+        inline constexpr uint32_t K_COLD_COPY_QUERIES = 24;
     }
 
     namespace SlpVectorize

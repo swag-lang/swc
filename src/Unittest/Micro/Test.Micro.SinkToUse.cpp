@@ -456,6 +456,70 @@ SWC_TEST_BEGIN(SinkToUse_KeepsCopyIntoBaseWhenSumIsNotItsOnlyValue)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(SinkToUse_SinksCopyOnlyTheColdBranchReads)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::C);
+    // 0: the copy is read only after the cold label and sinks there.
+    // 1: the run reads the copy before leaving, so it stays.
+    // 2: the cold label has another way in, so it stays.
+    // 3: the unconditional exit reaches a read of the copy, so it stays.
+    for (uint32_t variant = 0; variant < 4; ++variant)
+    {
+        MicroBuilder   builder(ctx);
+        const MicroReg value = MicroReg::virtualIntReg(1);
+        const MicroReg home  = MicroReg::virtualIntReg(2);
+        const auto     loop  = builder.createLabel();
+        const auto     cold  = builder.createLabel();
+        const auto     tail  = builder.createLabel();
+        if (variant == 2)
+        {
+            builder.emitCmpRegImm(conv.intArgRegs[1], ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, cold);
+        }
+        builder.placeLabel(loop);
+        builder.emitLoadRegMem(value, conv.intArgRegs[0], 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(home, value, MicroOpBits::B64);
+        const auto copy = builder.instructions().lastInstructionRef();
+        builder.emitCmpRegImm(value, ApInt(15, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, cold);
+        if (variant == 1)
+            builder.emitLoadMemReg(conv.intArgRegs[0], 8, home, MicroOpBits::B64);
+        builder.emitLoadMemReg(conv.intArgRegs[0], 16, value, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, variant == 3 ? tail : loop);
+        builder.placeLabel(cold);
+        builder.emitLoadMemReg(conv.intArgRegs[0], 24, home, MicroOpBits::B64);
+        builder.emitRet();
+        if (variant == 3)
+        {
+            builder.placeLabel(tail);
+            builder.emitLoadMemReg(conv.intArgRegs[0], 32, home, MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, loop);
+        }
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroSinkToUsePass>(builder));
+
+        const bool sunk = variant == 0;
+        if (sunk == (builder.instructions().ptr(copy) != nullptr))
+            return Result::Error;
+        if (!sunk)
+            continue;
+        bool placed = false;
+        for (auto it = builder.instructions().view().begin(), endIt = builder.instructions().view().end(); it != endIt; ++it)
+        {
+            if (it->op != MicroInstrOpcode::Label)
+                continue;
+            const auto next = builder.instructions().findNextInstructionRef(it.current);
+            const auto* inst = builder.instructions().ptr(next);
+            if (inst && inst->op == MicroInstrOpcode::LoadRegReg && inst->ops(builder.operands())[0].reg == home)
+                placed = true;
+        }
+        if (!placed)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

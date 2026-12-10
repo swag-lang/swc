@@ -1066,8 +1066,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `Memory.copy` and `copyLzMatch`), so the fast path is the larger part of the gap.
 - Done: a byte `shr` of a zero-extended load now runs at 32 bits without the `movzx` (125M to
   122.5M instructions per pass). The fast path is about 45 instructions; the frame store of
-  `matchLength` on every iteration (a spill kept for the slow path) and the copy of
-  `literalLength` remain.
+  `matchLength` on every iteration (a spill kept for the slow path) remains. The copies of
+  the mutable `literalLength` and `matchLength` into their variable homes now sink to the
+  slow-path label that alone reads them (1,100M to 1,047M instructions on a probe that
+  copies the decoder, -4.9%).
 - Next: compare the fast path with liblz4's instruction by instruction (three bounds checks, the
   18-byte copy as two `u64` and one `u16` move, register copies of the mutable `literalLength` and
   `matchLength`). Check whether the byte-width shift and zero-extend pair recurs in other

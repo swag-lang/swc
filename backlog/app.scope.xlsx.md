@@ -63,8 +63,15 @@ Reading and inspecting Excel workbooks in XLSX format.
   [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx)
   has a cross-tabulated pivot on `Tabelle2`. Filtering its row field to `c` gives 3 for 3 Jan
   and 3 overall in both viewers. Scope retains the authored 1 Jan column with empty results;
-  Calc removes it. Scope still omits the column and page field controls.
-- Next: filter by a nested row field using cache records. Preserve the saved count semantics.
-  Check column and page field controls and the authored pivot style. Keep formulas inert.
+  Calc removes it. Filtering the column field `Field3` to 3 Jan also shows just `c` with a total
+  of 3 in both viewers. Scope retains the authored column positions and can combine the row
+  and column filters. The page field on `Tabelle3` remains read-only.
+  Scope can filter a nested text row field for pivots that store two row fields and normal Count
+  or Sum measures in the columns. It reads the saved records only on first use. On the projects
+  workbook, `Project Status = Cancelled` totals 169, 65 and 74 for the first three measures.
+  Calc reaches those totals when all affected row groups are expanded. Scope includes all
+  matching records regardless of the displayed expansion state.
+- Next: check the page field controls and the authored pivot style. Extend the supported
+  summary calculations using producer workbooks. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

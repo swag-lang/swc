@@ -277,12 +277,12 @@ impl SlideText
 
                     inRunColor = not token.empty
                 }
-                else if inRunColor and (token.isElement("tint") or token.isElement("shade"))
+                else if inRunColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
                     let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
                     if amount <= 100_000
                     {
-                        runStyle.color = theme.transformColor(runStyle.color, amount, token.isElement("tint"))
+                        runStyle.color = theme.transformColor(runStyle.color, amount, token.isElement("tint") or token.isElement("alpha"))
                     }
                 }
                 else if token.isElement("t")
@@ -338,7 +338,7 @@ impl SlideText
 
                 if token.empty and token.isElement("p")
                 {
-                    result.html += "<p></p>"
+                    result.html += "<p>&nbsp;</p>"
                     inParagraph = false
                 }
 
@@ -367,7 +367,7 @@ impl SlideText
                     }
 
                     result.html         += ">"
-                    result.html         += paragraph
+                    result.html         += paragraph.isEmpty() ? "&nbsp;" : paragraph
                     result.html         += "</p>"
                     previousAutoNum     = currentAutoNum
                     previousAutoNumType = currentAutoNum ? currentAutoNumType : ""

@@ -63,6 +63,38 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(merged.width == 434 and merged.height == 40)
 }
 
+// A rectangular selection retains its anchor and copies the visible grid in row order.
+#test
+{
+    let source = """
+                 <worksheet><cols><col min='2' max='2' hidden='1'/></cols><sheetData>
+                   <row r='1'><c r='A1' t='inlineStr'><is><t>First</t></is></c><c r='B1'><v>2</v></c><c r='C1'><v>3</v></c></row>
+                   <row r='2'><c r='A2' t='inlineStr'><is><t>With &quot;quote&quot;</t></is></c><c r='B2'><v>5</v></c></row>
+                 </sheetData></worksheet>
+                 """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap panel.grid
+
+    grid.selectAddress({0, 0})
+    var right = KeyEvent{kind: .Pressed, key: .Right, modifiers: .Shift}
+    var down = KeyEvent{kind: .Pressed, key: .Down, modifiers: .Shift}
+    grid.sendEvent(ref right)
+    grid.sendEvent(ref down)
+    Swag.require(grid.selected.label() == "C2" and grid.hasRectangle())
+    Swag.require(grid.selectedText() == "First\t3\n\"With \"\"quote\"\"\"\t")
+
+    var up = KeyEvent{kind: .Pressed, key: .Up, modifiers: .Shift}
+    grid.sendEvent(ref up)
+    Swag.require(grid.selectedText() == "First\t3")
+
+    grid.selectAddress({0, 0})
+    Swag.require(not grid.hasRectangle() and grid.selectedText() == "First")
+}
+
 // Frozen authored header rows stay at the top while the worksheet body scrolls below them.
 #test
 {

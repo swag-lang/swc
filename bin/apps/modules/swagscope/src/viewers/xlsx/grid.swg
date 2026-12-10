@@ -20,6 +20,9 @@ struct Grid
     originY:              f64
     originX:              f32
     selected:             Address
+    selectionAnchor:      Address
+    selection:            MergedCells
+    selecting:            bool
     hasSelection:         bool
     showHidden:           bool
     keepSelectionVisible: bool
@@ -215,7 +218,7 @@ impl Grid
         return MergedCells{address, address}
     }
 
-    internal mtd selectAddress(address: Address, reveal = true)
+    internal mtd selectAddress(address: Address, reveal = true, extend = false)
     {
         let sheet = .sheet
         if not sheet or .rowOffsets.isEmpty()
@@ -223,6 +226,7 @@ impl Grid
             return
         }
 
+        let preserveAnchor = extend and .hasSelection
         var target = address
         target.row    = Math.min(target.row, sheet.rowCount - 1)
         target.column = Math.min(target.column, cast(u32, sheet.columns.count - 1))
@@ -266,6 +270,43 @@ impl Grid
 
         let range = .mergedRange(target)
         .selected = range.first
+        if not preserveAnchor
+        {
+            .selectionAnchor = .selected
+            .selection = range
+        }
+        else
+        {
+            let anchor = .mergedRange(.selectionAnchor)
+            .selection = { {Math.min(anchor.first.row, range.first.row), Math.min(anchor.first.column, range.first.column)},
+                           {Math.max(anchor.last.row, range.last.row), Math.max(anchor.last.column, range.last.column)} }
+        }
+
+        if preserveAnchor and .hasRectangle()
+        {
+            // A merged cell touched by the rectangle is selected as a whole.
+            var changed = true
+            while changed
+            {
+                changed = false
+                for merge in sheet.merges where merge.first.row <= .selection.last.row and
+                                                merge.last.row >= .selection.first.row and
+                                                merge.first.column <= .selection.last.column and
+                                                merge.last.column >= .selection.first.column
+                {
+                    if merge.first.row < .selection.first.row or merge.last.row > .selection.last.row or
+                       merge.first.column < .selection.first.column or merge.last.column > .selection.last.column
+                    {
+                        .selection.first.row = Math.min(.selection.first.row, merge.first.row)
+                        .selection.first.column = Math.min(.selection.first.column, merge.first.column)
+                        .selection.last.row = Math.max(.selection.last.row, merge.last.row)
+                        .selection.last.column = Math.max(.selection.last.column, merge.last.column)
+                        changed = true
+                    }
+                }
+            }
+        }
+
         .keepSelectionVisible = reveal
         if reveal
         {
@@ -304,7 +345,7 @@ impl Grid
         .invalidate()
     }
 
-    mtd move(dx, dy: s32)
+    mtd move(dx, dy: s32, extend = false)
     {
         if not .hasSelection
         {
@@ -336,7 +377,148 @@ impl Grid
             return
         }
 
-        .selectAddress({cast(u32, row), cast(u32, column)})
+        .selectAddress({cast(u32, row), cast(u32, column)}, extend: extend)
+    }
+
+    private mtd paintRectangle(painter: *Painter, data: Math.Rectangle, ink: Color)
+    {
+        let sheet = unwrap .sheet
+        let frozenY = data.y + cast(f32, .frozenOffset())
+        let frozenX = data.x + .frozenWidth()
+        for rowPane in 2
+        {
+            var first = .selection.first
+            var last = .selection.last
+            if rowPane == 0
+            {
+                if not sheet.frozenRows or first.row >= sheet.frozenRows
+                {
+                    continue
+                }
+
+                last.row = Math.min(last.row, sheet.frozenRows - 1)
+            }
+            else
+            {
+                first.row = Math.max(first.row, sheet.frozenRows)
+            }
+
+            for colPane in 2
+            {
+                if colPane == 0 and not sheet.frozenColumns
+                {
+                    continue
+                }
+
+                var left = first
+                var right = last
+                left.column = colPane == 0 ? left.column : Math.max(left.column, sheet.frozenColumns)
+                right.column = colPane == 0 ? Math.min(right.column, sheet.frozenColumns - 1) : right.column
+                if left.row > right.row or left.column > right.column
+                {
+                    continue
+                }
+
+                let clipX = colPane == 0 ? data.x : frozenX
+                let clipY = rowPane == 0 ? data.y : frozenY
+                let clipRight = colPane == 0 ? frozenX : data.right()
+                let clipBottom = rowPane == 0 ? frozenY : data.bottom()
+                if clipX >= clipRight or clipY >= clipBottom
+                {
+                    continue
+                }
+
+                let rect = .cellRect(left, right)
+                painter.pushClippingRect({clipX, clipY, clipRight - clipX, clipBottom - clipY})
+                painter.fillRect(rect, ink.withAlpha(32))
+                painter.drawRect(rect, ink, 2)
+                painter.popClippingRect()
+            }
+        }
+    }
+
+    mtd const hasRectangle()->bool
+    {
+        return .selectionAnchor.row != .selected.row or .selectionAnchor.column != .selected.column
+    }
+
+    mtd const selectionLabel()->String
+    {
+        if .hasRectangle()
+        {
+            return Format.toString("%:%", .selection.first.label(), .selection.last.label())
+        }
+
+        return .selected.label()
+    }
+
+    private mtd const rectangleText()->String
+    {
+        var result: #returntype
+        let sheet = unwrap .sheet
+        let first = .selection.first
+        let last = .selection.last
+        if cast(u64, last.row - first.row + 1) * (last.column - first.column + 1) > 1_000_000
+        {
+            return result
+        }
+
+        var firstRow = true
+        for row in first.row until last.row + 1 where .rowOffsets[row] < .rowOffsets[row + 1]
+        {
+            if not firstRow
+            {
+                result += '\n'
+            }
+
+            firstRow = false
+            var firstColumn = true
+            for column in first.column until last.column + 1 where .columnOffsets[column] < .columnOffsets[column + 1]
+            {
+                if not firstColumn
+                {
+                    result += '\t'
+                }
+
+                firstColumn = false
+                if let cell = sheet.cellAt({row, column})
+                {
+                    if cell.covered
+                    {
+                        continue
+                    }
+
+                    let value = cell.text
+                    if result.count + value.count * 2 > 32 * 1024 * 1024
+                    {
+                        return {}
+                    }
+
+                    if Utf8.contains(value, '\t'_rune) or Utf8.contains(value, '\n'_rune) or
+                       Utf8.contains(value, '\r'_rune) or Utf8.contains(value, '"'_rune)
+                    {
+                        result += '"'
+                        for byte in value
+                        {
+                            if byte == '"'
+                            {
+                                result += '"'
+                            }
+
+                            result += byte
+                        }
+
+                        result += '"'
+                    }
+                    else
+                    {
+                        result += value
+                    }
+                }
+            }
+        }
+
+        return result
     }
 
     internal mtd selectedText()->String
@@ -344,6 +526,11 @@ impl Grid
         if not .hasSelection
         {
             return {}
+        }
+
+        if .hasRectangle()
+        {
+            return .rectangleText()
         }
 
         if let cell = .sheet!.cellAt(.selected)
@@ -358,7 +545,11 @@ impl Grid
     {
         if .hasSelection
         {
-            Clipboard.setString(.selectedText())
+            let text = .selectedText()
+            if not .hasRectangle() or not text.isEmpty()
+            {
+                Clipboard.setString(text)
+            }
         }
     }
 
@@ -991,7 +1182,7 @@ impl IWnd for Grid
         .syncScroll()
         if .keepSelectionVisible and .hasSelection
         {
-            .selectAddress(.selected)
+            .selectAddress(.selected, extend: true)
         }
     }
 
@@ -1020,12 +1211,31 @@ impl IWnd for Grid
                     return
                 }
 
-                .selectAddress(hit.address)
+                .selectAddress(hit.address, reveal: false, extend: evt.modifiers.has(.Shift))
+                .selecting = true
+                .captureMouse()
             }
 
             .setFocus()
 
+        case .Released where evt.button == .Left and .selecting:
+            .selecting = false
+            if .mouseCapture() == me
+            {
+                .releaseMouse()
+            }
+
         case .Move:
+            if .selecting and .mouseCapture() == me
+            {
+                if hit.found and (hit.address.row != .selected.row or hit.address.column != .selected.column)
+                {
+                    .selectAddress(hit.address, reveal: false, extend: true)
+                }
+
+                return
+            }
+
             let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
             if filterHot != .filterHot or (filterHot and hit.address.column != .hovered.column)
             {
@@ -1082,7 +1292,8 @@ impl IWnd for Grid
             return
         }
 
-        if evt.modifiers != .None and evt.modifiers != .Control
+        let extend = evt.modifiers == .Shift
+        if not extend and evt.modifiers != .None and evt.modifiers != .Control
         {
             evt.accepted = false
             return
@@ -1091,21 +1302,21 @@ impl IWnd for Grid
         switch evt.key
         {
         case .Left:
-            .move(-1, 0)
+            .move(-1, 0, extend)
 
         case .Right:
-            .move(1, 0)
+            .move(1, 0, extend)
 
         case .Up:
-            .move(0, -1)
+            .move(0, -1, extend)
 
         case .Down:
-            .move(0, 1)
+            .move(0, 1, extend)
 
-        case .Home:
+        case .Home where not extend:
             .selectAddress({evt.modifiers == .Control ? 0 : .selected.row, 0})
 
-        case .End:
+        case .End where not extend:
             .selectAddress({evt.modifiers == .Control ? .sheet!.rowCount - 1 : .selected.row, cast(u32, .sheet!.columns.count - 1)})
 
         case .PageUp, .PageDown where evt.modifiers == .None:
@@ -1248,7 +1459,7 @@ impl IWnd for Grid
             }
         }
 
-        if .hasSelection
+        if .hasSelection and not .hasRectangle()
         {
             let range = .mergedRange(.selected)
             let rect  = .cellRect(range.first, range.last)
@@ -1315,7 +1526,7 @@ impl IWnd for Grid
                 }
             }
 
-            if .hasSelection and .selected.row < sheet.frozenRows
+            if .hasSelection and not .hasRectangle() and .selected.row < sheet.frozenRows
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
@@ -1384,13 +1595,18 @@ impl IWnd for Grid
             }
 
 
-            if .hasSelection and .frozenColumn(.selected.column)
+            if .hasSelection and not .hasRectangle() and .frozenColumn(.selected.column)
             {
                 let range = .mergedRange(.selected)
                 painter.drawRect(.cellRect(range.first, range.last), colors.arc, 2)
             }
 
             painter.popClippingRect()
+        }
+
+        if .hasSelection and .hasRectangle()
+        {
+            .paintRectangle(painter, data, colors.arc)
         }
 
         .pictures.paint(me, painter, data)

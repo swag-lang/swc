@@ -143,7 +143,7 @@ private impl Panel
 
                 if .grid.hasSelection
                 {
-                    details += Format.toString(" · %", .grid.selected.label())
+                    details += Format.toString(" · %", .grid.selectionLabel())
                 }
             }
 
@@ -490,7 +490,8 @@ private impl Panel
                 entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
             }
 
-            entries.add(texts().ui_CopyCell, .Copy, func|view = me|() { view.grid?.copy() }, disabled: not .grid.hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.xlsx.copyCell")
+            let copyTitle = .grid.hasRectangle() ? texts().ui_CopyRange : texts().ui_CopyCell
+            entries.add(copyTitle, .Copy, func|view = me|() { view.grid?.copy() }, disabled: not .grid.hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.xlsx.copyCell")
         }
 
         for index in .visible

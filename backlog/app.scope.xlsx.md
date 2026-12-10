@@ -42,9 +42,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 - Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   has 18 sheets and 42 rules. Products3 combines dates, text and values, including
-  `MONTH(TODAY())`. Products1 uses a current-month rule. Customers1 uses duplicate values,
-  and Book tour highlights top and bottom values and values above average.
-- Next: compare relative date rules, duplicate values and ranked values. Keep arbitrary
+  `MONTH(TODAY())`. Products1 uses a current-month rule, and Book tour highlights
+  top and bottom values and values above average.
+- Next: compare relative date rules and ranked values. Keep arbitrary
   workbook formulas inert and report omitted rules.
 - Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
 

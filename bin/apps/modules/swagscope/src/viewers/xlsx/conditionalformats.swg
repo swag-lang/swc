@@ -13,6 +13,7 @@ private enum VisualRuleKind
     Icons
     CellComparison
     ContainsText
+    Duplicate
     Differential
 }
 
@@ -51,6 +52,7 @@ struct VisualRule
     stopOnMatch: bool
     hasStyle: bool
     text: String
+    duplicates: HashSet!{u64}
 }
 
 struct ConditionalVisual
@@ -106,6 +108,72 @@ private func visualLimit(limit: VisualLimit, values: [..] const f64)->f64
     return Swag.F64.NaN
 }
 
+private struct DuplicateValue
+{
+    address: u64
+    kind: u8
+    number: f64
+    text: string = ""
+}
+
+private func compareDuplicate(a, b: *const DuplicateValue)->s32
+{
+    if a.kind != b.kind
+    {
+        return a.kind <=> b.kind
+    }
+
+    return a.kind != 0 ? a.number <=> b.number : Utf8.compare(a.text, b.text, .UnicodeNoCase)
+}
+
+private func resolveDuplicates(rule: *VisualRule, sheet: *const Sheet)->bool
+{
+    var values: Array!{DuplicateValue}
+    var visited: HashSet!{u64}
+    for range in rule.ranges
+    {
+        for index in sheet.findRow(range.first.row) until sheet.rows.count
+        {
+            let row = ref sheet.rows[index]
+            if row.index > range.last.row
+            {
+                break
+            }
+
+            for ref cell in row.cells where cell.column >= range.first.column and cell.column <= range.last.column and
+                                            cell.text.count and (not cell.numeric or Math.isFinite(cell.number))
+            {
+                let key = (cast(u64, row.index) << 32) | cell.column
+                if visited.contains(key)
+                {
+                    continue
+                }
+
+                if values.count == 65536
+                {
+                    return false
+                }
+
+                visited.add(key)
+                let kind = cell.numeric ? 1_u8 : cell.boolean ? 2_u8 : 0_u8
+                values.add(DuplicateValue{key, kind, cell.number, cell.text})
+            }
+        }
+    }
+
+    values.sort(func(a, b) => compareDuplicate(ref a, ref b))
+    for ref item, index in values
+    {
+        if (index > 0 and compareDuplicate(item, ref values[index - 1]) == 0) or
+           (index + 1 < values.count and compareDuplicate(item, ref values[index + 1]) == 0)
+        {
+            rule.duplicates.add(item.address)
+        }
+    }
+
+    return true
+}
+
 private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [..] const VisualLimit, colorCount: u32, sheet: *const Sheet)->bool
 {
     var start = 0_u64
@@ -143,6 +211,11 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
     if rule.kind == .CellComparison
     {
         return Math.isFinite(rule.stops[0]) or rule.expression.isReference()
+    }
+
+    if rule.kind == .Duplicate
+    {
+        return rule.hasStyle and resolveDuplicates(rule, sheet)
     }
 
     if rule.kind == .ContainsText
@@ -223,6 +296,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
     var colorCount = 0_u32
     var formula = false
     var operand: String
+    var duplicateAddresses = 0_u64
     var styleId = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
     {
@@ -252,6 +326,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                         rule.kind = .CellComparison
                         rule.op = token.attribute("operator") orelse ""
                     }
+                case "duplicateValues": rule.kind = .Duplicate
                 case "containsText":
                     rule.kind = .ContainsText
                     rule.text = token.attribute("text") orelse ""
@@ -313,44 +388,6 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
             {
                 formula = false
             }
-            else if token.isElement("cfRule") and rule.kind != .None
-            {
-                let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential
-                if usesStyle and styleId < differential.count
-                {
-                    rule.hasStyle = true
-                    rule.style = differential[styleId]
-                }
-
-                if rule.kind == .CellComparison
-                {
-                    operand.trim()
-                    rule.stops[0] = visualNumber(operand)
-                    if not Math.isFinite(rule.stops[0])
-                    {
-                        rule.expression = parseConditionalExpression(operand)
-                    }
-                }
-                else if rule.kind == .Differential and rule.hasStyle
-                {
-                    rule.expression = parseConditionalExpression(operand)
-                }
-
-                let valid = limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
-                if usesStyle
-                {
-                    sheet.simplifiedStyles = sheet.simplifiedStyles or not valid or rule.style.limited or
-                                             (styleId != Swag.U64.Max and not rule.hasStyle)
-                }
-
-                if valid
-                {
-                    sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.hasStyle
-                    result.add(#move rule)
-                }
-
-                rule = {}
-            }
             else if token.isElement("conditionalFormatting")
             {
                 ranges.clear()
@@ -359,6 +396,50 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
         else if formula and token.kind == .Text
         {
             operand += token.text
+        }
+
+        if (token.kind == .End or token.empty) and token.isElement("cfRule") and rule.kind != .None
+        {
+            let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate
+            if usesStyle and styleId < differential.count
+            {
+                rule.hasStyle = true
+                rule.style = differential[styleId]
+            }
+
+            if rule.kind == .CellComparison
+            {
+                operand.trim()
+                rule.stops[0] = visualNumber(operand)
+                if not Math.isFinite(rule.stops[0])
+                {
+                    rule.expression = parseConditionalExpression(operand)
+                }
+            }
+            else if rule.kind == .Differential and rule.hasStyle
+            {
+                rule.expression = parseConditionalExpression(operand)
+            }
+
+            var valid = limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
+            if valid and rule.kind == .Duplicate
+            {
+                duplicateAddresses += rule.duplicates.count
+                valid = duplicateAddresses <= 262144
+            }
+            if usesStyle
+            {
+                sheet.simplifiedStyles = sheet.simplifiedStyles or not valid or rule.style.limited or
+                                         (styleId != Swag.U64.Max and not rule.hasStyle)
+            }
+
+            if valid
+            {
+                sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.hasStyle
+                result.add(#move rule)
+            }
+
+            rule = {}
         }
     }
 
@@ -417,6 +498,8 @@ private impl VisualRule
             }
 
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+        case .Duplicate:
+            return .duplicates.contains((cast(u64, address.row) << 32) | address.column)
         case .ContainsText:
             if let cell = sheet.cellAt(address)
             {
@@ -451,7 +534,7 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText
+            if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate
             {
                 if rule.matches(address, number, me)
                 {

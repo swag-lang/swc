@@ -5,7 +5,7 @@ Reading and inspecting Excel workbooks in XLSX format.
 ### app.scope.xlsx.001 — XLSX reading omits saved grid and chart details
 
 - Evidence: the XLSX reader orders sheets and shows values or uncached formula expressions in a
-  512-column grid. One sheet is shown at a time, starting with the saved active sheet; the
+  grid that supports all 16,384 Excel columns. One sheet is shown at a time, starting with the saved active sheet; the
   filterable outline, arrows and Ctrl+Page Up/Down switch sheets. Hidden and very-hidden sheets
   stay hidden until explicitly revealed. The native grid preserves declared column widths, row
   heights, sparse addresses, disjoint merged cells and hidden rows/columns; a separate command
@@ -272,3 +272,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   fill keeps the worksheet visible underneath.
 - The regression paints outside the original unrotated bounds and checks the corresponding
   hit area and a saved absolute transform. Grouped and flipped drawings remain open.
+
+### app.scope.xlsx.023 — Open wide worksheets and follow saved cell links
+
+- The original [KYC workbook](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/CVLKRA-KYC_Download_File_Structure_V3.1.xlsx) reaches column XFD on Company Type. Scope now opens the whole workbook and keeps wide
+  cells, column defaults and merges at their stored addresses. An isolated far-away empty column
+  style still leaves the initial grid compact.
+- Ctrl-clicking UPDATE FLAG at `KYC!B3` opens `KYC Update Type!A1` in Scope and Calc. Scope also
+  supports Ctrl+Enter from the grid and the Follow Cell Link command. Tests cover a multi-cell link,
+  a web link, a disallowed local file target and navigation to the last worksheet column.

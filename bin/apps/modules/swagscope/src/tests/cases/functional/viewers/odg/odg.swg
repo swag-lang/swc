@@ -213,6 +213,8 @@ using Core, Gui, Viewers
     let unknownShape          = odgTestPackage("""<draw:custom-shape svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star"/></draw:custom-shape>""")
     let polyline              = odgTestPackage("""<draw:polyline svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm" draw:points="0,0 1,1 2,0"/>""")
     let connector             = odgTestPackage("""<draw:connector svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
+    let caption               = odgTestPackage("""<draw:caption svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><text:p>Callout</text:p></draw:caption>""")
+    let measure               = odgTestPackage("""<draw:measure svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
     let gradient              = odgTestPackage("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
           <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
@@ -230,6 +232,8 @@ using Core, Gui, Viewers
     let unknownShapeDrawing   = expect Odg.load(unknownShape)
     let polylineDrawing       = expect Odg.load(polyline)
     let connectorDrawing      = expect Odg.load(connector)
+    let captionDrawing        = expect Odg.load(caption)
+    let measureDrawing        = expect Odg.load(measure)
     let gradientDrawing       = expect Odg.load(gradient)
     let advancedPaintDrawing  = expect Odg.load(advancedPaint)
     let groupDrawing          = expect Odg.load(grouped)
@@ -239,6 +243,8 @@ using Core, Gui, Viewers
     let unknownShapePage      = unknownShapeDrawing.slides[0]
     let polylinePage          = polylineDrawing.slides[0]
     let connectorPage         = connectorDrawing.slides[0]
+    let captionPage           = captionDrawing.slides[0]
+    let measurePage           = measureDrawing.slides[0]
     let gradientPage          = gradientDrawing.slides[0]
     let advancedPaintPage     = advancedPaintDrawing.slides[0]
     let groupPage             = groupDrawing.slides[0]
@@ -261,6 +267,14 @@ using Core, Gui, Viewers
     Swag.require(connectorPage.simplified and
                  connectorPage.shapes.count == 1 and
                  connectorPage.shapes[0].unsupported)
+    Swag.require(captionPage.simplified and
+                 captionPage.shapes.count == 1 and
+                 captionPage.shapes[0].unsupported and
+                 Utf8.contains(captionPage.shapes[0].plainText, "Callout"))
+    Swag.require(measurePage.simplified and
+                 measurePage.shapes.count == 1 and
+                 measurePage.shapes[0].unsupported and
+                 Utf8.contains(measurePage.shapes[0].html, "[Drawing or embedded content not shown]"))
     Swag.require(gradientPage.simplified and
                  gradientPage.shapes.count == 1 and
                  gradientPage.shapes[0].unsupported)

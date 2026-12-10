@@ -220,6 +220,8 @@ struct HtmlView
         horizontalPagination: bool
         paginationStatus:     HtmlPaginationStatus
         pageIndex:            u64
+        fixedViewport:        Math.Point
+        hasFixedViewport:     bool
 
         late
         {
@@ -372,9 +374,49 @@ internal impl HtmlView
         return Math.Point{Math.max(rect.width, 1), Math.max(rect.height, 1)}
     }
 
+    mtd layoutViewportSize()->Math.Point
+    {
+        if not .hasFixedViewport
+        {
+            return .viewportSize()
+        }
+
+        let display = .viewportSize()
+        return Math.Point{.fixedViewport.x > 0 ? .fixedViewport.x : display.x,
+                          .fixedViewport.y > 0 ? .fixedViewport.y : display.y}
+    }
+
+    mtd fixedViewportTransform()->Math.Transform2
+    {
+        if not .hasFixedViewport
+        {
+            return Math.Transform2.Identity
+        }
+
+        let display = .viewportSize()
+        let source  = .layoutViewportSize()
+        let scale   = Math.min(display.x / source.x, display.y / source.y)
+        let x       = (display.x - source.x * scale) * 0.5
+        let y       = (display.y - source.y * scale) * 0.5
+        var result  = Math.Transform2.createScale(scale, scale, 0, 0)
+        result.multiply(Math.Transform2.createTranslation(x, y))
+        return result
+    }
+
+    mtd documentPoint(point: Math.Point)->Math.Point
+    {
+        return .hasFixedViewport ? .fixedViewportTransform().inverse().transformPoint(point) : point
+    }
+
     // Enables one-page horizontal navigation for ordinary text flow.
     mtd setHorizontalPaginationInternal(enabled: bool)->HtmlPaginationStatus
     {
+        if enabled and .hasFixedViewport
+        {
+            .paginationStatus = .Unsupported
+            return .paginationStatus
+        }
+
         if .horizontalPagination == enabled
         {
             return enabled ? .paginationStatus : .Ready
@@ -441,6 +483,12 @@ internal impl HtmlView
 
 public impl HtmlView
 {
+    // Returns the logical CSS viewport used for media queries, lengths and document layout.
+    //
+    // In normal flow this follows the display size. A fixed viewport uses the dimensions supplied
+    // to [[Gui.HtmlView.setFixedViewport]], with zero dimensions following the display.
+    mtd layoutViewport()->Math.Point => .layoutViewportSize()
+
     // Enables horizontal pages for supported ordinary text flow and reports when the layout cannot be paginated.
     //
     // Flow is the default. Unsupported content leaves Flow active. Disabling pagination restores vertical
@@ -617,7 +665,7 @@ img, video, table { max-width: 100% !important; }
     // Recomputes styles and boxes, then places them.
     mtd rebuild()
     {
-        let viewport      = .viewportSize()
+        let viewport      = .layoutViewportSize()
         let regionScrolls = .captureRegionScrolls()
 
         // Text is measured against the grid it will be drawn on, so the display scale has to be
@@ -754,7 +802,8 @@ img, video, table { max-width: 100% !important; }
     // Runs the layout for the current viewport and updates what can be scrolled.
     mtd placeDocument()
     {
-        let viewport = .viewportSize()
+        let viewport       = .viewportSize()
+        let layoutViewport = .layoutViewportSize()
         if .layout.root == HtmlNoNode
         {
             return
@@ -762,7 +811,19 @@ img, video, table { max-width: 100% !important; }
 
         let previous = .horizontalPagination ? .readingPosition() : HtmlReadingPosition{}
         let sourceTop = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
-        .layout.layout(viewport.x, viewport.y)
+        .layout.layout(layoutViewport.x, layoutViewport.y)
+
+        if .hasFixedViewport
+        {
+            .horizontalPagination = false
+            .paginationStatus     = .Ready
+            .scroll.updateFlags(.DisableHorizontal | .HideBars)
+            .scroll.setScrollSize(viewport.x, viewport.y)
+            .scroll.setScrollPos(0, 0)
+            .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+            .canvas.invalidate()
+            return
+        }
 
         if .horizontalPagination
         {
@@ -1367,6 +1428,11 @@ img, video, table { max-width: 100% !important; }
             clearance = .layout.resolveLength(style.scrollMarginTop, target.style, .layout.viewport.x)
         }
 
+        if .hasFixedViewport
+        {
+            return true
+        }
+
         if .horizontalPagination
         {
             return .showPage(.layout.pageAt(top))
@@ -1789,9 +1855,17 @@ img, video, table { max-width: 100% !important; }
         result.layout      = ref .layout
         result.images      = ref .images
         result.renderer    = .app().renderer
+        result.documentTransform = .fixedViewportTransform()
+        result.hasDocumentTransform = .hasFixedViewport
         result.scrollY     = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0)
         result.pageSlotX   = .horizontalPagination ? cast(f32, .pageIndex) * .viewportSize().x - .scroll.scrollPosition().x : 0
         result.visible     = .scroll.view.paddedClientRect()
+        if .hasFixedViewport
+        {
+            result.visible = result.documentTransform.inverse().transformBounds(result.visible)
+            let source = .layoutViewportSize()
+            result.visible.intersect({0, 0, source.x, source.y})
+        }
         result.canvasVisible = result.visible
         result.pageBottom  = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].bottom : 0
         if result.pageBottom > result.scrollY
@@ -1887,6 +1961,11 @@ img, video, table { max-width: 100% !important; }
             return false
         }
 
+        if .hasFixedViewport
+        {
+            local = .fixedViewportTransform().transformBounds(local)
+        }
+
         deref result = .canvas.localToSurface(local)
         return not result.isEmpty()
     }
@@ -1907,6 +1986,47 @@ img, video, table { max-width: 100% !important; }
     public mtd setDocumentStyle(documentStyle: HtmlStyle)
     {
         .documentStyle = documentStyle
+        .rebuild()
+        .invalidate()
+    }
+
+    // Sets a fixed CSS viewport and fits it into the available view while preserving its aspect ratio.
+    //
+    // Use this for pre-paginated documents whose CSS is authored for a known viewport. Mouse hit
+    // testing, text selection and search geometry use the same fit transform as painting. A zero
+    // dimension follows the current display size; nonzero dimensions cannot exceed 100,000 logical
+    // pixels. False leaves the current viewport unchanged. Clear the override with
+    // [[Gui.HtmlView.clearFixedViewport]].
+    public mtd setFixedViewport(width, height: u32)->bool
+    {
+        if width > 100_000 or height > 100_000
+        {
+            return false
+        }
+
+        if .horizontalPagination
+        {
+            discard .setHorizontalPaginationInternal(false)
+        }
+
+        .fixedViewport = Math.Point{cast(f32, width), cast(f32, height)}
+        .hasFixedViewport = true
+        .rebuild()
+        .invalidate()
+        return true
+    }
+
+    // Returns the view to a viewport that follows its current display size.
+    public mtd clearFixedViewport()
+    {
+        if not .hasFixedViewport
+        {
+            return
+        }
+
+        .fixedViewport = {}
+        .hasFixedViewport = false
+        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
         .rebuild()
         .invalidate()
     }
@@ -1979,7 +2099,15 @@ img, video, table { max-width: 100% !important; }
         {
             if evt is ResizeEvent
             {
-                target.placeDocument()
+                if target.hasFixedViewport and
+                   (target.fixedViewport.x <= 0 or target.fixedViewport.y <= 0)
+                {
+                    target.rebuild()
+                }
+                else
+                {
+                    target.placeDocument()
+                }
             }
 
             return false
@@ -2343,7 +2471,7 @@ internal impl IWnd for HtmlCanvas
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
         let owner = .owner
-        let point = .surfaceToLocal(evt.surfacePos)
+        let point = owner.documentPoint(.surfaceToLocal(evt.surfacePos))
 
         switch evt.kind
         {
@@ -2515,7 +2643,8 @@ internal impl IWnd for HtmlCanvas
             }
             else
             {
-                discard owner.scrollRegion(region, -evt.delta.y * 50)
+                let scale = owner.fixedViewportTransform().axisScale().y
+                discard owner.scrollRegion(region, -evt.delta.y * 50 / scale)
             }
 
         default:

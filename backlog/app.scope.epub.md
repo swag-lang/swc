@@ -44,21 +44,27 @@ EPUB book navigation, layout, and reading position.
   tables, floats, positioned content, nested scrolling regions and oversized replacements stay in
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
   and the EPUB stays read-only. Line-spacing control is still absent. The home now measures EPUB
-  resume progress through [[Gui.HtmlView.readingProgress]], and paged resume points retain their
-  page ordinal for display. Reopening still restores the app-owned chapter and source offset in
-  Flow; the mode and finer [[Gui.HtmlReadingPosition]] line fraction are not persisted. The shared
+  resume progress through [[Gui.HtmlView.readingProgress]], fixed pages contribute their chapter
+  share, and paged resume points retain their page ordinal for display. Reopening still restores
+  the app-owned chapter and source offset in Flow; the mode and finer [[Gui.HtmlReadingPosition]]
+  line fraction are not persisted. The shared
   pixel-scroll fallback for other viewers still uses child paths. EPUB package default and per-spine rendition
   layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
-  direction are retained in the read-only book model, but fixed-layout rendering is not implemented.
+  direction are retained in the read-only book model. Fixed spine items now use their declared CSS
+  viewport, fit inside the reading view without changing aspect ratio, and keep page bounds, hit
+  testing, selections and search geometry in sync; zero/device dimensions follow the view size.
+  Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
+  The existing reader zoom control still changes default typography and does not zoom an authored
+  fixed page.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: use the retained rendition metadata to render fixed-layout spine items at their declared
-  viewport and authored aspect ratio, with safe navigation for mixed fixed and reflowable books.
-  Decide whether persisted resume should keep a line fraction alongside the logical source offset,
-  and keep the Flow/Paged choice coherent through TOC, landmarks, search, history and footnote
-  visits. Add line-spacing controls only after checking how authored line heights interact with the
-  reader's existing typography controls. Keep the EPUB bytes read-only.
+- Next: make the reader zoom control meaningful for fixed pages and cover fixed-layout images,
+  overflow and mixed-layout navigation with reader-level tests. Decide whether persisted resume
+  should keep a line fraction alongside the logical source offset, and keep the Flow/Paged choice
+  coherent through TOC, landmarks, search, history and footnote visits. Add line-spacing controls
+  only after checking how authored line heights interact with the reader's existing typography
+  controls. Keep the EPUB bytes read-only.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

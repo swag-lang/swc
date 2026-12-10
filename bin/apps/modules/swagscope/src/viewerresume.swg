@@ -61,6 +61,14 @@ impl ViewerResumePoint
             if view.view
             {
                 .progress = view.view.readingProgress()
+                if view.chapter < view.book.chapters.count and
+                   view.book.chapters[view.chapter].renditionLayout == .PrePaginated and
+                   view.book.chapters.count > 1
+                {
+                    let completed = cast(f32, view.chapter) + .progress
+                    .progress = completed / cast(f32, view.book.chapters.count)
+                }
+
                 if view.isPaged()
                 {
                     .pages = view.view.pageCount()

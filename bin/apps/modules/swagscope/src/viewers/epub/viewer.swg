@@ -915,6 +915,14 @@ private impl Panel
         let inset = .themeMetrics().floating_Inset
         with .view = HtmlView.createFile(me, path, .readingStyle())
         {
+            let chapter = me.book.chapters[index]
+            if chapter.renditionLayout == .PrePaginated
+            {
+                let width  = chapter.viewportWidthDevice ? 0 : chapter.viewportWidth
+                let height = chapter.viewportHeightDevice ? 0 : chapter.viewportHeight
+                discard .setFixedViewport(width, height)
+            }
+
             .dockStyle   = .Center
             .margin      = {x: inset, y: inset, z: inset, w: inset}
             .linkHandler = func|panel = me|(_, url)->bool

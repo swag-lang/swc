@@ -18,6 +18,8 @@ struct HtmlPainter
 
     visible: Math.Rectangle
     canvasVisible: Math.Rectangle
+    documentTransform: Math.Transform2
+    hasDocumentTransform: bool
     scrollY: f32
     pageSlotX: f32
     pageBottom: f32
@@ -1500,6 +1502,19 @@ impl HtmlPainter
         if .layout.root == HtmlNoNode
         {
             return
+        }
+
+        let baseTransform = .painter.transform()
+        .painter.pushTransform()
+        defer .painter.popTransform()
+        if .hasDocumentTransform
+        {
+            let page = .documentTransform.transformBounds({0, 0, .layout.viewport.x, .layout.viewport.y})
+            .painter.pushClippingSurfaceRect(baseTransform.transformBounds(page))
+            defer .painter.popClippingRect()
+            var combined = .documentTransform
+            combined.multiply(baseTransform)
+            .painter.setTransform(combined)
         }
 
         let canvas = .canvasBackground()

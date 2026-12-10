@@ -111,6 +111,35 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     }
 }
 
+// Package and spine rendition metadata select whether each chapter's viewport is read.
+#test
+{
+    const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
+    const FirstPage = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body>First</body></html>"
+    const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=800\"/></head><body>Reflow</body></html>"
+    const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Third</body></html>"
+    let fileName = renditionEpub(Metadata, "",
+                                """<itemref idref="one"/><itemref idref="two" properties="rendition:layout-reflowable"/>
+<itemref idref="three"/>""",
+                                FirstPage, ReflowPage, DevicePage)
+    defer discard catch File.delete(fileName)
+
+    let book = expect Epub.Book.load(fileName)
+    Swag.require(book.renditionLayout == .PrePaginated and book.chapters.count == 3)
+    Swag.require(book.chapters[0].id == "one" and book.chapters[0].path == "Text/one.xhtml" and
+                 book.chapters[0].renditionLayout == .PrePaginated and
+                 book.chapters[0].viewportWidth == 640 and not book.chapters[0].viewportWidthDevice and
+                 book.chapters[0].viewportHeight == 960 and not book.chapters[0].viewportHeightDevice)
+    Swag.require(book.chapters[1].id == "two" and book.chapters[1].path == "Text/two.xhtml" and
+                 book.chapters[1].renditionLayout == .Reflowable and
+                 book.chapters[1].viewportWidth == 0 and not book.chapters[1].viewportWidthDevice and
+                 book.chapters[1].viewportHeight == 0 and not book.chapters[1].viewportHeightDevice)
+    Swag.require(book.chapters[2].id == "three" and book.chapters[2].path == "Text/three.xhtml" and
+                 book.chapters[2].renditionLayout == .PrePaginated and
+                 book.chapters[2].viewportWidth == 0 and book.chapters[2].viewportWidthDevice and
+                 book.chapters[2].viewportHeight == 0 and book.chapters[2].viewportHeightDevice)
+}
+
 // Pre-paginated spine entries do not offer a Paged command in the reader lens.
 #test
 {
@@ -133,6 +162,40 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     }
 
     Swag.require(paged != null and paged.disabled and not panel.isPaged())
+}
+
+// Fixed chapters use the authored viewport; mixed reflowable chapters return to the display viewport.
+#test
+{
+    const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
+    const FirstPage = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body>Fixed</body></html>"
+    const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Flow</body></html>"
+    const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Device</body></html>"
+    let fileName = renditionEpub(Metadata, "",
+                                """<itemref idref="one"/><itemref idref="two" properties="rendition:layout-reflowable"/><itemref idref="three"/>""",
+                                FirstPage, ReflowPage, DevicePage)
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(panel.view!.layoutViewport().x == 640 and panel.view!.layoutViewport().y == 960)
+    window.captureResume()
+    let resume = window.resumePoint(fileName)
+    Swag.require(resume != null)
+    let captured = resume
+    Swag.require(captured.progress > 0 and captured.progress < 1)
+
+    panel.showChapter(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.book.chapters[1].renditionLayout == .Reflowable and
+                 panel.view!.layoutViewport().x == panel.view!.clientRect().width)
+
+    panel.showChapter(2)
+    completeQueuedViewerFile(ref host, window)
+    let display = panel.view!.clientRect()
+    Swag.require(panel.view!.layoutViewport().x == display.width and
+                 panel.view!.layoutViewport().y == display.height)
 }
 
 // When HtmlView refuses a reflowable chapter's layout, Flow remains active and explains why.

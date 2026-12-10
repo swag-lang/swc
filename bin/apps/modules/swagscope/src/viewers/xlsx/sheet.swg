@@ -171,6 +171,7 @@ struct Sheet
     rows:             Array!{Row}
     columns:          Array!{Column}
     merges:           Array!{MergedCells}
+    mergeLastRows:    Array!{u32}
     pictures:         Array!{WorksheetPicture}
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}

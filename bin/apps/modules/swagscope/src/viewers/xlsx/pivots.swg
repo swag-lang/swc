@@ -796,13 +796,11 @@ impl Sheet
 
             // A focus operation moves only cells in this result. A merge crossing it
             // would leave a different cell or a covered part of a cell at the new address.
-            for merge in .merges where merge.last.row >= range.first.row and merge.first.row <= range.last.row and
-                                       merge.last.column >= range.first.column and merge.first.column <= range.last.column
+            if .nextMerge(range, 0) < .merges.count
             {
                 pivot.groups.clear()
                 pivot.cache = {}
                 pivot.columns = {}
-                break
             }
         }
     }
@@ -1016,8 +1014,7 @@ impl Sheet
             }
         }
 
-        for merge in .merges where merge.last.row >= first and merge.first.row < end and
-                                   merge.last.column >= left and merge.first.column <= right
+        if .nextMerge({{first, left}, {end - 1, right}}, 0) < .merges.count
         {
             return false
         }

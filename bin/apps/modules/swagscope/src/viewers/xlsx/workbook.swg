@@ -473,10 +473,10 @@ impl Workbook
             let defaults = try SheetStyleDefaults.parse(source)
             reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults)
 
-            modelBudget -= sheet.readingBytes
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
-            try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults)
+            try sheet.readGeometry(source, digitWidth, ref parts, reference.path, ref defaults, modelBudget)
+            modelBudget -= sheet.readingBytes
             if hasPivotCaches
             {
                 sheet.pivots = catch readWorksheetPivots(ref parts, reference.path, ref formats) orelse {}

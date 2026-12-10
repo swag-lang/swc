@@ -211,12 +211,11 @@ impl Grid
 
     mtd mergedRange(address: Address)->MergedCells
     {
-        for range in .sheet!.merges where address.row >= range.first.row and
-                                          address.row <= range.last.row and
-                                          address.column >= range.first.column and
-                                          address.column <= range.last.column
+        let sheet = unwrap .sheet
+        let index = sheet.nextMerge({address, address}, 0)
+        if index < sheet.merges.count
         {
-            return range
+            return sheet.merges[index]
         }
 
         return MergedCells{address, address}
@@ -293,10 +292,7 @@ impl Grid
             while changed
             {
                 changed = false
-                for merge in sheet.merges where merge.first.row <= .selection.last.row and
-                                                merge.last.row >= .selection.first.row and
-                                                merge.first.column <= .selection.last.column and
-                                                merge.last.column >= .selection.first.column
+                for merge in sheet.intersectingMerges(.selection)
                 {
                     if merge.first.row < .selection.first.row or merge.last.row > .selection.last.row or
                        merge.first.column < .selection.first.column or merge.last.column > .selection.last.column
@@ -1098,10 +1094,7 @@ impl Grid
             row = next
         }
 
-        for range in sheet.merges where range.last.row >= firstRow and
-                                        range.first.row <= lastRow and
-                                        range.last.column >= firstColumn and
-                                        range.first.column <= lastColumn
+        for range in sheet.intersectingMerges({{firstRow, firstColumn}, {lastRow, lastColumn}})
         {
             let rect = .cellRect(range.first, range.last)
             let fill = sheet.namedLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).fill
@@ -1125,10 +1118,7 @@ impl Grid
     {
         .paintInheritedBlanks(painter, firstRow, lastRow, firstColumn, lastColumn, borders: true)
         let sheet = unwrap .sheet
-        for range in sheet.merges where range.last.row >= firstRow and
-                                        range.first.row <= lastRow and
-                                        range.last.column >= firstColumn and
-                                        range.first.column <= lastColumn
+        for range in sheet.intersectingMerges({{firstRow, firstColumn}, {lastRow, lastColumn}})
         {
             sheet.namedLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).paintBorders(painter, .cellRect(range.first, range.last))
         }
@@ -1451,10 +1441,7 @@ impl IWnd for Grid
             row = next
         }
 
-        for range in sheet.merges where range.last.row >= firstRow and
-                                        range.first.row <= lastRow and
-                                        range.last.column >= firstColumn and
-                                        range.first.column <= lastColumn
+        for range in sheet.intersectingMerges({{firstRow, firstColumn}, {lastRow, lastColumn}})
         {
             let rect = .cellRect(range.first, range.last)
             if let cell = sheet.cellAt(range.first)

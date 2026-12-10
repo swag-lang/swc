@@ -319,9 +319,10 @@ impl WorksheetChart
         if .columns or .horizontal
         {
             entry.color = references.fill
-            if not entry.color and .series.isEmpty()
+            const Accents = ["accent1", "accent2", "accent3", "accent4", "accent5", "accent6"]
+            if not entry.color and .series.count < Accents.count
             {
-                entry.color = drawingHexColor(theme.color("accent1"))
+                entry.color = drawingHexColor(theme.color(Accents[.series.count]))
             }
         }
 
@@ -536,6 +537,21 @@ impl WorksheetChart
             else if title and titleText
             {
                 result.title += token.text
+            }
+        }
+
+        // The category axis uses ordinal labels when no category range is saved.
+        if (result.columns or result.horizontal) and result.categories.isEmpty()
+        {
+            var count = 0_u64
+            for ref series in result.series
+            {
+                count = Math.max(count, series.values.count)
+            }
+
+            for index in 1 until count + 1
+            {
+                result.categories.add(result.retainText(Format.toString("%", index)))
             }
         }
 

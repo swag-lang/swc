@@ -118,7 +118,10 @@ impl Grid
 
     mtd totalHeight()->f64 => .rowOffsets.isEmpty() ? 0 : Math.max(.rowOffsets.back(), cast(f64, .pictures.extent.y))
     mtd totalWidth()->f32  => .columnOffsets.isEmpty() ? 0 : Math.max(.columnOffsets.back(), .pictures.extent.x)
-    mtd bodyHeight()->f64  => Math.max(cast(f64, .clientRect().height - HeaderHeight) - .frozenOffset(), 0)
+    mtd const hasHeaders()->bool => not .sheet or not .sheet.chartSheet
+    mtd headerWidth()->f32 => .hasHeaders() ? HeaderWidth : 0
+    mtd headerHeight()->f32 => .hasHeaders() ? HeaderHeight : 0
+    mtd bodyHeight()->f64  => Math.max(cast(f64, .clientRect().height - .headerHeight()) - .frozenOffset(), 0)
     mtd maxOrigin()->f64   => Math.max(.totalHeight() - .bodyHeight(), .frozenOffset())
 
     mtd frozenOffset()->f64
@@ -151,7 +154,7 @@ impl Grid
         return index < .sheet.frozenColumns
     }
 
-    mtd maxOriginX()->f32 => Math.max(.totalWidth() + HeaderWidth - .clientRect().width, .frozenWidth())
+    mtd maxOriginX()->f32 => Math.max(.totalWidth() + .headerWidth() - .clientRect().width, .frozenWidth())
 
     mtd syncScroll()
     {
@@ -163,8 +166,8 @@ impl Grid
         .syncing = true
         defer .syncing = false
         .originY = Math.clamp(.originY, .frozenOffset(), .maxOrigin())
-        let span = cast(f32, Math.min(.totalHeight() + HeaderHeight + .frozenOffset(), cast(f64, ScrollSpan)))
-        .scroll.setScrollSize(.totalWidth() + HeaderWidth, span)
+        let span = cast(f32, Math.min(.totalHeight() + .headerHeight() + .frozenOffset(), cast(f64, ScrollSpan)))
+        .scroll.setScrollSize(.totalWidth() + .headerWidth(), span)
         .originX = Math.clamp(.originX, .frozenWidth(), .maxOriginX())
         let usable = Math.max(span - .clientRect().height, 0)
         let travel = Math.max(.maxOrigin() - .frozenOffset(), 0)
@@ -212,6 +215,11 @@ impl Grid
     mtd const dataRect()->Math.Rectangle
     {
         let client = .clientRect()
+        if not .hasHeaders()
+        {
+            return client
+        }
+
         return {HeaderWidth, HeaderHeight, Math.max(client.width - HeaderWidth, 0), Math.max(client.height - HeaderHeight, 0)}
     }
 
@@ -250,7 +258,7 @@ impl Grid
     internal mtd selectAddress(address: Address, reveal = true, extend = false)
     {
         let sheet = .sheet
-        if not sheet or .rowOffsets.isEmpty()
+        if not sheet or sheet.chartSheet or .rowOffsets.isEmpty()
         {
             return
         }
@@ -1270,8 +1278,14 @@ impl IWnd for Grid
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
+        if not .hasHeaders() and evt.kind != .Wheel
+        {
+            evt.accepted = false
+            return
+        }
+
         let local = .surfaceToLocal(evt.surfacePos)
-        let hit   = .addressAt(local)
+        let hit   = .hasHeaders() ? .addressAt(local) : {address: Address{}, found: false}
         switch evt.kind
         {
         case .Pressed where evt.button == .Left:
@@ -1396,7 +1410,7 @@ impl IWnd for Grid
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        if evt.kind != .Pressed
+        if not .hasHeaders() or evt.kind != .Pressed
         {
             evt.accepted = false
             return
@@ -1488,6 +1502,12 @@ impl IWnd for Grid
         let paper      = Color.fromArgb(0xFFFFFFFF)
         let rule       = Color.fromArgb(0xFFE1E5E8)
         painter.fillRect(client, paper)
+        if sheet.chartSheet
+        {
+            .pictures.paint(me, painter, client)
+            return
+        }
+
         let data = .dataRect()
         painter.pushClippingRect(data)
         let firstRow    = .rowAt(.originY)

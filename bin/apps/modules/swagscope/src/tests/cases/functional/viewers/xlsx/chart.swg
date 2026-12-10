@@ -209,3 +209,93 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(sameRow and upperHighlight and lowerBlue)
 }
+
+// A chart sheet can be the active tab and read values from an ordinary worksheet.
+#test
+{
+    let parts = [
+        {part: "xl/workbook.xml", source: """
+            <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
+              <sheet name='Data' id='s'/><sheet name='Chart' id='c'/>
+              <sheet name='Other chart' id='o'/>
+            </sheets></workbook>"""},
+        {part: "xl/_rels/workbook.xml.rels", source: """
+            <Relationships>
+              <Relationship Id='s' Type='local/worksheet' Target='worksheets/data.xml'/>
+              <Relationship Id='c' Type='local/chartsheet' Target='chartsheets/chart.xml'/>
+              <Relationship Id='o' Type='local/chartsheet' Target='chartsheets/other.xml'/>
+            </Relationships>"""},
+        {part: "xl/worksheets/data.xml", source: """
+            <worksheet><sheetData>
+              <row r='1'><c r='A1'><v>2</v></c></row>
+              <row r='2'><c r='A2'><v>7</v></c></row>
+            </sheetData></worksheet>"""},
+        {part: "xl/chartsheets/chart.xml", source: "<chartsheet><drawing id='d'/></chartsheet>"},
+        {part: "xl/chartsheets/other.xml", source: "<chartsheet><drawing id='unavailable'/></chartsheet>"},
+        {part: "xl/chartsheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {part: "xl/drawings/drawing.xml", source: """
+            <xdr:wsDr>
+              <xdr:absoluteAnchor>
+                <xdr:pos x='95250' y='190500'/><xdr:ext cx='3810000' cy='2381250'/>
+                <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
+              </xdr:absoluteAnchor>
+            </xdr:wsDr>"""},
+        {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
+        {part: "xl/charts/chart.xml", source: """
+            <c:chartSpace><c:chart><c:plotArea>
+              <c:barChart><c:barDir val='col'/><c:grouping val='clustered'/><c:ser>
+                <c:spPr><a:solidFill><a:srgbClr val='276F52'/></a:solidFill></c:spPr>
+                <c:cat><c:strLit><c:pt idx='0'><c:v>One</c:v></c:pt><c:pt idx='1'><c:v>Two</c:v></c:pt></c:strLit></c:cat>
+                <c:val><c:numRef><c:f>Data!$A$1:$A$2</c:f></c:numRef></c:val>
+              </c:ser></c:barChart><c:valAx/>
+            </c:plotArea></c:chart></c:chartSpace>"""}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref member in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = member.part
+        entry.plain.add(member.source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-chart-sheet-", ".xlsx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+
+    let workbook = expect Xlsx.Workbook.load(path)
+    Swag.require(workbook.activeSheet == 1 and workbook.sheets.count == 3 and workbook.cells == 2)
+    Swag.require(workbook.sheets[1].chartSheet and workbook.sheets[1].pictures.count == 1)
+    Swag.require(workbook.sheets[2].chartSheet and workbook.sheets[2].details() == Xlsx.texts().ui_ChartSheetUnavailable)
+    let values = ref workbook.sheets[1].pictures[0].chart.series[0].values
+    Swag.require(values.count == 2 and values[0] == 2 and values[1] == 7)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 660, height: 480)
+    let view = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap view.grid
+    let sheet = unwrap grid.sheet
+    Swag.require(view.sheet == 1 and not grid.hasSelection and not sheet.canReadAsText())
+    Swag.require(grid.dataRect() == grid.clientRect())
+    let bounds = sheet.pictures[0].bounds(grid)
+    Swag.require(bounds == Math.Rectangle{10, 20, 400, 250})
+    let point = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+    let frame = host.render(window)
+    var bars = 0_u64
+    for y in cast(s32, point.y + 24) until cast(s32, point.y + 212)
+    {
+        for x in cast(s32, point.x + 45) until cast(s32, point.x + 382)
+        {
+            if frame.pixelColor(x, y).argb == 0xFF276F52
+            {
+                bars += 1
+            }
+        }
+    }
+
+    Swag.require(bars > 100)
+    view.showSheet(0)
+    Swag.require(view.grid.hasSelection and view.grid.selectedText() == "2")
+    view.showSheet(2)
+    Swag.require(not view.grid.hasSelection)
+}

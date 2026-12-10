@@ -6,6 +6,8 @@ using Core, Gui
 struct Texts
 {
     ui_StylesSimplified:   string = " · some cell styles simplified"
+    ui_ChartSheet:         string = "Chart sheet"
+    ui_ChartSheetUnavailable: string = "Chart sheet · chart unavailable"
     ui_Grid:               string = "Show Worksheet Grid"
     ui_ReadText:           string = "Read Worksheet as Text"
     ui_ReadNote:           string = "Read Cell Note"

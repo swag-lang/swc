@@ -8,6 +8,7 @@ private struct SheetReference
     name:   String
     path:   String
     hidden: bool
+    chartSheet: bool
     drawingId: String
     dataBars: Array!{DataBarSource}
 }
@@ -45,9 +46,16 @@ private func readSheets(source: string, relations: [..] const Package.Relationsh
         }
 
         var found = false
-        for relation in relations where relation.id == id and Utf8.endsWith(relation.kind, "/worksheet")
+        for relation in relations where relation.id == id
         {
-            result.add(SheetReference{name, relation.path, token.attribute("state") == "hidden" or token.attribute("state") == "veryHidden"})
+            let chartSheet = Utf8.endsWith(relation.kind, "/chartsheet")
+            if not chartSheet and not Utf8.endsWith(relation.kind, "/worksheet")
+            {
+                continue
+            }
+
+            let hidden = token.attribute("state") == "hidden" or token.attribute("state") == "veryHidden"
+            result.add(SheetReference{name, relation.path, hidden, chartSheet})
             found = true
             break
         }
@@ -528,12 +536,24 @@ impl Workbook
         for ref reference in sheets
         {
             var sheet: Sheet
-            sheet.name   = reference.name
-            sheet.hidden = reference.hidden
+            sheet.name       = reference.name
+            sheet.hidden     = reference.hidden
+            sheet.chartSheet = reference.chartSheet
             // Worksheet XML is bulk data. The ZIP reader still bounds the inflated entry.
             let source = try parts.text(reference.path, limit: Swag.U64.Max)
             let defaults = try SheetStyleDefaults.parse(source)
             reference.drawingId = try appendSheet(ref sheet, source, ref shared, ref formats, modelBudget, ref defaults, ref result.richText)
+
+            if sheet.chartSheet
+            {
+                if sheet.hidden
+                {
+                    result.hiddenSheets += 1
+                }
+
+                result.sheets.add(#move sheet)
+                continue
+            }
 
             sheet.autoFilter.date1904 = date1904
             sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}

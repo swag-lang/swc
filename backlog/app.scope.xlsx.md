@@ -155,3 +155,14 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Scope now renders the title, button labels and rounded shapes.
   On the original workbook, clicking Products1 then Home opens the saved destination tabs.
   Gradient and 3D effects, some label alignment and external links remain different from Calc.
+
+### app.scope.xlsx.009 — Open dedicated chart sheets
+
+- A chartsheet used to reject the whole workbook. Scope now opens its saved tab, draws
+  its absolute anchor without worksheet headers and keeps ordinary worksheets accessible.
+- In [chart_sheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/chart_sheet.xlsx), both Scope and Calc start on Chart1 and show
+  the two colored series and four implicit category labels. Calc's automatic axis adds a
+  tick above the largest value. Scope ends the scale at that value.
+- Other chart types still need dedicated support. The stacked chart in
+  [WithChartSheet.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/WithChartSheet.xlsx)
+  remains unavailable, while the workbook and its other sheets open.

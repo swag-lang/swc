@@ -731,7 +731,8 @@ private impl Panel
             entries.add(texts().ui_ShowHidden, .File, func|view = me|() { view.setShowHidden(not view.showHidden) }, checked: .showHidden, bindId: "scope.xlsx.showHidden")
         }
 
-        entries.add(texts().ui_Grid, .File, func|view = me|() { view.setTextMode(false) }, checked: not .textMode, bindId: "scope.xlsx.grid")
+        let chartSheet = .sheet < .workbook.sheets.count and .workbook.sheets[.sheet].chartSheet
+        entries.add(texts().ui_Grid, .File, func|view = me|() { view.setTextMode(false) }, disabled: chartSheet, checked: not chartSheet and not .textMode, bindId: "scope.xlsx.grid")
         let canReadAsText = .sheet < .workbook.sheets.count and .workbook.sheets[.sheet].canReadAsText()
         entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, disabled: not canReadAsText, checked: .textMode, bindId: "scope.xlsx.readText")
         if .grid

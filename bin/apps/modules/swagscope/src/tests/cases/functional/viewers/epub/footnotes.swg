@@ -14,7 +14,7 @@ func footnoteEpub()->String
 <item id="notes" href="Notes/end.xhtml" media-type="application/xhtml+xml"/>
 <item id="missing" href="Notes/missing.xhtml" media-type="application/xhtml+xml"/>
 </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"""
-    const FirstChapter = """<html><body><p>First<a id="ref1" epub:type="noteref" href="../Notes/end.xhtml#fn1">1</a>
+    const FirstChapter = """<html><body><p>First ParentOnlySearchMarker<a id="ref1" epub:type="noteref" href="../Notes/end.xhtml#fn1">1</a>
 <a epub:type="noteref" href="../Notes/end.xhtml#ordinary">not a note target</a>
 <a href="../Notes/end.xhtml#fn3">unmarked</a>
 <a epub:type="noteref" href="../Notes/missing.xhtml#missing">missing</a>
@@ -64,6 +64,8 @@ func footnoteEpub()->String
     let window = openFramedViewerWindow(ref host, fileName, true)
     let view   = assume cast(*Epub.Panel, window.currentView)
     Swag.require(view.chapter == 0 and view.resource.isEmpty())
+    view.setPaged(true)
+    Swag.require(view.isPaged())
     view.showChapter(0, "ref1")
     Swag.require(view.fragment == "ref1")
 
@@ -88,11 +90,41 @@ func footnoteEpub()->String
     Swag.require(view.chapter == 0 and view.resource == "Notes/end.xhtml" and view.fragment == "fn1")
     view.goBack()
     completeQueuedViewerFile(ref host, window)
-    Swag.require(view.chapter == 0 and view.resource.isEmpty() and view.fragment == "ref1")
+    Swag.require(view.chapter == 0 and view.resource.isEmpty() and view.fragment == "ref1" and view.isPaged())
 
     view.goForward()
     completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0 and view.resource == "Notes/end.xhtml" and view.fragment == "fn1")
+}
+
+// Chapter-scoped search from a note must open the matching spine chapter before using its source offset.
+#test
+{
+    let fileName = footnoteEpub()
+    defer discard catch File.delete(fileName)
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, fileName, true)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    panel.followLink("../Notes/end.xhtml#fn1")
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.resource == "Notes/end.xhtml")
+
+    var readingState: ViewerReadingState
+    readingState.capture(ref window.instances[window.activeChoiceIndex], "epub", "")
+    let referrer = panel.history.backVisits.back()
+    Swag.require(readingState.epubChapter == 0 and
+                 readingState.epubSourceOffset == referrer.position.sourceByteOffset())
+
+    var matches: Array!{Viewer.SearchMatch}
+    var progress = 0_u64
+    Swag.require(panel.collectSearchMatches("chapter: ParentOnlySearchMarker", {}, ref progress, ref matches))
+    Swag.require(matches.count == 1 and panel.revealSearchMatch(matches[0], "ParentOnlySearchMarker"))
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.resource.isEmpty() and panel.chapter == 0 and panel.view!.findText("ParentOnlySearchMarker"))
+
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.resource == "Notes/end.xhtml" and panel.fragment == "fn1")
 }
 
 // Unmarked, external, missing and out-of-package links cannot open note resources.

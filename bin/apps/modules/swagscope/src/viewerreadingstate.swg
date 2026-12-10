@@ -168,11 +168,39 @@ impl ViewerReadingState
         case Viewers.Epub.Panel as view:
             if view.view and view.chapter < view.book.chapters.count
             {
+                var chapter = view.chapter
+                var position = view.view.readingPosition()
+                var paged = view.isPaged()
+                if not view.resource.isEmpty()
+                {
+                    // A marked note is a separate document, not a spine chapter. Resume at the
+                    // latest referring spine passage instead of applying note offsets to it.
+                    var foundSpine = false
+                    for index in 0 until view.history.backVisits.count
+                    {
+                        let visit = view.history.backVisits[view.history.backVisits.count - index - 1]
+                        if visit.resource.isEmpty() and visit.chapter < view.book.chapters.count
+                        {
+                            chapter  = visit.chapter
+                            position = visit.position
+                            paged    = visit.paged
+                            foundSpine = true
+                            break
+                        }
+                    }
+
+                    if not foundSpine
+                    {
+                        position = {}
+                        paged = false
+                    }
+                }
+
                 .fileIdentity    = view.fileIdentity
-                .epubChapter      = view.chapter
-                .epubSourceOffset = view.view.readingOffset()
-                .epubPaged        = view.isPaged()
-                let position = view.view.readingPosition()
+                .epubChapter      = chapter
+                .epubSourceOffset = position.isValid() ? position.sourceByteOffset() :
+                                    (view.resource.isEmpty() ? view.view.readingOffset() : Swag.U64.Max)
+                .epubPaged        = paged
                 if position.isValid()
                 {
                     .epubPositionVersion = 1

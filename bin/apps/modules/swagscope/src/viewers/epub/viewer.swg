@@ -64,6 +64,7 @@ struct ReadingVisit
     position: HtmlReadingPosition
     fragment: String
     resource: String
+    paged:    bool
 }
 
 private const SearchChapterLimit = 32 * 1024 * 1024_u64
@@ -842,7 +843,7 @@ private impl Panel
             return false
         }
 
-        let sameChapter = match.major == .chapter
+        let sameChapter = match.major == .chapter and .resource.isEmpty()
         let previous    = sameChapter ? .currentVisit() : ReadingVisit{}
         let path        = Path.combine(.book.root, .book.chapters[match.major].path)
         let source      = catch File.readAllText(path) { return false; }
@@ -1219,6 +1220,7 @@ private impl Panel
         result.chapter  = .chapter
         result.fragment = .fragment
         result.resource = .resource
+        result.paged    = .isPaged()
         if .pendingPosition.isValid()
         {
             result.position = .pendingPosition
@@ -1253,6 +1255,7 @@ private impl Panel
 
     mtd restoreVisit(visit: ReadingVisit)
     {
+        .paged = visit.paged
         if visit.resource.isEmpty()
         {
             .showChapter(visit.chapter, visit.fragment, false)

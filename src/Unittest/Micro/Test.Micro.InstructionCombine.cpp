@@ -1839,6 +1839,51 @@ SWC_TEST_BEGIN(InstCombine_PartialConstantWrites_FoldOnlyDefinedBits)
 }
 SWC_TEST_END()
 
+// `token >> 4` on a byte that a zero-extending load produced: the register above the byte is
+// clear, so the shift runs at 32 bits and the widening is a copy.
+SWC_TEST_BEGIN(InstCombine_ByteShiftRightOfZeroExtendedLoad_DropsWidening)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg byte  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg wide  = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadZeroExtendRegMem(byte, base, 8, MicroOpBits::B32, MicroOpBits::B8);
+    builder.emitOpBinaryRegImm(byte, ApInt(4, 8), MicroOp::ShiftRight, MicroOpBits::B8);
+    builder.emitLoadZeroExtendRegReg(wide, byte, MicroOpBits::B64, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 16, wide, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) != 0)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A byte loaded without extension has unknown bits above it: the shift and the widening stay.
+SWC_TEST_BEGIN(InstCombine_ByteShiftRightOfPartialLoad_KeepsWidening)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg byte  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg wide  = MicroReg::virtualIntReg(3);
+    MicroBuilder       builder(ctx);
+
+    builder.emitLoadRegMem(byte, base, 8, MicroOpBits::B8);
+    builder.emitOpBinaryRegImm(byte, ApInt(4, 8), MicroOp::ShiftRight, MicroOpBits::B8);
+    builder.emitLoadZeroExtendRegReg(wide, byte, MicroOpBits::B64, MicroOpBits::B8);
+    builder.emitLoadMemReg(base, 16, wide, MicroOpBits::B64);
+    builder.emitRet();
+
+    SWC_RESULT(runInstCombinePass(builder));
+
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadZeroExtRegReg) != 1)
+        return Result::Error;
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A 64-bit definition says nothing about its upper half: the extend stays.
 SWC_TEST_BEGIN(InstCombine_ZeroExtendOfQwordLoad_Kept)
 {

@@ -250,11 +250,9 @@ private impl IWnd for Panel
                             .resumeIdentity == .fileIdentity and
                             .fileIdentity == viewerFileIdentity(.fileName)
         let chapter = resumeMatches ? .resumeChapter : 0
-        if not resumeMatches or .resumeOffset == Swag.U64.Max
+        if not resumeMatches
         {
-            .resumeChapter = Swag.U64.Max
-            .resumeOffset  = Swag.U64.Max
-            .resumeIdentity.clear()
+            .rejectResumePosition()
         }
 
         .showChapter(chapter)
@@ -317,10 +315,22 @@ private impl Panel
         .resumeAtStart         = false
     }
 
+    mtd rejectResumePosition()
+    {
+        .paged = false
+        .finishResumePosition()
+    }
+
     internal mtd restoreResumePosition()
     {
         if not .resumePositionPending or not .view or .chapter != .resumeChapter or .resource.count > 0
         {
+            return
+        }
+
+        if .resumeIdentity != .fileIdentity or .fileIdentity != viewerFileIdentity(.fileName)
+        {
+            .rejectResumePosition()
             return
         }
 
@@ -894,6 +904,12 @@ private impl Panel
         if index >= .book.chapters.count or fragment.count > 4096
         {
             return
+        }
+
+        if .resumeChapter != Swag.U64.Max and
+           (.resumeIdentity != .fileIdentity or .fileIdentity != viewerFileIdentity(.fileName))
+        {
+            .rejectResumePosition()
         }
 
         .stopOverlay()

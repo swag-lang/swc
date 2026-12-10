@@ -93,17 +93,25 @@ using Core, Pixel
     let expectedMatch = view.canvas.localToSurface(transform.transformBounds(sourceMatch))
     Swag.require(screenMatch == expectedMatch)
 
+    let displayCenter = Math.Point{display.width * 0.5, display.height * 0.5}
+    let zoomAnchor = transform.inverse().transformPoint(displayCenter)
     Swag.require(view.setFixedViewportZoom(200))
     Swag.require(view.fixedViewportZoomPercent() == 200 and view.scroll.needH and view.scroll.needV)
     let zoomed = view.fixedViewportTransform()
     let zoomDisplay = view.scroll.view.paddedClientRect()
     let zoomFit = Math.min(zoomDisplay.width / 200, zoomDisplay.height / 100)
     Swag.require(Math.abs(zoomed.axisScale().x - zoomFit * 2) < 0.01)
+    let zoomedAnchor = zoomed.transformPoint(zoomAnchor)
+    Swag.require(Math.abs(zoomedAnchor.x - zoomDisplay.width * 0.5) < 0.01 and
+                 Math.abs(zoomedAnchor.y - zoomDisplay.height * 0.5) < 0.01)
     view.scroll.setScrollPos(120, 80)
     let zoomedPoint = view.fixedViewportTransform().transformPoint(center)
     let zoomedHit = view.painter().nodeAt(view.documentPoint(zoomedPoint))
     Swag.require(view.linkAt(zoomedHit) == "#next")
     Swag.require(view.searchMatchRect(ref screenMatch))
+    Swag.require(view.scrollToNode(link, useScrollMargin: true))
+    let revealed = view.fixedViewportTransform().transformBounds(rect)
+    Swag.require(revealed.x >= 0 and revealed.y >= 0)
     Swag.require(view.setFixedViewportZoom(100))
     Swag.require(view.fixedViewportZoomPercent() == 100 and not view.scroll.needH and not view.scroll.needV)
 
@@ -116,4 +124,47 @@ using Core, Pixel
                  view.layout.viewport.y == view.scroll.view.paddedClientRect().height)
     view.clearFixedViewport()
     Swag.require(view.layout.viewport.x == view.scroll.view.paddedClientRect().width)
+}
+
+// Inline SVG images keep their pixels aligned to fixed-layout page zoom and clipping.
+#test
+{
+    let fileName = Testing.tempFilePath("html-fixed-zoom-", ".svg")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllText(fileName, "<svg xmlns='http://www.w3.org/2000/svg' width='10' height='10'><rect width='10' height='10' fill='#ff0000'/></svg>")
+    let source = Format.toString("<html><head><style>body{margin:0}</style></head><body><img id='image' src='%' style='width:20px;height:20px'/></body></html>", fileName)
+    var host: Testing.HeadlessHost
+    host.setup(500, 300)
+    let view = HtmlView.createText(ref host.root, source)
+    view.resize(500, 300)
+    view.applyLayout()
+    view.rebuild()
+    Swag.require(view.setFixedViewport(200, 100))
+    let image = view.layout.constBox(view.boxOfNode(view.elementById("image"))).rect
+    Swag.require(image.width == 20 and image.height == 20 and view.images.entries.count == 1 and
+                 view.images.entries[0].loaded)
+
+    var rendered = host.render(view)
+    var fitPixels: u64
+    for y in rendered.height
+    {
+        for x in rendered.width where rendered.pixelColor(cast(s32, x), cast(s32, y)).argb == 0xFFFF0000
+        {
+            fitPixels += 1
+        }
+    }
+    Swag.require(fitPixels > 1000)
+
+    Swag.require(view.setFixedViewportZoom(200))
+    view.scroll.setScrollPos(0, 0)
+    rendered = host.renderSettled(view)
+    var zoomedPixels: u64
+    for y in rendered.height
+    {
+        for x in rendered.width where rendered.pixelColor(cast(s32, x), cast(s32, y)).argb == 0xFFFF0000
+        {
+            zoomedPixels += 1
+        }
+    }
+    Swag.require(zoomedPixels > fitPixels * 3 and zoomedPixels < fitPixels * 5)
 }

@@ -48,7 +48,7 @@ EPUB book navigation, layout, and reading position.
   share, and paged resume points retain their page ordinal for display. Reopening restores the
   chapter, Flow/Paged mode and the app-owned source node, text offset and line fraction after
   checking the EPUB file identity; the runtime [[Gui.HtmlReadingPosition]] itself is never
-  serialized. The shared
+  serialized. Identity changes reject the chapter, mode and location together. The shared
   pixel-scroll fallback for other viewers still uses child paths. EPUB package default and per-spine rendition
   layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
   direction are retained in the read-only book model. Fixed spine items now use their declared CSS
@@ -60,11 +60,9 @@ EPUB book navigation, layout, and reading position.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: cover fixed-layout images, overflow, target reveal and mixed-layout navigation with
-  reader-level tests. Check that the restored mode and precise position stay coherent through TOC,
-  landmarks, search, history and footnote visits. Add line-spacing controls only after checking how
-  authored line heights interact with the reader's existing typography controls. Keep the EPUB
-  bytes read-only.
+- Next: check that restored mode and precise position stay coherent through TOC, landmarks, search,
+  history and footnote visits, and compare fixed-layout pages with difficult image and overflow
+  cases. Keep EPUB bytes read-only; do not add editing or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

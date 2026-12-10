@@ -83,8 +83,9 @@ EPUB book navigation, layout, and reading position.
   builder pairs consecutive fixed pages by hints and progression, with unpaired/cover pages shown
   alone. [Thorium 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md)
   also document fixed-layout and mixed-layout improvements. The shared CSS parser ignores
-  `@font-face`, and HTML style resolution only selects system font families, so EPUB-declared
-  embedded fonts currently fall back to a system face. The EPUB package spec's manifest declares
+  [`@font-face`](https://www.w3.org/TR/css-fonts-3/#font-face-rule), and HTML style resolution
+  only selects system font families, so EPUB-declared embedded fonts currently fall back to a
+  system face. The EPUB package spec's manifest declares
   font resources like other publication resources; supporting them needs safe package-root loading,
   the formats and obfuscation rules EPUB allows, and a stable lifetime for loaded faces. Any restored
   position belongs to Swag's app-owned state and must never be written back to the EPUB.

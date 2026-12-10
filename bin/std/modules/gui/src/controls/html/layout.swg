@@ -28,6 +28,7 @@ struct HtmlLayout
 
     viewport:       Math.Point
     documentHeight: f32
+    pages:          Array!{HtmlPageSlice}
     deviceScale:    f32 = 1
 
     // Measured run widths, keyed by text and by what the measurement really depends on — the
@@ -74,6 +75,13 @@ struct HtmlIntrinsicWidths
     max: f32
 }
 
+// One vertical source interval displayed as one horizontal page.
+struct HtmlPageSlice
+{
+    top:    f32
+    bottom: f32
+}
+
 struct HtmlTableCellPlacement
 {
     box:        u32
@@ -103,6 +111,123 @@ impl HtmlLayout
     mtd const constStyle(index: u32)->*const HtmlComputedStyle => ref .styles[index]
 
     mtd const inlineText(item: *const HtmlInlineItem)->string => .textPool.toString()[item.textStart until item.textStart + item.textCount]
+
+    // Breaks ordinary flow at laid-out line boundaries; complex or oversized content stays in flow.
+    mtd paginate(pageWidth, pageHeight: f32)->bool
+    {
+        .pages.clear()
+        if pageWidth <= 0 or pageHeight <= 0
+        {
+            return false
+        }
+
+        var breaks: Array!{f32}
+        for box, index in .boxes
+        {
+            let style = .constStyle(box.style)
+            if box.kind == .Flex or box.kind == .Grid or box.kind == .Table or
+               box.kind == .TableRow or box.kind == .TableCell or
+               style.position != .Static or style.floatLeft or style.floatRight or box.scrollable
+            {
+                return false
+            }
+
+            if box.kind == .Replaced
+            {
+                if box.rect.width > pageWidth or box.rect.height > pageHeight
+                {
+                    return false
+                }
+
+                var inline = false
+                if box.parent != HtmlNoNode
+                {
+                    for item in .boxes[box.parent].items where item.kind == .Atomic and item.box == cast(u32, index)
+                    {
+                        inline = true
+                        break
+                    }
+                }
+
+                if not inline
+                {
+                    breaks.add(box.rect.y)
+                    breaks.add(box.rect.bottom())
+                }
+            }
+
+            for line in box.lines
+            {
+                if line.height > pageHeight or line.width > pageWidth
+                {
+                    return false
+                }
+
+                breaks.add(line.top + line.height)
+            }
+        }
+
+        breaks.add(.documentHeight)
+
+        if .documentHeight <= pageHeight
+        {
+            .pages.add(HtmlPageSlice{0, .documentHeight})
+            return true
+        }
+
+        breaks.sort(func(a, b) => a <=> b)
+        var unique: Array!{f32}
+        for boundary in breaks where unique.isEmpty() or Math.abs(unique.back() - boundary) > 0.5
+        {
+            unique.add(boundary)
+        }
+
+        var top = 0.0_f32
+        var next = 0_u64
+        while next < unique.count
+        {
+            while next < unique.count and unique[next] <= top + 0.5
+            {
+                next += 1
+            }
+
+            let limit  = top + pageHeight
+            var bottom = top
+            while next < unique.count and unique[next] <= limit + 0.5
+            {
+                bottom = unique[next]
+                next += 1
+            }
+
+            if bottom <= top + 0.5
+            {
+                .pages.clear()
+                return false
+            }
+
+            .pages.add(HtmlPageSlice{top, bottom})
+            if .pages.count > 65536
+            {
+                .pages.clear()
+                return false
+            }
+
+            top = bottom
+        }
+
+        return not .pages.isEmpty()
+    }
+
+    // Finds the page whose source interval contains `y`.
+    mtd const pageAt(y: f32)->u64
+    {
+        for page, index in .pages where y < page.bottom
+        {
+            return index
+        }
+
+        return .pages.isEmpty() ? 0 : .pages.count - 1
+    }
 
     // Returns the style that governs a node, which for text is the style of the element that
     // contains it.

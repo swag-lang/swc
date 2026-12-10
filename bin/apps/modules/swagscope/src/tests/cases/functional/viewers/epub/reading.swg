@@ -100,3 +100,39 @@ using Core, Gui, Pixel, Viewers
     host.mouseWheel(panel.view.surfaceRect().center(), 120, .Control | .Shift)
     Swag.require(panel.zoomPercent == 75)
 }
+
+// Reflowable books can switch to Paged through the lens; its counter and arrows then address pages.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false, 620, 340)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(not panel.isPaged() and panel.steps.unit == .Chapter and panel.chapter == 0)
+
+    var results: Lens.Results
+    var entries = Viewer.LensEntries.create(ref results, "EPUB", host.theme)
+    panel.describeLens(ref entries)
+    var paged: maybe *Lens.Entry
+    for ref entry in results.sections[0]!.entries where entry.title == Epub.texts().ui_Paged
+    {
+        paged = entry
+    }
+
+    Swag.require(paged != null and not paged.disabled)
+    paged.run!()
+    Swag.require(panel.isPaged() and panel.view!.pageCount() > 1 and panel.chapter == 0)
+    Swag.require(panel.steps.unit == .Page and panel.steps.ordinal == 0 and panel.steps.totalSteps == panel.view!.pageCount())
+    Swag.require(not panel.previousButton.isEnabled() and panel.nextButton.isEnabled())
+
+    panel.turn(1)
+    Swag.require(panel.view!.currentPage() == 1 and panel.chapter == 0)
+    Swag.require(panel.previousButton.isEnabled())
+    panel.selectStep(panel.view.pageCount() - 1)
+    Swag.require(panel.view.currentPage() == panel.view.pageCount() - 1)
+
+    panel.setPaged(false)
+    Swag.require(not panel.isPaged() and panel.view.pageCount() == 0 and panel.steps.unit == .Chapter)
+    panel.turn(1)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.steps.unit == .Chapter)
+}

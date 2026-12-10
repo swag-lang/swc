@@ -567,6 +567,12 @@ private impl Panel
             }
         }
 
+        // Printed-page labels are a separate section after the reading-order outline.
+        for entry in .book.navigation.pages where entry.chapter != Swag.U64.Max
+        {
+            .contents.add(entry)
+        }
+
         if .contents.isEmpty()
         {
             for chapter, index in .book.chapters
@@ -582,7 +588,8 @@ private impl Panel
         var headings: Array!{DocumentHeading}
         for entry, index in .contents
         {
-            let title = entry.landmark ? Format.toString("%: %", texts().ui_Landmark, entry.title) : entry.title
+            let title = entry.landmark ? Format.toString("%: %", texts().ui_Landmark, entry.title) :
+                        (entry.pageLabel ? Format.toString(texts().ui_PrintPage, entry.title) : entry.title)
             headings.add(DocumentHeading{title, entry.landmark ? 1 : entry.level, index})
         }
 

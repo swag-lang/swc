@@ -88,6 +88,64 @@ using Core, Gui, Gui.Testing, Viewers
                  navigation.landmarks[2].chapter == Swag.U64.Max)
 }
 
+// EPUB 3 print page labels remain separate from the table of contents and bind to spine fragments.
+#test
+{
+    let source = """<html><body>
+                 <nav epub:type="toc"><ol><li><a href="chapter.xhtml">Chapter</a></li></ol></nav>
+                 <nav epub:type="page-list"><ol>
+                   <li><a href="chapter.xhtml#page-iii">iii</a></li>
+                   <li><a href="chapter.xhtml#page-1">1</a></li>
+                   <li><a href="https://example.org/2">2</a></li>
+                 </ol></nav></body></html>"""
+    var navigation = expect Epub.Navigation.parse(source, "OPS/nav.xhtml", false)
+    Swag.require(navigation.entries.count == 1 and navigation.landmarks.isEmpty())
+    Swag.require(navigation.pages.count == 3)
+    Swag.require(navigation.pages[0].pageLabel and navigation.pages[0].title == "iii" and
+                 navigation.pages[0].path == "OPS/chapter.xhtml" and navigation.pages[0].fragment == "page-iii")
+    var chapter: Epub.Chapter
+    chapter.path = "OPS/chapter.xhtml"
+    var chapters: Array!{Epub.Chapter}
+    chapters.add(#move chapter)
+    navigation.bind(chapters.toSlice())
+    Swag.require(navigation.pages[0].chapter == 0 and navigation.pages[1].chapter == 0)
+    Swag.require(navigation.pages[2].chapter == Swag.U64.Max)
+}
+
+// EPUB 2 NCX pageList entries resolve through pageTarget, navLabel and content.
+#test
+{
+    let source = """<?xml version="1.0"?><ncx><navMap><navPoint>
+                 <navLabel><text>Chapter</text></navLabel><content src="chapter.xhtml"/>
+                 </navPoint></navMap><pageList>
+                 <pageTarget type="normal" value="1"><navLabel><text>1</text></navLabel><content src="chapter.xhtml#p1"/></pageTarget>
+                 <pageTarget type="normal" value="2"><navLabel><text>2</text></navLabel><content src="chapter.xhtml#p2"/></pageTarget>
+                 </pageList></ncx>"""
+    let navigation = expect Epub.Navigation.parse(source, "OPS/toc.ncx", true)
+    Swag.require(navigation.entries.count == 1 and navigation.pages.count == 2)
+    Swag.require(navigation.pages[0].title == "1" and navigation.pages[0].fragment == "p1" and
+                 navigation.pages[1].title == "2" and navigation.pages[1].fragment == "p2")
+}
+
+// Print page labels appear in the read-only outline and open their spine fragment.
+#test
+{
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), false)
+    let view   = assume cast(*Epub.Panel, window.currentView)
+    var page: Epub.NavigationEntry
+    page.title = "42"
+    page.path = view.book.chapters[1].path.toString()
+    page.fragment = "arrival"
+    page.chapter = 1
+    page.pageLabel = true
+    view.contents.add(#move page)
+    Swag.require(view.contents.count == 5)
+    view.selectContents(4)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(view.chapter == 1 and view.fragment == "arrival")
+}
+
 // Broken navigation and external entities cannot start an unbounded or external parse.
 #test
 {

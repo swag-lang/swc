@@ -2,6 +2,7 @@
 
 ui_Name               Livre EPUB
 ui_Landmark           Repère
+ui_PrintPage          Page imprimée %
 ui_Previous           Chapitre précédent
 ui_Next               Chapitre suivant
 ui_Preparing          Préparation du livre…

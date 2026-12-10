@@ -31,14 +31,16 @@ EPUB book navigation, layout, and reading position.
   Extraction still prepares every package member before the first chapter is shown.
   Publication content stays read-only: Swag Scope will not write marks or notes into the book,
   and will not generate speech.
-  The navigation reader retains the EPUB 3 `toc` and `landmarks` sections and the EPUB 2 NCX
-  `navMap`, but does not parse EPUB 3 `page-list` or NCX `pageList`; publications that declare
-  print-page labels therefore have no page-number navigation in Swag Scope.
-- Next: visually track the active text fragment during authored Media Overlay playback.
-  Audit print-page navigation against competing readers, then add a separate page-label list mapped
-  to bound spine destinations with EPUB 2/3 fixtures. Investigate resource-aware lazy extraction
-  separately; only defer package members after relative CSS, image, font and footnote dependencies
-  can be resolved safely.
+  The navigation reader retains the EPUB 3 `toc`, `landmarks`, and `page-list` sections and the
+  EPUB 2 NCX `navMap` and `pageList`; bound print-page labels appear after the reading-order
+  outline and open their spine fragments. EPUB 2/3 parser and viewer tests cover labels, local and
+  external destinations, and chapter binding. The EPUB declarations do not currently drive a
+  dedicated print-page control or active printed-page indicator.
+- Next: compare print-page navigation and active-page indication against competing readers and
+  decide whether the existing outline is sufficient or a dedicated navigation affordance is needed.
+  Visually track the active text fragment during authored Media Overlay playback. Investigate
+  resource-aware lazy extraction separately; only defer package members after relative CSS, image,
+  font and footnote dependencies can be resolved safely.
 - Done when: TOC, landmarks, print-page navigation where declared, previous/next, internal links,
   footnotes, stable app-owned EPUB resume, Back/Forward history and book-wide and chapter-scoped
   search work across a representative EPUB 2/3 corpus; Media Overlay playback follows and marks

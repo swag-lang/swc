@@ -95,7 +95,9 @@ EPUB book navigation, layout, and reading position.
   pure planner pairs hinted fixed pages by progression and declared spread preference. Tests cover
   LTR/RTL ordering, disabled/portrait spreads, reflowable boundaries, centered pages, odd tails and
   the first unhinted fixed page centered alone. The panel does not yet render pairs. Readium has a
-  fixed two-page spread model, while this reader still presents one spine item at a time. The [EPUB
+  fixed two-page spread model: consecutive fixed resources pair as `left,right` in LTR and
+  `right,left` in RTL, and its default first unhinted fixed resource is centered alone. This reader
+  still presents one spine item at a time. The [EPUB
   3.2 package
   specification](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
   defines this metadata. Readium's

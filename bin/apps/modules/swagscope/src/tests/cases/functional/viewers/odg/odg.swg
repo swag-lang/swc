@@ -145,6 +145,8 @@ using Core, Gui, Viewers
             <style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
             <style:style style:name="DefaultPage" style:family="drawing-page"><style:drawing-page-properties/></style:style>
             <style:style style:name="HiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false" draw:background-objects-visible="false"/></style:style>
+            <style:style style:name="BackgroundHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false"/></style:style>
+            <style:style style:name="ObjectsHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-objects-visible="false"/></style:style>
             <style:style style:name="MasterPaint" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#223344"/></style:style>
             <style:style style:name="MasterRect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56"/></style:style>
           </office:automatic-styles>
@@ -165,8 +167,16 @@ using Core, Gui, Viewers
     let hiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
                                     styles,
                                     "draw:style-name=\"HiddenPage\" draw:master-page-name=\"Default\"")
+    let backgroundHiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                              styles,
+                                              "draw:style-name=\"BackgroundHiddenPage\" draw:master-page-name=\"Default\"")
+    let objectsHiddenPage = odgTestPackage("""<draw:rect svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/>""",
+                                           styles,
+                                           "draw:style-name=\"ObjectsHiddenPage\" draw:master-page-name=\"Default\"")
     let visible = expect Odg.load(visiblePage)
     let hidden  = expect Odg.load(hiddenPage)
+    let backgroundHidden = expect Odg.load(backgroundHiddenPage)
+    let objectsHidden = expect Odg.load(objectsHiddenPage)
     Swag.require(visible.slides.count == 1)
     Swag.require(visible.slides[0].background == "223344")
     Swag.require(visible.slides[0].shapes.count == 2)
@@ -174,6 +184,10 @@ using Core, Gui, Viewers
     Swag.require(hidden.slides.count == 1)
     Swag.require(hidden.slides[0].background == "FFFFFF")
     Swag.require(hidden.slides[0].shapes.count == 1)
+    Swag.require(backgroundHidden.slides[0].background == "FFFFFF")
+    Swag.require(backgroundHidden.slides[0].shapes.count == 2)
+    Swag.require(objectsHidden.slides[0].background == "223344")
+    Swag.require(objectsHidden.slides[0].shapes.count == 1)
 }
 
 // Unsupported Draw paint effects are surfaced even when the shape geometry is supported.

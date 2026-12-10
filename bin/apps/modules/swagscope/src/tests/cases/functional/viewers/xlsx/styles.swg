@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Gui, Viewers
+using Core, Gui, Gui.Testing, Pixel, Viewers
 
 // Relationship-resolved styles and theme colors retain the character of an authored worksheet.
 #test
@@ -74,4 +74,47 @@ using Core, Gui, Viewers
     let source = "<styleSheet><fonts><font><sz val='24'/></font><font><sz val='9'/></font></fonts><cellStyleXfs><xf fontId='0'/><xf fontId='1'/></cellStyleXfs><cellXfs><xf fontId='0'/></cellXfs><cellStyles><cellStyle name='Normal' builtinId='0' xfId='1'/></cellStyles></styleSheet>"
     let styles = expect Xlsx.CellStyles.parse(source, ref theme)
     Swag.require(styles.look(0).font.size == 24 and styles.normalFont.size == 9)
+}
+
+// Authored cell families and traits select installed faces through the renderer's font cache.
+#test
+{
+    var host: HeadlessHost
+    let access = Pixel.FontFamily.hasSystemFontAccess()
+    Pixel.FontFamily.setSystemFontAccess(true)
+    defer Pixel.FontFamily.setSystemFontAccess(access)
+
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.named-fonts.xlsx"), false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    let cache  = host.app.renderer.fontCache()
+
+    struct Case {address: Xlsx.Address; family: string; style: Pixel.FontFamilyStyle}
+    let cases = [Case{{0, 0}, "DejaVu Serif", .Regular},
+                 Case{{4, 4}, "Liberation Mono", .Bold},
+                 Case{{4, 5}, "Liberation Sans", .Italic},
+                 Case{{8, 5}, "Swag Test Unavailable Font", .Regular}]
+    for item in cases
+    {
+        let cell = unwrap sheet.cellAt(item.address)
+        let font = grid.styles.look(cell.style).font
+        let expected = expect Pixel.FontFamily.createTypeFace(item.family, item.style)
+        Swag.require(font.face == expected and font.familyStyle() == item.style)
+        let displayed = font.create(grid.theme(), cache)
+        if let face = expected
+        {
+            Swag.require(displayed == cache.createFont(face, 16))
+        }
+        else
+        {
+            Swag.require(displayed == grid.theme().createDefaultFont(16, item.style))
+        }
+    }
+
+    var theme = Package.OfficeTheme.defaults()
+    theme.minorFont = "DejaVu Serif"
+    let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
+    let themeFace = expect Pixel.FontFamily.createTypeFace("DejaVu Serif", .Regular)
+    Swag.require(styles.normalFont.face == themeFace)
 }

@@ -8,6 +8,7 @@ enum CellVertical { Bottom, Center, Top }
 
 struct CellFont
 {
+    face:      maybe *TypeFace
     size:      f32 = 11
     color:     u32 = 0xFF000000
     bold:      bool
@@ -20,10 +21,48 @@ struct CellFont
 
 impl CellFont
 {
-    mtd const create(theme: *Theme)->*Font
+    mtd const familyStyle()->FontFamilyStyle
     {
-        let style = .bold ? (.italic ? FontFamilyStyle.BoldItalic : .Bold) : (.italic ? FontFamilyStyle.Italic : .Regular)
-        let size  = cast(u32, Math.max(Math.round(.size * 4 / 3), 1))
+        return .bold ? (.italic ? FontFamilyStyle.BoldItalic : .Bold) : (.italic ? FontFamilyStyle.Italic : .Regular)
+    }
+
+    mtd resolveFamily(name: string)
+    {
+        if not name.count
+        {
+            return
+        }
+
+        let family = String.toLower(name)
+        .mono = family == "courier new" or
+                family == "courier" or
+                family == "consolas" or
+                family == "cascadia mono" or
+                family == "cascadia code" or
+                family == "monospace"
+        let style = .familyStyle()
+        .face = catch FontFamily.createTypeFace(name, style) orelse null
+        if not .face
+        {
+            switch family.toString()
+            {
+            case "calibri": .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
+            case "arial":   .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
+            }
+        }
+    }
+
+    mtd const pixelSize()->u32 => cast(u32, Math.max(Math.round(.size * 4 / 3), 1))
+
+    mtd const create(theme: *Theme, cache: *FontCache)->*Font
+    {
+        let size = .pixelSize()
+        if let face = .face
+        {
+            return cache.createFont(face, size)
+        }
+
+        let style = .familyStyle()
         return .mono ? theme.createDefaultFontFs(size, style) : theme.createDefaultFont(size, style)
     }
 }

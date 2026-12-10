@@ -46,7 +46,6 @@ private func styleIndex(token: *const Package.Token, name: string)->u32
 struct CellStyles
 {
     normalFont:   CellFont
-    normalFamily: String
     fonts:        Array!{CellFont}
     fills:        Array!{FillStyle}
     borders:      Array!{BorderStyle}
@@ -66,7 +65,6 @@ impl CellStyles
         var font:      CellFont
         var fontName:  String
         var fontScheme: string = ""
-        var families:  Array!{String}
         var fill:      FillStyle
         var border:    BorderStyle
         var reference: StyleReference
@@ -148,13 +146,6 @@ impl CellStyles
                     else if token.isElement("name")
                     {
                         fontName = token.attribute("val") orelse ""
-                        let name = fontName.toLower()
-                        font.mono = name == "courier new" or
-                                    name == "courier" or
-                                    name == "consolas" or
-                                    name == "cascadia mono" or
-                                    name == "cascadia code" or
-                                    name == "monospace"
                     }
                     else if token.isElement("scheme")
                     {
@@ -302,8 +293,8 @@ impl CellStyles
                         fontName = theme.minorFont
                     }
 
+                    font.resolveFamily(fontName)
                     result.fonts.add(font)
-                    families.add(#move fontName)
                 }
                 else if section == "fills" and token.isElement("fill")
                 {
@@ -367,16 +358,10 @@ impl CellStyles
         if normalIndex < parents.count
         {
             result.normalFont = parents[normalIndex].font
-            let reference = ref bases[normalIndex]
-            if reference.applyFont and reference.font < families.count
-            {
-                result.normalFamily = #move families[reference.font]
-            }
         }
         else if not result.fonts.isEmpty()
         {
-            result.normalFont   = result.fonts[0]
-            result.normalFamily = #move families[0]
+            result.normalFont = result.fonts[0]
         }
 
         for cell in cells

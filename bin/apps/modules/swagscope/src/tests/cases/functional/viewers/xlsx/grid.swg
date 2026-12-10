@@ -23,9 +23,9 @@ using Core, Gui, Gui.Testing, Viewers
     var theme = Package.OfficeTheme.defaults()
     theme.minorFont = "Swag Test Unavailable Font"
     let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><sz val='11'/></font><font><name val='Unused'/><sz val='8'/><scheme val='minor'/></font></fonts><cellStyleXfs><xf fontId='0'/><xf fontId='1'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='1' builtinId='0'/></cellStyles></styleSheet>", ref theme)
-    Swag.require(styles.normalFont.size == 8 and styles.normalFamily == theme.minorFont)
+    Swag.require(styles.normalFont.size == 8 and not styles.normalFont.face)
 
-    let digit = Xlsx.maximumDigitWidth(ref styles.normalFont, styles.normalFamily)
+    let digit = Xlsx.maximumDigitWidth(ref styles.normalFont)
     Swag.require(digit == 6)
     var sheet: Xlsx.Sheet
     sheet.frozenColumns = 2

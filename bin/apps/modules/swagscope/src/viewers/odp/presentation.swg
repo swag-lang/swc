@@ -118,7 +118,81 @@ private impl Reader
 
             result.round   = kind == "round-rectangle" or kind == "round-rect"
             result.ellipse = kind == "ellipse"
-            if kind != "rectangle" and kind != "rect" and not result.round and not result.ellipse
+            result.diamond         = kind == "diamond"
+            result.triangle        = kind == "triangle" or kind == "isosceles-triangle"
+            result.star5           = kind == "star5"
+            result.star4           = kind == "star4"
+            result.octagon         = kind == "octagon"
+            result.flowChartExtract = kind == "flowchart-extract"
+            var polygonCorners: u32
+            var polygonStar = false
+            var polygonAngle = -Math.ConstF64.Pi / 2.0_f64
+            if kind == "pentagon"
+            {
+                polygonCorners = 5
+            }
+            else if kind == "hexagon"
+            {
+                polygonCorners = 6
+                polygonAngle = -Math.ConstF64.Pi / 6.0_f64
+            }
+            else if kind == "star6"
+            {
+                polygonCorners = 12
+                polygonStar = true
+            }
+            else if kind == "star8"
+            {
+                polygonCorners = 16
+                polygonStar = true
+            }
+            else if kind == "parallelogram"
+            {
+                result.clipPolygon = "25% 0,100% 0,75% 100%,0 100%"
+            }
+            else if kind == "trapezoid"
+            {
+                result.clipPolygon = "25% 0,75% 0,100% 100%,0 100%"
+            }
+            else if kind == "cross"
+            {
+                result.clipPolygon = "33% 0,67% 0,67% 33%,100% 33%,100% 67%,67% 67%,67% 100%,33% 100%,33% 67%,0 67%,0 33%,33% 33%"
+            }
+            else if kind == "right-triangle"
+            {
+                result.clipPolygon = "0 0,0 100%,100% 100%"
+            }
+            if polygonCorners
+            {
+                for index in polygonCorners
+                {
+                    if index > 0
+                    {
+                        result.clipPolygon += ","
+                    }
+
+                    var radius = 50.0_f64
+                    if polygonStar and index % 2
+                    {
+                        radius = 19.0_f64
+                    }
+                    let angle = polygonAngle + Math.ConstF64.TwoPi * cast(f64, index) / cast(f64, polygonCorners)
+                    let x = 50.0_f64 + radius * Math.cos(angle)
+                    let y = 50.0_f64 + radius * Math.sin(angle)
+                    result.clipPolygon += Format.toString("%{f2}%% %{f2}%%", x, y)
+                }
+            }
+            if kind != "rectangle" and kind != "rect" and
+               not result.round and not result.ellipse and
+               not result.diamond and not result.triangle and
+               not result.star5 and not result.star4 and
+               not result.octagon and not result.flowChartExtract and
+               not result.clipPolygon.count
+            {
+                result.unsupported = true
+            }
+            else if paint.lineEnabled != .Off and
+                    (result.diamond or result.triangle or result.star5 or result.star4 or result.octagon or result.flowChartExtract or result.clipPolygon.count)
             {
                 result.unsupported = true
             }

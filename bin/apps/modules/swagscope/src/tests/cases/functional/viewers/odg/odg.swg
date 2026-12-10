@@ -324,6 +324,58 @@ using Core, Gui, Viewers
     Swag.require(outlined.slides[0].simplified and outlined.slides[0].shapes[0].unsupported)
 }
 
+// Common filled Draw custom shapes map to the viewer's bounded vector primitives.
+#test
+{
+    let styles = """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        </office:document-styles>
+        """
+    let body = """
+        <draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="triangle"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="diamond"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="9cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star5"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="13cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star4"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="17cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="octagon"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="21cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="flowchart-extract"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="pentagon"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="5cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="hexagon"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="9cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star6"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="13cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star8"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="17cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="parallelogram"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="21cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="trapezoid"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="25cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="cross"/></draw:custom-shape>
+        <draw:custom-shape draw:style-name="fill" svg:x="29cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="right-triangle"/></draw:custom-shape>
+        """
+    let drawing = expect Odg.load(odgTestPackage(body, styles))
+    Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 14)
+    Swag.require(drawing.slides[0].shapes[0].triangle)
+    Swag.require(drawing.slides[0].shapes[1].diamond)
+    Swag.require(drawing.slides[0].shapes[2].star5)
+    Swag.require(drawing.slides[0].shapes[3].star4)
+    Swag.require(drawing.slides[0].shapes[4].octagon)
+    Swag.require(drawing.slides[0].shapes[5].flowChartExtract)
+    Swag.require(drawing.slides[0].shapes[6].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[7].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[8].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[9].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[10].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[11].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[12].clipPolygon.count)
+    Swag.require(drawing.slides[0].shapes[13].clipPolygon.count)
+    let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,100% 100%,0 100%)"))
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,61% 35%"))
+
+    var strokedStyles: String = styles
+    strokedStyles.replace("draw:stroke=\"none\"", "draw:stroke=\"solid\" draw:stroke-color=\"#1f2937\"")
+    let strokedPath = odgTestPackage("""<draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star5"/></draw:custom-shape>""", strokedStyles)
+    let stroked = expect Odg.load(strokedPath)
+    Swag.require(stroked.slides[0].simplified and stroked.slides[0].shapes[0].unsupported)
+    Swag.require(Utf8.contains(stroked.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+}
+
 // SVG-only flat drawings use an omission marker when no safe raster fallback is available.
 #test
 {

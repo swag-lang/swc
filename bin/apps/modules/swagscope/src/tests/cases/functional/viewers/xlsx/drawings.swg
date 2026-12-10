@@ -126,7 +126,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let view = assume cast(*Xlsx.Panel, window.currentView)
     let grid = unwrap view.grid
     let drawing = ref grid.sheet!.pictures[0]
-    Swag.require(drawing.shape.present and drawing.shape.round and drawing.shape.text.text == "See details")
+    Swag.require(drawing.shape.present and drawing.shape.round and drawing.shape.horizontal == .Center and drawing.shape.text.text == "See details")
     Swag.require(drawing.shape.fill == 0xFFA0C6E8 and drawing.shape.link == "Details!B2")
     let rect = drawing.bounds(grid)
     let data = grid.dataRect()
@@ -136,4 +136,35 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     host.surface.surfaceToScreen(ref point)
     host.click(point)
     Swag.require(view.sheet == 1 and view.grid.selected.label() == "B2" and view.grid.selectedText() == "Saved destination")
+}
+
+// A drawing keeps its resolved fill, paragraph alignment and separate inline text colors.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    theme.colors[4] = "204080"
+    let source = """
+        <xdr:sp>
+          <xdr:spPr><a:prstGeom prst="rect"/>
+            <a:gradFill><a:gsLst>
+              <a:gs pos="0"><a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr></a:gs>
+              <a:gs pos="100000"><a:schemeClr val="accent1"/></a:gs>
+            </a:gsLst><a:lin ang="5400000"/></a:gradFill>
+            <a:ln><a:noFill/></a:ln>
+          </xdr:spPr>
+          <xdr:txBody><a:bodyPr wrap="none"/>
+            <a:p><a:pPr algn="ctr"><a:defRPr b="1"/></a:pPr>
+              <a:r><a:rPr><a:solidFill><a:srgbClr val="C52B46"/></a:solidFill></a:rPr><a:t>First</a:t></a:r>
+              <a:r><a:rPr b="0"><a:solidFill><a:srgbClr val="29729B"/></a:solidFill></a:rPr><a:t>Second</a:t></a:r>
+            </a:p>
+          </xdr:txBody>
+        </xdr:sp>"""
+    var shape = Xlsx.readWorksheetShape(source, ref theme, [])
+    Swag.require(shape.present and shape.horizontal == .Center and not shape.wrap and shape.line == 0)
+    Swag.require(shape.gradient.stops.count == 2 and shape.gradient.angle == 90)
+    Swag.require(shape.gradient.stops[0].color.argb == Color.lighter(Color.fromArgb(0xFF204080), 0.5).argb)
+    Swag.require(shape.gradient.stops[1].color.argb == 0xFF204080)
+    Swag.require(shape.palette[0] == 0xFFC52B46 and shape.palette[1] == 0xFF29729B)
+    shape.text.compute()
+    Swag.require(shape.text.chunks.count == 2 and shape.text.chunks[0].colorIdx == 1 and shape.text.chunks[1].colorIdx == 2)
 }

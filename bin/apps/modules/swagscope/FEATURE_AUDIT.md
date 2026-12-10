@@ -85,23 +85,25 @@ still requires bounded local reading in one executable with its own Swag impleme
 
 ## Proposed EPUB update order
 
-1. Model EPUB rendition metadata: package default layout, per-spine overrides, fixed viewport and
-   progression direction. Keep reflowable and pre-paginated spine entries distinct and test mixed
-   publications.
-2. Add real pagination to the shared HTML layout path, opt-in for EPUB. Preserve the existing flow
+Rendition metadata is now retained in the read-only book model: package default layout, per-spine
+overrides, fixed viewport dimensions (including device dimensions) and progression direction. A
+generated mixed-publication fixture covers those values. The reader does not yet render fixed or
+paginated layouts.
+
+1. Add real pagination to the shared HTML layout path, opt-in for EPUB. Preserve the existing flow
    renderer by default; page composition must fragment content horizontally and restore the same
    source passage after mode, zoom and viewport changes. PageUp/PageDown viewport steps alone do not
    satisfy this parity item.
-3. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
+2. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
    authored. Preserve chapter, mode and logical source location in app-owned, identity-checked resume
    state; keep TOC, landmarks, search, footnote return and Back/Forward usable in either mode.
-4. Validate both layouts with functional tests for page bounds, passage restoration, fixed-layout
+3. Validate both layouts with functional tests for page bounds, passage restoration, fixed-layout
    aspect/viewport, mixed-spine transitions and progression direction. Add and review a focused EPUB
    paged golden; keep existing flow goldens unchanged.
-5. Improve authored Media Overlay playback: visually track the active text cue while playing the
+4. Improve authored Media Overlay playback: visually track the active text cue while playing the
    EPUB's supplied audio. This displays authored cues; it does not generate speech.
 
-6. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
+5. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
    resources stay available and bounded. Do not defer package members until that resource contract
    is clear.
 

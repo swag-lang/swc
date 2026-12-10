@@ -3,6 +3,22 @@
 
 using Core
 
+enum RenditionLayout
+{
+    Reflowable
+    PrePaginated
+}
+
+enum PageProgressionDirection
+{
+    Default
+    LeftToRight
+    RightToLeft
+}
+
+private const EpubFootnoteSourceLimit = 16 * 1024 * 1024_u64
+private const EpubViewportSourceLimit = 32 * 1024 * 1024_u64
+
 // One reading document named by the EPUB spine.
 struct Chapter
 {
@@ -10,6 +26,150 @@ struct Chapter
     id:                String
     mediaOverlayPath:  String
     mediaOverlay:      MediaOverlay
+    renditionLayout:   RenditionLayout = .Reflowable
+    viewportWidth:     u32
+    viewportHeight:    u32
+    viewportWidthDevice:  bool
+    viewportHeightDevice: bool
+}
+
+impl Chapter
+{
+    // Reads only the first viewport declaration in the XHTML head of a pre-paginated chapter.
+    mtd readViewport(source: string)
+    {
+        if .renditionLayout != .PrePaginated
+        {
+            return
+        }
+
+        func dimension(value: string)->u32
+        {
+            let trimmed = Latin1.trim(value)
+            var digits = 0_u64
+            while digits < trimmed.count and trimmed[digits] >= '0'_u8 and trimmed[digits] <= '9'_u8
+            {
+                digits += 1
+            }
+
+            if not digits
+            {
+                return 0
+            }
+
+            let suffix = Latin1.trim(trimmed[digits to])
+            if suffix.count and Text.compareNames(suffix, "px") != 0
+            {
+                return 0
+            }
+
+            let parsed = catch StrConv.toU32(cast(string, trimmed[0 until digits])) orelse 0
+            return parsed > 0 and parsed <= 100_000 ? parsed : 0
+        }
+
+        var scan = Package.Scanner.create(source)
+        var token: Package.Token
+        var depth = 0_u64
+        var headDepth = 0_u64
+        var foundViewport = false
+        var foundWidth = false
+        var foundHeight = false
+        while scan.next(ref token)
+        {
+            switch token.kind
+            {
+            case .Start:
+                depth += 1
+                if token.isElement("head") and not headDepth
+                {
+                    headDepth = depth
+                }
+                else if headDepth and depth > headDepth and not foundViewport and token.isElement("meta") and
+                        Text.compareNames(token.attribute("name") orelse "", "viewport") == 0
+                {
+                    foundViewport = true
+                    let content = token.attribute("content") orelse ""
+                    var partStart = 0_u64
+                    for index in 0 until content.count + 1
+                    {
+                        let atEnd = index == content.count
+                        if not atEnd and
+                           content[index] != ','_u8 and content[index] != ';'_u8 and
+                           content[index] != ' '_u8 and content[index] != '\t'_u8 and
+                           content[index] != '\n'_u8 and content[index] != '\r'_u8
+                        {
+                            continue
+                        }
+
+                        if index > partStart
+                        {
+                            let part = cast(string, content[partStart until index])
+                            let equals = Utf8.indexOf(part, '='_rune)
+                            if equals != Swag.U64.Max
+                            {
+                                let name  = Latin1.trim(part[0 until equals])
+                                let value = Latin1.trim(part[equals + 1 to])
+                                if Text.compareNames(name, "width") == 0 and not foundWidth
+                                {
+                                    foundWidth = true
+                                    if Text.compareNames(value, "device-width") == 0
+                                    {
+                                        .viewportWidthDevice = true
+                                    }
+                                    else
+                                    {
+                                        .viewportWidth = dimension(value)
+                                    }
+                                }
+                                else if Text.compareNames(name, "height") == 0 and not foundHeight
+                                {
+                                    foundHeight = true
+                                    if Text.compareNames(value, "device-height") == 0
+                                    {
+                                        .viewportHeightDevice = true
+                                    }
+                                    else
+                                    {
+                                        .viewportHeight = dimension(value)
+                                    }
+                                }
+                            }
+                        }
+
+                        partStart = index + 1
+                    }
+
+                    break
+                }
+
+                if token.empty
+                {
+                    if depth == headDepth
+                    {
+                        headDepth = 0
+                        break
+                    }
+
+                    depth -= 1
+                }
+
+            case .End:
+                if depth == headDepth
+                {
+                    headDepth = 0
+                    break
+                }
+
+                if depth
+                {
+                    depth -= 1
+                }
+
+            case .Text:
+                continue
+            }
+        }
+    }
 }
 
 private struct ManifestItem
@@ -72,6 +232,8 @@ struct Book
     navigation: Navigation
     footnotes:  FootnoteCatalog
     metadata:   BookMetadata
+    renditionLayout:         RenditionLayout = .Reflowable
+    pageProgressionDirection: PageProgressionDirection = .Default
 }
 
 impl Book
@@ -107,6 +269,8 @@ impl Book
         var index        = try readPackage(fileName, packageEntry, ref archive)
         result.chapters = #move index.chapters
         result.metadata = #move index.metadata
+        result.renditionLayout          = index.renditionLayout
+        result.pageProgressionDirection = index.pageProgressionDirection
         let spine = result.chapters.toSlice()
         for chapter, sourceChapter in spine
         {
@@ -117,20 +281,36 @@ impl Book
             }
 
             let sourceEntry = entry
-            if sourceEntry.isDirectory or sourceEntry.uncompressedSize > 16 * 1024 * 1024_u64
+            if sourceEntry.isDirectory
+            {
+                continue
+            }
+
+            let hasViewport = chapter.renditionLayout == .PrePaginated and
+                              sourceEntry.uncompressedSize <= EpubViewportSourceLimit
+            let hasFootnotes = sourceEntry.uncompressedSize <= EpubFootnoteSourceLimit
+            if not hasViewport and not hasFootnotes
             {
                 continue
             }
 
             let bytes       = try Archive.Zip.loadEntry(fileName, sourceEntry)
-            var scanError: Swag.Error
-            let scanned = catch FootnoteCatalog.parse(fileName, cast(string, bytes.toSlice()),
-                                                       chapter.path.toString(), sourceChapter,
-                                                       spine, index.htmlPaths.toSlice(),
-                                                       ref archive) into scanError orelse {}
-            if not scanError.value()
+            if hasViewport
             {
-                result.footnotes.append(scanned.references.toSlice())
+                result.chapters[sourceChapter].readViewport(cast(string, bytes.toSlice()))
+            }
+
+            if hasFootnotes
+            {
+                var scanError: Swag.Error
+                let scanned = catch FootnoteCatalog.parse(fileName, cast(string, bytes.toSlice()),
+                                                           chapter.path.toString(), sourceChapter,
+                                                           spine, index.htmlPaths.toSlice(),
+                                                           ref archive) into scanError orelse {}
+                if not scanError.value()
+                {
+                    result.footnotes.append(scanned.references.toSlice())
+                }
             }
         }
 
@@ -245,12 +425,72 @@ private func rootFile(fileName: string, entry: *const Archive.ZipEntry)->String 
 
 private struct PackageIndex
 {
-    chapters:  Array!{Chapter}
-    htmlPaths: Array!{String}
-    navPath:   String
-    ncxPath:   String
-    coverPath: String     // Picture the package names as its cover, or empty.
-    metadata:  BookMetadata
+    chapters:                 Array!{Chapter}
+    htmlPaths:                Array!{String}
+    navPath:                  String
+    ncxPath:                  String
+    coverPath:                String     // Picture the package names as its cover, or empty.
+    metadata:                 BookMetadata
+    renditionLayout:          RenditionLayout = .Reflowable
+    pageProgressionDirection: PageProgressionDirection = .Default
+}
+
+private struct SpineItem
+{
+    idref:      String
+    properties: String
+}
+
+private func renditionLayout(value: string, fallback: RenditionLayout)->RenditionLayout
+{
+    switch Latin1.trim(value)
+    {
+    case "reflowable":    return .Reflowable
+    case "pre-paginated": return .PrePaginated
+    default:              return fallback
+    }
+}
+
+private func spineRenditionLayout(properties: string, fallback: RenditionLayout)->RenditionLayout
+{
+    func hasProperty(value: string, target: string)->bool
+    {
+        var tokenStart = 0_u64
+        for index in value.count
+        {
+            if value[index] == ' '_u8 or value[index] == '\t'_u8 or
+               value[index] == '\n'_u8 or value[index] == '\r'_u8
+            {
+                if index > tokenStart and value[tokenStart until index] == target
+                {
+                    return true
+                }
+
+                tokenStart = index + 1
+            }
+        }
+
+        return tokenStart < value.count and value[tokenStart to] == target
+    }
+
+    let reflowable   = hasProperty(properties, "rendition:layout-reflowable")
+    let prePaginated = hasProperty(properties, "rendition:layout-pre-paginated")
+    if reflowable == prePaginated
+    {
+        return fallback
+    }
+
+    return prePaginated ? .PrePaginated : .Reflowable
+}
+
+private func pageProgressionDirection(value: string)->PageProgressionDirection
+{
+    switch value
+    {
+    case "ltr": return .LeftToRight
+    case "rtl": return .RightToLeft
+    default:    return .Default
+    }
 }
 
 private func readNavigation(fileName: string, archive: *const Archive.Zip, path: string, ncx: bool)->Navigation fail
@@ -289,7 +529,7 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     var scan  = Package.Scanner.create(cast(string, bytes.toSlice()))
     var token:   Package.Token
     var items:   Array!{ManifestItem}
-    var order:   Array!{String}
+    var order:   Array!{SpineItem}
     var tocId:   String
     var coverId: String
     let base  = Package.parentPath(entry.path)
@@ -298,11 +538,20 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     var metadata: BookMetadata
     var field:    String
     var text:     String
+    var renditionText: String
+    var readingRenditionText = false
+    var packageLayout = RenditionLayout.Reflowable
+    var progression  = PageProgressionDirection.Default
 
     while scan.next(ref token)
     {
         if token.kind == .Text
         {
+            if readingRenditionText
+            {
+                renditionText += token.text
+            }
+
             if not field.isEmpty()
             {
                 text += token.text
@@ -313,6 +562,13 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
         if token.kind == .End
         {
+            if readingRenditionText and token.isElement("meta")
+            {
+                packageLayout = renditionLayout(renditionText.toString(), packageLayout)
+                readingRenditionText = false
+                renditionText.clear()
+            }
+
             if not field.isEmpty() and token.isElement(field.toString())
             {
                 let value = Latin1.trim(text.toString())
@@ -383,6 +639,20 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             let path      = try requiredPath(base, href)
             items.add(ManifestItem{id, path, mediaType, token.attribute("properties") orelse "", token.attribute("media-overlay") orelse ""})
         }
+        else if token.isElement("meta") and not token.attribute("refines") and
+                (token.attribute("property") orelse "") == "rendition:layout"
+        {
+            let content = token.attribute("content")
+            if content
+            {
+                packageLayout = renditionLayout(content, packageLayout)
+            }
+            else if not token.empty
+            {
+                readingRenditionText = true
+                renditionText.clear()
+            }
+        }
         else if token.isElement("meta") and (token.attribute("name") orelse "") == "cover"
         {
             // EPUB 2 names its cover picture by manifest identifier.
@@ -391,11 +661,12 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
         else if token.isElement("spine")
         {
             tocId = token.attribute("toc") orelse ""
+            progression = pageProgressionDirection(token.attribute("page-progression-direction") orelse "default")
         }
         else if token.isElement("itemref")
         {
             let id = try requiredAttribute(ref token, "idref")
-            order.add(id)
+            order.add(SpineItem{id, token.attribute("properties") orelse ""})
         }
     }
 
@@ -406,6 +677,8 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
 
     var result: #returntype
     result.metadata = #move metadata
+    result.renditionLayout = packageLayout
+    result.pageProgressionDirection = progression
     for item in items
     {
         if item.mediaType == "application/xhtml+xml" or item.mediaType == "text/html"
@@ -448,9 +721,9 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
         itemById.add(item.id.toString(), index, updateValue: false)
     }
 
-    for id in order
+    for spineItem in order
     {
-        let found = itemById.tryFind(id.toString())
+        let found = itemById.tryFind(spineItem.idref.toString())
         if not found
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
@@ -485,7 +758,12 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
             mediaOverlayPath = overlayItem.path
         }
 
-        result.chapters.add(Chapter{item.path, item.id, mediaOverlayPath, {}})
+        var chapter: Chapter
+        chapter.path            = item.path
+        chapter.id              = item.id
+        chapter.mediaOverlayPath = mediaOverlayPath
+        chapter.renditionLayout = spineRenditionLayout(spineItem.properties.toString(), packageLayout)
+        result.chapters.add(#move chapter)
     }
 
     if result.chapters.isEmpty()

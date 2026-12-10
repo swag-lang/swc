@@ -554,6 +554,41 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(groupPage.readingHtml(), "Grouped label"))
 }
 
+// LibreOffice freeform polygons preserve concave filled silhouettes; stroked or invalid paths are reported.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.polygons.fodg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].title == "Free polygons")
+    Swag.require(drawing.slides[0].shapes.count == 3 and not drawing.slides[0].simplified)
+    Swag.require(drawing.slides[0].shapes[0].fill == "216a56")
+    Swag.require(drawing.slides[0].shapes[1].fill == "e27a36")
+    Swag.require(Utf8.contains(drawing.slides[0].shapes[0].clipPolygon, "49.99% 69.44%"))
+    Swag.require(Utf8.contains(drawing.slides[0].shapes[0].clipPolygon, "100.00% 100.00%"))
+    let canvas = drawing.slides[0].canvasHtml(drawing.width, drawing.height)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon("))
+
+    let stroked = odgTestPackage("""<draw:polygon draw:style-name="filled" svg:viewBox="0 0 10 10" draw:points="0,0 10,0 10,10 0,10" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid"/></style:style></office:automatic-styles>
+        </office:document-styles>
+        """)
+    let selfCrossing = odgTestPackage("""<draw:polygon draw:style-name="filled" svg:viewBox="0 0 10 10" draw:points="0,0 10,10 0,10 10,0" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+        <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
+          <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        </office:document-styles>
+        """)
+    let strokedDrawing = expect Odg.load(stroked)
+    Swag.require(strokedDrawing.slides[0].simplified and
+                 strokedDrawing.slides[0].shapes.count == 1 and
+                 strokedDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(strokedDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+    let crossingDrawing = expect Odg.load(selfCrossing)
+    Swag.require(crossingDrawing.slides[0].simplified and
+                 crossingDrawing.slides[0].shapes.count == 1 and
+                 crossingDrawing.slides[0].shapes[0].unsupported and
+                 Utf8.contains(crossingDrawing.slides[0].readingHtml(), Odp.texts().ui_ObjectOmitted))
+}
+
 // Draw geometry reuses the fitted page controls and outline used by Impress.
 #test
 {

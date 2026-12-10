@@ -225,18 +225,19 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   follows direction, and the residual shaping limit is recorded against the text stack rather
   than silently absorbed here.
 
-### std.gui.html.010 — A gradient is read as no background at all
+### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 
-- Intent: `background` keeps only a color; `background-image`, `linear-gradient` and
-  `radial-gradient` are deliberately dropped so the box keeps what is behind it. For a hero
-  band or a striped code header that is the difference between the page's structure and a flat
-  void — and `Painter` already draws gradient brushes for the toolkit's own widgets.
-- Next: paint linear and radial backgrounds through painter brushes, then add bounded local
-  background-image sizing with a base-color fallback.
-- Done when: linear and radial gradients with color stops fill a box's background through
-  the painter's brushes, a local `background-image` file is drawn with `background-size: cover`
-  and `contain` at least, and an unsupported image value still degrades to the base color rather
-  than to a wrong one.
+- Intent: a background color, one local `background-image:url(...)` centered and contained in its
+  box, and a linear gradient with color stops are painted. Radial gradients, multiple image layers,
+  `background-position`, `background-repeat`, and CSS sizing beyond the fixed contain fit are still
+  absent. Images referenced by a linked stylesheet also need that stylesheet's own base URL.
+- Next: keep local-resource resolution bounded, preserve the linked stylesheet base, and support
+  CSS background sizing, position, repeat and layer order. Then paint radial gradients through the
+  existing painter brushes.
+- Done when: linear and radial gradients with color stops fill a box's background, local images
+  support `cover`, `contain`, positioning and repetition, linked CSS image URLs resolve from the
+  stylesheet directory, and unsupported image values still degrade to the base color rather than
+  painting a wrong one.
 - Note: `mask-image` today suppresses the fill entirely rather than painting it flat — the
   documented conservative choice. A real mask is the same image machinery this entry builds,
   applied as an alpha source, and should follow it.

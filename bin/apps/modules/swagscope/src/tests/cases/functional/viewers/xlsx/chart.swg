@@ -105,3 +105,39 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     Swag.require(labelPainted)
 }
+
+// The Budget authoring lives partly in literals and caches, even without the source sheet.
+#test
+{
+    let path = scopeTestDataPath("viewer.monthly-budget.xlsx")
+    let archive = expect Archive.Zip.load(path)
+    let parts = Package.PartReader{path, ref archive, "", ""}
+    let source = expect parts.text("xl/charts/chart1.xml")
+    let themeSource = expect parts.text("xl/theme/theme1.xml")
+    var theme = Package.OfficeTheme.defaults()
+    theme.read(themeSource)
+    let cached = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(cached.columns and cached.transparent and cached.gapWidth == 37)
+    Swag.require(cached.categories.count == 2 and cached.categories[0] == "Income" and cached.categories[1] == "Expenses")
+    let series = ref cached.series[0]
+    Swag.require(series.name == "ChartData" and series.labels and not cached.legend)
+    Swag.require(series.values.count == 2 and series.values[0] == 3750 and series.values[1] == 2336)
+    Swag.require(series.pointColors.count == 2 and series.pointColors[0] == 0xFF7FD13B)
+    let light = Color.fromArgb(series.pointColors[1])
+    Swag.require(light.r > 190 and light.g > 225 and light.b > 165)
+    Swag.require(cached.axisFormat.format("3750").text == "$3,750")
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 1200, height: 900)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    Swag.require(grid.sheet!.pictures.count == 1)
+    let bounds = grid.sheet.pictures[0].bounds(grid)
+    let cellRect = grid.cellRect({10, 4}, {10, 4})
+    let point = grid.localToSurface(Math.Point{cellRect.x + 6, cellRect.y + 17.5})
+    Swag.require(Math.abs(bounds.width - 500) < 70 and Math.abs(bounds.height - 370) < 60)
+    let frame = host.render(window)
+    let income = frame.pixelColor(cast(s32, point.x + 150), cast(s32, point.y + 225))
+    let expenses = frame.pixelColor(cast(s32, point.x + 360), cast(s32, point.y + 225))
+    Swag.require(income.argb == series.pointColors[0] and expenses == light)
+}

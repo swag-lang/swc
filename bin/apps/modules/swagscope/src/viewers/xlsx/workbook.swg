@@ -9,6 +9,7 @@ private struct SheetReference
     path:   String
     hidden: bool
     drawingId: String
+    dataBars: Array!{DataBarSource}
 }
 
 // The readable cells of a spreadsheet, in workbook sheet order.
@@ -451,6 +452,9 @@ impl Workbook
         result.activeSheet = activeSheet < sheets.count ? activeSheet : 0
         result.styles      = try CellStyles.parse(styleSource, ref theme)
         let digitWidth     = maximumDigitWidth(ref result.styles.normalFont, result.styles.normalFamily)
+        var barColors: CellColors
+        var colorsRead     = false
+        var hasDataBars    = false
         // The grid retains decoded cells. Leave headroom for array growth, inflated XML,
         // and the rest of the application, using available memory instead of a cell count.
         let memory      = Swag.availablePhysicalMemory()
@@ -467,7 +471,19 @@ impl Workbook
 
             modelBudget -= sheet.readingBytes
             sheet.autoFilter.date1904 = date1904
-            try sheet.readGeometry(source, digitWidth)
+            sheet.notes = catch readWorksheetNotes(ref parts, reference.path) orelse {}
+            try sheet.readGeometry(source, digitWidth, ref parts, reference.path)
+            if Utf8.contains(source, "conditionalFormatting")
+            {
+                if not colorsRead
+                {
+                    barColors  = try CellColors.parse(styleSource, ref theme)
+                    colorsRead = true
+                }
+
+                reference.dataBars = readDataBars(source, ref barColors)
+                hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
+            }
             for ref row in sheet.rows
             {
                 for ref cell in row.cells where result.styles.look(cell.style).limited
@@ -487,10 +503,20 @@ impl Workbook
             result.sheets.add(#move sheet)
         }
 
+        if hasDataBars
+        {
+            let names = readDataBarNames(source)
+            for ref reference, index in sheets where not reference.dataBars.isEmpty()
+            {
+                let bars = resolveDataBars(reference.dataBars.toSlice(), names.toSlice(), result.sheets.toSlice(), index)
+                result.sheets[index].dataBars = bars
+            }
+        }
+
         for ref reference, index in sheets where not reference.drawingId.isEmpty()
         {
             result.sheets[index].pictures = catch readWorksheetPictures(ref parts, reference.path, reference.drawingId,
-                                                                         result.sheets.toSlice(), index, ref pictureBudget) orelse {}
+                                                                         result.sheets.toSlice(), index, ref theme, ref pictureBudget) orelse {}
         }
 
         return result

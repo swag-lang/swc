@@ -341,7 +341,8 @@ impl WorksheetFilter
 
     mtd readColumn(scan: *Package.Scanner, offset: u32)
     {
-        var criterion = ColumnFilter{column: .first.column + offset}
+        let span = .last.column - .first.column
+        var criterion = ColumnFilter{column: .first.column + Math.min(offset, span)}
         var recognized = false
         var token: Package.Token
         while scan.next(ref token)
@@ -411,7 +412,7 @@ impl WorksheetFilter
             }
         }
 
-        if .enabled and offset <= .last.column - .first.column and
+        if .enabled and offset <= span and
            (criterion.savedVisibilityOnly or (recognized and (criterion.blanks or not criterion.values.isEmpty() or
                                                    not criterion.comparisons.isEmpty() or not criterion.dates.isEmpty())))
         {
@@ -493,31 +494,33 @@ impl WorksheetFilter
 
 impl Sheet
 {
-    mtd readAutoFilter(reference: string)
+    mtd readFilter(scan: *Package.Scanner, start: *const Package.Token, extendHeader = false)->WorksheetFilter
     {
+        var result = WorksheetFilter{date1904: .autoFilter.date1904}
+        let reference = start.attribute("ref") orelse ""
         let colon = Utf8.indexOf(reference, ':'_rune)
         let first = catch Address.parse(colon == Swag.U64.Max ? reference : reference[until colon]) {
-            return
+            return result
         }
         var last  = first
         if colon != Swag.U64.Max
         {
             last = catch Address.parse(reference[colon + 1 to]) {
-                return
+                return result
             }
         }
 
         if first.column > last.column or first.row > last.row
         {
-            return
+            return result
         }
 
         // A header-only range, as in the UN WPP workbook, takes the contiguous data below it.
         // An explicitly saved body range keeps its authored endpoint, including sparse gaps.
-        if first.row == last.row
+        if extendHeader and first.row == last.row
         {
-            let start = .findRow(first.row + 1)
-            for ref row in .rows[start to]
+            let firstData = .findRow(first.row + 1)
+            for ref row in .rows[firstData to]
             {
                 if row.index != last.row + 1
                 {
@@ -543,9 +546,28 @@ impl Sheet
             }
         }
 
-        .autoFilter.enabled = true
-        .autoFilter.first   = first
-        .autoFilter.last    = last
+        result.enabled = true
+        result.first   = first
+        result.last    = last
+        if not start.empty
+        {
+            var token: Package.Token
+            while scan.next(ref token)
+            {
+                if token.kind == .End and token.isElement("autoFilter")
+                {
+                    break
+                }
+
+                if token.kind == .Start and token.isElement("filterColumn") and not token.empty
+                {
+                    let offset = catch StrConv.toU32(token.attribute("colId") orelse "") orelse Swag.U32.Max
+                    result.readColumn(scan, offset)
+                }
+            }
+        }
+
+        return result
     }
 }
 
@@ -554,7 +576,7 @@ impl Grid
     mtd filterButtonRect(address: Address)->Math.Rectangle
     {
         let sheet = .sheet
-        if not sheet or not sheet.autoFilter.isHeader(address)
+        if not sheet or not sheet.filterAt(address)
         {
             return {}
         }
@@ -568,7 +590,16 @@ impl Grid
     mtd paintFilterHeaders(painter: *Painter, data: Math.Rectangle)
     {
         let sheet = unwrap .sheet
-        let range = ref sheet.autoFilter
+        .paintFilterRange(painter, data, ref sheet.autoFilter)
+        for ref range in sheet.tableFilters
+        {
+            .paintFilterRange(painter, data, range)
+        }
+    }
+
+    private mtd paintFilterRange(painter: *Painter, data: Math.Rectangle, range: *const WorksheetFilter)
+    {
+        let sheet = unwrap .sheet
         if not range.enabled
         {
             return
@@ -578,6 +609,12 @@ impl Grid
         let splitY = data.y + cast(f32, .frozenOffset())
         let top    = range.first.row < sheet.frozenRows ? data.y : splitY
         let bottom = range.first.row < sheet.frozenRows ? splitY : data.bottom()
+        let row    = .cellRect(range.first, range.first)
+        if row.height <= 0 or row.bottom() <= top or row.y >= bottom
+        {
+            return
+        }
+
         for column in range.first.column until range.last.column + 1
         {
             let frozen = .frozenColumn(column)
@@ -608,53 +645,63 @@ impl Grid
         }
     }
 
-    mtd setColumnFilter(column: u32, value: string)
+    mtd setColumnFilter(header: Address, value: string)
     {
-        let sheet = unwrap .sheet
-        if sheet.autoFilter.usesSavedVisibility(column) or (not sheet.autoFilter.active(column) and not value.count)
+        let filter = .sheet!.filterAt(header)
+        if not filter or filter.usesSavedVisibility(header.column) or (not filter.active(header.column) and not value.count)
         {
             return
         }
 
-        sheet.autoFilter.setValue(column, value)
-        .refreshFilter(column)
+        filter.setValue(header.column, value)
+        .refreshFilter(header)
     }
 
-    mtd setAdvancedFilter(column: u32, kind: FilterEditKind, value: string) fail
+    mtd setAdvancedFilter(header: Address, kind: FilterEditKind, value: string) fail
     {
-        let sheet = unwrap .sheet
-        try sheet.autoFilter.setAdvanced(column, kind, value)
-        .refreshFilter(column)
+        if let filter = .sheet!.filterAt(header)
+        {
+            try filter.setAdvanced(header.column, kind, value)
+            .refreshFilter(header)
+        }
     }
 
-    mtd refreshFilter(column: u32)
+    mtd refreshFilter(header: Address)
     {
-        let header = Address{.sheet!.autoFilter.first.row, column}
+        // Keep the other tables in view while changing this one's row layout. Worksheet filters
+        // still return the reader to the filtered header and the first matching records.
+        let top = .sheet!.autoFilter.isHeader(header) ? header.row : .rowAt(.originY)
 
         // Rebuild offsets while preserving worksheet addresses. Scroll to the filtered header
         // and first matching rows, keeping the horizontal view on the same column.
         let previousX = .originX
         .buildGeometry()
         .originX = previousX
-        .originY = Math.max(.rowOffsets[header.row], .frozenOffset())
+        .originY = Math.max(.rowOffsets[top], .frozenOffset())
         .selectAddress(header, reveal: false)
         .syncScroll()
         .sigFilterChanged.call(me)
     }
 
-    mtd editColumnFilter(column: u32)
+    mtd editColumnFilter(header: Address)
     {
-        let sheet = unwrap .sheet
-        if sheet.autoFilter.usesSavedVisibility(column)
+        let filter = .sheet!.filterAt(header)
+        if not filter
+        {
+            return
+        }
+
+        let column = header.column
+        if filter.usesSavedVisibility(column)
         {
             MessageDlg.ok(unwrap .surface, texts().ui_SavedFilterVisibility)
             return
         }
 
-        let kind = sheet.autoFilter.editKind(column)
-        if kind == .Value and sheet.autoFilter.active(column)
+        let kind = filter.editKind(column)
+        if kind == .Value and filter.active(column)
         {
-            .editFilterValues(column)
+            .editFilterValues(header, filter)
             return
         }
 
@@ -669,17 +716,17 @@ impl Grid
         let dialog = EditDlg.createSingleLine(unwrap .surface,
                                               {title: Format.toString(texts().ui_FilterColumn, columnName(column)),
                                                message: message,
-                                               text: sheet.autoFilter.editText(column),
+                                               text: filter.editText(column),
                                                confirmButtonText: texts().ui_ApplyFilter})
         if dialog.doModal() == Dialog.BtnOk
         {
             if kind == .Value
             {
-                .setColumnFilter(column, dialog.text())
+                .setColumnFilter(header, dialog.text())
                 return
             }
 
-            catch .setAdvancedFilter(column, kind, dialog.text())
+            catch .setAdvancedFilter(header, kind, dialog.text())
             {
                 MessageDlg.ok(.surface, texts().ui_InvalidFilter)
             }

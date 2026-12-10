@@ -376,7 +376,7 @@ private impl Panel
                 {
                     let row = ref sheet.rows[rowIndex]
                     rowIndex += 1
-                    if (.showHiddenRanges or (not row.hidden and row.height > 0)) and sheet.autoFilter.accepts(row.index, row)
+                    if (.showHiddenRanges or (not row.hidden and row.height > 0)) and sheet.acceptsFilteredRow(row.index, row)
                     {
                         for ref cell in row.cells where not cell.covered and cell.text.count
                         {
@@ -428,7 +428,7 @@ private impl Panel
 
         let row    = ref sheet.rows[rowIndex]
         let column = sheet.columns[address.column]
-        if not sheet.autoFilter.accepts(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0))
+        if not sheet.acceptsFilteredRow(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0))
         {
             return false
         }
@@ -485,6 +485,11 @@ private impl Panel
         entries.add(texts().ui_ReadText, .Wrap, func|view = me|() { view.setTextMode(true) }, disabled: not canReadAsText, checked: .textMode, bindId: "scope.xlsx.readText")
         if .grid
         {
+            if .grid.hasSelection and .workbook.sheets[.sheet].noteAt(.grid.selected)
+            {
+                entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
+            }
+
             entries.add(texts().ui_CopyCell, .Copy, func|view = me|() { view.grid?.copy() }, disabled: not .grid.hasSelection, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.xlsx.copyCell")
         }
 

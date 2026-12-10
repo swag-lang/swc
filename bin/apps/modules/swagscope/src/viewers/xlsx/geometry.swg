@@ -58,7 +58,7 @@ private func columnPixels(value, digitWidth: f32)->f32
 
 impl Sheet
 {
-    mtd readGeometry(source: string, digitWidth: f32) fail
+    mtd readGeometry(source: string, digitWidth: f32, parts: maybe *const Package.PartReader = null, partPath: string = "") fail
     {
         var columnCount = 1_u32
         for row in .rows
@@ -69,10 +69,19 @@ impl Sheet
             }
         }
 
+        for ref note in .notes
+        {
+            columnCount = Math.max(columnCount, note.address.column + 1)
+            .rowCount   = Math.max(.rowCount, note.address.row + 1)
+        }
+
         var defaultWidth  = 64.0_f32
         var authoredWidth = false
         var defaultHeight = 20.0_f32
         var scan          = Package.Scanner.create(source)
+        var tableLinks: Array!{Package.Relationship}
+        var resolvedTables: HashSet!{string}
+        var readTableLinks = false
         var token: Package.Token
         while scan.next(ref token)
         {
@@ -100,28 +109,39 @@ impl Sheet
             }
             else if token.isElement("autoFilter")
             {
-                .readAutoFilter(token.attribute("ref") orelse "")
-                if not token.empty
-                {
-                    while scan.next(ref token)
-                    {
-                        if token.kind == .End and token.isElement("autoFilter")
-                        {
-                            break
-                        }
-
-                        if token.kind == .Start and token.isElement("filterColumn") and not token.empty
-                        {
-                            let offset = catch StrConv.toU32(token.attribute("colId") orelse "") orelse Swag.U32.Max
-                            .autoFilter.readColumn(ref scan, offset)
-                        }
-                    }
-                }
+                .autoFilter = .readFilter(ref scan, ref token, extendHeader: true)
 
                 if .autoFilter.enabled
                 {
                     columnCount = Math.max(columnCount, .autoFilter.last.column + 1)
                     .rowCount   = Math.max(.rowCount, .autoFilter.last.row + 1)
+                }
+            }
+            else if parts and token.isElement("tablePart")
+            {
+                if not readTableLinks
+                {
+                    tableLinks = catch parts.relationships(partPath) orelse {}
+                    readTableLinks = true
+                }
+
+                let id = token.attribute("id") orelse ""
+                for ref link in tableLinks where link.id == id and Utf8.endsWith(link.kind, "/table")
+                {
+                    let path = link.path.toString()
+                    if not resolvedTables.contains(path)
+                    {
+                        resolvedTables.add(path)
+                        var filter = catch .readTableFilter(parts, path) orelse {}
+                        if filter.enabled
+                        {
+                            columnCount = Math.max(columnCount, filter.last.column + 1)
+                            .rowCount   = Math.max(.rowCount, filter.last.row + 1)
+                            .tableFilters.add(#move filter)
+                        }
+                    }
+
+                    break
                 }
             }
             else if token.isElement("mergeCell")
@@ -227,7 +247,7 @@ impl Sheet
                 }
 
                 row.hidden    = token.attribute("hidden") == "1" or token.attribute("hidden") == "true"
-                if row.hidden and .autoFilter.hidOnSave(row)
+                if row.hidden and .wasHiddenBySavedFilter(row)
                 {
                     row.hidden = false
                 }

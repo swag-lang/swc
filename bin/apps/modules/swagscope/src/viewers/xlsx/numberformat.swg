@@ -521,6 +521,12 @@ impl NumberFormat
         var percent = 0_u32
         for token, index in items where not token.literal
         {
+            if token.value == 'E'_u8 or token.value == 'e'_u8
+            {
+                let formatted = scientificFormat(items, index, number, decoded.negativeSection)
+                return formatted.omitted ? result : formatted
+            }
+
             if token.value == '%'_u8
             {
                 percent += 1
@@ -782,4 +788,90 @@ func excelDate(number: f64, date1904: bool)->Time.DateTime fail
     date.minute = cast(u16, seconds / 60 % 60)
     date.second = cast(u16, seconds % 60)
     return date
+}
+
+
+// Formats non-engineering scientific masks with one integer digit and explicit exponent padding.
+private func scientificFormat(items: [..] const FormatToken, marker: u64, number: f64, negativeSection: bool)->FormattedCell
+{
+    var failed: FormattedCell = {omitted: true}
+    if not marker or marker + 2 >= items.count or items[0].literal or items[0].value != '0'_u8 or
+       items[marker + 1].literal
+    {
+        return failed
+    }
+
+    let sign = items[marker + 1].value
+    if sign != '+'_u8 and sign != '-'_u8
+    {
+        return failed
+    }
+
+    var decimals = 0_s64
+    if marker > 1
+    {
+        if marker < 3 or marker > 17 or items[1].literal or items[1].value != '.'_u8
+        {
+            return failed
+        }
+
+        for token in items[2 until marker]
+        {
+            if token.literal or token.value != '0'_u8
+            {
+                return failed
+            }
+
+            decimals += 1
+        }
+    }
+
+    let places = items.count - marker - 2
+    if places > 32
+    {
+        return failed
+    }
+
+    for token in items[marker + 2 to]
+    {
+        if token.literal or token.value != '0'_u8
+        {
+            return failed
+        }
+    }
+
+    var buffer = ConcatBuffer{granularity: 48}
+    StrConv.Dtoa.appendInvariant(ref buffer, Math.abs(number), 'E'_u8, decimals, false)
+    let rendered = buffer.toString()
+    let exponent = Utf8.indexOf(rendered.toString(), 'E'_rune)
+    if exponent == Swag.U64.Max or exponent + 2 >= rendered.count
+    {
+        return failed
+    }
+
+    var text = String.from(number < 0 and not negativeSection ? "-" : "")
+    text += rendered.toString()[until exponent]
+    text += items[marker].value
+    let exponentSign = rendered[exponent + 1]
+    if exponentSign == '-'_u8 or sign == '+'_u8
+    {
+        text += exponentSign
+    }
+
+    var start = exponent + 2
+    while start + 1 < rendered.count and rendered[start] == '0'_u8
+    {
+        start += 1
+    }
+
+    if rendered.count - start < places
+    {
+        for places - (rendered.count - start)
+        {
+            text += '0'
+        }
+    }
+
+    text += rendered.toString()[start to]
+    return {text: #move text}
 }

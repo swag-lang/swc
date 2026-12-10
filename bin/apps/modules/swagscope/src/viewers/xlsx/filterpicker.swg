@@ -164,25 +164,25 @@ impl FilterValuePicker
 
 impl Grid
 {
-    mtd editFilterValues(column: u32)
+    mtd editFilterValues(header: Address, filter: *WorksheetFilter)
     {
         let sheet = unwrap .sheet
         let dialog = Dialog.create(unwrap .surface, height: 0,
-                                    title: Format.toString(texts().ui_FilterColumn, columnName(column)))
+                                    title: Format.toString(texts().ui_FilterColumn, columnName(header.column)))
         dialog.addButton(texts().ui_ClearFilter, ClearFilterAction)
         dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
         dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
-        let picker = FilterValuePicker.create(dialog, sheet.autoFilter.valueChoices(sheet, column))
+        let picker = FilterValuePicker.create(dialog, filter.valueChoices(sheet, header.column))
         let action = dialog.doModal()
         if action == ClearFilterAction
         {
-            .setColumnFilter(column, "")
+            .setColumnFilter(header, "")
         }
         else if action == Dialog.BtnOk
         {
             let chosen = picker.selections()
-            sheet.autoFilter.setValues(column, chosen.toSlice())
-            .refreshFilter(column)
+            filter.setValues(header.column, chosen.toSlice())
+            .refreshFilter(header)
         }
     }
 }

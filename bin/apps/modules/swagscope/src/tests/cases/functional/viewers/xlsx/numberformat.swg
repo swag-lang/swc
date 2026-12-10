@@ -22,6 +22,12 @@ using Core, Viewers
         Case{"0.0,,\" million\"", "1250000", "1.3 million"},
         Case{"[$€-407]#,##0.00", "2500", "€2,500.00"},
         Case{"0.00;", "-1", ""},
+        Case{"0.00E+00", "3750", "3.75E+03"},
+        Case{"0.00E+00", "999.999", "1.00E+03"},
+        Case{"0.00E+00", "0", "0.00E+00"},
+        Case{"0.00E+00", "-0.00000123", "-1.23E-06"},
+        Case{"0.0E-000", "820", "8.2E002"},
+        Case{"0.0E-000", "0.00082", "8.2E-004"},
         Case{"General", "1.23E+09", "1230000000"},
         Case{"General", "74.43600000000001", "74.436"},
         Case{"GENERAL", "80.95699999999999", "80.957"},
@@ -131,7 +137,7 @@ using Core, Viewers
 // Unsupported conditions, fractions, excessive precision and damaged formats retain the raw value.
 #test
 {
-    for code in ["[>=100]0;0", "# ?/?", "0.0000000000000", "\"unclosed", "0.00E+00", "[$-F800]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
+    for code in ["[>=100]0;0", "# ?/?", "0.0000000000000", "\"unclosed", "##0.0E+0", "[$-F800]dddd", "0.0.0", "0%%", "#,###", ".00", "0.#0", "#,##00"]
     {
         let formatted = Xlsx.NumberFormat{String.from(code)}.format("12.5")
         Swag.require(formatted.omitted and formatted.text == "12.5", Format.toString("format % produced %", code, formatted.text))

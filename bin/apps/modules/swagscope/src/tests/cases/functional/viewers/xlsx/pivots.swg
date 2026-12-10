@@ -80,7 +80,28 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(sheet.cellAt({1, 3})!.number == 100 and sheet.cellAt({5, 3})!.number == 200)
     Swag.require(pivot.groupLabel(sheet, 0) == "North")
 
-    panel.setPivotGroup(0, 0, 0)
+    let grid = unwrap panel.grid
+    let button = grid.filterButtonRect({0, 0})
+    Swag.require(button.width > 0 and not grid.filterButtonRect({0, 1}).width)
+    var choseGroup = false
+    host.app.sigFrame += func|host = ref host, choseGroup = ref choseGroup|(_)
+    {
+        if deref choseGroup
+        {
+            return
+        }
+
+        if let menu = host.capturedPopupMenu()
+        {
+            deref choseGroup = true
+            Swag.require(menu.items.count == 4 and menu.items[3]!.id == "1" and menu.items[3]!.checked)
+            Swag.require(host.clickPopupMenuItem("0"))
+        }
+    }
+
+    host.click(grid.localToSurface(button.center()))
+    host.app.sigFrame.clear()
+    Swag.require(choseGroup and pivot.selected == 0)
     Swag.require(sheet.cellAt({1, 0})!.text == "North" and sheet.cellAt({2, 1})!.number == 2)
     panel.setPivotGroup(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({1, 0})!.text == "North" and sheet.cellAt({2, 0})!.text == "South")

@@ -275,6 +275,18 @@ impl SavedPivot
 
 impl Sheet
 {
+    mtd const pivotFilterAt(address: Address)->u64
+    {
+        for ref pivot, index in .pivots where not pivot.groups.isEmpty() and
+                                           pivot.range.first.row == address.row and
+                                           pivot.range.first.column == address.column
+        {
+            return index
+        }
+
+        return Swag.U64.Max
+    }
+
     mtd validatePivotGroups()
     {
         for ref pivot in .pivots where not pivot.groups.isEmpty()

@@ -55,12 +55,14 @@ Reading and inspecting Excel workbooks in XLSX format.
   cells including the single `Row Labels` column and lists the saved row and value fields in
   document information. Calc shows separate filterable `Implementing Agent` and `Project Status`
   row fields. The XLSX declares two row fields, 14 value fields and 8,121 cache records.
-  For this compact layout, the lens can now filter to one saved top-level group and restore all
-  groups. With DPW selected, Scope and Calc retain 15 status rows and show totals of 1,024, 483
+  For this compact layout, the worksheet header and lens can filter to one saved top-level group
+  and restore all groups. With DPW selected, Scope and Calc retain 15 status rows and show totals of 1,024, 483
   and 441 for the first three measures. Scope leaves cells outside the pivot range in place.
   Excel saved a grand count of 5,389 while Calc recomputes 5,388. The cache includes an empty
   string counted as a project in the saved DOE group.
-- Next: expose the field control at the pivot header. Filtering by a nested row field requires
-  aggregating cache records while preserving the saved count semantics. Keep formulas inert.
+- Next: support the row field of cross-tabulated pivots, as in Apache POI's
+  [ExcelPivotTableSample.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ExcelPivotTableSample.xlsx).
+  Filtering by a nested row field requires aggregating cache records while preserving the saved
+  count semantics. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

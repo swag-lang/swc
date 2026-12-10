@@ -502,15 +502,10 @@ private impl Panel
 
     internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)
     {
-        let sheet = ref .workbook.sheets[sheetIndex]
-        if sheet.setPivotGroup(pivotIndex, group)
-        {
-            let address = sheet.pivots[pivotIndex].range.first
-            .showSheet(sheetIndex)
-            .revealCell(address)
-            .grid?.invalidate()
-            .services.searchChanged(me)
-        }
+        let address = .workbook.sheets[sheetIndex].pivots[pivotIndex].range.first
+        .showSheet(sheetIndex)
+        .revealCell(address)
+        .grid?.applyPivotGroup(pivotIndex, group)
     }
 
     mtd describeLens(entries: *Viewer.LensEntries)

@@ -3,14 +3,14 @@
 
 using Core, Gui, Gui.Testing, Pixel, Viewers
 
-// A worksheet chart may reference cells across sheets and use no cached chart data.
+// A worksheet chart can resolve differently cased package paths and uncached values across sheets.
 #test
 {
     let parts = [
         {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Chart' id='s'/><sheet name='Source data' id='a'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: """
             <Relationships>
-              <Relationship Id='s' Type='local/worksheet' Target='worksheets/chart.xml'/>
+              <Relationship Id='s' Type='local/worksheet' Target='worksheets/CHART.xml'/>
               <Relationship Id='a' Type='local/worksheet' Target='worksheets/data.xml'/>
             </Relationships>"""},
         {part: "xl/worksheets/chart.xml", source: "<worksheet><sheetData><row r='2'><c r='B2'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
@@ -22,7 +22,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               <row r='4'><c r='A4'><v>2000</v></c><c r='B4'><v>242.31</v></c></row>
               <row r='5'><c r='A5'><v>2023</v></c><c r='B5'><v>408.114</v></c></row>
             </sheetData></worksheet>"""},
-        {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
+        {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../DRAWINGS/Drawing.xml'/></Relationships>"},
         {part: "xl/drawings/drawing.xml", source: """
             <xdr:wsDr>
               <xdr:oneCellAnchor>

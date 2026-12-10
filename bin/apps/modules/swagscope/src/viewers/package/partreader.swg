@@ -27,13 +27,19 @@ struct PartReader
     archive:         *const Archive.Zip
     invalidMessage:  string
     tooLargeMessage: string
+    opcNames:        bool
 }
 
 impl PartReader
 {
+    mtd const tryFindEntry(path: string)->maybe *const Archive.ZipEntry
+    {
+        return .archive.tryFindEntry(path, acceptCaseVariant: .opcNames)
+    }
+
     mtd const text(path: string, required = true, limit = 16 * 1024 * 1024_u64, allowDocumentType = false)->String fail
     {
-        let entry = .archive.tryFindEntry(path)
+        let entry = .tryFindEntry(path)
         if not entry
         {
             if required
@@ -163,7 +169,7 @@ impl PartReader
         let directory = parentPath(part)
         let name      = Path.fileName(part) orelse ""
         let path      = Format.toString("%/_rels/%.rels", directory, name)
-        if not .archive.tryFindEntry(path)
+        if not .tryFindEntry(path)
         {
             return {}
         }

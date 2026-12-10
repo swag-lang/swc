@@ -414,6 +414,10 @@ func writeZipFixture()->String
     }
 
     Swag.require(first != null and zip.tryFindEntry("b/chapter.xhtml") == first)
+    Swag.require(zip.tryFindEntry("b/chapter.xhtml", acceptCaseVariant: true) == first)
+    Swag.require(zip.tryFindEntry("B/CHAPTER.XHTML", acceptCaseVariant: true) == null)
+    let unique = zip.tryFindEntry("A/ONE.XML", acceptCaseVariant: true)
+    Swag.require(unique and unique.path == "a/one.xml")
 
     for path in ["b/CHAPTER.xhtml", "b/chapter", "0", "d"]
     {

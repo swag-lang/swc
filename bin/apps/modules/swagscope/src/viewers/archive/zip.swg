@@ -29,6 +29,25 @@ struct Zip
     comment:          String
 }
 
+private func sameAsciiName(left, right: string)->bool
+{
+    if left.count != right.count
+    {
+        return false
+    }
+
+    for value, index in left
+    {
+        let other = right[index]
+        if value != other and (value >= 128 or other >= 128 or Latin1.toLower(value) != Latin1.toLower(other))
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 impl Zip
 {
     // Returns the first entry stored at `path`, or null when the archive has none.
@@ -36,7 +55,8 @@ impl Zip
     // Readers of packaged documents look up many parts, so the search halves the entries in their
     // sorted order, which ignores case, down to the paths equal to `path` but for case. The first
     // of them stored with exactly its case is the one a scan in that order would find.
-    mtd const tryFindEntry(path: string)->maybe *const ZipEntry
+    // OPC readers may also accept a unique ASCII case variant when there is no exact match.
+    mtd const tryFindEntry(path: string, acceptCaseVariant = false)->maybe *const ZipEntry
     {
         var first = 0_u64
         var last  = .entries.count
@@ -53,6 +73,8 @@ impl Zip
             }
         }
 
+        var alternative: maybe *const ZipEntry
+        var ambiguous = false
         for index in first until .entries.count
         {
             let entry = ref .entries[index]
@@ -65,9 +87,15 @@ impl Zip
             {
                 return entry
             }
+
+            if acceptCaseVariant and sameAsciiName(entry.path, path)
+            {
+                ambiguous = ambiguous or alternative != null
+                alternative = entry
+            }
         }
 
-        return null
+        return ambiguous ? null : alternative
     }
 
     // Decodes the MS-DOS time and date of an entry; an impossible date reads as none.

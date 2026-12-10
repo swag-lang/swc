@@ -284,7 +284,7 @@ private func readWorksheetPicture(scan: *Package.Scanner, element, editAs: strin
 
     for ref link in links where link.id == imageId and Utf8.endsWith(link.kind, "/image")
     {
-        let entry = parts.archive.tryFindEntry(link.path)
+        let entry = parts.tryFindEntry(link.path)
         const MaxEncodedBytes = 8 * 1024 * 1024_u64
         if not entry or entry.uncompressedSize > MaxEncodedBytes or not deref budget
         {

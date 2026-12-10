@@ -455,7 +455,7 @@ impl Workbook
     func load(fileName: string)->Workbook fail
     {
         let archive     = try Archive.Zip.load(fileName)
-        let parts       = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+        let parts       = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
         let source      = try parts.text("xl/workbook.xml")
         let relations   = try parts.relationships("xl/workbook.xml")
         var sheets      = try readSheets(source, relations.toSlice())
@@ -501,7 +501,7 @@ impl Workbook
             sharedPath = "xl/sharedStrings.xml"
         }
 
-        if archive.tryFindEntry(sharedPath)
+        if parts.tryFindEntry(sharedPath)
         {
             shared = try readSharedStrings(try parts.text(sharedPath, limit: Swag.U64.Max), ref result.richText)
         }

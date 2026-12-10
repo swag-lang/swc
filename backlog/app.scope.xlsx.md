@@ -190,3 +190,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   overrides. The renderer also handles multiple rings and chart-level labels.
 - Three-dimensional pie effects, individual label positions and exact legend typography
   remain to be compared.
+
+### app.scope.xlsx.013 — Resolve case variations in worksheet package paths
+
+- [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx) refers to Sheet1.xml with an uppercase S and stores the relationship part as sheet1.xml.rels.
+  Scope previously left all four charts blank. It now resolves the parts and draws the four charts
+  like Calc, including the Revenue pie with five saved product groups, colors and rotation.
+- The archive regression covers exact paths, unique ASCII case variants and ambiguous variants.
+  Line styles and axis titles still differ on the same workbook.

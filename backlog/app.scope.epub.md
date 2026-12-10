@@ -49,12 +49,14 @@ EPUB book navigation, layout, and reading position.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: add true horizontal fragmentation to the shared HTML layout as an EPUB opt-in, preserving
-  default flow rendering and restoring a logical source passage across mode, zoom, viewport and
-  reopen changes. PageUp/PageDown viewport steps do not count as pagination. Integrate Flow/Paged
-  controls with TOC, landmarks, search, history and identity-checked app-owned resume; render
-  fixed-layout pages to their declared viewport and authored aspect ratio; keep EPUB bytes
-  read-only.
+- Next: add true horizontal fragmentation to the shared HTML layout as an EPUB opt-in. Start with
+  normal block/inline text and use the existing line boxes as page-break points. The same fragment
+  map must drive paint, hit testing, search, links and reading-position restore; preserve the
+  current flow renderer pixel-identically by default. Keep tables, floats, positioned content,
+  nested scrolling regions and oversized replacements in flow with a clear per-chapter reason
+  until their fragmentation rules are covered. Then integrate Flow/Paged controls with TOC,
+  landmarks, search, history and identity-checked app-owned resume; render fixed-layout pages to
+  their declared viewport and authored aspect ratio. Keep EPUB bytes read-only.
 - Done when: readers can choose fit-to-width flow or pages, adjust typography without corrupting
   authored content, and reopen at the same logical passage across window and theme changes.
 - Related: app.scope.epub.001, app.scope.viewers.003

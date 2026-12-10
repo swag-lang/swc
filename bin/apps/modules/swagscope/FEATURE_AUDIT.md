@@ -90,10 +90,13 @@ overrides, fixed viewport dimensions (including device dimensions) and progressi
 generated mixed-publication fixture covers those values. The reader does not yet render fixed or
 paginated layouts.
 
-1. Add real pagination to the shared HTML layout path, opt-in for EPUB. Preserve the existing flow
-   renderer by default; page composition must fragment content horizontally and restore the same
-   source passage after mode, zoom and viewport changes. PageUp/PageDown viewport steps alone do not
-   satisfy this parity item.
+1. Add real pagination to the shared HTML layout path, opt-in for EPUB. Build page boundaries from
+   the existing laid-out line boxes, compose the visible pages horizontally, and use the same
+   fragment mapping for paint, hit testing, search, links and reading-position restore. Keep the
+   current flow renderer pixel-identical by default. Start with ordinary block/inline text; route
+   tables, floats, positioned content, nested scrolling regions and oversized replacements back to
+   flow with a clear per-chapter reason until their fragmentation rules are supported. A
+   PageUp/PageDown viewport step alone does not satisfy this parity item.
 2. Expose a reader-owned Flow/Paged choice for reflowable chapters and honor fixed-layout pages as
    authored. Preserve chapter, mode and logical source location in app-owned, identity-checked resume
    state; keep TOC, landmarks, search, footnote return and Back/Forward usable in either mode.

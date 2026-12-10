@@ -810,19 +810,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the supported target policy with scalar-equivalent results and profitable cost decisions.
 - Related: std.core.043, std.core.048.
 
-### compiler.optimization.139 — Reproduce the devmode failure in an inlined local function
-
-- Evidence: a runtime local first reached through an inline body was cached at an address created
-  in one branch, then reused in its sibling. `local_inline_branch_repro.swg` covers both branches;
-  its JIT and native runs pass with address caching disabled for inline bodies. The full campaigns
-  currently stop at a separate auto-inline semantic collision in Pixel's BC7 decoder (`colors` is
-  declared twice while `decodeBc7Block` is inlined).
-- Next: resolve the BC7 auto-inline symbol collision, then run `painter.scanfill` and the full
-  functional and unittest campaigns with the runtime-storage fix.
-- Done when: the minimal regression and `painter.scanfill` pass, followed by green full functional
-  and unittest campaigns.
-- Related: compiler.optimization.111.
-
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
 - Evidence: BranchSimplify turns a float triangle that rewrites the block's own stores into

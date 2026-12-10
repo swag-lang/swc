@@ -54,7 +54,7 @@ Reading and inspecting Excel workbooks in XLSX format.
   opens on `Documents Analysis`, with a saved pivot table at `A1:O31`. Scope shows the cached
   worksheet cells including the single `Row Labels` column. Calc exposes the pivot field headers
   and filter controls, and lays out the row fields in separate columns.
-- Next: read the saved pivot table metadata and determine which field controls can operate on
-  saved results. Preserve the cached worksheet rendering and keep workbook formulas inert.
-- Done when: the reader identifies the saved pivot table and exposes supported field navigation
-  with unsupported operations reported explicitly.
+- Next: use the saved pivot metadata to determine which field controls can operate on cached
+  results. Preserve the worksheet layout and keep workbook formulas inert.
+- Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
+  aggregation reported explicitly.

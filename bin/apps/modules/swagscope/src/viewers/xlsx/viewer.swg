@@ -35,6 +35,8 @@ struct Panel
     pivotLoadSheet:   u64
     pivotLoadIndex:   u64
     pivotLoadStatus:  u32
+    pivotLoadIsPage:  bool
+    pivotLoadChoices: Array!{u32}
     services:         Viewer.HostServices
     view:             maybe *HtmlView
     grid:             maybe *Grid
@@ -278,6 +280,7 @@ private impl Panel
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, ref .workbook.formats, .showHiddenRanges)
             .grid.sigPivotStatus += func|view = me|(_, index, status) { view.requestPivotStatus(view.sheet, index, status) }
+            .grid.sigPivotPage += func|view = me|(_, index, choices, edited) { view.requestPivotPage(view.sheet, index, choices, edited) }
             .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
             .grid.selectAddress(address)
             .selection        = .grid.selected
@@ -535,6 +538,18 @@ private impl Panel
     internal mtd requestPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
     {
         let pivot = ref .workbook.sheets[sheetIndex].pivots[pivotIndex]
+        if pivot.cache.page
+        {
+            var choices: Array!{u32}
+            if status != Swag.U32.Max
+            {
+                choices.add(status)
+            }
+
+            .requestPivotPage(sheetIndex, pivotIndex, choices.toSlice(), status != Swag.U32.Max)
+            return
+        }
+
         if .pivotLoad.started or status == pivot.status
         {
             return
@@ -553,9 +568,41 @@ private impl Panel
             return
         }
 
-        .pivotLoadSheet  = sheetIndex
-        .pivotLoadIndex  = pivotIndex
         .pivotLoadStatus = status
+        .pivotLoadIsPage = false
+        .beginPivotCache(sheetIndex, pivotIndex)
+    }
+
+    internal mtd requestPivotPage(sheetIndex, pivotIndex: u64, choices: [..] const u32, edited: bool)
+    {
+        if .pivotLoad.started
+        {
+            return
+        }
+
+        let pivot = ref .workbook.sheets[sheetIndex].pivots[pivotIndex]
+        if not pivot.cache.page or (not edited and not pivot.pageEdited)
+        {
+            return
+        }
+
+        if not edited or choices.count == 0 or not pivot.totals.present.isEmpty()
+        {
+            .showSheet(sheetIndex)
+            .applyPivotPage(sheetIndex, pivotIndex, choices, edited)
+            return
+        }
+
+        .pivotLoadIsPage = true
+        .pivotLoadChoices.clear()
+        .pivotLoadChoices.add(choices)
+        .beginPivotCache(sheetIndex, pivotIndex)
+    }
+
+    mtd beginPivotCache(sheetIndex, pivotIndex: u64)
+    {
+        .pivotLoadSheet = sheetIndex
+        .pivotLoadIndex = pivotIndex
         .showSheet(sheetIndex)
         .services.showDetails(me, texts().ui_ReadingPivotCache)
         .pivotLoad.start(func|view = me|()->PivotCacheTotals fail
@@ -581,26 +628,47 @@ private impl Panel
         }
 
         .workbook.sheets[.pivotLoadSheet].pivots[.pivotLoadIndex].totals = #move totals
-        .applyPivotStatus(.pivotLoadSheet, .pivotLoadIndex, .pivotLoadStatus)
+        if .pivotLoadIsPage
+        {
+            .applyPivotPage(.pivotLoadSheet, .pivotLoadIndex, .pivotLoadChoices.toSlice(), true)
+            .pivotLoadChoices.clear()
+        }
+        else
+        {
+            .applyPivotStatus(.pivotLoadSheet, .pivotLoadIndex, .pivotLoadStatus)
+        }
+    }
+
+    mtd applyPivotPage(sheetIndex, pivotIndex: u64, choices: [..] const u32, edited: bool)
+    {
+        let sheet = ref .workbook.sheets[sheetIndex]
+        let address = sheet.pivots[pivotIndex].cache.pageCell
+        if sheet.setPivotPageChoices(pivotIndex, choices, edited, ref .workbook.formats)
+        {
+            .refreshPivotSelection(sheetIndex, address)
+        }
+        else
+        {
+            .refreshNavigation()
+            if .sheet == sheetIndex
+            {
+                MessageDlg.ok(unwrap .surface, texts().ui_PivotNeedsSpace)
+            }
+        }
     }
 
     mtd applyPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
     {
         let sheet = ref .workbook.sheets[sheetIndex]
-        let pivot = ref sheet.pivots[pivotIndex]
-        let page = pivot.cache.page
-        let address = page ? pivot.cache.pageCell : pivot.filterHeader
-        if not sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
+        let address = sheet.pivots[pivotIndex].filterHeader
+        if sheet.setPivotStatus(pivotIndex, status, ref .workbook.formats)
         {
-            .refreshNavigation()
-            if page and .sheet == sheetIndex
-            {
-                MessageDlg.ok(unwrap .surface, texts().ui_PivotNeedsSpace)
-            }
-
-            return
+            .refreshPivotSelection(sheetIndex, address)
         }
+    }
 
+    mtd refreshPivotSelection(sheetIndex: u64, address: Address)
+    {
         if .sheet == sheetIndex
         {
             .revealCell(address)
@@ -715,6 +783,19 @@ private impl Panel
                     }
                 }
 
+                if pivot.cache.page
+                {
+                    let header = pivot.cache.pageCell
+                    let title = Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName)
+                    entries.add(title, .Filter,
+                                func|view = me, index, pivotIndex, header|()
+                                {
+                                    view.showSheet(index)
+                                    view.revealCell(header)
+                                    view.grid?.editPivotPageChoices(pivotIndex)
+                                }, disabled: .pivotLoad.started)
+                }
+
                 for ref choice, statusIndex in pivot.cache.choices
                 {
                     let status = cast(u32, statusIndex)
@@ -722,10 +803,11 @@ private impl Panel
                     let title  = Format.toString(texts().ui_FocusPivotGroup, pivot.cache.fieldName, label)
                     entries.add(title, .Filter,
                                 func|view = me, index, pivotIndex, status|() { view.requestPivotStatus(index, pivotIndex, status) },
-                                checked: pivot.status == status, disabled: .pivotLoad.started)
+                                checked: pivot.cache.page ? pivot.pageEdited and pivot.pageChoices.count == 1 and pivot.pageChoices[0] == status :
+                                                             pivot.status == status, disabled: .pivotLoad.started)
                 }
 
-                if pivot.status != Swag.U32.Max
+                if pivot.status != Swag.U32.Max or pivot.pageEdited
                 {
                     let reset = pivot.cache.page ? String.from(texts().ui_RestorePivotPage) :
                                                    Format.toString(texts().ui_ResetPivotStatus, pivot.cache.fieldName)

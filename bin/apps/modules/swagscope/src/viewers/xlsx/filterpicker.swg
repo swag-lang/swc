@@ -150,6 +150,17 @@ impl FilterValuePicker
         .applyLayout()
     }
 
+    mtd const selectedIndices()->Array!{u32}
+    {
+        var result: #returntype
+        for ref choice, index in .choices where choice.checked
+        {
+            result.add(cast(u32, index))
+        }
+
+        return result
+    }
+
     mtd const selections()->Array!{string}
     {
         var result: #returntype
@@ -164,6 +175,35 @@ impl FilterValuePicker
 
 impl Grid
 {
+    mtd editPivotPageChoices(index: u64)
+    {
+        let pivot = ref .sheet!.pivots[index]
+        var choices: Array!{FilterValueChoice}
+        for ref member, choice in pivot.cache.choices
+        {
+            let checked = pivot.pageEdited ? Slice.contains(pivot.pageChoices.toSlice(), cast(u32, choice)) : member.saved
+            choices.add({member.label, checked})
+        }
+
+        let dialog = Dialog.create(unwrap .surface, height: 0,
+                                    title: Format.toString("% · %", texts().ui_ChoosePivotValues, pivot.cache.fieldName))
+        dialog.addButton(texts().ui_RestorePivotPage, ClearFilterAction)
+        dialog.addButton(Gui.strings().dlg_Cancel, Dialog.BtnCancel)
+        dialog.addButton(texts().ui_ApplyFilter, Dialog.BtnOk, true)
+        let picker = FilterValuePicker.create(dialog, #move choices)
+        let action = dialog.doModal()
+        if action == ClearFilterAction
+        {
+            let empty: [..] const u32 = []
+            .sigPivotPage.call(me, index, empty, false)
+        }
+        else if action == Dialog.BtnOk
+        {
+            let selected = picker.selectedIndices()
+            .sigPivotPage.call(me, index, selected.toSlice(), true)
+        }
+    }
+
     mtd editFilterValues(header: Address, filter: *WorksheetFilter)
     {
         let sheet = unwrap .sheet

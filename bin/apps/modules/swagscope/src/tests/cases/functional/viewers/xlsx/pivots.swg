@@ -266,7 +266,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let grid = unwrap panel.grid
     let pivot = ref sheet.pivots[0]
     Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.choices[1].label == "12-Nov")
+    Swag.require(not pivot.cache.choices[0].saved and not pivot.cache.choices[1].saved and pivot.cache.choices[2].saved)
     Swag.require(grid.filterButtonRect({0, 1}).width > 0 and not grid.filterButtonRect({2, 0}).width)
+    host.keyPress(.Space, .Control)
+    window.lens.setQuery(">Choose Values Day")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    window.lens.close()
     panel.requestPivotStatus(0, 0, 0)
     panel.pivotLoad.task.wait()
     host.pump()
@@ -278,6 +284,13 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.requestPivotStatus(0, 0, 1)
     Swag.require(sheet.cellAt({0, 1})!.text == "12-Nov" and sheet.cellAt({3, 0})!.text == "West")
     Swag.require(sheet.cellAt({4, 1})!.text == "22" and sheet.rowCount == 6 and grid.rowOffsets.count == 7)
+
+    panel.requestPivotPage(0, 0, [0_u32, 1, 1], true)
+    Swag.require(pivot.pageChoices.count == 2 and sheet.cellAt({0, 1})!.text == "(Multiple Items)")
+    Swag.require(sheet.cellAt({4, 1})!.text == "27" and sheet.cellAt({6, 1})!.text == "37" and grid.rowOffsets.count == 8)
+    panel.requestPivotPage(0, 0, [], true)
+    Swag.require(sheet.cellAt({0, 1})!.text == "(None)" and sheet.cellAt({3, 0})!.text == "Grand Total")
+    Swag.require(not sheet.cellAt({3, 1})!.text.count)
     panel.requestPivotStatus(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({0, 1})!.text == "13-Nov" and sheet.cellAt({3, 0})!.text == "East" and sheet.cellAt({4, 1})!.text == "33")
     Swag.require(sheet.pivotExtraRows.isEmpty() and sheet.cellAt({5, 3})!.text == "100")
@@ -388,4 +401,48 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 
     discard first.resolve("PivotStyleLight16", ref red)
     Swag.require(checked and first.styles.count == 1 and second.styles.count == 1)
+}
+
+// Calc stores the measure as references into shared numeric items. The grand average is weighted.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.pivot.average.xlsx"), false)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let sheet = ref panel.workbook.sheets[2]
+    let pivot = ref sheet.pivots[0]
+    Swag.require(pivot.cache.page and pivot.cache.choices.count == 3 and pivot.cache.measures[0].kind == .Average)
+    Swag.require(pivot.cache.choices[1].label == "2022-11-12")
+
+    panel.requestPivotPage(2, 0, [0_u32, 1, 2], true)
+    panel.pivotLoad.task.wait()
+    host.pump()
+    host.finishAnimations()
+    Swag.require(not panel.pivotLoad.started and pivot.pageEdited and pivot.pageChoices.count == 3)
+    Swag.require(sheet.cellAt({3, 0})!.text == "x" and sheet.cellAt({3, 1})!.number == 16.5)
+    Swag.require(sheet.cellAt({4, 0})!.text == "z" and sheet.cellAt({4, 1})!.number == 33)
+    Swag.require(sheet.cellAt({5, 1})!.number == 22)
+}
+
+// Numeric counts and extrema ignore text and missing values.
+#test
+{
+    var plan: Xlsx.PivotCachePlan
+    plan.fields = 3
+    plan.rowFields = [0_u32, 1]
+    plan.groups.add(0)
+    plan.choices.add({item: 0})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .CountNumbers})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Minimum})
+    plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Maximum})
+    let records = """
+        <pivotCacheRecords>
+          <r><x v='0'/><x v='0'/><n v='12'/></r>
+          <r><x v='0'/><x v='0'/><n v='5'/></r>
+          <r><x v='0'/><x v='0'/><s v='123'/></r>
+          <r><x v='0'/><x v='0'/><m/></r>
+        </pivotCacheRecords>"""
+    let values = expect Xlsx.readPivotCacheTotals(records, ref plan)
+    Swag.require(values.values[0].number(.CountNumbers) == 2 and
+                 values.values[1].number(.Minimum) == 5 and values.values[2].number(.Maximum) == 12)
 }

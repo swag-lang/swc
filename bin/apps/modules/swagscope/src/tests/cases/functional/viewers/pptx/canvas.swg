@@ -192,6 +192,9 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(transformed.canvasHtml(960, 720), "rotate(90.00deg) scaleX(-1)"))
     let oversizedRotation = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:xfrm rot="21600001"/></p:spPr></p:sp>""", ref theme)
     Swag.require(oversizedRotation.unsupported)
+    let bottomAligned = expect Pptx.SlidePage.parse("""<p:sld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:bodyPr anchor="b"/><a:lstStyle/><a:p><a:r><a:t>Bottom</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>""", ref theme)
+    Swag.require(bottomAligned.shapes[0].bottomed and not bottomAligned.shapes[0].centered)
+    Swag.require(Utf8.contains(bottomAligned.canvasHtml(960, 720), "justify-content:flex-end;"))
 }
 
 // DrawingML tint and shade transforms preserve the authored RGB channels at OOXML precision.

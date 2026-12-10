@@ -23,6 +23,11 @@ EPUB book navigation, layout, and reading position.
   XHTML fragments marked as notes; Back/Forward restores the note and its exact referring passage.
   EPUB resume stores the chapter and source text offset in app-owned state and checks the opened
   file identity before restoring it; image-only chapters fall back to their saved pixel scroll.
+  A visit record retains whether that spine position was Paged, so Back/Forward can restore the
+  prior mode after a fixed-layout chapter or a marked footnote. If the reader closes while a note
+  is open, resume targets the referring spine passage; it never applies note offsets to the spine.
+  Chapter-scoped search from a note also opens the matching spine chapter before revealing its
+  source offset.
   Extraction still prepares every package member before the first chapter is shown.
   Publication content stays read-only: Swag Scope will not write marks or notes into the book,
   and will not generate speech.
@@ -62,7 +67,8 @@ EPUB book navigation, layout, and reading position.
   app-owned state and must never be written back to the EPUB.
 - Next: check that restored mode and precise position stay coherent through TOC, landmarks, search,
   history and footnote visits, and compare fixed-layout pages with difficult image and overflow
-  cases. Keep EPUB bytes read-only; do not add editing or speech features.
+  cases. Check RTL page progression, zoomed pan through resize, and raster/image clipping. Keep
+  EPUB bytes read-only; do not add editing or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

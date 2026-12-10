@@ -199,6 +199,32 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(tables == 4 and styledTables == 4 and imageTables == 3 and sizedTables == 4 and not distances.simplified)
 }
 
+// The licensed Noise slide keeps its cached charts visible beside the supported arrow preset.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    let noise = ref deck.slides[23]
+    Swag.require(Utf8.contains(noise.title, "Noise") and not noise.simplified)
+    var arrows = 0_u32
+    for shape in noise.shapes where shape.rightArrow
+    {
+        arrows += 1
+        Swag.require(shape.textColor == "FFFFFF")
+        Swag.require(Utf8.contains(shape.html, "Noisy measurement"))
+    }
+
+    var pictures = 0_u32
+    for shape in noise.shapes where shape.picture
+    {
+        pictures += 1
+        Swag.require(Utf8.contains(shape.html, "data:image/png;base64,"))
+    }
+
+    Swag.require(arrows == 1 and pictures == 2 and noise.omittedImages == 0)
+    let canvas = noise.canvasHtml(deck.width, deck.height)
+    Swag.require(Utf8.contains(canvas, "clip-path:polygon(0 20%,68% 20%,68% 0,100% 50%"))
+}
+
 
 // Navigation, outline selection and text mode keep the current slide and fit authored aspect.
 #test

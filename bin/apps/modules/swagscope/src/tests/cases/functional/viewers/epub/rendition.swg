@@ -177,7 +177,9 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 #test
 {
     const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
-    const FirstPage = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body><a href=\"two.xhtml\">Continue</a></body></html>"
+    const FirstPage = """<html><head><meta name="viewport" content="width=1440,height=1920"/><style>
+html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;left:1000px;top:200px;width:300px;height:300px;background:#ff0000}
+</style></head><body><a id="art" href="two.xhtml">Continue</a></body></html>"""
     const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Flow</body></html>"
     const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Device</body></html>"
     let fileName = renditionEpub(Metadata, "",
@@ -189,7 +191,8 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     let window = framedViewerWindow(ref host, fileName, false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
     let html = unwrap panel.view
-    Swag.require(html.layoutViewport().x == 640 and html.layoutViewport().y == 960)
+    Swag.require(html.layoutViewport().x == 1440 and html.layoutViewport().y == 1920 and
+                 html.documentStyle.maxContentWidth == 0)
     window.captureResume()
     let resume = window.resumePoint(fileName)
     Swag.require(resume != null)
@@ -205,6 +208,7 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     let flow = panel.view
     Swag.require(panel.book.chapters[1].renditionLayout == .Reflowable and
                  flow.layoutViewport().x == flow.clientRect().width and
+                 flow.documentStyle.maxContentWidth == 680 and
                  flow.fixedViewportZoomPercent() == 100 and
                  flow.documentStyle.bodyFontSize == 27)
 

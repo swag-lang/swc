@@ -878,10 +878,13 @@ private impl Panel
     mtd readingStyle()->HtmlStyle
     {
         var result = HtmlStyle.theme()
-        let zoom = .book.chapters[.chapter].renditionLayout == .PrePaginated ? 100 : .zoomPercent
+        let fixed = .book.chapters[.chapter].renditionLayout == .PrePaginated
+        let zoom = fixed ? 100 : .zoomPercent
         result.bodyFontSize    = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
         result.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
-        result.maxContentWidth = .columnWidth()
+        // Fixed-layout XHTML owns its authored page coordinates; only reflowable chapters get
+        // the reader's text measure injected as a body max-width.
+        result.maxContentWidth = fixed ? 0 : .columnWidth()
         return result
     }
 

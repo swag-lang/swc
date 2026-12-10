@@ -16,7 +16,10 @@ EPUB book navigation, layout, and reading position.
   expression choices apply to either scope. Search jumps within the current chapter now add the
   passage left behind to Back/Forward history, just as cross-chapter jumps do. Chapters larger
   than 32 MiB or unreadable chapters are skipped with an explanation. The reader plays
-  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments. A single
+  pre-recorded audio cues from EPUB 3 Media Overlays and follows their text fragments, but does
+  not paint an active-cue highlight. Thorium 3.5.0 release notes list configurable highlight styles
+  for authored Media Overlays; Swag's open gap is that visual cue marking, without synthesized
+  speech. A single
   return bookmark and the Back/Forward history last only while the book is open. EPUB 3 landmarks
   now appear separately from the table of contents in the book outline and open bound spine
   destinations. Marked local footnote and endnote references open only manifest-listed non-spine

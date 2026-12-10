@@ -137,6 +137,7 @@ struct CellAlignment
     vertical:   CellVertical
     wrap:       bool
     indent:     u32
+    rotation:   s16
     mask:       u32
     limited:    bool
 }
@@ -187,7 +188,21 @@ impl CellAlignment
             }
         }
 
-        if (token.attribute("textRotation") orelse "0") != "0" or token.attribute("shrinkToFit") == "1"
+        if let value = token.attribute("textRotation")
+        {
+            .mask |= 16
+            let rotation = catch StrConv.toS16(value) orelse -1
+            if rotation >= 0 and rotation <= 180
+            {
+                .rotation = rotation <= 90 ? -rotation : rotation - 90
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+
+        if token.attribute("shrinkToFit") == "1"
         {
             .limited = true
         }
@@ -213,6 +228,11 @@ impl CellAlignment
         if other.mask & 8
         {
             .indent = other.indent
+        }
+
+        if other.mask & 16
+        {
+            .rotation = other.rotation
         }
 
         .mask    |= other.mask

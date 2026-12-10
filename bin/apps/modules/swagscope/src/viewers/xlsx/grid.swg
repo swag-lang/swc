@@ -698,7 +698,8 @@ impl Grid
         let rect = .cellRect({row, cell.column}, {row, cell.column})
         let sheet = unwrap .sheet
         let look = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
-        if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or look.alignment.wrap or look.alignment.indent or look.hasBorder()
+        if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or
+           look.alignment.wrap or look.alignment.indent or look.alignment.rotation or look.hasBorder()
         {
             return rect
         }
@@ -853,7 +854,9 @@ impl Grid
             }
         }
 
-        let available = not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : rect.width
+        let rotation = look.alignment.rotation
+        let box = rotation ? rotatedCellBounds(rect, rotation) : rect
+        let available = not rotation and not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : box.width
         let fontCache = painter.renderer().fontCache()
         let font      = look.font.create(.theme(), fontCache)
         var indent    = 0.0_f32
@@ -985,6 +988,32 @@ impl Grid
         format.vertAlignment = look.alignment.vertical == .Top ? .Top : look.alignment.vertical == .Bottom ? .Bottom : .Center
         format.horzAlignment = look.alignment.horizontal == .Center ? .Center :
                                look.alignment.horizontal == .Right or (look.alignment.horizontal == .General and cell.numeric) ? .Right : .Left
+        if rotation
+        {
+            // Clip the cell before rotating so the clip stays in worksheet coordinates.
+            format.flags = look.alignment.wrap ? .WordWrap : .Default
+            let rotateRight = rotation == 90
+            if rotateRight or rotation == -90
+            {
+                let horizontal = format.horzAlignment
+                let vertical = format.vertAlignment
+                format.horzAlignment = vertical == .Center ? .Center :
+                                       (vertical == .Top) == rotateRight ? .Left : .Right
+                format.vertAlignment = horizontal == .Center ? .Center :
+                                       (horizontal == .Left) == rotateRight ? .Bottom : .Top
+            }
+
+            let content = Math.Rectangle{box.x + 3 + (format.horzAlignment == .Right ? 0 : indent), box.y, width, box.height}
+            let pivot = painter.transform().transformPoint(Math.Vector2{rect.horzCenter(), rect.vertCenter()})
+            painter.pushClippingRect(rect)
+            painter.pushTransform()
+            painter.rotateTransform(Math.Angle.fromDegrees(cast(f32, rotation)), pivot.x, pivot.y)
+            painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+            painter.popTransform()
+            painter.popClippingRect()
+            return
+        }
+
         if available > rect.width and not .scratch.isEmpty()
         {
             let painted = Painter.measureStringSnapped(.scratch.text, font, deviceScale: deviceScale)
@@ -1017,6 +1046,16 @@ impl Grid
         }
 
         painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+    }
+
+    private func rotatedCellBounds(rect: Math.Rectangle, degrees: s16)->Math.Rectangle
+    {
+        let angle = Math.Angle.fromDegrees(cast(f32, degrees)).radians
+        let sine  = Math.abs(Math.sin(angle))
+        let cosine = Math.abs(Math.cos(angle))
+        let wide = rect.width * cosine + rect.height * sine
+        let high = rect.width * sine + rect.height * cosine
+        return {rect.horzCenter() - wide * 0.5, rect.vertCenter() - high * 0.5, wide, high}
     }
 
     private mtd setCellText(text: string, rich: maybe *const CellRichText, font: *const CellFont)
@@ -1570,7 +1609,7 @@ impl IWnd for Grid
                     let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
                     if not cell.numeric and
                        cell.text.count and
-                       not look.alignment.wrap and
+                       not look.alignment.wrap and not look.alignment.rotation and
                        (look.alignment.horizontal == .General or look.alignment.horizontal == .Left) and
                        not look.fill and
                        not look.hasBorder()

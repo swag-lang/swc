@@ -223,3 +223,10 @@ Reading and inspecting Excel workbooks in XLSX format.
   that marker in black. Both keep G13 empty because its saved destination has no source range.
 - The regression checks an otherwise empty destination, a signed column and a line with markers
   and a spanned blank. Date-axis spacing and recalculation after sheet filters still need comparison.
+
+### app.scope.xlsx.017 — Render rotated worksheet text
+
+- On Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the merged label A15:A19 now reads vertically inside its green cell in both viewers.
+  Scope retains the authored right alignment, wrapping and white lettering.
+- Regressions cover both right-angle directions and a direct zero rotation overriding an inherited
+  angle. Stacked upright characters still use the simplified-style notice.

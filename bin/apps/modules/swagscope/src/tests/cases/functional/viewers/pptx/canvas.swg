@@ -88,6 +88,28 @@ using Core, Gui, Gui.Testing, Viewers
 
     Swag.require(hasDiamond and hasTriangle and hasStar and hasFourPointStar and hasFlowchartTriangle)
     Swag.require(not deck.slides[9].simplified)
+
+    let diagram = ref deck.slides[3]
+    Swag.require(not diagram.simplified)
+    var octagons = 0_u32
+    var callouts = 0_u32
+    var lines    = 0_u32
+    for shape in diagram.shapes
+    {
+        octagons += shape.octagon ? 1 : 0
+        callouts += shape.wedgeRectCallout ? 1 : 0
+        lines    += shape.lineShape ? 1 : 0
+    }
+
+    Swag.require(octagons >= 20 and callouts == 2 and lines == 4)
+    Swag.require(Utf8.contains(diagram.canvasHtml(deck.width, deck.height), "clip-path:polygon"))
+    var hasBlankParagraphs = false
+    for shape in diagram.shapes where Utf8.contains(shape.plainText, "Finding groups of objects")
+    {
+        hasBlankParagraphs = Utf8.contains(shape.html, "&nbsp;")
+    }
+
+    Swag.require(hasBlankParagraphs)
 }
 
 
@@ -143,6 +165,8 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(theme.transformColor("FF0000", 100_000, true) == "FFFFFF")
     let tinted = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:tint val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
     Swag.require(tinted.fill == "90A0B0")
+    let alpha = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="50000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
+    Swag.require(alpha.fill == "90A0B0")
     var images: Package.ImageCatalog
     let shadedText = expect Pptx.SlideText.parse("""<p:sp><p:txBody><a:p><a:r><a:rPr><a:solidFill><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:solidFill></a:rPr><a:t>Shade</a:t></a:r></a:p></p:txBody></p:sp>""", ref images, ref theme, 960)
     Swag.require(Utf8.contains(shadedText.html, "color:#28415F;"))

@@ -143,7 +143,8 @@ impl SlidePage
 
                 if not shape.hidden
                 {
-                    result.simplified    = result.simplified or shape.unsupported
+                    result.simplified    = result.simplified or
+                                           (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
                     result.omittedImages += shape.omittedImages
                     result.shapes.add(shape)
                     if result.shapes.count > 2048
@@ -260,7 +261,8 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
-            if (not shape.positioned and not shape.html.isEmpty()) or shape.unsupported
+            if (not shape.positioned and not shape.html.isEmpty()) or
+               (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
             {
                 result.simplified = true
             }
@@ -293,7 +295,8 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
-            if (not shape.positioned and not shape.html.isEmpty()) or shape.unsupported
+            if (not shape.positioned and not shape.html.isEmpty()) or
+               (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
             {
                 result.simplified = true
             }
@@ -386,7 +389,7 @@ impl SlidePage
                                       bounds.height / height * 100)
             let fontPixels = cast(f32, Math.clamp(shape.fontSize, 100_u32, 40000)) / 100 * 96 / 72
             result += Format.toString("font-size:%{f4}vw;color:#%;", fontPixels / width * 100, shape.textColor)
-            if not shape.picture and not shape.connector and not shape.plainText.isEmpty()
+            if not shape.picture and not shape.connector and not shape.lineShape and not shape.plainText.isEmpty()
             {
                 let inset = shape.inset
                 result += Format.toString("padding:%{f4}vw %{f4}vw %{f4}vw %{f4}vw;",
@@ -396,12 +399,12 @@ impl SlidePage
                                           inset.x / width * 100)
             }
 
-            if not shape.fill.isEmpty()
+            if not shape.fill.isEmpty() and not shape.wedgeRectCallout
             {
                 result += Format.toString("background-color:#%;", shape.fill)
             }
 
-            if shape.connector
+            if shape.connector or shape.lineShape
             {
                 if not shape.line.isEmpty()
                 {
@@ -432,7 +435,7 @@ impl SlidePage
                     }
                 }
             }
-            else if not shape.line.isEmpty()
+            else if not shape.line.isEmpty() and not shape.wedgeRectCallout
             {
                 result += Format.toString("border:%{f4}vw solid #%;", shape.lineWidth / width * 100, shape.line)
             }
@@ -466,6 +469,10 @@ impl SlidePage
             else if shape.flowChartExtract
             {
                 result += "clip-path:polygon(0 0,100% 0,50% 100%);"
+            }
+            else if shape.octagon
+            {
+                result += "clip-path:polygon(29.3% 0,70.7% 0,100% 29.3%,100% 70.7%,70.7% 100%,29.3% 100%,0 70.7%,0 29.3%);"
             }
 
             if not shape.connector and (shape.rotation or shape.flipHorizontal or shape.flipVertical)
@@ -526,6 +533,49 @@ impl SlidePage
             }
 
             result += "\">"
+            if (shape.connector or shape.lineShape) and not shape.line.isEmpty()
+            {
+                let angle = Math.toDegrees(Math.atan2(shape.bounds.height, shape.bounds.width))
+                if shape.connectorReverse
+                {
+                    if shape.lineHead
+                    {
+                        result += Format.toString("<span style=\"position:absolute;right:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,-50%%) rotate(%{f2}deg)\"></span>",
+                                                  shape.line, 360 - angle)
+                    }
+
+                    if shape.lineTail
+                    {
+                        result += Format.toString("<span style=\"position:absolute;left:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,50%%) rotate(%{f2}deg)\"></span>",
+                                                  shape.line, 180 - angle)
+                    }
+                }
+                else
+                {
+                    if shape.lineHead
+                    {
+                        result += Format.toString("<span style=\"position:absolute;left:0;top:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(-50%%,-50%%) rotate(%{f2}deg)\"></span>",
+                                                  shape.line, 180 + angle)
+                    }
+
+                    if shape.lineTail
+                    {
+                        result += Format.toString("<span style=\"position:absolute;right:0;bottom:0;width:0.6vw;height:0.6vw;background:#%;clip-path:polygon(100%% 50%%,0 0,0 100%%);transform:translate(50%%,50%%) rotate(%{f2}deg)\"></span>",
+                                                  shape.line, angle)
+                    }
+                }
+            }
+
+            if shape.wedgeRectCallout
+            {
+                result += Format.toString("<div style=\"position:absolute;left:0;top:0;width:100%%;height:100%%;box-sizing:border-box;background-color:#%;border:%{f4}vw solid #%;clip-path:%;pointer-events:none\"></div><div style=\"position:relative;top:-18%%;z-index:1\">",
+                                          shape.fill,
+                                          shape.lineWidth / width * 100,
+                                          shape.line,
+                                          shape.calloutTailLeft ?
+                                          "polygon(0 0,100% 0,100% 80%,40% 80%,27% 100%,30% 80%,0 80%)" :
+                                          "polygon(0 0,100% 0,100% 80%,73% 80%,70% 100%,60% 80%,0 80%)")
+            }
             if shape.picture
             {
                 var image = shape.html
@@ -539,7 +589,19 @@ impl SlidePage
             }
             else
             {
-                result += shape.html
+                var html = shape.html
+                if shape.wedgeRectCallout
+                {
+                    // Reserve room for the callout tail so the final line stays inside its body.
+                    html.replace("font-size:2.7778vw", "font-size:2.0000vw")
+                }
+
+                result += html
+            }
+
+            if shape.wedgeRectCallout
+            {
+                result += "</div>"
             }
 
             result += "</div>"

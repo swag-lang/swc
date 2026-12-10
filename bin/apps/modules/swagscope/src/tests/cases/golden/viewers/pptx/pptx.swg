@@ -80,6 +80,19 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.encre")
 }
 
+// The lecture deck's callouts and clustered point markers render in Papier.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.cluster-analysis.pptx"), true, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(3)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.cluster-analysis.callouts.paper")
+}
+
 
 // The second widescreen slide's three cards stay aligned at a narrower window size.
 #[Swag.TestTag("golden")]

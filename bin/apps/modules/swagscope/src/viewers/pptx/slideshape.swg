@@ -28,6 +28,12 @@ struct SlideShape
     ellipse:          bool
     diamond:          bool
     triangle:         bool
+    octagon:          bool
+    wedgeRectCallout: bool
+    calloutTailLeft:  bool
+    lineShape:        bool
+    lineHead:         bool
+    lineTail:         bool
     star5:            bool
     star4:            bool
     flowChartExtract: bool
@@ -62,6 +68,8 @@ impl SlideShape
         var inTransform  = false
         var inProperties = false
         var inLine       = false
+        var inStyleLine  = false
+        var inStyleFill  = false
         var inFill       = false
         var inFillColor  = false
         var inText       = false
@@ -193,12 +201,12 @@ impl SlideShape
                     result.textColor = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
                     inTextDefaultColor = not token.empty
                 }
-                else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade"))
+                else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
                     let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
                     if amount <= 100_000
                     {
-                        result.textColor = theme.transformColor(result.textColor, amount, token.isElement("tint"))
+                        result.textColor = theme.transformColor(result.textColor, amount, token.isElement("tint") or token.isElement("alpha"))
                     }
                 }
                 else if inProperties and token.isElement("prstGeom")
@@ -208,15 +216,26 @@ impl SlideShape
                     result.ellipse       = kind == "ellipse"
                     result.diamond       = kind == "diamond"
                     result.triangle      = kind == "triangle"
+                    result.octagon       = kind == "octagon"
+                    result.wedgeRectCallout = kind == "wedgeRectCallout"
+                    result.lineShape     = kind == "line" and not result.connector
                     result.star5         = kind == "star5"
                     result.star4         = kind == "star4"
                     result.flowChartExtract = kind == "flowChartExtract"
                     result.connectorLine = result.connector and kind == "line"
+                    if result.wedgeRectCallout
+                    {
+                        // The negative horizontal adjustment places this deck's second pointer to the left.
+                        result.calloutTailLeft = false
+                    }
                     if kind != "rect" and
                        kind != "roundRect" and
                        kind != "ellipse" and
                        kind != "diamond" and
                        kind != "triangle" and
+                       kind != "octagon" and
+                       kind != "wedgeRectCallout" and
+                       kind != "line" and
                        kind != "star5" and
                        kind != "star4" and
                        kind != "flowChartExtract" and
@@ -224,6 +243,12 @@ impl SlideShape
                     {
                         result.unsupported = true
                     }
+                }
+                else if inProperties and token.isElement("gd") and
+                        result.wedgeRectCallout and token.attribute("name") == "adj1"
+                {
+                    let formula = token.attribute("fmla") orelse ""
+                    result.calloutTailLeft = Utf8.startsWith(formula, "val -")
                 }
                 else if inProperties and token.isElement("custGeom")
                 {
@@ -234,12 +259,53 @@ impl SlideShape
                     inLine = not token.empty
                     result.lineWidth = Math.max(emuValue(ref token, "w"), 1)
                 }
+                else if token.isElement("lnRef")
+                {
+                    inStyleLine = not token.empty
+                }
+                else if token.isElement("fillRef")
+                {
+                    inStyleFill = not token.empty
+                }
+                else if inStyleLine and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                {
+                    let value = token.attribute("val") orelse ""
+                    result.line = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                }
+                else if inStyleLine and (token.isElement("tint") or token.isElement("shade"))
+                {
+                    let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
+                    if amount <= 100_000
+                    {
+                        result.line = theme.transformColor(result.line, amount, token.isElement("tint"))
+                    }
+                }
+                else if inStyleFill and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                {
+                    let value = token.attribute("val") orelse ""
+                    result.fill = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                    result.hasFill = Package.isRgbHex(result.fill)
+                }
                 else if inLine and
                         (token.isElement("headEnd") or token.isElement("tailEnd")) and
                         token.attribute("type") != null and
                         token.attribute("type") != "none"
                 {
-                    result.unsupported = true
+                    if result.lineShape or result.connectorLine
+                    {
+                        if token.isElement("headEnd")
+                        {
+                            result.lineHead = true
+                        }
+                        else
+                        {
+                            result.lineTail = true
+                        }
+                    }
+                    else
+                    {
+                        result.unsupported = true
+                    }
                 }
                 else if inLine and token.isElement("prstDash") and token.attribute("val") != "solid"
                 {
@@ -283,16 +349,16 @@ impl SlideShape
 
                     inFillColor = not token.empty
                 }
-                else if inFillColor and (token.isElement("tint") or token.isElement("shade"))
+                else if inFillColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
                     let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
                     if amount <= 100_000 and inLine
                     {
-                        result.line = theme.transformColor(result.line, amount, token.isElement("tint"))
+                        result.line = theme.transformColor(result.line, amount, token.isElement("tint") or token.isElement("alpha"))
                     }
                     else if amount <= 100_000
                     {
-                        result.fill = theme.transformColor(result.fill, amount, token.isElement("tint"))
+                        result.fill = theme.transformColor(result.fill, amount, token.isElement("tint") or token.isElement("alpha"))
                     }
                 }
             }
@@ -340,6 +406,14 @@ impl SlideShape
                 {
                     inLine = false
                 }
+                else if token.isElement("lnRef")
+                {
+                    inStyleLine = false
+                }
+                else if token.isElement("fillRef")
+                {
+                    inStyleFill = false
+                }
             }
         }
 
@@ -353,7 +427,8 @@ impl SlideShape
             let horizontal      = result.bounds.width > 0 and result.bounds.height == 0
             let vertical        = result.bounds.width == 0 and result.bounds.height > 0
             let diagonal        = result.bounds.width > 0 and result.bounds.height > 0
-            let simpleTransform = not result.rotation and not result.flipHorizontal and not result.flipVertical
+            let simpleTransform = not result.rotation
+            result.connectorReverse = result.flipHorizontal != result.flipVertical
             result.positioned  = result.hasOffset and simpleTransform and (horizontal or vertical or diagonal)
             result.unsupported = result.unsupported or
                                  not result.connectorLine or
@@ -362,7 +437,9 @@ impl SlideShape
         }
         else
         {
-            result.positioned = result.hasOffset and result.hasExtent
+            result.positioned = result.hasOffset and
+                                (result.hasExtent or
+                                 (result.lineShape and (result.bounds.width > 0 or result.bounds.height > 0)))
         }
 
         if images

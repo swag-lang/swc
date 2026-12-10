@@ -140,6 +140,18 @@ using Core, Gui, Viewers
     Swag.require(flatDrawing.slides[1].simplified)
 }
 
+// LibreOffice's saved group wrappers retain absolute child bounds and can be flattened safely.
+#test
+{
+    let drawing = expect Odg.load(scopeTestDataPath("viewer.polygons-grouped.odg"))
+    Swag.require(drawing.slides.count == 1 and drawing.slides[0].title == "Free polygons")
+    Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 3)
+    Swag.require(drawing.slides[0].shapes[0].positioned and
+                 not drawing.slides[0].shapes[0].unsupported and
+                 drawing.slides[0].shapes[0].fill == "216a56" and
+                 drawing.slides[0].shapes[0].bounds.x > 0)
+}
+
 // Partial Draw ellipses are not shown as complete ellipses without an explicit fallback.
 #test
 {

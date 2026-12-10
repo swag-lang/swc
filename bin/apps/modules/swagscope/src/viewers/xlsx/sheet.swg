@@ -176,12 +176,13 @@ struct Sheet
     dataBars:         Array!{DataBar}
     visualRules:      Array!{VisualRule}
     hasDifferentialStyles: bool
-    hasPivotStyles:   bool
+    hasNamedStyles:   bool
     pivots:           Array!{SavedPivot}
     pivotBaseRows:    u32
     pivotExtraRows:   Array!{u32}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}
+    structuredTables: Array!{StructuredTable}
     defaultRowHeight: f32  = 20
     rowCount:         u32
     cells:            u64

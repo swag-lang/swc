@@ -359,9 +359,9 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let grid = unwrap panel.grid
     let sheet = unwrap grid.sheet
     let pivot = ref sheet.pivots[0]
-    Swag.require(sheet.hasPivotStyles and pivot.appearance.style.name == "ProjectPivot" and not pivot.appearance.style.limited)
+    Swag.require(sheet.hasNamedStyles and pivot.appearance.style.name == "ProjectPivot" and not pivot.appearance.style.limited)
     Swag.require(not sheet.cellAt({2, 1}))
-    let header = sheet.pivotLook({0, 0}, 0, grid.styles)
+    let header = sheet.namedLook({0, 0}, 0, grid.styles)
     Swag.require(header.font.bold and header.font.color == 0xFFFFFFFF and header.edges[0].width == 1 and not header.edges[1].width)
 
     grid.selectAddress({4, 2}, reveal: false)
@@ -385,8 +385,8 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let red = expect Xlsx.CellColors.parse("", ref theme)
     theme.colors[4] = "0000FF"
     let blue = expect Xlsx.CellColors.parse("", ref theme)
-    var first: Xlsx.PivotStyleCatalog
-    var second: Xlsx.PivotStyleCatalog
+    var first: Xlsx.TableStyleCatalog
+    var second: Xlsx.TableStyleCatalog
     let warm = first.resolve("PivotStyleLight16", ref red)
     let cool = second.resolve("PivotStyleLight16", ref blue)
     Swag.require(warm.name == "PivotStyleLight16" and warm.elements.count >= 6 and cool.elements.count == warm.elements.count)
@@ -401,6 +401,40 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 
     discard first.resolve("PivotStyleLight16", ref red)
     Swag.require(checked and first.styles.count == 1 and second.styles.count == 1)
+}
+
+// A built-in regular table style needs no filter element and extends into sparse cells.
+#test
+{
+    let parts: [5] PivotFixturePart = [
+        {part: "xl/workbook.xml", source: "<workbook><sheets><sheet name='Report' id='s'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/report.xml'/></Relationships>"},
+        {part: "xl/worksheets/report.xml", source: "<worksheet><sheetData><row r='2'><c r='A2' t='inlineStr'><is><t>FY</t></is></c></row></sheetData><tableParts><tablePart id='t'/></tableParts></worksheet>"},
+        {part: "xl/worksheets/_rels/report.xml.rels", source: "<Relationships><Relationship Id='t' Type='local/table' Target='../tables/report.xml'/></Relationships>"},
+        {part: "xl/tables/report.xml", source: "<table ref='A2:B5' totalsRowCount='1'><tableStyleInfo name='TableStyleDark11' showRowStripes='1'/></table>"}]
+    let path = writePivotFixture(parts)
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap panel.grid
+    let sheet = unwrap grid.sheet
+    Swag.require(sheet.hasNamedStyles and sheet.structuredTables.count == 1 and sheet.tableFilters.isEmpty())
+    let style = ref sheet.structuredTables[0].style
+    Swag.require(style.name == "TableStyleDark11" and style.elements.count == 7)
+    let header = sheet.namedLook({1, 1}, 0, grid.styles)
+    let stripe = sheet.namedLook({2, 1}, 0, grid.styles)
+    let body = sheet.namedLook({3, 1}, 0, grid.styles)
+    let total = sheet.namedLook({4, 1}, 0, grid.styles)
+    Swag.require(header.font.color == 0xFFFFFFFF and header.fill != body.fill)
+    Swag.require(stripe.fill != body.fill and total.fill == body.fill and total.edges[2].width > 0)
+
+    grid.selectAddress({0, 0}, reveal: false)
+    let frame = host.render(window)
+    let rect = grid.cellRect({1, 1}, {1, 1})
+    let point = grid.localToSurface(Math.Point{rect.right() - 3, rect.y + 3})
+    Swag.require(frame.pixelColor(cast(s32, point.x), cast(s32, point.y)).argb == header.fill)
 }
 
 // Calc stores the measure as references into shared numeric items. The grand average is weighted.

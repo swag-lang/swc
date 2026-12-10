@@ -127,12 +127,19 @@ impl Sheet
                     if not resolvedTables.contains(path)
                     {
                         resolvedTables.add(path)
-                        var filter = catch .readTableFilter(parts, path) orelse {}
-                        if filter.enabled
+                        var table = catch .readStructuredTable(parts, path) orelse {}
+                        if table.filter.enabled
                         {
-                            columnCount = Math.max(columnCount, filter.last.column + 1)
-                            .rowCount   = Math.max(.rowCount, filter.last.row + 1)
-                            .tableFilters.add(#move filter)
+                            columnCount = Math.max(columnCount, table.filter.last.column + 1)
+                            .rowCount   = Math.max(.rowCount, table.filter.last.row + 1)
+                            .tableFilters.add(#move table.filter)
+                        }
+
+                        if not table.styled.style.name.isEmpty()
+                        {
+                            columnCount = Math.max(columnCount, table.styled.range.last.column + 1)
+                            .rowCount   = Math.max(.rowCount, table.styled.range.last.row + 1)
+                            .structuredTables.add(#move table.styled)
                         }
                     }
 

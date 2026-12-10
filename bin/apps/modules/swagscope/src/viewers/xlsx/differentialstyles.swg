@@ -11,7 +11,7 @@ struct DifferentialStyle
     italic:    s8 = -1
     strike:    s8 = -1
     underline: s8 = -1
-    edges:     [4] CellEdge
+    edges:     [6] CellEdge     // Left, right, top, bottom, inside vertical and inside horizontal.
     format:    NumberFormat
     limited:   bool
 }
@@ -114,11 +114,15 @@ func readDifferentialStyles(source: string, colors: *const CellColors)->Array!{D
                 else
                 {
                     side = token.isElement("left") ? 0 : token.isElement("right") ? 1 :
-                           token.isElement("top") ? 2 : token.isElement("bottom") ? 3 : -1
+                           token.isElement("top") ? 2 : token.isElement("bottom") ? 3 :
+                           token.isElement("vertical") ? 4 : token.isElement("horizontal") ? 5 : -1
                     let kind = token.attribute("style") orelse "none"
-                    if side >= 0 and kind == "thin"
+                    if side >= 0
                     {
-                        style.edges[cast(u32, side)] = CellEdge{color: 0xFF000000, width: 1}
+                        if not style.edges[cast(u32, side)].readStyle(kind)
+                        {
+                            style.limited = true
+                        }
                     }
                     else if kind != "none"
                     {
@@ -195,7 +199,7 @@ impl DifferentialStyle
 
     mtd const applyEdges(look: *CellLook)
     {
-        for edge, index in .edges where edge.width > 0
+        for edge, index in .edges where index < look.edges.count and edge.width > 0
         {
             look.edges[index] = edge
         }

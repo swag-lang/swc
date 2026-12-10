@@ -76,6 +76,60 @@ struct CellEdge
     doubleLine: bool
 }
 
+impl CellEdge
+{
+    mtd readStyle(kind: string)->bool
+    {
+        deref me = {}
+        switch kind
+        {
+        case "none":
+            .width = 0
+
+        case "hair":
+            .width = 0.5
+
+        case "thin":
+            .width = 1
+
+        case "medium":
+            .width = 2
+
+        case "thick":
+            .width = 3
+
+        case "double":
+            .width      = 1
+            .doubleLine = true
+
+        case "dotted":
+            .width = 1
+            .dash  = .Dot
+
+        case "dashed":
+            .width = 1
+            .dash  = .Dash
+
+        case "mediumDashed":
+            .width = 2
+            .dash  = .Dash
+
+        case "dashDot":
+            .width = 1
+            .dash  = .DashDot
+
+        case "mediumDashDot":
+            .width = 2
+            .dash  = .DashDot
+
+        default:
+            return false
+        }
+
+        return true
+    }
+}
+
 struct CellAlignment
 {
     horizontal: CellHorizontal

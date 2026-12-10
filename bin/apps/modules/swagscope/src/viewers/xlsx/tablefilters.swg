@@ -3,6 +3,24 @@
 
 using Core
 
+struct StructuredTable
+{
+    range:       MergedCells
+    style:       TableStyleDefinition
+    headerRows:  u32 = 1
+    totalRows:   u32
+    firstColumn: bool
+    lastColumn:  bool
+    rowBands:    bool
+    columnBands: bool
+}
+
+struct StructuredTablePart
+{
+    filter: WorksheetFilter
+    styled: StructuredTable
+}
+
 impl Sheet
 {
     mtd filterAt(header: Address)->maybe *WorksheetFilter
@@ -50,11 +68,12 @@ impl Sheet
         return false
     }
 
-    mtd readTableFilter(parts: *const Package.PartReader, path: string)->WorksheetFilter fail
+    mtd readStructuredTable(parts: *const Package.PartReader, path: string)->StructuredTablePart fail
     {
         let source = try parts.text(path)
         var scan   = Package.Scanner.create(source)
         var token: Package.Token
+        var result: #returntype
         while scan.next(ref token)
         {
             if token.kind == .Text
@@ -64,20 +83,44 @@ impl Sheet
 
             if token.kind != .Start or not token.isElement("table")
             {
-                return {}
+                return result
             }
 
             break
         }
 
+        result.styled.range = catch conditionalRange(token.attribute("ref") orelse "") orelse MergedCells{first: {Swag.U32.Max, 0}}
+        result.styled.headerRows = catch StrConv.toU32(token.attribute("headerRowCount") orelse "1") orelse Swag.U32.Max
+        result.styled.totalRows  = catch StrConv.toU32(token.attribute("totalsRowCount") orelse "0") orelse Swag.U32.Max
+        let validRange = result.styled.range.last.row >= result.styled.range.first.row
+        let height = validRange ? result.styled.range.last.row - result.styled.range.first.row + 1 : 0
+        let valid = validRange and result.styled.headerRows <= height and result.styled.totalRows <= height - result.styled.headerRows
+
         while scan.next(ref token)
         {
-            if token.kind == .Start and token.isElement("autoFilter")
+            if token.kind != .Start
             {
-                return .readFilter(ref scan, ref token)
+                continue
+            }
+
+            if token.isElement("autoFilter")
+            {
+                result.filter = .readFilter(ref scan, ref token)
+            }
+            else if valid and token.isElement("tableStyleInfo")
+            {
+                let first = token.attribute("showFirstColumn")
+                let last  = token.attribute("showLastColumn")
+                let rows  = token.attribute("showRowStripes")
+                let cols  = token.attribute("showColumnStripes")
+                result.styled.style.name  = token.attribute("name") orelse ""
+                result.styled.firstColumn = first == "1" or first == "true"
+                result.styled.lastColumn  = last == "1" or last == "true"
+                result.styled.rowBands    = rows == "1" or rows == "true"
+                result.styled.columnBands = cols == "1" or cols == "true"
             }
         }
 
-        return {}
+        return result
     }
 }

@@ -240,3 +240,30 @@ using Core, Pixel
     Swag.require(count > 0 and rightmost < client.width and bottommost < client.height and
                  rightmost <= page.right() and bottommost <= page.bottom())
 }
+
+// A real pointer click on a zoomed, panned link still reaches the authored destination.
+#test
+{
+    let source = "<html><head><style>body{margin:0}a{display:block;width:60px;height:30px}</style></head><body><a id='target' href='#next'>Open</a><p id='next' style='margin-top:400px'>Next</p></body></html>"
+    var host: Testing.HeadlessHost
+    host.setup(500, 300)
+    let view = HtmlView.createText(ref host.root, source)
+    view.resize(500, 300)
+    view.applyLayout()
+    view.rebuild()
+    Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
+    view.scroll.setScrollPos(40, 20)
+
+    var activated: String
+    view.linkHandler = func|activated = ref activated|(_, url)->bool
+    {
+        deref activated = url
+        return true
+    }
+    let box = view.layout.constBox(view.boxOfNode(view.elementById("target"))).rect
+    let localPoint = view.fixedViewportTransform().transformPoint(Math.Point{box.horzCenter(), box.vertCenter()})
+    var screenPoint = view.canvas.localToSurface(localPoint)
+    view.surface!.surfaceToScreen(ref screenPoint)
+    host.click(screenPoint)
+    Swag.require(activated == "#next")
+}

@@ -66,7 +66,8 @@ EPUB book navigation, layout, and reading position.
   Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
   reflowable chapters keep the existing typography zoom. The document point at the center remains
   stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements
-  remain clipped to the fixed CSS page after zoom and pan.
+  remain clipped to the fixed CSS page after zoom and pan, and pointer hit testing still activates
+  a link at the transformed document point.
   The HTML renderer recognizes the CSS `background-image` property but currently paints no image
   from that property, so fixed-layout EPUB pages that rely on a full-page CSS background remain a
   known rendering gap. Inline and external `<img>` coverage does not cover that case.

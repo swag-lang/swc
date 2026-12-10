@@ -768,8 +768,9 @@ func writeFrameWhileBorrowed(seed: u64)->u64
 SWC_TEST_END()
 
 // A function that calls nothing and keeps no write check cannot reach anything that would judge
-// the borrows of its value parameters, so it registers none. One that calls another function
-// keeps them: the callee could write the borrowed storage.
+// the borrows of its value parameters, so it registers none. One that calls a function that writes
+// visible memory keeps them: the callee could write the borrowed storage. A call to a function that
+// writes nothing visible leaves them unregistered too.
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroDropsUnobservedBorrows)
 {
     constexpr std::string_view SOURCE = R"(#global private
@@ -778,14 +779,27 @@ struct Pair { first, second: u64 }
 #[Swag.NoInline]
 func readPair(value: Pair)->u64 => value.first + value.second
 
+var g_touched: u64
+
 #[Swag.NoInline]
-func readThroughCall(value: Pair)->u64 => readPair(value) + value.first
+func touch()->u64
+{
+    g_touched += 1
+    return g_touched
+}
+
+#[Swag.NoInline]
+func readThroughCall(value: Pair)->u64 => touch() + value.first
+
+#[Swag.NoInline]
+func readThroughReader(value: Pair)->u64 => readPair(value) + value.first
 
 #run
 {
     let pair = Pair{2, 3}
     Swag.assert(readPair(pair) == 5)
-    Swag.assert(readThroughCall(pair) == 7)
+    Swag.assert(readThroughCall(pair) == 3)
+    Swag.assert(readThroughReader(pair) == 7)
 }
 )";
 
@@ -794,15 +808,16 @@ func readThroughCall(value: Pair)->u64 => readPair(value) + value.first
     fs::remove_all(directory, ec);
 
     PrintMicroRun          run;
-    const std::string_view requests[] = {"readPair", "readThroughCall"};
+    const std::string_view requests[] = {"readPair", "readThroughCall", "readThroughReader"};
     SWC_RESULT(runPrintMicro(ctx, run, directory, SOURCE, "devmode", requests));
     fs::remove_all(directory, ec);
 
-    const size_t reader = occurrencesInListing(run.output, "readPair", "__valueBorrowEnter");
-    const size_t caller = occurrencesInListing(run.output, "readThroughCall", "__valueBorrowEnter");
-    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || reader != 0 || caller == 0 || caller == SIZE_MAX)
+    const size_t reader      = occurrencesInListing(run.output, "readPair", "__valueBorrowEnter");
+    const size_t caller      = occurrencesInListing(run.output, "readThroughCall", "__valueBorrowEnter");
+    const size_t readerCalls = occurrencesInListing(run.output, "readThroughReader", "__valueBorrowEnter");
+    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || reader != 0 || readerCalls != 0 || caller == 0 || caller == SIZE_MAX)
     {
-        std::println(stderr, "[print micro unobserved borrows] reader {}, caller {}\n{}", reader, caller, run.output);
+        std::println(stderr, "[print micro unobserved borrows] reader {}, caller {}, reader caller {}\n{}", reader, caller, readerCalls, run.output);
         return Result::Error;
     }
 }

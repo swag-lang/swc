@@ -10,6 +10,7 @@ struct SlidePage
     notesHtml:        String
     title:            String
     background:       String
+    hidden:           bool
     simplified:       bool
     omittedImages:    u64
     showMasterShapes: bool = true
@@ -41,6 +42,7 @@ impl SlidePage
                 if token.isElement("sld")
                 {
                     result.showMasterShapes = token.attribute("showMasterSp") != "0" and token.attribute("showMasterSp") != "false"
+                    result.hidden = token.attribute("show") == "0" or token.attribute("show") == "false"
                 }
 
                 if token.isElement("grpSp")

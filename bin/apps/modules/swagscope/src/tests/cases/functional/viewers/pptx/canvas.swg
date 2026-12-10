@@ -59,7 +59,9 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.cluster-analysis.pptx"))
-    Swag.require(deck.slides.count == 97)
+    Swag.require(deck.slides.count == 95 and deck.hiddenSlides.count == 2)
+    Swag.require(Utf8.contains(deck.hiddenSlides[0].title, "Problems with Selecting Initial Points"))
+    Swag.require(Utf8.contains(deck.hiddenSlides[1].title, "Bisecting K-means"))
     Swag.require(Utf8.contains(deck.slides[8].title, "Notion of a Cluster"))
     Swag.require(Utf8.contains(deck.slides[8].readingHtml(), "How many clusters?"))
     var hasSerifCaption = false

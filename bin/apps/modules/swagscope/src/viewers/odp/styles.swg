@@ -11,6 +11,7 @@ struct Paint
     inset:          [4] f32
     mask:           u32
     centered:       Docx.FormatSwitch
+    textAlign:      String
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
@@ -47,6 +48,11 @@ private impl Paint
             .centered = other.centered
         }
 
+        if other.textAlign.count
+        {
+            .textAlign = other.textAlign
+        }
+
         if other.showMaster != .Inherit
         {
             .showMaster = other.showMaster
@@ -73,6 +79,79 @@ private impl Paint
 
     mtd read(token: *const Package.Token)
     {
+        for name in ["marker-start", "marker-end"]
+        {
+            if let value = token.attribute(name)
+            {
+                if value != "none"
+                {
+                    .limited = true
+                }
+            }
+        }
+
+        for name in ["stroke-dash", "stroke-dash-name"]
+        {
+            if token.attribute(name) != null
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("shadow")
+        {
+            if value != "hidden"
+            {
+                .limited = true
+                for name in ["shadow-offset-x", "shadow-offset-y", "shadow-color", "shadow-blur"]
+                {
+                    if token.attribute(name) != null
+                    {
+                        .limited = true
+                    }
+                }
+            }
+        }
+
+        for name in ["opacity", "fill-opacity", "stroke-opacity"]
+        {
+            if let value = token.attribute(name)
+            {
+                if value != "100%" and value != "1"
+                {
+                    .limited = true
+                }
+            }
+        }
+
+        for name in ["transparency", "fill-transparency", "stroke-transparency"]
+        {
+            if let value = token.attribute(name)
+            {
+                if value != "0%" and value != "0"
+                {
+                    .limited = true
+                }
+            }
+        }
+
+        if let value = token.attribute("textarea-horizontal-align")
+        {
+            if value == "left" or
+               value == "right" or
+               value == "center" or
+               value == "justify" or
+               value == "start" or
+               value == "end"
+            {
+                .textAlign = value
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+
         if let value = token.attribute("background-objects-visible")
         {
             .showMaster = value == "false" ? .Off : .On

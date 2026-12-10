@@ -574,7 +574,7 @@ private impl VisualRule
         switch .kind
         {
         case .Differential:
-            return .expression.matches(address, .ranges[0].first, sheet)
+            return .expression.matches(address, .ranges[0].first, sheet, today)
         case .CellComparison:
             if .expression.isReference()
             {

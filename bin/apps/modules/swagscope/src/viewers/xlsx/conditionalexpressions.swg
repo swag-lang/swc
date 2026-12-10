@@ -10,6 +10,9 @@ private enum ConditionalExpressionKind
     OddRow
     Compare
     BooleanCell
+    CurrentMonth
+    NumberLiteral
+    TextLiteral
 }
 
 private struct ConditionalReference
@@ -19,13 +22,14 @@ private struct ConditionalReference
     fixedColumn: bool
 }
 
-struct ConditionalExpression
+private struct ConditionalPredicate
 {
     kind: ConditionalExpressionKind
     left: ConditionalReference
     right: ConditionalReference
     op: string = ""
     factor: f64 = 1
+    literal: String
 }
 
 private func conditionalReference(source: string)->ConditionalReference fail
@@ -62,22 +66,21 @@ private func conditionalReference(source: string)->ConditionalReference fail
     return result
 }
 
-// Compile bounded row parity, cached Boolean references and comparisons of cached values.
-func parseConditionalExpression(source: string)->ConditionalExpression
+private func parseConditionalPredicate(text: string)->ConditionalPredicate
 {
     var result: #returntype
-    if not source.count or source.count > 128
+    if Utf8.startsWith(text, "MONTH(")
     {
+        let closing = Utf8.indexOf(text, ')'_rune)
+        if closing != Swag.U64.Max and text[closing to] == ")=MONTH(TODAY())"
+        {
+            result.left = catch conditionalReference(text[6 until closing]) { return {}; }
+            result.kind = .CurrentMonth
+        }
+
         return result
     }
 
-    var formula: String
-    for byte in source where not Latin1.isSpace(byte)
-    {
-        formula += Latin1.toUpper(byte)
-    }
-
-    let text = formula.toString()
     switch text
     {
     case "MOD(ROW(),2)=0": result.kind = .EvenRow; return result
@@ -107,6 +110,22 @@ func parseConditionalExpression(source: string)->ConditionalExpression
         let right = text[end to]
         let scale = Utf8.indexOf(right, '*'_rune)
         result.left = catch conditionalReference(text[until at]) { return {}; }
+        let numeral = catch StrConv.toF64(right) orelse Swag.F64.NaN
+        if Math.isFinite(numeral)
+        {
+            result.kind = .NumberLiteral
+            result.factor = numeral
+            return result
+        }
+
+        if right.count >= 2 and right[0] == '"' and right[right.count - 1] == '"' and
+           not Utf8.contains(right[1 until right.count - 1], '"'_rune)
+        {
+            result.kind = .TextLiteral
+            result.literal = right[1 until right.count - 1]
+            return result
+        }
+
         result.right = catch conditionalReference(scale == Swag.U64.Max ? right : right[until scale]) { return {}; }
         if scale != Swag.U64.Max
         {
@@ -148,7 +167,7 @@ private func referencedCell(reference: ConditionalReference, address, anchor: Ad
     return sheet.cellAt({cast(u32, row), cast(u32, column)})
 }
 
-impl ConditionalExpression
+private impl ConditionalPredicate
 {
     mtd const valid()->bool => .kind != .None
 
@@ -179,7 +198,7 @@ impl ConditionalExpression
         return (op == "equal" and equal) or (op == "notEqual" and not equal)
     }
 
-    mtd const matches(address, anchor: Address, sheet: *const Sheet)->bool
+    mtd const matches(address, anchor: Address, sheet: *const Sheet, today: Time.DateTime)->bool
     {
         switch .kind
         {
@@ -194,9 +213,48 @@ impl ConditionalExpression
 
             return false
 
+        case .CurrentMonth:
+            if let cell = referencedCell(.left, address, anchor, sheet)
+            {
+                if cell.numeric
+                {
+                    let date = catch excelDate(Math.floor(cell.number), sheet.autoFilter.date1904) { return false; }
+                    let now = today.year ? today : Time.DateTime.now()
+                    return date.isValid() and date.month == now.month
+                }
+            }
+
+            return false
+
+        case .NumberLiteral:
+            if let cell = referencedCell(.left, address, anchor, sheet)
+            {
+                return cell.numeric and Math.isFinite(cell.number) and
+                       compareConditionalValues(.op, cell.number, .factor)
+            }
+
+            return false
+
+        case .TextLiteral:
+            if let cell = referencedCell(.left, address, anchor, sheet)
+            {
+                if not cell.numeric and not cell.boolean
+                {
+                    let equal = Utf8.compare(cell.text, .literal.toString(), .UnicodeNoCase) == 0
+                    return (.op == "equal" and equal) or (.op == "notEqual" and not equal)
+                }
+            }
+
+            return false
+
         case .Compare:
             let left = referencedCell(.left, address, anchor, sheet)
             let right = referencedCell(.right, address, anchor, sheet)
+            if left and left == right and .op == "equal" and .factor == 1
+            {
+                return true
+            }
+
             if not left or not right or not left.numeric or not right.numeric
             {
                 return false
@@ -205,5 +263,136 @@ impl ConditionalExpression
             let scaled = right.number * .factor
             return Math.isFinite(left.number) and Math.isFinite(scaled) and compareConditionalValues(.op, left.number, scaled)
         }
+    }
+}
+
+struct ConditionalExpression
+{
+    private terms: Array!{ConditionalPredicate}
+}
+
+// Compile at most four independent conditions. No evaluation of workbook formula cells is involved.
+func parseConditionalExpression(source: string)->ConditionalExpression
+{
+    var result: #returntype
+    if not source.count or source.count > 128
+    {
+        return result
+    }
+
+    var normalized: String
+    var quoted = false
+    for byte in source
+    {
+        if byte == '"'
+        {
+            quoted = not quoted
+        }
+
+        if quoted or not Latin1.isSpace(byte)
+        {
+            normalized += quoted ? byte : Latin1.toUpper(byte)
+        }
+    }
+
+    if quoted
+    {
+        return result
+    }
+
+    let text = normalized.toString()
+    if not Utf8.startsWith(text, "AND(")
+    {
+        let term = parseConditionalPredicate(text)
+        if term.valid()
+        {
+            result.terms.add(term)
+        }
+
+        return result
+    }
+
+    if text[text.count - 1] != ')'
+    {
+        return result
+    }
+
+    let arguments = text[4 until text.count - 1]
+    var depth = 0_s32
+    var start = 0_u64
+    for index in 0 until arguments.count + 1
+    {
+        if index < arguments.count
+        {
+            let byte = arguments[index]
+            if byte == '"'
+            {
+                quoted = not quoted
+            }
+
+            if quoted
+            {
+                continue
+            }
+
+            if byte == '('
+            {
+                depth += 1
+            }
+            else if byte == ')'
+            {
+                depth -= 1
+                if depth < 0
+                {
+                    return {}
+                }
+            }
+
+            if byte != ',' or depth != 0
+            {
+                continue
+            }
+        }
+
+        if depth or result.terms.count == 4
+        {
+            return {}
+        }
+
+        let term = parseConditionalPredicate(arguments[start until index])
+        if not term.valid()
+        {
+            return {}
+        }
+
+        result.terms.add(term)
+        start = index + 1
+    }
+
+    return result
+}
+
+impl ConditionalExpression
+{
+    mtd const valid()->bool => not .terms.isEmpty()
+
+    mtd const isReference()->bool => .terms.count == 1 and .terms[0].isReference()
+
+    mtd const matchesCellComparison(address, anchor: Address, sheet: *const Sheet, op: string)->bool
+    {
+        return .isReference() and .terms[0].matchesCellComparison(address, anchor, sheet, op)
+    }
+
+    mtd const matches(address, anchor: Address, sheet: *const Sheet, today: Time.DateTime)->bool
+    {
+        for ref term in .terms
+        {
+            if not term.matches(address, anchor, sheet, today)
+            {
+                return false
+            }
+        }
+
+        return .valid()
     }
 }

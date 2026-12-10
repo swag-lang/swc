@@ -91,7 +91,18 @@ using Core, Viewers
                    <row r='7'><c r='A7' t='inlineStr'><is><t>Produce</t></is></c><c r='B7' t='inlineStr'><is><t>42</t></is></c><c r='C7'><v>351</v></c><c r='D7'><v>20</v></c><c r='E7'><v>20</v></c><c r='G7'><v>200</v></c></row>
                    <row r='8'><c r='A8' t='inlineStr'><is><t>Grain</t></is></c><c r='B8'><v>42</v></c><c r='D8'><v>30</v></c><c r='E8'><v>30</v></c><c r='G8' t='inlineStr'><is><t>grain</t></is></c></row>
                    <row r='9'><c r='A9'><v>46370</v></c><c r='B9'><v>46370</v></c><c r='C9'><v>46401</v></c></row>
+                   <row r='10'><c r='A10'><v>39426</v></c><c r='B10' t='inlineStr'><is><t>Grain</t></is></c>
+                     <c r='C10' t='inlineStr'><is><t>Finland</t></is></c><c r='D10'><v>470</v></c></row>
+                   <row r='11'><c r='A11'><v>39426</v></c><c r='B11' t='inlineStr'><is><t>Produce</t></is></c>
+                     <c r='C11' t='inlineStr'><is><t>Finland</t></is></c><c r='D11'><v>470</v></c></row>
+                   <row r='12'><c r='A12'><v>39396</v></c><c r='B12' t='inlineStr'><is><t>Grain</t></is></c>
+                     <c r='C12' t='inlineStr'><is><t>Finland</t></is></c><c r='D12'><v>470</v></c></row>
+                   <row r='13'><c r='A13'><v>39426</v></c><c r='B13' t='inlineStr'><is><t>Grain</t></is></c>
+                     <c r='C13' t='inlineStr'><is><t>Finland</t></is></c><c r='D13'><v>500</v></c></row>
                  </sheetData>
+                 <conditionalFormatting sqref='C10:C13'><cfRule type='expression' dxfId='0' priority='1'>
+                   <formula>AND(C10=C10,B10=&quot;Grain&quot;,MONTH(A10)=MONTH(TODAY()),D10&lt;500)</formula>
+                 </cfRule></conditionalFormatting>
                  <conditionalFormatting sqref='A9'><cfRule type='timePeriod' timePeriod='thisMonth' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='B9'><cfRule type='timePeriod' timePeriod='lastMonth' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='C9'><cfRule type='timePeriod' timePeriod='nextMonth' dxfId='0' priority='1'/></conditionalFormatting>
@@ -125,7 +136,7 @@ using Core, Viewers
     let colors = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
-    Swag.require(sheet.visualRules.count == 13 and sheet.simplifiedStyles)
+    Swag.require(sheet.visualRules.count == 14 and sheet.simplifiedStyles)
 
     let cached = unwrap sheet.cellAt({3, 7})
     Swag.require(cached.boolean and not cached.numeric)
@@ -164,6 +175,12 @@ using Core, Viewers
     Swag.require(not sheet.conditionalVisual({8, 0}, 46370 - 365, december).fill)
     Swag.require(sheet.conditionalVisual({8, 1}, 46370, january).fill == 0xFFDCE6F1)
     Swag.require(sheet.conditionalVisual({8, 2}, 46401, december).fill == 0xFFDCE6F1)
+    Swag.require(sheet.conditionalVisual({9, 2}, Swag.F64.NaN, december).fill == 0xFFDCE6F1)
+    for row in 10 until 13
+    {
+        Swag.require(not sheet.conditionalVisual({row, 2}, Swag.F64.NaN, december).fill)
+    }
+
     sheet.autoFilter.date1904 = true
     Swag.require(sheet.conditionalVisual({8, 0}, 46370 - 1462, december).fill == 0xFFDCE6F1)
 }

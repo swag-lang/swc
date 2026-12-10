@@ -28,10 +28,13 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
   Cover named font matching, rectangular selection and sheet-qualified addresses with producer
   fixtures.
-  Cover day names (ddd/dddd) and date locale overrides. A Calc comparison of the same XLSX
-  shows serial 45292 as Monday, 1 January 2024, as lundi, 1 janvier 2024 with [$-40C],
-  and as Montag, 1 Januar 2024 with [$-407]. Scope currently displays the serial. Keep
-  unsupported codes explicit.
+  A Calc comparison verifies full weekday and month names for English, French ([$-40C])
+  and German ([$-407]). Cover localized abbreviations, additional workbook locales and
+  system long dates ([$-F800]). Calc displays Monday, January 1, 2024 for the latter
+  with English system settings while Scope displays serial 45292. Keep unsupported codes explicit.
+  Check the Normal font metrics used to convert column widths. In the locale fixture, width 28
+  measures about 228 pixels in Calc and 196 pixels in Scope at 100%. The French December date
+  fits in Calc and shows the overflow marker in Scope.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.

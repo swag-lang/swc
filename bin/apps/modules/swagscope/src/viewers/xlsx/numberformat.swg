@@ -39,6 +39,15 @@ private struct FormatToken
     literal: bool
 }
 
+private struct DecodedFormat
+{
+    items:           Array!{FormatToken}
+    negativeSection: bool
+    noMatch:         bool
+    valid:           bool
+    dateLocale:      string
+}
+
 private enum ConditionMatch
 {
     None
@@ -90,8 +99,6 @@ private func matchCondition(option: string, value: f64)->ConditionMatch
 
 private const ShortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-private const FullMonthNames = ["January", "February", "March", "April", "May", "June",
-                                "July", "August", "September", "October", "November", "December"]
 
 // A bounded, declarative Excel number format. Conditions compare only numeric scalars.
 struct NumberFormat
@@ -144,9 +151,9 @@ impl NumberFormat
     }
 
     // Splits only unquoted sections, then decodes literal and display-only format tokens.
-    private mtd const tokens(number: f64)->{items: Array!{FormatToken}, negativeSection: bool, noMatch: bool, valid: bool}
+    private mtd const tokens(number: f64)->DecodedFormat
     {
-        var result:   #returntype
+        var result = DecodedFormat{dateLocale: ""}
         let source  = .code.toString()
         var sections: Array!{string}
         var quoted  = false
@@ -312,8 +319,16 @@ impl NumberFormat
                     let symbol = dash == Swag.U64.Max ? option[1 to] : option[1 until dash]
                     if not symbol.count
                     {
-                        return result
-                    }     // Locale-specific long-date formats need a separate contract.
+                        switch option
+                        {
+                        case "$-409": result.dateLocale = "en-US"
+                        case "$-809": result.dateLocale = "en-GB"
+                        case "$-40C", "$-40c": result.dateLocale = "fr-FR"
+                        case "$-407": result.dateLocale = "de-DE"
+                        default: return result
+                        }
+                    }
+
                     for byte in symbol
                     {
                         result.items.add(FormatToken{byte, true})
@@ -344,10 +359,17 @@ impl NumberFormat
 
     mtd const format(stored: string, date1904 = false)->FormattedCell
     {
-        func dateText(items: [..] const FormatToken, number: f64, date1904: bool)->FormattedCell
+        func dateText(items: [..] const FormatToken, number: f64, date1904: bool, locale: string)->FormattedCell
         {
             var result: #returntype = {omitted: true}
             let date = catch excelDate(number, date1904) { return result; }
+            var localized: Globalization.DateTimeFormatInfo
+            if locale.count
+            {
+                localized = Globalization.CultureInfo.fromName(locale).dateTimeFormat
+            }
+
+            let english = not locale.count or Utf8.startsWith(locale, "en-")
             let totalSeconds = cast(u64, Math.round(number * 86400))
             let hour   = cast(u64, date.hour)
             let minute = cast(u64, date.minute)
@@ -434,6 +456,19 @@ impl NumberFormat
                     {
                         result.text += Format.toString("%{02}", date.day)
                     }
+                    else if count == 3 or count == 4
+                    {
+                        // Excel's weekday sequence includes the fictitious leap day of 1900.
+                        let epochDay = date1904 ? 5_u64 : 6_u64
+                        if count == 3 and not english
+                        {
+                            return result
+                        }
+
+                        let day = (totalSeconds / 86400 + epochDay) % 7
+                        let name = localized.dayNames[day]
+                        result.text += count == 3 ? name[0 until 3] : name
+                    }
                     else
                     {
                         return result
@@ -475,11 +510,16 @@ impl NumberFormat
                     }
                     else if count == 3
                     {
+                        if not english
+                        {
+                            return result
+                        }
+
                         result.text += ShortMonthNames[date.month - 1]
                     }
                     else if count == 4
                     {
-                        result.text += FullMonthNames[date.month - 1]
+                        result.text += localized.monthName(date.month)
                     }
                     else
                     {
@@ -618,8 +658,13 @@ impl NumberFormat
 
         if date
         {
-            let formatted = dateText(items, number, date1904)
+            let formatted = dateText(items, number, date1904, decoded.dateLocale)
             return formatted.omitted ? result : formatted
+        }
+
+        if decoded.dateLocale.count
+        {
+            return result
         }
 
         var first   = Swag.U64.Max

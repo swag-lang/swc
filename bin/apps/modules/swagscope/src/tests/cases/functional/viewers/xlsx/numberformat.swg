@@ -135,6 +135,16 @@ using Core, Viewers
     Swag.require(iso.format("1462").text == iso.format("0", true).text)
     Swag.require(iso.format("2958465").text == "9999-12-31")
     Swag.require(iso.format("2957003", true).text == "9999-12-31")
+    let weekday = Xlsx.NumberFormat{String.from("dddd, d mmmm yyyy")}
+    Swag.require(weekday.format("45292").text == "Monday, 1 January 2024")
+    Swag.require(weekday.format("61").text == "Thursday, 1 March 1900")
+    Swag.require(weekday.format("0", true).text == "Friday, 1 January 1904")
+    let frenchWeekday = Xlsx.NumberFormat{String.from("[$-40C]dddd, d mmmm yyyy")}
+    Swag.require(frenchWeekday.format("45292").text == "lundi, 1 janvier 2024")
+    let germanWeekday = Xlsx.NumberFormat{String.from("[$-407]dddd, d mmmm yyyy")}
+    Swag.require(germanWeekday.format("45292").text == "Montag, 1 Januar 2024")
+    let shortWeekday = Xlsx.NumberFormat{String.from("ddd")}
+    Swag.require(shortWeekday.format("45651").text == "Wed")
     let day = Xlsx.NumberFormat{String.from("d-mmm-yyyy")}.format("45292")
     Swag.require(not day.omitted and day.text == "1-Jan-2024")
 }

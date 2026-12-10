@@ -573,10 +573,15 @@ impl Sheet
 
 impl Grid
 {
-    mtd filterButtonRect(address: Address)->Math.Rectangle
+    mtd const hasFilterControl(address: Address)->bool
     {
         let sheet = .sheet
-        if not sheet or not sheet.filterAt(address)
+        return sheet and (sheet.filterAt(address) != null or sheet.pivotFilterAt(address) != Swag.U64.Max)
+    }
+
+    mtd filterButtonRect(address: Address)->Math.Rectangle
+    {
+        if not .hasFilterControl(address)
         {
             return {}
         }
@@ -595,53 +600,121 @@ impl Grid
         {
             .paintFilterRange(painter, data, range)
         }
+
+        for ref pivot in sheet.pivots where not pivot.groups.isEmpty() and not sheet.filterAt(pivot.filterHeader)
+        {
+            .paintFilterButton(painter, data, pivot.filterHeader, pivot.selected != Swag.U32.Max)
+        }
     }
 
     private mtd paintFilterRange(painter: *Painter, data: Math.Rectangle, range: *const WorksheetFilter)
     {
-        let sheet = unwrap .sheet
         if not range.enabled
         {
             return
         }
 
-        let splitX = data.x + .frozenWidth()
-        let splitY = data.y + cast(f32, .frozenOffset())
-        let top    = range.first.row < sheet.frozenRows ? data.y : splitY
-        let bottom = range.first.row < sheet.frozenRows ? splitY : data.bottom()
-        let row    = .cellRect(range.first, range.first)
-        if row.height <= 0 or row.bottom() <= top or row.y >= bottom
+        let row = .cellRect(range.first, range.first)
+        if row.height <= 0 or row.bottom() <= data.y or row.y >= data.bottom()
         {
             return
         }
 
         for column in range.first.column until range.last.column + 1
         {
-            let frozen = .frozenColumn(column)
-            let left   = frozen ? data.x : splitX
-            let right  = frozen ? splitX : data.right()
-            let pane   = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
-            let address = Address{range.first.row, column}
-            let button  = .filterButtonRect(address)
-            if button.width < 5 or not pane.intersects(button)
-            {
-                continue
-            }
+            .paintFilterButton(painter, data, {range.first.row, column}, range.active(column))
+        }
+    }
 
-            var ground: Color = Argb.White
-            if let cell = sheet.cellAt(address)
-            {
-                let fill = .styles.look(cell.style).fill
-                if fill
-                {
-                    ground = Color.fromArgb(fill)
-                }
-            }
+    private mtd paintFilterButton(painter: *Painter, data: Math.Rectangle, address: Address, applied: bool)
+    {
+        let sheet  = unwrap .sheet
+        let splitX = data.x + .frozenWidth()
+        let splitY = data.y + cast(f32, .frozenOffset())
+        let top    = address.row < sheet.frozenRows ? data.y : splitY
+        let bottom = address.row < sheet.frozenRows ? splitY : data.bottom()
+        let frozen = .frozenColumn(address.column)
+        let left   = frozen ? data.x : splitX
+        let right  = frozen ? splitX : data.right()
+        let pane   = Math.Rectangle.intersect(data, {left, top, right - left, bottom - top})
+        let button = .filterButtonRect(address)
+        if button.width < 5 or not pane.intersects(button)
+        {
+            return
+        }
 
-            let hot = .filterHot and .hovered.row == address.row and .hovered.column == address.column
-            painter.pushClippingRect(pane)
-            ComboBox.paintCompactDropDown(.theme(), painter, button, ground, hot, range.active(column))
-            painter.popClippingRect()
+        var ground: Color = Argb.White
+        if let cell = sheet.cellAt(address)
+        {
+            let fill = .styles.look(cell.style).fill
+            if fill
+            {
+                ground = Color.fromArgb(fill)
+            }
+        }
+
+        let hot = .filterHot and .hovered.row == address.row and .hovered.column == address.column
+        painter.pushClippingRect(pane)
+        ComboBox.paintCompactDropDown(.theme(), painter, button, ground, hot, applied)
+        painter.popClippingRect()
+    }
+
+    mtd editHeaderFilter(address: Address)
+    {
+        let sheet = unwrap .sheet
+        if sheet.filterAt(address)
+        {
+            .editColumnFilter(address)
+            return
+        }
+
+        let index = sheet.pivotFilterAt(address)
+        if index != Swag.U64.Max
+        {
+            .editPivotFilter(index)
+        }
+    }
+
+    mtd createPivotFilterMenu(index: u64)->*MenuCtrl
+    {
+        let sheet = unwrap .sheet
+        let pivot = ref sheet.pivots[index]
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        menu.addLabel(pivot.rows[0])
+        menu.addRadioItem(texts().ui_AllPivotGroups, Format.toString("%", Swag.U32.Max), checked: pivot.selected == Swag.U32.Max)
+        for _, group in pivot.groups
+        {
+            let label = pivot.groupLabel(sheet, cast(u32, group))
+            if label.count
+            {
+                menu.addRadioItem(label, Format.toString("%", group), checked: pivot.selected == group)
+            }
+        }
+
+        return menu
+    }
+
+    private mtd editPivotFilter(index: u64)
+    {
+        let header = .sheet!.pivots[index].filterHeader
+        let button = .filterButtonRect(header)
+        let below  = .localToSurface(Math.Point{button.x, button.bottom() + 1})
+        let result = .createPivotFilterMenu(index).doModal(below, autoDestroy: true, dispatchCommand: false)
+        if result
+        {
+            let group = catch StrConv.toU32(result) { return; }
+            .applyPivotGroup(index, group)
+        }
+    }
+
+    mtd applyPivotGroup(index: u64, group: u32)
+    {
+        let sheet = unwrap .sheet
+        if sheet.setPivotGroup(index, group)
+        {
+            .selectAddress(sheet.pivots[index].filterHeader)
+            .invalidate()
+            .sigFilterChanged.call(me)
         }
     }
 

@@ -741,7 +741,7 @@ impl Grid
             }
         }
 
-        let reserved = filterHeader or (row and sheet.filterAt({row.index, cell.column}) != null)
+        let reserved = filterHeader or (row and .hasFilterControl({row.index, cell.column}))
         if reserved
         {
             if rect.height >= FilterControlWidth * 2
@@ -1207,7 +1207,7 @@ impl IWnd for Grid
             {
                 if .filterButtonRect(hit.address).contains(local)
                 {
-                    .editColumnFilter(hit.address)
+                    .editHeaderFilter(hit.address)
                     return
                 }
 
@@ -1237,7 +1237,7 @@ impl IWnd for Grid
             }
 
             let filterHot = hit.found and .filterButtonRect(hit.address).contains(local)
-            if filterHot != .filterHot or (filterHot and hit.address.column != .hovered.column)
+            if filterHot != .filterHot or (filterHot and (hit.address.column != .hovered.column or hit.address.row != .hovered.row))
             {
                 .filterHot = filterHot
                 .invalidate()
@@ -1280,9 +1280,9 @@ impl IWnd for Grid
             return
         }
 
-        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .sheet!.filterAt(.selected)
+        if evt.modifiers == .Alt and evt.key == .Down and .hasSelection and .hasFilterControl(.selected)
         {
-            .editColumnFilter(.selected)
+            .editHeaderFilter(.selected)
             return
         }
 
@@ -1581,7 +1581,7 @@ impl IWnd for Grid
                     for ref cell in sheet.rows[index].cells where cell.column < sheet.frozenColumns and cell.merge == Swag.U32.Max
                     {
                         let address = Address{row, cell.column}
-                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: sheet.filterAt(address) != null, addressRow: address.row)
+                        .drawCell(painter, .cellRect(address, address), cell, filterHeader: .hasFilterControl(address), addressRow: address.row)
                     }
                 }
 

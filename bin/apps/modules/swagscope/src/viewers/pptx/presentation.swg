@@ -13,6 +13,7 @@ private struct SlideReference
 struct Presentation
 {
     slides:        Array!{SlidePage}
+    hiddenSlides:  Array!{SlidePage}
     omittedImages: u64
     width:         f32 = 960
     height:        f32 = 720
@@ -151,7 +152,15 @@ impl Presentation
             }
 
             result.omittedImages += page.omittedImages
-            result.slides.add(page)
+            if page.hidden
+            {
+                result.hiddenSlides.add(page)
+            }
+            else
+            {
+                result.slides.add(page)
+            }
+
             if textBytes > 32 * 1024 * 1024
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}

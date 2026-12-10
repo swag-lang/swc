@@ -500,6 +500,14 @@ private impl Panel
         return result
     }
 
+    internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)
+    {
+        let address = .workbook.sheets[sheetIndex].pivots[pivotIndex].filterHeader
+        .showSheet(sheetIndex)
+        .revealCell(address)
+        .grid?.applyPivotGroup(pivotIndex, group)
+    }
+
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         if entries.results.prefix == .Line
@@ -547,7 +555,8 @@ private impl Panel
 
         for index in .visible
         {
-            for ref pivot in .workbook.sheets[index].pivots
+            let sheet = ref .workbook.sheets[index]
+            for ref pivot, pivotIndex in sheet.pivots
             {
                 let address = pivot.range.first
                 let entry = entries.add(Format.toString(texts().ui_GoToPivot, pivot.name), .GoTo,
@@ -559,6 +568,25 @@ private impl Panel
                 if entry
                 {
                     entry.lead = address.label()
+                }
+
+                for _, groupIndex in pivot.groups
+                {
+                    let group = cast(u32, groupIndex)
+                    let label = pivot.groupLabel(sheet, group)
+                    if label.count
+                    {
+                        let title = Format.toString(texts().ui_FocusPivotGroup, pivot.rows[0], label)
+                        entries.add(title, .Filter,
+                                    func|view = me, index, pivotIndex, group|() { view.setPivotGroup(index, pivotIndex, group) },
+                                    checked: pivot.selected == group)
+                    }
+                }
+
+                if pivot.selected != Swag.U32.Max
+                {
+                    entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter,
+                                func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
                 }
             }
         }

@@ -252,3 +252,11 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Scope reads linear gradients, explicit no-fill and no-outline styles, and inline text colors.
   In the feature demo this restores the authored light green background behind the equation.
   Equation structure, shape rotation and some drawing effects remain open.
+
+### app.scope.xlsx.021 — Lay out worksheet drawing equations
+
+- In Basic features of [LIBRE_OFFICE-128382-0.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/LIBRE_OFFICE-128382-0.xlsx), the equation under the green heading now displays its exponents and stacked factorial fractions.
+  Calc leaves the equation area blank on this file. Scope previously flattened the symbols into
+  a single text run.
+- The regression paints an exponent and a fraction from OOXML math markup. Standalone equations
+  support text, fractions and paired scripts. Other math structures and inline equations remain open.

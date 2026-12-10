@@ -6,6 +6,7 @@ using Core, Gui, Pixel
 struct WorksheetShape
 {
     text:        RichString
+    equation:    WorksheetMath
     fontName:    String
     size:        f32 = 11
     color:       u32 = 0xFF000000
@@ -184,6 +185,10 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
                     run.paletteIndex = result.textPalette(color)
                 }
             }
+            else if insideBody and token.isElement("oMath") and not token.empty
+            {
+                result.equation.read(ref scan)
+            }
             else if insideBody and token.isElement("t")
             {
                 insideText = not token.empty
@@ -224,7 +229,8 @@ func readWorksheetShape(source: string, theme: *const Package.OfficeTheme, links
         result.fontName = theme.minorFont
     }
 
-    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or not result.text.isEmpty()
+    result.present = result.fill != 0 or not result.gradient.stops.isEmpty() or result.line != 0 or
+                     not result.text.isEmpty() or not result.equation.isEmpty()
     return result
 }
 
@@ -252,7 +258,7 @@ impl WorksheetShape
     mtd const readingBytes()->u64
     {
         return #sizeof(WorksheetShape) + 2 * (.text.text.count + .fontName.count + .link.count + .textRuns * #sizeof(RichSpan)) +
-               .gradient.stops.count * #sizeof(GradientStop)
+               .gradient.stops.count * #sizeof(GradientStop) + .equation.retainedBytes()
     }
 
     mtd paint(painter: *Painter, rect: Math.Rectangle, theme: *Theme)
@@ -294,6 +300,13 @@ impl WorksheetShape
 
         if .text.isEmpty()
         {
+            if not .equation.isEmpty()
+            {
+                var box = rect
+                box.applyPadding(.inset)
+                let size = Math.clamp(.size, 1, 160) * 4 / 3
+                .equation.paint(painter, box, theme, size, Color.fromArgb(.color))
+            }
             return
         }
 

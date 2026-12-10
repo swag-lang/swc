@@ -98,8 +98,15 @@ private func matchCondition(option: string, value: f64)->ConditionMatch
     return negativeOnly ? .MatchedNegative : .Matched
 }
 
+private const ShortDayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 private const ShortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+private const FrenchShortDays = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."]
+private const FrenchShortMonths = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+                                   "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+private const GermanShortDays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+private const GermanShortMonths = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
+                                   "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
 // A bounded, declarative Excel number format. Conditions compare only numeric scalars.
 struct NumberFormat
@@ -371,7 +378,18 @@ impl NumberFormat
                 localized = Globalization.CultureInfo.fromName(locale).dateTimeFormat
             }
 
-            let english = not locale.count or Utf8.startsWith(locale, "en-")
+            var shortDays = ShortDayNames
+            var shortMonths = ShortMonthNames
+            switch locale
+            {
+            case "fr-FR":
+                shortDays = FrenchShortDays
+                shortMonths = FrenchShortMonths
+            case "de-DE":
+                shortDays = GermanShortDays
+                shortMonths = GermanShortMonths
+            }
+
             let totalSeconds = cast(u64, Math.round(number * 86400))
             let hour   = cast(u64, date.hour)
             let minute = cast(u64, date.minute)
@@ -462,14 +480,8 @@ impl NumberFormat
                     {
                         // Excel's weekday sequence includes the fictitious leap day of 1900.
                         let epochDay = date1904 ? 5_u64 : 6_u64
-                        if count == 3 and not english
-                        {
-                            return result
-                        }
-
                         let day = (totalSeconds / 86400 + epochDay) % 7
-                        let name = localized.dayNames[day]
-                        result.text += count == 3 ? name[0 until 3] : name
+                        result.text += count == 3 ? shortDays[day] : localized.dayNames[day]
                     }
                     else
                     {
@@ -512,12 +524,7 @@ impl NumberFormat
                     }
                     else if count == 3
                     {
-                        if not english
-                        {
-                            return result
-                        }
-
-                        result.text += ShortMonthNames[date.month - 1]
+                        result.text += shortMonths[date.month - 1]
                     }
                     else if count == 4
                     {

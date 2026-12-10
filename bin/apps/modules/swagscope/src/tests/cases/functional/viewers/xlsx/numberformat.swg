@@ -154,6 +154,10 @@ using Core, Viewers
 
     let emptyLongDate = Xlsx.NumberFormat{String.from("[$-F800]")}.format("45292")
     Swag.require(emptyLongDate.general and emptyLongDate.text == "45292")
+    let shortFrench = Xlsx.NumberFormat{String.from("[$-40C]ddd d mmm")}
+    Swag.require(shortFrench.format("45323").text == "jeu. 1 févr.")
+    let shortGerman = Xlsx.NumberFormat{String.from("[$-407]ddd d mmm")}
+    Swag.require(shortGerman.format("45352").text == "Fr 1 Mär")
     let shortWeekday = Xlsx.NumberFormat{String.from("ddd")}
     Swag.require(shortWeekday.format("45651").text == "Wed")
     let day = Xlsx.NumberFormat{String.from("d-mmm-yyyy")}.format("45292")

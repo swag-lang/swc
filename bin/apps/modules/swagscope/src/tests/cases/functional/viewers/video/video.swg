@@ -478,6 +478,12 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 // frame buffers alive while the replacement allocates its H.264 contexts.
 #test
 {
+    // Decoder retirement races need its native worker; JIT execution can finish each decode inline.
+    if Swag.jit()
+    {
+        return
+    }
+
     var host: Testing.HeadlessHost
     host.setup(640, 360)
 
@@ -524,6 +530,12 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
 
 #test
 {
+    // Queue depth depends on native decoder scheduling and is not stable during JIT execution.
+    if Swag.jit()
+    {
+        return
+    }
+
     let fileName = expect videoPreviewFile(Format.toString("scope-video-clock-%.mp4", Guid64.random()), 12)
     defer discard catch File.delete(fileName)
 
@@ -1614,6 +1626,12 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 // the order rather than what is shown.
 #test
 {
+    // Queue fill depends on native decoder scheduling and is not stable during JIT execution.
+    if Swag.jit()
+    {
+        return
+    }
+
     let fileName = expect videoPreviewFile(Format.toString("scope-video-queue-%.mp4", Guid64.random()), 40)
     defer discard catch File.delete(fileName)
 

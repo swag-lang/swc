@@ -38,13 +38,24 @@ internal func createMultipagePdfFixture(pageCount: u32)->String
 
 internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
 {
-    view.requestThumbnails()
-    while view.thumbnailTask.isPending()
+    for 32
     {
-        view.thumbnailTask.wait()
-        host.pump()
         view.requestThumbnails()
+        if view.thumbnailTask.isPending()
+        {
+            view.thumbnailTask.wait()
+        }
+
+        host.pump()
+        let range = view.gallery.visibleRange()
+        if range.first >= view.thumbnailStart and
+           range.end <= view.thumbnailStart + view.previewTextures.count
+        {
+            return
+        }
     }
+
+    Swag.require(false, "thumbnail batch never covered the gallery viewport")
 }
 
 // A long document can be browsed independently of the reading position. Only the visible

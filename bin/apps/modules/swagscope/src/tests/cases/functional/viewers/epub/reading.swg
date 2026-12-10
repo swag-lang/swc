@@ -164,7 +164,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
     Swag.require(panel.chapter == 1 and panel.steps.unit == .Chapter)
 }
 
-// Paged text locations survive search jumps and TOC navigation across spine chapters.
+// Paged text locations survive search, landmarks, and TOC visits across spine chapters.
 #test
 {
     var host: Testing.HeadlessHost
@@ -185,6 +185,13 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
     Swag.require(panel.isPaged() and panel.view.currentPage() == originalPage)
 
     panel.selectContents(2)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.isPaged())
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0 and panel.isPaged() and panel.view.currentPage() == originalPage)
+
+    panel.selectContents(3)
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1 and panel.isPaged())
     panel.goBack()

@@ -48,7 +48,9 @@ EPUB book navigation, layout, and reading position.
   reflowable chapters. Paged mode fragments ordinary block and inline text at line-box boundaries;
   tables, floats, positioned content, nested scrolling regions and oversized replacements stay in
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
-  and the EPUB stays read-only. Line-spacing control is still absent. The home now measures EPUB
+  and the EPUB stays read-only. Regression cases retain Paged positions through search, TOC and
+  landmark navigation, footnotes, and fixed-layout history visits. Line-spacing control is still
+  absent. The home now measures EPUB
   resume progress through [[Gui.HtmlView.readingProgress]], fixed pages contribute their chapter
   share, and paged resume points retain their page ordinal for display. Reopening restores the
   chapter, Flow/Paged mode and the app-owned source node, text offset and line fraction after

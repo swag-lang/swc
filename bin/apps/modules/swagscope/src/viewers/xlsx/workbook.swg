@@ -479,6 +479,7 @@ impl Workbook
                     colorsRead = true
                 }
 
+                sheet.visualRules = readVisualRules(source, ref barColors, ref sheet)
                 reference.dataBars = readDataBars(source, ref barColors)
                 hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
             }

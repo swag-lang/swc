@@ -38,19 +38,15 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
 
 
-### app.scope.xlsx.002 — Render conditional icon sets and color scales
+### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage
 
 - Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
-  has 18 sheets and 42 rules. Calc draws traffic lights in `Regional sales!B4:B11` and
-  `Regional sales2!B4:B11`. Scope displays the values without icons, including the three visible
-  sales rows on the saved filtered sheet. Calc also draws two-color scales in
-  `Category sales!C3:F22` and a three-color scale in `Category sales!G3:G22`, which remain
-  uncolored in Scope.
-- Next: read icon thresholds, color-scale stops and rule priority with the existing conditional
-  formatting infrastructure. Cover the saved filter interaction and the preceding
-  `stopIfTrue` rule in the same example.
-- Done when: both sheets match the authored icon and gradient rules with a focused fixture and
-  a comparison against Calc.
+  has 18 sheets and 42 rules. The Quarters sheet uses eight icon-set rules beyond the
+  traffic-light example in Regional sales. The Banded rows and Compare to totals sheets
+  use formula-based formatting rules.
+- Next: compare additional icon families, differential styles and formula-based conditions.
+  Report omitted rules while keeping arbitrary workbook formulas inert.
+- Done when: supported rules have focused fixtures and omitted rules are explicitly reported.
 
 ### app.scope.xlsx.003 — Expose saved pivot table controls
 

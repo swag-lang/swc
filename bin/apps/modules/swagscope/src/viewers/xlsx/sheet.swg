@@ -127,6 +127,7 @@ struct Sheet
     pictures:         Array!{WorksheetPicture}
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
+    visualRules:      Array!{VisualRule}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}
     defaultRowHeight: f32  = 20

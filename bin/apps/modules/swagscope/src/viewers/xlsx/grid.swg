@@ -563,6 +563,27 @@ impl Grid
             }
         }
 
+        if cell.numeric and not sheet.visualRules.isEmpty()
+        {
+            let visual = sheet.conditionalVisual({row ? row.index : addressRow, cell.column}, cell.number)
+            if visual.icon and rect.width >= 14 and rect.height >= 8
+            {
+                let radius = Math.min((rect.height - 2) / 2, 5)
+                let x = rect.x + radius + 3
+                let y = rect.vertCenter()
+                let color = Color.fromArgb(visual.icon)
+                painter.fillCircle(x, y, radius, color)
+                painter.drawCircle(x, y, radius, Color.lerpRgb(color, Argb.Black, visual.bordered ? 0.55 : 0.3))
+                rect.x += radius * 2 + 3
+                rect.width -= radius * 2 + 3
+            }
+
+            if not visual.showValue
+            {
+                return
+            }
+        }
+
         let look      = .styles.look(cell.style)
         let available = not reserved and textWidth >= 0 ? textWidth : rect.width
         let fontCache = painter.renderer().fontCache()
@@ -835,10 +856,16 @@ impl Grid
                                                           cell.column <= lastColumn and
                                                           cell.merge == Swag.U32.Max
                 {
-                    let look = .styles.look(cell.style)
-                    if look.fill
+                    var fill = .styles.look(cell.style).fill
+                    if cell.numeric and not sheet.visualRules.isEmpty()
                     {
-                        .paintSolidFill(painter, .cellRect({row, cell.column}, {row, cell.column}), look.fill)
+                        let visual = sheet.conditionalVisual({row, cell.column}, cell.number)
+                        fill = visual.fill ? visual.fill : fill
+                    }
+
+                    if fill
+                    {
+                        .paintSolidFill(painter, .cellRect({row, cell.column}, {row, cell.column}), fill)
                     }
                 }
             }

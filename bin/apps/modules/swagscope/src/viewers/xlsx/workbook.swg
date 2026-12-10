@@ -115,9 +115,10 @@ private func readSharedStrings(source: string)->Array!{String} fail
     return result
 }
 
-private func appendCell(result: *Sheet, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
+private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const Array!{String}, formats: *const CellFormats, style: u32, numeric = true, formula: string = "") fail
 {
-    var display: String
+    var display = value
+    var formatted: String
     let numericCell = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
@@ -135,31 +136,22 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
     }
     else if numericCell
     {
-        let formatted = try formats.format(value, style)
-        display = formatted.text
-        if formatted.omitted
+        var rendered = try formats.format(value, style)
+        formatted = #move rendered.text
+        display   = formatted
+        if rendered.omitted
         {
             result.omittedFormats += 1
         }
     }
-    else
-    {
-        display = value
-    }
-
-    var cell: Cell
-    cell.text    = #move display
-    cell.style   = style
-    cell.numeric = numericCell
-    cell.formula = formula
-    if cell.text.count > 1024 * 1024 or cell.formula.count > 64 * 1024
+    if display.count > 1024 * 1024 or formula.count > 64 * 1024
     {
         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
     }
 
     result.cells        += 1
-    result.readingBytes += cell.text.count + cell.formula.count + 80
-    for byte in cell.text
+    result.readingBytes += display.count + formula.count + 80
+    for byte in display
     {
         if byte == '&'_u8
         {
@@ -175,7 +167,8 @@ private func appendCell(result: *Sheet, value, kind: string, shared: *const Arra
         }
     }
 
-    result.rows.backPtr().cells.add(#move cell)
+    row.cells.add(Cell{column: column, text: result.storeCellString(display),
+                       formula: result.storeCellString(formula), style: style, numeric: numericCell})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const Array!{String}, formats: *const CellFormats, modelBudget: u64) fail
@@ -185,6 +178,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
     var hasRowStyle    = false
     var scan           = Package.Scanner.create(source)
     var token:   Package.Token
+    var row:     Row
     var inRow          = false
     var inCell         = false
     var inValue        = false
@@ -249,15 +243,14 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                     rowStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 }
 
-                var row: Row
-                row.index = cast(u32, rowNumber - 1)
-                result.rows.add(row)
+                row.index           = cast(u32, rowNumber - 1)
                 result.rowCount     = cast(u32, rowNumber)
                 result.readingBytes += 80
                 inRow               = true
                 nextColumn          = 0
                 if token.empty
                 {
+                    result.rows.add(row)
                     inRow = false
                 }
             }
@@ -297,8 +290,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
 
                 if token.empty
                 {
-                    try appendCell(result, "", "", shared, formats, style)
-                    result.rows.backPtr().cells.backPtr().column = cast(u32, nextColumn)
+                    try appendCell(result, ref row, cast(u32, nextColumn), "", "", shared, formats, style)
                     nextColumn += 1
                     inCell     = false
                 }
@@ -348,13 +340,16 @@ private func appendSheet(result: *Sheet, source: string, shared: *const Array!{S
                     }
                 }
 
-                try appendCell(result, value, kind, shared, formats, style, numeric: not hasFormula or hasCachedValue, formula: formula)
-                result.rows.backPtr().cells.backPtr().column = cast(u32, nextColumn)
+                try appendCell(result, ref row, cast(u32, nextColumn), value, kind, shared, formats, style,
+                               numeric: not hasFormula or hasCachedValue, formula: formula)
                 nextColumn += 1
                 inCell     = false
             }
             else if token.isElement("row")
             {
+                // A copied row stores the exact cell count. Reuse the growing buffer for parsing.
+                result.rows.add(row)
+                row.cells.clear()
                 inRow = false
             }
         }

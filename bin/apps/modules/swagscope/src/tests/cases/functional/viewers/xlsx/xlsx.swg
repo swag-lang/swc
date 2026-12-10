@@ -34,6 +34,25 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(workbook.sheets[0].readingHtml(), "Groceries"))
 }
 
+// The published Budget workbook supplies its own table style, independently of pivot defaults.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true)
+    let panel = assume cast(*Xlsx.Panel, window.currentView)
+    let grid = unwrap panel.grid
+    let sheet = unwrap grid.sheet
+    Swag.require(sheet.hasNamedStyles and sheet.structuredTables.count == 2 and sheet.tableFilters.count == 2)
+    let income = ref sheet.structuredTables[0]
+    Swag.require(income.style.name == "Simple Monthly Budget" and not income.style.limited)
+    Swag.require(income.range.first == Xlsx.Address{3, 1} and income.range.last == Xlsx.Address{6, 2})
+    let plain = grid.styles.look(0)
+    let styledHeader = sheet.namedLook({3, 1}, 0, grid.styles)
+    Swag.require(styledHeader.font.italic and styledHeader.edges[2].width == 2 and styledHeader.edges[3].width == 2)
+    let outside = sheet.namedLook({3, 0}, 0, grid.styles)
+    Swag.require(outside.font.color == plain.font.color and outside.edges[2].width == plain.edges[2].width)
+}
+
 // Inline strings need no shared-string table, and a skipped column stays empty.
 #test
 {

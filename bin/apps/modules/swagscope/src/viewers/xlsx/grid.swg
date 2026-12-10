@@ -636,7 +636,7 @@ impl Grid
         let cell = ref cells[position]
         let rect = .cellRect({row, cell.column}, {row, cell.column})
         let sheet = unwrap .sheet
-        let look = sheet.pivotLook({row, cell.column}, cell.style, .styles, includeFont: false)
+        let look = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
         if cell.numeric or not cell.text.count or look.alignment.horizontal != .Center or look.alignment.wrap or look.alignment.indent or look.hasBorder()
         {
             return rect
@@ -693,7 +693,7 @@ impl Grid
     {
         if neighbor
         {
-            let look = .sheet!.pivotLook({row, column}, neighbor.style, .styles, includeFont: false)
+            let look = .sheet!.namedLook({row, column}, neighbor.style, .styles, includeFont: false)
             return not neighbor.text.count and not neighbor.formula.count and
                    neighbor.merge == Swag.U32.Max and look.fill == fill and not look.hasBorder()
         }
@@ -779,7 +779,7 @@ impl Grid
             }
         }
 
-        var look = sheet.pivotLook(address, cell.style, .styles)
+        var look = sheet.namedLook(address, cell.style, .styles)
         var formatted: FormattedCell
         var hasFormat = false
         if let style = visual.style
@@ -964,7 +964,7 @@ impl Grid
     mtd differentialLook(address: Address, style: u32, number: f64)->CellLook
     {
         let sheet = unwrap .sheet
-        var look = sheet.pivotLook(address, style, .styles, includeFont: false)
+        var look = sheet.namedLook(address, style, .styles, includeFont: false)
         if not sheet.visualRules.isEmpty()
         {
             let visual = sheet.conditionalVisual(address, number)
@@ -1011,13 +1011,13 @@ impl Grid
                 cells    = stored.cells.toSlice()
             }
 
-            if sheet.hasDifferentialStyles or sheet.hasPivotStyles or (rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle))
+            if sheet.hasDifferentialStyles or sheet.hasNamedStyles or (rowStyle != 0 and (rowStyle != Swag.U32.Max or hasColumnStyle))
             {
                 var cellIndex = 0_u64
                 for column in firstColumn until lastColumn + 1
                 {
                     let style = rowStyle != Swag.U32.Max ? rowStyle : sheet.columns[column].style
-                    if not style and not sheet.hasDifferentialStyles and not sheet.hasPivotStyles
+                    if not style and not sheet.hasDifferentialStyles and not sheet.hasNamedStyles
                     {
                         continue
                     }
@@ -1104,7 +1104,7 @@ impl Grid
                                         range.first.column <= lastColumn
         {
             let rect = .cellRect(range.first, range.last)
-            let fill = sheet.pivotLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).fill
+            let fill = sheet.namedLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).fill
 
             if fill
             {
@@ -1130,7 +1130,7 @@ impl Grid
                                         range.last.column >= firstColumn and
                                         range.first.column <= lastColumn
         {
-            sheet.pivotLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).paintBorders(painter, .cellRect(range.first, range.last))
+            sheet.namedLook(range.first, sheet.styleAt(range.first), .styles, includeFont: false).paintBorders(painter, .cellRect(range.first, range.last))
         }
 
         var row = firstRow
@@ -1157,7 +1157,7 @@ impl Grid
                     }
 
                     let address = Address{row, cell.column}
-                    let look = sheet.hasDifferentialStyles or sheet.hasPivotStyles ? .differentialLook(address, cell.style, cell.numeric ? cell.number : Swag.F64.NaN) :
+                    let look = sheet.hasDifferentialStyles or sheet.hasNamedStyles ? .differentialLook(address, cell.style, cell.numeric ? cell.number : Swag.F64.NaN) :
                                                            .styles.look(cell.style)
                     look.paintBorders(painter, .cellRect(address, address), mask)
                 }
@@ -1410,7 +1410,7 @@ impl IWnd for Grid
                 {
                     let rect      = .cellRect({row, cell.column}, {row, cell.column})
                     var available = rect.width
-                    let look      = sheet.pivotLook({row, cell.column}, cell.style, .styles, includeFont: false)
+                    let look      = sheet.namedLook({row, cell.column}, cell.style, .styles, includeFont: false)
                     if not cell.numeric and
                        cell.text.count and
                        not look.alignment.wrap and
@@ -1422,7 +1422,7 @@ impl IWnd for Grid
                         var next  = position + 1
                         while next < cells.count
                         {
-                            let nextLook = sheet.pivotLook({row, cells[next].column}, cells[next].style, .styles, includeFont: false)
+                            let nextLook = sheet.namedLook({row, cells[next].column}, cells[next].style, .styles, includeFont: false)
                             if cells[next].text.count or
                                cells[next].merge != Swag.U32.Max or
                                nextLook.fill or

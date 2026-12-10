@@ -120,7 +120,8 @@ using Core, Gui, Gui.Testing, Viewers
     let graph = ref deck.slides[15]
     Swag.require(Utf8.contains(graph.title, "Graph Data"))
     Swag.require(Utf8.contains(graph.readingHtml(), "Generic graph and HTML Links"))
-    Swag.require(graph.simplified)
+    Swag.require(Utf8.contains(graph.readingHtml(), "Object 3") and Utf8.contains(graph.readingHtml(), "Object 4"))
+    Swag.require(graph.simplified and graph.omittedImages == 2)
 
     let distances = ref deck.slides[52]
     Swag.require(Utf8.contains(distances.title, "Minkowski"))

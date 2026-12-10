@@ -43,6 +43,7 @@ struct Texts
     ui_PivotCacheFailed:  string = "This pivot’s saved records could not be filtered."
     ui_ResetPivotStatus:  string = "Restore All Saved Values for %"
     ui_ResetPivotGroups:  string = "Restore All Saved Groups in %"
+    ui_TableStyle:        string = "Table Style"
     ui_PivotStyle:        string = "Pivot Style"
     ui_PivotStyleLimited: string = "% (partially displayed)"
     ui_PivotStyleOmitted: string = "% (style unavailable)"

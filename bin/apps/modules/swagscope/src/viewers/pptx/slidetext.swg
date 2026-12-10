@@ -315,7 +315,7 @@ impl SlideText
                 }
                 else if inPicture and token.isElement("cNvPr")
                 {
-                    pictureDescription = token.attribute("descr") orelse token.attribute("title") orelse ""
+                    pictureDescription = token.attribute("descr") orelse token.attribute("title") orelse token.attribute("name") orelse ""
                 }
                 else if inPicture and token.isElement("ext") and not pictureWidth
                 {

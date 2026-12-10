@@ -881,13 +881,7 @@ impl Panel
             for ref pivot in .workbook.sheets[.sheet].pivots
             {
                 data.addText(texts().ui_PivotTable, Format.toString("% · %–%", pivot.name, pivot.range.first.label(), pivot.range.last.label()))
-                let style = ref pivot.appearance.style
-                if not style.name.isEmpty()
-                {
-                    let caption = style.elements.isEmpty() ? Format.toString(texts().ui_PivotStyleOmitted, style.name) :
-                                  style.limited ? Format.toString(texts().ui_PivotStyleLimited, style.name) : style.name
-                    data.addText(texts().ui_PivotStyle, caption.toString())
-                }
+                .describeTableStyle(ref data, texts().ui_PivotStyle, ref pivot.appearance.style)
 
                 for field in pivot.rows
                 {
@@ -901,7 +895,27 @@ impl Panel
             }
         }
 
+        if .sheet < .workbook.sheets.count
+        {
+            for ref table in .workbook.sheets[.sheet].structuredTables
+            {
+                .describeTableStyle(ref data, texts().ui_TableStyle, ref table.style)
+            }
+        }
+
         data.describe(sheet)
+    }
+
+    mtd const describeTableStyle(data: *MediaInfoData, label: string, style: *const TableStyleDefinition)
+    {
+        if style.name.isEmpty()
+        {
+            return
+        }
+
+        let caption = style.elements.isEmpty() ? Format.toString(texts().ui_PivotStyleOmitted, style.name) :
+                      style.limited ? Format.toString(texts().ui_PivotStyleLimited, style.name) : style.name
+        data.addText(label, caption.toString())
     }
 }
 

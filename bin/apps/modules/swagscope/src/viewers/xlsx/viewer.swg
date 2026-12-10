@@ -262,6 +262,7 @@ private impl Panel
 
             .fitGridMargins()
             .grid = Grid.create(.gridHost, sheet, ref .workbook.styles, .showHiddenRanges)
+            .grid.sigFilterChanged += func|view = me|(_) { view.services.searchChanged(view) }
             .grid.selectAddress(address)
             .selection        = .grid.selected
             .grid.sigSelected += func|view = me|(_)
@@ -375,7 +376,7 @@ private impl Panel
                 {
                     let row = ref sheet.rows[rowIndex]
                     rowIndex += 1
-                    if .showHiddenRanges or (not row.hidden and row.height > 0)
+                    if (.showHiddenRanges or (not row.hidden and row.height > 0)) and sheet.autoFilter.accepts(row.index, row)
                     {
                         for ref cell in row.cells where not cell.covered and cell.text.count
                         {
@@ -427,7 +428,7 @@ private impl Panel
 
         let row    = ref sheet.rows[rowIndex]
         let column = sheet.columns[address.column]
-        if not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0)
+        if not sheet.autoFilter.accepts(row.index, row) or (not .showHiddenRanges and (row.hidden or row.height <= 0 or column.hidden or column.width <= 0))
         {
             return false
         }

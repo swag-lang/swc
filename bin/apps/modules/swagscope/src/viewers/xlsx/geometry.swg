@@ -66,6 +66,15 @@ impl Sheet
                     defaultHeight = try dimension(height, 409.5) * 4 / 3
                 }
             }
+            else if token.isElement("autoFilter")
+            {
+                .readAutoFilter(token.attribute("ref") orelse "")
+                if .autoFilter.enabled
+                {
+                    columnCount = Math.max(columnCount, .autoFilter.last.column + 1)
+                    .rowCount   = Math.max(.rowCount, .autoFilter.last.row + 1)
+                }
+            }
             else if token.isElement("mergeCell")
             {
                 let reference = token.attribute("ref") orelse ""

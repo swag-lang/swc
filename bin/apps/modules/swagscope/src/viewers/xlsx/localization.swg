@@ -9,6 +9,9 @@ struct Texts
     ui_Grid:               string = "Show Worksheet Grid"
     ui_ReadText:           string = "Read Worksheet as Text"
     ui_CopyCell:           string = "Copy Cell Value"
+    ui_FilterColumn:       string = "Filter Column %"
+    ui_FilterValue:        string = "Enter a cell value to keep matching rows. Leave empty to clear this filter."
+    ui_ApplyFilter:        string = "Apply Filter"
     ui_GoToCell:           string = "Go to Cell %"     // Lens row selecting the cell typed after a colon.
     ui_HiddenRanges:       string = "Show Hidden Rows and Columns"
     ui_Name:               string = "Workbook"

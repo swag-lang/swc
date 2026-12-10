@@ -84,6 +84,11 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(grid.cellRect({2, 0}, {2, 0}).y == 28 + cast(f32, grid.rowOffsets[2] - grid.originY + grid.rowOffsets[2]))
     let hit = grid.addressAt({70, 35})
     Swag.require(hit.found and hit.address.row == 0 and hit.address.column == 0)
+
+    grid.selectAddress({119, 1})
+    let last = grid.cellRect({119, 1}, {119, 1})
+    Swag.require(last.bottom() <= grid.clientRect().height)
+    Swag.require(last.y >= 28 + cast(f32, grid.frozenOffset()))
 }
 
 // A reader can reveal hidden ranges and change reading mode without switching sheets.
@@ -208,5 +213,59 @@ using Core, Gui, Gui.Testing, Viewers
         }
 
         Swag.require(ink > 0, Format.toString("Title spill into column %", column))
+    }
+}
+
+
+// Solid fills cover worksheet rules in all panes, with authored borders still painted above them.
+#test
+{
+    var worksheet = String.from("<worksheet><sheetViews><sheetView workbookViewId='0'><pane xSplit='2' ySplit='2' topLeftCell='C3' state='frozen'/></sheetView></sheetViews><cols><col min='1' max='7' width='8' customWidth='1'/></cols><sheetData>")
+    for row in 1 until 21
+    {
+        worksheet += Format.toString("<row r='%'><c r='A%' s='0'/><c r='B%' s='1'/><c r='D%' s='0'/><c r='E%' s='0'/></row>", row, row, row, row, row)
+    }
+
+    worksheet += "</sheetData></worksheet>"
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", worksheet, replacePart: true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+
+    let cyan = Pixel.Color.fromArgb(0xFFCCFFFF)
+    let red  = Pixel.Color.fromArgb(0xFFCC0000)
+    var filled = grid.styles.look(0)
+    filled.fill            = cyan.argb
+    grid.styles.styles[0]  = filled
+    filled.edges[1].color  = red.argb
+    filled.edges[1].width  = 2
+    grid.styles.styles[1]  = filled
+    grid.selectAddress({5, 6}, reveal: false)
+
+    let frame = host.render(window)
+    func colorAt(frame: *const Pixel.Image, grid: *Xlsx.Grid, point: Math.Point)->Pixel.Color
+    {
+        let surface = grid.localToSurface(point)
+        return frame.pixelColor(cast(s32, surface.x), cast(s32, surface.y))
+    }
+
+    for row in [0_u32, 3_u32]
+    {
+        for column in [0_u32, 3_u32]
+        {
+            let rect = grid.cellRect({row, column}, {row, column})
+            Swag.require(colorAt(ref frame, grid, {rect.right(), rect.vertCenter()}) == cyan)
+            Swag.require(colorAt(ref frame, grid, {rect.horzCenter(), rect.bottom()}) == cyan)
+        }
+
+        let border = grid.cellRect({row, 1}, {row, 1})
+        let blank  = grid.cellRect({row, 2}, {row, 2})
+        Swag.require(colorAt(ref frame, grid, {border.right(), border.vertCenter()}) == red)
+        let paper = colorAt(ref frame, grid, blank.center())
+        let edge  = Math.Point{blank.horzCenter(), blank.bottom()}
+        let prior = Math.Point{edge.x, edge.y - 1}
+        Swag.require(colorAt(ref frame, grid, edge) != paper or colorAt(ref frame, grid, prior) != paper)
     }
 }

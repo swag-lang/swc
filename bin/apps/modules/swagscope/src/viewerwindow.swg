@@ -403,6 +403,15 @@ func reportViewerLoadingChanged(view: *Wnd)
     }
 }
 
+private func reportViewerSearchChanged(view: *Wnd)
+{
+    let window = maybeViewerWindowFor(view)
+    if window and window.currentView == view and window.searchBox.text().count
+    {
+        window.restartSearch(keepPosition: true)
+    }
+}
+
 // Returns the services a viewer of the main window reaches its host through.
 func viewerHostServices()->Viewer.HostServices
 {
@@ -413,6 +422,7 @@ func viewerHostServices()->Viewer.HostServices
         .reportInformationChanged = ref reportViewerInformationChanged
         .reportChromeChanged      = ref reportViewerChromeChanged
         .reportLoadingChanged     = ref reportViewerLoadingChanged
+        .reportSearchChanged      = ref reportViewerSearchChanged
         .navigateFile             = ref navigateViewerFile
         .reportFinished           = ref reportViewerFinished
         .reportShown              = ref reportViewerShown

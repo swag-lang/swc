@@ -179,23 +179,33 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, fileName, false)
     let panel  = assume cast(*Epub.Panel, window.currentView)
-    Swag.require(panel.view!.layoutViewport().x == 640 and panel.view!.layoutViewport().y == 960)
+    let html = unwrap panel.view
+    Swag.require(html.layoutViewport().x == 640 and html.layoutViewport().y == 960)
     window.captureResume()
     let resume = window.resumePoint(fileName)
     Swag.require(resume != null)
     let captured = resume
     Swag.require(captured.progress > 0 and captured.progress < 1)
 
+    panel.setZoom(150)
+    Swag.require(html.fixedViewportZoomPercent() == 150 and
+                 html.documentStyle.bodyFontSize == 18)
+
     panel.showChapter(1)
     completeQueuedViewerFile(ref host, window)
+    let flow = panel.view
     Swag.require(panel.book.chapters[1].renditionLayout == .Reflowable and
-                 panel.view!.layoutViewport().x == panel.view!.clientRect().width)
+                 flow.layoutViewport().x == flow.clientRect().width and
+                 flow.fixedViewportZoomPercent() == 100 and
+                 flow.documentStyle.bodyFontSize == 27)
 
+    panel.setZoom(100)
     panel.showChapter(2)
     completeQueuedViewerFile(ref host, window)
-    let display = panel.view!.clientRect()
-    Swag.require(panel.view!.layoutViewport().x == display.width and
-                 panel.view!.layoutViewport().y == display.height)
+    let device = panel.view
+    let display = device.clientRect()
+    Swag.require(device.layoutViewport().x == display.width and
+                 device.layoutViewport().y == display.height)
 }
 
 // When HtmlView refuses a reflowable chapter's layout, Flow remains active and explains why.

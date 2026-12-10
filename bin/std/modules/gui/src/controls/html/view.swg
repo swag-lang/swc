@@ -222,6 +222,7 @@ struct HtmlView
         pageIndex:            u64
         fixedViewport:        Math.Point
         hasFixedViewport:     bool
+        fixedViewportZoom:    u32 = 100
 
         late
         {
@@ -395,9 +396,11 @@ internal impl HtmlView
 
         let display = .viewportSize()
         let source  = .layoutViewportSize()
-        let scale   = Math.min(display.x / source.x, display.y / source.y)
-        let x       = (display.x - source.x * scale) * 0.5
-        let y       = (display.y - source.y * scale) * 0.5
+        let scale   = Math.min(display.x / source.x, display.y / source.y) * cast(f32, .fixedViewportZoom) / 100
+        let scaled  = Math.Point{source.x * scale, source.y * scale}
+        let scrollPosition = .scroll.scrollPosition()
+        let x       = (display.x - scaled.x) * 0.5 - scrollPosition.x
+        let y       = (display.y - scaled.y) * 0.5 - scrollPosition.y
         var result  = Math.Transform2.createScale(scale, scale, 0, 0)
         result.multiply(Math.Transform2.createTranslation(x, y))
         return result
@@ -817,10 +820,25 @@ img, video, table { max-width: 100% !important; }
         {
             .horizontalPagination = false
             .paginationStatus     = .Ready
-            .scroll.updateFlags(.DisableHorizontal | .HideBars)
-            .scroll.setScrollSize(viewport.x, viewport.y)
-            .scroll.setScrollPos(0, 0)
-            .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+            if .fixedViewportZoom <= 100
+            {
+                .scroll.updateFlags(.DisableHorizontal | .HideBars)
+                .scroll.setScrollSize(viewport.x, viewport.y)
+                .scroll.setScrollPos(0, 0)
+            }
+            else
+            {
+                .scroll.updateFlags(remove: .DisableHorizontal | .HideBars)
+                for 2
+                {
+                    let display = .viewportSize()
+                    let scale = Math.min(display.x / layoutViewport.x, display.y / layoutViewport.y) * cast(f32, .fixedViewportZoom) / 100
+                    .scroll.setScrollSize(Math.max(display.x, layoutViewport.x * scale),
+                                          Math.max(display.y, layoutViewport.y * scale))
+                }
+            }
+            let display = .viewportSize()
+            .canvas.setPosition(Math.Rectangle{0, 0, display.x, display.y})
             .canvas.invalidate()
             return
         }
@@ -1430,6 +1448,33 @@ img, video, table { max-width: 100% !important; }
 
         if .hasFixedViewport
         {
+            var target = .layout.constBox(box).rect
+            target.y = Math.max(top - clearance, 0)
+            let display = .fixedViewportTransform().transformBounds(target)
+            let client = .scroll.view.paddedClientRect()
+            let position = .scroll.scrollPosition()
+            var x = position.x
+            var y = position.y
+            if display.x < 0
+            {
+                x = Math.max(position.x + display.x, 0)
+            }
+            else if display.right() > client.width
+            {
+                x += display.right() - client.width
+            }
+
+            if display.y < 0
+            {
+                y = Math.max(position.y + display.y, 0)
+            }
+            else if display.bottom() > client.height
+            {
+                y += display.bottom() - client.height
+            }
+
+            .scroll.setScrollPos(x, y)
+            .canvas.invalidate()
             return true
         }
 
@@ -1857,7 +1902,7 @@ img, video, table { max-width: 100% !important; }
         result.renderer    = .app().renderer
         result.documentTransform = .fixedViewportTransform()
         result.hasDocumentTransform = .hasFixedViewport
-        result.scrollY     = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0)
+        result.scrollY     = .hasFixedViewport ? 0 : (.horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0))
         result.pageSlotX   = .horizontalPagination ? cast(f32, .pageIndex) * .viewportSize().x - .scroll.scrollPosition().x : 0
         result.visible     = .scroll.view.paddedClientRect()
         if .hasFixedViewport
@@ -2016,6 +2061,36 @@ img, video, table { max-width: 100% !important; }
         return true
     }
 
+    // Sets the visual zoom for a fixed CSS viewport while keeping its center in view.
+    // Percentages are clamped to 50..300; returns false when no fixed viewport is active.
+    public mtd setFixedViewportZoom(percent: u32)->bool
+    {
+        if not .hasFixedViewport
+        {
+            return false
+        }
+
+        let next = Math.clamp(percent, 50, 300)
+        if .fixedViewportZoom == next
+        {
+            return true
+        }
+
+        let display = .viewportSize()
+        let center = Math.Point{display.x * 0.5, display.y * 0.5}
+        let anchor = .fixedViewportTransform().inverse().transformPoint(center)
+        .fixedViewportZoom = next
+        .placeDocument()
+        let position = .scroll.scrollPosition()
+        let mapped = .fixedViewportTransform().transformPoint(anchor)
+        .scroll.setScrollPos(position.x + mapped.x - center.x, position.y + mapped.y - center.y)
+        .canvas.invalidate()
+        return true
+    }
+
+    // Reports the visual zoom used by a fixed CSS viewport, or 100 when no override is active.
+    public mtd const fixedViewportZoomPercent()->u32 => .hasFixedViewport ? .fixedViewportZoom : 100
+
     // Returns the view to a viewport that follows its current display size.
     public mtd clearFixedViewport()
     {
@@ -2026,6 +2101,7 @@ img, video, table { max-width: 100% !important; }
 
         .fixedViewport = {}
         .hasFixedViewport = false
+        .fixedViewportZoom = 100
         .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
         .rebuild()
         .invalidate()

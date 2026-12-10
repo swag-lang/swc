@@ -812,8 +812,9 @@ private impl Panel
     mtd readingStyle()->HtmlStyle
     {
         var result = HtmlStyle.theme()
-        result.bodyFontSize    = cast(u32, Math.max(Math.round(18.0 * cast(f32, .zoomPercent) / 100), 1))
-        result.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, .zoomPercent) / 100), 1))
+        let zoom = .book.chapters[.chapter].renditionLayout == .PrePaginated ? 100 : .zoomPercent
+        result.bodyFontSize    = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
+        result.codeFontSize    = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
         result.maxContentWidth = .columnWidth()
         return result
     }
@@ -921,6 +922,7 @@ private impl Panel
                 let width  = chapter.viewportWidthDevice ? 0 : chapter.viewportWidth
                 let height = chapter.viewportHeightDevice ? 0 : chapter.viewportHeight
                 discard .setFixedViewport(width, height)
+                discard .setFixedViewportZoom(me.zoomPercent)
             }
 
             .dockStyle   = .Center
@@ -1242,6 +1244,12 @@ private impl Panel
     {
         if not .view
         {
+            return
+        }
+
+        if .book.chapters[.chapter].renditionLayout == .PrePaginated
+        {
+            discard .view.setFixedViewportZoom(.zoomPercent)
             return
         }
 

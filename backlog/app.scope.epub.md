@@ -54,17 +54,17 @@ EPUB book navigation, layout, and reading position.
   viewport, fit inside the reading view without changing aspect ratio, and keep page bounds, hit
   testing, selections and search geometry in sync; zero/device dimensions follow the view size.
   Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
-  The existing reader zoom control still changes default typography and does not zoom an authored
-  fixed page.
+  Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
+  reflowable chapters keep the existing typography zoom.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: make the reader zoom control meaningful for fixed pages and cover fixed-layout images,
-  overflow and mixed-layout navigation with reader-level tests. Decide whether persisted resume
-  should keep a line fraction alongside the logical source offset, and keep the Flow/Paged choice
-  coherent through TOC, landmarks, search, history and footnote visits. Add line-spacing controls
-  only after checking how authored line heights interact with the reader's existing typography
-  controls. Keep the EPUB bytes read-only.
+- Next: cover fixed-layout images, overflow, target reveal and mixed-layout navigation with
+  reader-level tests. Persist the Flow/Paged choice and finer line position with the chapter and
+  identity in app-owned resume state, keeping those choices coherent through TOC, landmarks,
+  search, history and footnote visits. Add line-spacing controls only after checking how authored
+  line heights interact with the reader's existing typography controls. Keep the EPUB bytes
+  read-only.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

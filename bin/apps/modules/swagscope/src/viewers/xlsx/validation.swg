@@ -7,6 +7,7 @@ struct ValidationList
 {
     ranges: Array!{MergedCells}
     source: String
+    vector: WorksheetVector
 }
 
 private func validationRanges(source: string)->Array!{MergedCells}
@@ -124,6 +125,84 @@ impl ValidationList
     }
 }
 
+private func tableValidationVector(reference: string, sheets: [..] const Sheet)->WorksheetVector
+{
+    let bracket = Utf8.indexOf(reference, '['_rune)
+    if bracket == Swag.U64.Max or bracket == 0 or bracket + 2 >= reference.count or reference[reference.count - 1] != ']'_u8
+    {
+        return {}
+    }
+
+    let tableName  = reference[until bracket]
+    let columnName = reference[bracket + 1 until reference.count - 1]
+    for ref sheet, index in sheets
+    {
+        for ref table in sheet.structuredTables where Utf8.compare(table.name, tableName, .UnicodeNoCase) == 0
+        {
+            for ref column, offset in table.columnNames where Utf8.compare(column.toString(), columnName, .UnicodeNoCase) == 0
+            {
+                let first = table.range.first.row + table.headerRows
+                let end   = table.range.last.row + 1 - table.totalRows
+                return {sheet: index, first: {first, table.range.first.column + cast(u32, offset)}, rows: end - first, cols: 1}
+            }
+        }
+    }
+
+    return {}
+}
+
+private func validationVector(source: string, sheets: [..] const Sheet, index: u64, names: [..] const DefinedName)->WorksheetVector
+{
+    var reference = source
+    var visited: HashSet!{u64}
+    for
+    {
+        reference = Latin1.trim(reference)
+        if reference.count and reference[0] == '='_u8
+        {
+            reference = Latin1.trim(reference[1 to])
+        }
+
+        let vector = catch worksheetVector(reference, sheets, index) orelse {}
+        if vector.sheet < sheets.count
+        {
+            return vector
+        }
+
+        let table = tableValidationVector(reference, sheets)
+        if table.sheet < sheets.count
+        {
+            return table
+        }
+
+        let name = definedName(names, reference, index)
+        if not name or visited.contains(cast(u64, name))
+        {
+            break
+        }
+
+        visited.add(cast(u64, name))
+        reference = name.value.toString()
+    }
+
+    return {}
+}
+
+impl Workbook
+{
+    mtd bindValidationSources(names: [..] const DefinedName)
+    {
+        let stored = .sheets.toSlice()
+        for ref sheet, index in .sheets
+        {
+            for ref validation in sheet.validationLists where not validation.source.isEmpty() and validation.source[0] != '"'_u8
+            {
+                validation.vector = validationVector(validation.source, stored, index, names)
+            }
+        }
+    }
+}
+
 impl Sheet
 {
     mtd const validationAt(address: Address)->maybe *const ValidationList
@@ -184,11 +263,110 @@ impl Grid
         }
     }
 
+    private mtd validationAnchor()->Math.Point
+    {
+        let data = .dataRect()
+        var button = .validationButtonRect(data)
+        if button.width < 5
+        {
+            .selectAddress(.selected)
+            button = .validationButtonRect(data)
+        }
+
+        return .localToSurface(Math.Point{Math.max(data.x, button.x), Math.max(data.y, button.bottom() + 1)})
+    }
+
+    private mtd appendValidationValue(popup: *PopupListCtrl, cell: *const Cell, current: string)
+    {
+        if cell.covered
+        {
+            return
+        }
+
+        let saved = cast(u32, popup.items.count)
+        popup.addItem(cell.text.count ? cell.text : texts().ui_FilterBlank)
+        if popup.selectedIndex == Swag.U32.Max and current == cell.text
+        {
+            popup.setSelectedIndex(saved)
+        }
+    }
+
+    private mtd showValidationRange(vector: WorksheetVector)
+    {
+        let sheet = ref .validationSheets[vector.sheet]
+        let active = .sheet!.cellAt(.selected)
+        let current = active ? active.text : ""
+        let popup = PopupListCtrl.create(me)
+        popup.fitVertically = true
+        popup.markSelectionOnly = true
+
+        if vector.rows > 1
+        {
+            let end = vector.first.row + vector.rows
+            for index in sheet.findRow(vector.first.row) until sheet.rows.count
+            {
+                let row = ref sheet.rows[index]
+                if row.index >= end
+                {
+                    break
+                }
+
+                for ref cell in row.cells where cell.column == vector.first.column
+                {
+                    .appendValidationValue(popup, cell, current)
+                    break
+                }
+            }
+        }
+        else if vector.rows
+        {
+            for index in 0 until vector.cols
+            {
+                if let cell = sheet.cellAt(vector.address(index))
+                {
+                    .appendValidationValue(popup, cell, current)
+                }
+            }
+        }
+
+        let at = .validationAnchor()
+        if popup.items.isEmpty()
+        {
+            popup.destroy()
+            let menu = MenuCtrl.createPopup(me, owner: me)
+            menu.addLabel(texts().ui_AllowedValues)
+            menu.addNote(texts().ui_ValidationListEmpty)
+            discard menu.doModal(at, autoDestroy: true, dispatchCommand: false)
+            return
+        }
+
+        .validationPopup?.cancel()
+        .validationPopup = popup
+        popup.sigClosed = func|grid = me|(closed, _)
+        {
+            grid.validationPopup = null
+            closed.destroy()
+            grid.setFocus()
+        }
+        let range = .mergedRange(.selected)
+        let cell  = .cellRect(range.first, range.last)
+        let left  = .localToSurface(Math.Point{Math.max(.dataPane(.selected, .dataRect()).x, cell.x), 0}).x
+        popup.scrollWnd.view.focusPolicy = .Click
+        popup.show(left, at.y, cell.width)
+        popup.scrollWnd.view.setFocus()
+    }
+
     mtd showValidationChoices()
     {
         let rule = .selectedValidation()
         if not rule
         {
+            return
+        }
+
+        if rule.vector.sheet < .validationSheets.count
+        {
+            .showValidationRange(rule.vector)
             return
         }
 
@@ -205,15 +383,6 @@ impl Grid
             menu.addNote(value.isEmpty() ? texts().ui_FilterBlank : value.toString())
         }
 
-        let data = .dataRect()
-        var button = .validationButtonRect(data)
-        if button.width < 5
-        {
-            .selectAddress(.selected)
-            button = .validationButtonRect(data)
-        }
-
-        let at = .localToSurface(Math.Point{Math.max(data.x, button.x), Math.max(data.y, button.bottom() + 1)})
-        discard menu.doModal(at, autoDestroy: true, dispatchCommand: false)
+        discard menu.doModal(.validationAnchor(), autoDestroy: true, dispatchCommand: false)
     }
 }

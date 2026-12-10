@@ -402,6 +402,45 @@ private impl PopupListView
         }
     }
 
+    mtd revealItem(index: u32)
+    {
+        if index >= .list.items.count
+        {
+            return
+        }
+
+        let scroll = .list.scrollWnd
+        let viewHeight = scroll.paddedClientRect().height
+        if viewHeight <= 0
+        {
+            return
+        }
+
+        var top = 0_f32
+        for i in 0 until index
+        {
+            top += .list.items[i]!.isSeparator ? .list.separatorHeight : .list.itemHeight
+        }
+
+        let position = scroll.scrollPosition()
+        let bottom = top + .list.itemHeight
+        if top < position.y
+        {
+            scroll.setScrollPos(position.x, top)
+        }
+        else if bottom > position.y + viewHeight
+        {
+            scroll.setScrollPos(position.x, bottom - viewHeight)
+        }
+    }
+
+    mtd highlight(index: u32)
+    {
+        .hotIdx = index
+        .revealItem(index)
+        .invalidate()
+    }
+
     // Move the highlight by 'dir' (+1/-1), skipping separators and clamping. Starts
     // from the current selection when nothing is highlighted yet.
     mtd moveHot(dir: s32)
@@ -443,8 +482,7 @@ private impl PopupListView
             }
         }
 
-        .hotIdx = cast(u32, idx)
-        .invalidate()
+        .highlight(cast(u32, idx))
     }
 
     mtd moveHotEdge(forward: bool)
@@ -456,8 +494,7 @@ private impl PopupListView
                 let item = unwrap vIt
                 if not item.isSeparator and not item.disabled
                 {
-                    .hotIdx = cast(u32, idx)
-                    .invalidate()
+                    .highlight(cast(u32, idx))
                     return
                 }
             }
@@ -468,8 +505,7 @@ private impl PopupListView
             {
                 if not .list.items[cast(u64, i)]!.isSeparator and not .list.items[cast(u64, i)]!.disabled
                 {
-                    .hotIdx = cast(u32, i)
-                    .invalidate()
+                    .highlight(cast(u32, i))
                     return
                 }
             }
@@ -591,6 +627,7 @@ impl PopupListCtrl
         .setPosition(pos)
         let sdw = .themeMetrics().frameWnd_SmallShadowSize
         .fitPosInParent(sdw.z, sdw.w, .fitHorizontally, .fitVertically)
+        .listView().revealItem(.selectedIndex)
         .scrollWnd.view.captureMouse()
     }
 

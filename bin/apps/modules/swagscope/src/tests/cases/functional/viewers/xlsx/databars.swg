@@ -44,7 +44,7 @@ using Core, Viewers
                      <definedName name="Ceiling" localSheetId="0">'Local'!$A$1</definedName>
                    </definedNames></workbook>
                    """
-    let names = Xlsx.readDataBarNames(workbook)
+    let names = Xlsx.readDefinedNames(workbook)
     let theme = Package.OfficeTheme.defaults()
     let colors = expect Xlsx.CellColors.parse("", ref theme)
     var drafts = Xlsx.readDataBars(source, ref colors)

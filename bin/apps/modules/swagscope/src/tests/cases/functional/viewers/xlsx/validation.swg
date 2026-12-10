@@ -83,3 +83,91 @@ internal func validationWorkbookVariant()->String
     grid.selectAddress({0, 0})
     Swag.require(grid.validationButtonRect(grid.dataRect()).width == 0)
 }
+
+// Static references give validation lists their cached values, including from hidden sheet tables.
+#test
+{
+    var values: StrConv.StringBuilder
+    values.appendString("<worksheet><sheetData><row r='1'><c r='D1' t='inlineStr'><is><t>Region</t></is></c></row>")
+    for index in 52
+    {
+        values.appendString(Format.toString("<row r='%'><c r='D%' t='inlineStr'><is><t>Region %</t></is></c></row>", index + 2, index + 2, index + 1))
+    }
+
+    values.appendString("<row r='54'><c r='D54' t='inlineStr'><is><t>Total</t></is></c></row></sheetData><tableParts><tablePart id='t'/></tableParts></worksheet>")
+    let listSheet = values.moveToString()
+    struct Part {name: string; xml: string}
+    let parts: [6] Part = [
+        {"xl/workbook.xml", """
+            <workbook>
+              <sheets><sheet name="Report" id="r"/><sheet name="List data" id="s" state="hidden"/></sheets>
+              <definedNames>
+                <definedName name="Regions" localSheetId="0">'List data'!$D$2:$D$3</definedName>
+                <definedName name="Regions">'List data'!$D$4</definedName>
+                <definedName name="AllRegions">ReportRegions[Region]</definedName>
+                <definedName name="Calculated">OFFSET('List data'!$D$2,0,0,2)</definedName>
+                <definedName name="Cycle">cycle</definedName>
+              </definedNames>
+            </workbook>"""},
+        {"xl/_rels/workbook.xml.rels", """
+            <Relationships>
+              <Relationship Id="r" Type="local/worksheet" Target="worksheets/report.xml"/>
+              <Relationship Id="s" Type="local/worksheet" Target="worksheets/source.xml"/>
+            </Relationships>"""},
+        {"xl/worksheets/report.xml", """
+            <worksheet>
+              <sheetData><row r="3"><c r="B3" t="inlineStr"><is><t>Region 48</t></is></c></row></sheetData>
+              <dataValidations>
+                <dataValidation type="list" sqref="B2"><formula1>Regions</formula1></dataValidation>
+                <dataValidation type="list" sqref="B3"><formula1>AllRegions</formula1></dataValidation>
+                <dataValidation type="list" sqref="B4"><formula1>='List data'!$D$6:$D$7</formula1></dataValidation>
+                <dataValidation type="list" sqref="B5"><formula1>Calculated</formula1></dataValidation>
+                <dataValidation type="list" sqref="B6"><formula1>Cycle</formula1></dataValidation>
+              </dataValidations>
+            </worksheet>"""},
+        {"xl/worksheets/source.xml", listSheet},
+        {"xl/worksheets/_rels/source.xml.rels", "<Relationships><Relationship Id='t' Type='local/table' Target='../tables/regions.xml'/></Relationships>"},
+        {"xl/tables/regions.xml", "<table name='ReportRegions' ref='D1:D54' totalsRowCount='1'><tableColumns><tableColumn id='1' name='Region'/></tableColumns></table>"}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref part in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = part.name
+        entry.plain.add(part.xml)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-xlsx-list-source-", ".xlsx")
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    defer discard catch File.delete(path)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    let scoped = unwrap sheet.validationAt({1, 1})
+    let table  = unwrap sheet.validationAt({2, 1})
+    let direct = unwrap sheet.validationAt({3, 1})
+    Swag.require(scoped.vector.sheet == 1 and scoped.vector.rows == 2 and scoped.vector.first == Xlsx.Address{1, 3})
+    Swag.require(table.vector.sheet == 1 and table.vector.rows == 52 and table.vector.first == Xlsx.Address{1, 3})
+    Swag.require(direct.vector.sheet == 1 and direct.vector.rows == 2 and direct.vector.first == Xlsx.Address{5, 3})
+    Swag.require(sheet.validationAt({4, 1})!.vector.sheet == Swag.U64.Max)
+    Swag.require(sheet.validationAt({5, 1})!.vector.sheet == Swag.U64.Max and panel.workbook.sheets[1].hidden)
+
+    grid.selectAddress({2, 1})
+    grid.showValidationChoices()
+    host.finishAnimations()
+    let popup = unwrap grid.validationPopup
+    Swag.require(popup.items.count == 52 and popup.selectedIndex == 47)
+    Swag.require(popup.items[0]!.name.text == "Region 1" and popup.items[51]!.name.text == "Region 52")
+    let opening = popup.visibleItemRange()
+    Swag.require(opening.first > 0 and opening.first <= 47 and opening.end > 47)
+    host.keyPress(.Home)
+    Swag.require(popup.visibleItemRange().first == 0)
+    host.keyPress(.End)
+    Swag.require(popup.visibleItemRange().end == popup.items.count)
+    popup.commitHighlighted()
+    Swag.require(grid.validationPopup == null and grid.selectedText() == "Region 48")
+}

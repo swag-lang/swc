@@ -30,61 +30,15 @@ struct WorksheetChart
     private cachedText = ConcatBuffer{granularity: 4096}
 }
 
-struct ChartRange
+private func chartRange(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->WorksheetVector fail
 {
-    sheet: u64
-    first: Address
-    rows:  u32
-    cols:  u32
-}
-
-private func chartAddress(reference: string)->Address fail
-{
-    var cleaned: String
-    for byte in reference where byte != '$'_u8
-    {
-        cleaned += byte
-    }
-
-    return try Address.parse(cleaned)
-}
-
-// The displayed series come from stored worksheet values. Nothing evaluates a formula.
-func chartRange(reference: string, sheets: [..] const Sheet, sheetIndex: u64)->ChartRange fail
-{
-    var result = ChartRange{sheet: sheetIndex}
-    var addresses = reference
-    let delimiter = Utf8.lastIndexOf(reference, '!'_rune)
-    if delimiter != Swag.U64.Max
-    {
-        let name = try decodeWorksheetName(reference[0 until delimiter])
-        result.sheet = Swag.U64.Max
-        for ref sheet, index in sheets where sheet.name == name
-        {
-            result.sheet = index
-            break
-        }
-
-        addresses = reference[delimiter + 1 to]
-    }
-
-    let colon = Utf8.indexOf(addresses, ':'_rune)
-    result.first = try chartAddress(colon == Swag.U64.Max ? addresses : addresses[0 until colon])
-    let last = colon == Swag.U64.Max ? result.first : try chartAddress(addresses[colon + 1 to])
-    if result.sheet >= sheets.count or last.row < result.first.row or last.column < result.first.column or
-       (last.row != result.first.row and last.column != result.first.column)
+    let range = try worksheetVector(reference, sheets, sheetIndex)
+    if range.count() > MaxChartPoints
     {
         fail Errors.InvalidFormatError{}
     }
 
-    result.rows = last.row - result.first.row + 1
-    result.cols = last.column - result.first.column + 1
-    if Math.max(result.rows, result.cols) > MaxChartPoints
-    {
-        fail Errors.InvalidFormatError{}
-    }
-
-    return result
+    return range
 }
 
 private struct ChartData
@@ -270,17 +224,6 @@ private func readChartSeries(scan: *Package.Scanner, theme: *const Package.Offic
     }
 
     return result
-}
-
-impl ChartRange
-{
-    mtd const count()->u32 => Math.max(.rows, .cols)
-
-    mtd const address(index: u32)->Address
-    {
-        return {.first.row + (.rows == 1 ? 0 : index),
-                .first.column + (.cols == 1 ? 0 : index)}
-    }
 }
 
 impl WorksheetChart

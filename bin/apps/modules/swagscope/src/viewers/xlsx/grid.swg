@@ -32,6 +32,8 @@ struct Grid
     filterHot:            bool
     validationHot:        bool
     validationPressed:    bool
+    validationSheets:     [..] const Sheet = []
+    validationPopup:      maybe *PopupListCtrl
     hovered:              Address     // Cell under the pointer while `hovering`, which the tooltip shows.
     scratch:              RichString
     pictures:             WorksheetPictureLayer
@@ -1383,7 +1385,17 @@ impl IWnd for Grid
         }
     }
 
-    mtd impl onDestroyEvent(_: *DestroyEvent) => .pictures.clear(.app().renderer)
+    mtd impl onDestroyEvent(_: *DestroyEvent)
+    {
+        if let popup = .validationPopup
+        {
+            popup.sigClosed = null
+            .validationPopup = null
+            popup.destroy()
+        }
+
+        .pictures.clear(.app().renderer)
+    }
 
     mtd impl onPaint(evt: *PaintEvent)
     {

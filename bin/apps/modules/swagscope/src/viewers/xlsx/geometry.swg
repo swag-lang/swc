@@ -155,7 +155,7 @@ impl Sheet
                             .tableFilters.add(#move table.filter)
                         }
 
-                        if not table.styled.style.name.isEmpty()
+                        if table.styled.range.first.row <= table.styled.range.last.row
                         {
                             columnCount = Math.max(columnCount, table.styled.range.last.column + 1)
                             .rowCount   = Math.max(.rowCount, table.styled.range.last.row + 1)

@@ -74,6 +74,12 @@ func holdClassificationStatistics(gate: *ClassificationRetirementGate)->TextStat
 // before that work retires, so the window keeps its old presentation until retirement completes.
 #test
 {
+    // The held statistics task needs a native worker; JIT execution runs it inline and blocks at the gate.
+    if Swag.jit()
+    {
+        return
+    }
+
     let folder = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope_retirement_%", Guid64.random()))
     expect Directory.create(folder)
     defer discard catch Directory.delete(folder, recurse: true)

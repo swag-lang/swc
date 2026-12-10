@@ -73,9 +73,11 @@ EPUB book navigation, layout, and reading position.
   stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements
   remain clipped to the fixed CSS page after zoom and pan, and pointer hit testing still activates
   a link at the transformed document point.
-  The HTML renderer recognizes the CSS `background-image` property but currently paints no image
-  from that property, so fixed-layout EPUB pages that rely on CSS background artwork remain a
-  rendering gap; gradients and ordinary `<img>` elements do render. Readium has a fixed two-page
+  CSS `background-image:url(...)` now draws one local image centered and contained in its box,
+  including a page background carried by `body`; the request stays offline and EPUB resource-root
+  checks use the same image cache. It does not yet implement repeat, position, size, multiple
+  layers, or the linked stylesheet's own base URL, so artwork referenced from an external CSS file
+  may resolve relative to the XHTML instead. Readium has a fixed two-page
   spread model, while this reader still presents one spine item at a time and does not parse
   `rendition:spread`, `rendition:orientation`, or `page-spread-left/right/center`, which the [EPUB 3.2
   package spec](https://github.com/w3c/epub-specs/blob/aa1e6fbb7ef8dfa5fc97822890f0c31d52ad0258/archive/epub32/spec/epub-packages.html)
@@ -91,9 +93,10 @@ EPUB book navigation, layout, and reading position.
   position belongs to Swag's app-owned state and must never be written back to the EPUB.
 - Next: model EPUB fixed-page spread hints and progression, then group pages while preserving spine
   order, chapter links, search and resume mappings. Cover LTR/RTL, solo covers, odd trailing pages,
-  mixed reflow/fixed boundaries and deep links with tests and goldens. Follow with local
-  `background-image:url(...)` rendering after preserving the stylesheet-relative URL base and package
-  root boundary; keep the image-loading path offline. Then audit `@font-face` support against EPUB
+  mixed reflow/fixed boundaries and deep links with tests and goldens. Extend CSS background images
+  with stylesheet-relative URL resolution, positioning/repeat/size, and layered rendering; keep
+  package-root confinement and offline loading, with fixtures for linked stylesheets. Then audit
+  `@font-face` support against EPUB
   font resource requirements and add licensed embedded-font fixtures, package-root escape tests, and
   deterministic rendering goldens for supported formats. Keep EPUB bytes read-only; do not add editing
   or speech features.

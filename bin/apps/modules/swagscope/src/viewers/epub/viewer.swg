@@ -247,6 +247,7 @@ private impl IWnd for Panel
         }
 
         .publishContents()
+        .edges.mirrored = .book.pageProgressionDirection == .RightToLeft
         let resumeMatches = .resumeChapter < .book.chapters.count and
                             .resumeIdentity == .fileIdentity and
                             .fileIdentity == viewerFileIdentity(.fileName)

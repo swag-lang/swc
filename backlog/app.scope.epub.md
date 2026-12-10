@@ -56,19 +56,24 @@ EPUB book navigation, layout, and reading position.
   serialized. Identity changes reject the chapter, mode and location together. The shared
   pixel-scroll fallback for other viewers still uses child paths. EPUB package default and per-spine rendition
   layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
-  direction are retained in the read-only book model. Fixed spine items now use their declared CSS
-  viewport, fit inside the reading view without changing aspect ratio, and keep page bounds, hit
+  direction are retained in the read-only book model; the Paged transport uses RTL physical edge
+  turns while keeping chapter, page and Next/Previous order logical. Fixed spine items now use
+  their declared CSS viewport, fit inside the reading view without changing aspect ratio, and keep page bounds, hit
   testing, selections and search geometry in sync; zero/device dimensions follow the view size.
   Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
   Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
   reflowable chapters keep the existing typography zoom.
+  The HTML renderer recognizes the CSS `background-image` property but currently paints no image
+  from that property, so fixed-layout EPUB pages that rely on a full-page CSS background remain a
+  known rendering gap. Inline and external `<img>` coverage does not cover that case.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
 - Next: check that restored mode and precise position stay coherent through TOC, landmarks, search,
   history and footnote visits, and compare fixed-layout pages with difficult image and overflow
-  cases. Check RTL page progression, zoomed pan through resize, and raster/image clipping. Keep
-  EPUB bytes read-only; do not add editing or speech features.
+  cases. Check zoomed pan through resize, raster/image clipping, and CSS background images against
+  other readers before choosing a renderer change. Keep EPUB bytes
+  read-only; do not add editing or speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

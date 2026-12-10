@@ -3,6 +3,33 @@
 
 using Core, Gui, Pixel, Viewers
 
+func rightToLeftEpub()->String
+{
+    const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
+    const Package = """<package><metadata/><manifest><item id="one" href="one.xhtml" media-type="application/xhtml+xml"/></manifest><spine page-progression-direction="rtl"><itemref idref="one"/></spine></package>"""
+    var chapter: String = "<html><body>"
+    for index in 30
+    {
+        chapter += Format.toString("<p>Paragraph %. A little air makes the chapter pleasant to read.</p>", index)
+    }
+    chapter += "</body></html>"
+    let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
+                                {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
+                                {name: "book.opf", bytes: cast([..] const u8, Package)},
+                                {name: "one.xhtml", bytes: chapter.toSlice()}])
+    let fileName = Testing.tempFilePath("scope-epub-rtl-", ".epub")
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+    return fileName
+}
+
+func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
+{
+    let rect = panel.surfaceRect()
+    var pt = Math.Point{rect.x + x, rect.vertCenter()}
+    panel.surface!.surfaceToScreen(ref pt)
+    return pt
+}
+
 // An authored white chapter keeps its paper when the caption changes to the selected dark theme.
 #test
 {
@@ -144,6 +171,7 @@ using Core, Gui, Pixel, Viewers
     let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true, 620, 340)
     let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
     let session = ref window.instances[window.activeChoiceIndex]
+    Swag.require(not panel.edges.mirrored)
     panel.setPaged(true)
     Swag.require(panel.isPaged() and panel.view!.pageCount() > 2)
 
@@ -162,4 +190,29 @@ using Core, Gui, Pixel, Viewers
     panel.goBack()
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 0 and panel.isPaged() and panel.view.currentPage() == originalPage)
+}
+
+// RTL changes which physical edge advances while page numbers and Next/Previous stay logical.
+#test
+{
+    let fileName = rightToLeftEpub()
+    defer discard catch File.delete(fileName)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, true, 620, 340)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(panel.book.pageProgressionDirection == .RightToLeft and panel.edges.mirrored)
+    panel.setPaged(true)
+    let view = unwrap panel.view
+    Swag.require(panel.isPaged() and view.pageCount() > 2 and panel.steps.ordinal == 0)
+
+    let reach = panel.edges.reach()
+    host.click(epubStagePoint(panel, reach.left * 0.5))
+    Swag.require(view.currentPage() == 1 and panel.steps.ordinal == 1)
+    host.click(epubStagePoint(panel, panel.surfaceRect().width - reach.right * 0.5))
+    Swag.require(view.currentPage() == 0 and panel.steps.ordinal == 0)
+
+    panel.turn(1)
+    Swag.require(view.currentPage() == 1 and panel.steps.ordinal == 1)
+    panel.turn(-1)
+    Swag.require(view.currentPage() == 0 and panel.steps.ordinal == 0)
 }

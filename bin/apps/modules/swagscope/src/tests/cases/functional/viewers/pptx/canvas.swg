@@ -112,6 +112,27 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(hasBlankParagraphs)
 }
 
+// The licensed second lecture deck covers repeated tables and inert embedded OLE frames.
+#test
+{
+    let deck = expect Pptx.Presentation.load(scopeTestDataPath("viewer.chap2-data.pptx"))
+    Swag.require(deck.slides.count == 66 and deck.hiddenSlides.count == 5)
+    let graph = ref deck.slides[15]
+    Swag.require(Utf8.contains(graph.title, "Graph Data"))
+    Swag.require(Utf8.contains(graph.readingHtml(), "Generic graph and HTML Links"))
+    Swag.require(graph.simplified)
+
+    let distances = ref deck.slides[52]
+    Swag.require(Utf8.contains(distances.title, "Minkowski"))
+    var tables = 0_u32
+    for shape in distances.shapes where Utf8.contains(shape.html, "<table")
+    {
+        tables += 1
+    }
+
+    Swag.require(tables == 4 and not distances.simplified)
+}
+
 
 // Navigation, outline selection and text mode keep the current slide and fit authored aspect.
 #test
@@ -269,7 +290,7 @@ using Core, Gui, Gui.Testing, Viewers
     let page         = ref presentation.slides[0]
     Swag.require(not page.simplified and page.shapes.count == 2)
     Swag.require(page.shapes[1].positioned and not page.shapes[1].unsupported)
-    Swag.require(Utf8.contains(page.shapes[1].html, "<tr>") and Utf8.contains(page.shapes[1].html, "<td"))
+    Swag.require(Utf8.contains(page.shapes[1].html, "<tr style=\"height:") and Utf8.contains(page.shapes[1].html, "<td"))
     Swag.require(Utf8.contains(page.shapes[1].plainText, "Quarter") and Utf8.contains(page.shapes[1].plainText, "142"))
     Swag.require(Utf8.contains(page.shapes[1].plainText, "Quarter\tPlan\tActual\nQ1\t120\t116"))
     Swag.require(Utf8.contains(page.shapes[1].plainText, "Outlook\t\tVerified"))

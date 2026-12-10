@@ -176,6 +176,7 @@ struct Sheet
     dataBars:         Array!{DataBar}
     visualRules:      Array!{VisualRule}
     hasDifferentialStyles: bool
+    hasPivotStyles:   bool
     pivots:           Array!{SavedPivot}
     pivotBaseRows:    u32
     pivotExtraRows:   Array!{u32}

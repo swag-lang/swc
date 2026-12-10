@@ -73,7 +73,12 @@ Reading and inspecting Excel workbooks in XLSX format.
   workbook, `Project Status = Cancelled` totals 169, 65 and 74 for the first three measures.
   Calc reaches those totals when all affected row groups are expanded. Scope includes all
   matching records regardless of the displayed expansion state.
-- Next: check the authored pivot style and filtering several members of a field together. Extend
-  the supported summary calculations using producer workbooks. Keep formulas inert.
+  Scope applies explicitly defined workbook pivot styles to headers, totals, stripes and body
+  regions. A copy of the Apache POI workbook with its style defined explicitly shows the
+  themed blue header and total fills and preserves direct cell formatting. In that copy, the
+  bold 3 Jan label can overflow the saved column width with the available substitute face.
+- Next: resolve the built-in pivot style names from the Apache POI preset definitions. Check
+  filtering several members of a field together and extend the supported summary calculations.
+  Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.

@@ -661,7 +661,7 @@ impl Grid
         var ground: Color = Argb.White
         if let cell = sheet.cellAt(address)
         {
-            let fill = .styles.look(cell.style).fill
+            let fill = sheet.pivotLook(address, cell.style, .styles, includeFont: false).fill
             if fill
             {
                 ground = Color.fromArgb(fill)

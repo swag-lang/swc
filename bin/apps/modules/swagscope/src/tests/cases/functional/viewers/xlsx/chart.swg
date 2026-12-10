@@ -87,7 +87,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     {
         for x in cast(s32, point.x + 185) until cast(s32, point.x + 288)
         {
-            painted = painted or frame.pixelColor(x, y) == Color.fromArgb(0xFF4472C4)
+            painted = painted or frame.pixelColor(x, y) == Color.fromArgb(chart.series[0].color)
         }
     }
 
@@ -338,9 +338,9 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.yAxis.title == "Latitude" and chart.yAxis.maximum == 90 and chart.yAxis.unit == 30 and chart.yAxis.grid)
     let series = ref chart.series[0]
     Swag.require(series.xValues.count == 3 and series.xValues[0] == -105 and not Math.isFinite(series.xValues[1]))
-    Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.scatterLine)
-    Swag.require(series.scatterMarker.kind == .Circle and series.scatterMarker.size == 8 and series.scatterMarker.color == 0xFF2063C4)
-    Swag.require(chart.series[1].scatterMarker.kind == .Diamond)
+    Swag.require(series.xValues[2] == 100 and series.values[2] == -30 and not series.curveVisible)
+    Swag.require(series.curveMarker.kind == .Circle and series.curveMarker.size == 8 and series.curveMarker.color == 0xFF2063C4)
+    Swag.require(chart.series[1].curveMarker.kind == .Diamond)
 
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)
@@ -586,4 +586,35 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     Swag.require(above and below and rearInGap and not frontInGap)
+}
+
+// A line chart distinguishes the chart title from axis titles and keeps each series' ink and markers.
+#test
+{
+    let source = """
+        <c:chartSpace><c:chart>
+          <c:title><c:tx><c:rich><a:p><a:r><a:t>Weekly report</a:t></a:r></a:p></c:rich></c:tx></c:title>
+          <c:plotArea>
+            <c:lineChart><c:grouping val="standard"/>
+              <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Observed</c:v></c:tx>
+                <c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="58ADCB"/></a:solidFill></a:ln></c:spPr>
+                <c:val><c:numLit><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numLit></c:val>
+              </c:ser>
+              <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Expected</c:v></c:tx>
+                <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+                <c:marker><c:symbol val="none"/></c:marker>
+                <c:val><c:numLit><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+              </c:ser><c:marker val="1"/>
+            </c:lineChart>
+            <c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Week</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
+            <c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:majorGridlines/></c:valAx>
+          </c:plotArea>
+        </c:chart></c:chartSpace>"""
+    let theme = Package.OfficeTheme.defaults()
+    let chart = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
+    Swag.require(chart.line and chart.title == "Weekly report" and chart.categoryTitle == "Week" and chart.valueTitle == "Hours")
+    Swag.require(chart.categories.count == 2 and chart.categories[0] == "1" and chart.categories[1] == "2")
+    Swag.require(chart.series[0].curveVisible and chart.series[0].curveWidth == 3 and chart.series[0].color == 0xFF58ADCB)
+    Swag.require(chart.series[0].curveMarker.kind == .Square and chart.series[1].curveMarker.kind == .None)
+    Swag.require(not chart.series[1].curveVisible and chart.series[1].color == 0xFF4F81BD)
 }

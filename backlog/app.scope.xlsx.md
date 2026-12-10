@@ -205,3 +205,13 @@ Reading and inspecting Excel workbooks in XLSX format.
   of Base Numbers and use categories 1 through 6. The saved values rise from 25 to 100.
 - The regression covers overlaid areas, signed values and missing points. Scope also supports
   stacked and percent-stacked areas. Calc uses a gradient and extends this chart axis to 120.
+
+### app.scope.xlsx.015 — Honor line series styles and chart axis titles
+
+- The line chart on Sheet2 of WithThreeCharts.xlsx now has the same blue squares, red diamonds
+  and numbered category ticks as Calc.
+- On [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx), Scope uses the five saved series colors and puts Year below the plot and Revenue
+  alongside the value axis. Year previously appeared as the chart title.
+- The regression checks explicit marker suppression, an authored line width and color,
+  distinct chart and axis titles, and ordinal categories. Automatic axes and smoothed
+  segments still need comparison.

@@ -70,6 +70,7 @@ struct Book
     chapters:   Array!{Chapter}
     root:       String
     navigation: Navigation
+    footnotes:  FootnoteCatalog
     metadata:   BookMetadata
 }
 
@@ -106,6 +107,33 @@ impl Book
         var index        = try readPackage(fileName, packageEntry, ref archive)
         result.chapters = #move index.chapters
         result.metadata = #move index.metadata
+        let spine = result.chapters.toSlice()
+        for chapter, sourceChapter in spine
+        {
+            let entry = archive.tryFindEntry(chapter.path)
+            if not entry
+            {
+                continue
+            }
+
+            let sourceEntry = entry
+            if sourceEntry.isDirectory or sourceEntry.uncompressedSize > 16 * 1024 * 1024_u64
+            {
+                continue
+            }
+
+            let bytes       = try Archive.Zip.loadEntry(fileName, sourceEntry)
+            var scanError: Swag.Error
+            let scanned = catch FootnoteCatalog.parse(fileName, cast(string, bytes.toSlice()),
+                                                       chapter.path.toString(), sourceChapter,
+                                                       spine, index.htmlPaths.toSlice(),
+                                                       ref archive) into scanError orelse {}
+            if not scanError.value()
+            {
+                result.footnotes.append(scanned.references.toSlice())
+            }
+        }
+
         for ref chapter in result.chapters where chapter.mediaOverlayPath.count
         {
             chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive, chapter.mediaOverlayPath.toString(), chapter.path.toString())
@@ -218,6 +246,7 @@ private func rootFile(fileName: string, entry: *const Archive.ZipEntry)->String 
 private struct PackageIndex
 {
     chapters:  Array!{Chapter}
+    htmlPaths: Array!{String}
     navPath:   String
     ncxPath:   String
     coverPath: String     // Picture the package names as its cover, or empty.
@@ -379,6 +408,11 @@ private func readPackage(fileName: string, entry: *const Archive.ZipEntry, archi
     result.metadata = #move metadata
     for item in items
     {
+        if item.mediaType == "application/xhtml+xml" or item.mediaType == "text/html"
+        {
+            result.htmlPaths.add(item.path)
+        }
+
         for property in Tokenize.split(item.properties, ' '_u8)
         {
             if property == "nav"

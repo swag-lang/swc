@@ -63,6 +63,7 @@ struct ReadingVisit
     chapter:  u64
     position: HtmlReadingPosition
     fragment: String
+    resource: String
 }
 
 private const SearchChapterLimit = 32 * 1024 * 1024_u64
@@ -160,6 +161,8 @@ struct Panel
     fileName:        String
     fileIdentity:    String
     chapter:         u64 = Swag.U64.Max
+    resource:        String
+    currentPath:     String
     view:            maybe *HtmlView
     contents:        Array!{NavigationEntry}
     zoomPercent:     u32 = 100
@@ -724,8 +727,8 @@ private impl Panel
         }
 
         .stopOverlay()
-
-        if index == .chapter and .view
+        let path = Path.combine(.book.root, .book.chapters[index].path)
+        if index == .chapter and .resource.isEmpty() and .view
         {
             let previous = .currentVisit()
             if .view.navigateToFragment(Format.toString("#%", fragment))
@@ -743,18 +746,57 @@ private impl Panel
             return
         }
 
-        if remember and .view and .chapter < .book.chapters.count
+        .showDocument(path, index, fragment, remember, "")
+    }
+
+    // Displays only a non-spine resource already catalogued as the target of an EPUB noteref.
+    // The catalog is built from the book's own spine documents, so arbitrary archive links never
+    // become document navigations.
+    internal mtd showFootnote(sourceChapter: u64, path: string, fragment: string, remember = true)
+    {
+        if sourceChapter >= .book.chapters.count or fragment.count > 4096 or
+           not .book.footnotes.find(sourceChapter, path, fragment)
+        {
+            return
+        }
+
+        let fullPath = Path.combine(.book.root, path)
+        if .currentPath == fullPath and .view
+        {
+            let previous = .currentVisit()
+            if .view.navigateToFragment(Format.toString("#%", fragment))
+            {
+                if remember
+                {
+                    .history.visit(previous)
+                }
+
+                .fragment = fragment
+                .finishPendingPosition()
+            }
+
+            return
+        }
+
+        .showDocument(fullPath, sourceChapter, fragment, remember, path)
+    }
+
+    mtd showDocument(path: string, index: u64, fragment: string, remember: bool, resourcePath: string)
+    {
+        .stopOverlay()
+        if remember and .view
         {
             .history.visit(.currentVisit())
         }
 
         .pendingPosition = {}
         .fragment        = fragment
+        .resource         = resourcePath
 
         .view?.hide()
         .view?.destroy()
-        .chapter = index
-        let path  = Path.combine(.book.root, .book.chapters[index].path)
+        .chapter    = index
+        .currentPath = path
         let inset = .themeMetrics().floating_Inset
         with .view = HtmlView.createFile(me, path, .readingStyle())
         {
@@ -769,7 +811,10 @@ private impl Panel
             .sigDocumentChanged += func|panel = me|(wnd)
             {
                 panel.restorePendingPosition()
-                panel.followReading()
+                if panel.resource.isEmpty()
+                {
+                    panel.followReading()
+                }
                 let color = (assume cast(*HtmlView, wnd)).authoredCanvasBackground()
                 if panel.canvasColor != color
                 {
@@ -800,7 +845,7 @@ private impl Panel
 
         .status.hide()
         .applyLayout()
-        if index == .resumeChapter and
+        if resourcePath.count == 0 and index == .resumeChapter and
            .resumeOffset != Swag.U64.Max and
            .resumeIdentity == .fileIdentity and
            .fileIdentity == viewerFileIdentity(.fileName)
@@ -827,7 +872,7 @@ private impl Panel
     // counts as read there.
     mtd followReading()
     {
-        if not .view or .chapter >= .book.chapters.count
+        if not .view or not .resource.isEmpty() or .chapter >= .book.chapters.count
         {
             return
         }
@@ -900,12 +945,30 @@ private impl Panel
             return
         }
 
-        let target = NavigationEntry.resolve(.book.chapters[.chapter].path, reference)
+        let sourcePath = .resource.isEmpty() ? .book.chapters[.chapter].path : .resource
+        let target = NavigationEntry.resolve(sourcePath, reference)
         for chapter, index in .book.chapters where chapter.path == target.path
         {
             .showChapter(index, target.fragment)
             return
         }
+
+        // Keep links within an already authorized note usable without granting access to other
+        // non-spine resources in the package.
+        if not .resource.isEmpty() and target.path == .resource and target.fragment.count and .view
+        {
+            let previous = .currentVisit()
+            if .view.navigateToFragment(Format.toString("#%", target.fragment))
+            {
+                .history.visit(previous)
+                .fragment = target.fragment
+                .finishPendingPosition()
+            }
+
+            return
+        }
+
+        .showFootnote(.chapter, target.path, target.fragment)
     }
 
     mtd currentVisit()->ReadingVisit
@@ -913,6 +976,7 @@ private impl Panel
         var result: ReadingVisit
         result.chapter  = .chapter
         result.fragment = .fragment
+        result.resource = .resource
         if .pendingPosition.isValid()
         {
             result.position = .pendingPosition
@@ -947,7 +1011,14 @@ private impl Panel
 
     mtd restoreVisit(visit: ReadingVisit)
     {
-        .showChapter(visit.chapter, visit.fragment, false)
+        if visit.resource.isEmpty()
+        {
+            .showChapter(visit.chapter, visit.fragment, false)
+        }
+        else
+        {
+            .showFootnote(visit.chapter, visit.resource, visit.fragment, false)
+        }
         .pendingPosition = visit.position
         .restorePendingPosition()
         if .pendingPosition.isValid() and .view

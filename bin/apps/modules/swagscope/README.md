@@ -187,10 +187,12 @@ are also available.
   unsupported, and embedded actions are ignored rather than executed.
 - `EPUB` reads the package manifest and spine, presents XHTML chapters in their declared order,
   keeps local CSS and images available, and offers a filterable EPUB 2/3 table of contents,
-  previous/next chapter navigation and text zoom. Contents entries and local chapter links follow
-  their fragment destinations and keep the chapter counter in sync. Books without authored contents
-  fall back to their spine order. The book is extracted to a bounded temporary folder while it is
-  open. Script and remote resources do not execute or load.
+  EPUB 3 landmarks, previous/next chapter navigation and text zoom. Contents entries and local
+  chapter links follow their fragment destinations and keep the chapter counter in sync. Marked
+  footnote and endnote references can open their local note page; Back/Forward returns to the
+  reference position. Books without authored contents fall back to their spine order. The book is
+  extracted to a bounded temporary folder while it is open. Script and remote resources do not
+  execute or load.
   The lens also selects compact (520 px), comfortable (680 px) and wide (900 px) default
   reading columns. Zoom and column changes retain the visible text passage instead of its old
   pixel scroll position; authored CSS keeps priority. These choices last for the open book.

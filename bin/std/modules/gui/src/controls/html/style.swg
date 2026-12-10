@@ -244,6 +244,7 @@ struct HtmlComputedStyle
     fontWeight:              u32 = 400
     italic:                  bool
     fontFamily:              HtmlFontFamilyKind
+    fontFace:                String
     lineHeight                   = HtmlLength.auto()
     letterSpacing:           f32
     wordSpacing:             f32
@@ -362,6 +363,7 @@ impl HtmlComputedStyle
             .fontWeight              = parent.fontWeight
             .italic                  = parent.italic
             .fontFamily              = parent.fontFamily
+            .fontFace                = parent.fontFace
             .lineHeight              = parent.lineHeight
             .letterSpacing           = parent.letterSpacing
             .wordSpacing             = parent.wordSpacing
@@ -957,7 +959,7 @@ impl HtmlComputedStyle
     }
 
     // Reads a font stack and keeps the first family the host can honour.
-    private func resolveFontFamily(value: string)->{ kind: HtmlFontFamilyKind, matched: bool }
+    private func resolveFontFamily(value: string)->{ kind: HtmlFontFamilyKind, face: String, matched: bool }
     {
         var result: #returntype
         let families = htmlSplitValue(value, ','_u8)
@@ -981,6 +983,11 @@ impl HtmlComputedStyle
 
             case "serif", "ui-serif", "georgia", "times", "times new roman", "cambria", "garamond":
                 result.kind    = .Serif
+                if folded.toString() != "serif" and folded.toString() != "ui-serif"
+                {
+                    result.face = String.from(name)
+                }
+
                 result.matched = true
                 return result
 
@@ -1269,7 +1276,9 @@ impl HtmlComputedStyle
         case .Color:         .color = initial ? context.defaults.text : from.color
         case .FontWeight:    .fontWeight = initial ? 400 : from.fontWeight
         case .FontStyle:     .italic = initial ? false : from.italic
-        case .FontFamily:    .fontFamily = from.fontFamily
+        case .FontFamily:
+            .fontFamily = from.fontFamily
+            .fontFace   = from.fontFace
         case .LineHeight:    .lineHeight = from.lineHeight
         case .LetterSpacing: .letterSpacing = from.letterSpacing
         case .WordSpacing:   .wordSpacing = from.wordSpacing
@@ -1437,6 +1446,7 @@ impl HtmlComputedStyle
             if family.matched
             {
                 .fontFamily = family.kind
+                .fontFace   = family.face
             }
 
         case .LineHeight:

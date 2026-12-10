@@ -14,7 +14,8 @@ using Core
     view.applyLayout()
     view.rebuild()
     Swag.require(view.layout.styleOfNode(view.elementById("mono")).fontFamily == .Mono)
-    Swag.require(view.layout.styleOfNode(view.elementById("serif")).fontFamily == .Serif)
+    let serifStyle = view.layout.styleOfNode(view.elementById("serif"))
+    Swag.require(serifStyle.fontFamily == .Serif and serifStyle.fontFace == "Georgia")
     Swag.require(view.layout.styleOfNode(view.elementById("stack")).fontFamily == .Serif)
 }
 
@@ -26,20 +27,27 @@ using Core
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    let view = HtmlView.createText(ref host.root, "<p id='serif' style='font:italic 18px Georgia'>Serif</p>")
+    let view = HtmlView.createText(ref host.root, "<p id='serif' style='font:italic 18px Georgia'>Serif</p><p id='generic' style='font:italic 18px serif'>Generic</p>")
     view.resize(640, 360)
     view.applyLayout()
     view.rebuild()
 
-    let candidates = ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Noto Serif"]
     var expected: maybe *Font = null
-    for candidate in candidates
+    let georgia = FontFamily.findSystemFont("Georgia")
+    if let typeFace = catch FontFamily.createTypeFace(georgia, .Italic) orelse null
     {
-        let installed = FontFamily.findSystemFont(candidate)
-        if let typeFace = catch FontFamily.createTypeFace(installed, .Italic) orelse null
+        expected = host.theme.createFont(typeFace, 18)
+    }
+    else
+    {
+        for candidate in ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Noto Serif"]
         {
-            expected = host.theme.createFont(typeFace, 18)
-            break
+            let installed = FontFamily.findSystemFont(candidate)
+            if let typeFace = catch FontFamily.createTypeFace(installed, .Italic) orelse null
+            {
+                expected = host.theme.createFont(typeFace, 18)
+                break
+            }
         }
     }
 
@@ -47,5 +55,22 @@ using Core
     {
         let style = view.layout.styleIndexOf(view.elementById("serif"))
         Swag.require(view.layout.font(style) == expected)
+    }
+
+    var genericExpected: maybe *Font = null
+    for candidate in ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Noto Serif"]
+    {
+        let installed = FontFamily.findSystemFont(candidate)
+        if let typeFace = catch FontFamily.createTypeFace(installed, .Italic) orelse null
+        {
+            genericExpected = host.theme.createFont(typeFace, 18)
+            break
+        }
+    }
+
+    if genericExpected != null
+    {
+        let style = view.layout.styleIndexOf(view.elementById("generic"))
+        Swag.require(view.layout.font(style) == genericExpected)
     }
 }

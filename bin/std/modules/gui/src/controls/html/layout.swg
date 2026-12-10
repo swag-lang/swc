@@ -148,8 +148,22 @@ impl HtmlLayout
             // HTML's generic serif face should use an installed serif when the host permits
             // system-font access. Tests keep this access disabled and retain a deterministic
             // themed fallback.
+            if not style.fontFace.isEmpty()
+            {
+                let installed = FontFamily.findSystemFont(style.fontFace.toString())
+                if let typeFace = catch FontFamily.createTypeFace(installed, face) orelse null
+                {
+                    result = .theme.createFont(typeFace, size)
+                }
+            }
+
             for candidate in ["Times New Roman", "Liberation Serif", "DejaVu Serif", "Noto Serif"]
             {
+                if result != null
+                {
+                    break
+                }
+
                 let installed = FontFamily.findSystemFont(candidate)
                 if let typeFace = catch FontFamily.createTypeFace(installed, face) orelse null
                 {

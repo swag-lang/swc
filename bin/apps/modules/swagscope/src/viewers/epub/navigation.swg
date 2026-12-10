@@ -3,7 +3,7 @@
 
 using Core, Net
 
-// One authored destination in the book's table of contents.
+// One authored destination in the book's table of contents or landmarks.
 struct NavigationEntry
 {
     title:    String
@@ -11,6 +11,7 @@ struct NavigationEntry
     fragment: String
     level:    u32 = 1
     chapter:  u64 = Swag.U64.Max
+    landmark: bool
 }
 
 private const NavigationLimit      = 4096_u64
@@ -19,8 +20,9 @@ private const NavigationDepthLimit = 64_u64
 // Keeps XML parsing local and bounded; no DTD or entity is ever resolved.
 struct Navigation
 {
-    entries: Array!{NavigationEntry}
-    failure: String
+    entries:   Array!{NavigationEntry}
+    landmarks: Array!{NavigationEntry}
+    failure:   String
 }
 
 impl NavigationEntry
@@ -72,30 +74,38 @@ impl NavigationEntry
 
 private struct NavigationReader
 {
-    navigation:      Navigation
-    stack:           Array!{u64}
-    elements:        Array!{String}
-    basePath:        string
-    ncx:             bool
-    inNavigation:    bool
-    navigationDepth: u64
-    depth:           u64
-    listDepth:       u32
-    labelDepth:      u64
-    anchor:          u64 = Swag.U64.Max
+    navigation:          Navigation
+    stack:               Array!{u64}
+    elements:            Array!{String}
+    basePath:            string
+    ncx:                 bool
+    inNavigation:        bool
+    landmarksNavigation: bool
+    navigationDepth:     u64
+    depth:               u64
+    listDepth:           u32
+    labelDepth:          u64
+    anchor:              u64 = Swag.U64.Max
 }
 
 private impl NavigationReader
 {
     mtd add(reference: string, level: u32)->u64 fail
     {
-        if .navigation.entries.count >= NavigationLimit
+        if .navigation.entries.count + .navigation.landmarks.count >= NavigationLimit
         {
             fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
         }
 
         var entry = NavigationEntry.resolve(.basePath, reference)
         entry.level = Math.max(level, 1_u32)
+        entry.landmark = .landmarksNavigation
+        if .landmarksNavigation
+        {
+            .navigation.landmarks.add(#move entry)
+            return .navigation.landmarks.count - 1
+        }
+
         .navigation.entries.add(#move entry)
         return .navigation.entries.count - 1
     }
@@ -112,19 +122,30 @@ private impl NavigationReader
         if not .inNavigation
         {
             var selected = .ncx and token.isElement("navMap")
+            var toc       = false
+            var landmarks = false
             if not .ncx and token.isElement("nav")
             {
                 for word in Tokenize.split(token.attribute("epub:type") orelse "", ' '_u8)
-                    where word == "toc"
                 {
-                    selected = true
+                    if word == "toc"
+                    {
+                        toc = true
+                    }
+                    else if word == "landmarks"
+                    {
+                        landmarks = true
+                    }
                 }
+
+                selected = toc or landmarks
             }
 
             if selected
             {
-                .inNavigation    = true
-                .navigationDepth = .depth
+                .inNavigation        = true
+                .landmarksNavigation = landmarks and not toc
+                .navigationDepth     = .depth
             }
 
             return
@@ -191,6 +212,7 @@ private impl NavigationReader
             if .depth == .navigationDepth
             {
                 .inNavigation = false
+                .landmarksNavigation = false
             }
         }
 
@@ -210,12 +232,29 @@ private impl NavigationReader
             return
         }
 
-        if .navigation.entries[index].title.count + text.count > 4096
+        var titleLength: u64
+        if .landmarksNavigation
+        {
+            titleLength = .navigation.landmarks[index].title.count
+        }
+        else
+        {
+            titleLength = .navigation.entries[index].title.count
+        }
+
+        if titleLength + text.count > 4096
         {
             fail Errors.UnsupportedFormatError{texts().err_ContentsTooLarge}
         }
 
-        .navigation.entries[index].title += text
+        if .landmarksNavigation
+        {
+            .navigation.landmarks[index].title += text
+        }
+        else
+        {
+            .navigation.entries[index].title += text
+        }
     }
 }
 
@@ -259,6 +298,21 @@ impl Navigation
     mtd bind(chapters: [..] const Chapter)
     {
         for ref entry in .entries
+        {
+            entry.title.trim()
+            if entry.title.isEmpty() or entry.path.isEmpty()
+            {
+                continue
+            }
+
+            for chapter, index in chapters where chapter.path == entry.path
+            {
+                entry.chapter = index
+                break
+            }
+        }
+
+        for ref entry in .landmarks
         {
             entry.title.trim()
             if entry.title.isEmpty() or entry.path.isEmpty()

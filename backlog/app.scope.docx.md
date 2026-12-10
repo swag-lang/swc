@@ -42,7 +42,7 @@ remain in the shared viewer entries `app.scope.viewers.016`, `.001` and `.003`.
 - Done when: each supported classic comment is anchored to its authored text range, its marker opens
   the comment and the comment returns to that range; missing references and unsupported ranges or
   replies have focused tests and visible notices.
-- Related: app.scope.viewers.018, app.scope.viewers.009
+- Related: app.scope.viewers.009
 
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
 

@@ -99,17 +99,6 @@ internal struct Bookmark
     offset: u64
 }
 
-private func textFileIdentity(fileName: string)->String
-{
-    let absolute = catch Path.absolute(fileName) { return "" }
-    let info     = catch File.info(absolute) { return "" }
-    return Format.toString("%\n%\n%\n%",
-                           absolute,
-                           info.size,
-                           Hash.hash64(info.creationTime),
-                           Hash.hash64(info.lastWriteTime))
-}
-
 // Text view available for readable content independently of the format-specific viewers.
 struct Panel
 {
@@ -392,7 +381,7 @@ impl Panel
             return false
         }
 
-        let currentIdentity = textFileIdentity(.fileName)
+        let currentIdentity = viewerFileIdentity(.fileName)
         .bookmarksStale = currentIdentity.isEmpty() or currentIdentity != .bookmarkIdentity
         return .bookmarksStale
     }
@@ -402,7 +391,7 @@ impl Panel
         if .bookmarks.count >= ViewerTextBookmarkLimit or
            .fileIdentity.isEmpty() or
            .refreshBookmarkStaleness() or
-           textFileIdentity(.fileName) != .fileIdentity
+           viewerFileIdentity(.fileName) != .fileIdentity
         {
             return false
         }
@@ -434,7 +423,7 @@ impl Panel
            .bookmarks.count >= ViewerTextBookmarkLimit or
            .fileIdentity.isEmpty() or
            .refreshBookmarkStaleness() or
-           textFileIdentity(.fileName) != .fileIdentity
+           viewerFileIdentity(.fileName) != .fileIdentity
         {
             return false
         }
@@ -1673,7 +1662,7 @@ impl Panel
         result.lineNumbers      = g_LineNumbers
         result.blanks           = g_Blanks
         result.tabWidth         = g_TabWidth
-        result.fileIdentity     = textFileIdentity(host.fileName())
+        result.fileIdentity     = viewerFileIdentity(host.fileName())
         result.bookmarkIdentity = result.fileIdentity
         result.lensHistory.clear()
         result.lensHistoryIndex     = Swag.U64.Max

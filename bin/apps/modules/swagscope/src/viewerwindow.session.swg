@@ -132,7 +132,7 @@ impl ViewerWindow
 
         .applyingReadingRestore = true
         defer .applyingReadingRestore = false
-        if .readingState.restore(session)
+        if .readingState.restore(session, .currentFile)
         {
             .readingState.restoring = false
             session.releaseReadingPresentation()
@@ -1273,7 +1273,7 @@ impl ViewerWindow
         {
             if .choices[selected].key == .readingState.viewer
             {
-                .readingState.applySettings(ref .instances[selected])
+                .readingState.applySettings(ref .instances[selected], .currentFile)
                 .readingState.restoreSearch(me)
             }
 

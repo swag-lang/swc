@@ -68,18 +68,19 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   preview releases stale requests when the selected file changes.
 - Related: app.scope.viewers.009
 
-### app.scope.viewers.003 — Viewer state is forgotten when a file or application closes
+### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
 - Evidence: Markdown theme, reading width and zoom, and Video subtitle presentation already persist
-  as global preferences in `ViewerWindow.onSerializeStateEvent`. `ViewerReadingState` also restores
-  supported settings during an in-place reload. Per-file zoom, fit mode, wrapping, encoding,
-  selected track, playback position/volume, page and scroll position have no identity-keyed restore
-  contract and are reconstructed on reopening.
-- Next: define versioned global defaults plus per-file state keyed by stable file identity, with an
-  explicit list of safe fields each viewer may persist.
-- Done when: every registered viewer restores its useful reading state, stale identity never
-  applies state to a replacement file, and one command resets either the current viewer or all
-  viewer preferences.
+  as global preferences in `ViewerWindow.onSerializeStateEvent`. `ViewerResumePoint` stores bounded
+  per-file state under recent file paths, and `ViewerReadingState` restores scroll positions and
+  supported settings. Scroll positions are pixel offsets reached by child-index paths, so they can
+  become stale when content reflows or its control tree changes. EPUB now persists a same-file
+  chapter and source-offset anchor, while a finer reading-line position remains in memory.
+- Next: replace fragile pixel-only restore with stable logical locations where readers expose
+  them, preserve identity/privacy checks, and keep each viewer's safe persistable fields explicit.
+- Done when: every registered viewer restores useful state at its format's stable location where
+  possible, stale identity never applies state to a replacement file, and one command resets either
+  the current viewer or all viewer preferences.
 
 ### app.scope.viewers.009 — The viewer family has no release-quality compatibility matrix
 
@@ -715,33 +716,6 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ---
 
-### app.scope.viewers.018 — Reading marks and notes have no document-independent home
-
-- Evidence: PDF, EPUB, Markdown, HTML and Office readers have selection or location models but
-  no read-only-source highlight and note store. [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/annotations.html)
-  annotates many document formats; [calibre](https://manual.calibre-ebook.com/viewer.html)
-  groups book highlights by chapter. Writing marks into every input format would create a separate
-  editing and compatibility contract.
-- Next: define stable location anchors and a versioned local sidecar store for highlights, notes
-  and named bookmarks, starting with EPUB and PDF; expose source change/conflict status.
-- Done when: marks survive reopen and layout changes across supported readers, navigate back to
-  the intended content, can be exported, and never silently alter an original document.
-- Related: app.scope.epub.001, app.scope.viewers.003
-
-### app.scope.viewers.019 — Text documents have no read-aloud path
-
-- Evidence: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/menutools.html),
-  [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html)
-  and [calibre](https://manual.calibre-ebook.com/viewer.html) can speak document text. Swag Scope
-  exposes no such action or spoken-position cue across its text-bearing viewers.
-- Next: establish one reading-order and sentence-position contract, first for EPUB and tagged PDF;
-  choose a built-in Swag speech path or an operating-system facility already present on the host,
-  without a downloaded voice, helper executable or viewer dependency.
-- Done when: supported documents can speak current selection or continue from the reading position,
-  highlight the spoken passage, pause and resume, and clearly report when the host has no voice;
-  opening and visual reading never depend on speech availability.
-- Related: app.scope.epub.001, std.gui.pdf.042, app.scope.viewers.014
-
 ### app.scope.viewers.020 — Container previews have no shared provenance or resource budget
 
 - Evidence: Archive extracts stored and Deflate ZIP members into temporary files and opens them
@@ -788,7 +762,7 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 | ODS | `.ods` | native sheets, saved formatted values, inherited cell paint and common geometry | complete number styles, drawings, exact geometry and search | [app.scope.ods.001](app.scope.ods.md) |
 | ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, title list, text and notes modes | complete drawings, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md) |
 | Legacy Office | `.doc` `.xls` `.ppt` | signature | out of scope | — |
-| EPUB | `.epub` | chapters, EPUB 2/3 contents, passage-preserving zoom/columns and back/forward | book search, persistent position, paged/flow reading | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md) |
+| EPUB | `.epub` | chapters, EPUB 2/3 contents, EPUB 3 landmarks, book/chapter search, passage-preserving zoom/columns, session Back/Forward, same-file chapter/source-offset resume and authored SMIL Media Overlay audio | paged/flow mode, finer line-level restore, resource-aware lazy extraction, visual SMIL cue tracking and footnote navigation | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.viewers.003](app.scope.viewers.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump and optional right-to-left keys | spreads, continuous scroll and saved position | [app.scope.comic.001](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; CFB signature for binary MSG | — | — |

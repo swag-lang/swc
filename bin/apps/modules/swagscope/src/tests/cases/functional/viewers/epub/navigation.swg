@@ -59,14 +59,33 @@ using Core, Gui, Gui.Testing, Viewers
     }
 }
 
-// Only the table of contents is collected; landmarks and scripts cannot add destinations.
+// Landmarks stay distinct from the table of contents, and only local spine destinations bind.
 #test
 {
-    let source     = """<html><body><nav epub:type="landmarks"><a href="a.xhtml">Landmark</a></nav>
+    let source     = """<html><body><nav epub:type="landmarks"><ol>
+                    <li><a href="a.xhtml#section">Landmark</a></li>
+                    <li><a href="https://example.org/">External</a></li>
+                    <li><a href="../../../secret">Outside the book</a></li>
+                    </ol></nav>
                     <nav epub:type="toc"><ol><li><a href="one.xhtml">One <span>chapter</span></a></li></ol></nav>
                     <script>ignored</script></body></html>"""
-    let navigation = expect Epub.Navigation.parse(source, "OPS/nav.xhtml", false)
+    var navigation = expect Epub.Navigation.parse(source, "OPS/nav.xhtml", false)
     Swag.require(navigation.entries.count == 1 and navigation.entries[0].title == "One chapter")
+    Swag.require(navigation.landmarks.count == 3)
+    Swag.require(navigation.landmarks[0].title == "Landmark" and
+                 navigation.landmarks[0].path == "OPS/a.xhtml" and
+                 navigation.landmarks[0].fragment == "section" and
+                 navigation.landmarks[0].landmark)
+    Swag.require(navigation.landmarks[1].path.isEmpty() and navigation.landmarks[2].path.isEmpty())
+
+    var chapters: Array!{Epub.Chapter}
+    var chapter: Epub.Chapter
+    chapter.path = "OPS/a.xhtml"
+    chapters.add(#move chapter)
+    navigation.bind(chapters.toSlice())
+    Swag.require(navigation.landmarks[0].chapter == 0)
+    Swag.require(navigation.landmarks[1].chapter == Swag.U64.Max and
+                 navigation.landmarks[2].chapter == Swag.U64.Max)
 }
 
 // Broken navigation and external entities cannot start an unbounded or external parse.
@@ -96,7 +115,7 @@ using Core, Gui, Gui.Testing, Viewers
     var host: HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true)
     let view   = assume cast(*Epub.Panel, window.currentView)
-    Swag.require(view.contents.count == 3 and view.outline.headings.count == 3)
+    Swag.require(view.contents.count == 4 and view.outline.headings.count == 4)
     view.selectContents(2)
     completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 1 and view.chapterLabel.text() == Viewer.pageReading(.Chapter, 1, 2))
@@ -126,13 +145,13 @@ using Core, Gui, Gui.Testing, Viewers
     completeQueuedViewerFile(ref host, window)
     Swag.require(view.chapter == 0 and view.outline.markedTarget() == 1)
 
-    // The second chapter's only entry is a passage further down: its start still reads the first.
+    // At the second chapter's start, its landmark comes before the in-chapter passage.
     view.turn(1)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(view.chapter == 1 and view.outline.markedTarget() == 1)
+    Swag.require(view.chapter == 1 and view.outline.markedTarget() == 2)
     view.followLink("two.xhtml#arrival")
     completeQueuedViewerFile(ref host, window)
-    Swag.require(view.outline.markedTarget() == 2)
+    Swag.require(view.chapter == 1 and view.outline.markedTarget() == 3)
 
     view.turn(-1)
     completeQueuedViewerFile(ref host, window)

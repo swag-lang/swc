@@ -157,6 +157,8 @@ struct Panel
     book:            Book
     load:            Viewer.BackgroundLoad!{Book}
     services:        Viewer.HostServices
+    fileName:        String
+    fileIdentity:    String
     chapter:         u64 = Swag.U64.Max
     view:            maybe *HtmlView
     contents:        Array!{NavigationEntry}
@@ -167,6 +169,9 @@ struct Panel
     hasBookmark:     bool
     pendingPosition: HtmlReadingPosition
     fragment:        String
+    resumeChapter:   u64 = Swag.U64.Max
+    resumeOffset:    u64 = Swag.U64.Max
+    resumeIdentity:  String
     canvasColor:     Color
     searchSkipped:   bool
 
@@ -231,7 +236,18 @@ private impl IWnd for Panel
         }
 
         .publishContents()
-        .showChapter(0)
+        let resumeMatches = .resumeChapter < .book.chapters.count and
+                            .resumeIdentity == .fileIdentity and
+                            .fileIdentity == viewerFileIdentity(.fileName)
+        let chapter = resumeMatches ? .resumeChapter : 0
+        if not resumeMatches or .resumeOffset == Swag.U64.Max
+        {
+            .resumeChapter = Swag.U64.Max
+            .resumeOffset  = Swag.U64.Max
+            .resumeIdentity.clear()
+        }
+
+        .showChapter(chapter)
         .services.loadingChanged(me)
     }
 
@@ -265,6 +281,13 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    internal mtd prepareResume(chapter, sourceOffset: u64, identity: string)
+    {
+        .resumeChapter = chapter
+        .resumeOffset  = sourceOffset
+        .resumeIdentity = identity
+    }
+
     mtd hasMediaOverlay()->bool => .chapter < .book.chapters.count and not .book.chapters[.chapter].mediaOverlay.cues.isEmpty()
 
     mtd refreshOverlayControl()
@@ -459,9 +482,18 @@ private impl Panel
     mtd publishContents()
     {
         .contents.clear()
-        for entry in .book.navigation.entries where entry.chapter != Swag.U64.Max
+        for chapter in .book.chapters.count
         {
-            .contents.add(entry)
+            // A chapter-start landmark precedes the TOC entries that lead into the chapter.
+            for entry in .book.navigation.landmarks where entry.chapter == chapter
+            {
+                .contents.add(entry)
+            }
+
+            for entry in .book.navigation.entries where entry.chapter == chapter
+            {
+                .contents.add(entry)
+            }
         }
 
         if .contents.isEmpty()
@@ -479,7 +511,8 @@ private impl Panel
         var headings: Array!{DocumentHeading}
         for entry, index in .contents
         {
-            headings.add(DocumentHeading{entry.title, entry.level, index})
+            let title = entry.landmark ? Format.toString("%: %", texts().ui_Landmark, entry.title) : entry.title
+            headings.add(DocumentHeading{title, entry.landmark ? 1 : entry.level, index})
         }
 
         .outline.publish(headings.toSlice())
@@ -767,7 +800,21 @@ private impl Panel
 
         .status.hide()
         .applyLayout()
-        discard .view.navigateToFragment(Format.toString("#%", fragment))
+        if index == .resumeChapter and
+           .resumeOffset != Swag.U64.Max and
+           .resumeIdentity == .fileIdentity and
+           .fileIdentity == viewerFileIdentity(.fileName)
+        {
+            discard .view.revealFileOffset(.resumeOffset, "")
+            .resumeChapter = Swag.U64.Max
+            .resumeOffset  = Swag.U64.Max
+            .resumeIdentity.clear()
+        }
+        else
+        {
+            discard .view.navigateToFragment(Format.toString("#%", fragment))
+        }
+
         .refreshNavigation()
         .followReading()
     }
@@ -787,30 +834,55 @@ private impl Panel
 
         let reading = .view.readingOffset()
         let atEnd   = .view.readingProgress() >= 1
-        var entry   = Swag.U64.Max
+        var entry         = Swag.U64.Max
+        var entryChapter  = Swag.U64.Max
+        var entryOffset   = 0_u64
         for content, index in .contents
         {
-            if content.chapter < .chapter or (content.chapter == .chapter and content.fragment.isEmpty())
+            if content.chapter > .chapter
             {
-                entry = index
                 continue
             }
 
-            if content.chapter != .chapter
+            if content.chapter < .chapter
             {
+                if entry == Swag.U64.Max or content.chapter >= entryChapter
+                {
+                    entry        = index
+                    entryChapter = content.chapter
+                    entryOffset  = 0
+                }
+
+                continue
+            }
+
+            if content.fragment.isEmpty()
+            {
+                if entry == Swag.U64.Max or entryChapter < .chapter
+                {
+                    entry        = index
+                    entryChapter = .chapter
+                    entryOffset  = 0
+                }
+
                 continue
             }
 
             if atEnd and content.fragment == .fragment
             {
-                entry = index
+                entry        = index
+                entryChapter = .chapter
+                entryOffset  = Swag.U64.Max
                 continue
             }
 
             let offset = reading != Swag.U64.Max ? .view.fragmentOffset(content.fragment) : Swag.U64.Max
-            if offset != Swag.U64.Max and offset <= reading
+            if offset != Swag.U64.Max and offset <= reading and
+               (entry == Swag.U64.Max or entryChapter < .chapter or offset >= entryOffset)
             {
-                entry = index
+                entry        = index
+                entryChapter = .chapter
+                entryOffset  = offset
             }
         }
 
@@ -1077,6 +1149,8 @@ private impl Panel
             .backgroundStyle = .View
             .focusPolicy     = .Tab
             .services        = host.services()
+            .fileName        = String.from(host.fileName())
+            .fileIdentity    = viewerFileIdentity(host.fileName())
         }
 
         let metrics  = result.themeMetrics()

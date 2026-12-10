@@ -9,13 +9,14 @@ struct ViewerScrollState
     position: Math.Point
 }
 
-// A reload keeps the selected viewer, its reading scale, and each scrolled viewport.
+// A reload keeps the selected viewer, its reading scale, and its reading positions.
 //
 // Paths contain child indices, never pointers into the retired window tree.
 struct ViewerReadingState
 {
     viewer: String
     query:  String
+    fileIdentity: String
     #[Serialization.NoSerialize]
     useSavedViewer:         bool
     hasSearchSettings:      bool
@@ -44,6 +45,8 @@ struct ViewerReadingState
     volume:                 f32  = 1
     playbackRate:           f64  = 1
     subtitleDelay:          f64
+    epubChapter:            u64 = Swag.U64.Max
+    epubSourceOffset:       u64 = Swag.U64.Max
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -63,6 +66,26 @@ struct ViewerReadingState
 
 impl ViewerReadingState
 {
+    mtd validateEpubIdentity(fileName: string)->bool
+    {
+        if .viewer != "epub"
+        {
+            return true
+        }
+
+        if .fileIdentity.count and .fileIdentity == viewerFileIdentity(fileName)
+        {
+            return true
+        }
+
+        // Old or changed resume records must not fall back to their pixel scroll positions.
+        .scrolls.clear()
+        .epubChapter      = Swag.U64.Max
+        .epubSourceOffset = Swag.U64.Max
+        .fileIdentity.clear()
+        return false
+    }
+
     mtd const hasSavedScroll()->bool
     {
         for saved in .scrolls where saved.position != {}
@@ -93,6 +116,9 @@ impl ViewerReadingState
     {
         .viewer    = key
         .query     = search
+        .fileIdentity.clear()
+        .epubChapter      = Swag.U64.Max
+        .epubSourceOffset = Swag.U64.Max
         .panelOpen = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
@@ -123,6 +149,14 @@ impl ViewerReadingState
             .pdfZoomMode = view.pdfView.zoomMode
             .pdfLayout   = view.pdfView.pageLayout
             .page        = view.pdfView.pageIndex
+
+        case Viewers.Epub.Panel as view:
+            if view.view and view.chapter < view.book.chapters.count
+            {
+                .fileIdentity    = view.fileIdentity
+                .epubChapter      = view.chapter
+                .epubSourceOffset = view.view.readingOffset()
+            }
 
         case Viewers.Picture.Panel as view:
             .imageZoom     = view.imageView.zoom
@@ -184,8 +218,10 @@ impl ViewerReadingState
     }
 
     // Applies the recorded reading scale to the reloaded `session`, then arms [[ViewerReadingState.restore]].
-    mtd applySettings(session: *ViewerSession)
+    mtd applySettings(session: *ViewerSession, fileName: string = "")
     {
+        discard .validateEpubIdentity(fileName)
+
         switch unwrap session.view
         {
         case Viewers.PlainText.Panel as view:
@@ -200,6 +236,9 @@ impl ViewerReadingState
 
         case Viewers.Html.Panel as view:
             view.setZoom(.zoom, remember: false)
+
+        case Viewers.Epub.Panel as view:
+            view.prepareResume(.epubChapter, .epubSourceOffset, .fileIdentity)
         }
 
         if .viewer == "markdown" and session.info
@@ -214,8 +253,10 @@ impl ViewerReadingState
     // Brings the recorded position back to the reloaded `session`, and reports whether it is done.
     //
     // It waits for the initial viewport, applies the saved position once, then lets streaming settle.
-    mtd restore(session: *ViewerSession)->bool
+    mtd restore(session: *ViewerSession, fileName: string = "")->bool
     {
+        discard .validateEpubIdentity(fileName)
+
         if not session.view
         {
             return true
@@ -309,29 +350,44 @@ impl ViewerReadingState
 
         session.sidePanelButton?.setChecked(.panelOpen)
 
-        for saved in .scrolls
+        if .viewer != "epub" or .epubSourceOffset == Swag.U64.Max
         {
-            var wnd = session.view
-            for index in saved.path
+            for saved in .scrolls
             {
-                if index >= wnd.children.count
+                var wnd = session.view
+                for index in saved.path
                 {
-                    wnd = null
-                    break
+                    if index >= wnd.children.count
+                    {
+                        wnd = null
+                        break
+                    }
+
+                    wnd = wnd!.children[index]
                 }
 
-                wnd = wnd!.children[index]
-            }
-
-            if wnd
-            {
-                if wnd is ScrollWnd as scroll
+                if wnd
                 {
-                    scroll.setScrollPos(saved.position)
+                    if wnd is ScrollWnd as scroll
+                    {
+                        scroll.setScrollPos(saved.position)
+                    }
                 }
             }
         }
 
         return sound or not session.isLoading or not session.isLoading()
     }
+}
+
+// Shares the file identity already used to reject stale durable text bookmarks.
+internal func viewerFileIdentity(fileName: string)->String
+{
+    let absolute = catch Path.absolute(fileName) { return "" }
+    let info     = catch File.info(absolute) { return "" }
+    return Format.toString("%\n%\n%\n%",
+                           absolute,
+                           info.size,
+                           Hash.hash64(info.creationTime),
+                           Hash.hash64(info.lastWriteTime))
 }

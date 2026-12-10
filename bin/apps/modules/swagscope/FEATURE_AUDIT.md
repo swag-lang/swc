@@ -3,8 +3,12 @@
 This audit compares all 25 plugins registered by `createViewerPluginRegistry` with published
 features of dedicated readers. It is a feature inventory for local, read-only opening, reading,
 navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
+Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
+or annotations. Pre-authored EPUB Media Overlay audio is a reading feature; writing bookmarks into
+the publication and text-to-speech are out of scope, not parity gaps or planned work. The proposed
+resume position belongs to Swag's app-owned state; visual navigation aids do not change the book.
 `Today` describes the Swag Scope reader, not all decoders or alternative viewers offered for a file.
-The market documentation was checked on 2026-11-14. The [shared viewer backlog](../../../../backlog/app.scope.viewers.md)
+The market documentation was checked on 2026-12-10. The [shared viewer backlog](../../../../backlog/app.scope.viewers.md)
 defines the reading-first order and the quality gate. Current implementation details are in the
 [application README](README.md).
 
@@ -23,7 +27,7 @@ the named reference. `app.scope.viewers.014` covers clean-machine single-executa
 | Subtitles | [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/audio-visualizer.md) | Timed cue transcript | Styled/source modes, cue timeline, media synchronization, waveform context, cue-aware interchange | `app.scope.subtitle.001–004` |
 | Image | [XnView MP](https://www.xnview.com/en/image-viewer/) and [Gwenview](https://docs.kde.org/trunk_kf6/en/gwenview/gwenview/introduction.html) | Raster/SVG view, transform, zoom and metadata | Probe/histogram, profiles and HDR, frame/layer navigation, compare, huge-image behavior | `app.scope.image.001–015`, `std.pixel.image` |
 | Video | [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/settings/adjustmentsandeffects.html) and [mpv](https://mpv.io/manual/stable/) | Native decoded playback with timeline and subtitles for supported codecs | Exact frame/time address, A/B, chapters, track details, sync, transforms, color/HDR, performance path | `app.scope.video.001–013`, `app.scope.video.015–016`, `std.video` |
-| PDF | [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/index.html) and [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html) | Pages, text search/selection and bookmarks | Partial-page robustness, thumbnails/facing, forms/annotations/security, reflow, accessible order, region/table selection | `app.scope.pdf.001–009`, `app.scope.viewers.019`, `std.gui.pdf` |
+| PDF | [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/index.html) and [Acrobat Reader](https://helpx.adobe.com/uk/acrobat/using/reading-pdfs-reflow-accessibility-features.html) | Pages, text search/selection and bookmarks | Partial-page robustness, thumbnails/facing, forms/annotations/security, reflow, accessible order, region/table selection | `app.scope.pdf.001–009`, `std.gui.pdf` |
 | Sound | [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/playback.html) | Native decoded playback and waveform | Zoom/loop, chapters, channel/frequency/loudness probes, tags and ReplayGain, output diagnostics | `app.scope.audio.001–011`, `std.audio` |
 | Font | [FontForge metrics view](https://fontforge.org/docs/ui/mainviews/metricsview.html) | First-face TrueType specimen and character map | Collection faces, CFF, glyph search/detail, shaping, kerning, variable/color fonts | `app.scope.font.001–013`, `std.truetype` |
 | MIDI | [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) | Static zoomable piano roll | Playback, exact event and musical-time navigation, automation lanes, optional interpreted score | `app.scope.midi.001–014` |
@@ -35,7 +39,7 @@ the named reference. `app.scope.viewers.014` covers clean-machine single-executa
 | OpenDocument Text | [LibreOffice Writer Guide](https://books.libreoffice.org/en/WG75/WG75-WriterGuide.pdf) | Paragraphs, lists, simple tables and pictures | Physical pages, headers/footers, notes, comments and complex drawings | `app.scope.odt.001` |
 | XLSX | [Excel](https://support.microsoft.com/en-gb/excel/get-started/freeze-panes-to-lock-rows-and-columns) | Sheets and values in bounded grid | Authored widths/merges/styles/number formats, freeze/filter, large-sheet navigation | `app.scope.xlsx.001` |
 | PPTX | [PowerPoint Reading View](https://support.microsoft.com/en-us/powerpoint/how-certain-features-behave-in-web-based-powerpoint) | Ordered slide text and pictures | Object geometry, masters/themes, notes, slide overview and presentation | `app.scope.pptx.001` |
-| EPUB | [calibre viewer](https://manual.calibre-ebook.com/viewer.html) | Ordered XHTML spine chapters | NCX/nav TOC, book search/bookmarks/history, lazy extraction, paged/flow reading, stable location | `app.scope.epub.001–002`, `app.scope.viewers.018–019` |
+| EPUB | [calibre viewer](https://manual.calibre-ebook.com/viewer.html) and [Thorium Reader](https://thorium.edrlab.org/) | EPUB 2/3 TOC; EPUB 3 landmarks; ordered XHTML spine; book/chapter search; session-only return bookmark and Back/Forward history; flow columns/zoom; authored SMIL audio playback; same-file chapter/source-offset resume | Paged/flow choice, finer line-level restore across reopen, resource-aware lazy extraction, visual SMIL cue tracking and footnote navigation | `app.scope.epub.001–002`, `app.scope.viewers.003` |
 | Comic book | [OpenComic](https://github.com/ollm/OpenComic) | Natural-order single CBZ pages | Spread, manga direction, continuous scroll, thumbnails, ComicInfo and position restore | `app.scope.comic.001` |
 | Archive | [7-Zip](https://www.7-zip.org/) | ZIP/ZIP64 tree and bounded stored/Deflate entry preview | ZIP variant/integrity contract, nested provenance, encrypted-entry policy; other families later | `app.scope.archive.001–002`, `app.scope.viewers.020` |
 | Plain text | [VS Code editor](https://code.visualstudio.com/docs/editing/codebasics) | Streamed text and encoding detection | Exact Go To, whole-file search/result navigation, bookmarks, invisible characters, non-resident copy | `app.scope.text.002–005`, `app.scope.text.027–030`, `app.scope.viewers.016` |
@@ -62,3 +66,49 @@ reference products are feature evidence, not code or runtime dependencies.
 | Subtitles, MIDI | Both use the shared media-clock formatting. The transcript follows cues and the score uses musical positions. | The transcript opens on its first cue. Cue position, format and playhead time share the reading line. The score summary gives meter, tracks, notes and duration. |
 | Table | The virtual grid reports selection and structure through the host reading line. | Column headers identify the data. The margin contracts when the columns need the width. File facts, focused row and column sum share one footer. |
 | Archive, Binary, Hexadecimal | These readers use the host's search and inspection entry points. Archives reuse the registered reader for an opened entry. | Archive listing and entry preview have distinct contexts. Binary inspection identifies decoded structures and reveals history controls after navigation. Hexadecimal reports byte values and exact offsets, including selection bounds. |
+
+
+## EPUB reader comparison
+
+This focused comparison covers book reading and navigation. It excludes library management,
+catalogues, sync services, conversion and editing features. Competitor editing, annotations and
+TTS are comparison context only; none is a Swag Scope gap or target. Swag Scope's product gate
+still requires bounded local reading in one executable with its own Swag implementation.
+
+| Capability | Swag Scope | calibre E-book viewer | Thorium Reader 3.5.0 |
+| --- | --- | --- | --- |
+| Layout | Flow reading with three column widths and zoom; no book-level paged/flow mode | User-selectable paged and flow modes | Supports fixed-layout EPUB and mixed fixed/reflowable publications |
+| Navigation and locations | EPUB 2/3 contents, spine chapters, local links, whole-book and chapter search, and session Back/Forward. Same-file app state resumes at a chapter and source offset; pixel scroll is the fallback where no text offset exists | TOC, Back/Forward, remembered last position, EPUB-embedded bookmarks and percentage/reference location addresses | Persistent bookmarks and annotations; EPUB CFI import/export is listed in the 3.2.1 release notes |
+| Publication marks | Swag Scope does not edit or annotate publication content; this is an intentional product boundary | Text highlights with notes and colors, a per-book highlights panel and library-wide browsing (competitor feature, out of scope for Swag Scope) | Bookmarks and annotations with JSON/HTML export, EPUB CFI support and named highlight colors (competitor feature, out of scope for Swag Scope) |
+| Audio | Plays authored EPUB Media Overlay SMIL audio clips and follows their text fragments | TTS read-aloud using Piper or operating-system speech, with spoken word/sentence highlighting (comparison only; out of scope for Swag Scope) | Media Overlay playback and TTS fallback; configurable sentence/word highlights and playback-speed controls (TTS is out of scope for Swag Scope) |
+| Accessibility | Does not present EPUB accessibility metadata as a reading feature | Displays declared EPUB accessibility information | Displays EPUB accessibility metadata and reports screen-reader support for the reading view |
+
+## Proposed EPUB update order
+
+1. Complete chapter navigation: add read-only footnote navigation. EPUB 3 landmarks now appear in
+   the book outline. EPUB resume already stores a chapter and source offset in app-owned state;
+   refine it later if line-level precision is needed.
+2. Improve reading layout: add reader-controlled paged/flow modes and preserve stable logical
+   locations through layout changes and reopen.
+3. Improve authored Media Overlay playback: visually track the active text cue while playing the
+   EPUB's supplied audio. This displays authored cues; it does not generate speech.
+
+4. Investigate lazy extraction after defining how EPUB-relative CSS, image, font and footnote
+   resources stay available and bounded. Do not defer package members until that resource contract
+   is clear.
+
+These are viewer changes only. They do not add content editing, note/annotation creation, or TTS.
+
+The comparison sources are the [calibre E-book viewer manual](https://github.com/kovidgoyal/calibre/blob/master/manual/viewer.rst),
+[Thorium Reader 3.5.0 release notes](https://github.com/edrlab/thorium-reader/blob/v3.5.0/changelogs/CHANGELOG-v3.5.0.md),
+and [Thorium Reader 3.2.1 release notes](https://github.com/edrlab/thorium-reader/blob/v3.2.1/changelogs/CHANGELOG-v3.2.1.md).
+The Thorium notes record configurable Media Overlay/TTS highlighting, speech speed controls,
+fixed-layout improvements, EPUB accessibility metadata and screen-reader fixes in 3.5.0; the
+3.2.1 notes describe Media Overlay playback with TTS fallback and bookmark/annotation export.
+Thorium's [current development package metadata](https://github.com/edrlab/thorium-reader/blob/develop/src/package.json)
+identifies 3.6.0-beta.1; this comparison uses the versioned 3.5.0 release notes for verifiable
+released-feature claims.
+Calibre's manual documents paged/flow layout, persistent EPUB bookmarks and locations, search,
+highlights and TTS read-aloud. Marks and speech are documented only to make the comparison clear;
+they are not recommendations for Swag Scope. Reference products are feature evidence, not code or
+runtime dependencies.

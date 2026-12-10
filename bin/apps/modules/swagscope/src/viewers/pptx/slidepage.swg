@@ -545,6 +545,10 @@ impl SlidePage
             {
                 result += "display:flex;flex-direction:column;justify-content:center;"
             }
+            else if shape.bottomed
+            {
+                result += "display:flex;flex-direction:column;justify-content:flex-end;"
+            }
 
             if shape.rotation or shape.flipHorizontal or shape.flipVertical
             {

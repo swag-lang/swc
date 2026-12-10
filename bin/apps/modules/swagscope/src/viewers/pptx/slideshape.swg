@@ -38,6 +38,7 @@ struct SlideShape
     star4:            bool
     flowChartExtract: bool
     centered:         bool
+    bottomed:         bool
     textAlign:        String
     bodyProperties:   bool
     insetMask:        u8
@@ -159,6 +160,7 @@ impl SlideShape
                 {
                     result.bodyProperties = token.attribute("anchor") != null
                     result.centered       = token.attribute("anchor") == "ctr"
+                    result.bottomed       = token.attribute("anchor") == "b"
                     if token.attribute("lIns")
                     {
                         result.inset.x   = Math.max(emuValue(ref token, "lIns"), 0)
@@ -480,6 +482,7 @@ impl SlideShape
         if not .bodyProperties
         {
             .centered       = parent.centered
+            .bottomed       = parent.bottomed
             .textAlign      = parent.textAlign
             .bodyProperties = parent.bodyProperties
         }

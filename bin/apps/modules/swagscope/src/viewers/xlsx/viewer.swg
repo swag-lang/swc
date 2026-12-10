@@ -524,6 +524,14 @@ private impl Panel
         .grid?.applyPivotGroup(pivotIndex, group)
     }
 
+    internal mtd setPivotColumn(sheetIndex, pivotIndex: u64, column: u32)
+    {
+        let address = .workbook.sheets[sheetIndex].pivots[pivotIndex].columns.header
+        .showSheet(sheetIndex)
+        .revealCell(address)
+        .grid?.applyPivotColumn(pivotIndex, column)
+    }
+
     internal mtd requestPivotStatus(sheetIndex, pivotIndex: u64, status: u32)
     {
         let pivot = ref .workbook.sheets[sheetIndex].pivots[pivotIndex]
@@ -671,6 +679,28 @@ private impl Panel
                 {
                     entries.add(Format.toString(texts().ui_ResetPivotGroups, pivot.name), .Filter,
                                 func|view = me, index, pivotIndex|() { view.setPivotGroup(index, pivotIndex, Swag.U32.Max) })
+                }
+
+                let axis = ref pivot.columns
+                if not axis.field.isEmpty() and not pivot.groups.isEmpty()
+                {
+                    for column in axis.first until axis.last + 1
+                    {
+                        if let cell = sheet.cellAt({pivot.filterHeader.row, column})
+                        {
+                            let label = cell.text.count ? cell.text : texts().ui_FilterBlank
+                            let title = Format.toString(texts().ui_FocusPivotGroup, axis.field, label)
+                            entries.add(title, .Filter,
+                                        func|view = me, index, pivotIndex, column|() { view.setPivotColumn(index, pivotIndex, column) },
+                                        checked: axis.selected == column)
+                        }
+                    }
+
+                    if axis.selected != Swag.U32.Max
+                    {
+                        entries.add(Format.toString(texts().ui_ResetPivotColumns, axis.field), .Filter,
+                                    func|view = me, index, pivotIndex|() { view.setPivotColumn(index, pivotIndex, Swag.U32.Max) })
+                    }
                 }
 
                 for ref choice, statusIndex in pivot.cache.choices

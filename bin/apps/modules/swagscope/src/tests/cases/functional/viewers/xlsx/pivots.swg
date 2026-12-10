@@ -51,20 +51,20 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         {part: "xl/worksheets/summary.xml", source: """
             <worksheet><sheetData>
               <row r='1'><c r='A1' t='inlineStr'><is><t>Count</t></is></c><c r='B1' t='inlineStr'><is><t>Quarter</t></is></c></row>
-              <row r='2'><c r='A2' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B2' t='inlineStr'><is><t>Q1</t></is></c><c r='C2' t='inlineStr'><is><t>Q2</t></is></c></row>
-              <row r='3'><c r='A3' t='inlineStr'><is><t>North</t></is></c><c r='B3'><v>2</v></c><c r='E3'><v>100</v></c></row>
+              <row r='2'><c r='A2' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B2' t='inlineStr'><is><t>Q1</t></is></c><c r='C2' t='inlineStr'><is><t>Q2</t></is></c><c r='D2' t='inlineStr'><is><t>Total</t></is></c></row>
+              <row r='3'><c r='A3' t='inlineStr'><is><t>North</t></is></c><c r='B3'><v>2</v></c><c r='D3'><v>2</v></c><c r='E3'><v>100</v></c></row>
               <row r='4'><c r='A4' t='inlineStr'><is><t>South</t></is></c></row>
-              <row r='5'><c r='A5' t='inlineStr'><is><t>Complete</t></is></c><c r='B5'><v>3</v></c><c r='C5'><v>7</v></c></row>
-              <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>3</v></c><c r='C6'><v>7</v></c></row>
-              <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>5</v></c><c r='C7'><v>7</v></c><c r='E7'><v>200</v></c></row>
+              <row r='5'><c r='A5' t='inlineStr'><is><t>Complete</t></is></c><c r='B5'><v>3</v></c><c r='C5'><v>7</v></c><c r='D5'><v>10</v></c></row>
+              <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>3</v></c><c r='C6'><v>7</v></c><c r='D6'><v>10</v></c></row>
+              <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>5</v></c><c r='C7'><v>7</v></c><c r='D7'><v>12</v></c><c r='E7'><v>200</v></c></row>
             </sheetData></worksheet>"""},
         {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
         {part: "xl/pivotTables/pivot.xml", source: """
             <pivotTableDefinition name='Summary'>
-              <location ref='A1:C7' firstDataRow='2' firstDataCol='1'/>
+              <location ref='A1:D7' firstDataRow='2' firstDataCol='1'/>
               <rowFields><field x='0'/><field x='1'/></rowFields>
               <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
-              <colFields><field x='3'/></colFields>
+              <colFields><field x='3'/></colFields><colItems><i/><i/><i t='grand'/></colItems>
               <dataFields><dataField name='Count' fld='2' subtotal='count'/></dataFields>
             </pivotTableDefinition>"""},
         {part: "xl/pivotTables/_rels/pivot.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
@@ -98,6 +98,7 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     let grid = unwrap panel.grid
     let button = grid.filterButtonRect({1, 0})
     Swag.require(button.width > 0 and not grid.filterButtonRect({0, 0}).width and not grid.filterButtonRect({1, 1}).width)
+    Swag.require(pivot.columns.field == "Quarter" and grid.filterButtonRect({0, 1}).width > 0)
     var choseGroup = false
     host.app.sigFrame += func|host = ref host, choseGroup = ref choseGroup|(_)
     {
@@ -122,6 +123,17 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     panel.setPivotGroup(0, 0, Swag.U32.Max)
     Swag.require(sheet.cellAt({2, 0})!.text == "North" and sheet.cellAt({3, 0})!.text == "South")
     Swag.require(sheet.cellAt({6, 0})!.text == "Grand Total" and sheet.cellAt({6, 1})!.number == 5)
+    panel.setPivotColumn(0, 0, 2)
+    Swag.require(sheet.cellAt({2, 0})!.text == "South" and sheet.cellAt({3, 0})!.text == "Complete")
+    Swag.require(sheet.cellAt({5, 0})!.text == "Grand Total" and sheet.cellAt({5, 3})!.text == "7")
+    Swag.require(not sheet.cellAt({5, 1})!.text.count and sheet.cellAt({5, 2})!.text == "7")
+    Swag.require(sheet.cellAt({1, 1})!.text == "Q1" and sheet.cellAt({1, 2})!.text == "Q2")
+    panel.setPivotGroup(0, 0, 0)
+    Swag.require(sheet.cellAt({2, 0})!.text == "Grand Total" and not sheet.cellAt({2, 3})!.text.count)
+    panel.setPivotGroup(0, 0, Swag.U32.Max)
+    panel.setPivotColumn(0, 0, Swag.U32.Max)
+    Swag.require(sheet.cellAt({2, 0})!.text == "North" and sheet.cellAt({6, 3})!.text == "12")
+
 }
 
 // A nested filter reads the saved record cache once and updates the projected subtotals.

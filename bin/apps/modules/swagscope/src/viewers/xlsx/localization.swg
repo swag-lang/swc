@@ -30,6 +30,8 @@ struct Texts
     ui_GoToPivot:          string = "Go to Pivot Table %"
     ui_PivotTable:         string = "Saved pivot table"
     ui_FocusPivotGroup:   string = "Filter % to %"
+    ui_AllPivotColumns:   string = "All Saved Columns"
+    ui_ResetPivotColumns: string = "Restore All Saved Columns for %"
     ui_AllPivotGroups:    string = "All Saved Groups"
     ui_ReadingPivotCache: string = "Reading saved pivot records"
     ui_PivotCacheFailed:  string = "This pivot’s saved records could not be filtered."

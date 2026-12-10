@@ -11,6 +11,15 @@ struct PivotGroup
     total: u32
 }
 
+struct PivotColumns
+{
+    field:    String
+    header:   Address
+    first:    u32
+    last:     u32
+    selected: u32 = Swag.U32.Max
+}
+
 struct SavedPivot
 {
     name:   String
@@ -19,6 +28,7 @@ struct SavedPivot
     values: Array!{String}
 
     filterHeader: Address
+    columns:  PivotColumns
     groups:   Array!{PivotGroup}
     original: Array!{Array!{Cell}}
     selected: u32 = Swag.U32.Max
@@ -120,6 +130,7 @@ func readSavedPivot(source: string, fields: [..] const String)->SavedPivot fail
     if not result.groups.isEmpty()
     {
         result.filterHeader = {result.range.first.row + firstData - 1, result.range.first.column}
+        result.columns = readPivotColumns(source, fields, ref result)
     }
 
     return result
@@ -233,6 +244,112 @@ private func readPivotGroups(scan: *Package.Scanner, first, last: u32)->Array!{P
     return groups
 }
 
+private func readPivotColumns(source: string, fields: [..] const String, pivot: *const SavedPivot)->PivotColumns
+{
+    if pivot.groups.isEmpty() or pivot.values.count != 1 or pivot.filterHeader.row <= pivot.range.first.row
+    {
+        return {}
+    }
+
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var field = Swag.U32.Max
+    var fieldsOpen = false
+    var itemsOpen = false
+    var index = pivot.range.first.column + 1
+    var grand = false
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if token.isElement("colFields")
+            {
+                fieldsOpen = not token.empty
+            }
+            else if fieldsOpen and token.isElement("field")
+            {
+                if field != Swag.U32.Max
+                {
+                    return {}
+                }
+
+                field = catch StrConv.toU32(token.attribute("x") orelse "") { return {}; }
+                if field >= fields.count
+                {
+                    return {}
+                }
+            }
+            else if token.isElement("colItems")
+            {
+                itemsOpen = not token.empty
+            }
+            else if itemsOpen and token.isElement("i")
+            {
+                if index > pivot.range.last.column or grand or (token.attribute("r") orelse "0") != "0"
+                {
+                    return {}
+                }
+
+                let kind = token.attribute("t") orelse "data"
+                if kind == "grand" and index == pivot.range.last.column
+                {
+                    grand = true
+                }
+                else if kind != "data"
+                {
+                    return {}
+                }
+
+                index += 1
+            }
+        }
+        else if token.kind == .End
+        {
+            if token.isElement("colFields")
+            {
+                fieldsOpen = false
+            }
+            else if token.isElement("colItems")
+            {
+                break
+            }
+        }
+    }
+
+    let first = pivot.range.first.column + 1
+    if not grand or field >= fields.count or pivot.range.last.column - first < 2
+    {
+        return {}
+    }
+
+    return {field: fields[field],
+            header: {pivot.filterHeader.row - 1, first},
+            first: first,
+            last: pivot.range.last.column - 1}
+}
+
+// Move a cached result between presentation cells, preserving the destination style.
+private func copyPivotValue(destination: *Cell, value: maybe *const Cell)
+{
+    destination.text         = value?.text orelse ""
+    destination.formula      = ""
+    destination.number       = value?.number orelse 0
+    destination.numeric      = value?.numeric orelse false
+    destination.boolean      = value?.boolean orelse false
+    destination.calendarDate = value?.calendarDate orelse false
+    destination.general      = value?.general orelse false
+}
+
+private func pivotValue(cells: *const Array!{Cell}, column: u32)->maybe *const Cell
+{
+    for ref cell in deref cells where cell.column == column and cell.text.count
+    {
+        return cell
+    }
+
+    return null
+}
+
 impl SavedPivot
 {
     mtd const groupLabel(sheet: *const Sheet, group: u32)->string
@@ -273,16 +390,78 @@ impl SavedPivot
         for ref cell in deref total where cell.column != .range.first.column
         {
             // For a single group, a normal grand total equals that group's saved subtotal.
-            cell.text = ""
-            cell.number = 0
-            cell.numeric = false
-            for value in deref subtotal where value.column == cell.column
+            copyPivotValue(cell, pivotValue(subtotal, cell.column))
+        }
+
+        return result
+    }
+
+    private mtd const columnRows()->Array!{Array!{Cell}}
+    {
+        var result: #returntype
+        let first = .groups[0].first
+        let column = .columns.selected
+        let grand = ref .original[.original.count - 1]
+        var total = grand
+        var includeTotal = false
+        for group, index in .groups where .selected == Swag.U32.Max or .selected == index
+        {
+            let subtotal = ref .original[group.total - first]
+            if not pivotValue(subtotal, column)
             {
-                cell.text = value.text
-                cell.number = value.number
-                cell.numeric = value.numeric
-                break
+                continue
             }
+
+            includeTotal = true
+            for row in group.first until group.last + 1
+            {
+                let cells = ref .original[row - first]
+                if row == group.first or row == group.total or pivotValue(cells, column)
+                {
+                    result.add(.projectColumns(cells, pivotValue(cells, column)))
+                }
+            }
+
+            if .selected == index
+            {
+                total = subtotal
+            }
+        }
+
+        let value = includeTotal ? pivotValue(total, column) : null
+        result.add(.projectColumns(grand, value, replaceSelected: true))
+        return result
+    }
+
+    private mtd const projectColumns(cells: *const Array!{Cell}, selected: maybe *const Cell, replaceSelected = false)->Array!{Cell}
+    {
+        var result: #returntype = deref cells
+        let left  = .range.first.column
+        let right = .range.last.column
+        var hasGrand = false
+        for ref cell in result where cell.column > left
+        {
+            if cell.column == right
+            {
+                copyPivotValue(cell, selected)
+                hasGrand = true
+            }
+            else if cell.column != .columns.selected
+            {
+                copyPivotValue(cell, null)
+            }
+            else if replaceSelected
+            {
+                copyPivotValue(cell, selected)
+            }
+        }
+
+        if selected and not hasGrand
+        {
+            var grand = deref selected
+            grand.column = right
+            grand.formula = ""
+            result.add(grand)
         }
 
         return result
@@ -409,11 +588,15 @@ impl Sheet
 {
     mtd const pivotFilterAt(address: Address)->u64
     {
-        for ref pivot, index in .pivots where not pivot.groups.isEmpty() and
-                                           pivot.filterHeader.row == address.row and
-                                           pivot.filterHeader.column == address.column
+        for ref pivot, index in .pivots where not pivot.groups.isEmpty()
         {
-            return index
+            let row = pivot.filterHeader
+            let col = pivot.columns.header
+            if (row.row == address.row and row.column == address.column) or
+               (not pivot.columns.field.isEmpty() and col.row == address.row and col.column == address.column)
+            {
+                return index
+            }
         }
 
         return Swag.U64.Max
@@ -464,6 +647,26 @@ impl Sheet
         return true
     }
 
+    mtd setPivotColumn(index: u64, column: u32, formats: *const CellFormats)->bool
+    {
+        if index >= .pivots.count
+        {
+            return false
+        }
+
+        let pivot = ref .pivots[index]
+        let axis  = ref pivot.columns
+        if pivot.groups.isEmpty() or axis.field.isEmpty() or axis.selected == column or
+           (column != Swag.U32.Max and (column < axis.first or column > axis.last))
+        {
+            return false
+        }
+
+        axis.selected = column
+        .applyPivotFilters(pivot, formats)
+        return true
+    }
+
     mtd setPivotStatus(index: u64, status: u32, formats: *const CellFormats)->bool
     {
         if index >= .pivots.count
@@ -503,14 +706,15 @@ impl Sheet
         }
 
         pivot.generated.clear()
-        if pivot.selected == Swag.U32.Max and pivot.status == Swag.U32.Max
+        if pivot.selected == Swag.U32.Max and pivot.status == Swag.U32.Max and pivot.columns.selected == Swag.U32.Max
         {
             .replacePivotRows(pivot, rowIndex, pivot.original.toSlice())
             pivot.original.clear()
             return
         }
 
-        let rows = pivot.status == Swag.U32.Max ? pivot.groupRows() : pivot.statusRows(formats)
+        let rows = pivot.columns.selected != Swag.U32.Max ? pivot.columnRows() :
+                   pivot.status != Swag.U32.Max ? pivot.statusRows(formats) : pivot.groupRows()
         .replacePivotRows(pivot, rowIndex, rows.toSlice())
     }
 

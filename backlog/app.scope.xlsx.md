@@ -28,8 +28,12 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Next: extend inherited blank-cell paint and verify the result with an XLSX producer fixture.
   Cover named font matching, rectangular selection and sheet-qualified addresses with producer
   fixtures.
-  Cover conditional number formats, fractions and localized dates. Keep
-  unsupported codes explicit.
+  Cover additional workbook locales. Keep unsupported codes explicit.
+  Check the Normal font metrics and substitute faces used to convert column widths. At 100%,
+  a stored width of 28 with Calibri measures about 196 pixels in Scope and 228 in Calc.
+  Repeating with explicit 11 pt Liberation Sans gives about 224 and 221 pixels respectively,
+  and with 11 pt DejaVu Sans about 280 and 253 pixels. Compare against Excel or another OOXML
+  reference before changing the conversion.
 - Done when: real workbooks show their authored grid and formatted values, frozen and hidden regions
   behave as declared, supported charts show their stored data, formulas stay inert, large sheets
   stay bounded, and every omitted construct is explicitly reported.

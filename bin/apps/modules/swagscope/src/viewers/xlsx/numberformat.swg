@@ -39,12 +39,76 @@ private struct FormatToken
     literal: bool
 }
 
+private struct DecodedFormat
+{
+    items:           Array!{FormatToken}
+    negativeSection: bool
+    noMatch:         bool
+    valid:           bool
+    dateLocale:      string
+    systemLongDate:  bool
+}
+
+private enum ConditionMatch
+{
+    None
+    Invalid
+    Matched
+    MatchedNegative
+    Unmatched
+}
+
+private func matchCondition(option: string, value: f64)->ConditionMatch
+{
+    if not option.count or (option[0] != '<' and option[0] != '>' and option[0] != '=')
+    {
+        return .None
+    }
+
+    var length = 1_u64
+    if option.count > 1 and
+       ((option[0] != '=' and option[1] == '=') or (option[0] == '<' and option[1] == '>'))
+    {
+        length = 2
+    }
+
+    let threshold = catch StrConv.toF64(option[length to]) { return .Invalid; }
+    if not Math.isFinite(threshold)
+    {
+        return .Invalid
+    }
+
+    var matches: bool
+    var negativeOnly: bool
+    switch option[0 until length]
+    {
+    case "<":  matches = value < threshold; negativeOnly = threshold <= 0
+    case "<=": matches = value <= threshold; negativeOnly = threshold < 0
+    case ">":  matches = value > threshold
+    case ">=": matches = value >= threshold
+    case "=":  matches = value == threshold; negativeOnly = threshold < 0
+    case "<>": matches = value != threshold
+    }
+
+    if not matches
+    {
+        return .Unmatched
+    }
+
+    return negativeOnly ? .MatchedNegative : .Matched
+}
+
+private const ShortDayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
 private const ShortMonthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
-private const FullMonthNames = ["January", "February", "March", "April", "May", "June",
-                                "July", "August", "September", "October", "November", "December"]
+private const FrenchShortDays = ["dim.", "lun.", "mar.", "mer.", "jeu.", "ven.", "sam."]
+private const FrenchShortMonths = ["janv.", "févr.", "mars", "avr.", "mai", "juin",
+                                   "juil.", "août", "sept.", "oct.", "nov.", "déc."]
+private const GermanShortDays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+private const GermanShortMonths = ["Jan", "Feb", "Mär", "Apr", "Mai", "Jun",
+                                   "Jul", "Aug", "Sep", "Okt", "Nov", "Dez"]
 
-// A bounded, declarative Excel number format; formulas and conditions never execute.
+// A bounded, declarative Excel number format. Conditions compare only numeric scalars.
 struct NumberFormat
 {
     code: String
@@ -69,6 +133,8 @@ impl NumberFormat
         case 9:  code = "0%"
         case 10: code = "0.00%"
         case 11: code = "0.00E+00"
+        case 12: code = "# ?/?"
+        case 13: code = "# ??/??"
         case 14: code = "m/d/yy"
         case 15: code = "d-mmm-yy"
         case 16: code = "d-mmm"
@@ -93,9 +159,9 @@ impl NumberFormat
     }
 
     // Splits only unquoted sections, then decodes literal and display-only format tokens.
-    private mtd const tokens(number: f64)->{items: Array!{FormatToken}, negativeSection: bool, valid: bool}
+    private mtd const tokens(number: f64)->DecodedFormat
     {
-        var result:   #returntype
+        var result = DecodedFormat{dateLocale: ""}
         let source  = .code.toString()
         var sections: Array!{string}
         var quoted  = false
@@ -133,8 +199,56 @@ impl NumberFormat
             return result
         }
 
+        var conditions: [3] ConditionMatch
+        let numericSections = Math.min(sections.count, 3)
+        for index in numericSections
+        {
+            let candidate = sections[index]
+            var at = 0_u64
+            while at < candidate.count and candidate[at] == '['
+            {
+                let end = Utf8.indexOf(candidate[at to], ']'_rune)
+                if end == Swag.U64.Max
+                {
+                    return result
+                }
+
+                let comparison = matchCondition(candidate[at + 1 until at + end], number)
+                if comparison != .None
+                {
+                    if comparison == .Invalid or conditions[index] != .None or index == 2
+                    {
+                        return result
+                    }
+
+                    conditions[index] = comparison
+                }
+
+                at += end + 1
+            }
+        }
+
         var section = 0_u64
-        if number < 0 and sections.count >= 2
+        if conditions[0] != .None
+        {
+            while section < numericSections and conditions[section] == .Unmatched
+            {
+                section += 1
+            }
+
+            if section == numericSections
+            {
+                result.noMatch = true
+                return result
+            }
+
+            result.negativeSection = conditions[section] == .MatchedNegative or conditions[section] == .None
+        }
+        else if conditions[1] != .None
+        {
+            return result
+        }
+        else if number < 0 and sections.count >= 2
         {
             section = 1
             result.negativeSection = true
@@ -213,14 +327,24 @@ impl NumberFormat
                     let symbol = dash == Swag.U64.Max ? option[1 to] : option[1 until dash]
                     if not symbol.count
                     {
-                        return result
-                    }     // Locale-specific long-date formats need a separate contract.
+                        switch option
+                        {
+                        case "$-409": result.dateLocale = "en-US"
+                        case "$-809": result.dateLocale = "en-GB"
+                        case "$-40C", "$-40c": result.dateLocale = "fr-FR"
+                        case "$-407": result.dateLocale = "de-DE"
+                        case "$-F800", "$-f800": result.systemLongDate = true
+                        default: return result
+                        }
+                    }
+
                     for byte in symbol
                     {
                         result.items.add(FormatToken{byte, true})
                     }
                 }
-                else if option != "Black" and
+                else if matchCondition(option, number) == .None and
+                        option != "Black" and
                         option != "Blue" and
                         option != "Cyan" and
                         option != "Green" and
@@ -244,10 +368,28 @@ impl NumberFormat
 
     mtd const format(stored: string, date1904 = false)->FormattedCell
     {
-        func dateText(items: [..] const FormatToken, number: f64, date1904: bool)->FormattedCell
+        func dateText(items: [..] const FormatToken, number: f64, date1904: bool, locale: string)->FormattedCell
         {
             var result: #returntype = {omitted: true}
             let date = catch excelDate(number, date1904) { return result; }
+            var localized: Globalization.DateTimeFormatInfo
+            if locale.count
+            {
+                localized = Globalization.CultureInfo.fromName(locale).dateTimeFormat
+            }
+
+            var shortDays = ShortDayNames
+            var shortMonths = ShortMonthNames
+            switch locale
+            {
+            case "fr-FR":
+                shortDays = FrenchShortDays
+                shortMonths = FrenchShortMonths
+            case "de-DE":
+                shortDays = GermanShortDays
+                shortMonths = GermanShortMonths
+            }
+
             let totalSeconds = cast(u64, Math.round(number * 86400))
             let hour   = cast(u64, date.hour)
             let minute = cast(u64, date.minute)
@@ -334,6 +476,13 @@ impl NumberFormat
                     {
                         result.text += Format.toString("%{02}", date.day)
                     }
+                    else if count == 3 or count == 4
+                    {
+                        // Excel's weekday sequence includes the fictitious leap day of 1900.
+                        let epochDay = date1904 ? 5_u64 : 6_u64
+                        let day = (totalSeconds / 86400 + epochDay) % 7
+                        result.text += count == 3 ? shortDays[day] : localized.dayNames[day]
+                    }
                     else
                     {
                         return result
@@ -375,11 +524,11 @@ impl NumberFormat
                     }
                     else if count == 3
                     {
-                        result.text += ShortMonthNames[date.month - 1]
+                        result.text += shortMonths[date.month - 1]
                     }
                     else if count == 4
                     {
-                        result.text += FullMonthNames[date.month - 1]
+                        result.text += localized.monthName(date.month)
                     }
                     else
                     {
@@ -494,6 +643,11 @@ impl NumberFormat
         }
 
         let decoded = .tokens(number)
+        if decoded.noMatch
+        {
+            return formatGeneral(stored)
+        }
+
         if not decoded.valid
         {
             return result
@@ -511,10 +665,33 @@ impl NumberFormat
             date = true
         }
 
+        if decoded.systemLongDate
+        {
+            if not date
+            {
+                return formatGeneral(stored)
+            }
+
+            let value = catch excelDate(number, date1904) { return result; }
+            if not value.isValid()
+            {
+                return result
+            }
+
+            let locale = Env.userLocaleName()
+            let culture = Globalization.CultureInfo.fromName(locale.toString())
+            return FormattedCell{text: culture.dateTimeFormat.formatDate(value, long: true), calendarDate: true}
+        }
+
         if date
         {
-            let formatted = dateText(items, number, date1904)
+            let formatted = dateText(items, number, date1904, decoded.dateLocale)
             return formatted.omitted ? result : formatted
+        }
+
+        if decoded.dateLocale.count
+        {
+            return result
         }
 
         var first   = Swag.U64.Max
@@ -522,6 +699,12 @@ impl NumberFormat
         var percent = 0_u32
         for token, index in items where not token.literal
         {
+            if token.value == '/'_u8
+            {
+                let formatted = fractionFormat(items, index, number, decoded.negativeSection)
+                return formatted.omitted ? result : formatted
+            }
+
             if token.value == 'E'_u8 or token.value == 'e'_u8
             {
                 let formatted = scientificFormat(items, index, number, decoded.negativeSection)
@@ -915,5 +1098,147 @@ private func scientificFormat(items: [..] const FormatToken, marker: u64, number
     }
 
     text += powerText
+    return {text: #move text}
+}
+
+
+// Continued fractions give the closest approximation without scanning every denominator.
+private func nearestFraction(value: f64, limit: u64)->{numerator: u64, denominator: u64}
+{
+    var p0 = 0_u64
+    var q0 = 1_u64
+    var p1 = 1_u64
+    var q1 = 0_u64
+    var remainder = value
+    while true
+    {
+        let digit = Math.floor(remainder)
+        if q1 and digit > cast(f64, (limit - q0) / q1)
+        {
+            break
+        }
+
+        let integral = cast(u64, digit)
+        let p2 = p0 + integral * p1
+        let q2 = q0 + integral * q1
+        p0 = p1
+        q0 = q1
+        p1 = p2
+        q1 = q2
+        remainder -= digit
+        if remainder == 0
+        {
+            return {p1, q1}
+        }
+
+        remainder = 1 / remainder
+    }
+
+    let multiples = (limit - q0) / q1
+    let edgeNumerator = p0 + multiples * p1
+    let edgeDenominator = q0 + multiples * q1
+    let edge = cast(f64, edgeNumerator) / cast(f64, edgeDenominator)
+    let convergent = cast(f64, p1) / cast(f64, q1)
+    if Math.abs(edge - value) < Math.abs(convergent - value)
+    {
+        return {edgeNumerator, edgeDenominator}
+    }
+
+    return {p1, q1}
+}
+
+// Formats mixed and improper fractions using question-mark slots or a fixed denominator.
+private func fractionFormat(items: [..] const FormatToken, slash: u64, number: f64, negativeSection: bool)->FormattedCell
+{
+    let failed: FormattedCell = {omitted: true}
+    let magnitude = Math.abs(number)
+    if not slash or slash + 1 >= items.count or magnitude >= 1.0e15
+    {
+        return failed
+    }
+
+    let mixed = slash > 2 and not items[0].literal and not items[1].literal and
+                (items[0].value == '#'_u8 or items[0].value == '0'_u8) and items[1].value == ' '_u8
+    let numeratorStart = mixed ? 2_u64 : 0_u64
+    for token in items[numeratorStart until slash]
+    {
+        if token.literal or token.value != '?'_u8
+        {
+            return failed
+        }
+    }
+
+    let denominatorSlots = items[slash + 1 to]
+    let fixed = denominatorSlots[0].value != '?'_u8
+    var bound = 0_u64
+    if denominatorSlots.count > (fixed ? 4 : 3)
+    {
+        return failed
+    }
+
+    for token in denominatorSlots
+    {
+        if token.literal
+        {
+            return failed
+        }
+
+        let digit = token.value
+        if fixed
+        {
+            if digit < '0'_u8 or digit > '9'_u8
+            {
+                return failed
+            }
+
+            bound = bound * 10 + digit - '0'_u8
+        }
+        else
+        {
+            if digit != '?'_u8
+            {
+                return failed
+            }
+
+            bound = bound * 10 + 9
+        }
+    }
+
+    if not bound
+    {
+        return failed
+    }
+
+    var whole = cast(u64, Math.floor(magnitude))
+    let decimal = magnitude - cast(f64, whole)
+    let approximate = fixed ? {numerator: cast(u64, Math.round(decimal * cast(f64, bound))), denominator: bound} : nearestFraction(decimal, bound)
+    let denominator = approximate.denominator
+    var numerator = approximate.numerator
+    if mixed and numerator == denominator
+    {
+        whole += 1
+        numerator = 0
+    }
+
+    if not mixed
+    {
+        numerator += whole * denominator
+    }
+
+    var text = String.from(number < 0 and not negativeSection and (whole or numerator) ? "-" : "")
+    if mixed and (whole or not numerator or items[0].value == '0'_u8)
+    {
+        text += Format.toString("%", whole)
+        if numerator
+        {
+            text += ' '
+        }
+    }
+
+    if not mixed or numerator
+    {
+        text += Format.toString("%/%", numerator, denominator)
+    }
+
     return {text: #move text}
 }

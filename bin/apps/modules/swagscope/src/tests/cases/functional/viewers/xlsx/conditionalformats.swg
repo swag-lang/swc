@@ -76,3 +76,50 @@ using Core, Viewers
         Swag.require(quarter.iconSet == .Quarters and quarter.iconIndex == 4 - index and quarter.showValue)
     }
 }
+
+// Differential formats are resolved against cached values and the original range anchor.
+#test
+{
+    let source = """
+                 <worksheet><sheetData>
+                   <row r='4'><c r='A4' t='inlineStr'><is><t>North</t></is></c><c r='B4'><v>20</v></c>
+                     <c r='C4'><v>31</v></c><c r='F4'><f>SUM(B4:E4)</f><v>100</v></c></row>
+                   <row r='5'><c r='A5' t='inlineStr'><is><t>South</t></is></c><c r='B5'><v>50</v></c>
+                     <c r='C5'><v>35</v></c><c r='F5'><v>200</v></c></row>
+                 </sheetData>
+                 <conditionalFormatting sqref='A4:A5'><cfRule type='expression' dxfId='0' priority='1'><formula>MOD(ROW(),2)=1</formula></cfRule></conditionalFormatting>
+                 <conditionalFormatting sqref='B4:E5'>
+                   <cfRule type='expression' dxfId='1' priority='2'><formula>B4&lt;=$F4*0.2</formula></cfRule>
+                   <cfRule type='expression' dxfId='2' priority='3'><formula>B4&gt;=$F4*0.3</formula></cfRule>
+                   <cfRule type='expression' dxfId='0' priority='4'><formula>UNSUPPORTED(B4)</formula></cfRule>
+                 </conditionalFormatting></worksheet>
+                 """
+    let path = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var book = expect Xlsx.Workbook.load(path)
+    let sheet = ref book.sheets[0]
+
+    let styles = """
+                 <styleSheet><dxfs>
+                   <dxf><fill><patternFill><bgColor rgb='FFDCE6F1'/></patternFill></fill><border><bottom style='thin'><color auto='1'/></bottom></border></dxf>
+                   <dxf><font><b/><color rgb='FFFF0000'/></font><numFmt formatCode='(&quot;$&quot;00)'/></dxf>
+                   <dxf><font><b/><u val='double'/><color rgb='FF00B050'/></font></dxf>
+                 </dxfs></styleSheet>
+                 """
+    let theme = Package.OfficeTheme.defaults()
+    let colors = expect Xlsx.CellColors.parse(styles, ref theme)
+    let differential = Xlsx.readDifferentialStyles(styles, ref colors)
+    sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
+    Swag.require(sheet.visualRules.count == 3 and sheet.simplifiedStyles)
+
+    let band = sheet.conditionalVisual({4, 0}, Swag.F64.NaN)
+    Swag.require(band.fill == 0xFFDCE6F1 and band.style!.edges[3].width == 1)
+    Swag.require(not sheet.conditionalVisual({3, 0}, Swag.F64.NaN).fill)
+    let low = unwrap sheet.conditionalVisual({3, 1}, 20).style
+    let high = unwrap sheet.conditionalVisual({3, 2}, 31).style
+    Swag.require(low.fontColor == 0xFFFF0000 and low.bold == 1)
+    Swag.require(low.format.format("20").text == "($20)")
+    Swag.require(high.fontColor == 0xFF00B050 and high.underline == 1)
+    Swag.require(not sheet.conditionalVisual({4, 1}, 50).style)
+    Swag.require(sheet.conditionalVisual({4, 2}, 35).style!.fontColor == 0xFFFF0000)
+}

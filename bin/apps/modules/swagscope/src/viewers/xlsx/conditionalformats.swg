@@ -12,6 +12,7 @@ private enum VisualRuleKind
     Scale
     Icons
     Stop
+    Differential
 }
 
 enum ConditionalIconSet
@@ -44,11 +45,15 @@ struct VisualRule
     showValue: bool = true
     iconSet:   ConditionalIconSet
     op:        String
+    expression: ConditionalExpression
+    style:     DifferentialStyle
+    stopOnMatch: bool
 }
 
 struct ConditionalVisual
 {
     fill:      u32
+    style:     maybe *const DifferentialStyle
     iconSet:   ConditionalIconSet
     iconIndex: u32
     showValue: bool = true
@@ -127,6 +132,11 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         return false
     }
 
+    if rule.kind == .Differential
+    {
+        return rule.expression.valid()
+    }
+
     if rule.kind == .Stop
     {
         return Math.isFinite(rule.stops[0])
@@ -191,7 +201,7 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
     return true
 }
 
-func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sheet)->Array!{VisualRule}
+func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, differential: [..] const DifferentialStyle)->Array!{VisualRule}
 {
     var result: #returntype
     var scan = Package.Scanner.create(source)
@@ -203,6 +213,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
     var colorCount = 0_u32
     var formula = false
     var operand: String
+    var styleId = Swag.U64.Max
     while scan.next(ref token) and result.count < MaxVisualRules
     {
         if token.kind == .Start
@@ -217,11 +228,14 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
                 limitCount = 0
                 colorCount = 0
                 operand.clear()
+                styleId = catch StrConv.toU64(token.attribute("dxfId") orelse "") orelse Swag.U64.Max
+                rule.stopOnMatch = token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
                 rule.priority = catch StrConv.toU32(token.attribute("priority") orelse "") orelse Swag.U32.Max
                 switch token.attribute("type") orelse ""
                 {
                 case "colorScale": rule.kind = .Scale
                 case "iconSet": rule.kind = .Icons
+                case "expression": rule.kind = .Differential
                 case "cellIs":
                     if token.attribute("stopIfTrue") == "1" or token.attribute("stopIfTrue") == "true"
                     {
@@ -270,7 +284,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
 
                 colorCount += 1
             }
-            else if rule.kind == .Stop and token.isElement("formula")
+            else if (rule.kind == .Stop or rule.kind == .Differential) and token.isElement("formula")
             {
                 if not operand.isEmpty()
                 {
@@ -294,8 +308,20 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *const Sh
                     rule.stops[0] = visualNumber(operand)
                 }
 
+                if rule.kind == .Differential
+                {
+                    if styleId < differential.count
+                    {
+                        rule.style = differential[styleId]
+                        rule.expression = parseConditionalExpression(operand)
+                    }
+
+                    sheet.simplifiedStyles = sheet.simplifiedStyles or not rule.expression.valid() or rule.style.limited
+                }
+
                 if limitCount <= limits.count and resolveVisualRule(ref rule, ranges, limits[until limitCount], colorCount, sheet)
                 {
+                    sheet.hasDifferentialStyles = sheet.hasDifferentialStyles or rule.kind == .Differential
                     result.add(#move rule)
                 }
 
@@ -337,7 +363,7 @@ private func scaleColor(rule: *const VisualRule, number: f64)->u32
     return rule.colors[rule.count - 1]
 }
 
-private func stopVisualRule(op: string, value, operand: f64)->bool
+func compareConditionalValues(op: string, value, operand: f64)->bool
 {
     switch op
     {
@@ -357,11 +383,6 @@ impl Sheet
     mtd const conditionalVisual(address: Address, number: f64)->ConditionalVisual
     {
         var result: #returntype
-        if not Math.isFinite(number)
-        {
-            return result
-        }
-
         for ref rule in .visualRules
         {
             var contains = false
@@ -377,7 +398,35 @@ impl Sheet
                 continue
             }
 
-            if rule.kind == .Stop and stopVisualRule(rule.op, number, rule.stops[0])
+            if rule.kind == .Differential
+            {
+                if rule.expression.matches(address, rule.ranges[0].first, me)
+                {
+                    if not result.style
+                    {
+                        result.style = ref rule.style
+                    }
+
+                    if not result.fill
+                    {
+                        result.fill = rule.style.fill
+                    }
+
+                    if rule.stopOnMatch
+                    {
+                        break
+                    }
+                }
+
+                continue
+            }
+
+            if not Math.isFinite(number)
+            {
+                continue
+            }
+
+            if rule.kind == .Stop and compareConditionalValues(rule.op, number, rule.stops[0])
             {
                 break
             }

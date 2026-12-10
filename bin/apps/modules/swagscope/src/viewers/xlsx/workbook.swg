@@ -450,6 +450,7 @@ impl Workbook
         result.styles      = try CellStyles.parse(styleSource, ref theme)
         let digitWidth     = maximumDigitWidth(ref result.styles.normalFont)
         var barColors: CellColors
+        var differential: Array!{DifferentialStyle}
         var colorsRead     = false
         var hasDataBars    = false
         let hasPivotCaches = Utf8.contains(source, "pivotCache")
@@ -481,10 +482,11 @@ impl Workbook
                 if not colorsRead
                 {
                     barColors  = try CellColors.parse(styleSource, ref theme)
+                    differential = readDifferentialStyles(styleSource, ref barColors)
                     colorsRead = true
                 }
 
-                sheet.visualRules = readVisualRules(source, ref barColors, ref sheet)
+                sheet.visualRules = readVisualRules(source, ref barColors, ref sheet, differential.toSlice())
                 reference.dataBars = readDataBars(source, ref barColors)
                 hasDataBars        = hasDataBars or not reference.dataBars.isEmpty()
             }

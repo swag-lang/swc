@@ -128,6 +128,7 @@ struct Sheet
     notes:            Array!{WorksheetNote}
     dataBars:         Array!{DataBar}
     visualRules:      Array!{VisualRule}
+    hasDifferentialStyles: bool
     pivots:           Array!{SavedPivot}
     autoFilter:       WorksheetFilter
     tableFilters:     Array!{WorksheetFilter}

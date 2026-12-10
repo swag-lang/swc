@@ -168,3 +168,75 @@ using Core, Pixel
     }
     Swag.require(zoomedPixels > fitPixels * 3 and zoomedPixels < fitPixels * 5)
 }
+
+// A zoomed fixed page keeps the document point at the viewport center through a resize.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(500, 300)
+    let view = HtmlView.createText(ref host.root, "<html><body><p>Fixed page anchor</p></body></html>")
+    view.resize(500, 300)
+    view.applyLayout()
+    Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
+    view.scroll.setScrollPos(120, 60)
+
+    let beforeDisplay = view.scroll.view.paddedClientRect()
+    let beforeCenter = Math.Point{beforeDisplay.width * 0.5, beforeDisplay.height * 0.5}
+    let documentAnchor = view.fixedViewportTransform().inverse().transformPoint(beforeCenter)
+    view.resize(620, 380)
+    view.applyLayout()
+
+    let afterDisplay = view.scroll.view.paddedClientRect()
+    let afterCenter = Math.Point{afterDisplay.width * 0.5, afterDisplay.height * 0.5}
+    let afterAnchor = view.fixedViewportTransform().inverse().transformPoint(afterCenter)
+    Swag.require(Math.abs(afterAnchor.x - documentAnchor.x) < 1 and
+                 Math.abs(afterAnchor.y - documentAnchor.y) < 1,
+                 Format.toString("anchor % -> %, scroll %", documentAnchor, afterAnchor, view.scroll.scrollPosition()))
+    let scroll = view.scroll.scrollPosition()
+    Swag.require(scroll.x >= 0 and scroll.y >= 0 and
+                 scroll.x <= view.scroll.scrollSize.x - afterDisplay.width + 0.1 and
+                 scroll.y <= view.scroll.scrollSize.y - afterDisplay.height + 0.1)
+}
+
+// Raster replacements stay clipped to the fixed CSS page when the enlarged page is panned.
+#test
+{
+    let fileName = Testing.tempFilePath("html-fixed-raster-", ".png")
+    defer discard catch File.delete(fileName)
+    var image = Image.create(1, 1, .RGBA8)
+    let pixel = image.pixels.storage()
+    pixel[0] = 255
+    pixel[1] = 0
+    pixel[2] = 0
+    pixel[3] = 255
+    expect image.save(fileName)
+
+    let source = Format.toString("<html><head><style>body{margin:0}</style></head><body><img src='%' style='position:absolute;left:160px;top:20px;width:80px;height:60px'/></body></html>", fileName)
+    var host: Testing.HeadlessHost
+    host.setup(500, 300)
+    let view = HtmlView.createText(ref host.root, source)
+    view.resize(500, 300)
+    view.applyLayout()
+    view.rebuild()
+    Swag.require(view.setFixedViewport(200, 100) and view.setFixedViewportZoom(200))
+    view.scroll.setScrollPos(view.scroll.scrollSize.x, view.scroll.scrollSize.y)
+
+    let client = view.scroll.view.paddedClientRect()
+    let page = view.fixedViewportTransform().transformBounds(Math.Rectangle{0, 0, 200, 100})
+    let rendered = host.renderSettled(view)
+    var count: u64
+    var rightmost = -1_s32
+    var bottommost = -1_s32
+    for y in rendered.height
+    {
+        for x in rendered.width where rendered.pixelColor(cast(s32, x), cast(s32, y)).argb == 0xFFFF0000
+        {
+            count += 1
+            rightmost = Math.max(rightmost, cast(s32, x))
+            bottommost = Math.max(bottommost, cast(s32, y))
+        }
+    }
+
+    Swag.require(count > 0 and rightmost < client.width and bottommost < client.height and
+                 rightmost <= page.right() and bottommost <= page.bottom())
+}

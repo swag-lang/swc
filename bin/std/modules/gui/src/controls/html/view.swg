@@ -223,6 +223,8 @@ struct HtmlView
         fixedViewport:        Math.Point
         hasFixedViewport:     bool
         fixedViewportZoom:    u32 = 100
+        fixedResizeAnchor:    Math.Point
+        fixedResizePending:   bool
 
         late
         {
@@ -822,6 +824,7 @@ img, video, table { max-width: 100% !important; }
             .paginationStatus     = .Ready
             if .fixedViewportZoom <= 100
             {
+                .fixedResizePending = false
                 .scroll.updateFlags(.DisableHorizontal | .HideBars)
                 .scroll.setScrollSize(viewport.x, viewport.y)
                 .scroll.setScrollPos(0, 0)
@@ -835,6 +838,17 @@ img, video, table { max-width: 100% !important; }
                     let scale = Math.min(display.x / layoutViewport.x, display.y / layoutViewport.y) * cast(f32, .fixedViewportZoom) / 100
                     .scroll.setScrollSize(Math.max(display.x, layoutViewport.x * scale),
                                           Math.max(display.y, layoutViewport.y * scale))
+                }
+
+                let display = .viewportSize()
+                if .fixedResizePending
+                {
+                    .fixedResizePending = false
+                    let center = Math.Point{display.x * 0.5, display.y * 0.5}
+                    let mapped = .fixedViewportTransform().transformPoint(.fixedResizeAnchor)
+                    let position = .scroll.scrollPosition()
+                    .scroll.setScrollPos(position.x + mapped.x - center.x,
+                                        position.y + mapped.y - center.y)
                 }
             }
             let display = .viewportSize()
@@ -2104,6 +2118,7 @@ img, video, table { max-width: 100% !important; }
         .fixedViewport = {}
         .hasFixedViewport = false
         .fixedViewportZoom = 100
+        .fixedResizePending = false
         .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
         .rebuild()
         .invalidate()
@@ -2427,6 +2442,17 @@ img, video, table { max-width: 100% !important; }
 
 internal impl IWnd for HtmlView
 {
+    mtd impl onResizeEvent(_: *ResizeEvent)
+    {
+        if .hasFixedViewport and .fixedViewportZoom > 100 and .scroll != null
+        {
+            let display = .viewportSize()
+            .fixedResizeAnchor = .fixedViewportTransform().inverse().transformPoint(
+                Math.Point{display.x * 0.5, display.y * 0.5})
+            .fixedResizePending = true
+        }
+    }
+
     mtd impl onPaint(evt: *PaintEvent)
     {
         // A CSS canvas color covers the whole document surface, including the space

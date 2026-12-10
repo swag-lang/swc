@@ -48,7 +48,9 @@ EPUB book navigation, layout, and reading position.
   reflowable chapters. Paged mode fragments ordinary block and inline text at line-box boundaries;
   tables, floats, positioned content, nested scrolling regions and oversized replacements stay in
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
-  and the EPUB stays read-only. Line-spacing control is still absent. The home now measures EPUB
+  and the EPUB stays read-only. Regression cases retain Paged positions through search, TOC and
+  landmark navigation, footnotes, and fixed-layout history visits. Line-spacing control is still
+  absent. The home now measures EPUB
   resume progress through [[Gui.HtmlView.readingProgress]], fixed pages contribute their chapter
   share, and paged resume points retain their page ordinal for display. Reopening restores the
   chapter, Flow/Paged mode and the app-owned source node, text offset and line fraction after
@@ -62,18 +64,18 @@ EPUB book navigation, layout, and reading position.
   testing, selections and search geometry in sync; zero/device dimensions follow the view size.
   Mixed books switch each spine item between that fixed viewport and the normal reflowing viewport.
   Fixed pages now use visual zoom with scrollable overflow, centered zoom and visible-target reveal;
-  reflowable chapters keep the existing typography zoom.
+  reflowable chapters keep the existing typography zoom. The document point at the center remains
+  stable to within one CSS pixel when a zoomed fixed viewport is resized; raster replacements
+  remain clipped to the fixed CSS page after zoom and pan.
   The HTML renderer recognizes the CSS `background-image` property but currently paints no image
   from that property, so fixed-layout EPUB pages that rely on a full-page CSS background remain a
   known rendering gap. Inline and external `<img>` coverage does not cover that case.
   Calibre documents both paged and flow modes plus persistent locations; Thorium 3.5.0 documents
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
-- Next: check that restored mode and precise position stay coherent through TOC, landmarks, search,
-  history and footnote visits, and compare fixed-layout pages with difficult image and overflow
-  cases. Check zoomed pan through resize, raster/image clipping, and CSS background images against
-  other readers before choosing a renderer change. Keep EPUB bytes
-  read-only; do not add editing or speech features.
+- Next: compare fixed-layout pages with difficult overflow cases and CSS background images against
+  other readers before choosing a renderer change. Keep EPUB bytes read-only; do not add editing or
+  speech features.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

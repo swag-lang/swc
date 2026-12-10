@@ -90,7 +90,11 @@ using Core, Viewers
                      <c r='G6' t='inlineStr'><is><t>GrAiN</t></is></c></row>
                    <row r='7'><c r='A7' t='inlineStr'><is><t>Produce</t></is></c><c r='B7' t='inlineStr'><is><t>42</t></is></c><c r='C7'><v>351</v></c><c r='D7'><v>20</v></c><c r='E7'><v>20</v></c><c r='G7'><v>200</v></c></row>
                    <row r='8'><c r='A8' t='inlineStr'><is><t>Grain</t></is></c><c r='B8'><v>42</v></c><c r='D8'><v>30</v></c><c r='E8'><v>30</v></c><c r='G8' t='inlineStr'><is><t>grain</t></is></c></row>
+                   <row r='9'><c r='A9'><v>46370</v></c><c r='B9'><v>46370</v></c><c r='C9'><v>46401</v></c></row>
                  </sheetData>
+                 <conditionalFormatting sqref='A9'><cfRule type='timePeriod' timePeriod='thisMonth' dxfId='0' priority='1'/></conditionalFormatting>
+                 <conditionalFormatting sqref='B9'><cfRule type='timePeriod' timePeriod='lastMonth' dxfId='0' priority='1'/></conditionalFormatting>
+                 <conditionalFormatting sqref='C9'><cfRule type='timePeriod' timePeriod='nextMonth' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='D6:D8'><cfRule type='top10' dxfId='0' priority='1' percent='1' rank='50'/></conditionalFormatting>
                  <conditionalFormatting sqref='E6:E8'><cfRule type='aboveAverage' dxfId='0' priority='1'/></conditionalFormatting>
                  <conditionalFormatting sqref='B6:B8 G6:G8 G6'><cfRule type='duplicateValues' dxfId='0' priority='1'/></conditionalFormatting>
@@ -121,7 +125,7 @@ using Core, Viewers
     let colors = expect Xlsx.CellColors.parse(styles, ref theme)
     let differential = Xlsx.readDifferentialStyles(styles, ref colors)
     sheet.visualRules = Xlsx.readVisualRules(source, ref colors, sheet, differential.toSlice())
-    Swag.require(sheet.visualRules.count == 10 and sheet.simplifiedStyles)
+    Swag.require(sheet.visualRules.count == 13 and sheet.simplifiedStyles)
 
     let cached = unwrap sheet.cellAt({3, 7})
     Swag.require(cached.boolean and not cached.numeric)
@@ -154,4 +158,12 @@ using Core, Viewers
     Swag.require(sheet.conditionalVisual({7, 3}, 30).fill == 0xFFDCE6F1)
     Swag.require(not sheet.conditionalVisual({6, 4}, 20).fill)
     Swag.require(sheet.conditionalVisual({7, 4}, 30).fill == 0xFFDCE6F1)
+    let december = Time.DateTime{year: 2026, month: 12, day: 10}
+    let january = Time.DateTime{year: 2027, month: 1, day: 1}
+    Swag.require(sheet.conditionalVisual({8, 0}, 46370, december).fill == 0xFFDCE6F1)
+    Swag.require(not sheet.conditionalVisual({8, 0}, 46370 - 365, december).fill)
+    Swag.require(sheet.conditionalVisual({8, 1}, 46370, january).fill == 0xFFDCE6F1)
+    Swag.require(sheet.conditionalVisual({8, 2}, 46401, december).fill == 0xFFDCE6F1)
+    sheet.autoFilter.date1904 = true
+    Swag.require(sheet.conditionalVisual({8, 0}, 46370 - 1462, december).fill == 0xFFDCE6F1)
 }

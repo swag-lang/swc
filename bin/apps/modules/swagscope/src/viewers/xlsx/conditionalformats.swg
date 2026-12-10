@@ -16,7 +16,16 @@ private enum VisualRuleKind
     Duplicate
     Ranked
     Average
+    CalendarPeriod
     Differential
+}
+
+private enum CalendarPeriod
+{
+    None
+    ThisMonth
+    LastMonth
+    NextMonth
 }
 
 enum ConditionalIconSet
@@ -59,6 +68,7 @@ struct VisualRule
     percentage: bool
     bottom: bool
     equalAverage: bool
+    period: CalendarPeriod
 }
 
 struct ConditionalVisual
@@ -219,6 +229,11 @@ private func resolveVisualRule(rule: *VisualRule, rangeSource: string, limits: [
         return Math.isFinite(rule.stops[0]) or rule.expression.isReference()
     }
 
+    if rule.kind == .CalendarPeriod
+    {
+        return rule.hasStyle and rule.period != .None
+    }
+
     if rule.kind == .Duplicate
     {
         return rule.hasStyle and resolveDuplicates(rule, sheet)
@@ -368,6 +383,15 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
                         rule.kind = .CellComparison
                         rule.op = token.attribute("operator") orelse ""
                     }
+                case "timePeriod":
+                    rule.kind = .CalendarPeriod
+                    switch token.attribute("timePeriod") orelse ""
+                    {
+                    case "thisMonth": rule.period = .ThisMonth
+                    case "lastMonth": rule.period = .LastMonth
+                    case "nextMonth": rule.period = .NextMonth
+                    }
+
                 case "top10":
                     rule.kind = .Ranked
                     rule.rank = catch StrConv.toU32(token.attribute("rank") orelse "") orelse 0
@@ -460,7 +484,7 @@ func readVisualRules(source: string, colors: *const CellColors, sheet: *Sheet, d
         if (token.kind == .End or token.empty) and token.isElement("cfRule") and rule.kind != .None
         {
             let usesStyle = rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Differential or rule.kind == .Duplicate or
-                            rule.kind == .Ranked or rule.kind == .Average
+                            rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
             if usesStyle and styleId < differential.count
             {
                 rule.hasStyle = true
@@ -545,7 +569,7 @@ func compareConditionalValues(op: string, value, operand: f64)->bool
 
 private impl VisualRule
 {
-    mtd const matches(address: Address, number: f64, sheet: *const Sheet)->bool
+    mtd const matches(address: Address, number: f64, sheet: *const Sheet, today: Time.DateTime)->bool
     {
         switch .kind
         {
@@ -558,6 +582,19 @@ private impl VisualRule
             }
 
             return Math.isFinite(number) and compareConditionalValues(.op, number, .stops[0])
+        case .CalendarPeriod:
+            let date = catch excelDate(Math.floor(number), sheet.autoFilter.date1904) { return false; }
+            if not date.isValid()
+            {
+                return false
+            }
+
+            let now = today.year ? today : Time.DateTime.now()
+            let month = cast(s32, date.year) * 12 + date.month
+            let current = cast(s32, now.year) * 12 + now.month
+            let offset = .period == .LastMonth ? -1 : .period == .NextMonth ? 1 : 0
+            return month == current + offset
+
         case .Ranked, .Average:
             return Math.isFinite(number) and
                    ((number == .stops[0] and (.kind == .Ranked or .equalAverage)) or
@@ -580,7 +617,7 @@ private impl VisualRule
 
 impl Sheet
 {
-    mtd const conditionalVisual(address: Address, number: f64)->ConditionalVisual
+    mtd const conditionalVisual(address: Address, number: f64, today = Time.DateTime{})->ConditionalVisual
     {
         var result: #returntype
         for ref rule in .visualRules
@@ -599,9 +636,9 @@ impl Sheet
             }
 
             if rule.kind == .Differential or rule.kind == .CellComparison or rule.kind == .ContainsText or rule.kind == .Duplicate or
-               rule.kind == .Ranked or rule.kind == .Average
+               rule.kind == .Ranked or rule.kind == .Average or rule.kind == .CalendarPeriod
             {
-                if rule.matches(address, number, me)
+                if rule.matches(address, number, me, today)
                 {
                     if rule.hasStyle
                     {

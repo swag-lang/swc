@@ -42,7 +42,7 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 - Evidence: Apache POI's [ConditionalFormattingSamples.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/ConditionalFormattingSamples.xlsx)
   has 18 sheets and 42 rules. Products3 combines dates, text and values, including
-  `MONTH(TODAY())`. Products1 uses a current-month rule. The December comparison of the
+  `MONTH(TODAY())`. The December comparison of the
   original Products3 sheet has no matching Grain row under 500.
 - Next: reproduce relative date rules with matching and nonmatching dates and compare the
   resulting styles. Keep arbitrary workbook formulas inert and report omitted rules.

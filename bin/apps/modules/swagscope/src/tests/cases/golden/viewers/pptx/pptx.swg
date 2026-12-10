@@ -119,6 +119,19 @@ using Core, Gui, Pixel, Viewers
     assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.graph-data.encre")
 }
 
+// The attribute/object annotations keep their authored curly braces in the slide canvas.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.chap2-data.pptx"), false, 1100, 700)
+    let view   = assume cast(*Pptx.Panel, window.currentView)
+    view.showSlide(12)
+    window.applyLayout()
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "viewer.pptx.chap2-data.data-matrix-braces.encre")
+}
+
 
 // The second widescreen slide's three cards stay aligned at a narrower window size.
 #[Swag.TestTag("golden")]

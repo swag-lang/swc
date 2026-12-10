@@ -45,9 +45,10 @@ EPUB book navigation, layout, and reading position.
   Flow with a localized chapter message. Page navigation and positions use logical text locations,
   and the EPUB stays read-only. Line-spacing control is still absent. The home now measures EPUB
   resume progress through [[Gui.HtmlView.readingProgress]], fixed pages contribute their chapter
-  share, and paged resume points retain their page ordinal for display. Reopening still restores
-  the app-owned chapter and source offset in Flow; the mode and finer [[Gui.HtmlReadingPosition]]
-  line fraction are not persisted. The shared
+  share, and paged resume points retain their page ordinal for display. Reopening restores the
+  chapter, Flow/Paged mode and the app-owned source node, text offset and line fraction after
+  checking the EPUB file identity; the runtime [[Gui.HtmlReadingPosition]] itself is never
+  serialized. The shared
   pixel-scroll fallback for other viewers still uses child paths. EPUB package default and per-spine rendition
   layout, XHTML fixed viewport dimensions (including device dimensions), and package progression
   direction are retained in the read-only book model. Fixed spine items now use their declared CSS
@@ -60,11 +61,10 @@ EPUB book navigation, layout, and reading position.
   fixed-layout and mixed fixed/reflowable improvements. Any restored position belongs to Swag's
   app-owned state and must never be written back to the EPUB.
 - Next: cover fixed-layout images, overflow, target reveal and mixed-layout navigation with
-  reader-level tests. Persist the Flow/Paged choice and finer line position with the chapter and
-  identity in app-owned resume state, keeping those choices coherent through TOC, landmarks,
-  search, history and footnote visits. Add line-spacing controls only after checking how authored
-  line heights interact with the reader's existing typography controls. Keep the EPUB bytes
-  read-only.
+  reader-level tests. Check that the restored mode and precise position stay coherent through TOC,
+  landmarks, search, history and footnote visits. Add line-spacing controls only after checking how
+  authored line heights interact with the reader's existing typography controls. Keep the EPUB
+  bytes read-only.
 - Done when: fixed and reflowable chapters present according to their rendition metadata; readers
   can move between Flow and Paged where supported, navigate and resume at the same logical
   passage, and change reader typography without altering the EPUB.

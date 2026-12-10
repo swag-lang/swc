@@ -47,6 +47,11 @@ struct ViewerReadingState
     subtitleDelay:          f64
     epubChapter:            u64 = Swag.U64.Max
     epubSourceOffset:       u64 = Swag.U64.Max
+    epubPositionVersion:    u32 // Version 1 stores source/text offsets, a line fraction, and start state.
+    epubTextOffset:         u64 = Swag.U64.Max
+    epubLineFraction:       f32
+    epubAtStart:            bool
+    epubPaged:              bool
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -82,6 +87,11 @@ impl ViewerReadingState
         .scrolls.clear()
         .epubChapter      = Swag.U64.Max
         .epubSourceOffset = Swag.U64.Max
+        .epubPositionVersion = 0
+        .epubTextOffset      = Swag.U64.Max
+        .epubLineFraction    = 0
+        .epubAtStart         = false
+        .epubPaged           = false
         .fileIdentity.clear()
         return false
     }
@@ -119,6 +129,11 @@ impl ViewerReadingState
         .fileIdentity.clear()
         .epubChapter      = Swag.U64.Max
         .epubSourceOffset = Swag.U64.Max
+        .epubPositionVersion = 0
+        .epubTextOffset      = Swag.U64.Max
+        .epubLineFraction    = 0
+        .epubAtStart         = false
+        .epubPaged           = false
         .panelOpen = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
@@ -156,6 +171,16 @@ impl ViewerReadingState
                 .fileIdentity    = view.fileIdentity
                 .epubChapter      = view.chapter
                 .epubSourceOffset = view.view.readingOffset()
+                .epubPaged        = view.isPaged()
+                let position = view.view.readingPosition()
+                if position.isValid()
+                {
+                    .epubPositionVersion = 1
+                    .epubSourceOffset    = position.sourceByteOffset()
+                    .epubTextOffset      = position.decodedTextOffset()
+                    .epubLineFraction    = position.fractionWithinLine()
+                    .epubAtStart         = position.isAtStart()
+                }
             }
 
         case Viewers.Picture.Panel as view:
@@ -238,7 +263,17 @@ impl ViewerReadingState
             view.setZoom(.zoom, remember: false)
 
         case Viewers.Epub.Panel as view:
-            view.prepareResume(.epubChapter, .epubSourceOffset, .fileIdentity)
+            let precise = .epubPositionVersion == 1 and
+                          (.epubAtStart or (.epubSourceOffset != Swag.U64.Max and .epubTextOffset != Swag.U64.Max)) and
+                          Math.isFinite(.epubLineFraction) and .epubLineFraction >= 0 and .epubLineFraction <= 1
+            view.prepareResume(.epubChapter,
+                               .epubSourceOffset,
+                               .fileIdentity,
+                               .epubPositionVersion <= 1 and .epubPaged,
+                               precise ? .epubPositionVersion : 0,
+                               precise ? .epubTextOffset : Swag.U64.Max,
+                               precise ? .epubLineFraction : 0,
+                               precise and .epubAtStart)
         }
 
         if .viewer == "markdown" and session.info

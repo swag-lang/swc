@@ -25,6 +25,18 @@ impl HtmlReadingPosition
 {
     // Reports whether this value contains a captured text location.
     mtd const isValid()->bool => .hasValue
+
+    // Returns the source byte offset for the captured text node, or `U64.Max` when absent.
+    mtd const sourceByteOffset()->u64 => .hasValue ? .sourceOffset : Swag.U64.Max
+
+    // Returns the decoded document text offset within the captured source node.
+    mtd const decodedTextOffset()->u64 => .hasValue ? .textOffset : Swag.U64.Max
+
+    // Returns the viewport's fractional position within the captured line, from 0 to 1.
+    mtd const fractionWithinLine()->f32 => .hasValue ? .lineFraction : 0
+
+    // Reports whether the captured location is at the document start.
+    mtd const isAtStart()->bool => .hasValue and .atStart
 }
 
 impl HtmlView
@@ -251,5 +263,29 @@ impl HtmlView
         }
 
         return false
+    }
+
+    // Restores a durable logical location without serializing [[Gui.HtmlReadingPosition]].
+    // The source offsets must address the same unchanged decoded document, and `lineFraction`
+    // must be finite and between 0 and 1. Returns false when the location is invalid or not laid out.
+    public mtd restoreReadingPosition(sourceOffset, textOffset: u64, lineFraction: f32, atStart = false)->bool
+    {
+        if not atStart and (sourceOffset == Swag.U64.Max or textOffset == Swag.U64.Max)
+        {
+            return false
+        }
+
+        if not Math.isFinite(lineFraction) or lineFraction < 0 or lineFraction > 1
+        {
+            return false
+        }
+
+        var position: HtmlReadingPosition
+        position.sourceOffset = sourceOffset
+        position.textOffset   = textOffset
+        position.lineFraction = lineFraction
+        position.hasValue     = true
+        position.atStart      = atStart
+        return .restoreReadingPosition(position)
     }
 }

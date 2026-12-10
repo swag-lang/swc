@@ -180,9 +180,16 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
                                  captured.reading.hasSavedScroll()))
 
     var staleReading = captured.reading
+    staleReading.epubPositionVersion = 1
+    staleReading.epubTextOffset      = 42
+    staleReading.epubLineFraction    = 0.5
+    staleReading.epubPaged           = true
     Swag.require(not staleReading.validateEpubIdentity("/missing-scope-resume.epub"))
     Swag.require(staleReading.epubChapter == Swag.U64.Max and
                  staleReading.epubSourceOffset == Swag.U64.Max and
+                 staleReading.epubPositionVersion == 0 and
+                 staleReading.epubTextOffset == Swag.U64.Max and
+                 not staleReading.epubPaged and
                  not staleReading.hasSavedScroll())
 
     let saved = saveViewerState(window)
@@ -206,7 +213,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(Math.abs(resumedView.readingProgress() - progress) < 0.02)
 }
 
-// A paged EPUB records its logical page progress and resumes the same passage in Flow after reopen.
+// A paged EPUB round-trips its mode and exact text location through saved state.
 #test
 {
     var host: Testing.HeadlessHost
@@ -233,8 +240,20 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(point != null)
     let captured = point
     Swag.require(captured.page == page and captured.pages == view.pageCount())
-    Swag.require(Math.abs(captured.progress - progress) < 0.001 and captured.reading.epubSourceOffset == offset)
+    Swag.require(Math.abs(captured.progress - progress) < 0.001 and
+                 captured.reading.epubSourceOffset == offset and captured.reading.epubPaged and
+                 captured.reading.epubPositionVersion == 1 and
+                 captured.reading.epubTextOffset != Swag.U64.Max and
+                 captured.reading.epubLineFraction >= 0 and captured.reading.epubLineFraction <= 1)
     Swag.require(captured.positionText() == Format.toString(appStrings().home_ResumePage, page + 1, view.pageCount()))
+
+    let saved = saveViewerState(window)
+    window.resumePoints.clear()
+    loadViewerState(window, saved.toSlice())
+    let serialized = window.resumePoint(opened)
+    Swag.require(serialized != null and serialized.reading.epubPaged and
+                 serialized.reading.epubTextOffset == captured.reading.epubTextOffset and
+                 Math.abs(serialized.reading.epubLineFraction - captured.reading.epubLineFraction) < 0.001)
 
     window.closeFile()
     completeHome(ref host, window)
@@ -246,7 +265,55 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     }
 
     let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
-    Swag.require(not resumed.isPaged() and resumed.view!.readingOffset() == offset)
+    let resumedView = unwrap resumed.view
+    Swag.require(resumed.isPaged() and resumedView.readingOffset() == offset)
+    Swag.require(resumedView.currentPage() == page and Math.abs(resumedView.readingProgress() - progress) < 0.02)
+}
+
+// Reopening Flow restores the same visible text line and its position within the line.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    window.openFile(scopeTestDataPath("viewer.navigation.epub"))
+    completeQueuedViewerFile(ref host, window)
+
+    let panel = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let view = unwrap panel.view
+    let scroll = assume cast(*ScrollWnd, view.children[0])
+    let room = scroll.scrollSize.y - scroll.view.clientRect().height
+    Swag.require(room > 100)
+    scroll.setScrollPos(0, room * 0.45)
+    let position = view.readingPosition()
+    Swag.require(position.isValid() and not panel.isPaged())
+
+    let opened = String.from(window.currentFile)
+    window.captureResume()
+    let saved = saveViewerState(window)
+    window.closeFile()
+    completeHome(ref host, window)
+    window.resumePoints.clear()
+    loadViewerState(window, saved.toSlice())
+    let point = window.resumePoint(opened)
+    Swag.require(point != null and point.reading.epubPositionVersion == 1 and not point.reading.epubPaged and
+                 point.reading.epubTextOffset == position.decodedTextOffset())
+
+    window.home.openRow(0)
+    completeQueuedViewerFile(ref host, window)
+    for 64 where window.readingState.restoring
+    {
+        host.fireTimer(window.fileWatchTimer)
+    }
+
+    let resumed = assume cast(*Viewers.Epub.Panel, window.currentView)
+    let resumedView = unwrap resumed.view
+    let resumedPosition = resumedView.readingPosition()
+    Swag.require(not resumed.isPaged() and resumedPosition.isValid())
+    Swag.require(resumedPosition.sourceByteOffset() == position.sourceByteOffset() and
+                 resumedPosition.decodedTextOffset() == position.decodedTextOffset())
+    Swag.require(Math.abs(resumedPosition.fractionWithinLine() - position.fractionWithinLine()) < 0.02)
 }
 
 // A recording is named by its time, anything else by the share already read.

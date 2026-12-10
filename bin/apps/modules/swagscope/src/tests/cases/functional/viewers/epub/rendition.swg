@@ -162,6 +162,10 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     }
 
     Swag.require(paged != null and paged.disabled and not panel.isPaged())
+    panel.prepareResume(0, Swag.U64.Max, panel.fileIdentity, true, 0, Swag.U64.Max, 0, false)
+    panel.showChapter(0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(not panel.isPaged() and not panel.status.isLocallyVisible())
 }
 
 // Fixed chapters use the authored viewport; mixed reflowable chapters return to the display viewport.

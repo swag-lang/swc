@@ -177,6 +177,11 @@ struct Panel
     resumeChapter:   u64 = Swag.U64.Max
     resumeOffset:    u64 = Swag.U64.Max
     resumeIdentity:  String
+    resumePositionVersion: u32
+    resumeTextOffset:      u64 = Swag.U64.Max
+    resumeLineFraction:    f32
+    resumeAtStart:         bool
+    resumePositionPending: bool
     canvasColor:     Color
     searchSkipped:   bool
 
@@ -286,11 +291,60 @@ private impl IWnd for Panel
 
 private impl Panel
 {
-    internal mtd prepareResume(chapter, sourceOffset: u64, identity: string)
+    internal mtd prepareResume(chapter, sourceOffset: u64, identity: string, paged: bool,
+                               positionVersion: u32, textOffset: u64, lineFraction: f32, atStart: bool)
     {
         .resumeChapter = chapter
         .resumeOffset  = sourceOffset
         .resumeIdentity = identity
+        .paged = paged
+        .resumePositionVersion = positionVersion
+        .resumeTextOffset      = textOffset
+        .resumeLineFraction    = lineFraction
+        .resumeAtStart         = atStart
+        .resumePositionPending = false
+    }
+
+    mtd finishResumePosition()
+    {
+        .resumePositionPending = false
+        .resumeChapter         = Swag.U64.Max
+        .resumeOffset          = Swag.U64.Max
+        .resumeIdentity.clear()
+        .resumePositionVersion = 0
+        .resumeTextOffset      = Swag.U64.Max
+        .resumeLineFraction    = 0
+        .resumeAtStart         = false
+    }
+
+    internal mtd restoreResumePosition()
+    {
+        if not .resumePositionPending or not .view or .chapter != .resumeChapter or .resource.count > 0
+        {
+            return
+        }
+
+        if .view.restoreReadingPosition(.resumeOffset,
+                                        .resumeTextOffset,
+                                        .resumeLineFraction,
+                                        .resumeAtStart)
+        {
+            .finishResumePosition()
+            .followReading()
+            return
+        }
+
+        if .view.isLoading()
+        {
+            return
+        }
+
+        if .resumeOffset != Swag.U64.Max
+        {
+            discard .view.revealFileOffset(.resumeOffset, "")
+        }
+
+        .finishResumePosition()
     }
 
     mtd hasMediaOverlay()->bool => .chapter < .book.chapters.count and not .book.chapters[.chapter].mediaOverlay.cues.isEmpty()
@@ -899,6 +953,11 @@ private impl Panel
 
     mtd showDocument(path: string, index: u64, fragment: string, remember: bool, resourcePath: string)
     {
+        if .resumePositionPending and (index != .resumeChapter or resourcePath.count > 0)
+        {
+            .finishResumePosition()
+        }
+
         .stopOverlay()
         if remember and .view
         {
@@ -937,6 +996,7 @@ private impl Panel
             {
                 panel.applyPagedModeIfReady()
                 panel.restorePendingPosition()
+                panel.restoreResumePosition()
                 if panel.resource.isEmpty()
                 {
                     panel.followReading()
@@ -986,10 +1046,15 @@ private impl Panel
         .applyLayout()
         if .paged
         {
-            if resourcePath.count > 0 or not .canPageChapter(index)
+            if resourcePath.count > 0
             {
                 .paged = false
                 .showPagedUnavailable()
+            }
+            else if not .canPageChapter(index)
+            {
+                .paged = false
+                .status.hide()
             }
             else
             {
@@ -998,14 +1063,23 @@ private impl Panel
         }
 
         if resourcePath.count == 0 and index == .resumeChapter and
-           .resumeOffset != Swag.U64.Max and
            .resumeIdentity == .fileIdentity and
            .fileIdentity == viewerFileIdentity(.fileName)
         {
-            discard .view.revealFileOffset(.resumeOffset, "")
-            .resumeChapter = Swag.U64.Max
-            .resumeOffset  = Swag.U64.Max
-            .resumeIdentity.clear()
+            if .resumePositionVersion == 1
+            {
+                .resumePositionPending = true
+                .restoreResumePosition()
+            }
+            else
+            {
+                if .resumeOffset != Swag.U64.Max
+                {
+                    discard .view.revealFileOffset(.resumeOffset, "")
+                }
+
+                .finishResumePosition()
+            }
         }
         else
         {

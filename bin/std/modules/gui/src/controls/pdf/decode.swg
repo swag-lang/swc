@@ -3555,6 +3555,8 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
         try parser.scanObjects()
     }
 
+    try parser.initializeEncryption()
+
     // The trailer names the catalog and the metadata; searching for them is the fallback for a
     // file whose trailer is missing or damaged, and it is also where a security handler with
     // no readable trailer is noticed.
@@ -3596,6 +3598,10 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
             if parser.name(parser.dict(id, "Filter")) == "Standard" and parser.dict(id, "R") != InvalidNode
             {
                 parser.isEncrypted = true
+                if parser.trailerEncrypt == InvalidNode
+                {
+                    parser.trailerEncrypt = nodeId
+                }
             }
 
             if catalog == InvalidNode and parser.name(parser.dict(id, "Type")) == "Catalog"
@@ -3611,11 +3617,6 @@ internal func indexDocument(parser: *PdfParser, metadata: *Metadata, pages: *Arr
                 info = id
             }
         }
-    }
-
-    if parser.isEncrypted
-    {
-        fail UnsupportedFormatError{"encrypted PDF documents are not supported"}
     }
 
     if catalog == InvalidNode

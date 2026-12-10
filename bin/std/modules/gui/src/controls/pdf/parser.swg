@@ -13,6 +13,41 @@ private func imageCodecForFilter(filter: string)->string
     }
 }
 
+private func pdfRc4(input: [..] const u8, key: [..] const u8)->Array!{u8}
+{
+    Swag.assert(key.count, "PDF RC4 key must not be empty")
+    var state: [256] u8
+    for i in state.count
+    {
+        state[i] = cast(u8, i)
+    }
+
+    var j: u32
+    for i in state.count
+    {
+        j = (j + state[i] + key[i % key.count]) & 255
+        let swap = state[i]
+        state[i] = state[j]
+        state[j] = swap
+    }
+
+    var result: #returntype
+    result.resize(input.count)
+    var i: u32
+    j = 0
+    for offset in input.count
+    {
+        i = (i + 1) & 255
+        j = (j + state[i]) & 255
+        let swap = state[i]
+        state[i] = state[j]
+        state[j] = swap
+        result[offset] = input[offset] ^ state[(state[i] + state[j]) & 255]
+    }
+
+    return result
+}
+
 private struct PageFlateChunk
 {
     input:  [..] const u8 = []
@@ -154,6 +189,221 @@ private func restoreTiffPredictor(data: [..] u8, rowBytes, components, samples, 
 
 impl PdfParser
 {
+    // Initializes the standard security handler for documents whose user password is empty.
+    mtd initializeEncryption() fail
+    {
+        if not .isEncrypted
+        {
+            return
+        }
+
+        let dictionary = .resolve(.trailerEncrypt)
+        let revision   = .integer(.dict(dictionary, "R"), 0)
+        let version    = .integer(.dict(dictionary, "V"), 0)
+        if dictionary == InvalidNode or
+           .name(.dict(dictionary, "Filter")) != "Standard" or
+           (revision != 2 and revision != 3 and revision != 4) or
+           version < 1 or version > 4
+        {
+            fail UnsupportedFormatError{"PDF encryption method is not supported"}
+        }
+
+        .encryptionRevision = revision
+        .encryptMetadata = .boolean(.dict(dictionary, "EncryptMetadata"), true)
+        var method = "V2"
+        if version == 4
+        {
+            let streamFilter = .name(.dict(dictionary, "StmF"))
+            let filter = .dict(.dict(dictionary, "CF"), streamFilter)
+            method = .name(.dict(filter, "CFM"))
+            if streamFilter != "StdCF" or (method != "V2" and method != "AESV2")
+            {
+                fail UnsupportedFormatError{"PDF crypt filter is not supported"}
+            }
+        }
+
+        if method != "V2" and method != "AESV2"
+        {
+            fail UnsupportedFormatError{"PDF encryption cipher is not supported"}
+        }
+
+        .encryptionMethod = String.from(method)
+        let ownerId = .dict(dictionary, "O")
+        let userId  = .dict(dictionary, "U")
+        let ids     = .resolve(.trailerId)
+        if ownerId == InvalidNode or userId == InvalidNode or
+           ids == InvalidNode or .nodes[ids].kind != .Array or not .nodes[ids].values.count
+        {
+            fail InvalidFormatError{"PDF encryption parameters are incomplete"}
+        }
+
+        let owner = .nodes[ownerId].text.toSlice()
+        let user  = .nodes[userId].text.toSlice()
+        let id    = .stringValue(.nodes[ids].values[0])
+        let keyLength = revision == 2 ? 5_u64 : cast(u64, Math.min(.integer(.dict(dictionary, "Length"), 128) / 8, 16))
+        if owner.count != 32 or user.count < (revision == 2 ? 32 : 16) or keyLength < 5
+        {
+            fail InvalidFormatError{"PDF encryption parameters are malformed"}
+        }
+
+        if method == "AESV2" and keyLength != 16
+        {
+            fail UnsupportedFormatError{"PDF AESV2 key length is not supported"}
+        }
+
+        const PasswordPadding = [0x28_u8, 0xBF, 0x4E, 0x5E, 0x4E, 0x75, 0x8A, 0x41,
+                                  0x64, 0x00, 0x4E, 0x56, 0xFF, 0xFA, 0x01, 0x08,
+                                  0x2E, 0x2E, 0x00, 0xB6, 0xD0, 0x68, 0x3E, 0x80,
+                                  0x2F, 0x0C, 0xA9, 0xFE, 0x64, 0x53, 0x69, 0x7A]
+        var fileKeyInput: Array!{u8}
+        fileKeyInput.add(PasswordPadding)
+        fileKeyInput.add(owner)
+        let permission = cast(u32, .integer(.dict(dictionary, "P")))
+        for i in 4
+        {
+            fileKeyInput.add(cast(u8, permission >> (i * 8)))
+        }
+
+        fileKeyInput.add(cast([..] const u8, id))
+        if revision == 4 and not .encryptMetadata
+        {
+            fileKeyInput.add([0xFF_u8, 0xFF, 0xFF, 0xFF])
+        }
+
+        var digest = Hash.Md5.compute(fileKeyInput.toSlice())
+        if revision >= 3
+        {
+            for 50
+            {
+                digest = Hash.Md5.compute(Swag.makeSlice(ref digest[0], keyLength))
+            }
+        }
+
+        .encryptionKeyLength = keyLength
+        for i in keyLength
+        {
+            .encryptionKey[i] = digest[i]
+        }
+
+        var validationInput: Array!{u8}
+        validationInput.add(PasswordPadding)
+        if revision >= 3
+        {
+            validationInput.add(cast([..] const u8, id))
+        }
+
+        var validationBytes: Array!{u8}
+        if revision == 2
+        {
+            validationBytes = #move pdfRc4(PasswordPadding, Swag.makeSlice(ref .encryptionKey[0], keyLength))
+        }
+        else
+        {
+            let validation = Hash.Md5.compute(validationInput.toSlice())
+            validationBytes = #move pdfRc4(Swag.makeSlice(ref validation[0], validation.count),
+                                           Swag.makeSlice(ref .encryptionKey[0], keyLength))
+            for round in 1 until 20
+            {
+                var roundKey: [16] u8
+                for i in keyLength
+                {
+                    roundKey[i] = .encryptionKey[i] ^ cast(u8, round)
+                }
+
+                validationBytes = #move pdfRc4(validationBytes.toSlice(), Swag.makeSlice(ref roundKey[0], keyLength))
+            }
+        }
+
+        let checkLength = revision == 2 ? 32_u64 : 16_u64
+        if validationBytes.count < checkLength
+        {
+            fail InvalidFormatError{"PDF password validation data is truncated"}
+        }
+
+        var difference: u8
+        for i in checkLength
+        {
+            difference |= validationBytes[i] ^ user[i]
+        }
+
+        if difference
+        {
+            fail UnsupportedFormatError{"PDF requires a user password"}
+        }
+    }
+
+    // Decrypts one stream payload with the object-specific key from the standard handler.
+    mtd decryptStream(nodeId: u32)->Array!{u8} fail
+    {
+        let source = .nodes[nodeId].stream
+        var objectKeyInput: Array!{u8}
+        objectKeyInput.add(Swag.makeSlice(ref .encryptionKey[0], .encryptionKeyLength))
+        let number = .nodes[nodeId].objectNumber
+        let generation = .nodes[nodeId].objectGeneration
+        for i in 3
+        {
+            objectKeyInput.add(cast(u8, number >> (i * 8)))
+        }
+
+        objectKeyInput.add(cast(u8, generation))
+        objectKeyInput.add(cast(u8, generation >> 8))
+        if .encryptionMethod.toString() == "AESV2"
+        {
+            objectKeyInput.add("sAlT")
+        }
+
+        let objectDigest = Hash.Md5.compute(objectKeyInput.toSlice())
+        let objectKeyLength = Math.min(.encryptionKeyLength + 5, 16)
+        let objectKey = Swag.makeSlice(ref objectDigest[0], objectKeyLength)
+        if .encryptionMethod.toString() == "V2"
+        {
+            return pdfRc4(source, objectKey)
+        }
+
+        if source.count < 32 or (source.count - 16) % 16
+        {
+            fail InvalidFormatError{"encrypted PDF stream has an invalid AES length"}
+        }
+
+        var aes = try Crypto.Aes.create(objectKey)
+        var result: #returntype
+        result.reserve(source.count - 16)
+        var previous: [16] u8
+        Memory.copy(ref previous[0], source.buffer, 16)
+        var ciphertext: [16] u8
+        var plaintext:  [16] u8
+        var offset = 16_u64
+        while offset < source.count
+        {
+            Memory.copy(ref ciphertext[0], source.buffer + offset, 16)
+            try aes.decryptBlock(ciphertext, plaintext)
+            for i in 16
+            {
+                result.add(plaintext[i] ^ previous[i])
+            }
+
+            previous = ciphertext
+            offset += 16
+        }
+
+        let padding = cast(u64, result.back())
+        if not padding or padding > 16 or padding > result.count
+        {
+            fail InvalidFormatError{"encrypted PDF stream has invalid AES padding"}
+        }
+
+        for i in padding
+        {
+            if result[result.count - 1 - i] != padding
+            {
+                fail InvalidFormatError{"encrypted PDF stream has invalid AES padding"}
+            }
+        }
+
+        result.count -= padding
+        return result
+    }
+
     mtd skip()
     {
         while .pos < .bytes.count
@@ -1371,6 +1621,16 @@ impl PdfParser
         if .dictRaw(dictId, "Encrypt") != InvalidNode
         {
             .isEncrypted = true
+            if not preferExisting or .trailerEncrypt == InvalidNode
+            {
+                .trailerEncrypt = .dictRaw(dictId, "Encrypt")
+            }
+        }
+
+        let id = .dictRaw(dictId, "ID")
+        if id != InvalidNode and (not preferExisting or .trailerId == InvalidNode)
+        {
+            .trailerId = id
         }
     }
 
@@ -1478,6 +1738,9 @@ impl PdfParser
         }
 
         let nodeId = catch .parseValue() { return InvalidNode }
+        .nodes[nodeId].objectNumber = cast(u32, found)
+        .nodes[nodeId].objectGeneration = cast(u16, Math.min(generation, Swag.U16.Max))
+        .nodes[nodeId].hasObjectNumber = true
         if .nodes[nodeId].kind == .Dictionary
         {
             catch .attachStream(nodeId)
@@ -1838,6 +2101,11 @@ impl PdfParser
     mtd tryDecodePageFlateStreams(contents: u32, owned: *Array!{u8})->bool
     {
         const MaxStreams = 8
+        if .isEncrypted
+        {
+            return false
+        }
+
         let count     = .nodes[contents].values.count
         let allocator = Swag.getContext().allocator
         let allocatorType: typeinfo = Swag.Allocator
@@ -1935,6 +2203,14 @@ impl PdfParser
         // The initial payload lives with the document or active inline image.
         owned.clear()
         var input = .nodes[id].stream
+        if .isEncrypted and
+           .nodes[id].hasObjectNumber and
+           .name(.dict(id, "Type")) != "XRef" and
+           (.encryptMetadata or .name(.dict(id, "Type")) != "Metadata")
+        {
+            deref owned = #move try .decryptStream(id)
+            input = owned.toSlice()
+        }
         for index in count
         {
             let filter     = index ? rest[index - 1] : chain.first

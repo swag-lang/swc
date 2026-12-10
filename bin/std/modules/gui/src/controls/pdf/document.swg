@@ -65,8 +65,9 @@ impl Document
     // The document copies all content it retains. The input may be released after
     // this function returns. Eligible image and font streams and explicit page labels are
     // retained for saving.
-    // The document retains URI and local page link targets as data. Encryption and embedded
-    // executable content are unsupported.
+    // The document retains URI and local page link targets as data. Standard security-handler
+    // documents with an empty user password can be read; non-empty passwords and other
+    // encryption handlers are unsupported. Embedded executable content is ignored.
     func decode(bytes: [..] const u8)->Document fail
     {
         return try decodeDocument(bytes)

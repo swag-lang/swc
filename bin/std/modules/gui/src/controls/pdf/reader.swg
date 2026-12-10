@@ -41,8 +41,9 @@ impl Reader
     //
     // The source is released before returning, so it can be overwritten or replaced while pages
     // remain readable. Temporary disk storage lasts until the reader is released.
-    // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. Encryption and
-    // embedded executable content are unsupported. Link targets can be read separately as data.
+    // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. Standard
+    // security-handler documents with an empty user password can be read; non-empty passwords
+    // and other encryption handlers are unsupported. Embedded executable content is ignored.
     func open(fileName: string)->Reader fail
     {
         var file = #move try File.MappedFile.openSnapshot(fileName)

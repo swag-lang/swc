@@ -90,3 +90,16 @@ Reading and inspecting Excel workbooks in XLSX format.
   Check additional summary functions when a producer workbook exercises them. Keep formulas inert.
 - Done when: the viewer exposes supported pivot field controls, with unsupported filtering or
   aggregation reported explicitly.
+
+### app.scope.xlsx.004 — Preserve named styles in structured tables
+
+- Evidence: [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
+  names `TableStyleDark11` for `FY months!A2:C14`. Both viewers previously showed a plain
+  background. Scope now shows the orange header and blue bands defined by the workbook theme.
+  Calc still displays plain cells. The published Budget workbook supplies the custom
+  `Simple Monthly Budget` style for the income and expenses tables. Scope reads its workbook
+  definitions and keeps directly authored fonts, fills and borders. Styles apply to tables
+  without an AutoFilter and to sparse cells inside the table range.
+- Next: compare per-column differential formats and table styles with a reference that renders
+  those formats. The information view identifies named styles with omitted formatting.
+- Done when: table-specific appearance matches its saved style and any omitted effects are reported.

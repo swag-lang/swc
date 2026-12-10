@@ -187,9 +187,12 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Evidence: the Windows Release compiler building `aoc2018` with `-bc devmode` raised
   `EXCEPTION_ACCESS_VIOLATION` on a read at `0x2c` inside the imported `core.dll`. The
   semantic job was evaluating `Reflection.canCompare(T)` in the generated `sort.swg`
-  API. A focused smoke, four forced builds and a complete examples smoke succeeded.
-- Next: compare a reused Core dependency with a fresh publication under one and several
-  compiler workers. If the fault recurs, preserve the generated API and DLL and locate
-  the failing instruction before reducing the constraint to a workspace fixture.
+  API. The retained DLL maps the fault to `__concreteAlias`, called with a null
+  descriptor by `__containsDynamicSubobject` while it traversed `usingFields`.
+  Rebuilding the consumer against cached and freshly generated dependencies did not
+  reproduce the fault with one or several compiler workers.
+- Next: instrument the generated descriptor's `usingFields` before an imported native
+  constexpr call. Check whether a field was observed before its relocation was wired
+  and capture the semantic pause and owning type if it was.
 - Done when: a bounded reproducer identifies the cause, and its regression test passes
   repeatedly under the Release and DevMode compilers.

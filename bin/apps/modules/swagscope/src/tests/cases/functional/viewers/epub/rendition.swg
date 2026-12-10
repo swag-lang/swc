@@ -233,3 +233,37 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     Swag.require(not panel.isPaged() and panel.view!.pageCount() == 0)
     Swag.require(panel.status.isLocallyVisible() and panel.status.text() == Epub.texts().ui_PagedUnavailable)
 }
+
+// Returning from a fixed-layout spine item restores the previous reflowable Paged visit.
+#test
+{
+    const Metadata = "<meta property=\"rendition:layout\">pre-paginated</meta>"
+    const FixedPage = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Fixed page</body></html>"
+    const FlowPage = "<html><head/><body><p>Flow text that occupies several lines.</p></body></html>"
+    let fileName = renditionEpub(Metadata, "",
+                                "<itemref idref=\"one\"/><itemref idref=\"two\" properties=\"rendition:layout-reflowable\"/><itemref idref=\"three\" properties=\"rendition:layout-reflowable\"/>",
+                                FixedPage, FlowPage, FlowPage)
+    defer discard catch File.delete(fileName)
+
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, fileName, true)
+    let panel  = assume cast(*Epub.Panel, window.currentView)
+    Swag.require(panel.chapter == 0 and not panel.isPaged())
+    panel.showChapter(1)
+    completeQueuedViewerFile(ref host, window)
+    panel.setPaged(true)
+    Swag.require(panel.isPaged())
+
+    panel.showChapter(0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0 and not panel.isPaged())
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.isPaged())
+    panel.goForward()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0 and not panel.isPaged())
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.isPaged())
+}

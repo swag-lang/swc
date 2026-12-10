@@ -136,3 +136,30 @@ using Core, Gui, Pixel, Viewers
     completeQueuedViewerFile(ref host, window)
     Swag.require(panel.chapter == 1 and panel.steps.unit == .Chapter)
 }
+
+// Paged text locations survive search jumps and TOC navigation across spine chapters.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.navigation.epub"), true, 620, 340)
+    let panel   = assume cast(*Epub.Panel, window.instances[window.activeChoiceIndex].view)
+    let session = ref window.instances[window.activeChoiceIndex]
+    panel.setPaged(true)
+    Swag.require(panel.isPaged() and panel.view!.pageCount() > 2)
+
+    panel.turn(1)
+    let originalPage = panel.view!.currentPage()
+    var matches: Array!{Viewer.SearchMatch}
+    collectViewerMatches(unwrap session.collectMatches, "chapter: Paragraph 0.", ref matches)
+    Swag.require(matches.count == 1 and panel.revealSearchMatch(matches[0], "Paragraph 0."))
+    Swag.require(panel.view.currentPage() == 0)
+    panel.goBack()
+    Swag.require(panel.isPaged() and panel.view.currentPage() == originalPage)
+
+    panel.selectContents(2)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 1 and panel.isPaged())
+    panel.goBack()
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(panel.chapter == 0 and panel.isPaged() and panel.view.currentPage() == originalPage)
+}

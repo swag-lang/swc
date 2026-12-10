@@ -6,29 +6,61 @@ Feature completion means closing the four DOCX outcomes below and meeting DOCX-s
 resource checks in `app.scope.viewers.009`. Whole-file search, streamed selection and per-file state
 remain in the shared viewer entries `app.scope.viewers.016`, `.001` and `.003`.
 
-### app.scope.docx.001 — DOCX section layout is flattened into one flow
+### app.scope.docx.001 — DOCX pagination and section variants
 
-- Evidence: the reader uses the last section's page box, turns page breaks into separators, and
-  shows related default header/footer text once. It detects page and continuous section boundaries
-  but does not repeat first/even headers or preserve each section's geometry.
-- Next: add a Word-authored fixture with changing page sizes and margins, `nextPage`, `continuous`,
-  `evenPage`, `oddPage` and `nextColumn` breaks, plus default/first/even header/footer variants.
-  Implement paginated section layout and disclose column breaks until the reader represents columns.
-- Done when: next-page, continuous, even-page and odd-page breaks and each supported page box affect
-  the rendered surface; the right header/footer variant appears on the corresponding page; and
-  unsupported section properties are disclosed at the affected section.
+- Evidence: explicit page breaks and Word's cached rendered-page markers split body paragraphs
+  into page boxes, and a prepass reads the first section's page geometry before its first break.
+  Right-aligned dotted tab stops render for two-tab contents rows. Simple default headers and
+  footers appear inside each page box; a break in a top-level list item continues its text on the
+  next page without repeating the marker, and a cached break before a numbered paragraph keeps its
+  marker with the item. Numbering continues across blank paragraphs when the same `numId` resumes.
+  A break inside a simple table moves to the row boundary
+  and resumes the table on the next page. List continuations also work when a numbered list starts
+  at a nested level without explicit ancestor items. A referenced nested list level with no
+  authored definition falls back to the nearest defined level from the same numbering scheme; the
+  large Internet Governance report no longer raises a document-wide style warning for one such
+  reference. Section-aware first/even/default headers and
+  footers now use physical page parity, paragraph alignment and direct run formatting are retained,
+  and simple bottom paragraph borders preserve their width, color and spacing,
+  and the reading column follows the authored page width instead of shrinking every Word page to a
+  generic prose width. Page footnote numbers now sit at the start of their first paragraph and their
+  paragraphs use compact spacing; reference links appear as small inline arrows with accessible
+  labels, preserving more room in the authored footnote area. The 1,922
+  paragraph Internet Governance report is now part of the test corpus as an integration fixture.
+  header tab stops distribute text across the line, and PAGE fields respect section numeric restarts
+  while NUMPAGES counts rendered page boxes. The Internet Governance report's chapter and appendix
+  restarts no longer use the viewer's physical page count in the footer.
+  Breaks at the start of a table row can leave that row on the preceding page; breaks inside nested
+  tables and multiple breaks inside one table row still need a layout policy.
+  Later section geometry is not staged; even/odd section starts, inherited header references and
+  column breaks remain unsupported.
+- Next: add fixtures for page breaks inside nested tables and for multiple sections with changing
+  geometry, then stage all section layouts before rendering. Add inherited references, even/odd
+  page starts and column breaks at their authored location.
+- Done when: page breaks in body paragraphs, tables and lists begin the right page; each section's
+  authored page box and break type affect the rendered surface; the right header/footer variant
+  appears on the corresponding page; and unsupported section properties have focused tests and
+  local notices.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.002 — DOCX footnotes lose their authored placement
 
-- Evidence: referenced footnotes and endnotes are read from bounded optional parts, retain basic run
-  emphasis, and appear in separate first-reference-order appendices. Every marker, including repeated
-  references, opens its note and the note links back to each marker. Authored footnote page/section
-  placement is flattened; endnotes are not placed at Word-authored document locations.
-- Next: add Word-authored note fixtures with different page/section placements; place supported
-  footnotes and endnotes in the document flow when the viewer can represent authored page locations.
-- Done when: supported notes appear at their authored page or section location, each marker opens
-  its note and each note returns to the selected marker, and unsupported or unresolved notes have a
+- Evidence: referenced footnotes render at the end of the page box containing their reference;
+  explicit and cached page-break markers split the note queue even when a break occurs inside a
+  paragraph or numbered list item, including references in the continuation after the break. Notes
+  inside a split table follow their row boundary. Every marker opens its note and the note links back
+  to each reference. Visible note numbers follow first-reference order independently from package
+  IDs, including reserved separator records. Common footnote paragraph styles, alignment and run
+  formatting are preserved. Repeated references to one note across pages produce one note entry
+  whose return links include both markers. Section transitions flush notes with their authored
+  section.
+  Pages with notes reserve the
+  bottom track using a growing body region; the HTML layout engine now distributes column flex
+  growth through a page's minimum height. Automatic overflow to a preceding page and unsupported
+  note formatting remain open; endnotes remain in their document-end section.
+- Next: verify long notes move to a preceding page when the page fills; preserve endnote locations.
+- Done when: supported notes appear in the authored page's footnote area, each marker opens its note
+  and each note returns to its corresponding marker, and unresolved or unsupported notes have a
   visible marker.
 - Related: app.scope.viewers.009
 

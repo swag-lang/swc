@@ -13,6 +13,25 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(Utf8.contains(document.html, "God bless Us, Every One!"))
 }
 
+// The large Internet Governance report keeps its list numbering, authored page width and notes readable.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestDataPath("viewer.internet-governance.docx"))
+    let style = Docx.readingStyle(ref document)
+    Swag.require(document.paragraphs == 1922 and document.tables == 5)
+    Swag.require(style.maxContentWidth > 793 and style.maxContentWidth < 794)
+    Swag.require(Utf8.contains(document.html, "The WGIG held four meetings in Geneva"))
+    Swag.require(Utf8.contains(document.html, "<h1 style=\"") and Utf8.contains(document.html, "font-size:11.0pt;"))
+    Swag.require(Utf8.contains(document.html, "font-family:'Times New Roman';"))
+    Swag.require(Utf8.contains(document.html, "border-bottom:1.50pt solid currentColor;padding-bottom:1.00pt;"))
+    Swag.require(Utf8.contains(document.html, "min-height:1em;"))
+    Swag.require(Utf8.contains(document.html, "letter-spacing:5.00pt;"))
+    Swag.require(Utf8.contains(document.html, "<aside class=\"docx-footnotes\"><hr>"))
+    Swag.require(Utf8.contains(document.html, "Introduction"))
+    Swag.require(not document.stylesSimplified and not document.footnotesSimplified and not document.sectionLayoutSimplified)
+    Swag.require(not Utf8.contains(document.details(), "simplified"), document.details())
+}
+
 // Basic Word content becomes a reading page with escaped text, tables, and named omissions.
 #test
 {
@@ -40,7 +59,7 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(document.paragraphs >= 3)
     Swag.require(Utf8.contains(document.html, "I am a test document"))
     Swag.require(Utf8.contains(document.html, "This is page two"))
-    Swag.require(Utf8.contains(document.html, "<hr>"))
+    Swag.require(Utf8.contains(document.html, "</div><hr><div class=\"docx-section\""))
 }
 
 // Split text runs, tabs, line breaks and escaped characters retain a readable order.
@@ -57,16 +76,26 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.formatted.docx"))
     Swag.require(document.paragraphs == 3)
-    Swag.require(Utf8.contains(document.html, "<h1 style=\"text-align:center;\"><b>Styled title</b></h1>"))
+    Swag.require(Utf8.contains(document.html, "<h1 style=\"text-align:center;font-size:inherit;\"><b>Styled title</b></h1>"))
     Swag.require(Utf8.contains(document.html, "<p>Plain &amp; <i>italic</i> and <u><s>marked</s></u><span style=\"font-weight:normal;\"> text.</span></p>"))
-    Swag.require(Utf8.contains(document.html, "<h2 style=\"text-align:right;\">Second heading</h2>"))
+    Swag.require(Utf8.contains(document.html, "<h2 style=\"text-align:right;font-size:inherit;\">Second heading</h2>"))
 }
 
 // An authored page break remains visible between text runs.
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.pagebreak.docx"))
-    Swag.require(Utf8.contains(document.html, "line<hr>Page two"))
+    Swag.require(Utf8.contains(document.html, "line</p></div></div><hr><div class=\"docx-section\""), document.html)
+    Swag.require(Utf8.contains(document.html, "Page two"))
+}
+
+// DOCX reading width follows the final authored page size instead of a generic prose column.
+#test
+{
+    let document = expect Docx.Document.load(scopeTestDataPath("viewer.sections.docx"))
+    let style = Docx.readingStyle(ref document)
+    Swag.require(document.pageWidth > 9000 and document.pageWidth < 10000)
+    Swag.require(Math.abs(style.maxContentWidth - cast(f32, document.pageWidth) / 15) < 0.1)
 }
 
 // Local image relationships render inline; an external relationship stays an explicit omission.

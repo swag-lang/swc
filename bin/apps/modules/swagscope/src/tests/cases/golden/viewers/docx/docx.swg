@@ -52,3 +52,10 @@ using Core, Gui, Pixel, Viewers
 {
     picturedViewer(scopeTestDataPath("viewer.poi-sample.docx"), true, "viewer.docx.producer.paper", 960, 660)
 }
+
+// The published report's title page retains its deliberately spaced lines and bottom rule.
+#[Swag.TestTag("golden")]
+#test
+{
+    picturedViewer(scopeTestDataPath("viewer.internet-governance.docx"), true, "viewer.docx.internet-governance.paper", 960, 760)
+}

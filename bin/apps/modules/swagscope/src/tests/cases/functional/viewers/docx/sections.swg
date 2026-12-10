@@ -3,12 +3,17 @@
 
 using Core, Viewers
 
-// Paragraph section properties belong to the paragraph just finished and carry that section's page box.
+// Every section keeps its authored page box when sizes and margins change mid-document.
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.sections.docx"))
     let html     = document.html
-    Swag.require(Utf8.contains(html, "<p>First section</p><hr><p>Continuous section</p><p>Final section</p>"), html)
+    Swag.require(Utf8.contains(html, "<p>First section</p></div></div><hr>"), html)
+    Swag.require(Utf8.contains(html, "<p>Continuous section</p></div></div>"), html)
+    Swag.require(Utf8.contains(html, "<p>Final section</p></div></div>"), html)
+    Swag.require(Utf8.contains(html, "max-width:816.00px;min-height:1056.00px;padding:96.00px 48.00px 96.00px 48.00px;"), html)
+    Swag.require(Utf8.contains(html, "max-width:960.00px;min-height:1200.00px;padding:48.00px 96.00px 48.00px 96.00px;"), html)
+    Swag.require(Utf8.contains(html, "max-width:624.00px;min-height:864.00px;padding:24.00px 36.00px 24.00px 36.00px;"), html)
     Swag.require(document.pageWidth == 9360 and document.pageHeight == 12960)
     Swag.require(document.marginTop == 360 and
                  document.marginRight == 540 and
@@ -16,4 +21,125 @@ using Core, Viewers
                  document.marginLeft == 540)
     Swag.require(not document.stylesSimplified and document.sectionLayoutSimplified)
     Swag.require(Utf8.contains(document.details(), Docx.texts().ui_SectionLayoutSimplified))
+}
+
+// Word's explicit and cached page-break markers split body pages without breaking run markup.
+#test
+{
+    var entries: [2] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Cover</w:t></w:r></w:p><w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8000"/></w:tabs></w:pPr><w:r><w:br w:type="page"/><w:lastRenderedPageBreak/></w:r><w:r><w:t>I.</w:t><w:tab/><w:t>Introduction</w:t><w:tab/><w:t>1</w:t></w:r></w:p><w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="8000"/></w:tabs></w:pPr><w:r><w:t>Only one tab</w:t><w:tab/><w:t>9</w:t></w:r></w:p><w:p><w:pPr><w:jc w:val="both"/><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Tab heading</w:t><w:tab/><w:t>text</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("<Relationships/>")
+    entries[1].packed = entries[1].plain
+    let path = Gui.Testing.tempFilePath("scope-word-page-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    Swag.require(document.paragraphs == 4)
+    Swag.require(Utf8.contains(html, "<p>Cover</p></div></div><hr><div class=\"docx-section\""), html)
+    Swag.require(Utf8.contains(html, "display:flex;align-items:baseline;text-align:left;"), html)
+    Swag.require(Utf8.contains(html, "white-space:nowrap;margin-right:8px;\">I.</span>"), html)
+    Swag.require(Utf8.contains(html, "</span>&nbsp;<span style=\"flex-grow:1;min-width:0;width:70%;\">Introduction"), html)
+    Swag.require(Utf8.contains(html, "border-bottom:1px dotted currentColor"), html)
+    Swag.require(Utf8.contains(html, "margin-left:auto;\">1</span>"), html)
+    Swag.require(Utf8.contains(html, "Only one tab") and
+                 Utf8.contains(html, "flex-grow:1;min-width:8px;"), html)
+    Swag.require(Utf8.contains(html, "Tab heading text</h1>") and
+                 not Utf8.contains(html, "Tab heading&emsp;text"), html)
+    Swag.require(Utf8.contains(html, "text-align:justify;font-size:inherit;text-align:left;"), html)
+    Swag.require(Utf8.contains(html, "max-width:793.73px;min-height:1122.53px;"), html)
+    Swag.require(not Utf8.contains(html, "data-docx-page-break"), html)
+}
+
+// A page break inside one numbered list item continues its text on the next page without another marker.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Opening item</w:t><w:br w:type="page"/><w:t>continued item</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Next item</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/numbering.xml"
+    entries[2].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-list-page-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    Swag.require(Utf8.contains(html, "<ol type=\"1\"><li><p>Opening item</p></li></ol></div></div><hr><div class=\"docx-section\""), html)
+    Swag.require(Utf8.contains(html, "<ol type=\"1\" start=\"1\"><li style=\"list-style:none;\"><p>continued item</p></li><li><p>Next item</p>"), html)
+    Swag.require(not document.sectionLayoutSimplified)
+}
+
+
+
+// A standalone nested numbering level remains a continuous list across its page marker.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="2"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested numbered item</w:t><w:br w:type="page"/><w:t>continued number</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/numbering.xml"
+    entries[2].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="2"><w:numFmt w:val="lowerRoman"/><w:lvlText w:val="(%3)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-nested-list-isolated-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    Swag.require(Utf8.contains(document.html, "(i)</span><p>Nested numbered item</p></li></ol></div></div><hr><div class=\"docx-section\""), document.html)
+    Swag.require(Utf8.contains(document.html, "<ol type=\"i\" style=\"list-style:none;padding-left:2em;\" start=\"1\"><li style=\"list-style:none;\"><p>continued number</p>"), document.html)
+    Swag.require(not document.sectionLayoutSimplified)
+}
+
+// Nested list ancestry and numbering survive a page break inside the child item.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Parent item</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Nested start</w:t><w:br w:type="page"/><w:t>Nested continuation</w:t></w:r></w:p><w:p><w:pPr><w:numPr><w:ilvl w:val="1"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Next child</w:t></w:r></w:p><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdNumbering" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/numbering.xml"
+    entries[2].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl><w:lvl w:ilvl="1"><w:start w:val="1"/><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-nested-list-page-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    Swag.require(Utf8.contains(html, "Parent item</p><ol type=\"a\" style=\"list-style:none;padding-left:2em;\"><li><span style=\"display:inline-block;min-width:2em;margin-left:-2em;margin-right:.5em;text-align:right;\">a)</span><p>Nested start</p></li></ol></li></ol></div></div><hr><div class=\"docx-section\""), html)
+    Swag.require(Utf8.contains(html, "<ol type=\"1\" start=\"1\"><li style=\"list-style:none;\"><ol type=\"a\" style=\"list-style:none;padding-left:2em;\" start=\"1\"><li style=\"list-style:none;\"><p>Nested continuation</p></li><li><span style=\"display:inline-block;min-width:2em;margin-left:-2em;margin-right:.5em;text-align:right;\">b)</span><p>Next child</p>"), html)
+    Swag.require(not document.sectionLayoutSimplified)
+}
+
+// A page break in a simple table moves to the row boundary and resumes the table on the next page.
+#test
+{
+    var entries: [2] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First row</w:t><w:br w:type="page"/><w:t>continued in row</w:t></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row</w:t></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("<Relationships/>")
+    entries[1].packed = entries[1].plain
+    let path = Gui.Testing.tempFilePath("scope-word-table-page-break-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    Swag.require(Utf8.contains(html, "<table><tr><td><p>First rowcontinued in row</p></td></tr></table></div></div><hr><div class=\"docx-section\""), html)
+    Swag.require(Utf8.contains(html, "<table><tr><td><p>Second row</p></td></tr></table>"), html)
+    Swag.require(not document.sectionLayoutSimplified)
 }

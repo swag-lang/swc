@@ -11,6 +11,11 @@ private const DefaultFontItalicName     = "../theme/inter-italic.ttf"
 private const DefaultFontLightName      = "../theme/inter-light.ttf"
 private const DefaultFontSemiBoldName   = "../theme/inter-semibold.ttf"
 
+private const DefaultFontSerifRegularName    = "../theme/liberation-serif-regular.ttf"
+private const DefaultFontSerifBoldName       = "../theme/liberation-serif-bold.ttf"
+private const DefaultFontSerifBoldItalicName = "../theme/liberation-serif-bolditalic.ttf"
+private const DefaultFontSerifItalicName     = "../theme/liberation-serif-italic.ttf"
+
 private const DefaultFontFsRegularName    = "../theme/robotomono-regular.ttf"
 private const DefaultFontFsBoldName       = "../theme/robotomono-bold.ttf"
 private const DefaultFontFsBoldItalicName = "../theme/robotomono-bolditalic.ttf"
@@ -25,6 +30,10 @@ private const DefaultFontBoldItalic   = #include("../theme/inter-bolditalic.ttf.
 private const DefaultFontItalic       = #include("../theme/inter-italic.ttf.zlib")
 private const DefaultFontLight        = #include("../theme/inter-light.ttf.zlib")
 private const DefaultFontSemiBold     = #include("../theme/inter-semibold.ttf.zlib")
+private const DefaultFontSerifRegular = #include("../theme/liberation-serif-regular.ttf.zlib")
+private const DefaultFontSerifBold    = #include("../theme/liberation-serif-bold.ttf.zlib")
+private const DefaultFontSerifBoldItalic = #include("../theme/liberation-serif-bolditalic.ttf.zlib")
+private const DefaultFontSerifItalic  = #include("../theme/liberation-serif-italic.ttf.zlib")
 private const DefaultFontFsRegular    = #include("../theme/robotomono-regular.ttf.zlib")
 private const DefaultFontFsBold       = #include("../theme/robotomono-bold.ttf.zlib")
 private const DefaultFontFsBoldItalic = #include("../theme/robotomono-bolditalic.ttf.zlib")
@@ -37,6 +46,10 @@ private const DefaultFontBoldItalicSize:   u64 = 363676
 private const DefaultFontItalicSize:       u64 = 355768
 private const DefaultFontLightSize:        u64 = 350456
 private const DefaultFontSemiBoldSize:     u64 = 357356
+private const DefaultFontSerifRegularSize:    u64 = 393692
+private const DefaultFontSerifBoldSize:       u64 = 370196
+private const DefaultFontSerifBoldItalicSize: u64 = 376892
+private const DefaultFontSerifItalicSize:     u64 = 375760
 private const DefaultFontFsRegularSize:    u64 = 112300
 private const DefaultFontFsBoldSize:       u64 = 113232
 private const DefaultFontFsBoldItalicSize: u64 = 122544
@@ -86,6 +99,10 @@ private const ResFontBoldItalicName   = "theme/inter-bolditalic.ttf"
 private const ResFontItalicName       = "theme/inter-italic.ttf"
 private const ResFontLightName        = "theme/inter-light.ttf"
 private const ResFontSemiBoldName     = "theme/inter-semibold.ttf"
+private const ResFontSerifRegularName    = "theme/liberation-serif-regular.ttf"
+private const ResFontSerifBoldName       = "theme/liberation-serif-bold.ttf"
+private const ResFontSerifBoldItalicName = "theme/liberation-serif-bolditalic.ttf"
+private const ResFontSerifItalicName     = "theme/liberation-serif-italic.ttf"
 private const ResFontFsRegularName    = "theme/robotomono-regular.ttf"
 private const ResFontFsBoldName       = "theme/robotomono-bold.ttf"
 private const ResFontFsBoldItalicName = "theme/robotomono-bolditalic.ttf"
@@ -114,6 +131,10 @@ internal func registerDefaultThemeResources(bundle: *Resources.Bundle)
     bundle.addEmbeddedZlib(ResFontItalicName, DefaultFontItalic, DefaultFontItalicSize)
     bundle.addEmbeddedZlib(ResFontLightName, DefaultFontLight, DefaultFontLightSize)
     bundle.addEmbeddedZlib(ResFontSemiBoldName, DefaultFontSemiBold, DefaultFontSemiBoldSize)
+    bundle.addEmbeddedZlib(ResFontSerifRegularName, DefaultFontSerifRegular, DefaultFontSerifRegularSize)
+    bundle.addEmbeddedZlib(ResFontSerifBoldName, DefaultFontSerifBold, DefaultFontSerifBoldSize)
+    bundle.addEmbeddedZlib(ResFontSerifBoldItalicName, DefaultFontSerifBoldItalic, DefaultFontSerifBoldItalicSize)
+    bundle.addEmbeddedZlib(ResFontSerifItalicName, DefaultFontSerifItalic, DefaultFontSerifItalicSize)
     bundle.addEmbeddedZlib(ResFontFsRegularName, DefaultFontFsRegular, DefaultFontFsRegularSize)
     bundle.addEmbeddedZlib(ResFontFsBoldName, DefaultFontFsBold, DefaultFontFsBoldSize)
     bundle.addEmbeddedZlib(ResFontFsBoldItalicName, DefaultFontFsBoldItalic, DefaultFontFsBoldItalicSize)
@@ -362,6 +383,10 @@ struct ThemeResources
             defaultTypeFaceBI:   *TypeFace     // Bold italic face of the interface font.
             defaultTypeFaceL:    *TypeFace     // Light face of the interface font.
             defaultTypeFaceSB:   *TypeFace     // Semibold face of the interface font.
+            defaultSerifTypeFaceR:  *TypeFace     // Regular face of the serif document font.
+            defaultSerifTypeFaceB:  *TypeFace     // Bold face of the serif document font.
+            defaultSerifTypeFaceI:  *TypeFace     // Italic face of the serif document font.
+            defaultSerifTypeFaceBI: *TypeFace     // Bold italic face of the serif document font.
             defaultFsTypeFaceR:  *TypeFace     // Regular face of the fixed-width font.
             defaultFsTypeFaceB:  *TypeFace     // Bold face of the fixed-width font.
             defaultFsTypeFaceI:  *TypeFace     // Italic face of the fixed-width font.
@@ -615,6 +640,10 @@ impl Theme
             .defaultTypeFaceBI = expect themeTypeFace(resources, ResFontBoldItalicName)
             .defaultTypeFaceL  = expect themeTypeFace(resources, ResFontLightName)
             .defaultTypeFaceSB = expect themeTypeFace(resources, ResFontSemiBoldName)
+            .defaultSerifTypeFaceR  = expect themeTypeFace(resources, ResFontSerifRegularName)
+            .defaultSerifTypeFaceB  = expect themeTypeFace(resources, ResFontSerifBoldName)
+            .defaultSerifTypeFaceI  = expect themeTypeFace(resources, ResFontSerifItalicName)
+            .defaultSerifTypeFaceBI = expect themeTypeFace(resources, ResFontSerifBoldItalicName)
 
             .defaultFsTypeFaceR  = expect themeTypeFace(resources, ResFontFsRegularName)
             .defaultFsTypeFaceB  = expect themeTypeFace(resources, ResFontFsBoldName)
@@ -646,6 +675,20 @@ impl Theme
         result.light      = .fonts.createFont(.res.defaultTypeFaceL, size)
         result.semiBold   = .fonts.createFont(.res.defaultTypeFaceSB, size)
         return result
+    }
+
+    // Creates the serif family used by document text that asks for a serif face.
+    mtd createDefaultSerifFont(size: u32, style = FontFamilyStyle.Regular, mode = FontRenderMode.Auto)->*Font
+    {
+        switch #complete style
+        {
+        case .Regular:    return .fonts.createFont(.res.defaultSerifTypeFaceR, size, mode)
+        case .Bold:       return .fonts.createFont(.res.defaultSerifTypeFaceB, size, mode)
+        case .Italic:     return .fonts.createFont(.res.defaultSerifTypeFaceI, size, mode)
+        case .BoldItalic: return .fonts.createFont(.res.defaultSerifTypeFaceBI, size, mode)
+        case .Light:      return .fonts.createFont(.res.defaultSerifTypeFaceR, size, mode)
+        case .SemiBold:   return .fonts.createFont(.res.defaultSerifTypeFaceB, size, mode)
+        }
     }
 
     // Creates the fixed-width font family at `size`.

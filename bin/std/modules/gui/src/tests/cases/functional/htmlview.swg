@@ -1723,6 +1723,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
 #test
 {
     const Names = ["html.comprehensive.html",
+                   "html.flex-column.html",
                    "html.flex-grid.html",
                    "html.frames.html",
                    "html.local-target.html",
@@ -1736,6 +1737,25 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
         Swag.require(document.nodes.count > 4)
         Swag.require(findTag(ref document, .Body) != HtmlNoNode)
     }
+}
+
+// A growing body in a minimum-height column keeps its content width and pushes the note area down.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(480, 360)
+
+    let view = HtmlView.createFile(ref host.root, guiFixturePath("html.flex-column.html"))
+    view.resize(480, 360)
+    view.applyLayout()
+    view.rebuild()
+
+    let page = view.layout.constBox(view.boxOfNode(view.elementById("page")))
+    let body = view.layout.constBox(view.boxOfNode(view.elementById("body")))
+    let note = view.layout.constBox(view.boxOfNode(view.elementById("note")))
+    Swag.require(body.rect.width == page.content.width)
+    Swag.require(note.rect.y >= body.rect.bottom())
+    Swag.require(Math.abs(note.rect.bottom() - page.content.bottom()) <= 1)
 }
 
 // A flexible documentation header keeps all navigation links on its single browser-sized row.

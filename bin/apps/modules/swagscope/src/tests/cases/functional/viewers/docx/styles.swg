@@ -37,6 +37,23 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     return result
 }
 
+// Simple paragraph borders preserve the bottom rule and its authored weight, color and spacing.
+#test
+{
+    let paragraph = readWordParagraph("<pPr><pBdr><bottom val=\"single\" sz=\"12\" space=\"1\" color=\"auto\"/></pBdr></pPr>")
+    Swag.require(paragraph.css() == "border-bottom:1.50pt solid currentColor;padding-bottom:1.00pt;", paragraph.css())
+    Swag.require(not paragraph.limited)
+}
+
+// Word's character tracking and glyph width contribute to the rendered letter spacing.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    let run = readWordRun("<rPr><sz val=\"32\"/><spacing val=\"20\"/><w val=\"150\"/></rPr>", ref theme)
+    Swag.require(run.css() == "font-size:16.0pt;letter-spacing:5.00pt;", run.css())
+    Swag.require(not run.limited)
+}
+
 // Named styles retain inherited paragraph geometry and Word's character-style toggle semantics.
 #test
 {
@@ -88,7 +105,22 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     Swag.require(run.bold == .Off)
 }
 
-// Unsupported underline patterns remain legible and carry the style's simplification notice.
+// Number-aligned tabs are valid Word stops and map to decimal alignment.
+#test
+{
+    let paragraph = readWordParagraph("<pPr><tabs><tab pos=\"900\" val=\"num\"/></tabs></pPr>")
+    Swag.require(not paragraph.limited and paragraph.tabCount == 1)
+    Swag.require(paragraph.tabs[0].alignment == "decimal")
+}
+
+// Auto-spacing keeps its explicit Word fallback values for consistent HTML margins.
+#test
+{
+    let paragraph = readWordParagraph("<pPr><spacing before=\"100\" after=\"120\" beforeAutospacing=\"1\" afterAutospacing=\"1\"/></pPr>")
+    Swag.require(not paragraph.limited and paragraph.before == 100 and paragraph.after == 120)
+}
+
+// Word underline variants preserve their actual decoration pattern.
 #test
 {
     var theme  = Package.OfficeTheme.defaults()
@@ -96,7 +128,8 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     let double = readWordRun("<rPr><u val=\"double\"/></rPr>", ref theme)
     let none   = readWordRun("<rPr><u val=\"none\"/></rPr>", ref theme)
     Swag.require(single.underline == .On and not single.limited)
-    Swag.require(double.underline == .On and double.limited)
+    Swag.require(double.underline == .On and double.underlineStyle == "double" and not double.limited)
+    Swag.require(Utf8.contains(double.css(), "text-decoration-style:double;"))
     Swag.require(none.underline == .Off and not none.limited)
 }
 
@@ -147,7 +180,7 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.styles.docx"))
-    Swag.require(document.usePaperColors and not document.stylesSimplified)
+    Swag.require(document.usePaperColors and not document.stylesSimplified and not document.sectionLayoutSimplified)
     Swag.require(document.tables == 1 and document.paragraphs == 12)
     Swag.require(Utf8.contains(document.html, "<h1"))
     Swag.require(Utf8.contains(document.html, "A little room for words"))
@@ -173,11 +206,12 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
     Swag.require(Utf8.contains(document.html, "padding:96.00px 96.00px 96.00px 96.00px;box-sizing:border-box;"))
 }
 
-// Real producer defaults retain their sizes and typefaces; unsupported section columns are disclosed.
+// Real producer defaults retain their sizes, typefaces, and default line grid.
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.poi-sample.docx"))
-    Swag.require(document.usePaperColors and not document.stylesSimplified and document.sectionLayoutSimplified)
+    Swag.require(document.usePaperColors and not document.stylesSimplified and not document.sectionLayoutSimplified)
+    Swag.require(Utf8.contains(document.html, "line-height:18.00pt;"))
     for property in ["font-size:11.0pt;", "font-size:16.0pt;", "color:#548DD4;", "font-family:'Arial Black';"]
     {
         Swag.require(Utf8.contains(document.html, property))

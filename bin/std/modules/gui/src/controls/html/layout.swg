@@ -301,6 +301,7 @@ impl HtmlLayout
         if result == null
         {
             result = style.fontFamily == .Mono ? .theme.createDefaultFontFs(size, face) :
+                     style.fontFamily == .Serif ? .theme.createDefaultSerifFont(size, face) :
                      style.fontFamily == .Cjk ? .theme.createCjkFont(size, face) :
                      .theme.createDefaultFont(size, face)
         }
@@ -1947,7 +1948,14 @@ impl HtmlLayout
         // its natural text height pins a min-height navigation bar to the top of its own band.
         if .boxes[box].kind == .Flex and usedHeight > contentHeight
         {
-            .expandSingleFlexLine(box, usedHeight - contentHeight, contentWidth)
+            if style.display == .Flex and style.flexDirection == .Column
+            {
+                .expandFlexColumn(box, usedHeight - contentHeight)
+            }
+            else
+            {
+                .expandSingleFlexLine(box, usedHeight - contentHeight, contentWidth)
+            }
         }
 
         // A region that limits its height and admits overflow scrolls on its own.
@@ -3153,6 +3161,44 @@ private impl HtmlLayout
         }
 
         return Math.max(y - contentY, 0)
+    }
+
+    // Shares a column's extra minimum height with growing items and moves later items down.
+    mtd expandFlexColumn(box: u32, extra: f32)
+    {
+        if extra <= 0
+        {
+            return
+        }
+
+        var grow = 0.0_f32
+        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            grow += .styles[.boxes[child].style].flexGrow
+        }
+
+        if grow <= 0
+        {
+            return
+        }
+
+        var shift = 0.0_f32
+        for child in .boxes[box].children where not .styles[.boxes[child].style].isOutOfFlow()
+        {
+            if shift > 0
+            {
+                .translate(child, 0, shift)
+            }
+
+            let childGrow = .styles[.boxes[child].style].flexGrow
+            if childGrow > 0
+            {
+                let addition = extra * childGrow / grow
+                .boxes[child].rect.height += addition
+                .boxes[child].content.height += addition
+                shift += addition
+            }
+        }
     }
 
     // Lays a grid container out over the columns its template declares.

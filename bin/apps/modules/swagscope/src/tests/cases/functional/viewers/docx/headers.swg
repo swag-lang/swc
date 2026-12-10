@@ -19,14 +19,112 @@ using Core, Viewers
     Swag.require(footer.html == "<p>Confidential</p>" and not footer.limited)
 }
 
+// Header and footer paragraph alignment and direct run formatting remain visible.
+#test
+{
+    let footer = expect Docx.HeaderFooterReader.parse("""<w:ftr><w:p><w:pPr><w:jc w:val="right"/></w:pPr><w:r><w:rPr><w:b/><w:sz w:val="20"/><w:u w:val="single"/></w:rPr><w:t>Page</w:t></w:r></w:p></w:ftr>""")
+    Swag.require(footer.html == "<p style=\"text-align:right;\"><span style=\"font-size:10.0pt;\"><b><u>Page</u></b></span></p>", footer.html)
+    Swag.require(not footer.limited)
+}
+
+// Header style tab stops place centered and right-aligned text across the available line.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    let styles = expect Docx.StyleCatalog.parse("""<styles><style type="paragraph" styleId="Header"><pPr><tabs><tab pos="4153" val="center"/><tab pos="8306" val="right"/></tabs></pPr></style></styles>""", ref theme)
+    let header = expect Docx.HeaderFooterReader.parseWithStyles("""<w:hdr><w:p><w:pPr><w:pStyle w:val="Header"/></w:pPr><w:r><w:tab/><w:tab/><w:t>Title</w:t></w:r></w:p></w:hdr>""", ref styles)
+    Swag.require(Utf8.contains(header.html, "<p style=\"display:flex;justify-content:space-between;\"><span></span><span></span><span>Title</span></p>"), header.html)
+    Swag.require(not header.limited)
+}
+
+// Complex Word page fields retain dynamic markers instead of freezing their cached result.
+#test
+{
+    let header = expect Docx.HeaderFooterReader.parse("""<w:hdr><w:p><w:r><w:fldChar w:fldCharType="begin"/><w:instrText> PAGE </w:instrText><w:fldChar w:fldCharType="separate"/><w:t>7</w:t><w:fldChar w:fldCharType="end"/></w:r></w:p></w:hdr>""")
+    Swag.require(header.html == "<p>{{SWAGSCOPE_PAGE}}</p>" and not header.limited)
+}
+
 // The package relationship IDs connect section references to their bounded header/footer parts.
 #test
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.headers.docx"))
     Swag.require(Utf8.contains(document.html,
-                               "<header><p>Field notes</p></header><p>Document body</p><footer><p>Page footer</p></footer>"))
-    Swag.require(document.pageElementsSimplified)
-    Swag.require(Utf8.contains(document.details(), "headers and footers simplified"))
+                               "<header><p>Field notes</p></header><div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\"><p>Document body</p></div><footer><p>Page footer</p></footer></div>"), document.html)
+    Swag.require(not document.pageElementsSimplified)
+    Swag.require(not Utf8.contains(document.details(), "headers and footers simplified"))
+}
+
+// Simple default headers and footers appear inside each page box after a hard page break.
+#test
+{
+    var entries: [4] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:r><w:t>First page</w:t><w:br w:type="page"/><w:t>Second page</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="rIdHeader"/><w:footerReference w:type="default" r:id="rIdFooter"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rIdHeader" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="rIdFooter" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/header1.xml"
+    entries[2].plain.add("""<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Section heading </w:t></w:r><w:fldSimple w:instr=" PAGE "><w:r><w:t>99</w:t></w:r></w:fldSimple><w:r><w:t> of </w:t></w:r><w:fldSimple w:instr="NUMPAGES"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:hdr>""")
+    entries[2].packed = entries[2].plain
+    entries[3].name = "word/footer1.xml"
+    entries[3].plain.add("""<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Classified</w:t></w:r></w:p></w:ftr>""")
+    entries[3].packed = entries[3].plain
+    let path = Gui.Testing.tempFilePath("scope-word-page-headers-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    let firstHeader = Utf8.indexOf(html, "<header><p>Section heading 1 of 2</p></header>")
+    let firstBody = Utf8.indexOf(html, "First page")
+    let firstFooter = Utf8.indexOf(html, "<footer><p>Classified</p></footer>")
+    let secondHeader = Utf8.indexOf(html[firstFooter to], "<header><p>Section heading 2 of 2</p></header>")
+    let secondBody = Utf8.indexOf(html, "Second page")
+    let secondFooter = Utf8.indexOf(html[secondBody to], "<footer><p>Classified</p></footer>")
+    Swag.require(firstHeader < firstBody and firstBody < firstFooter, html)
+    Swag.require(secondHeader != Swag.U64.Max and secondHeader + firstFooter < secondBody, html)
+    Swag.require(secondFooter != Swag.U64.Max, html)
+    Swag.require(not document.pageElementsSimplified)
+}
+
+// First, even, default, and following-section page elements are selected independently.
+#test
+{
+    var entries: [10] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:pPr><w:sectPr><w:headerReference w:type="first" r:id="hFirst"/><w:headerReference w:type="even" r:id="hEven"/><w:headerReference w:type="default" r:id="hDefault"/><w:footerReference w:type="first" r:id="fFirst"/><w:footerReference w:type="even" r:id="fEven"/><w:footerReference w:type="default" r:id="fDefault"/><w:titlePg/></w:sectPr></w:pPr><w:r><w:t>First page</w:t><w:br w:type="page"/><w:t>Even page</w:t></w:r></w:p><w:p><w:r><w:t>Next section</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="hNext"/><w:footerReference w:type="default" r:id="fNext"/><w:pgNumType w:start="9"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="hFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="hEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/><Relationship Id="hDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header3.xml"/><Relationship Id="fFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/><Relationship Id="fEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/><Relationship Id="fDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer3.xml"/><Relationship Id="hNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header4.xml"/><Relationship Id="fNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer4.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    let names: [8] string = ["word/header1.xml", "word/header2.xml", "word/header3.xml", "word/footer1.xml", "word/footer2.xml", "word/footer3.xml", "word/header4.xml", "word/footer4.xml"]
+    let texts: [8] string = ["First header", "Even header", "Default header", "First page ", "Even page ", "Default page ", "Next section header", "Next section page "]
+    for name, index in names
+    {
+        entries[index + 2].name = name
+        let isFooter = Utf8.contains(name, "footer")
+        let text = texts[index]
+        if isFooter
+        {
+            entries[index + 2].plain.add(Format.toString("<w:ftr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p><w:r><w:t>%</w:t></w:r><w:fldSimple w:instr=\"PAGE\"><w:r><w:t>99</w:t></w:r></w:fldSimple></w:p></w:ftr>", text))
+        }
+        else
+        {
+            entries[index + 2].plain.add(Format.toString("<w:hdr xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:p><w:r><w:t>%</w:t></w:r></w:p></w:hdr>", text))
+        }
+        entries[index + 2].packed = entries[index + 2].plain
+    }
+    let path = Gui.Testing.tempFilePath("scope-word-page-element-variants-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    Swag.require(Utf8.contains(document.html, "<header><p>First header</p></header>") and
+                 Utf8.contains(document.html, "<footer><p>First page 1</p></footer>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<header><p>Even header</p></header>") and
+                 Utf8.contains(document.html, "<footer><p>Even page 2</p></footer>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<header><p>Next section header</p></header>") and
+                 Utf8.contains(document.html, "<footer><p>Next section page 9</p></footer>"), document.html)
+    Swag.require(not document.pageElementsSimplified)
 }
 
 // A damaged optional header does not prevent its body or valid footer from opening.
@@ -34,7 +132,7 @@ using Core, Viewers
 {
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.bad-header.docx"))
     Swag.require(Utf8.contains(document.html, "<p>Document body</p>"))
-    Swag.require(Utf8.contains(document.html, "<footer><p>Page footer</p></footer>"))
+    Swag.require(Utf8.contains(document.html, "<footer><p>Page footer</p></footer></div>"))
     Swag.require(not Utf8.contains(document.html, "<header>"))
     Swag.require(Utf8.contains(document.details(), "headers and footers simplified"))
 }

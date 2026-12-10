@@ -16,9 +16,14 @@ struct RunFormat
     bold:      FormatSwitch
     italic:    FormatSwitch
     underline: FormatSwitch
+    underlineStyle: String
     strike:    FormatSwitch
     hidden:    FormatSwitch
     size:      u32     // Half-points.
+    spacing:   s32     // Twips between Word glyphs.
+    spacingSet: bool
+    width:     u32     // Word glyph width percentage.
+    widthSet:  bool
     family:    String
     color:     String
     highlight: String
@@ -83,11 +88,24 @@ impl RunFormat
         if other.underline != .Inherit
         {
             .underline = other.underline
+            .underlineStyle = other.underlineStyle
         }
 
         if other.size
         {
             .size = other.size
+        }
+
+        if other.spacingSet
+        {
+            .spacing = other.spacing
+            .spacingSet = true
+        }
+
+        if other.widthSet
+        {
+            .width = other.width
+            .widthSet = true
         }
 
         if not other.family.isEmpty()
@@ -131,9 +149,20 @@ impl RunFormat
         else if token.isElement("u")
         {
             .underline = enabled and value != "none" ? .On : .Off
-            if enabled and value.count and value != "single" and value != "none"
+            if .underline == .On
             {
-                .limited = true
+                switch value
+                {
+                case "", "single": .underlineStyle = "single"
+                case "double":      .underlineStyle = "double"
+                case "dotted":      .underlineStyle = "dotted"
+                case "dash", "dashLong": .underlineStyle = "dashed"
+                case "dotDash", "dotDotDash": .underlineStyle = "dotted"
+                case "wave":        .underlineStyle = "wavy"
+                default:
+                    .underlineStyle = "single"
+                    .limited = true
+                }
             }
         }
         else if token.isElement("sz")
@@ -142,6 +171,32 @@ impl RunFormat
             if size >= 1 and size <= 800
             {
                 .size = size
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+        else if token.isElement("spacing")
+        {
+            let spacing = catch StrConv.toS32(value) orelse -1
+            if spacing >= -31680 and spacing <= 31680
+            {
+                .spacing = spacing
+                .spacingSet = true
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+        else if token.isElement("w")
+        {
+            let width = catch StrConv.toU32(value) orelse 0
+            if width >= 50 and width <= 200
+            {
+                .width = width
+                .widthSet = true
             }
             else
             {
@@ -315,6 +370,13 @@ impl RunFormat
             result += Format.toString("font-family:'%';", .family)
         }
 
+        let widthSpacing = .size and .widthSet and .width > 100 ? cast(s32, .size) * cast(s32, .width - 100) * 10 / 200 : 0
+        let letterSpacing = (.spacingSet ? .spacing : 0) + widthSpacing
+        if letterSpacing
+        {
+            result += Format.toString("letter-spacing:%pt;", numbers.format(cast(f64, letterSpacing) / 20, 2))
+        }
+
         if not .color.isEmpty()
         {
             result += .color == "auto" ? String.from("color:inherit;") : Format.toString("color:#%;", .color)
@@ -333,6 +395,12 @@ impl RunFormat
         if .italic == .Off
         {
             result += "font-style:normal;"
+        }
+
+        if .underline == .On and .underlineStyle != "single"
+        {
+            result += "text-decoration-line:underline;"
+            result += Format.toString("text-decoration-style:%;", .underlineStyle)
         }
 
         return result
@@ -364,7 +432,7 @@ impl RunFormat
             deref output += "<i>"
         }
 
-        if .underline == .On
+        if .underline == .On and (.underlineStyle.isEmpty() or .underlineStyle == "single")
         {
             deref output += "<u>"
         }
@@ -380,7 +448,7 @@ impl RunFormat
             deref output += "</s>"
         }
 
-        if .underline == .On
+        if .underline == .On and (.underlineStyle.isEmpty() or .underlineStyle == "single")
         {
             deref output += "</u>"
         }

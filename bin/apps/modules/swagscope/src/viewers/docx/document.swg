@@ -3,6 +3,187 @@
 
 using Core
 
+struct SectionPageElements
+{
+    references:      SectionReferences
+    headerDefault:   String
+    headerEven:      String
+    headerFirst:     String
+    footerDefault:   String
+    footerEven:      String
+    footerFirst:     String
+    limited:         bool
+}
+
+private func readPageElement(id, kind: string,
+                             parts: *const Package.PartReader,
+                             relationships: [..] const Package.Relationship,
+                             styles: *const StyleCatalog)->HeaderFooterContent
+{
+    var result: #returntype
+    if not id.count
+    {
+        return result
+    }
+
+    let path = relationshipPart(relationships, id, Format.toString("/%", kind))
+    if path.isEmpty()
+    {
+        result.limited = true
+        return result
+    }
+
+    var readError: Swag.Error
+    let source = catch parts.text(path, required: false, limit: 4 * 1024 * 1024) into readError orelse {}
+    if source.isEmpty() or readError.value() != null
+    {
+        result.limited = true
+        return result
+    }
+
+    var parseError: Swag.Error
+    let content = catch HeaderFooterReader.parseWithStyles(source, styles) into parseError orelse {}
+    if parseError.value() != null
+    {
+        result.limited = true
+        return result
+    }
+
+    return content
+}
+
+private func renderPageSlots(source: string, kind: string,
+                             sections: [..] const SectionPageElements)->String
+{
+    var result: String
+    let prefix = Format.toString("<!--swagscope:docx-%:", kind)
+    var total = 0_u64
+    var sectionPageCounts: Array!{u64}
+    for section in sections
+    {
+        discard section
+        sectionPageCounts.add(0)
+    }
+
+    var scanAt = 0_u64
+    while scanAt < source.count
+    {
+        let found = Utf8.indexOf(source[scanAt to], prefix)
+        if found == Swag.U64.Max
+        {
+            break
+        }
+
+        let at = scanAt + found
+        let endOffset = Utf8.indexOf(source[at to], "-->")
+        if endOffset == Swag.U64.Max
+        {
+            break
+        }
+
+        let end = at + endOffset
+        let fields = source[at + prefix.count until end]
+        let separator = Utf8.indexOf(fields, ":")
+        if separator != Swag.U64.Max
+        {
+            let sectionIndex = catch StrConv.toU64(fields[0 until separator]) orelse sections.count
+            if sectionIndex < sectionPageCounts.count
+            {
+                sectionPageCounts[sectionIndex] += 1
+            }
+        }
+
+        total += 1
+        scanAt = end + 3
+    }
+
+    var pageNumberStarts: Array!{u64}
+    var nextPageNumber = 1_u64
+    for section, index in sections
+    {
+        if section.references.hasPageNumberStart
+        {
+            nextPageNumber = section.references.pageNumberStart
+        }
+
+        pageNumberStarts.add(nextPageNumber)
+        nextPageNumber += sectionPageCounts[index]
+    }
+
+    var offset = 0_u64
+    while offset < source.count
+    {
+        let found = Utf8.indexOf(source[offset to], prefix)
+        if found == Swag.U64.Max
+        {
+            result += source[offset to]
+            break
+        }
+
+        let at = offset + found
+        let endOffset = Utf8.indexOf(source[at to], "-->")
+        if endOffset == Swag.U64.Max
+        {
+            result += source[offset to]
+            break
+        }
+
+        let end = at + endOffset
+        let dataAt = at + prefix.count
+        let fields = source[dataAt until end]
+        let first = Utf8.indexOf(fields, ":")
+        let second = first == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(fields[first + 1 to], ":")
+        if first == Swag.U64.Max or second == Swag.U64.Max
+        {
+            result += source[offset until end + 3]
+            offset = end + 3
+            continue
+        }
+
+        let secondAt = first + 1 + second
+        let sectionIndex = catch StrConv.toU64(fields[0 until first]) orelse 0
+        let sectionPage = catch StrConv.toU64(fields[first + 1 until secondAt]) orelse 0
+        let pageIndex = catch StrConv.toU64(fields[secondAt + 1 to]) orelse 0
+        result += source[offset until at]
+        if sectionIndex < sections.count
+        {
+            let section = ref sections[sectionIndex]
+            let pageNumber = sectionIndex < pageNumberStarts.count and sectionPage > 0 ?
+                             pageNumberStarts[sectionIndex] + sectionPage - 1 : pageIndex
+            let isHeader = kind == "header"
+            var markup: String
+            if isHeader
+            {
+                let firstRef = section.references.titlePage and sectionPage == 1 and not section.references.headerFirst.isEmpty()
+                let evenRef = pageIndex % 2 == 0 and not section.references.headerEven.isEmpty()
+                markup = firstRef ? section.headerFirst : evenRef ? section.headerEven : section.headerDefault
+                if not markup.isEmpty()
+                {
+                    markup = Format.toString("<header>%</header>", markup)
+                }
+            }
+            else
+            {
+                let firstRef = section.references.titlePage and sectionPage == 1 and not section.references.footerFirst.isEmpty()
+                let evenRef = pageIndex % 2 == 0 and not section.references.footerEven.isEmpty()
+                markup = firstRef ? section.footerFirst : evenRef ? section.footerEven : section.footerDefault
+                if not markup.isEmpty()
+                {
+                    markup = Format.toString("<footer>%</footer>", markup)
+                }
+            }
+
+            markup.replace("{{SWAGSCOPE_PAGE}}", Format.toString("%", pageNumber))
+            markup.replace("{{SWAGSCOPE_NUMPAGES}}", Format.toString("%", total))
+            result += markup
+        }
+
+        offset = end + 3
+    }
+
+    return result
+}
+
 func relationshipPart(relationships: [..] const Package.Relationship, id, kind: string)->String
 {
     for relationship in relationships
@@ -26,11 +207,12 @@ struct PageLayout
     marginBottom: s32
     marginLeft:   s32
     marginMask:   u8
+    linePitch:    s32
 }
 
 impl PageLayout
 {
-    mtd const css()->String
+    mtd const css(footnoteTrack = false)->String
     {
         var result:  #returntype
         let numbers: Globalization.NumberFormatInfo
@@ -42,6 +224,13 @@ impl PageLayout
         if .height > 0
         {
             result += Format.toString("min-height:%px;", numbers.format(cast(f64, .height) / 15, 2))
+        }
+
+        if .linePitch > 0
+        {
+            result += "line-height:"
+            result += numbers.format(cast(f64, .linePitch) / 20, 2)
+            result += "pt;"
         }
 
         if .marginMask
@@ -60,6 +249,12 @@ impl PageLayout
         if .width > 0 or .height > 0 or .marginMask
         {
             result += "box-sizing:border-box;"
+        }
+
+        if footnoteTrack
+        {
+            // Reserve a vertical track only on pages that carry notes.
+            result += "display:flex;flex-direction:column;"
         }
 
         if .width > 0
@@ -97,6 +292,7 @@ struct Document
     commentsSimplified:      bool
     linksSimplified:         bool
     properties:              Package.DocumentProperties     // What the package says of the document.
+    sectionElements:         Array!{SectionPageElements}
 }
 
 impl Document
@@ -157,12 +353,6 @@ impl Document
         return result
     }
 
-    // Applies one final-section page box in CSS pixels; Word stores dimensions as twentieths of a point.
-    mtd const pageCss()->String
-    {
-        return PageLayout{.pageWidth, .pageHeight, .marginTop, .marginRight, .marginBottom, .marginLeft, .marginMask}.css()
-    }
-
     // Reads paragraphs and tables from the main document part without executing embedded content.
     func load(fileName: string)->Document fail
     {
@@ -212,8 +402,11 @@ impl Document
 
         var footnotesReadError:  Swag.Error
         let footnotesSource = catch parts.text(footnotesPath, required: false, limit: 4 * 1024 * 1024) into footnotesReadError orelse {}
+        var footnoteRelationshipsError: Swag.Error
+        var footnoteRelationships: Array!{Package.ExternalRelationship}
+        footnoteRelationships = catch parts.externalRelationships(footnotesPath) into footnoteRelationshipsError orelse footnoteRelationships
         var footnotesParseError: Swag.Error
-        var footnotes       = catch FootnoteCatalog.parse(footnotesSource) into footnotesParseError orelse {}
+        var footnotes       = catch FootnoteCatalog.parseWithStyles(footnotesSource, styles, footnoteRelationships.toSlice()) into footnotesParseError orelse {}
         var endnotesPath    = Package.relationshipPath(relations.toSlice(), "/endnotes")
         if endnotesPath.isEmpty()
         {
@@ -242,14 +435,17 @@ impl Document
                                                            "word/_rels/document.xml.rels",
                                                            texts().err_Invalid,
                                                            texts().err_TooLarge)
+        var layoutReader: Reader
+        let firstLayout = try layoutReader.firstSectionLayout(source)
         var reader = Reader{document: Document{usePaperColors: styles.loaded, stylesSimplified: limited},
                             images: #move images, numbering: #move numbering, footnotes: #move footnotes, endnotes: #move endnotes, comments: #move comments,
                             externalRelationships: #move externalRelationships,
                             styles: #move styles, theme: #move theme,
                             numberingLimited: numberingReadError.value() != null or numberingParseError.value() != null,
-                            footnotesLimited: footnotesReadError.value() != null or footnotesParseError.value() != null,
+                            footnotesLimited: footnotesReadError.value() != null or footnotesParseError.value() != null or footnoteRelationshipsError.value() != null,
                             endnotesLimited: endnotesReadError.value() != null or endnotesParseError.value() != null,
                             commentsLimited: commentsReadError.value() != null or commentsParseError.value() != null}
+        reader.sectionLayout = firstLayout
         while scan.next(ref token)
         {
             if token.kind == .Start
@@ -262,6 +458,11 @@ impl Document
             }
             else if reader.inBody and reader.inText
             {
+                if Latin1.trim(token.text).count != 0
+                {
+                    reader.paragraphHasText = true
+                }
+
                 if reader.inRun
                 {
                     Package.appendHtmlEscaped(ref reader.run, token.text)
@@ -311,12 +512,7 @@ impl Document
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        reader.document.html += reader.footnotesHtml()
-        if reader.footnoteReferences.count
-        {
-            reader.document.footnotesSimplified = true
-        }
-
+        reader.resolveFootnoteReturns()
         reader.document.html += reader.endnotesHtml()
         if reader.endnoteReferences.count
         {
@@ -332,7 +528,6 @@ impl Document
         var html: String = "<html>"
         if not reader.headerId.isEmpty()
         {
-            reader.document.pageElementsSimplified = true
             let path = relationshipPart(relations.toSlice(), reader.headerId.toString(), "/header")
             if path.isEmpty()
             {
@@ -365,7 +560,6 @@ impl Document
 
         if not reader.footerId.isEmpty()
         {
-            reader.document.pageElementsSimplified = true
             let path = relationshipPart(relations.toSlice(), reader.footerId.toString(), "/footer")
             if path.isEmpty()
             {
@@ -396,7 +590,31 @@ impl Document
             }
         }
 
-        var bodyStyle = reader.document.pageCss()
+        for references in reader.sectionReferences
+        {
+            var elements = SectionPageElements{references}
+            let headerDefault = readPageElement(references.headerDefault.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
+            let headerEven = readPageElement(references.headerEven.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
+            let headerFirst = readPageElement(references.headerFirst.toString(), "header", ref parts, relations.toSlice(), ref reader.styles)
+            let footerDefault = readPageElement(references.footerDefault.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
+            let footerEven = readPageElement(references.footerEven.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
+            let footerFirst = readPageElement(references.footerFirst.toString(), "footer", ref parts, relations.toSlice(), ref reader.styles)
+            elements.headerDefault = #move headerDefault.html
+            elements.headerEven = #move headerEven.html
+            elements.headerFirst = #move headerFirst.html
+            elements.footerDefault = #move footerDefault.html
+            elements.footerEven = #move footerEven.html
+            elements.footerFirst = #move footerFirst.html
+            elements.limited = headerDefault.limited or headerEven.limited or headerFirst.limited or
+                               footerDefault.limited or footerEven.limited or footerFirst.limited
+            if elements.limited
+            {
+                reader.document.pageElementsSimplified = true
+            }
+            reader.document.sectionElements.add(#move elements)
+        }
+
+        var bodyStyle: String
         if reader.document.usePaperColors
         {
             html += "<head><style>p,h1,h2,h3,h4,h5,h6{margin:0;font-size:inherit;font-weight:normal}</style></head>"
@@ -417,20 +635,10 @@ impl Document
             html += "\">"
         }
 
-        if not reader.document.headerHtml.isEmpty()
-        {
-            html += "<header>"
-            html += reader.document.headerHtml
-            html += "</header>"
-        }
+        let pageHtml = renderPageSlots(reader.document.html, "header", reader.document.sectionElements.toSlice())
+        html += pageHtml
 
-        html += reader.document.html
-        if not reader.document.footerHtml.isEmpty()
-        {
-            html += "<footer>"
-            html += reader.document.footerHtml
-            html += "</footer>"
-        }
+        html = renderPageSlots(html, "footer", reader.document.sectionElements.toSlice())
 
         html += "</body></html>"
         if html.count > 32 * 1024 * 1024

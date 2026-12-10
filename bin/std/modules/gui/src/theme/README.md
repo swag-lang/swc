@@ -13,7 +13,7 @@ tools/std.bat dm test gui --test-file theme.rasters.swg --test-file theme.resour
 tools/std.bat dm test gui -bc release --test-file theme.rasters.swg
 ```
 
-The ten default TrueType faces are embedded as lossless zlib streams to reduce executable size.
+The fourteen default TrueType faces are embedded as lossless zlib streams to reduce executable size.
 Regenerate them after changing a source font, from the repository root:
 
 ```text

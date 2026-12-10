@@ -3,6 +3,13 @@
 
 using Core
 
+struct TabStop
+{
+    position: s32
+    alignment: String
+    leader:    String
+}
+
 // Paragraph geometry in Word's twips, with explicit presence for zero and negative indents.
 struct ParagraphFormat
 {
@@ -17,6 +24,13 @@ struct ParagraphFormat
     line:       s32 = -1
     lineRule:   String
     pageBefore: FormatSwitch
+    borderBottomSet:   bool
+    borderBottomStyle: String
+    borderBottomSize:  u32
+    borderBottomColor: String
+    borderBottomSpace: s32
+    tabs:       [8]TabStop
+    tabCount:   u8
     limited:    bool
 }
 
@@ -75,7 +89,57 @@ impl ParagraphFormat
             .pageBefore = other.pageBefore
         }
 
+        if other.borderBottomSet
+        {
+            .borderBottomSet   = true
+            .borderBottomStyle = other.borderBottomStyle
+            .borderBottomSize  = other.borderBottomSize
+            .borderBottomColor = other.borderBottomColor
+            .borderBottomSpace = other.borderBottomSpace
+        }
+
+        for index in other.tabCount
+        {
+            .setTabStop(ref other.tabs[index])
+        }
+
         .limited = .limited or other.limited
+    }
+
+    mtd setTabStop(stop: *const TabStop)
+    {
+        for index in .tabCount
+        {
+            if .tabs[index].position == stop.position
+            {
+                .tabs[index] = deref stop
+                return
+            }
+        }
+
+        if .tabCount < .tabs.count
+        {
+            .tabs[.tabCount] = deref stop
+            .tabCount += 1
+        }
+        else
+        {
+            .limited = true
+        }
+    }
+
+    mtd const hasDotLeader()->bool
+    {
+        for index in .tabCount
+        {
+            let stop = .tabs[index]
+            if stop.alignment == "right" and stop.leader == "dot"
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd read(token: *const Package.Token)
@@ -170,10 +234,9 @@ impl ParagraphFormat
                 }
             }
 
-            if token.attribute("beforeAutospacing") == "1" or token.attribute("afterAutospacing") == "1"
-            {
-                .limited = true
-            }
+            // Auto spacing is a Word layout hint layered over the explicit fallback spacing.
+            // Keep the stored before/after values; a browser cannot reproduce Word's
+            // context-sensitive auto-spacing algorithm exactly.
         }
         else if token.isElement("ind")
         {
@@ -224,6 +287,91 @@ impl ParagraphFormat
         else if token.isElement("pageBreakBefore")
         {
             .pageBefore = value == "0" or value == "false" or value == "off" ? .Off : .On
+        }
+        else if token.isElement("bottom")
+        {
+            .borderBottomSet = true
+            let borderValue = token.attribute("val") orelse "single"
+            switch borderValue
+            {
+            case "single": .borderBottomStyle = "solid"
+            case "double": .borderBottomStyle = "double"
+            case "dotted": .borderBottomStyle = "dotted"
+            case "dash", "dashed", "dotDash", "dashDotStroked", "dashSmallGap": .borderBottomStyle = "dashed"
+            case "nil", "none": .borderBottomStyle = "none"
+            default:
+                .borderBottomStyle = "solid"
+                .limited = true
+            }
+
+            let size = catch StrConv.toS32(token.attribute("sz") orelse "8") orelse -1
+            if size > 0 and size <= 96
+            {
+                .borderBottomSize = cast(u32, size)
+            }
+            else
+            {
+                .borderBottomSize = 8
+                .limited = true
+            }
+
+            let color = token.attribute("color") orelse "auto"
+            if color == "auto"
+            {
+                .borderBottomColor = "currentColor"
+            }
+            else if color.count == 6
+            {
+                var valid = true
+                for byte in color
+                {
+                    if not Latin1.isHexDigit(byte)
+                    {
+                        valid = false
+                        break
+                    }
+                }
+                if valid
+                {
+                    .borderBottomColor = Format.toString("#%", color)
+                }
+                else
+                {
+                    .borderBottomColor = "currentColor"
+                    .limited = true
+                }
+            }
+            else
+            {
+                .borderBottomColor = "currentColor"
+                .limited = true
+            }
+
+            let space = catch StrConv.toS32(token.attribute("space") orelse "0") orelse -1
+            if space >= 0 and space <= 31
+            {
+                .borderBottomSpace = space
+            }
+            else
+            {
+                .borderBottomSpace = 0
+                .limited = true
+            }
+        }
+        else if token.isElement("tab")
+        {
+            let position = catch StrConv.toS32(token.attribute("pos") orelse "") orelse -1
+            let alignment = token.attribute("val") orelse "left"
+            let leader = token.attribute("leader") orelse "none"
+            if position < 0 or position > 31680 or (alignment != "left" and alignment != "center" and alignment != "right" and alignment != "decimal" and alignment != "num" and alignment != "bar" and alignment != "clear")
+            {
+                .limited = true
+            }
+            else if alignment != "clear"
+            {
+                var stop = TabStop{position, alignment == "num" ? String.from("decimal") : alignment, leader}
+                .setTabStop(ref stop)
+            }
         }
     }
 
@@ -276,6 +424,22 @@ impl ParagraphFormat
             else
             {
                 result += Format.toString("line-height:%;", numbers.format(cast(f64, .line) / 240, 3))
+            }
+        }
+
+        if .borderBottomSet
+        {
+            if .borderBottomStyle == "none"
+            {
+                result += "border-bottom:none;"
+            }
+            else
+            {
+                result += Format.toString("border-bottom:%pt % %;", numbers.format(cast(f64, .borderBottomSize) / 8, 2), .borderBottomStyle, .borderBottomColor)
+                if .borderBottomSpace
+                {
+                    result += Format.toString("padding-bottom:%pt;", numbers.format(cast(f64, .borderBottomSpace), 2))
+                }
             }
         }
 

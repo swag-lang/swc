@@ -10,6 +10,10 @@ The bundled Roboto Mono static fonts come from commit
 https://github.com/googlefonts/RobotoMono under the SIL Open Font License 1.1
 in `ROBOTO-MONO-OFL.txt`.
 
+The bundled Liberation Serif static fonts (Regular, Italic, Bold and Bold Italic) come from
+https://github.com/liberationfonts/liberation-fonts under the SIL Open Font License 1.1
+in `LIBERATION-SERIF-OFL.txt`.
+
 Both families retain their glyph outlines, character maps, metrics, names,
 style identity, and kerning. Tables unused by Swag's TrueType renderer
 (`GSUB`, `GDEF`, and the TrueType hint program) are omitted, and `post` is

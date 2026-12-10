@@ -352,7 +352,9 @@ internal impl HtmlView
         let theme = .theme()
         for kind in 0 until 3
         {
-            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) : theme.createDefaultFont(64)
+            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) :
+                       kind == cast(s32, HtmlFontFamilyKind.Serif) ? theme.createDefaultSerifFont(64) :
+                       theme.createDefaultFont(64)
             let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
             result.chRatios[kind] = zero / 64
         }

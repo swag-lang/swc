@@ -26,10 +26,68 @@ private struct NumberOverride
 // The HTML list representation supported by one Word numbering level.
 struct ListStyle
 {
-    tag:     String
-    type:    String
-    start:   s32 = 1
-    limited: bool
+    tag:          String
+    type:         String
+    start:        s32 = 1
+    markerPrefix: String
+    markerSuffix: String
+    markerStatic: String
+    limited:      bool
+}
+
+func listMarker(value: s32, styleType, prefix, suffix: string)->String
+{
+    var numberText: String
+    if styleType == "a" or styleType == "A"
+    {
+        var buffer: [32]u8
+        var count = 0_u64
+        var current = Math.max(value, 1)
+        while current and count < buffer.count
+        {
+            let digit = cast(u8, (current - 1) % 26)
+            buffer[count] = cast(u8, (styleType == "a" ? 'a'_u8 : 'A'_u8) + digit)
+            count += 1
+            current = (current - 1) / 26
+        }
+        while count
+        {
+            count -= 1
+            numberText += buffer[count]
+        }
+    }
+    else if styleType == "i" or styleType == "I"
+    {
+        var current = Math.max(value, 1)
+        let values: [13]s32 = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+        let lower: [13] string = ["m", "cm", "d", "cd", "c", "xc", "l", "xl", "x", "ix", "v", "iv", "i"]
+        let upper: [13] string = ["M", "CM", "D", "CD", "C", "XC", "L", "XL", "X", "IX", "V", "IV", "I"]
+        if current > 3999
+        {
+            numberText = Format.toString("%", current)
+        }
+        else
+        {
+            for index in values.count
+            {
+                while current >= values[index]
+                {
+                    numberText += styleType == "i" ? lower[index] : upper[index]
+                    current -= values[index]
+                }
+            }
+        }
+    }
+    else
+    {
+        numberText = Format.toString("%", value)
+    }
+
+    var result: #returntype
+    result += prefix
+    result += numberText
+    result += suffix
+    return result
 }
 
 // Resolves numbering IDs to a bounded, safe HTML list style.
@@ -316,10 +374,34 @@ impl NumberingCatalog
             return result
         }
 
+        var targetLevel = level
+        var hasExactLevel = false
+        for ref entry in .levels where entry.abstractId == abstractId.value and entry.level == level
+        {
+            hasExactLevel = true
+        }
+
+        // Some producers reference a nested level without defining it. Word uses
+        // the nearest available level's marker in that case; keep the list usable
+        // and avoid reporting a false simplification warning.
+        if not hasExactLevel
+        {
+            var fallbackLevel: s32 = -1
+            for ref entry in .levels where entry.abstractId == abstractId.value and entry.level < level and entry.level > fallbackLevel
+            {
+                fallbackLevel = entry.level
+            }
+
+            if fallbackLevel >= 0
+            {
+                targetLevel = cast(u8, fallbackLevel)
+            }
+        }
+
         var found = false
         for ref entry in .levels
         {
-            if entry.abstractId != abstractId.value or entry.level != level
+            if entry.abstractId != abstractId.value or entry.level != targetLevel
             {
                 continue
             }
@@ -328,7 +410,7 @@ impl NumberingCatalog
             var numberStart  = entry.start
             var numberFormat = entry.format
             var numberText   = entry.text
-            for ref override in .overrides where override.numberId == numberId and override.level == level
+            for ref override in .overrides where override.numberId == numberId and override.level == targetLevel
             {
                 if override.hasLevel
                 {
@@ -363,7 +445,38 @@ impl NumberingCatalog
                 markerWithPeriod += "."
                 var markerWithParenthesis = marker
                 markerWithParenthesis += ")"
-                if numberText != markerWithPeriod and numberText != markerWithParenthesis
+                var markerWithBothParentheses: String = "("
+                markerWithBothParentheses += marker
+                markerWithBothParentheses += ")"
+                if numberText == markerWithPeriod
+                {
+                }
+                else if numberText == markerWithParenthesis
+                {
+                    result.markerSuffix = ")"
+                }
+                else if numberText == markerWithBothParentheses
+                {
+                    result.markerPrefix = "("
+                    result.markerSuffix = ")"
+                }
+                else if numberText.count > 1 and numberText[numberText.count - 1] == '.'_u8
+                {
+                    var digits = true
+                    for byte, index in numberText where index + 1 < numberText.count and not Latin1.isDigit(byte)
+                    {
+                        digits = false
+                    }
+                    if digits
+                    {
+                        result.markerStatic = numberText
+                    }
+                    else
+                    {
+                        result.limited = true
+                    }
+                }
+                else
                 {
                     result.limited = true
                 }
@@ -393,13 +506,19 @@ impl NumberingCatalog
 
             case "bullet":
                 result.tag  = "ul"
-                result.type = numberText == "o" ? "circle" : numberText == "▪" or numberText == "■" ? "square" : "disc"
+                result.type = numberText == "o" ? "circle" : numberText == "▪" or numberText == "■" or numberText == "" ? "square" : "disc"
+                if numberText == "-" or numberText == "·"
+                {
+                    result.markerStatic = numberText
+                }
                 if numberText != "•" and
                    numberText != "" and
                    numberText != "·" and
+                   numberText != "-" and
                    numberText != "o" and
                    numberText != "▪" and
-                   numberText != "■"
+                   numberText != "■" and
+                   numberText != ""
                 {
                     result.limited = true
                 }

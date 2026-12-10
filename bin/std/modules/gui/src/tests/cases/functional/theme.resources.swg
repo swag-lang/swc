@@ -14,6 +14,7 @@ using Swag, Core, Pixel
     host.setup(80, 60)
     Swag.require(host.theme.res.defaultTypeFaceR == defaultFace and
                  host.theme.res.defaultFsTypeFaceR == fixedFace)
+    Swag.require(host.theme.res.defaultSerifTypeFaceR.familyName() == "Liberation Serif")
 }
 
 // Warm the embedded cache first, then open the same resource folder after two different edits.

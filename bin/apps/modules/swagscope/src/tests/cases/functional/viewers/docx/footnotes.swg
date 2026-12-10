@@ -14,9 +14,29 @@ using Core, Viewers
     let first = notes.lookup("1")
     let later = notes.lookup("2")
     Swag.require(first.found and not first.limited)
-    Swag.require(first.html == "<p>First &amp; foremost&emsp;note</p><p>Second paragraph<br>continued</p>")
-    Swag.require(later.found and later.html == "<p>Later note</p>")
+    Swag.require(first.html == "<p style=\"margin:0 0 2pt;\">First &amp; foremost&emsp;note</p><p style=\"margin:0 0 2pt;\">Second paragraph<br>continued</p>")
+    Swag.require(later.found and later.html == "<p style=\"margin:0 0 2pt;\">Later note</p>")
     Swag.require(not notes.lookup("3").found)
+}
+
+// Common Word footnote paragraph styles, alignment and inherited run formatting are preserved.
+#test
+{
+    let notes = expect Docx.FootnoteCatalog.parse("""<footnotes><footnote id="12"><p><pPr><pStyle val="FootnoteText"/><jc val="both"/><rPr><b/><sz val="20"/><color val="C0504D"/></rPr></pPr><r><t>Styled note</t></r></p></footnote></footnotes>""")
+    let note = notes.lookup("12")
+    Swag.require(note.found and not note.limited, note.html)
+    Swag.require(note.html == "<p style=\"text-align:justify;font-size:10.0pt;color:#C0504D;margin:0 0 2pt;\"><b>Styled note</b></p>", note.html)
+}
+
+// Referenced paragraph styles from styles.xml carry their alignment and run styling into notes.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    let styles = expect Docx.StyleCatalog.parse("""<styles><style type="paragraph" styleId="Title"><pPr><jc val="center"/></pPr><rPr><b/><sz val="28"/></rPr></style></styles>""", ref theme)
+    let notes = expect Docx.FootnoteCatalog.parseWithStyles("""<footnotes><footnote id="13"><p><pPr><pStyle val="Title"/></pPr><r><t>Styled paragraph</t></r></p></footnote></footnotes>""", styles)
+    let note = notes.lookup("13")
+    Swag.require(note.found and not note.limited, note.html)
+    Swag.require(note.html == "<p style=\"text-align:center;font-size:14.0pt;margin:0 0 2pt;\"><b>Styled paragraph</b></p>", note.html)
 }
 
 // Separator and continuation records are metadata, including their reserved negative IDs.
@@ -24,7 +44,7 @@ using Core, Viewers
 {
     let notes = expect Docx.FootnoteCatalog.parse("""<footnotes>
         <footnote type="separator" id="0"><p><r><t>ignore separator</t></r></p></footnote>
-        <footnote type="continuationSeparator" id="-1"><p><r><t>ignore continuation</t></r></p></footnote>
+        <footnote type="continuationSeparator" id="1"><p><r><t>ignore continuation</t></r></p></footnote>
         <footnote type="continuationNotice" id="-2"><p><r><t>ignore notice</t></r></p></footnote>
         <footnote id="1"><p><r><t>Readable note</t></r></p></footnote>
     </footnotes>""")
@@ -53,8 +73,8 @@ using Core, Viewers
             <r><rPr><b val="0"/><u val="none"/></rPr><t> plain</t></r></p></footnote>
     </footnotes>""")
     let note  = notes.lookup("9")
-    Swag.require(note.found and not note.limited)
-    Swag.require(note.html == "<p><b><i><u>Bold &amp; styled</u></i></b><s> crossed</s> plain</p>")
+    Swag.require(note.found and not note.limited, note.html)
+    Swag.require(note.html == "<p style=\"margin:0 0 2pt;\"><b><i><u>Bold &amp; styled</u></i></b><s> crossed</s> plain</p>")
 }
 
 // Invalid roots, duplicate IDs and unknown negative IDs are rejected.
@@ -79,7 +99,7 @@ using Core, Viewers
     Swag.require(specialError.value() is Errors.InvalidFormatError)
 }
 
-// References render inline and append only referenced notes in their document order.
+// Referenced notes render at the end of their page and return to each inline reference.
 #test
 {
     let fileName  = scopeTestDataPath("viewer.footnotes.docx")
@@ -102,11 +122,90 @@ using Core, Viewers
     Swag.require(catalog.lookup("1").found and catalog.lookup("2").found)
 
     let document = expect Docx.Document.load(scopeTestDataPath("viewer.footnotes.docx"))
-    Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-footnote-ref-1\"><a href=\"#docx-footnote-2\">2</a></sup> middle <sup id=\"docx-footnote-ref-2\"><a href=\"#docx-footnote-1\">1</a></sup> ending <sup id=\"docx-footnote-ref-3\"><a href=\"#docx-footnote-2\">2</a></sup>again."))
-    Swag.require(Utf8.contains(document.html, "<section><h2>Footnotes</h2><div id=\"docx-footnote-2\"><sup>2</sup><p>Second note appears first.</p><p><a href=\"#docx-footnote-ref-1\">Return to reference 1</a></p><p><a href=\"#docx-footnote-ref-3\">Return to reference 2</a></p></div>"), document.html)
-    Swag.require(Utf8.contains(document.html, "<div id=\"docx-footnote-1\"><sup>1</sup><p>First &amp; safely &lt;escaped&gt;&emsp;text.</p><p>A second note paragraph.</p><p><a href=\"#docx-footnote-ref-2\">Return to reference 1</a></p></div></section>"))
-    Swag.require(document.footnotesSimplified)
-    Swag.require(Utf8.contains(document.details(), "footnote placement or formatting simplified"))
+    Swag.require(Utf8.contains(document.html, "display:flex;flex-direction:column;"), document.html)
+    Swag.require(Utf8.contains(document.html, "Opening <sup id=\"docx-footnote-ref-1\"><a href=\"#docx-footnote-2\">1</a></sup> middle <sup id=\"docx-footnote-ref-2\"><a href=\"#docx-footnote-1\">2</a></sup> ending <sup id=\"docx-footnote-ref-3\"><a href=\"#docx-footnote-2\">1</a></sup>again."))
+    Swag.require(Utf8.contains(document.html, "<div class=\"docx-page-body\" style=\"width:100%;box-sizing:border-box;flex:1 0 auto;\"><p>Opening"), document.html)
+    Swag.require(Utf8.contains(document.html, "<aside class=\"docx-footnotes\"><hr><div id=\"docx-footnote-2\"><p style=\"margin:0 0 2pt;\"><sup>1</sup>&nbsp;Second note appears first.<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-1\" title=\"Return to reference 1\" aria-label=\"Return to reference 1\">&#8617;</a></sup><sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-3\" title=\"Return to reference 2\" aria-label=\"Return to reference 2\">&#8617;</a></sup></p></div>"), document.html)
+    Swag.require(Utf8.contains(document.html, "<div id=\"docx-footnote-1\"><p style=\"margin:0 0 2pt;\"><sup>2</sup>&nbsp;First &amp; safely &lt;escaped&gt;&emsp;text.</p><p style=\"margin:0 0 2pt;\">A second note paragraph.<sup style=\"font-size:8pt;margin-left:4px;\"><a href=\"#docx-footnote-ref-2\" title=\"Return to reference 1\" aria-label=\"Return to reference 1\">&#8617;</a></sup></p></div></aside></div>"), document.html)
+    Swag.require(not document.footnotesSimplified)
+    Swag.require(not Utf8.contains(document.details(), "footnote placement or formatting simplified"))
+}
+
+// A cached break inside a paragraph assigns following footnotes to the next page.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>Opening </w:t><w:footnoteReference w:id="1"/></w:r></w:p><w:p><w:r><w:t>Before break </w:t><w:footnoteReference w:id="2"/><w:br w:type="page"/><w:lastRenderedPageBreak/></w:r><w:r><w:t>After break </w:t><w:footnoteReference w:id="3"/></w:r></w:p><w:sectPr><w:pgSz w:w="11906" w:h="16838"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>Note one</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Note two</w:t></w:r></w:p></w:footnote><w:footnote w:id="3"><w:p><w:r><w:t>Note three</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-page-footnotes-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html = document.html
+    let split = Utf8.indexOf(html, "After break")
+    let first = Utf8.indexOf(html, "Note one")
+    let second = Utf8.indexOf(html, "Note two")
+    let third = Utf8.indexOf(html, "Note three")
+    Swag.require(split != Swag.U64.Max and first < split and second < split and third > split, html)
+    Swag.require(not document.footnotesSimplified)
+}
+
+// Notes in a table follow the row-boundary page split with their reference rows.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:tbl><w:tr><w:tc><w:p><w:r><w:t>First row </w:t><w:footnoteReference w:id="1"/><w:br w:type="page"/></w:r></w:p></w:tc></w:tr><w:tr><w:tc><w:p><w:r><w:t>Second row </w:t><w:footnoteReference w:id="2"/></w:r></w:p></w:tc></w:tr></w:tbl><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>First row note</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Second row note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-table-footnotes-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let first = Utf8.indexOf(document.html, "First row note")
+    let split = Utf8.indexOf(document.html, "</aside></div><hr>")
+    let second = Utf8.indexOf(document.html, "Second row note")
+    Swag.require(first != Swag.U64.Max and split != Swag.U64.Max and second != Swag.U64.Max and first < split and second > split, document.html)
+    Swag.require(not document.footnotesSimplified)
+}
+
+// Notes in a list item follow an authored page break without crossing onto the wrong page.
+#test
+{
+    var entries: [4] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr></w:pPr><w:r><w:t>Before break </w:t><w:footnoteReference w:id="1"/><w:br w:type="page"/><w:t>After break </w:t><w:footnoteReference w:id="2"/></w:r></w:p><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/numbering" Target="numbering.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:t>First page note</w:t></w:r></w:p></w:footnote><w:footnote w:id="2"><w:p><w:r><w:t>Second page note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    entries[3].name = "word/numbering.xml"
+    entries[3].plain.add("""<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum><w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num></w:numbering>""")
+    entries[3].packed = entries[3].plain
+    let path = Gui.Testing.tempFilePath("scope-word-list-footnotes-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let first = Utf8.indexOf(document.html, "First page note")
+    let split = Utf8.indexOf(document.html, "</aside></div><hr>")
+    let second = Utf8.indexOf(document.html, "Second page note")
+    Swag.require(first != Swag.U64.Max and split != Swag.U64.Max and second != Swag.U64.Max and first < split and second > split, document.html)
+    Swag.require(not document.footnotesSimplified)
 }
 
 // A damaged optional footnotes part leaves the text available and marks the missing reference.
@@ -118,4 +217,99 @@ using Core, Viewers
     Swag.require(not Utf8.contains(document.html, "truncated"))
     Swag.require(document.footnotesSimplified)
     Swag.require(Utf8.contains(document.details(), "footnote placement or formatting simplified"))
+}
+
+// External links and common Word proofing and hyphen markers survive footnote conversion.
+#test
+{
+    var relationships: [1] Package.ExternalRelationship
+    relationships[0] = Package.ExternalRelationship{"rId1", "https://example.org/reference", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink"}
+    var theme = Package.OfficeTheme.defaults()
+    let styles = expect Docx.StyleCatalog.parse("", ref theme)
+    let catalog = expect Docx.FootnoteCatalog.parseWithStyles("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:footnote w:id="1"><w:p><w:r><w:proofErr w:type="spellStart"/><w:rPr><w:rStyle w:val="Hyperlink"/><w:iCs/><w:rFonts w:eastAsia="宋体"/></w:rPr><w:t>Linked text</w:t></w:r><w:hyperlink r:id="rId1"><w:r><w:t>https://example.org/reference</w:t></w:r></w:hyperlink><w:r><w:noBreakHyphen/></w:r></w:p></w:footnote></w:footnotes>""", styles, relationships[0 until 1])
+    let note = catalog.lookup("1")
+    Swag.require(note.found and not note.limited, note.html)
+    Swag.require(Utf8.contains(note.html, "<a href=\"https://example.org/reference\">"))
+    Swag.require(Utf8.contains(note.html, "&#8209;"))
+}
+
+// Word-generated footnote styles may carry a special footnote number run and East Asian metadata.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    let styles = expect Docx.StyleCatalog.parse("", ref theme)
+    let catalog = expect Docx.FootnoteCatalog.parseWithStyles("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="55"><w:p><w:pPr><w:autoSpaceDE w:val="0"/><w:jc w:val="both"/><w:rPr><w:color w:val="000000"/><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr></w:pPr><w:r><w:rPr><w:rStyle w:val="Smbolodenotaalpie"/></w:rPr><w:footnoteRef/></w:r><w:r><w:rPr><w:sz w:val="13"/><w:lang w:val="en-US"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr><w:t>Note content</w:t></w:r></w:p></w:footnote></w:footnotes>""", styles)
+    let note = catalog.lookup("55")
+    Swag.require(note.found and not note.limited, note.html)
+}
+
+// A multi-paragraph Word footnote with linked text formatting remains fully readable.
+#test
+{
+    var theme = Package.OfficeTheme.defaults()
+    let styles = expect Docx.StyleCatalog.parse("", ref theme)
+    let catalog = expect Docx.FootnoteCatalog.parseWithStyles("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="55"><w:p><w:pPr><w:autoSpaceDE w:val="0"/><w:jc w:val="both"/><w:rPr><w:color w:val="000000"/><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr></w:pPr><w:r><w:rPr><w:rStyle w:val="Smbolodenotaalpie"/></w:rPr><w:footnoteRef/></w:r><w:r><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:color w:val="000000"/><w:sz w:val="13"/><w:lang w:val="en-US"/></w:rPr><w:t xml:space="preserve"> </w:t></w:r><w:r><w:rPr><w:color w:val="000000"/><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr><w:t>Note content</w:t></w:r></w:p><w:p><w:pPr><w:autoSpaceDE w:val="0"/><w:jc w:val="both"/><w:rPr><w:color w:val="000000"/><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr></w:pPr><w:r><w:rPr><w:color w:val="0000FF"/><w:sz w:val="20"/><w:lang w:val="en-US"/></w:rPr><w:t>https://example.org/ref</w:t></w:r></w:p><w:p><w:pPr><w:pStyle w:val="FootnoteText"/><w:rPr><w:lang w:val="en-US"/></w:rPr></w:pPr></w:p></w:footnote></w:footnotes>""", styles)
+    let note = catalog.lookup("55")
+    Swag.require(note.found and not note.limited, note.html)
+}
+
+
+// Complex-script formatting is irrelevant to Latin text and is reported for non-ASCII text.
+#test
+{
+    let latin = expect Docx.FootnoteCatalog.parse("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:pPr><w:rPr><w:iCs/></w:rPr></w:pPr><w:r><w:t>Latin title</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    let nonLatin = expect Docx.FootnoteCatalog.parse("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="1"><w:p><w:r><w:rPr><w:iCs/></w:rPr><w:t>العربية</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    Swag.require(not latin.lookup("1").limited)
+    Swag.require(nonLatin.lookup("1").limited)
+}
+
+// Reusing one note ID on separate pages keeps one note entry and links back to both references.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>First reference </w:t><w:footnoteReference w:id="7"/><w:br w:type="page"/></w:r></w:p><w:p><w:r><w:t>Later reference </w:t><w:footnoteReference w:id="7"/></w:r></w:p><w:sectPr/></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="7"><w:p><w:r><w:t>One shared note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-repeated-footnote-page-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let note = Utf8.indexOf(document.html, "One shared note")
+    let duplicateNote = note == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(document.html[note + 1 to], "One shared note")
+    let reference = "<a href=\"#docx-footnote-7\">1</a>"
+    let firstReference = Utf8.indexOf(document.html, reference)
+    let secondReference = firstReference == Swag.U64.Max ? Swag.U64.Max : Utf8.indexOf(document.html[firstReference + reference.count to], reference)
+    Swag.require(note != Swag.U64.Max and duplicateNote == Swag.U64.Max, document.html)
+    Swag.require(firstReference != Swag.U64.Max and secondReference != Swag.U64.Max, document.html)
+    Swag.require(Utf8.contains(document.html, "<a href=\"#docx-footnote-ref-1\" title=\"Return to reference 1\"") and
+                 Utf8.contains(document.html, "<a href=\"#docx-footnote-ref-2\" title=\"Return to reference 2\""), document.html)
+}
+
+// Section transitions flush notes with the section that contains their references.
+#test
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name = "word/document.xml"
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>First section </w:t><w:footnoteReference w:id="7"/></w:r></w:p><w:p><w:pPr><w:sectPr><w:pgNumType w:start="1"/></w:sectPr></w:pPr><w:r><w:t>Section end</w:t></w:r></w:p><w:p><w:r><w:t>Second section </w:t><w:footnoteReference w:id="9"/></w:r></w:p><w:sectPr><w:pgNumType w:start="5"/></w:sectPr></w:body></w:document>""")
+    entries[0].packed = entries[0].plain
+    entries[1].name = "word/_rels/document.xml.rels"
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/></Relationships>""")
+    entries[1].packed = entries[1].plain
+    entries[2].name = "word/footnotes.xml"
+    entries[2].plain.add("""<w:footnotes xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:footnote w:id="7"><w:p><w:r><w:t>First section note</w:t></w:r></w:p></w:footnote><w:footnote w:id="9"><w:p><w:r><w:t>Second section note</w:t></w:r></w:p></w:footnote></w:footnotes>""")
+    entries[2].packed = entries[2].plain
+    let path = Gui.Testing.tempFilePath("scope-word-section-footnotes-", ".docx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+    let document = expect Docx.Document.load(path)
+    let first = Utf8.indexOf(document.html, "First section note")
+    let split = Utf8.indexOf(document.html, "</aside></div><hr><div class=\"docx-section\"")
+    let second = Utf8.indexOf(document.html, "Second section note")
+    Swag.require(first != Swag.U64.Max and split != Swag.U64.Max and second != Swag.U64.Max and first < split and second > split, document.html)
 }

@@ -113,8 +113,13 @@ Reading and inspecting Excel workbooks in XLSX format.
   `Simple Monthly Budget` style for the income and expenses tables. Scope reads its workbook
   definitions and keeps directly authored fonts, fills and borders. Styles apply to tables
   without an AutoFilter and to sparse cells inside the table range.
-- Next: compare per-column differential formats and table styles with a reference that renders
-  those formats. The information view identifies named styles with omitted formatting.
+- Per-column differential formats remain open. BookTour's Bike Rating table stores centering in
+  the data column DXFs and repeats it in the cell XF. Its Sales table stores the dollar format in
+  data and totals column DXFs and repeats it in the cell XF. Those two sheets already show these
+  properties through cell styles. The `tableStyle.xlsx` example saves a distinct totals DXF for
+  each column of `B2:E7`. Use a case where the table definition supplies formatting on its own
+  to validate precedence and appearance. The information view identifies named styles with
+  omitted formatting.
 - Done when: table-specific appearance matches its saved style and any omitted effects are reported.
 
 ### app.scope.xlsx.005 — Expose worksheet data validation

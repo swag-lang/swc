@@ -9,6 +9,9 @@ struct Attribute
     name:    string = ""
     raw:     string = ""
     decoded: String
+    nameStart:  u64 // Source byte offset of the name.
+    valueStart: u64 // Source byte offset immediately after the opening quote.
+    valueEnd:   u64 // Source byte offset of the closing quote.
 }
 
 impl Attribute
@@ -468,7 +471,10 @@ impl Scanner
 
                 let value = .source[valueStart until .offset]
                 var attribute: Attribute
-                attribute.name = .source[attrStart until attrEnd]
+                attribute.name       = .source[attrStart until attrEnd]
+                attribute.nameStart  = attrStart
+                attribute.valueStart = valueStart
+                attribute.valueEnd   = .offset
                 if Slice.findLinear(cast([..] const u8, value), '&'_u8) != Swag.U64.Max
                 {
                     attribute.decoded = .decode(value)

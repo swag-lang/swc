@@ -3,12 +3,18 @@ ui_Preparing        Lecture du XML…
 ui_Path             Chemin XML
 ui_Namespace        Espace de noms
 ui_NoNamespace      Aucun
+ui_AttributeValue   Valeur de l’attribut
+ui_EmptyValue       Vide
 ui_CopyPath         Copier le chemin XML
 ui_CopyElement      Copier l’élément XML
+ui_CopyAttribute    Copier l’attribut XML
+ui_CopyAttributeValue Copier la valeur de l’attribut XML
 ui_ByteLimit        La structure XML est disponible pour les fichiers de 1 Mio au maximum.
 ui_ElementLimit     La structure XML prend en charge jusqu’à 8 192 éléments et 64 niveaux.
+ui_AttributeLimit   La structure XML prend en charge jusqu’à 8 192 attributs.
 ui_NamespaceLimit   La structure XML prend en charge jusqu’à 256 déclarations d’espace de noms actives.
 ui_InvalidNamespace Le document XML contient un préfixe d’espace de noms non valide ou non déclaré.
+ui_DuplicateAttribute Un élément XML répète le même nom développé d’attribut.
 ui_Invalid          La structure n’a pas pu être lue en XML UTF-8.
 ui_DocumentType     Les déclarations de type de document et les ressources externes sont indisponibles dans la structure XML.
 ui_Incomplete       Scope n’a pas pu lire le fichier XML en entier.

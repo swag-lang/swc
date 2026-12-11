@@ -5,6 +5,7 @@ using Core
 
 private const ByteLimit    = 1024 * 1024_u64
 private const ElementLimit = 8 * 1024_u64
+private const AttributeLimit = 8 * 1024_u64
 private const DepthLimit   = 64_u64
 private const BindingLimit = 256_u64
 private const XmlUri       = "http://www.w3.org/XML/1998/namespace"
@@ -19,12 +20,26 @@ struct Element
     namespaceIndex: u64
     position:       u64        // One-based index when a sibling has the same expanded name.
     summary:        String     // First nonblank text run; used only on leaf rows.
+    firstAttribute: u64
+    attributeCount: u64
+}
+
+struct Attribute
+{
+    element:        u64
+    nameStart:      u64
+    nameEnd:        u64
+    valueStart:     u64
+    valueEnd:       u64
+    namespaceIndex: u64
+    decoded:        String
 }
 
 struct Document
 {
     bytes:      Array!{u8}
     elements:   Array!{Element}
+    attributes: Array!{Attribute}
     namespaces: Array!{String}
 }
 
@@ -116,6 +131,44 @@ impl Document
 
     mtd const namespaceName(index: u64)->string => .namespaces[.elements[index].namespaceIndex].toString()
 
+    mtd const attributeName(index: u64)->string
+    {
+        let attribute = ref .attributes[index]
+        return .spelling(attribute.nameStart, attribute.nameEnd)
+    }
+
+    mtd const attributeSource(index: u64)->string
+    {
+        let attribute = ref .attributes[index]
+        return .spelling(attribute.nameStart, attribute.valueEnd + 1)
+    }
+
+    mtd const attributeValue(index: u64)->string
+    {
+        let attribute = ref .attributes[index]
+        return attribute.decoded.isEmpty() ? .spelling(attribute.valueStart, attribute.valueEnd) : attribute.decoded.toString()
+    }
+
+    mtd const attributeNamespace(index: u64)->string => .namespaces[.attributes[index].namespaceIndex].toString()
+
+    mtd const attributePath(index: u64, qualified = false)->String
+    {
+        var result = .path(.attributes[index].element, qualified)
+        result += "/@"
+        let name = .attributeName(index)
+        if qualified
+        {
+            let {local} = expect qualifiedName(name)
+            result += Format.toString("Q{%}%", .attributeNamespace(index), local)
+        }
+        else
+        {
+            result += name
+        }
+
+        return result
+    }
+
     // When qualified, each step uses an XPath 3.1 URI-qualified name independent of prefix bindings.
     mtd const path(index: u64, qualified = false)->String
     {
@@ -190,6 +243,9 @@ impl Document
                 element.namespaceIndex = try namespaceOf(ref bindings, prefix)
                 element.parent         = open.isEmpty() ? Swag.U64.Max : open.back().element
                 let index = .elements.count
+                element.firstAttribute = .attributes.count
+                try .readAttributes(ref bindings, ref token, index, bom)
+                element.attributeCount = .attributes.count - element.firstAttribute
                 let key   = Format.toString("%:%:%", element.parent, element.namespaceIndex, local)
                 if let group = siblings.tryFind(key)
                 {
@@ -298,6 +354,36 @@ impl Document
             }
 
             bindings.add({prefix, namespaceIndex: id})
+        }
+    }
+
+    private mtd readAttributes(bindings: *const Array!{Binding}, token: *const Package.Token, index, bom: u64) fail
+    {
+        var names: HashSet!{String}
+        for ref item in token.attributes
+        {
+            if item.name == "xmlns" or Utf8.startsWith(item.name, "xmlns:")
+            {
+                continue
+            }
+
+            if .attributes.count == AttributeLimit
+            {
+                fail Errors.UnsupportedFormatError{texts().ui_AttributeLimit}
+            }
+
+            let {prefix, local} = try qualifiedName(item.name)
+            // A default namespace applies to elements. Unprefixed attributes have no namespace.
+            let ns = prefix.count ? try namespaceOf(bindings, prefix) : 0_u64
+            let key = Format.toString("%:%", ns, local)
+            if names.contains(key)
+            {
+                fail Errors.InvalidFormatError{texts().ui_DuplicateAttribute}
+            }
+
+            names.add(key)
+            .attributes.add({element: index, nameStart: bom + item.nameStart, nameEnd: bom + item.nameStart + item.name.count,
+                             valueStart: bom + item.valueStart, valueEnd: bom + item.valueEnd, namespaceIndex: ns, decoded: item.decoded})
         }
     }
 }

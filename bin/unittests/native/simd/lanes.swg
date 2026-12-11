@@ -180,3 +180,111 @@ func writeDynamicLane(v: #simd [4] u32, lane: u64, value: u32)->#simd [4] u32
     Swag.require(cast([4] u32, writeDynamicLane(source, 3, 9)) == [1, 2, 3, 9])
     Swag.require(cast([4] u32, source) == [1, 2, 3, 4])
 }
+
+alias WideLanes = #simd [8] s32
+
+#[Swag.NoInline]
+func extractComputedWideLane(left, right: WideLanes, index: u32)->s32
+{
+    return (left + right)[index & 7]
+}
+
+#[Swag.NoInline]
+func extractBackedWideLane(vector: WideLanes, index: u32)->s32
+{
+    return vector[index & 7]
+}
+
+#[Swag.NoInline]
+func readBorrowedWideLane(lane: *const s32)->s32
+{
+    return deref lane
+}
+
+#[Swag.NoInline]
+func extractBorrowedWideLane(left, right: WideLanes, index: u32)->s32
+{
+    return readBorrowedWideLane(ref (left + right)[index & 7])
+}
+
+#test
+{
+    var left:  WideLanes = [1, 2, 3, 4, 5, 6, 7, 8]
+    var right: WideLanes = [1, 4, 9, 16, 25, 36, 49, 64]
+
+    const Expected = [2, 6, 12, 20, 30, 42, 56, 72]
+    for value, lane in Expected
+    {
+        let index = cast(u32, lane)
+        Swag.require(extractComputedWideLane(left, right, index) == value)
+        Swag.require(extractBackedWideLane(left, index) == cast(s32, index + 1))
+        Swag.require(extractBorrowedWideLane(left, right, index) == value)
+    }
+}
+
+alias QwordPair = #simd [2] u64
+
+#[Swag.NoInline]
+func buildQwordPair(first, second: u64)->QwordPair
+{
+    return cast(QwordPair, [first, second])
+}
+
+struct TaggedQwordPair
+{
+    tag:   u64
+    words: [2] u64
+}
+
+#[Swag.NoInline]
+func readTaggedQwordPair(pair: *const TaggedQwordPair)->u64
+{
+    return pair.tag ^ pair.words[0] ^ pair.words[1]
+}
+
+#[Swag.NoInline]
+func buildBorrowedQwordPair(first, second: u64)->QwordPair
+{
+    var pair   = TaggedQwordPair{tag: 0xABCD, words: [first, second]}
+    let vector = cast(QwordPair, pair.words)
+    return vector ^ Swag.vecSplat(readTaggedQwordPair(ref pair))
+}
+
+#[Swag.NoInline]
+func readBorrowedSlice(source: *[..] const u64)->u64
+{
+    let values = deref source
+    return values[0] ^ values[1] ^ values.count
+}
+
+#[Swag.NoInline]
+func packBorrowedSliceStorage(values: [..] const u64)->QwordPair
+{
+    var tail = values[1 until values.count]
+    // The pointer and count are read together before the same slice is borrowed.
+    let words  = cast(*[2] u64, cast(*void, ref tail))
+    let vector = cast(QwordPair, deref words)
+    return vector ^ Swag.vecSplat(readBorrowedSlice(ref tail))
+}
+
+#test
+{
+    const LowWord  = 0x0123_4567_89AB_CDEF_u64
+    const HighWord = 0xFEDC_BA98_7654_3210_u64
+
+    let pair = cast([2] u64, buildQwordPair(LowWord, HighWord))
+    Swag.require(pair[0] == LowWord)
+    Swag.require(pair[1] == HighWord)
+
+    let tagged    = cast([2] u64, buildBorrowedQwordPair(LowWord, HighWord))
+    let aggregate = LowWord ^ HighWord ^ 0xABCD
+    Swag.require(tagged[0] == (LowWord ^ aggregate))
+    Swag.require(tagged[1] == (HighWord ^ aggregate))
+
+    var words: [3] u64 = [0, LowWord, HighWord]
+    let view           = words[0 until 3]
+    let slice          = cast([2] u64, packBorrowedSliceStorage(view))
+    let observed       = LowWord ^ HighWord ^ 2
+    Swag.require(slice[0] == (cast(u64, ref view[1]) ^ observed))
+    Swag.require(slice[1] == (2 ^ observed))
+}

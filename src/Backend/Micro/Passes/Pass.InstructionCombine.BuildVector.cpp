@@ -27,8 +27,8 @@
 // The front end builds a vector from scalars by storing every lane into a
 // frame temporary and loading the whole: a store per lane, a load, and a
 // store-forwarding stall on the wide load behind the narrow stores. The same
-// vector comes out of the register file. The first lane arrives through
-// movd, the others are inserted; a lane repeated over its neighbor comes from
+// vector comes out of the register file. A scalar move supplies the first
+// lane and inserts supply the others; a lane repeated over its neighbor comes from
 // interleaving the half-built vector with itself, and a unit that repeats
 // across the vector is built once and broadcast. Nothing else may read the
 // bytes the stores wrote, since the stores go with the load.
@@ -153,6 +153,13 @@ namespace InstructionCombine
                     return false;
             }
             return true;
+        }
+
+        bool hasExactFrameObject(const MicroPassContext& context, const uint64_t offset, const uint64_t size)
+        {
+            const auto objects = MicroPassHelpers::frameObjects(context);
+            const auto object  = std::ranges::lower_bound(objects, offset, {}, &MicroFrameObject::offset);
+            return object != objects.end() && object->offset == offset && object->size == size;
         }
 
         // Whether any instruction other than the load and its stores reads
@@ -444,7 +451,7 @@ namespace InstructionCombine
                 return reg;
             }
 
-            MicroReg movd(const Lane& lane)
+            MicroReg moveFirstLane(const Lane& lane)
             {
                 const MicroReg src = scalarReg(lane);
                 const MicroReg reg = freshFloat();
@@ -453,7 +460,7 @@ namespace InstructionCombine
                 s.numOps           = 3;
                 s.ops[0].reg       = reg;
                 s.ops[1].reg       = src;
-                s.ops[2].opBits    = MicroOpBits::B32;
+                s.ops[2].opBits    = laneBytes == 8 ? MicroOpBits::B64 : MicroOpBits::B32;
                 return reg;
             }
 
@@ -502,28 +509,28 @@ namespace InstructionCombine
 
             // A register whose first `count` lanes are the given ones; the
             // lanes beyond are unspecified, and every later step reads only
-            // the lanes this one defines. movd defines lane zero and clears
-            // the rest of its dword, so a zero lane inside that dword still
-            // has to be written, and a zero lane beyond it comes free.
+            // the lanes this one defines. The initial move copies a qword
+            // for a 64-bit lane and a dword for narrower lanes. A zero lane
+            // sharing that dword must overwrite its bits from the source.
             MicroReg buildDirect(std::span<const Lane> lanes)
             {
                 const uint32_t count      = static_cast<uint32_t>(lanes.size());
                 const uint32_t dwordLanes = 4 / laneBytes;
 
                 // An immediate costs its materialization on top of the insert.
-                uint32_t viaMovd  = lanes[0].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
+                uint32_t viaMove  = lanes[0].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
                 uint32_t viaClear = MicroOptimizationLimits::InstructionCombineBuildVector::K_VECTOR_CLEAR_COST;
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     const bool     zero = isZeroLane(lanes[i]);
                     const uint32_t cost = lanes[i].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
                     if (i > 0 && (!zero || i < dwordLanes))
-                        viaMovd += cost;
+                        viaMove += cost;
                     if (!zero)
                         viaClear += cost;
                 }
 
-                if (viaClear <= viaMovd)
+                if (viaClear <= viaMove)
                 {
                     MicroReg reg = clear();
                     for (uint32_t i = 0; i < count; ++i)
@@ -534,7 +541,7 @@ namespace InstructionCombine
                     return reg;
                 }
 
-                MicroReg reg = movd(lanes[0]);
+                MicroReg reg = moveFirstLane(lanes[0]);
                 for (uint32_t i = 1; i < count; ++i)
                 {
                     if (!isZeroLane(lanes[i]) || i < dwordLanes)
@@ -735,6 +742,77 @@ namespace InstructionCombine
         return true;
     }
 
+    // A computed wide vector sometimes has to spill only to support an indexed
+    // scalar load. Keep the memory form when the index or address can leave
+    // this frame object, or when another instruction can read the stored bytes.
+    bool tryExtractIndexedVectorLane(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
+    {
+        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa || !ctx.passContext)
+            return false;
+
+        const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
+        if (!loadOps || loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
+            loadOps[5].valueU64 != 4 || !loadOps[0].reg.isVirtualInt() || !loadOps[2].reg.isVirtualInt())
+            return false;
+
+        const MicroReg base = loadOps[1].reg;
+        if (!base.isVirtualInt() || base != ctx.passContext->debugStackBaseVirtualReg)
+            return false;
+
+        const MicroInstrRef storeRef = ctx.storage->findPreviousInstructionRef(loadRef);
+        const MicroInstr*   store    = ctx.storage->ptr(storeRef);
+        if (!store || store->op != MicroInstrOpcode::StoreVecMemReg || ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
+            return false;
+
+        const uint64_t            slotOffset = loadOps[6].valueU64;
+        const MicroInstrOperand* storeOps    = store->ops(*ctx.operands);
+        if (!storeOps || storeOps[0].reg != base || storeOps[2].opBits != MicroOpBits::B256 ||
+            storeOps[3].valueU64 != slotOffset || !storeOps[1].reg.isVirtualFloat())
+            return false;
+
+        const uint32_t vectorBytes = getNumBytes(MicroOpBits::B256);
+        const uint32_t laneBytes   = getNumBytes(MicroOpBits::B32);
+        const MicroReg index       = loadOps[2].reg;
+        const uint32_t indexValue  = ctx.ssa->reachingValueId(index, loadRef);
+        if (indexValue == MicroSsaState::K_INVALID_VALUE || valueUpperBoundOf(ctx, indexValue) >= vectorBytes / laneBytes)
+            return false;
+
+        if (!hasExactFrameObject(*ctx.passContext, slotOffset, vectorBytes))
+            return false;
+
+        if (slotHasOtherReaders(ctx, base, slotOffset, vectorBytes, loadRef, {storeRef}))
+            return false;
+
+        ctx.ensureVirtualIndices();
+        if (ctx.nextVirtualFloatRegIndex > MicroReg::K_MAX_INDEX - 2 || !ctx.claimAll({storeRef, loadRef}))
+            return false;
+
+        const MicroReg control  = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+        const MicroReg shuffled = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+
+        MicroInstrOperand indexMove[3];
+        indexMove[0].reg    = control;
+        indexMove[1].reg    = index;
+        indexMove[2].opBits = MicroOpBits::B32;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegReg, indexMove);
+
+        MicroInstrOperand permute[5];
+        permute[0].reg     = shuffled;
+        permute[1].reg     = control;
+        permute[2].reg     = storeOps[1].reg;
+        permute[3].opBits  = MicroOpBits::B256;
+        permute[4].microOp = MicroOp::VecPermD32;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::OpBinaryRegRegReg, permute);
+
+        MicroInstrOperand laneMove[3];
+        laneMove[0].reg    = loadOps[0].reg;
+        laneMove[1].reg    = shuffled;
+        laneMove[2].opBits = MicroOpBits::B32;
+        ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, laneMove);
+        ctx.emitErase(storeRef);
+        return true;
+    }
+
     bool tryBuildVectorFromStores(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)
@@ -756,10 +834,11 @@ namespace InstructionCombine
         MicroReg                       whole     = MicroReg::invalid();
         if (!collectStores(ctx, loadRef, base, slotOffset, lanes, laneBytes, storeRefs, whole))
             return false;
-        // Two qword stores also build non-vector aggregates such as slices.
-        // Only update an already stored vector until those aggregate cases
-        // have their own complete alias and lifetime proof.
-        if (laneBytes == 8 && !whole.isValid())
+        // Two qword stores can also fill an aggregate field. Restrict a fresh
+        // pair to one complete frame object and keep the reader proof below.
+        if (laneBytes == 8 && !whole.isValid() &&
+            (!ctx.passContext || ctx.passContext->debugStackBaseVirtualReg != base ||
+             !hasExactFrameObject(*ctx.passContext, slotOffset, 16)))
             return false;
         for (const MicroInstrRef ref : storeRefs)
         {

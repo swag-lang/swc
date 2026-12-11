@@ -149,6 +149,9 @@ impl CastSource
     #[Swag.NoInline]
     mtd const opCast()->Holder => makeHolder(.id)
 
+    #[Swag.NoInline]
+    mtd const opCast()->string => .id == 36 ? "owned" : ""
+
     mtd opDrop()
     {
         if .id
@@ -156,6 +159,12 @@ impl CastSource
             g_castSourceDrops += 1
         }
     }
+}
+
+impl Holder
+{
+    #[Swag.Implicit]
+    mtd opSet(text: string) { .inner.id = cast(s32, text.count) }
 }
 
 #[Swag.NoInline]
@@ -174,7 +183,17 @@ func makeCastSource(id: s32)->CastSource => {id}
     takeHolder(ref store, cast(Holder, (makeCastSource(34))))
     Swag.require(g_castSourceDrops == 2)
     Swag.require(store.items[1].inner.id == 34)
+
+    takeHolder(ref store, cast(Holder, makeCastSource(35)))
+    Swag.require(g_castSourceDrops == 3)
+    Swag.require(store.items[2].inner.id == 35)
+
+    takeHolder(ref store, cast(Holder, cast(string, makeCastSource(36))))
+    Swag.require(g_castSourceDrops == 4)
+    Swag.require(store.items[3].inner.id == 5)
+    Swag.require(g_copies == 0 and g_drops == 0)
     store.drop()
+    Swag.require(g_drops == 4)
 }
 
 #test

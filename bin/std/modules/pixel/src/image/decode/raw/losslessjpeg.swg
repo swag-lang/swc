@@ -1185,6 +1185,16 @@ private func openCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSl
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readCanonSmallRowStart(lumaTable, blueTable, redTable: *const LosslessHuffman, firstY, firstCb, firstCr: s32, limit: u32)->{y0, y1, cb, cr: s32} fail
+    {
+        let y0 = try .entropy.reconstructSample(lumaTable, firstY, limit)
+        let y1 = try .entropy.reconstructSample(lumaTable, y0, limit)
+        let cb = try .entropy.reconstructSample(blueTable, firstCb, limit)
+        let cr = try .entropy.reconstructSample(redTable, firstCr, limit)
+        return {y0, y1, cb, cr}
+    }
+
     mtd reconstructCanonSmall(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
         let lumaTable = ref .tables[.dcSelectors[0]]
@@ -1207,10 +1217,11 @@ private impl LosslessFrame
                 var at: u32
                 if not sample
                 {
-                    firstY    = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    y         = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    firstCb   = try .entropy.reconstructSample(blueTable, firstCb, Limit)
-                    firstCr   = try .entropy.reconstructSample(redTable, firstCr, Limit)
+                    let first = try .readCanonSmallRowStart(lumaTable, blueTable, redTable, firstY, firstCb, firstCr, Limit)
+                    firstY    = first.y0
+                    y         = first.y1
+                    firstCb   = first.cb
+                    firstCr   = first.cr
                     cb        = firstCb
                     cr        = firstCr
                     target[0] = cast(u16, firstY)

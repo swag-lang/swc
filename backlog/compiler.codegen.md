@@ -30,8 +30,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   largest WebP job (`vp8ParseResiduals`) took 3.376 s (4.96%). The longest Pixel slice was
   lossless JPEG `LosslessFrame.reconstructCanonSmall` at 22.864 s (33.62%). In the four-worker
   control the largest WebP job took 1.455 s and the largest Pixel job took 6.257 s.
-- Next: attribute the Canon job’s time to its lowering and optimization passes, then measure
-  a bounded change against the same Pixel build and lossless JPEG fixtures.
+- Evidence: outlining the first Canon sRAW sample group reduces the body to 8.722 s across
+  two slices in the matched 16-worker build. Its helper takes 3.017 s. The job trace covers
+  all 12,096 jobs over 64 s of Pixel module time. The real EOS 40D sample and RGB output match
+  exactly, with no resolved difference in paired Release timing.
+- Next: reduce the largest Bayer jobs, `reconstructCanon` (18.792 s) and the two
+  `reconstructSonyBayer` instances (18.203 s and 16.989 s). Compare complete job totals and
+  validate the affected cameras. Sixteen jobs still exceed one tenth of module time.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

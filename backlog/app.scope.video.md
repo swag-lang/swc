@@ -145,14 +145,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   `ftyp`. On the published *Sintel* excerpt the values are `isom`, `512` and `isom`, `iso2`, `avc1`,
   `mp41`, matching the file and mpv.
   [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
+  On the [published Echo clip](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/echo-hereweare.mp4),
+  mpv and FFprobe identify the native AAC and AVC track IDs as 1 and 2 and their authored
+  language as `eng`. Scope shows the audio viewer ordinal `Track 1` with its codec, rate and
+  channels and gives no native ID or language for either stream. Both native viewers showed
+  presentation frame 31 at 1.000 s.
   Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
-  stream IDs/dispositions, tags, attachments and decoder warnings remain incomplete.
+  stream IDs, languages, dispositions, tags, attachments and decoder warnings remain incomplete.
   Scope labels MP4's duration-derived rate as an average and lists a distinct presentation
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: extend the existing panel with a container and stream tree independent of transport
-  widgets. Start with a multi-track file and verify the source and ownership of each fact.
+- Next: expose the `tkhd` ID and authored `mdhd` language by playable ISO-BMFF track, preserving
+  the distinction between native IDs and viewer ordinals. Use the same stream grouping for the
+  remaining facts and verify their ownership on files with several audio or picture tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.

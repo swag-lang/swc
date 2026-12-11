@@ -64,10 +64,11 @@ the professional listening and inspection surface; decoder and output-engine wor
   are omitted with a warning. The lens lists and filters labeled landmarks, previous/next marker
   actions seek through them, and a listener can add temporary session markers plus bounded
   back/forward seek history. Sidecar and session origins remain distinct. Markers and history last
-  only for this viewer session. The audio engine and current `SoundTags` reader expose no embedded
-  chapters or cue sheet, so embedded landmarks are not yet available.
-- Next: display embedded markers delivered by std.audio.026, then add a temporary marker export
-  that preserves timebase and labels.
+  only for this viewer session. Embedded chapters and cues are unavailable. On the published
+  StudioRack harmonica recording, the Technical sheet and lens omit the authored WAVE loop.
+  libsndfile reports the half-open range [12,707, 47,222) for that recording.
+- Next: display embedded markers and authored loop boundaries delivered by std.audio.026,
+  then add a temporary marker export that preserves timebase and labels.
 - Done when: embedded and sidecar landmarks show labels and times, previous/next and filtered list
   navigation work, temporary bookmarks can be exported without modifying media, back/forward
   history remains bounded to the session, and invalid cue timing warns.

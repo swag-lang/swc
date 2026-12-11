@@ -260,11 +260,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.026 — Expose cue markers and authored loop ranges
 
-- Evidence: `SoundTags.read` exposes selected tags and artwork, and WAVE `SoundFile` exposes
-  the sample range. Neither publishes WAVE `cue ` points or `smpl` loops; libsndfile exposes cues
-  and instrument loop information. [libsndfile API](https://github.com/libsndfile/libsndfile/blob/master/include/sndfile.h)
-- Next: expose bounded sample-frame metadata for WAVE cues, labels and loops, then map AIFF
-  markers through the same contract once the loader is available.
-- Done when: generated WAVE cues and loop endpoints agree with reference offsets, metadata
-  outside decoded bounds is handled explicitly, and inspecting it never loads the entire payload.
-- Related: std.audio.019, std.audio.021, app.scope.audio.008
+- Evidence: `SoundTags.read` exposes selected tags, artwork and Broadcast Wave fields, and WAVE
+  `SoundFile` exposes the sample range. Neither publishes WAVE `cue ` points or `smpl` loops.
+  StudioRack's harmonica sample carries a forward loop after its audio payload. It stores frames
+  12,707 through 47,221 inclusive. libsndfile reports the half-open range [12,707, 47,222) and
+  a repeat count of zero for continuous looping.
+  [Published StudioRack WAV](https://raw.githubusercontent.com/studiorack/basic-harmonica/bf42d5bab7470cc201e3c4b6dee7925b19db6bff/samples/harmonica_1.wav)
+  · [libsndfile API](https://github.com/libsndfile/libsndfile/blob/1.2.2/include/sndfile.h)
+- Next: expose bounded WAVE sample-frame loops with source mode and repeat count. Convert
+  the stored inclusive endpoint once at the public boundary. Extend the contract to WAVE cues
+  and labels and to AIFF markers.
+- Done when: the published harmonica loop ends exactly at the sound's frame count, independent
+  cues and loop modes agree with reference readers, invalid metadata is handled explicitly,
+  and metadata inspection skips the audio payload.
+- Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008

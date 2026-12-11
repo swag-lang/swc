@@ -15,6 +15,8 @@ cmd_GoToTime     Aller à une position…
 ui_Go            Aller
 ui_TimeHelp      Saisissez mm:ss ou hh:mm:ss, ou +30 / -10 secondes.
 ui_TimeError     Saisissez une position dans cet enregistrement : mm:ss, hh:mm:ss, ou un nombre de secondes signé.
+cmd_GoToSampleFrame Aller à une trame audio…
+ui_SampleFrameHelp Saisissez un index de trame décodée de 0 à % à % Hz. Chaque trame contient un échantillon par canal.
 cmd_Faster     Lire plus vite
 cmd_Slower     Lire plus lentement
 cmd_LoopStart  Commencer la boucle ici

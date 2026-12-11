@@ -299,6 +299,12 @@ impl ViewerWorkspace
             player.sound.sceneToggle = func|workspace, document|()->bool => workspace.toggleLinkedPlayback(document)
             player.sound.sceneStop   = func|workspace|()->bool => workspace.stopLinkedPlayback()
             player.sound.sceneSeek   = func|workspace, document|(seconds) { workspace.linkSceneSeek(document, seconds) }
+
+            player.sound.sceneTimeLinked = func|workspace|()->bool
+            {
+                let current = workspace.scene()
+                return current and workspace.linksMediaTime(current)
+            }
         }
 
         if not player.film
@@ -739,10 +745,13 @@ impl ViewerWorkspace
         return false
     }
 
+    private mtd linksMediaTime(scene: *const ViewerScene)->bool =>
+        .isMediaScene() and scene.linked and scene.links.time
+
     private mtd linkSceneSeek(document: *ViewerWindow, seconds: f64)
     {
         let scene = .scene()
-        if not scene or not .isMediaScene() or not scene.linked or not scene.links.time
+        if not scene or not .linksMediaTime(scene)
         {
             return
         }
@@ -785,7 +794,7 @@ impl ViewerWorkspace
 
     private mtd seekLinkedViews(scene: *const ViewerScene, seconds: f64, source: u64)
     {
-        if not scene.linked or not scene.links.time or not .isMediaScene()
+        if not .linksMediaTime(scene)
         {
             return
         }

@@ -96,3 +96,55 @@ func soundAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
     window.lens.runChosen()
     Swag.require(sound.playbackPosition() == 0 and not sound.playing)
 }
+
+// A sample-frame address uses the decoded integer and preserves ordinary playback state.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("pacman_beginning.wav"), true)
+    let sound  = expect cast(*Sound.Panel, window.currentView)
+    waitForSoundOpen(ref host, sound)
+    expect host.app.setLanguage(ReferenceLanguage)
+    let rate  = sound.sound.sampleRateHz()
+    let count = sound.sound.sampleFrameCount()
+    let frame = cast(u64, rate) + 37
+
+    window.lens.open(">Go to Sample Frame")
+    host.finishAnimations()
+    let command = unwrap soundAction(window, "scope.sound.goToSampleFrame")
+    Swag.require(not command.disabled)
+    window.lens.close()
+
+    let dialog = sound.createSampleFrameDialog()
+    defer dialog.surface!.destroy()
+    Swag.require(dialog.text() == "0")
+    let pastEnd = Format.toString("%", count)
+    for input in ["", "+1", "-1", "0x10", "1.3", "00:01", "18446744073709551616", pastEnd.toString()]
+    {
+        dialog.setText(input)
+        Swag.require(dialog.edit!.revalidate() == .InvalidVisible)
+        Swag.require(not dialog.validateResult!(dialog, Dialog.BtnOk))
+        Swag.require(sound.playbackPosition() == 0 and not sound.playing)
+    }
+
+    dialog.setText(Format.toString(" % ", frame))
+    Swag.require(dialog.edit!.revalidate() == .Valid)
+    Swag.require(dialog.validateResult!(dialog, Dialog.BtnOk))
+    let voice = unwrap sound.voice
+    Swag.require(voice.playbackSampleFrame() == frame and not sound.playing)
+    Swag.require(sound.backHistory.count == 1 and sound.backHistory[0] == 0)
+
+    let positioned = sound.createSampleFrameDialog()
+    defer positioned.surface!.destroy()
+    Swag.require(positioned.text() == Format.toString("%", frame))
+    Swag.require(sound.goToSampleFrame(count - 1) and voice.playbackSampleFrame() == count - 1)
+    Swag.require(not sound.goToSampleFrame(count) and voice.playbackSampleFrame() == count - 1)
+    sound.stopPlayback()
+    Swag.require(voice.playbackSampleFrame() == 0 and sound.elapsed == 0 and not sound.playing)
+
+    sound.setSceneSilent(true)
+    Swag.require(not sound.canGoToSampleFrame() and not sound.goToSampleFrame(0))
+}

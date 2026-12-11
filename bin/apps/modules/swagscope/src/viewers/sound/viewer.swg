@@ -747,6 +747,7 @@ struct Panel
     silentOrigin:      f32
     silentClock:       Time.Stopwatch
     sceneSeek:         maybe func||(f32)
+    sceneTimeLinked:   maybe func||()->bool
     keepPlayingHidden: bool
     muted:             bool
     volume:            f32 = 1
@@ -1274,15 +1275,21 @@ impl Panel
             return
         }
 
+        let frame = cast(u64, Math.round(target * cast(f32, .sound.sampleRateHz())))
+        discard .seekVoiceFrame(frame, origin, target, remember)
+    }
+
+    // Applies the decoded frame to the voice and seconds to the existing transport presentation.
+    private mtd seekVoiceFrame(frame: u64, origin, target: f32, remember: bool)->bool
+    {
         if not .engineReady or not .ensureVoice()
         {
-            return
+            return false
         }
 
-        let frame = cast(u64, Math.round(target * cast(f32, .sound.sampleRateHz())))
         catch .voice!.seekSampleFrame(frame)
         {
-            return
+            return false
         }
 
         // The voice stops playing once it has handed the device its last buffer, a moment before
@@ -1304,6 +1311,7 @@ impl Panel
 
         .elapsed = target
         .refreshTransport()
+        return true
     }
 
     // Retains only recent positions, in this panel's memory. Opening another file starts a new session.
@@ -1452,6 +1460,66 @@ impl Panel
         discard .createTimeDialog().doModal()
     }
 
+    // A linked or silent scene uses a shared clock in seconds. Only a local voice can seek
+    // to an exact decoded sample frame and report its playback position with that precision.
+    mtd canGoToSampleFrame()->bool => .opened and
+                                      .engineReady and
+                                      not .sceneSilent and
+                                      not (.sceneTimeLinked and .sceneTimeLinked()) and
+                                      .sound.sampleFrameCount() != 0
+
+    mtd goToSampleFrame(frame: u64)->bool
+    {
+        if not .canGoToSampleFrame() or frame >= .sound.sampleFrameCount()
+        {
+            return false
+        }
+
+        let target = cast(f32, cast(f64, frame) / cast(f64, .sound.sampleRateHz()))
+        return .seekVoiceFrame(frame, .playbackPosition(), target, true)
+    }
+
+    private func sampleFrameAddress(text: string)->u64
+    {
+        let typed = Latin1.trim(text)
+        for character in typed where not Latin1.isDigit(character)
+        {
+            return Swag.U64.Max
+        }
+
+        let frame = catch StrConv.toU64(typed) { return Swag.U64.Max }
+        return frame
+    }
+
+    mtd createSampleFrameDialog()->*EditDlg
+    {
+        let strings = texts()
+        let count   = .sound.sampleFrameCount()
+        let current = .voice ? Math.min(.voice.playbackSampleFrame(), count - 1) : 0
+        let message = Format.toString(strings.ui_SampleFrameHelp, count - 1, .sound.sampleRateHz())
+        let dialog  = EditDlg.createSingleLine(unwrap .surface, {title: strings.cmd_GoToSampleFrame, message: message,
+                                                                 text: Format.toString("%", current), confirmButtonText: strings.ui_Go})
+        dialog.edit!.setValidator(func|count|(field)->EditBoxCheckResult
+        {
+            return sampleFrameAddress(field.text()) < count ? .Valid : .InvalidVisible
+        })
+
+        dialog.validateResult = func|view = me, dialog|(_, result)->bool
+        {
+            return result != Dialog.BtnOk or view.goToSampleFrame(sampleFrameAddress(dialog.text()))
+        }
+
+        return dialog
+    }
+
+    mtd promptGoToSampleFrame()
+    {
+        if .surface and .canGoToSampleFrame()
+        {
+            discard .createSampleFrameDialog().doModal()
+        }
+    }
+
     // Edits the viewport independently of the transport, keeping the opening playhead as the
     // origin of any relative address entered while the recording is playing.
     mtd createWaveformRangeDialog()->{dialog: *FormDlg, start: *EditBox, end: *EditBox}
@@ -1542,6 +1610,7 @@ impl Panel
         entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
         entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
         entries.add(Sound.texts().cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.sound.goToTime")
+        entries.add(strings.cmd_GoToSampleFrame, .GoTo, func|view = me|() { view.promptGoToSampleFrame() }, disabled: not .canGoToSampleFrame(), bindId: "scope.sound.goToSampleFrame")
         if .waveform.canSeparate
         {
             entries.add(.waveform.channelCommand(), .AudioTracks, func|view = me|() { view.waveform.toggleChannels() }, bindId: "scope.sound.waveformChannels")
@@ -1861,6 +1930,15 @@ impl Panel
             catch .voice.stop()
             {
                 return
+            }
+
+            // A seek may have parked a voice whose buffers were never started.
+            if .voice.playbackSampleFrame() != 0
+            {
+                catch .voice.seekSampleFrame(0)
+                {
+                    return
+                }
             }
         }
 

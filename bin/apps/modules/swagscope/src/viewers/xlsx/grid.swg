@@ -614,6 +614,77 @@ impl Grid
         return {}
     }
 
+    private func formulaPreview(text: string)->String
+    {
+        var end = Math.min(text.count, 2048_u64)
+        while end and end < text.count and (text[end] & 0xC0) == 0x80
+        {
+            end -= 1
+        }
+
+        return end == text.count ? String.from(text) : Format.toString("%…", text[until end])
+    }
+
+    mtd selectedFormulaCell()->maybe *const Cell
+    {
+        if .hasSelection
+        {
+            let cell = .sheet!.cellAt(.selected)
+            if cell and cell.formulaCache != .None
+            {
+                return cell
+            }
+        }
+
+        return null
+    }
+
+    mtd showSelectedFormula()
+    {
+        let cell = .selectedFormulaCell()
+        if not cell
+        {
+            return
+        }
+
+        var formula: String
+        var message = String.from(texts().ui_FormulaSourceUnavailable)
+        if cell.formula.count
+        {
+            formula = "="
+            formula += cell.formula
+            message  = formulaPreview(formula)
+        }
+
+        message += "\n\n"
+        if cell.formulaCache == .Missing
+        {
+            message += texts().ui_NoSavedFormulaValue
+        }
+        else if not cell.text.count
+        {
+            message += texts().ui_EmptySavedFormulaValue
+        }
+        else
+        {
+            message += Format.toString(texts().ui_SavedFormulaValue, formulaPreview(cell.text))
+        }
+
+        const CopyFormulaAction = "scope.xlsx.formula.copy"
+        let title   = Format.toString("% · %", texts().ui_InspectFormula, .selected.label())
+        let dialog = MessageDlg.create(unwrap .surface, message, {title: title})
+        if not formula.isEmpty()
+        {
+            dialog.addButton(texts().ui_CopyFormula, CopyFormulaAction)
+        }
+
+        dialog.surface!.cancelButton = dialog.addButton(Gui.strings().dlg_Close, Dialog.BtnOk, true)
+        if dialog.doModal() == CopyFormulaAction
+        {
+            Clipboard.setString(formula)
+        }
+    }
+
     internal mtd copy()
     {
         if .hasSelection

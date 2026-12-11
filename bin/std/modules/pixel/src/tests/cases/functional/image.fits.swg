@@ -90,6 +90,29 @@ func fitsBytes(cards: [..] const string, samples: [..] const u8)->Array!{u8}
     Swag.require((blank & 0x7F80_0000) == 0x7F80_0000 and (blank & 0x007F_FFFF) != 0)
 }
 
+// Preview samples use the finite physical range and leave the ordinary scientific reading unchanged.
+#test
+{
+    const Cards: [5] string = ["SIMPLE  = T", "BITPIX  = -32", "NAXIS   = 1", "NAXIS1  = 5", "END"]
+    const Samples: [20] u8 = [0xFF, 0x7F, 0xFF, 0xFF, 0, 0, 0, 0, 0x7F, 0x7F, 0xFF, 0xFF,
+                              0x7F, 0xC0, 0, 0, 0x7F, 0x80, 0, 0]
+    let bytes = fitsBytes(Cards, Samples)
+    let raw   = expect Image.decode("physical.fits", bytes.toSlice())
+    let view  = expect Image.decode("display.fits", bytes.toSlice(), {useFitsDisplayRange: true})
+    let words = cast([*] const u32, raw.pixels.storage())
+    Swag.require(words[0] == 0xFF7F_FFFF and words[2] == 0x7F7F_FFFF and words[3] == 0x7FC0_0000 and words[4] == 0x7F80_0000)
+    assertImage(view, 5, 1, .GrayF32)
+    let pixels = cast([*] const f32, view.pixels.storage())
+    Swag.require(pixels[0] == 0 and pixels[1] == 0.5 and pixels[2] == 1 and pixels[3] == 0 and pixels[4] == 0)
+    var low, high: f32
+    Swag.require(not Fits.readDisplayRange(raw.metadata.toSlice(), ref low, ref high))
+    Swag.require(Fits.readDisplayRange(view.metadata.toSlice(), ref low, ref high))
+    Swag.require(low == -Swag.F32.Max and high == Swag.F32.Max)
+
+    let untagged = expect Image.decode("display.fits", bytes.toSlice(), {useFitsDisplayRange: true, decodeMetadata: false})
+    Swag.require(untagged.metadata.isEmpty() and Slice.equals(untagged.pixels.toSlice(), view.pixels.toSlice()))
+}
+
 // Floating-point data uses IEEE big-endian words.
 #test
 {

@@ -8,7 +8,7 @@ using Core, Core.Errors, Core.Math
 internal const CardBytes        = 80_u64
 private const BlockBytes        = 2880_u64
 private const MaxHeaderBytes    = 256 * BlockBytes
-private const MetadataSignature = 0x5354_4946_u32     // FITS
+internal const MetadataSignature = 0x5354_4946_u32     // FITS
 internal const MaxAxes          = 999
 
 private enum Field

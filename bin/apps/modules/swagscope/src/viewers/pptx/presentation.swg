@@ -141,7 +141,7 @@ private func previewSlideSize(presentation: string)->Math.Point
 // The bounded reader does not resolve layout or master themes, or paint unsupported backgrounds.
 private func previewHasUnresolvedStyle(source: string)->bool
 {
-    var scan = Package.Scanner.create(source)
+    var scan         = Package.Scanner.create(source)
     var token: Package.Token
     var inBackground = false
     while scan.next(ref token)
@@ -289,6 +289,11 @@ impl Presentation
     // Reads slide canvases without evaluating actions, links or embedded objects.
     func load(fileName: string)->Presentation fail
     {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
         let archive = try Archive.Zip.load(fileName)
         let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
         let source  = try parts.text("ppt/presentation.xml")
@@ -316,6 +321,11 @@ impl Presentation
         var backgrounds: ThemeBackgroundCache
         for slide in order
         {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
             let page = try SlidePage.load(ref parts, slide.path, result.width, ref backgrounds)
             textBytes += page.notesHtml.count
             for shape in page.shapes
@@ -337,6 +347,11 @@ impl Presentation
             {
                 fail Errors.OverflowError{texts().err_TooLarge}
             }
+        }
+
+        if Swag.isCancelled()
+        {
+            return {}
         }
 
         result.properties = Package.DocumentProperties.read(fileName, ref archive)

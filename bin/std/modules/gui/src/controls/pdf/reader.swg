@@ -76,10 +76,13 @@ impl Reader
     mtd const metadata()->Metadata => .documentMetadata
 
     // Returns the catalog's owned XMP packet without decoding page contents.
+    //
     // An absent packet returns an empty array. A present stream is decoded to its original XML bytes.
-    mtd loadXmpPacket()->Array!{u8} fail
+    // When `maxBytes` is supplied, the stored and decoded bytes must fit that limit and the stream
+    // may be unfiltered or use a single Flate filter.
+    mtd loadXmpPacket(maxBytes = Swag.U64.Max)->Array!{u8} fail
     {
-        return try readXmpPacket(ref .parser)
+        return try readXmpPacket(ref .parser, maxBytes)
     }
 
     // Returns the owned base URI for relative link targets, or an empty string if none is set.

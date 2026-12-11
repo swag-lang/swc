@@ -121,6 +121,41 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(merged.width == 434 and merged.height == 40)
 }
 
+// Formula source, a missing cache, and a cached value can vary independently.
+#test
+{
+    let source = """
+                 <worksheet><sheetData>
+                   <row r='1'>
+                     <c r='A1'><v>2</v></c>
+                     <c r='B1'><f>A1+1</f><v>3</v></c>
+                     <c r='C1'><f>B1+1</f></c>
+                     <c r='D1'><f t='shared' si='4'/><v>5</v></c>
+                     <c r='E1' t='str'><f>IF(A1,"","abc")</f><v/></c>
+                   </row>
+                 </sheetData></worksheet>
+                 """
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+
+    grid.selectAddress({0, 0})
+    Swag.require(not grid.selectedFormulaCell())
+    grid.selectAddress({0, 1})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and grid.selectedFormulaCell()!.formula == "A1+1")
+    Swag.require(grid.selectedText() == "3")
+    grid.selectAddress({0, 2})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Missing and grid.selectedText() == "=B1+1")
+    grid.selectAddress({0, 3})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and not grid.selectedFormulaCell()!.formula.count)
+    Swag.require(grid.selectedText() == "5")
+    grid.selectAddress({0, 4})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and not grid.selectedText().count)
+}
+
 // A rectangular selection retains its anchor and copies the visible grid in row order.
 #test
 {
@@ -185,6 +220,50 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(not window.lens.isOpen())
     let grid = unwrap panel.grid
     Swag.require(grid.sheet!.name == "Dates & time" and grid.selected.label() == "B2")
+}
+
+// Named references keep worksheet scope, select the entire visible rectangle, and reject expressions.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.geometry.xlsx"), false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    panel.showSheet(0)
+    panel.workbook.definedNames = Xlsx.readDefinedNames(#raw """
+        <workbook><definedNames>
+            <definedName name="amount" localSheetId="0">'Reading room budget'!$B$3</definedName>
+            <definedName name="amount">'Dates &amp; time'!$B$2</definedName>
+            <definedName name="block">='Reading room budget'!$B$3:$D$4</definedName>
+            <definedName name="constant">1</definedName>
+            <definedName name="relative">'Reading room budget'!B3</definedName>
+            <definedName name="far">'Reading room budget'!$Z$99</definedName>
+            <definedName name="noncontiguous">'Reading room budget'!$B$3,$D$4</definedName>
+            <definedName name="hiddenRecord">'Reading room budget'!$B$5</definedName>
+        </definedNames></workbook>""")
+
+    let local = expect panel.definedCellDestination("AMOUNT")
+    Swag.require(local.sheet == 0 and local.first.label() == "B3" and local.name == "amount")
+    let workbookName = expect panel.definedCellDestination("'DATES & time'!amount")
+    Swag.require(workbookName.sheet == 1 and workbookName.first.label() == "B2")
+    for name in ["constant", "relative", "far", "noncontiguous", "hiddenRecord", "unknown"]
+    {
+        var error: Swag.Error
+        discard catch panel.definedCellDestination(name) into error
+        Swag.require(error.value() is Errors.InvalidFormatError)
+    }
+
+    host.keyPress(.G, .Control)
+    window.lens.setQuery(":block")
+    host.finishAnimations()
+    Swag.require(window.lens.results.sections.count == 1)
+    let section = unwrap window.lens.results.sections[0]
+    Swag.require(section.entries.count == 1)
+    host.keyPress(.Return)
+    host.finishAnimations()
+    let grid = unwrap panel.grid
+    Swag.require(grid.hasRectangle() and
+                 grid.selection.first.label() == "B3" and
+                 grid.selection.last.label() == "D4")
 }
 
 // The primary saved view restores both its scroll origin and its active rectangle.

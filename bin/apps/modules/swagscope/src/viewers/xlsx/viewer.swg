@@ -518,14 +518,11 @@ private impl Panel
         .grid?.selectAddress(address)
     }
 
-    // Resolves a local or worksheet-qualified A1 address from the lens.
-    internal mtd const cellDestination(query: string)->{sheet: u64, address: Address, qualified: bool} fail
+    mtd const cellQualifier(query: string)->{sheet: u64, address: string, qualified: bool} fail
     {
-        var result: #returntype
         let text      = Latin1.trim(query)
         let delimiter = Utf8.lastIndexOf(text, '!'_rune)
-        var address   = text
-        result.sheet = .sheet
+        var result: #returntype = {sheet: .sheet, address: text, qualified: false}
         if delimiter != Swag.U64.Max
         {
             let name = try decodeWorksheetName(text[until delimiter])
@@ -537,7 +534,7 @@ private impl Panel
             }
 
             result.qualified = true
-            address = text[delimiter + 1 to]
+            result.address   = text[delimiter + 1 to]
         }
 
         if result.sheet >= .workbook.sheets.count
@@ -545,6 +542,11 @@ private impl Panel
             fail Errors.InvalidFormatError{}
         }
 
+        return result
+    }
+
+    mtd const parseCellAddress(address: string)->Address fail
+    {
         var cleaned: String
         var sawRow = false
         for byte, index in address
@@ -568,8 +570,75 @@ private impl Panel
             cleaned += Latin1.toUpper(byte)
         }
 
-        result.address = try Address.parse(cleaned)
-        return result
+        return try Address.parse(cleaned)
+    }
+
+    // Resolves a local or worksheet-qualified A1 address.
+    internal mtd const cellDestination(query: string)->{sheet: u64, address: Address, qualified: bool} fail
+    {
+        let target = try .cellQualifier(query)
+        return {sheet: target.sheet, address: try .parseCellAddress(target.address), qualified: target.qualified}
+    }
+
+    mtd const parseAbsoluteCellAddress(text: string)->Address fail
+    {
+        if not Utf8.startsWith(text, "$") or Utf8.indexOf(text, '$'_rune, 1_u64) == Swag.U64.Max
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        return try .parseCellAddress(text)
+    }
+
+    // A named range only selects addresses that retain bounds in the current grid projection.
+    mtd const namedEndpointVisible(sheet: *const Sheet, address: Address)->bool
+    {
+        let column = sheet.columns[address.column]
+        let index  = sheet.findRow(address.row)
+        let row    = index < sheet.rows.count and sheet.rows[index].index == address.row ? ref sheet.rows[index] : null
+        let height = row ? row.height : sheet.defaultRowHeight
+        return (.showHiddenRanges or
+                (not column.hidden and
+                 column.width > 0 and
+                 (not row or not row.hidden) and
+                 height > 0)) and
+               sheet.acceptsFilteredRow(address.row, row)
+    }
+
+    // Resolves a saved worksheet-qualified absolute cell or rectangle without evaluating names.
+    internal mtd const definedCellDestination(query: string)->{sheet: u64, first: Address, last: Address, name: string} fail
+    {
+        let queryScope = try .cellQualifier(query)
+        let name       = definedName(.workbook.definedNames.toSlice(), queryScope.address, queryScope.sheet)
+        if not name
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        let value     = name.value.toString()
+        let reference = Utf8.startsWith(value, "=") ? value[1 to] : value
+        let target    = try .cellQualifier(reference)
+        if not target.qualified
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        let colon = Utf8.indexOf(target.address, ':'_rune)
+        let first = try .parseAbsoluteCellAddress(target.address[until Math.min(colon, target.address.count)])
+        let last  = colon == Swag.U64.Max ? first : try .parseAbsoluteCellAddress(target.address[colon + 1 to])
+        let sheet = ref .workbook.sheets[target.sheet]
+        if sheet.chartSheet or
+           last.row < first.row or
+           last.column < first.column or
+           last.row >= sheet.rowCount or
+           last.column >= sheet.columns.count or
+           not .namedEndpointVisible(sheet, first) or
+           not .namedEndpointVisible(sheet, last)
+        {
+            fail Errors.InvalidFormatError{}
+        }
+
+        return {sheet: target.sheet, first: first, last: last, name: name.name.toString()}
     }
 
     internal mtd setPivotGroup(sheetIndex, pivotIndex: u64, group: u32)
@@ -738,7 +807,40 @@ private impl Panel
     {
         if entries.results.prefix == .Line
         {
-            let target  = catch .cellDestination(entries.query.toString()) { return; }
+            let query  = entries.query.toString()
+            let target = catch .cellDestination(query)
+            {
+                let named = catch .definedCellDestination(query) { return; }
+                let first = named.first
+                let last  = named.last
+                let index = named.sheet
+                var label = first.label()
+                let range = first.row != last.row or first.column != last.column
+                if range
+                {
+                    label += Format.toString(":%", last.label())
+                }
+
+                let title = Format.toString(texts().ui_GoToDefinedName, named.name, .workbook.sheets[index].name, label)
+                if let entry = entries.add(title,
+                                           .GoTo,
+                                           func|view = me, first, last, index, range|()
+                                           {
+                                               view.showSheet(index)
+                                               view.revealCell(first)
+                                               if range
+                                               {
+                                                   view.grid?.selectAddress(last, reveal: false, extend: true)
+                                               }
+                                           },
+                                           answered: true)
+                {
+                    entry.lead = label
+                }
+
+                return
+            }
+
             let address = target.address
             let index   = target.sheet
             let label   = address.label()
@@ -777,6 +879,11 @@ private impl Panel
             if .grid.hasSelection and .workbook.sheets[.sheet].noteAt(.grid.selected)
             {
                 entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
+            }
+
+            if .grid.selectedFormulaCell()
+            {
+                entries.add(texts().ui_InspectFormula, .File, func|view = me|() { view.grid?.showSelectedFormula() })
             }
 
             if .grid.hasSelection and .workbook.sheets[.sheet].hyperlinkAt(.grid.selected)

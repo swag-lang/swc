@@ -26,7 +26,7 @@ enum CrossReferenceFormat
     Stream           // Writes a compact binary cross-reference stream.
 }
 
-internal func readXmpPacket(parser: *PdfParser)->Array!{u8} fail
+internal func readXmpPacket(parser: *PdfParser, maxBytes = Swag.U64.Max)->Array!{u8} fail
 {
     let id = parser.dict(parser.catalogId, "Metadata")
     if id == InvalidNode or
@@ -36,7 +36,7 @@ internal func readXmpPacket(parser: *PdfParser)->Array!{u8} fail
         return {}
     }
 
-    return try parser.decodeStream(id)
+    return try parser.decodeStream(id, maxOutputSize: maxBytes)
 }
 
 // Owns an editable PDF document.

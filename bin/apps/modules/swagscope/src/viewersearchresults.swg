@@ -59,6 +59,7 @@ struct ViewerSearchResults
     late
     {
         window:       *ViewerWindow
+        overview:     *ViewerSearchOverview
         list:         *ListCtrl
         contextLabel: *Label
     }
@@ -83,8 +84,10 @@ impl ViewerSearchResults
     func create(window: *ViewerWindow)->*ViewerSearchResults
     {
         let pane = Wnd.create!{ViewerSearchResults}(window.searchBar, {}, "scope.search.results.pane")
-        pane.window = window
-        pane.backgroundStyle = .Transparent
+        pane.window             = window
+        pane.backgroundStyle    = .Transparent
+        pane.overview           = ViewerSearchOverview.create(pane)
+        pane.overview.sigChoose += func|pane|(_, row) { pane.activate(row) }
         with pane.list = ListCtrl.createMultiColumns(pane, {}, "scope.search.results.list")
         {
             .dockStyle       = .Center
@@ -179,6 +182,7 @@ impl ViewerSearchResults
     mtd retranslate()
     {
         let texts = appStrings()
+        .overview.toolTip = texts.ui_SearchResultOverview
         .list.header.itemAt(0).name.set(texts.ui_SearchResultLine)
         .list.header.itemAt(1).name.set(texts.ui_SearchResultOffset)
         .list.header.itemAt(2).name.set(texts.ui_SearchResultText)
@@ -197,11 +201,12 @@ impl ViewerSearchResults
             return 0
         }
 
-        let metrics = .themeMetrics()
-        let count   = Math.clamp(.list.lineCount(), 1, VisibleRows)
-        let height  = metrics.header_Height + 2 * metrics.list_Padding + count * .list.lineHeight()
-        let context = .contextLabel.isLocallyVisible() ? ContextLines * metrics.label_Height : 0
-        return Math.min(height + context, available)
+        let metrics  = .themeMetrics()
+        let count    = Math.clamp(.list.lineCount(), 1, VisibleRows)
+        let height   = metrics.header_Height + 2 * metrics.list_Padding + count * .list.lineHeight()
+        let context  = .contextLabel.isLocallyVisible() ? ContextLines * metrics.label_Height : 0
+        let overview = .overview.isLocallyVisible() ? metrics.label_Height : 0
+        return Math.min(height + context + overview, available)
     }
 
     mtd arrange(rect: Math.Rectangle)
@@ -248,6 +253,7 @@ impl ViewerSearchResults
         {
             .clearRows()
             .list.setVirtualCount(count)
+            .overview.setMatches(.version.size(), .window.searchByteRange, .window.searchMatches.toSlice())
         }
 
         if index < count
@@ -256,6 +262,7 @@ impl ViewerSearchResults
             .list.selectLine(cast(u32, index))
         }
 
+        .overview.select(index < count ? .window.searchMatches[index].offset : Swag.U64.Max)
         .schedule()
     }
 
@@ -438,6 +445,7 @@ impl ViewerSearchResults
         }
 
         .clearContext()
+        .overview.clear()
         .list.setVirtualCount(0)
         .schedule()
     }

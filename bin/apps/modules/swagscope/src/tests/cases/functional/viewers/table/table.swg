@@ -591,3 +591,100 @@ using Core, Pixel, Gui, Viewers
 
     Swag.require(view.list.focusIndex == 2 and host.autoHandled)
 }
+
+// The first decoded record survives both interpretations, including quoting and ragged rows.
+#test
+{
+    var document = expect Table.parseDocument("\"first,row\",9\r\nother,20,extra", ',')
+    Swag.require(document.firstRecordIsHeader and document.rows.count == 1 and document.columns.count == 3)
+    Swag.require(document.columns[0] == "first,row" and document.generatedColumns.count == 1)
+
+    Swag.require(document.setFirstRecordAsHeader(false))
+    Swag.require(document.rows.count == 2 and document.generatedColumns.count == 3)
+    Swag.require(document.cell(document.rows[0], 0) == "first,row" and document.cell(document.rows[0], 2) == "")
+    Swag.require(document.cell(document.rows[1], 2) == "extra")
+    Swag.require(not document.setFirstRecordAsHeader(false))
+
+    Swag.require(document.setFirstRecordAsHeader(true))
+    Swag.require(document.rows.count == 1 and document.columns[0] == "first,row" and document.columns[1] == "9")
+    Swag.require(document.generatedColumns.count == 1 and document.generatedColumns[0] == 2)
+}
+
+// The lens switches the projection, refreshes inference and keeps focus on the same sorted record.
+#test
+{
+    Table.registerTexts(ref g_App)
+    var document = expect Table.parseDocument("10,unknown\n20,4\n5,2", ',')
+    var host: Testing.HeadlessHost
+    host.setup(760, 480)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+    view.sortBy(0)
+    view.sortBy(0)
+    view.list.setFocusedIndex(0)
+    view.profileColumns()
+    Swag.require(view.list.focusIndex == 0 and view.kinds[1] == .Integer and view.profiles.count == 2)
+
+    var results: Lens.Results
+    var entries = Viewer.LensEntries.create(ref results, "Table", host.theme)
+    view.describeLens(ref entries)
+    var invoked = false
+    for ref entry in results.sections[0]!.entries where entry.title == Table.texts().ui_FirstRecordAsData
+    {
+        Swag.require(not entry.disabled)
+        entry.run!()
+        invoked = true
+    }
+
+    Swag.require(invoked and not view.document.firstRecordIsHeader and view.document.rows.count == 3)
+    Swag.require(view.document.columns[0] == "Column 1" and view.kinds[1] == .Text and view.profiles.isEmpty())
+    Swag.require(view.descending and view.columnText(0) == "20\n10\n5")
+    Swag.require(view.selectionText() == "20\t4\n")
+
+    var matches: Array!{Viewer.SearchMatch}
+    view.collectMatches("unknown", {}, ref matches)
+    Swag.require(matches.count == 1)
+    view.setFirstRecordAsHeader(true)
+    Swag.require(view.document.firstRecordIsHeader and view.document.rows.count == 2 and view.kinds[1] == .Integer)
+    Swag.require(view.descending and view.columnText(0) == "20\n5" and view.selectionText() == "20\t4\n")
+    matches.clear()
+    view.collectMatches("unknown", {}, ref matches)
+    Swag.require(matches.isEmpty())
+}
+
+// The vertical scrollbar leaves the last field visible in a wide list. A narrow list reaches
+// the same field through its horizontal range, and widening clears that offset.
+#test
+{
+    Table.registerTexts(ref g_App)
+    var source: String = "A,B,C,D,E,F,G,H,I,J,K,total\n"
+    for row in 50
+    {
+        source += Format.toString("1,2,3,4,5,6,7,8,9,10,11,%.25\n", row)
+    }
+
+    var document = expect Table.parseDocument(source, ',')
+    var host: Testing.HeadlessHost
+    host.setup(1500, 580)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+    view.resize(1500, 580)
+    let list = view.list
+    let scroll = list.scrollWnd
+    let body = list.listView
+    let last = cast(u32, view.document.columns.count - 1)
+    Swag.require(scroll.scrollSize.y > body.position.height)
+    Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0)
+    Swag.require(list.cellTextRect(0, last).right() <= body.position.width)
+
+    view.resize(740, 580)
+    Swag.require(scroll.scrollSize.x > body.position.width)
+    scroll.setScrollPos(scroll.scrollSize.x, 0)
+    Swag.require(scroll.scrollPosition().x > 0 and list.header.scrollPos.x == scroll.scrollPosition().x)
+    let lastText = list.cellTextRect(0, last)
+    Swag.require(lastText.x >= 0 and lastText.right() <= body.position.width)
+
+    view.resize(1500, 580)
+    view.sortBy(last)
+    view.sortBy(last)
+    Swag.require(scroll.scrollSize.x <= body.position.width and scroll.scrollPosition().x == 0 and list.header.scrollPos.x == 0)
+    Swag.require(list.cellTextRect(0, last).right() <= body.position.width and view.columnText(last).startsWith("49.25"))
+}

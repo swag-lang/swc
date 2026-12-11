@@ -44,6 +44,9 @@ using Core, Pixel
     let image  = expect HtmlView.renderFixedImage(markup, {80, 60}, {38, 22, 24, 16}, 2)
     Swag.require(image.pixelColor(20, 12) == Color.fromRgb(33, 106, 86))
     Swag.require(image.pixelColor(0, 0) == Color.fromArgb(Argb.White))
+    let transparent = expect HtmlView.renderFixedImage(markup, {80, 60}, {38, 22, 24, 16}, 2, paper: Color{})
+    Swag.require(transparent.pixelColor(0, 0).a == 0)
+    Swag.require(transparent.pixelColor(20, 12) == Color.fromRgb(33, 106, 86))
 }
 
 #test

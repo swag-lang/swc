@@ -9,6 +9,7 @@ embeddedPreview Aperçu intégré
 sensorPreview Aperçu du capteur
 halfResolution Demi-résolution
 sourceOrientation Orientation source
+fitsDisplayRange Plage d’affichage linéaire
 codec       Codec vidéo
 dimensions  Dimensions
 displaySize Taille d'affichage

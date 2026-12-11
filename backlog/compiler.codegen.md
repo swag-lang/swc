@@ -30,8 +30,21 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   largest WebP job (`vp8ParseResiduals`) took 3.376 s (4.96%). The longest Pixel slice was
   lossless JPEG `LosslessFrame.reconstructCanonSmall` at 22.864 s (33.62%). In the four-worker
   control the largest WebP job took 1.455 s and the largest Pixel job took 6.257 s.
-- Next: attribute the Canon job’s time to its lowering and optimization passes, then measure
-  a bounded change against the same Pixel build and lossless JPEG fixtures.
+- Evidence: outlining the first Canon sRAW sample group reduces the body to 8.722 s across
+  two slices in the matched 16-worker build. Its helper takes 3.017 s. The job trace covers
+  all 12,096 jobs over 64 s of Pixel module time. The real EOS 40D sample and RGB output match
+  exactly, with no resolved difference in paired Release timing.
+- Evidence: splitting the Canon Bayer row start reduces the longest body from 152,338
+  to 77,687 bytes and isolated one-worker DevMode emission CPU from 2,693 to 859 ms.
+  The helper takes up to 557 ms. EOS 350D and 5D Mark II samples match the independent
+  decoder, and the paired Release timings overlap the repeated controls.
+- Evidence: splitting the Sony Bayer row start reduces the longest body from 148,914
+  to 75,297 bytes and isolated one-worker DevMode emission CPU from 2,592 to 797 ms.
+  The helper takes 595 ms. The 140 Sony A7 IV tiles match an independent decoder,
+  and the distinct-table fixture verifies the other specialization.
+- Next: repeat the complete 16-worker profile with both Bayer splits. Before them, Canon
+  Bayer had the longest job (18.792 s), followed by Sony Bayer at 18.203 s and 16.989 s.
+  Sixteen jobs exceeded one tenth of Pixel module time on that run.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
@@ -70,9 +83,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   direct filters execute 5.84% fewer instructions, make 15,291,400 fewer explicit scalar
   frame accesses, and save or restore registers 13,415,216 fewer times. Five other profiles
   improve and six decoded plane digests match.
+- Evidence: HEVC reuses the two four-sample block indices for boundary strength, motion
+  and QP. The 1080p Main control executes 20.14 million fewer instructions and removes
+  3.05 million direct frame accesses and 3.24 million register saves and restores across
+  the two affected functions. With both variants built at the same path, simulated L1
+  instruction misses decrease on the 8-, 10- and 12-bit controls. The decoded planes match
+  across all checked profiles, and paired CPU timings overlap the repeated control.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  and boundary-strength checks, and compare the ABI cost of the remaining H.264 wrapper
-  and its interpolation call.
+  check, and compare the ABI cost of the remaining H.264 wrapper and its interpolation call.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -93,6 +111,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `decodeFour` executes about 1.35 million fewer instructions and makes 1.92–1.93 million
   fewer frame accesses at the same code size. The default 128 KiB path and `decodePairs`
   retain their measured instruction counts.
+- Evidence: post-allocation folding turns adjacent dword loads, subtracts and stores into a
+  single update to a known local slot when the result register is dead. On the two short-block
+  inputs this removes 4.17–4.19 million decoder instructions with exact output and identical
+  `decodePairs` counts. Five real-data short-block inputs also execute fewer instructions.
+  Native timings, including the immediate reload control, overlap the repeated baseline.
 - Next: prove disjointness for the carried dword through initialization and one inner loop,
   retaining four independent lookup chains. A uniform-table specialization uses 67% of
   baseline CPU time on the 32-symbol control, but none of 4,341 `decodeFour` calls across
@@ -279,6 +302,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   median CPU time across three alpha distributions. The packed path and scalar tail agree
   across all alpha pairs and exact half-byte ties. A general prepared word/dword control
   uses 39–86% of scalar CPU time for two uses and 27–71% for three, including preparation.
+- Evidence: SILK selects its spectral codebook tables once before the coefficient loop.
+  `decodeNlsf` and its two getters execute 22.1% fewer instructions on the Opus fixtures
+  with identical PCM. Timings of the complete decoder overlap the repeated control.
+  Precomputed reciprocals reach parity with cold tables at their observed alignment.
 - Next: define runtime per-lane and general 64-bit division, with explicit fallbacks where
   a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
@@ -300,6 +327,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   full-band IDCT prototype folded eleven constant loads into RIP-relative `vpdpwssd`
   operands in ELF and PE. It uses 300 instructions versus 322 for the existing AVX2 body,
   and 256 block outputs match. Normalized CPU timing changes direction across pinned cores.
+- Evidence: the SILK LPC synthesis experiment replaces two multiply-add and addition pairs
+  with VNNI accumulation. Dispatching once per frame preserves the masked decoder's kernel
+  instruction and stack counts, at a cost of 3,970 cloned code bytes. Seven PCM outputs match
+  with the feature enabled and masked. The paired decoder CPU timings overlap the controls.
 - Next: measure a dispatch with less caller pressure on a real workload. Compare the packed
   pair, SAD and constant-memory forms before selecting the default path.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline

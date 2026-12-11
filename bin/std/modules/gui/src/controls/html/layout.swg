@@ -122,6 +122,24 @@ impl HtmlLayout
 
     mtd const inlineText(item: *const HtmlInlineItem)->string => .textPool.toString()[item.textStart until item.textStart + item.textCount]
 
+    // Reports whether a box is drawn in the coordinates of a viewport-fixed ancestor.
+    mtd const isViewportFixed(box: u32)->bool
+    {
+        var walk = box
+        while walk != HtmlNoNode
+        {
+            let target = .constBox(walk)
+            if target.viewportFixed
+            {
+                return true
+            }
+
+            walk = target.parent
+        }
+
+        return false
+    }
+
     // Breaks ordinary flow at laid-out line boundaries; complex or oversized content stays in flow.
     mtd paginate(pageWidth, pageHeight: f32)->bool
     {
@@ -503,7 +521,8 @@ impl HtmlLayout
 
         let styleIndex = .styleIndexOf(node)
         let style      = ref .styles[styleIndex]
-        if style.display == .None
+        if style.display == .None or
+           (style.display == .TableColumnGroup and .boxes[parentBox].kind == .Table)
         {
             return
         }
@@ -1694,7 +1713,7 @@ impl HtmlLayout
 impl HtmlLayout
 {
     // Lays the whole document out inside a viewport.
-    mtd layout(width, height: f32)
+    mtd layout(width, height: f32, anchorFixed = false)
     {
         if .root == HtmlNoNode
         {
@@ -1741,36 +1760,46 @@ impl HtmlLayout
         // Everything that left the flow is placed here, against boxes whose rectangles are final.
         .placeOutOfFlow()
 
-        let paintBounds = .computePaintBounds(.root)
+        let paintBounds = .computePaintBounds(.root, anchorFixed)
         .documentWidth  = Math.max(.viewport.x, Math.ceil(paintBounds.right()))
         .documentHeight = Math.max(contentHeight, paintBounds.bottom())
     }
 
     // Records the complete visible extent of every subtree. A parent with visible overflow can
     // leave the viewport before a tall image or positioned descendant that escapes it does.
-    private mtd computePaintBounds(box: u32)->Math.Rectangle
+    private mtd computePaintBounds(box: u32, anchorFixed: bool)->Math.Rectangle
     {
-        var result  = .boxes[box].rect
-        let style   = ref .styles[.boxes[box].style]
+        let target  = ref .boxes[box]
+        var result  = target.rect
+        let style   = ref .styles[target.style]
         let expands = style.overflowX == .Visible and style.overflowY == .Visible
 
-        let children = .boxes[box].children
-        for child in children
+        target.viewportFixed      = anchorFixed and style.position == .Fixed
+        target.hasFixedDescendant = false
+
+        // A fixed box can reset the coordinates through unclipped ancestors. Escaping an
+        // ancestor's clip needs a separate painting pass and is kept outside this path.
+        let anchorChildren = anchorFixed and expands
+        for child in target.children
         {
-            let childBounds = .computePaintBounds(child)
-            if expands
+            let childBounds = .computePaintBounds(child, anchorChildren)
+            let placed      = ref .boxes[child]
+            target.hasFixedDescendant = target.hasFixedDescendant or placed.viewportFixed or placed.hasFixedDescendant
+            if expands and not placed.viewportFixed
             {
                 result.combine(childBounds)
             }
         }
 
         var inlineRight = result.right()
-        for ref item in .boxes[box].items
+        for ref item in target.items
         {
             if item.box != HtmlNoNode
             {
-                let childBounds = .computePaintBounds(item.box)
-                if expands
+                let childBounds = .computePaintBounds(item.box, anchorChildren)
+                let placed      = ref .boxes[item.box]
+                target.hasFixedDescendant = target.hasFixedDescendant or placed.viewportFixed or placed.hasFixedDescendant
+                if expands and not placed.viewportFixed
                 {
                     result.combine(childBounds)
                 }
@@ -3608,7 +3637,69 @@ private impl HtmlLayout
         return Math.clamp(value, 1_u64, 64_u64)
     }
 
-    // Lays a table out, sizing its columns from what their cells need.
+    mtd appendTableColumn(hints: *Array!{HtmlLength}, node: u32, width: HtmlLength, count: u64)
+    {
+        let parsed = catch StrConv.toU64(.document.attribute(node, "span")) orelse 1_u64
+        let span   = Math.min(Math.max(parsed, 1), count - hints.count)
+        let hint   = Math.isFinite(width.value) ? width : HtmlLength{}
+        for span
+        {
+            hints.add(hint)
+        }
+    }
+
+    // Columns contribute sizing metadata in document order. A group can supply its own
+    // span or a default width for the columns it contains.
+    mtd tableColumnHints(box: u32, count: u64)->Array!{HtmlLength}
+    {
+        var result: #returntype
+        let table = .boxes[box].node
+        if table != HtmlNoNode
+        {
+            for node in .document.children(table)
+            {
+                let tag = .document.constNode(node).tag
+                if result.count >= count or (tag != .Col and tag != .ColGroup)
+                {
+                    continue
+                }
+
+                let style = ref .styles[.styleIndexOf(node)]
+                if style.display != .TableColumnGroup
+                {
+                    continue
+                }
+
+                if tag == .Col
+                {
+                    .appendTableColumn(ref result, node, style.width, count)
+                    continue
+                }
+
+                var hasColumns = false
+                for child in .document.children(node) where .document.constNode(child).tag == .Col
+                {
+                    hasColumns = true
+                    let column = ref .styles[.styleIndexOf(child)]
+                    if column.display == .TableColumnGroup
+                    {
+                        let width = column.width.isAuto() or column.width.isNone() ? style.width : column.width
+                        .appendTableColumn(ref result, child, width, count)
+                    }
+                }
+
+                if not hasColumns
+                {
+                    .appendTableColumn(ref result, node, style.width, count)
+                }
+            }
+        }
+
+        result.resize(count)
+        return result
+    }
+
+    // Lays a table out using its column hints and the intrinsic sizes of its cells.
     mtd layoutTable(box: u32, contentX, contentY, contentWidth: f32, containing: HtmlContainingBlock)->f32
     {
         let rows = .flowChildren(box, contentX, contentY)
@@ -3696,6 +3787,13 @@ private impl HtmlLayout
         minimums.resize(columns)
         maximums.resize(columns)
 
+        let hints = .tableColumnHints(box, columns)
+        for index in columns where hints[index].kind == .Pixels
+        {
+            minimums[index] = Math.max(hints[index].value, 0)
+            maximums[index] = minimums[index]
+        }
+
         var placementIndex = 0_u64
         for row in rows where .boxes[row].kind == .TableRow
         {
@@ -3726,24 +3824,63 @@ private impl HtmlLayout
             }
         }
 
-        var wanted = 0.0_f32
-        var floor  = 0.0_f32
+        let available    = cast(f64, contentWidth)
+        var floor        = 0.0_f32
+        var percentCount = 0_u64
+        var percentNeed  = 0.0_f64
+        for index in columns
+        {
+            floor += minimums[index]
+            if hints[index].kind == .Percent and hints[index].value > 0
+            {
+                percentCount += 1
+                percentNeed  += Math.max(cast(f64, hints[index].value) * available - cast(f64, minimums[index]), 0)
+            }
+        }
+
+        // Percentage hints draw from the space above all the columns' intrinsic floors.
+        // Oversubscribed percentages share that space instead of forcing an avoidable overflow.
+        if percentCount
+        {
+            let scale = percentNeed > 0 ? Math.min(Math.max(available - cast(f64, floor), 0) / percentNeed, 1) : 0
+            for index in columns where hints[index].kind == .Percent and hints[index].value > 0
+            {
+                let need = Math.max(cast(f64, hints[index].value) * available - cast(f64, minimums[index]), 0)
+                minimums[index] += cast(f32, need * scale)
+                maximums[index] = minimums[index]
+            }
+        }
+
+        var wanted     = 0.0_f32
+        var autoWanted = 0.0_f32
+        floor = 0
         for index in columns
         {
             wanted += maximums[index]
             floor  += minimums[index]
+            if hints[index].kind != .Percent or hints[index].value <= 0
+            {
+                autoWanted += maximums[index]
+            }
         }
 
         var widths: Array!{f32}
         widths.resize(columns)
         if wanted <= contentWidth or wanted <= floor
         {
-            // Everything fits, so the surplus is shared in proportion to what each column asked
-            // for, which is what keeps a wide column wide.
+            // Distribute spare width to columns without a percentage. When every column
+            // has a percentage, their resolved widths determine the surplus shares.
             let surplus = Math.max(contentWidth - wanted, 0)
+            let autos   = columns - percentCount
+            let weight  = autos ? autoWanted : wanted
+            let shared  = autos ? autos : columns
             for index in columns
             {
-                widths[index] = maximums[index] + (wanted > 0 ? surplus * maximums[index] / wanted : surplus / cast(f32, columns))
+                widths[index] = maximums[index]
+                if not autos or hints[index].kind != .Percent or hints[index].value <= 0
+                {
+                    widths[index] += weight > 0 ? surplus * maximums[index] / weight : surplus / cast(f32, shared)
+                }
             }
         }
         else

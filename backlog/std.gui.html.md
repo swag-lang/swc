@@ -38,22 +38,24 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   overflow handling, and the existing widths and heights of ordinary spans.
 - Related: std.gui.html.003
 
-### std.gui.html.003 — A table has no column model
+### std.gui.html.003 — Complete table sizing, spacing and borders
 
-- Intent: columns are sized from cell content. A definite pixel `width` on a cell replaces that
-  cell's content measure in `intrinsicWidths` (`controls/html/layout.swg`), and `layoutTable`
-  folds it into its column's minimum and maximum, so it is one input rather than a declared
-  column width. A percentage width, a `<col>` width, the HTML `width` attribute on a cell,
-  `table-layout: fixed`, `border-spacing`, `border-collapse` and `caption-side` are all unread
-  (`border-collapse` is not even a property the parser resolves). Every browser default separates
-  cell borders by 2px; here cells touch, and a bordered table draws doubled walls where a
-  collapsed one means single lines.
-- Next: add declared column sizing and table-layout handling, then border spacing and
-  collapsed-border geometry to the tables fixture.
-- Done when: an author-declared column width wins over content sizing, `table-layout: fixed`
-  sizes from the first row, border spacing separates and `border-collapse: collapse` merges
-  adjacent cell borders, and the tables fixture compares those against browser geometry,
-  including the pixel-width cell case already supported.
+- Evidence: Scope honors absolute and percentage widths on `col` and `colgroup` in
+  auto-layout tables, including `span` and a group width for columns without their own
+  width. The original IPython table declares 30.8%, 23.1%, 23.1% and 23.1%. Scope and
+  Chromium render those column proportions, and the GUI tests preserve intrinsic
+  widths and merged-cell sizing.
+  [IPython 9.11.0 documentation package](https://deb.debian.org/debian/pool/main/i/ipython/python-ipython-doc_9.11.0-4_all.deb).
+  [CSS table width algorithms](https://www.w3.org/TR/CSS22/tables.html#width-layout).
+- Evidence: definite pixel widths on cells contribute to intrinsic sizing. Percentage
+  widths and HTML `width` hints on cells still do not size the column. Table layout is
+  still automatic, caption placement is always above the rows, and cell borders meet
+  without `border-spacing` or collapsed-border conflict resolution.
+- Next: apply percentage and presentational cell widths, support `table-layout: fixed`,
+  and add separated and collapsed border geometry plus `caption-side`.
+- Done when: fixed layout sizes columns from the first row and declarations, horizontal
+  and vertical spacing separate borders as authored, collapsed borders resolve a shared
+  edge once, and caption placement agrees with browser fixtures above and below the grid.
 - Related: std.gui.html.002, std.gui.html.014
 
 ### std.gui.html.004 — Complete grid line placement and track sizing
@@ -88,19 +90,21 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   main-axis space per `justify-content`, and cross-axis margins and wrapped columns match browser
   geometry.
 
-### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
+### std.gui.html.006 — Keep fixed boxes attached through clipping and stacking contexts
 
-- Evidence: `position: fixed` resolves against the viewport, which places it correctly while the
-  document sits at scroll zero, but `paintBox` still reaches it through its parent and adds the
-  scroll translation, so a fixed header leaves the screen. It is also pruned with an ancestor whose
-  `paintBounds` left the viewport, and hit tested at the scrolled position rather than the drawn one.
-- Next: collect the fixed boxes the layout placed, then give the four tree walks of `paint.swg` —
-  painting, hit testing, scroll-region lookup and selection — a root-level pass over that list,
-  excluded from the ordinary walk and from `computePaintBounds`, so a fixed box neither scrolls
-  nor is pruned with an ancestor that left the viewport.
-- Done when: a fixed box holds its viewport position while the document scrolls, is hit tested
-  where it is drawn, and stays visible when the box that holds it in the tree has scrolled away.
-- Related: std.gui.html.023
+- Evidence: the full-width ebook banner in the original French Debian Administrator's Handbook
+  stays anchored while the page scrolls in Scope and Chromium. Scope uses the same viewport
+  coordinates to paint, hit-test links, select text, reveal matches and scroll any internal
+  scrollbar in fixed boxes reached through unclipped ancestors. Scope computes scroll extents from
+  the scrolling contents.
+  [Debian Handbook 11.20220922, `fr-FR/sect.apt-get.html`](https://deb.debian.org/debian/pool/main/d/debian-handbook/debian-handbook_11.20220922_all.deb)
+- Evidence: the shared traversal still applies a clipping ancestor's offsets and cutout to
+  its fixed descendants and uses parent-local paint order.
+- Next: resolve viewport-fixed descendants across ancestor overflow clips and share their order
+  with stacking-context painting and hit testing.
+- Done when: the fixed descendant of an independently scrolling clip stays attached to its CSS
+  containing block, and its visible region, pointer hit, selection and wheel target agree.
+- Related: std.gui.html.013, std.gui.html.023
 
 ### std.gui.html.007 — Right-to-left text is drawn left-to-right
 
@@ -214,16 +218,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: inherited and noninherited properties, shorthand resets, `all`, fallback to a former
   origin and fallback to a former layer have independent tests.
 - Related: std.gui.html.015
-
-### std.gui.html.017 — Show themed tooltips for HTML title attributes
-
-- Evidence: `HtmlView.documentFacts` exposes the head title and description to callers. The
-  hovered element path does not resolve its effective `title` attribute into a toolkit tooltip.
-- Next: use the existing hit-test path to resolve the nearest title and connect it to the themed
-  tooltip delay and hide behavior.
-- Done when: a pointer over a titled element or its untitled child shows the correct tooltip,
-  and an explicit empty title or leaving the element cancels it.
-- Related: app.scope.html.006
 
 ### std.gui.html.018 — A search cannot cross a text-node boundary
 

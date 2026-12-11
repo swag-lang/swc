@@ -174,3 +174,82 @@
     let elapsed = clock.elapsedMilliseconds()
     Swag.require(status == 0 and elapsed < 2000 and process.standardOutput() == "ready")
 }
+
+#[Swag.TestTag("integration.process")]
+#test
+{
+    var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/cat", standardInput: .Pipe, standardOutput: .Pipe})
+    defer
+    {
+        process.closeStandardOutput()
+        discard catch process.kill()
+        discard catch process.waitForExit()
+    }
+
+    let payload = "pipe bytes"
+    Swag.require(expect process.writeStandardInputAvailable(payload) == payload.count)
+    process.closeStandardInput()
+
+    var received: String
+    var buffer:   [3] u8
+    var clock:    Time.Stopwatch
+    clock.start()
+    for
+    {
+        var endOfStream: bool
+        let count = expect process.readStandardOutputAvailable(buffer, ref endOfStream)
+        received.append(Swag.makeString(buffer.buffer, count))
+        Swag.require(received.count <= payload.count)
+        if endOfStream
+        {
+            break
+        }
+
+        Swag.require(clock.elapsedMilliseconds() < 3_000)
+        if count == 0
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+    }
+
+    Swag.require(expect process.waitForExit() == 0)
+    Swag.require(received == payload and process.standardOutput().count == 0)
+}
+
+#[Swag.TestTag("integration.process")]
+#test
+{
+    var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/sleep", arguments: ["5"],
+                                                        standardInput: .Pipe, standardOutput: .Pipe})
+    defer
+    {
+        process.closeStandardOutput()
+        discard catch process.kill()
+        discard catch process.waitForExit()
+    }
+
+    var bytes:       [4096] u8
+    var endOfStream: bool
+    Swag.require(expect process.readStandardOutputAvailable(bytes, ref endOfStream) == 0 and not endOfStream)
+    let data = Swag.makeString(bytes.buffer, bytes.count)
+    var full = false
+    for 512
+    {
+        if expect process.writeStandardInputAvailable(data) == 0
+        {
+            full = true
+            break
+        }
+    }
+
+    Swag.require(full)
+    process.closeStandardOutput()
+    process.closeStandardOutput()
+    Swag.require(expect process.readStandardOutputAvailable(bytes, ref endOfStream) == 0 and endOfStream)
+    expect process.kill()
+    Swag.require(expect process.waitForExit() == 137 and process.standardOutput().count == 0)
+    var outcome: Swag.Error
+    discard catch process.writeStandardInputAvailable(data) into outcome
+    Swag.require(outcome.value() is Swag.SystemError)
+    Swag.require((assume cast(*const Swag.SystemError, outcome.value())).errorID == cast(u64, Linux.EPIPE))
+}

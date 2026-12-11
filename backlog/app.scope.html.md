@@ -74,7 +74,6 @@ lives in [std.gui.html.md](std.gui.html.md).
   how the existing Reader View can give unstyled pages a comfortable line measure.
 - Done when: the reader can inspect metadata, headings, landmarks, standards mode and warnings
   together while keeping the same logical reading location.
-- Related: std.gui.html.017
 
 ### app.scope.html.007 — Preview authored HTML at a chosen viewport size
 

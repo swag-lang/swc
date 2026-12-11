@@ -134,6 +134,7 @@ impl SlideParagraphStyles
 struct SlideShape
 {
     html:                    String
+    readingTextHtml:         String
     plainText:               String
     bounds:                  Math.Rectangle
     positioned:              bool
@@ -191,6 +192,7 @@ struct SlideShape
     connectorLine:           bool
     connectorReverse:        bool
     unsupported:             bool
+    omissionOnly:            bool
     hidden:                  bool
     omittedImages:           u64
 }

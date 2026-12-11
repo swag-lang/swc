@@ -184,6 +184,33 @@ internal func isHtmlBlockStart(line: string)->bool
     return false
 }
 
+// The opening token gives both the width of the opener and the matching closing token.
+internal func displayMathDelimiter(line: string)->string
+{
+    if Utf8.startsWith(line, "$$")
+    {
+        return "$$"
+    }
+
+    return Utf8.startsWith(line, "\\[") ? "\\]" : ""
+}
+
+internal func displayMathEnd(line, delimiter: string)->u64
+{
+    var escaped = false
+    for character, index in line
+    {
+        if not escaped and character == delimiter[0] and Utf8.startsWith(line[index to], delimiter)
+        {
+            return index
+        }
+
+        escaped = character == '\\' and not escaped
+    }
+
+    return Swag.U64.Max
+}
+
 internal func parseBlocks(source: string, headingsOnly = false, inheritedReferences: maybe [..] const Reference = null, frontmatter = true)->Array!{Block}
 {
     var result:     #returntype
@@ -334,82 +361,55 @@ internal func parseBlocks(source: string, headingsOnly = false, inheritedReferen
             {
                 result.add(Block{kind: .Code, text: #move code, fenceInfo: fence.info})
             }
+
             continue
         }
 
-        if Utf8.startsWith(trimmed, "$$")
+        let mathDelimiter = displayMathDelimiter(trimmed)
+        if mathDelimiter.count
         {
             var math: String
-            var line = trimmed[2 to]
-            if Utf8.endsWith(line, "$$") and line.count >= 2
+            var tail: string = ""
+            var line         = Latin1.trim(trimmed[mathDelimiter.count to])
+            var closed       = false
+            while index < lines.count
             {
-                math  = Latin1.trim(line[0 until line.count - 2])
-                index += 1
-            }
-            else
-            {
-                if line.count
+                let end = displayMathEnd(line, mathDelimiter)
+                if math.count
                 {
-                    math += Latin1.trim(line)
+                    math += "\n"
                 }
 
+                math  += Latin1.trim(line[until Math.min(end, line.count)])
                 index += 1
-                while index < lines.count and not Utf8.startsWith(Latin1.trim(lines[index]), "$$")
+                if end != Swag.U64.Max
                 {
-                    if not math.isEmpty()
-                    {
-                        math += "\n"
-                    }
-
-                    math  += Latin1.trim(lines[index])
-                    index += 1
+                    closed = true
+                    tail   = Latin1.trim(line[end + mathDelimiter.count to])
+                    break
                 }
 
                 if index < lines.count
                 {
-                    index += 1
+                    line = Latin1.trim(lines[index])
                 }
             }
 
-            appendBlock(ref result, .Math, #move math)
-            continue
-        }
-
-        if Utf8.startsWith(trimmed, "\\[")
-        {
-            var math: String
-            var line = Latin1.trim(trimmed[2 to])
-            if Utf8.endsWith(line, "\\]")
+            if closed
             {
-                math  = Latin1.trim(line[0 until line.count - 2])
-                index += 1
+                appendBlock(ref result, .Math, #move math)
+                if tail.count
+                {
+                    let offset = cast(u64, tail.buffer - source.buffer)
+                    result.add(Block{kind: .Paragraph, text: renderInline(tail, references.toSlice()), sourceOffset: offset})
+                }
             }
             else
             {
-                if line.count
-                {
-                    math += line
-                }
-
-                index += 1
-                while index < lines.count and not Utf8.startsWith(Latin1.trim(lines[index]), "\\]")
-                {
-                    if not math.isEmpty()
-                    {
-                        math += "\n"
-                    }
-
-                    math  += Latin1.trim(lines[index])
-                    index += 1
-                }
-
-                if index < lines.count
-                {
-                    index += 1
-                }
+                let offset = cast(u64, raw.buffer - source.buffer)
+                appendBlock(ref result, .Code, richText(source[offset to]))
             }
 
-            appendBlock(ref result, .Math, #move math)
             continue
         }
 

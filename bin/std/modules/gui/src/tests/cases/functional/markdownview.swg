@@ -480,6 +480,34 @@ func markdownFixturePath()->String => Path.combine(testSourceRoot(#curlocation),
     Swag.require(view.blocks[2].wnd.position.y >= view.blocks[1].wnd.position.bottom())
 }
 
+// A closing delimiter always ends its formula; following prose keeps its source address.
+#test
+{
+    const Source = #raw """
+        $$\frac{a}{b}$$ where the ratio is exact.
+
+        $$x\$$y
+        +z$$ then continue.
+
+        \[a+b\] bracket form.
+
+        $$empty opening
+        Ordinary <text> follows.
+        """
+    let blocks = Markdown.parseBlocks(Source)
+    Swag.require(blocks.count == 7)
+    Swag.require(blocks[0].kind == .Math and blocks[0].text == #raw "\frac{a}{b}")
+    Swag.require(blocks[1].kind == .Paragraph and blocks[1].text == "where the ratio is exact.")
+    Swag.require(blocks[1].sourceOffset == Utf8.indexOf(Source, "where the ratio"))
+    Swag.require(blocks[2].kind == .Math and blocks[2].text == "x\\$$y\n+z")
+    Swag.require(blocks[3].kind == .Paragraph and blocks[3].text == "then continue.")
+    Swag.require(blocks[3].sourceOffset == Utf8.indexOf(Source, "then continue"))
+    Swag.require(blocks[4].kind == .Math and blocks[4].text == "a+b")
+    Swag.require(blocks[5].kind == .Paragraph and blocks[5].text == "bracket form.")
+    Swag.require(blocks[6].kind == .Code and Utf8.startsWith(blocks[6].text, "$$empty opening"))
+    Swag.require(Utf8.contains(blocks[6].text, "Ordinary <<text> follows."))
+}
+
 // Soft-wrapped list items stay in their list, while nested blocks remain independently laid out
 // beneath the item that owns them.
 #test

@@ -72,6 +72,7 @@ ui_SearchResultText Texte trouvé
 ui_ShowSearchResultContext Afficher le contexte
 ui_HideSearchResultContext Masquer le contexte
 ui_SearchResultContextRadius % caractères de chaque côté
+ui_SearchResultOverview Cliquez sur une barre pour afficher sa première occurrence.
 ui_SearchResultsUnavailable Relancez la recherche pour voir les résultats du fichier actuel.
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…

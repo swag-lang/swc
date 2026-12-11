@@ -129,30 +129,30 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Done when: supported structures preserve math layout and inline placement, and unsupported
   math is identified at the drawing.
 
-### app.scope.xlsx.026 — Navigate defined names and inspect their stored targets
+### app.scope.xlsx.026 — Browse defined names and inspect complex targets
 
-- Evidence: `readDefinedNames` is used when binding validation sources and data bars. The lens
-  accepts cell addresses, but there is no workbook- and sheet-scoped name index. Apache POI's
-  [XSSFWorkbook](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xssf/usermodel/XSSFWorkbook.java)
-  provides separate name and print-area accessors.
-- Next: retain bounded names and their scope, expose a filterable catalogue, and route direct
-  range destinations through the existing cell-address navigation.
-- Done when: workbook and sheet names with the same spelling resolve with the correct precedence,
-  direct and multi-area ranges identify their sheets and cells, and formulas or external targets
-  can be inspected without evaluating or opening them.
+- Evidence: the Lens now navigates visible absolute cell and rectangle targets by scoped name.
+  Scope and Gnumeric select `Schedule!D5` and `Schedule!H5` for `loanAmt` and `rate` in the same
+  [Loan Amortization Schedule](https://github.com/worleyek/loan-amortization/blob/5aba2760a40fdeb2ba4653d5aa8c0b9f83711aaa/loan_amortization_schedule.xlsx).
+  The workbook also contains the global scalar `roundOpt`, which currently has no inspection view.
+- Next: expose a filterable workbook and worksheet catalogue with the authored target and scope.
+  Identify relative references, multi-area ranges, constants, formulas and external targets.
+- Done when: users can distinguish identically named entries by scope, inspect each area of a
+  multi-area target, and read non-navigable targets without evaluating or opening them.
 - Related: app.scope.ods.002
 
-### app.scope.xlsx.027 — Inspect workbook formulas independently of displayed values
+### app.scope.xlsx.027 — Search workbook formulas and follow their references
 
-- Evidence: opening materializes worksheet model data and package properties on a worker. Cell
-  search compares displayed text and honors visibility/filter state. Cached cell values are
-  readable even where formulas remain inert, but the lens has no formula-specific search or
-  formula/reference inspection.
-- Next: expose stored formula source and cached-result status at the selected cell. Add a
-  formula-only search and static address parsing for direct cell and range references.
-- Done when: a formula, saved value, missing cache and unsupported source are distinguishable,
-  relative/shared formulas resolve to their own cells where supported, and reference navigation
-  never evaluates formulas or fetches linked workbooks.
+- Evidence: the Lens can inspect and copy the selected cell’s stored formula and distinguish a
+  saved result, empty result and missing cache. In the original
+  [EMI Loan Calculator](https://github.com/roopan-99/EMI-LOAN-Calulation-with-Amortization-Schedule/tree/e5e684247f27b9b6b55f38f81a5bf3df5a386d00),
+  Scope and Gnumeric expose the formula behind `Inputs!B12`. Gnumeric also reconstructs
+  `Amortization Schedule!E5` as `MIN(C5-D5,B5)`. Scope shows the saved `3.07` and reports that
+  this cell has no stored formula source. Cell search still examines displayed text.
+- Next: index formula source separately, reconstruct supported shared formulas, and parse
+  direct cell and range references for navigation.
+- Done when: shared and relative references resolve for the selected cell, formula matches
+  identify their sheet and address, and navigation neither evaluates formulas nor opens linked workbooks.
 - Related: app.scope.xlsx.026, app.scope.viewers.016
 
 ### app.scope.xlsx.028 — Preview and print saved worksheet ranges

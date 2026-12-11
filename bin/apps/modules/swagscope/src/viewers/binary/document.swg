@@ -79,7 +79,7 @@ impl Document
         case .Scc:        reportSccContainer(ref .image, ref .report, fileName)
         case .Icon:       reportIconContainer(ref .image, ref .report, ref .previews)
         case .Png:        reportPngImage(ref .image, ref .report)
-        case .Dicom:      reportDicom(ref .image, ref .report)
+        case .Dicom:      reportDicom(ref .image, ref .report, ref .previews)
         case .Sqlite:     reportSqlite(ref .image, ref .report)
         case .Unknown:    reportUnknown(ref .image, ref .report)
         }

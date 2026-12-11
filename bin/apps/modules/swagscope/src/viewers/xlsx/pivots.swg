@@ -476,6 +476,7 @@ private func copyPivotValue(destination: *Cell, value: maybe *const Cell)
 {
     destination.text         = value?.text orelse ""
     destination.formula      = ""
+    destination.formulaCache = .None
     destination.number       = value?.number orelse 0
     destination.numeric      = value?.numeric orelse false
     destination.boolean      = value?.boolean orelse false
@@ -609,7 +610,8 @@ impl SavedPivot
         {
             var grand = deref selected
             grand.column  = right
-            grand.formula = ""
+            grand.formula      = ""
+            grand.formulaCache = .None
             result.add(grand)
         }
 
@@ -759,7 +761,8 @@ impl SavedPivot
             if not row.isEmpty() and row[0].column == left
             {
                 row[0].text    = label
-                row[0].formula = ""
+                row[0].formula      = ""
+                row[0].formulaCache = .None
                 row[0].numeric = false
                 row[0].boolean = false
             }
@@ -804,6 +807,7 @@ impl SavedPivot
 
             let cell = ref cells[position]
             cell.formula      = ""
+            cell.formulaCache = .None
             cell.text         = ""
             cell.number       = 0
             cell.numeric      = false
@@ -1208,6 +1212,7 @@ impl Sheet
             }
 
             cell.formula      = ""
+            cell.formulaCache = .None
             cell.numeric      = false
             cell.boolean      = false
             cell.calendarDate = false

@@ -52,6 +52,7 @@ struct Texts
     ui_Producer:               string = "PDF producer"                                                           // Application that wrote the PDF.
     ui_Created:                string = "Created"                                                                // Creation date stored in the PDF.
     ui_LastSaved:              string = "Last saved"                                                             // Modification date stored in the PDF.
+    ui_XmpProperties:          string = "XMP Metadata"                                                           // Readings from the catalog metadata packet.
     err_NoPage:                string = "PDF document contains no page"                                          // Diagnostic of a document with nothing to show.
     ui_NoTextLayer:            string = "The pages are pictures with no text layer, so their words cannot be searched"     // Why a search of a scanned document finds nothing.
     ui_SomeNoText:             string = "% of % pages are pictures with no text layer and were not searched"     // Why a search of a partly scanned document may miss words.

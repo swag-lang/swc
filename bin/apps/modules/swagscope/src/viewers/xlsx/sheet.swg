@@ -5,6 +5,13 @@ using Core
 
 const WorksheetColumnCount = 16_384
 
+enum FormulaCache: u8
+{
+    None
+    Missing
+    Saved
+}
+
 struct Cell
 {
     text:         string = ""     // Borrowed from the owning sheet.
@@ -19,6 +26,7 @@ struct Cell
     calendarDate: bool
     general:      bool
     error:        bool
+    formulaCache: FormulaCache
     accounting:   AccountingSpacing
 }
 

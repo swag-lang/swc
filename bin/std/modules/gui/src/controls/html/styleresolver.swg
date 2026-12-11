@@ -476,14 +476,17 @@ impl HtmlStyleResolver
             style.textAlign = .Justify
         }
 
-        if node.tag == .Img
+        if node.tag == .Img or node.tag == .Col or node.tag == .ColGroup
         {
             let width = .document.attribute(element, "width")
             if width.count
             {
                 style.applyDeclaration(.Width, width, context)
             }
+        }
 
+        if node.tag == .Img
+        {
             let height = .document.attribute(element, "height")
             if height.count
             {

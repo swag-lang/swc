@@ -46,6 +46,22 @@ namespace
         return builder.runPasses(passManager, encoder, passContext);
     }
 
+    Result runFrameDwordSubtractPass(MicroBuilder& builder, Encoder& encoder, bool hasFrameObject)
+    {
+        MicroPostRaPeepholePass pass;
+        MicroPassManager       passes;
+        passes.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind          = CallConvKind::C;
+        context.debugStackBasePhysReg = CallConv::get(CallConvKind::C).stackPointer;
+        context.localStackBaseFolded  = true;
+        context.frameObjectsReady     = true;
+        if (hasFrameObject)
+            context.frameObjects.push_back({.offset = 8, .size = 4, .alignment = 4});
+        return builder.runPasses(passes, &encoder, context);
+    }
+
     // Execute physical, encoder-conforming IR directly so a wider reader observes
     // the upper bits that byte and word writes retain. No allocator or DCE pass
     // may remove that observation while this peephole is being tested.
@@ -1128,6 +1144,111 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsDeadScalarIncrement)
         if (variant == 0 && (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != 0 ||
                              Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadMemReg) != 0))
             return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_FoldsDeadFrameDwordSubtract)
+{
+    enum class Shape
+    {
+        Exact,
+        LiveResult,
+        PartialOverwrite,
+        AliasedSource,
+        DifferentOffset,
+        NarrowStore,
+        AtomicLoad,
+        AtomicStore,
+        EnteringLabel,
+        UnknownFrame,
+    };
+
+    constexpr std::array shapes = {Shape::Exact, Shape::LiveResult, Shape::PartialOverwrite, Shape::AliasedSource,
+                                   Shape::DifferentOffset, Shape::NarrowStore, Shape::AtomicLoad, Shape::AtomicStore,
+                                   Shape::EnteringLabel, Shape::UnknownFrame};
+    const MicroReg     stack  = CallConv::get(CallConvKind::C).stackPointer;
+    constexpr MicroReg value  = MicroReg::intReg(0);
+    constexpr MicroReg amount = MicroReg::intReg(10);
+    for (const Shape shape : shapes)
+    {
+        MicroBuilder builder(ctx);
+        if (shape == Shape::AtomicLoad)
+            builder.emitLoadVolatileRegMem(value, stack, 8, MicroOpBits::B32);
+        else
+            builder.emitLoadRegMem(value, stack, 8, MicroOpBits::B32);
+        if (shape == Shape::EnteringLabel)
+        {
+            auto target = builder.createLabel();
+            builder.placeLabel(target);
+        }
+        builder.emitOpBinaryRegReg(value, shape == Shape::AliasedSource ? value : amount, MicroOp::Subtract, MicroOpBits::B32);
+        if (shape == Shape::AtomicStore)
+            builder.emitStoreVolatileMemReg(stack, 8, value, MicroOpBits::B32);
+        else
+            builder.emitLoadMemReg(stack, shape == Shape::DifferentOffset ? 12 : 8, value, shape == Shape::NarrowStore ? MicroOpBits::B16 : MicroOpBits::B32);
+
+        if (shape == Shape::PartialOverwrite)
+            builder.emitLoadRegReg(value, amount, MicroOpBits::B8);
+        else if (shape != Shape::LiveResult)
+            builder.emitLoadRegMem(value, stack, 8, MicroOpBits::B32);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runFrameDwordSubtractPass(builder, encoder, shape != Shape::UnknownFrame));
+        if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryMemReg) != (shape == Shape::Exact ? 1u : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_FrameDwordSubtractPreservesFlagsAndReload)
+{
+    const CallConv&    convention = CallConv::get(CallConvKind::C);
+    const MicroReg     stack      = convention.stackPointer;
+    const MicroReg     data       = convention.intArgRegs[0];
+    constexpr MicroReg value      = MicroReg::intReg(0);
+    constexpr MicroReg amount     = MicroReg::intReg(10);
+    constexpr MicroReg borrow     = MicroReg::intReg(11);
+    for (const bool optimize : {false, true})
+    {
+        for (const uint64_t first : {0ull, 1ull, 0x8000'0000ull, 0xffff'ffffull})
+        {
+            for (const uint64_t second : {0ull, 1ull, 0x8000'0000ull, 0xffff'ffffull})
+            {
+                MicroBuilder builder(ctx);
+                builder.emitOpBinaryRegImm(stack, ApInt(16, 64), MicroOp::Subtract, MicroOpBits::B64);
+                builder.emitLoadRegMem(amount, data, 0, MicroOpBits::B32);
+                builder.emitLoadMemReg(stack, 8, amount, MicroOpBits::B32);
+                builder.emitLoadRegMem(amount, data, 8, MicroOpBits::B32);
+                builder.emitClearReg(borrow, MicroOpBits::B32);
+                builder.emitLoadRegMem(value, stack, 8, MicroOpBits::B32);
+                builder.emitOpBinaryRegReg(value, amount, MicroOp::Subtract, MicroOpBits::B32);
+                builder.emitLoadMemReg(stack, 8, value, MicroOpBits::B32);
+                // This exact-width read also exercises store-to-load forwarding.
+                builder.emitLoadRegMem(value, stack, 8, MicroOpBits::B32);
+                builder.emitSetCondReg(borrow, MicroCond::Below);
+                builder.emitLoadMemReg(data, 16, value, MicroOpBits::B64);
+                builder.emitLoadMemReg(data, 24, borrow, MicroOpBits::B64);
+                builder.emitLoadMemReg(data, 32, amount, MicroOpBits::B64);
+                builder.emitOpBinaryRegImm(stack, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
+                builder.emitRet();
+                if (optimize)
+                {
+                    X64Encoder encoder(ctx);
+                    SWC_RESULT(runFrameDwordSubtractPass(builder, encoder, true));
+                    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryMemReg) != 1)
+                        return Result::Error;
+                }
+
+                uint64_t values[] = {first, second, 0, 0, 0};
+                SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+                if (values[2] != static_cast<uint32_t>(first - second) || values[3] != static_cast<uint64_t>(first < second) || values[4] != second)
+                    return Result::Error;
+            }
+        }
     }
     return Result::Continue;
 }

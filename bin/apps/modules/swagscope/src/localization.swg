@@ -332,6 +332,7 @@ struct AppStrings
     ui_ShowSearchResultContext:        string = "Show Context"                                           // Reveals the text around the selected match.
     ui_HideSearchResultContext:        string = "Hide Context"                                           // Folds the text around the selected match.
     ui_SearchResultContextRadius:      string = "% Characters per Side"                                  // Amount of text to show on either side of one match.
+    ui_SearchResultOverview:           string = "Click a bar to reveal its first match."                 // Whole-file search overview hint.
     ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.

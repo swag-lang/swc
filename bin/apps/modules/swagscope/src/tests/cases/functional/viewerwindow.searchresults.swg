@@ -63,6 +63,81 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     Swag.require(window.searchIndex == 0)
 }
 
+// The map spans the full source even when there are large gaps. An occupied interval reveals its
+// first row while an empty interval leaves the current match in place.
+#test
+{
+    let path = tempFilePath("scope-search-results-overview-", ".txt")
+    defer discard catch File.delete(path)
+    var source: String
+    source += "needle\n"
+    for 100
+    {
+        source += "A line between the two matches.\n"
+    }
+
+    let last = source.count
+    source += "needle\nneedle\n"
+    discard expect File.writeAllText(path, source)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false, width: 640)
+    window.showSearch()
+    window.searchBox.setText("needle")
+    completeViewerSearch(ref host, window)
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    let pane = window.searchResults
+    completeResultRows(ref host, pane)
+    discard host.render(window)
+
+    let overview = pane.overview
+    let rect     = overview.surfaceRect()
+    let lastBar  = overview.count - 1
+    Swag.require(overview.isLocallyVisible() and overview.fileSize == source.count)
+    Swag.require(overview.count <= ViewerSearchOverview.MaxBars and overview.bars[0].count == 1)
+    Swag.require(overview.maximum == 2 and overview.bars[lastBar].count == 2)
+    Swag.require(overview.bars[lastBar].firstRow == 1 and pane.list.lineCount() == 3)
+    Swag.require(overview.selected == 0 and window.searchIndex == 0)
+
+    host.click(rect.center())
+    Swag.require(window.searchIndex == 0)
+    let inset = overview.themeMetrics().list_Padding
+    host.click({rect.right() - inset - 1, rect.vertCenter()})
+    Swag.require(overview.selected == last and window.searchIndex == 1)
+    Swag.require(window.searchMatch == last and pane.list.isLineSelected(1))
+    host.keyPress(.Down)
+    host.keyPress(.Return)
+    Swag.require(window.searchIndex == 2 and overview.selected == last + 7)
+
+    host.keyPress(.Escape)
+    Swag.require(not overview.isLocallyVisible() and overview.count == 0)
+    Swag.require(window.searchMatches.count == 3)
+}
+
+// Indexed order distinguishes duplicates and overlapping ranges. Binning does not overflow
+// for very large sources, including an empty match positioned at the last byte boundary.
+#test
+{
+    let path = tempFilePath("scope-search-results-overview-bounds-", ".txt")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, "a")
+    var host: HeadlessHost
+    let window   = framedViewerWindow(ref host, path, false)
+    let overview = window.searchResults.overview
+    let size     = Swag.U64.Max
+    let matches  = [
+        Viewer.SearchMatch{offset: 3, length: 6},
+        Viewer.SearchMatch{offset: 3, length: 6},
+        Viewer.SearchMatch{offset: 4, length: 2},
+        Viewer.SearchMatch{offset: size, length: 0}]
+    overview.setMatches(size, {3, size}, matches)
+    Swag.require(overview.count == ViewerSearchOverview.MaxBars)
+    Swag.require(overview.maximum == 3 and overview.bars[0].firstRow == 0)
+    Swag.require(overview.bars[0].count == 3 and overview.bars[127].firstRow == 3)
+    Swag.require(overview.bars[127].count == 1)
+    Swag.require(overview.range.offset == 3 and overview.range.length == size - 3)
+}
+
 // Scrolling queues only the newly visible result rows. Replacing the document before reading the
 // next batch must not fill old offsets with text from the replacement.
 #test

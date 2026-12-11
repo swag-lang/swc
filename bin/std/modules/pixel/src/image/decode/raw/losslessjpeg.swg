@@ -872,6 +872,17 @@ internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readSonyBayerRowStart(table0, table1, table2, table3: *const LosslessHuffman,
+                             first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    {
+        let lane0 = try .entropy.reconstructSample(table0, first0, limit)
+        let lane1 = try .entropy.reconstructSample(table1, first1, limit)
+        let lane2 = try .entropy.reconstructSample(table2, first2, limit)
+        let lane3 = try .entropy.reconstructSample(table3, first3, limit)
+        return {lane0, lane1, lane2, lane3}
+    }
+
     mtd reconstructSonyBayer!{SharedTable: bool}(destination: [*] u16, pitch: u32) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
@@ -888,10 +899,11 @@ private impl LosslessFrame
             let bottom = top + pitch
 
             // Predictor one keeps the first spatial sample of each color lane for the next row.
-            first0    = try .entropy.reconstructSample(table0, first0, limit)
-            first1    = try .entropy.reconstructSample(table1, first1, limit)
-            first2    = try .entropy.reconstructSample(table2, first2, limit)
-            first3    = try .entropy.reconstructSample(table3, first3, limit)
+            let first = try .readSonyBayerRowStart(table0, table1, table2, table3, first0, first1, first2, first3, limit)
+            first0    = first.lane0
+            first1    = first.lane1
+            first2    = first.lane2
+            first3    = first.lane3
             top[0]    = cast(u16, first0)
             top[1]    = cast(u16, first1)
             bottom[0] = cast(u16, first2)
@@ -1000,6 +1012,28 @@ private func openCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLa
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readCanonBayerRowStart!{Components: u32}(target: [*] u16, table0, table1, table2, table3: *const LosslessHuffman,
+                                               first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    {
+        let lane0 = try .entropy.reconstructSample(table0, first0, limit)
+        let lane1 = try .entropy.reconstructSample(table1, first1, limit)
+        target[0] = cast(u16, lane0)
+        target[1] = cast(u16, lane1)
+        #static if Components == 4
+        {
+            let lane2 = try .entropy.reconstructSample(table2, first2, limit)
+            let lane3 = try .entropy.reconstructSample(table3, first3, limit)
+            target[2] = cast(u16, lane2)
+            target[3] = cast(u16, lane3)
+            return {lane0, lane1, lane2, lane3}
+        }
+        else
+        {
+            return {lane0, lane1, first2, first3}
+        }
+    }
+
     mtd reconstructCanon!{Components: u32, SharedTable: bool = false}(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
@@ -1027,20 +1061,18 @@ private impl LosslessFrame
                 var at: u32
                 if not sample
                 {
-                    first0    = try .entropy.reconstructSample(table0, first0, limit)
-                    first1    = try .entropy.reconstructSample(table1, first1, limit)
+                    let first = try .readCanonBayerRowStart!{Components}(target, table0, table1, table2, table3,
+                                                                        first0, first1, first2, first3, limit)
+                    first0    = first.lane0
+                    first1    = first.lane1
                     left0     = first0
                     left1     = first1
-                    target[0] = cast(u16, left0)
-                    target[1] = cast(u16, left1)
                     #static if Components == 4
                     {
-                        first2    = try .entropy.reconstructSample(table2, first2, limit)
-                        first3    = try .entropy.reconstructSample(table3, first3, limit)
-                        left2     = first2
-                        left3     = first3
-                        target[2] = cast(u16, left2)
-                        target[3] = cast(u16, left3)
+                        first2 = first.lane2
+                        first3 = first.lane3
+                        left2  = first2
+                        left3  = first3
                     }
 
                     at = Components
@@ -1185,6 +1217,16 @@ private func openCanonSmallLossless(bytes: [..] const u8, layout: *const CanonSl
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readCanonSmallRowStart(lumaTable, blueTable, redTable: *const LosslessHuffman, firstY, firstCb, firstCr: s32, limit: u32)->{y0, y1, cb, cr: s32} fail
+    {
+        let y0 = try .entropy.reconstructSample(lumaTable, firstY, limit)
+        let y1 = try .entropy.reconstructSample(lumaTable, y0, limit)
+        let cb = try .entropy.reconstructSample(blueTable, firstCb, limit)
+        let cr = try .entropy.reconstructSample(redTable, firstCr, limit)
+        return {y0, y1, cb, cr}
+    }
+
     mtd reconstructCanonSmall(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
         let lumaTable = ref .tables[.dcSelectors[0]]
@@ -1207,10 +1249,11 @@ private impl LosslessFrame
                 var at: u32
                 if not sample
                 {
-                    firstY    = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    y         = try .entropy.reconstructSample(lumaTable, firstY, Limit)
-                    firstCb   = try .entropy.reconstructSample(blueTable, firstCb, Limit)
-                    firstCr   = try .entropy.reconstructSample(redTable, firstCr, Limit)
+                    let first = try .readCanonSmallRowStart(lumaTable, blueTable, redTable, firstY, firstCb, firstCr, Limit)
+                    firstY    = first.y0
+                    y         = first.y1
+                    firstCb   = first.cb
+                    firstCr   = first.cr
                     cb        = firstCb
                     cr        = firstCr
                     target[0] = cast(u16, firstY)

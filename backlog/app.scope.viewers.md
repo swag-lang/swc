@@ -52,9 +52,12 @@ are separate product capabilities.
   print at their authored size or fit to the selected paper, with ranges shared by preview and PDF
   export. DOCX, ODT and the displayed HTML file reflow across the selected paper using inline
   styles and embedded images. The shared PDF export stores raster pages. A local link followed in
-  HTML prints the file being viewed, with Reader View applied when enabled.
-- Next: paginate Markdown and the remaining reader formats. Qualify authored Word and Writer page
-  settings and bounded local resources and print styles for HTML.
+  HTML prints the file being viewed, with Reader View applied when enabled. Markdown uses the
+  same paper and page ranges for headings, lists, emphasis, code and tables. It projects up to
+  1 MiB of source, represents formulas as source text and uses alternative text for images
+  without embedded data.
+- Next: paginate the remaining reader formats. Qualify authored Word and Writer page settings,
+  bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086
@@ -85,7 +88,9 @@ are separate product capabilities.
   measures resource extraction in uncompressed bytes against the package total. Closing or
   replacing the reader cancels between resources and retires its temporary folder. Comics
   distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
-  turns after opening use the normal reader surface.
+  turns after opening use the normal reader surface. PPTX, ODP, ODG and FODG report package
+  indexing while the opening worker runs and check cancellation before scanning and between
+  pages. Replacing the reader retires the old opening work without publishing a deck or error.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -129,10 +134,11 @@ are separate product capabilities.
 - Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
   Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
   values, characters, the caret and selection, and uses the grid's existing focus, selection and
-  copy operations. Native tests exercise those operations with a bounded file. Image, waveform,
-  piano-roll, font-map and video-overlay surfaces still need semantic models.
-- Next: expose the hexadecimal model through the platform bridge in platform.portability.048.
-  Add semantic models and corresponding keyboard fixtures for the other surfaces below.
+  copy operations. The font character map exposes the active face, visible Unicode cells and
+  selected character, including the focused cell when it scrolls offscreen. Native tests exercise
+  selection, arrow navigation, copy and revision changes across font faces.
+- Next: expose the semantic models through the platform bridge in platform.portability.048.
+  Add models and keyboard fixtures for images, waveforms, piano rolls and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
@@ -294,9 +300,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
   occurrences on activation and cancels loading when the pane closes. The selected match
   can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
+  A whole-file overview shows where the completed results occur. Choosing a populated interval
+  reveals its first match. Empty intervals leave the selected result in place. Duplicate and
+  overlapping matches retain their individual rows and source ranges.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add a whole-file overview and an optional matches-only projection over immutable source
-  ranges.
+- Next: add an optional matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
@@ -402,10 +410,13 @@ Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale f
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
 the transfer syntax and selected explicit little-endian image tags with byte offsets. It reports
 the declared location and length of raw pixel data and retains readable metadata after truncation.
-The deflated input keeps its file metadata and a notice about the data set. An independent decoder
-verified identical pixels in both inputs. A later image slice can qualify the grayscale frame and
-its windowing.
-Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
+Explicit VR Little Endian adds a grayscale preview of one native 8-bit or 16-bit monochrome
+frame. It uses the first linear window when present, applies linear modality rescaling, honors
+both monochrome polarities and caps the longest preview side at 320 pixels. Other pixel layouts
+retain their readable properties and raw payload range. The deflated input keeps its file
+metadata and a notice about the data set. An independent decoder verified identical source
+pixels in both fixtures. Keep headerless files, clinical workflows, patient data and network
+retrieval outside this slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
 `viewer.chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry

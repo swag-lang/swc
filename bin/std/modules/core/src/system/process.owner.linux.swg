@@ -21,6 +21,41 @@ private func closeProcessPipe(handle: *ProcessHandle)
     discard Linux.close(fd)
 }
 
+private func readProcessPipe(pipe: *ProcessHandle, destination: [..] u8)->u64 fail
+{
+    if not deref pipe or destination.count == 0
+    {
+        return 0
+    }
+
+    let descriptor = processPipeDescriptor(deref pipe)
+    for
+    {
+        let count = Linux.read(descriptor, destination.buffer, destination.count)
+        if count >= 0
+        {
+            if count == 0
+            {
+                closeProcessPipe(pipe)
+            }
+
+            return cast(u64, count)
+        }
+
+        let error = Linux.errno()
+        if error == Linux.EAGAIN
+        {
+            return 0
+        }
+
+        if error != Linux.EINTR
+        {
+            closeProcessPipe(pipe)
+            try Errors.failLinuxError(error)
+        }
+    }
+}
+
 private func checkSpawnError(error: s32) fail
 {
     if error != 0
@@ -201,6 +236,24 @@ impl Process
 
     internal mtd closeStandardInputNative() => closeProcessPipe(ref .inputPipe)
 
+    // Closes the Linux standard-output pipe and retains bytes already captured by ordinary waits.
+    //
+    // Repeated calls are safe.
+    mtd closeStandardOutput() => closeProcessPipe(ref .outputPipe)
+
+    // Reads currently available Linux standard-output bytes directly into `destination`.
+    //
+    // Returns zero when there are no bytes to read. `endOfStream` is set once the local pipe
+    // has closed, including when output was never redirected. Direct reads do not fill the
+    // [[Core.Env.Process.standardOutput]] capture. Drive direct reads before using waits or
+    // [[Core.Env.Process.readAvailable]], which read into the captured streams.
+    mtd readStandardOutputAvailable(destination: [..] u8, endOfStream: *bool)->u64 fail
+    {
+        let count = try readProcessPipe(ref .outputPipe, destination)
+        deref endOfStream = not .outputPipe
+        return count
+    }
+
     internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
     {
         if not deref pipe
@@ -229,31 +282,18 @@ impl Process
         var buffer: [4096] u8
         while remaining != 0
         {
-            let count = Linux.read(fd, buffer.buffer, Math.min(remaining, buffer.count))
-            if count < 0
+            let count = catch readProcessPipe(pipe, buffer[until Math.min(remaining, buffer.count)])
             {
-                let error = Linux.errno()
-                if error == Linux.EINTR
-                {
-                    continue
-                }
-
-                if error != Linux.EAGAIN
-                {
-                    closeProcessPipe(pipe)
-                }
-
                 return
             }
 
             if count == 0
             {
-                closeProcessPipe(pipe)
                 return
             }
 
-            text.append(cast(string, buffer[until cast(u64, count)]))
-            remaining -= cast(u64, count)
+            text.append(cast(string, buffer[until count]))
+            remaining -= count
         }
     }
 
@@ -332,6 +372,18 @@ impl Process
     // process-wide SIGPIPE handling. Call closeStandardInput after the last write to send EOF.
     mtd writeStandardInput(data: string) fail
     {
+        discard try .writeStandardInputNative(data, wait: true)
+    }
+
+    // Writes currently accepted bytes to the child's Linux standard-input pipe.
+    //
+    // Returns the number of bytes accepted by the pipe, or zero when an empty slice was supplied
+    // or the pipe would block. The caller owns unsent bytes and chooses when to retry. Raises an
+    // error for an absent pipe or closed reader without changing process-wide SIGPIPE handling.
+    mtd writeStandardInputAvailable(data: string)->u64 fail => try .writeStandardInputNative(data, wait: false)
+
+    private mtd writeStandardInputNative(data: string, wait: bool)->u64 fail
+    {
         if not .inputPipe
         {
             fail Errors.BadParameterError{"standard input is not redirected to a pipe"}
@@ -376,6 +428,11 @@ impl Process
 
                 if error == Linux.EAGAIN
                 {
+                    if not wait
+                    {
+                        return 0
+                    }
+
                     .readAvailable()
                     Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
                     continue
@@ -391,6 +448,12 @@ impl Process
             }
 
             offset += cast(u64, written)
+            if not wait
+            {
+                break
+            }
         }
+
+        return offset
     }
 }

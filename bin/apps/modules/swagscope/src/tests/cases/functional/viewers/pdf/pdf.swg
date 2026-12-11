@@ -637,6 +637,53 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(Utf8.contains(second, "MediaBox\n[0 0 305 420]"), second)
 }
 
+// Decimal page readings keep useful precision and provide complete coordinates to copy.
+#test
+{
+    let fileName = Gui.Testing.tempFilePath("scope-pdf-decimal-geometry-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Pdf.Document.create()
+    document.addPage(Pdf.Page.create(595.28, 841.89))
+    document.addPage(Pdf.Page.create(595.2812, 841.8919))
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let view = assume cast(*PdfDocument.Panel, window.currentView)
+    view.pdfView.setPageLayout(.Single)
+    window.toggleInformation()
+    for 500 where not view.pdfView.textCoverage().complete
+    {
+        Threading.Thread.sleep(1_ms)
+        host.pump()
+    }
+
+    host.pump()
+    let sheet = window.infoSheet
+    let first = sheet.text()
+    const MediaBox = "[0 0 595.28 841.89]"
+    Swag.require(Utf8.contains(first, "Displayed size\n595.28 × 841.89 pt"), first)
+    Swag.require(Utf8.contains(first, "MediaBox\n[0 0 595.28 841.89]"), first)
+    host.focus(sheet)
+    Clipboard.setString("")
+    for 12 where Clipboard.getString() != MediaBox
+    {
+        host.keyPress(.Down)
+        host.keyPress(.C, .Control)
+    }
+
+    Swag.require(Clipboard.getString() == MediaBox, Clipboard.getString())
+    view.pdfView.showPage(1)
+    host.pump()
+    let second = sheet.text()
+    Swag.require(Utf8.contains(second, "Displayed size\n595.2812 × 841.8919 pt"), second)
+    Swag.require(Utf8.contains(second, "MediaBox\n[0 0 595.2812 841.8919]"), second)
+}
+
 // Information shows the PDF's own descriptive fields and dates separately from file metadata.
 #test
 {
@@ -671,6 +718,75 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(Utf8.contains(information, "Last saved\n2024-10"), information)
     Swag.require(Utf8.contains(information, "Modified\n"), information)
     Swag.require(not Utf8.contains(information, "PDF producer"), information)
+}
+
+// The document's XMP readings have their own source and malformed metadata leaves pages readable.
+#test
+{
+    const Packet = """
+        <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+          <rdf:Description xmlns:descr="http://purl.org/dc/elements/1.1/" xmlns:meta="http://ns.adobe.com/xap/1.0/">
+            <descr:title>Packet title</descr:title>
+            <meta:MetadataDate>2024-08-03T10:15:40+05:30</meta:MetadataDate>
+          </rdf:Description>
+        </rdf:RDF>
+        """
+    var host: HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+
+    for markup, index in [Packet, "<incomplete>"]
+    {
+        let fileName = Gui.Testing.tempFilePath("scope-pdf-xmp-", ".pdf")
+        defer discard catch File.delete(fileName)
+        var document = Pdf.Document.create()
+        document.metadata.title = "Info title"
+        document.xmpPacket.add(cast([..] const u8, markup))
+        document.addPage(Pdf.Page.create(320, 220))
+        expect document.save(fileName)
+
+        window.openFile(fileName, remember: false)
+        completeQueuedViewerFile(ref host, window)
+        let view = assume cast(*PdfDocument.Panel, window.currentView)
+        Swag.require(view.pdfView.pageCount() == 1)
+        window.toggleInformation()
+        window.infoSheet.selectPage(1)
+        let information = window.infoSheet.text()
+        Swag.require(Utf8.contains(information, "Title\nInfo title"), information)
+        Swag.require(Utf8.contains(information, "XMP Metadata"), information)
+        if not index
+        {
+            Swag.require(Utf8.contains(information, "XMP descr:title\nPacket title"), information)
+            Swag.require(Utf8.contains(information, "XMP meta:MetadataDate\n2024-08-03 10:15:40 +05:30"), information)
+            // Wait for the background text-layer reading to refresh the sheet before selecting.
+            for 500 where not view.pdfView.textCoverage().complete
+            {
+                Threading.Thread.sleep(1_ms)
+                host.pump()
+            }
+
+            host.pump()
+            host.focus(window.infoSheet)
+            const OriginalDate = "2024-08-03T10:15:40+05:30"
+            Clipboard.setString("")
+            for 12 where Clipboard.getString() != OriginalDate
+            {
+                host.keyPress(.Down)
+                host.keyPress(.C, .Control)
+            }
+
+            Swag.require(Clipboard.getString() == OriginalDate, Clipboard.getString())
+        }
+        else
+        {
+            Swag.require(Utf8.contains(information, "XMP packet cannot be inspected"), information)
+            Swag.require(not Utf8.contains(information, "Packet title"), information)
+        }
+
+        window.closeInformation()
+        window.closeFile()
+    }
 }
 
 // Presentation fits one page, turns with the keyboard, and restores the prior reading.

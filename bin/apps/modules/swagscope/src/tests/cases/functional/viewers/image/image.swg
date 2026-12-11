@@ -124,6 +124,50 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     Swag.require(raster.width == 3 and raster.height == 3 and raster.pixelColor(2, 0).a == 0)
 }
 
+// The FITS display uses a linear stretch and reports the physical endpoints.
+#test
+{
+    const Stored: [4] f32 = [100, 200, 300, 400]
+    var source = Image.create(2, 2, .GrayF32)
+    Memory.copy(source.pixels.storage(), Stored.buffer, source.byteCount)
+    let encoded = expect source.encode("range.fits")
+    let path    = Testing.tempFilePath("scope-fits-range-", ".fits")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, encoded)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 420)
+    defer host.shutdown()
+    var session = openTestViewer(Picture.viewerPlugin(), ref host.root, path)
+    let view = assume cast(*Picture.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    Swag.require(view.failureReason.isEmpty())
+    let picture   = unwrap view.imageView.picture()
+    let raster    = expect Picture.loadViewerImage(path)
+    let thumbnail = expect Picture.loadThumbnail(path, maxSide: 2)
+    Swag.require(Slice.equals(picture.pixels.toSlice(), raster.pixels.toSlice()))
+    Swag.require(Slice.equals(picture.pixels.toSlice(), thumbnail.pixels.toSlice()))
+    Swag.require(picture.pixelColor(0, 1).r == 0 and picture.pixelColor(1, 0).r == 255)
+
+    var low, high: f32
+    Swag.require(Fits.readDisplayRange(picture.metadata.toSlice(), ref low, ref high))
+    Swag.require(low == 100 and high == 400)
+    var found = false
+    for ref row in view.information.rows
+    {
+        Swag.require(row.name != "DisplayRange")
+        if row.name == mediaInfoStrings().fitsDisplayRange
+        {
+            Swag.require(row.value == Format.toString("% – %", low, high))
+            found = true
+        }
+    }
+
+    Swag.require(found)
+    let raw = expect Image.load(path)
+    Swag.require(Memory.compare(raw.pixels.storage(), Stored.buffer, raw.byteCount) == 0)
+}
+
 // Brief image-like prefixes do not offer the picture viewer for ordinary text.
 #test
 {

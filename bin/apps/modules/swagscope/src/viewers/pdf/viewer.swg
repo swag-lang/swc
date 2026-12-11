@@ -70,6 +70,7 @@ struct ViewerContent
     reader:       Pdf.Reader
     page:         Pdf.Page
     facts:        DocumentFacts
+    xmp:          MediaInfoData
     outline:      Array!{Pdf.OutlineEntry}
     labels:       Array!{String}     // Page labels the document gives, or empty when it gives none.
     fileIdentity: String
@@ -333,6 +334,17 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
         .author    = String.from(Latin1.trim(metadata.author.toString()))
     }
 
+    var xmpOutcome: Swag.Error
+    let packet = catch result.reader.loadXmpPacket(maxBytes: XmpPacketLimit) into xmpOutcome orelse {}
+    if xmpOutcome.value()
+    {
+        result.xmp.add(.Unavailable, Format.toString(mediaInfoStrings().xmpPacketError, Viewer.failureText(xmpOutcome.value())))
+    }
+    else if packet.count
+    {
+        result.xmp.addXmpPacket(packet.toSlice(), copyValues: true)
+    }
+
     return result
 }
 
@@ -390,6 +402,7 @@ struct Panel
     using wnd:        Wnd
     details:          String
     facts:            DocumentFacts
+    xmp:              MediaInfoData
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
@@ -512,6 +525,7 @@ private impl IWnd for Panel
 
         .fileIdentity = #move content.fileIdentity
         .facts        = #move content.facts
+        .xmp          = #move content.xmp
         .details      = detailsText(ref .facts)
         .applyLayout()
         .refreshNavigation()
@@ -1364,11 +1378,14 @@ impl Panel
         {
             sheet.addSection(texts().ui_PageGeometry)
             sheet.addReading(texts().ui_GeometryPage, .pageReadout())
-            sheet.addReading(texts().ui_DisplayedSize, Format.toString("% × % pt", size.x, size.y))
-            sheet.addReading("MediaBox", pageBoxText(geometry.mediaBox))
+            let displayedSize = Format.toString("% × % pt", pagePointText(size.x), pagePointText(size.y))
+            let media = pageBoxText(geometry.mediaBox)
+            sheet.addReading(texts().ui_DisplayedSize, displayedSize, copyValue: displayedSize)
+            sheet.addReading("MediaBox", media, copyValue: media)
             if geometry.hasCropBox
             {
-                sheet.addReading("CropBox", pageBoxText(geometry.cropBox))
+                let crop = pageBoxText(geometry.cropBox)
+                sheet.addReading("CropBox", crop, copyValue: crop)
             }
         }
 
@@ -1418,11 +1435,43 @@ impl Panel
         }
 
         data.describe(sheet)
+        if .xmp.rows.count
+        {
+            sheet.addSection(texts().ui_XmpProperties)
+            .xmp.describe(sheet)
+        }
     }
 }
 
+// Prefers the shortest fixed-point reading that still identifies the same PDF viewer value.
+private func pagePointText(value: f32)->String
+{
+    if value == 0
+    {
+        return String.from("0")
+    }
+
+    for precision in 10
+    {
+        var buffer: ConcatBuffer
+        StrConv.convertFloatInvariant(ref buffer, value, {fmt: 'f'_u8, precision: cast(s8, precision)})
+        let text   = buffer.toString()
+        let parsed = catch StrConv.parseF32Invariant(text) { continue }
+        if parsed.eat == text.count and not parsed.ovf and parsed.value == value
+        {
+            return text
+        }
+    }
+
+    // Nine significant digits round-trip every f32, including values with tiny magnitudes.
+    var buffer: ConcatBuffer
+    StrConv.convertFloatInvariant(ref buffer, value, {fmt: 'g'_u8, precision: 9})
+    return buffer.toString()
+}
+
 // PDF boxes use lower-left and upper-right user-space coordinates.
-private func pageBoxText(box: Math.Rectangle)->String => Format.toString("[% % % %]", box.x, box.y, box.right(), box.bottom())
+private func pageBoxText(box: Math.Rectangle)->String
+    => Format.toString("[% % % %]", pagePointText(box.x), pagePointText(box.y), pagePointText(box.right()), pagePointText(box.bottom()))
 
 // Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
 private func pdfDateText(value: string)->String

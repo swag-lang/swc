@@ -246,6 +246,38 @@ using Core, Gui, Viewers
     Swag.require(drawing.slides[0].simplified)
 }
 
+// Quarter-turn labels use Draw coordinates while other omissions retain a text projection.
+#test
+{
+    let styles = """<office:document-styles><office:automatic-styles><style:page-layout style:name="Wide"><style:page-layout-properties page-width="12in" page-height="6in"/></style:page-layout><style:style style:name="Polyline" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#9cceff" draw:stroke="solid" svg:stroke-color="#000000"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Master" style:page-layout-name="Wide"/></office:master-styles></office:document-styles>"""
+    let body   = """
+        <draw:page draw:name="Diagram" draw:master-page-name="Master">
+          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate (1.5707963267949) translate (10in 3in)"><draw:text-box><text:p>Right label</text:p></draw:text-box></draw:frame>
+          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(-1.5707963267949) translate(3in 1in)"><draw:text-box><text:p>Left label</text:p></draw:text-box></draw:frame>
+          <draw:polyline draw:style-name="Polyline" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in" svg:viewBox="0 0 30 30" draw:points="0,0 0,30 30,30"/>
+        </draw:page>
+        <draw:page draw:name="Other transform" draw:master-page-name="Master">
+          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(0.5) translate(3in 2in)"><draw:text-box><text:p>Unplaced label</text:p></draw:text-box></draw:frame>
+        </draw:page>
+        """
+    let path   = odgTestPackage(body, styles, rawPages: true)
+    defer discard catch File.delete(path)
+    let drawing = expect Odg.load(path)
+    let page    = ref drawing.slides[0]
+    Swag.require(page.simplified and page.usesFittedCanvas() and page.shapes.count == 3)
+    let right = ref page.shapes[0]
+    let left  = ref page.shapes[1]
+    Swag.require(right.positioned and right.picture and right.bounds.x == 960 and right.bounds.y == 96)
+    Swag.require(left.positioned and left.picture and left.bounds.x == 192 and left.bounds.y == 96)
+    Swag.require(right.bounds.width == 96 and right.bounds.height == 192)
+    Swag.require(page.shapes[2].fill.isEmpty() and page.shapes[2].line.isEmpty())
+    let canvas = page.canvasHtml(drawing.width, drawing.height)
+    Swag.require(Utf8.contains(canvas, "data:image/png;base64,") and Utf8.contains(canvas, "alt=\"Right label\""))
+    Swag.require(not Utf8.contains(canvas, Odp.texts().ui_ObjectOmitted))
+    Swag.require(Utf8.contains(page.readingHtml(), Odp.texts().ui_ObjectOmitted) and Utf8.contains(page.readingHtml(), "Right label"))
+    Swag.require(not drawing.slides[1].usesFittedCanvas() and Utf8.contains(drawing.slides[1].readingHtml(), "Unplaced label"))
+}
+
 // A wide master canvas and positions beyond the text-length limit stay fitted together.
 #test
 {

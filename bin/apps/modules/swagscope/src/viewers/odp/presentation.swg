@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Odp
 
-using Core, Pixel
+using Core, Gui, Pixel
 
 private struct DrawPoint
 {
@@ -19,12 +19,18 @@ private struct GroupTransform
 
 private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
 {
-    if not Utf8.startsWith(transform, "translate(") or not Utf8.endsWith(transform, ")")
+    if not Utf8.startsWith(transform, "translate")
     {
         return {0, 0, false}
     }
 
-    let coordinates = Tokenize.split(transform[10 until transform.count - 1], ' '_rune)
+    let arguments = Latin1.trim(transform[9 to])
+    if not Utf8.startsWith(arguments, "(") or not Utf8.endsWith(arguments, ")")
+    {
+        return {0, 0, false}
+    }
+
+    let coordinates = Tokenize.split(Latin1.trim(arguments[1 until arguments.count - 1]), ' '_rune)
     if coordinates.count != 2
     {
         return {0, 0, false}
@@ -38,6 +44,42 @@ private func groupTranslation(transform: string)->{x: f32, y: f32, valid: bool}
     }
 
     return {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), true}
+}
+
+private func placeQuarterTurn(transform: string, shape: *Pptx.SlideShape)->bool
+{
+    if transform.count > 256 or not Utf8.startsWith(transform, "rotate")
+    {
+        return false
+    }
+
+    let arguments = Latin1.trim(transform[6 to])
+    let close     = Utf8.indexOf(arguments, ')'_rune)
+    if not Utf8.startsWith(arguments, "(") or close == Swag.U64.Max
+    {
+        return false
+    }
+
+    let angle = catch StrConv.toF64(Latin1.trim(arguments[1 until close])) { return false; }
+    if not Math.isFinite(angle) or Math.abs(Math.abs(angle) - Math.ConstF64.Pi / 2) > 0.000001
+    {
+        return false
+    }
+
+    let move = groupTranslation(Latin1.trim(arguments[close + 1 to]))
+    if not move.valid
+    {
+        return false
+    }
+
+    // Draw rotates around the authored origin. The canvas rotates around the frame's center.
+    let direction  = angle > 0 ? 1.0_f32 : -1.0_f32
+    let halfWidth  = shape.bounds.width / 2
+    let halfHeight = shape.bounds.height / 2
+    shape.bounds.x = move.x + direction * halfHeight - halfWidth
+    shape.bounds.y = move.y - direction * halfWidth - halfHeight
+    shape.rotation = -90 * direction
+    return true
 }
 
 private func polygonClipPath(pointsText, viewBoxText: string)->String
@@ -135,22 +177,88 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
 
 private struct Reader
 {
-    fileName:         string = ""
-    archive:          maybe *const Archive.Zip
-    late styles:      *const Styles
-    width:            f32    = 960
-    height:           f32    = 720
-    encodedBytes:     u64
-    textBytes:        u64
-    textPreview:      bool
-    slideNumber:      u64
-    decimalNumbering: bool   = true
-    backdrop:         Package.ImageBackdrop
-    backdropBounds:   Math.Rectangle
+    fileName:          string = ""
+    archive:           maybe *const Archive.Zip
+    late styles:       *const Styles
+    width:             f32    = 960
+    height:            f32    = 720
+    encodedBytes:      u64
+    rotatedTextPixels: u64
+    textBytes:         u64
+    textPreview:       bool
+    slideNumber:       u64
+    decimalNumbering:  bool   = true
+    backdrop:          Package.ImageBackdrop
+    backdropBounds:    Math.Rectangle
 }
 
 private impl Reader
 {
+    mtd renderQuarterTurnText(shape: *Pptx.SlideShape, plainText: string)->bool
+    {
+        let bounds = shape.bounds
+        let pixels = cast(u64, Math.ceil(bounds.width * 2)) * cast(u64, Math.ceil(bounds.height * 2))
+        if .textPreview or
+           shape.picture or
+           shape.fill.count or
+           shape.line.count or
+           not plainText.count or
+           .rotatedTextPixels + pixels > 2_000_000
+        {
+            return false
+        }
+
+        .rotatedTextPixels += pixels
+        let inset  = shape.inset
+        let align  = shape.textAlign.isEmpty() ? "left" : shape.textAlign.toString()
+        let font   = cast(f32, shape.fontSize) / 100 * 96 / 72
+        var markup = Format.toString("<html><head><style>html,body{margin:0}p{margin:0;line-height:1.15}</style></head><body><div style=\"box-sizing:border-box;width:%{f4}px;height:%{f4}px;font-size:%{f4}px;color:#%;text-align:%;padding:%{f4}px %{f4}px %{f4}px %{f4}px;",
+                                     bounds.width,
+                                     bounds.height,
+                                     font,
+                                     shape.textColor,
+                                     align,
+                                     inset.y,
+                                     inset.z,
+                                     inset.w,
+                                     inset.x)
+        if shape.centered or shape.bottomed
+        {
+            markup += shape.centered ? "display:flex;flex-direction:column;justify-content:center;" : "display:flex;flex-direction:column;justify-content:flex-end;"
+        }
+
+        markup += "\">"
+        markup += shape.html
+        markup += "</div></body></html>"
+        var image = catch HtmlView.renderFixedImage(markup, {.width, .height}, {0, 0, bounds.width, bounds.height}, 2, paper: Color{}) { return false; }
+        if not image.isValid()
+        {
+            return false
+        }
+
+        image.rotate(shape.rotation > 0 ? .Clockwise90 : .Clockwise270)
+        let bytes = catch Png.encodeToBytes(image) { return false; }
+        if .encodedBytes + bytes.count > 8 * 1024 * 1024
+        {
+            return false
+        }
+
+        let html = Package.embeddedImageHtml(bytes.toSlice(), "image/png", 0, 0, plainText)
+        if html.isEmpty()
+        {
+            return false
+        }
+
+        .encodedBytes         += bytes.count
+        shape.readingTextHtml = #move shape.html
+        shape.html            = html
+        shape.bounds          = {bounds.x + (bounds.width - bounds.height) / 2,
+                                 bounds.y + (bounds.height - bounds.width) / 2, bounds.height, bounds.width}
+        shape.rotation = 0
+        shape.picture  = true
+        return true
+    }
+
     // Resolve only automatic ink against the sampled image under the visible transparent frame.
     mtd const automaticTextColor(shape: *const Pptx.SlideShape, group: GroupTransform)->string
     {
@@ -233,10 +341,17 @@ private impl Reader
             result.connectorLine = straightConnector
         }
 
-        if root.attribute("draw:transform") != null or root.attribute("transform") != null
+        if let transform = root.attribute("draw:transform") orelse root.attribute("transform")
         {
-            result.positioned  = false
-            result.unsupported = true
+            if not result.positioned or
+               not root.isElement("frame") or
+               root.attribute("x") != null or
+               root.attribute("y") != null or
+               not placeQuarterTurn(transform, ref result)
+            {
+                result.positioned  = false
+                result.unsupported = true
+            }
         }
 
         var drawStyle         = root.attribute("draw:style-name") orelse ""
@@ -475,6 +590,13 @@ private impl Reader
             {
                 result.clipPolygon = points
             }
+        }
+        else if root.isElement("polyline")
+        {
+            // Keep the omission notice and suppress rectangular paint for this unsupported path.
+            result.fill.clear()
+            result.line.clear()
+            result.unsupported = true
         }
         else if not root.isElement("frame") and
                 not root.isElement("rect") and
@@ -737,7 +859,14 @@ private impl Reader
             }
         }
 
-        .textBytes += result.html.count
+        if result.rotation and not .renderQuarterTurnText(ref result, plainText)
+        {
+            result.positioned  = false
+            result.unsupported = true
+        }
+
+        result.omissionOnly = result.unsupported and result.html == texts().ui_ObjectOmitted
+        .textBytes += result.html.count + result.readingTextHtml.count
         if .textBytes > 32 * 1024 * 1024
         {
             fail Errors.OverflowError{texts().err_TooLarge}
@@ -798,19 +927,25 @@ private impl Reader
     }
 
     // A simplified drawing with saved bounds can still stay on its authored canvas.
-    mtd preserveFittedCanvas(page: *Pptx.SlidePage, knownPageSize: bool)
+    mtd preserveFittedCanvas(page: *Pptx.SlidePage, knownPageSize: bool, positionedDrawing = false)
     {
-        if not knownPageSize or page.backgroundHtml.isEmpty()
+        if not knownPageSize or (page.backgroundHtml.isEmpty() and not positionedDrawing)
         {
             return
         }
 
-        for ref shape in page.shapes where not shape.positioned and (shape.html.count or shape.plainText.count)
+        var hasDrawing = not page.backgroundHtml.isEmpty()
+        for ref shape in page.shapes
         {
-            return
+            if not shape.positioned and (shape.html.count or shape.plainText.count)
+            {
+                return
+            }
+
+            hasDrawing = hasDrawing or (shape.positioned and not shape.omissionOnly)
         }
 
-        page.fittedWithOmissions = true
+        page.fittedWithOmissions = hasDrawing
     }
 
     mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null, showPageNumber = false)->Pptx.SlidePage fail
@@ -1013,7 +1148,7 @@ private impl Reader
 // Draw pages adapt to the same fitted canvas and text-reading controls as Impress and PowerPoint.
 func loadGraphics(fileName, invalid, tooLarge, encrypted: string, textPreview = false)->Pptx.Presentation fail
 {
-    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
@@ -1055,7 +1190,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
     var pageGeometryLimited = false
     while true
     {
-        if textPreview and Swag.isCancelled()
+        if Swag.isCancelled()
         {
             return {}
         }
@@ -1137,7 +1272,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 }
 
                 let knownPageSize = not pageGeometryLimited and (not masterName.count or (master and styles.layouts.tryFind(master.value.layout)))
-                reader.preserveFittedCanvas(ref page, knownPageSize)
+                reader.preserveFittedCanvas(ref page, knownPageSize, positionedDrawing: master and styles.layouts.tryFind(master.value.layout))
                 page.simplified = page.simplified or
                                   pageGeometryLimited or
                                   paint.limited or
@@ -1207,15 +1342,15 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 // Flat OpenDocument Graphics stores its page tree and styles in one bounded XML document.
 func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)->Pptx.Presentation fail
 {
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
     const FlatLimit = 16 * 1024 * 1024_u64
     var content: String
     if textPreview
     {
-        if Swag.isCancelled()
-        {
-            return {}
-        }
-
         var stream = try File.openRead(fileName)
         let size   = try stream.size()
         if size > Pptx.ThumbnailXmlLimit
@@ -1285,7 +1420,7 @@ func load(fileName: string)->Pptx.Presentation fail
 
 func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fail
 {
-    if textPreview and (Swag.isCancelled() or (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
+    if Swag.isCancelled() or (textPreview and (try File.info(fileName)).size > Pptx.ThumbnailPackageLimit)
     {
         return {}
     }
@@ -1318,7 +1453,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
     var pageStyle:  String
     while true
     {
-        if textPreview and Swag.isCancelled()
+        if Swag.isCancelled()
         {
             return {}
         }

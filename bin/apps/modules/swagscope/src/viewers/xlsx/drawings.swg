@@ -355,6 +355,13 @@ func readWorksheetPictures(parts: *const Package.PartReader, worksheetPath, draw
 
 impl WorksheetPicture
 {
+    // Projects a stored chart frame from its worksheet cell and physical offsets.
+    func anchoredChart(cell: Address, offset, size: Math.Vector2, chart: WorksheetChart)->WorksheetPicture
+    {
+        return WorksheetPicture{anchor: {kind: .OneCell, first: {column: cell.column, row: cell.row, offset: offset}, size: size},
+                                chart: #move chart}
+    }
+
     private func markerPoint(grid: *Grid, marker: PictureMarker)->Math.Vector2
     {
         let sheet      = unwrap grid.sheet

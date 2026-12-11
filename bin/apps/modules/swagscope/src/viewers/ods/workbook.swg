@@ -28,6 +28,7 @@ private struct EmptyRows
 private struct Reader
 {
     late styles:      *const Styles
+    parts:            maybe *const Package.PartReader
     workbook:         Xlsx.Workbook
     sheet:            Xlsx.Sheet
     row:              Xlsx.Row
@@ -54,6 +55,9 @@ private struct Reader
     emptyRows:        Array!{EmptyRows}
     rowOmitted:       u64
     rowBytes:         u64
+    chartAttempts:    u32
+    chartColumns:     u32
+    rowHasChart:      bool
     thumbnail:        bool
 }
 
@@ -73,6 +77,7 @@ private impl Reader
         .sheet.hidden           = geometry.display == .Off or token.attribute("display") == "false"
         .sheet.simplifiedStyles = geometry.look.limited
         .rowIndex               = 0
+        .chartColumns           = 0
         .columnDefinition       = 0
         for index in 512
         {
@@ -122,10 +127,11 @@ private impl Reader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        .row        = {}
-        .rowOmitted = 0
-        .rowBytes   = 0
-        .row.index  = .rowIndex
+        .row         = {}
+        .rowOmitted  = 0
+        .rowBytes    = 0
+        .rowHasChart = false
+        .row.index   = .rowIndex
         let geometry = .styles.geometry(token.attribute("style-name") orelse "", "table-row")
         .row.height = geometry.height >= 0 ? geometry.height : .sheet.defaultRowHeight
         .row.hidden = token.attribute("visibility") == "collapse" or
@@ -320,7 +326,7 @@ private impl Reader
         }
 
         // Producers append vast empty repeated tails. Advance their address without allocating them.
-        if not .row.cells.isEmpty()
+        if not .row.cells.isEmpty() or .rowHasChart
         {
             if .rowBytes * .rowRepeat > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes
             {
@@ -392,7 +398,7 @@ private impl Reader
             return
         }
 
-        var columns = 1_u32
+        var columns = Math.max(1_u32, .chartColumns)
         for row in .sheet.rows
         {
             for cell in row.cells
@@ -479,12 +485,39 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and spreadsheet != Swag.U64.Max
                 {
-                    if token.isElement("annotation") or
-                       token.isElement("scripts") or
-                       token.isElement("tracked-changes") or
-                       token.isElement("frame") or
-                       token.isElement("forms") or
-                       token.isElement("shapes")
+                    if token.isElement("frame") and
+                       table != Swag.U64.Max and
+                       row != Swag.U64.Max and
+                       .cellPresent and
+                       not .thumbnail
+                    {
+                        let allowed = .rowRepeat == 1 and
+                                      .cellRepeat == 1 and
+                                      .columnIndex < 512 and
+                                      .chartAttempts < 64
+                        .chartAttempts = Math.min(.chartAttempts + 1, 64)
+                        let anchor  = Xlsx.Address{.rowIndex, .columnIndex}
+                        var picture = readChartFrame(ref scan, ref token, allowed ? .parts : null, anchor)
+                        let bytes   = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
+                        if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
+                        {
+                            .sheet.readingBytes += bytes
+                            .sheet.pictures.add(#move picture)
+                            .chartColumns = Math.max(.chartColumns, .columnIndex + 1)
+                            .rowHasChart  = true
+                        }
+
+                        // Chart decorations beyond the reading projection and other frames are simplified.
+                        .sheet.simplifiedStyles = true
+                        depth -= 1
+                        continue
+                    }
+                    else if token.isElement("annotation") or
+                            token.isElement("scripts") or
+                            token.isElement("tracked-changes") or
+                            token.isElement("frame") or
+                            token.isElement("forms") or
+                            token.isElement("shapes")
                     {
                         skip = depth
                         if table != Swag.U64.Max
@@ -663,6 +696,7 @@ func load(fileName: string)->Xlsx.Workbook fail
     styles.finish()
     var reader: Reader
     reader.styles = ref styles
+    reader.parts  = ref parts
     var result = try reader.read(source)
     result.styles = #move styles.cells
     let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)

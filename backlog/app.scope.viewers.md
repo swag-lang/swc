@@ -293,10 +293,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
   with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
   occurrences on activation and cancels loading when the pane closes. The selected match
-  can expand up to 24 Unicode code points on each side on the same line and reports clipping.
+  can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add bounded configurable context, a whole-file overview, and an optional
-  matches-only projection over immutable source ranges.
+- Next: add a whole-file overview and an optional matches-only projection over immutable source
+  ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane

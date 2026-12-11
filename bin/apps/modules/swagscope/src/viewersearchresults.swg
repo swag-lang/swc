@@ -11,6 +11,18 @@ private struct SearchResultSamples
     after:    String
 }
 
+private struct SearchResultContextRequest
+{
+    match:  Viewer.SearchMatch
+    radius: u64
+}
+
+private struct SearchResultContextChoice
+{
+    radius: u64
+    id:     WndId
+}
+
 // Shows the current file search index without paying to read or retain offscreen snippets.
 struct ViewerSearchResults
 {
@@ -22,7 +34,8 @@ struct ViewerSearchResults
     unavailable: bool
     timer:       maybe *Timer
 
-    contextIndex = Swag.U32.Max
+    contextIndex  = Swag.U32.Max
+    contextRadius = ViewerSearchResults.DefaultContextRadius
     contextReady: bool
 
     lineNumbers:    Array!{u64}
@@ -35,7 +48,7 @@ struct ViewerSearchResults
 
     load:         Swag.Task!{SearchResultSamples}
     loadMatches:  Array!{Viewer.SearchMatch}
-    loadContext:  Viewer.SearchMatch
+    loadContext:  SearchResultContextRequest
     loadContextIndex = Swag.U32.Max
     loadPath:     String
     loadVersion:  File.Version
@@ -53,11 +66,16 @@ struct ViewerSearchResults
 
 impl ViewerSearchResults
 {
-    private const VisibleRows  = 6_u32
-    private const BatchRows    = 16_u32
-    private const SampleRunes  = 64_u64
-    private const ContextRunes = 24_u64
-    private const ContextLines = 3_u32
+    private const VisibleRows          = 6_u32
+    private const BatchRows            = 16_u32
+    private const SampleRunes          = 64_u64
+    private const ContextLines         = 3_u32
+    private const DefaultContextRadius = 24_u64
+    private const MaxContextRadius     = 48_u64
+    private const ContextRadiusChoices = [
+        SearchResultContextChoice{12, "scope.search.results.context.radius.12"},
+        SearchResultContextChoice{DefaultContextRadius, "scope.search.results.context.radius.24"},
+        SearchResultContextChoice{MaxContextRadius, "scope.search.results.context.radius.48"}]
 
     const ContextCommand = "scope.search.results.context"
     const LineReadBudget = 4 * 1024 * 1024_u64
@@ -123,6 +141,17 @@ impl ViewerSearchResults
                         pane.activate(pane.list.focusIndex)
                     }
 
+                    evt.accepted = true
+                }
+                else if evt.key == .F10 and
+                        evt.modifiers == .Shift and
+                        pane.list.focusIndex < pane.list.lineCount()
+                {
+                    pane.list.ensureVisibleLine(pane.list.focusIndex)
+                    let view   = pane.list.listView
+                    let rect   = view.paddedClientRect()
+                    let bottom = rect.y + (pane.list.focusIndex + 1) * pane.list.lineHeight() - pane.list.scrollWnd.scrollPosition().y
+                    pane.showContextMenu(view.localToSurface(Math.Point{rect.x, bottom}))
                     evt.accepted = true
                 }
                 else if evt.key == .Escape
@@ -230,6 +259,16 @@ impl ViewerSearchResults
         .schedule()
     }
 
+    func contextRadiusCommand(radius: u64)->WndId
+    {
+        for choice in ContextRadiusChoices where choice.radius == radius
+        {
+            return choice.id
+        }
+
+        return ""
+    }
+
     mtd showContextMenu(surfacePos: Math.Point)
     {
         if .list.focusIndex >= .list.lineCount()
@@ -242,10 +281,28 @@ impl ViewerSearchResults
         menu.addItem(.contextIndex == .list.focusIndex ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext,
                      ContextCommand,
                      rightName: "Ctrl Enter")
+        menu.addSeparator()
+        for choice in ContextRadiusChoices
+        {
+            menu.addRadioItem(Format.toString(texts.ui_SearchResultContextRadius, choice.radius), choice.id, checked: choice.radius == .contextRadius)
+        }
+
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         if picked == ContextCommand
         {
             .toggleContext()
+            return
+        }
+
+        for choice in ContextRadiusChoices where picked == choice.id
+        {
+            if choice.radius != .contextRadius or .contextIndex != .list.focusIndex
+            {
+                .contextRadius = choice.radius
+                .expandContext()
+            }
+
+            return
         }
     }
 
@@ -260,30 +317,30 @@ impl ViewerSearchResults
 
     private mtd toggleContext()
     {
+        if .contextIndex != Swag.U32.Max and .contextIndex == .list.focusIndex
+        {
+            .clearContext()
+            .window.layoutSearchBar()
+            return
+        }
+
+        .expandContext()
+    }
+
+    private mtd expandContext()
+    {
         let index = .list.focusIndex
         if index >= .list.lineCount()
         {
             return
         }
 
-        if .contextIndex == index
-        {
-            .clearContext()
-        }
-        else
-        {
-            .clearContext()
-            .contextIndex = index
-            .contextLabel.setText(appStrings().ui_Loading)
-            .contextLabel.show()
-        }
-
+        .clearContext()
+        .contextIndex = index
+        .contextLabel.setText(appStrings().ui_Loading)
+        .contextLabel.show()
         .window.layoutSearchBar()
-        if .contextIndex == index
-        {
-            .list.ensureVisibleLine(index)
-        }
-
+        .list.ensureVisibleLine(index)
         .schedule()
     }
 
@@ -519,7 +576,7 @@ impl ViewerSearchResults
         if loadContext
         {
             .loadContextIndex = .contextIndex
-            .loadContext      = .window.searchMatches[.contextIndex]
+            .loadContext      = {match: .window.searchMatches[.contextIndex], radius: .contextRadius}
         }
 
         if loadLines
@@ -560,7 +617,7 @@ impl ViewerSearchResults
                              version: File.Version,
                              encoding: Text.Encoding,
                              matches: [..] const Viewer.SearchMatch,
-                             context: maybe *const Viewer.SearchMatch,
+                             context: maybe *const SearchResultContextRequest,
                              lineOffsets: [..] const u64,
                              lineCursor: Viewer.LineNumberCursor)->SearchResultSamples fail
     {
@@ -664,9 +721,10 @@ impl ViewerSearchResults
     private func readContext(source: *File.FileStream,
                              size: u64,
                              encoding: Text.Encoding,
-                             match: Viewer.SearchMatch,
+                             context: SearchResultContextRequest,
                              result: *SearchResultSamples) fail
     {
+        let {match, radius} = context
         if match.offset > size or match.length > size - match.offset
         {
             fail Errors.InvalidFormatError{}
@@ -674,8 +732,9 @@ impl ViewerSearchResults
 
         // Each side has its own fixed buffer. A long match never moves the context reads away
         // from the two boundaries of the occurrence.
-        var bytes: [4 * ContextRunes + 4] u8
-        let beforeStart = match.offset - Math.min(match.offset, bytes.count)
+        var bytes: [4 * MaxContextRadius + 4] u8
+        let span        = 4 * radius + 4
+        let beforeStart = match.offset - Math.min(match.offset, span)
         let prefix      = bytes[until match.offset - beforeStart]
         if not (try source.readExactAt(beforeStart, prefix))
         {
@@ -686,7 +745,7 @@ impl ViewerSearchResults
         let beforeBreak   = Utf8.lastIndexOfAny(decodedBefore, ['\r'_rune, '\n'_rune])
         let beforeLine    = beforeBreak == Swag.U64.Max ? decodedBefore.toString() : decodedBefore.toString()[beforeBreak + 1 to]
         let beforeRunes   = Utf8.countRunes(beforeLine)
-        let keptFrom      = Utf8.byteIndex(beforeLine, beforeRunes - Math.min(beforeRunes, ContextRunes)).index
+        let keptFrom      = Utf8.byteIndex(beforeLine, beforeRunes - Math.min(beforeRunes, radius)).index
         if keptFrom or (beforeStart and beforeBreak == Swag.U64.Max)
         {
             result.before += '…'
@@ -696,7 +755,7 @@ impl ViewerSearchResults
         result.match  = try readMatch(source, encoding, match)
 
         let afterStart = match.offset + match.length
-        let suffix     = bytes[until Math.min(size - afterStart, bytes.count)]
+        let suffix     = bytes[until Math.min(size - afterStart, span)]
         if not (try source.readExactAt(afterStart, suffix))
         {
             fail Errors.InvalidFormatError{}
@@ -705,7 +764,7 @@ impl ViewerSearchResults
         let decodedAfter = Text.decode(suffix, encoding)
         let afterBreak   = Utf8.indexOfAny(decodedAfter, ['\r'_rune, '\n'_rune])
         let afterLine    = decodedAfter.toString()[until Math.min(afterBreak, decodedAfter.length)]
-        let kept         = Utf8.byteIndex(afterLine, ContextRunes)
+        let kept         = Utf8.byteIndex(afterLine, radius)
         result.after = displaySample(afterLine, kept.index)
         if kept.success or (afterStart + suffix.count < size and afterBreak == Swag.U64.Max)
         {

@@ -32,15 +32,7 @@ The survey continues tomorrow.
 
     window.sendCommandEvent(ViewerCommands.SearchResults)
     let results = window.searchResults
-    for 4_096 where results.timer
-    {
-        host.fireTimer(results.timer)
-        if results.timer
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
-
+    completeResultRows(ref host, results)
     Swag.require(results.timer == null and results.snippets.count == 4)
     Swag.require(results.lineNumbers.count == 4)
     host.keyPress(.Down)
@@ -48,4 +40,63 @@ The survey continues tomorrow.
     Swag.require(window.searchCountLabel.text() == "2/4" and results.list.isLineSelected(1))
     var image = host.renderSettled(window)
     assertScopeImageGolden(ref image, "search.results.paper")
+}
+
+// The result menu shows the selected context length in the active language, with the matched
+// text and its clipped line still visible underneath.
+#[Swag.TestTag("golden")]
+#test
+{
+    let path = goldenTempFile("Relevé de rivière.txt")
+    defer discard catch File.delete(path)
+    const Source = "La rive garde les traces de la dernière crue. Notre repère est près du chemin. Plus loin, la rivière se divise autour de deux îles.\n"
+    discard expect File.writeAllText(path, Source)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false, width: 650, height: 460)
+    registerAppStrings(ref host.app.resources)
+    expect host.app.setLanguage("fr")
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+    completeViewerStatistics(ref host, window)
+    window.showSearch()
+    window.searchBox.setText("repère")
+    completeViewerSearch(ref host, window)
+    window.sendCommandEvent(ViewerCommands.SearchResults)
+    let results = window.searchResults
+    completeResultRows(ref host, results)
+    host.clickPopupMenuItemWhenShown(ViewerSearchResults.contextRadiusCommand(48))
+    host.keyPress(.F10, .Shift)
+    completeResultRows(ref host, results)
+    Swag.require(results.contextReady and results.lineNumbers.count == 1)
+    Swag.require(Utf8.startsWith(results.contextLabel.text(), "…") and Utf8.endsWith(results.contextLabel.text(), "…"))
+
+    let row = results.list.listView.surfaceRect()
+    var captured: bool
+    host.app.sigFrame += func|host = ref host, captured = ref captured|(_)
+    {
+        if deref captured or not host.capturedPopupMenu()
+        {
+            return
+        }
+
+        let menu = unwrap host.capturedPopupMenu()
+        var choices: u32
+        for item in menu.items where item and item.rg == .ExclusiveGroup
+        {
+            let selected = item.id == ViewerSearchResults.contextRadiusCommand(48)
+            Swag.require(item.checked == selected)
+            choices += 1
+        }
+
+        Swag.require(choices == 3)
+        deref captured = true
+        host.finishAnimations()
+        var image = host.render(ref host.surfaceWnd)
+        assertScopeImageGolden(ref image, "search.results.context.encre")
+        Swag.require(host.dismissPopupMenu())
+    }
+
+    results.showContextMenu({row.right() - 240, row.bottom()})
+    host.app.sigFrame.clear()
+    Swag.require(captured)
 }

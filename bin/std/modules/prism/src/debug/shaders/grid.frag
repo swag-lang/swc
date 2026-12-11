@@ -1,4 +1,4 @@
-#version 330 core
+#version 450
 
 // Constants of the debug grid, in std140 layout.
 layout(std140) uniform Grid

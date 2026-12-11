@@ -156,7 +156,7 @@ impl Renderer
                                                          cullMode: .None,
                                                          depthTest: false})
 
-        var backgroundSource = String.from("#version 330 core\n")
+        var backgroundSource = String.from("#version 450\n")
         backgroundSource += cast(string, PreludeSource)
         backgroundSource += Environment.glslSource()
         backgroundSource += cast(string, BackgroundShader)
@@ -619,7 +619,7 @@ private impl Renderer
     // Compiles the forward pipeline of `key`.
     mtd compile(key: ShaderKey)->PipelineHandle fail
     {
-        var defines = String.from("#version 330 core\n")
+        var defines = String.from("#version 450\n")
         defines += cast(string, PreludeSource)
         defines += shaderDefines(key)
 

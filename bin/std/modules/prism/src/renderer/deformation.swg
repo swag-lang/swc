@@ -4,47 +4,48 @@ using Core, Core.Math
 
 // An array of four-float elements that a vertex shader reads by index.
 //
-// This is the one place that decides how such an array reaches the GPU. Under OpenGL 3.3 it is
-// an RGBA32F texture of [[Prism.RenderWorld.DeformationRow]] texels per row, read with
-// `texelFetch`; a backend with storage buffers will bind the same elements as a buffer, which a
-// compute pass can also fill, without a change to the code that fills or indexes the array.
+// This is the one place that decides how such an array reaches the GPU: a storage buffer of
+// device memory, named by its entry in the bindless buffer table, which the shader indexes with
+// `prismBuffer`. A compute pass can fill the same buffer without a change to the code that fills
+// or indexes the array.
 struct ElementArray
 {
-    texture: TextureHandle
-    rows:    u32
+    buffer:     BufferHandle
+    descriptor: Descriptor     // Entry of `buffer` in the buffer table.
+    count:      u64            // Elements the buffer holds.
 }
 
 impl ElementArray
 {
-    // Copies `elements`, a whole number of rows, to the GPU, creating or resizing the storage.
+    // Copies `elements` to the GPU, creating the storage or growing it when it is too small.
     mtd write(device: IDevice, elements: [..] const Vector4) fail
     {
-        let row  = cast(u64, RenderWorld.DeformationRow)
-        let rows = cast(u32, elements.count / row)
-        Swag.assert(elements.count == rows * row, "elements fill whole rows")
-        if not rows
+        if not elements.count
         {
             return
         }
 
         let bytes = Swag.makeSlice(cast([*] const u8, elements.buffer), elements.count * #sizeof(Vector4))
-        if rows != .rows
+        if elements.count > .count
         {
             .release(device)
-            .texture = try device.createTexture({width: RenderWorld.DeformationRow, height: rows, format: .Rgba32Float, mipmaps: false}, bytes)
-            .rows    = rows
+            .buffer     = try device.createBuffer(BufferDesc{size: bytes.count, usage: .Storage}, bytes)
+            .descriptor = try device.createBufferDescriptor(.buffer, 0, 0)
+            .count      = elements.count
             return
         }
 
-        try device.writeTexture({.texture, 0, 0}, bytes)
+        try device.writeBuffer(.buffer, 0, bytes)
     }
 
     // Releases the storage.
     mtd release(device: IDevice)
     {
-        device.destroyTexture(.texture)
-        .texture = {}
-        .rows    = 0
+        device.destroyDescriptor(.descriptor)
+        device.destroyBuffer(.buffer)
+        .buffer     = {}
+        .descriptor = {}
+        .count      = 0
     }
 }
 
@@ -58,8 +59,9 @@ struct SkinVertex
 // The per-draw constants of the deformed pipeline, in std140 layout.
 struct DeformUniforms
 {
-    range:  [4] s32     // First joint element, joint count, first weight element, morph target count.
-    layout: [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
+    range:   [4] s32     // First joint element, joint count, first weight element, morph target count.
+    layout:  [4] s32     // Vertex count, elements per vertex and target, normal and tangent element or -1.
+    buffers: [4] u32     // Buffer table entries of the frame's array and of the morph offsets.
 }
 
 // GPU copy of the deformation data of one primitive.
@@ -80,7 +82,6 @@ struct DeformationResources
 {
     primitives: Array!{GpuDeformation}     // Indexed like `Renderer.primitives`.
     frame:      ElementArray               // Every instance's joint matrices and weights.
-    unit:       u32                        // Texture unit of the frame's array; the offsets use the next one.
     binding:    u32                        // Uniform block binding of `DeformUniforms`.
 }
 
@@ -103,7 +104,7 @@ impl DeformationResources
     const SkinSlot = 2_u32
 
     // Returns the description of a deformed forward pipeline built from the plain one, whose
-    // vertex inputs, blocks and samplers it extends; `storage` must outlive the returned
+    // vertex inputs and blocks it extends; `storage` must outlive the returned
     // description. The vertex shader is the plain one with `VertexSource` inserted.
     mtd preparePipeline(desc: PipelineDesc, storage: *DeformedPipelineDesc)->PipelineDesc
     {
@@ -113,10 +114,7 @@ impl DeformationResources
         storage.uniformBlocks.add(desc.uniformBlocks)
         storage.samplers.add(desc.samplers)
         .binding = cast(u32, storage.uniformBlocks.count)
-        .unit    = cast(u32, storage.samplers.count)
         storage.uniformBlocks.add("Deform")
-        storage.samplers.add("deformation")
-        storage.samplers.add("morphOffsets")
 
         var result = desc
         result.attributes         = storage.attributes.toSlice()
@@ -218,12 +216,10 @@ impl DeformationResources
         // ignores them.
         let skinned = gpu.skin.isValid()
         commands.setVertexBuffer(SkinSlot, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
-        commands.setTexture(.unit, .frame.texture)
-        commands.setTexture(.unit + 1, gpu.offsets.rows ? gpu.offsets.texture : .frame.texture)
-
         var uniforms: DeformUniforms
-        uniforms.range  = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.rows ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
-        uniforms.layout = gpu.layout
+        uniforms.range   = [cast(s32, range.joints), skinned ? cast(s32, world.jointCounts[slot]) : 0, cast(s32, range.weights), gpu.offsets.count ? Math.min(gpu.targetCount, cast(s32, world.weightCounts[slot])) : 0]
+        uniforms.layout  = gpu.layout
+        uniforms.buffers = [.frame.descriptor.index, gpu.offsets.descriptor.index, 0, 0]
         commands.setUniforms(.binding, uniforms)
     }
 

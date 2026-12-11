@@ -232,6 +232,7 @@ struct Panel
     info:              maybe *Wnd
     jsonStructure:     maybe *JsonTree.Panel
     xmlStructure:      maybe *XmlTree.Panel
+    tomlStructure:     maybe *TomlTree.Panel
     optionsButton:     maybe *IconButton
     zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
@@ -544,7 +545,7 @@ impl Panel
             flags.add(.DrawBlanks)
         }
 
-        if .jsonStructure or .xmlStructure
+        if .jsonStructure or .xmlStructure or .tomlStructure
         {
             flags.add(.ShowFocusSel)
         }
@@ -682,7 +683,8 @@ impl Panel
         let lineCountStopped = .windowLineCount.retire()
         let jsonStopped      = .jsonStructure?.retire() orelse true
         let xmlStopped       = .xmlStructure?.retire() orelse true
-        return lineCountStopped and jsonStopped and xmlStopped and not .statisticsTask.isPending()
+        let tomlStopped      = .tomlStructure?.retire() orelse true
+        return lineCountStopped and jsonStopped and xmlStopped and tomlStopped and not .statisticsTask.isPending()
     }
 
     // Returns where the delimiter at the caret stands — the one after it, or else the one before
@@ -812,6 +814,7 @@ impl Panel
     {
         .jsonStructure?.describeLens(entries)
         .xmlStructure?.describeLens(entries)
+        .tomlStructure?.describeLens(entries)
         entries.addZoom(.In, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Out, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Out, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Reset, me.zoomPercent)|() { view.setZoom(percent) })
@@ -1352,8 +1355,9 @@ func createViewer(host: Viewer.Host)
     host.attachView(view)
     host.setDetails(view.languageDetails())
     let json = Path.hasExtension(host.fileName(), ".json")
-    let xml  = not json and detectLanguage(host.fileName()) == .Xml
-    if json or xml
+    let toml = Path.hasExtension(host.fileName(), ".toml")
+    let xml  = not json and not toml and detectLanguage(host.fileName()) == .Xml
+    if json or xml or toml
     {
         let reveal = func|view|(offset: u64, length: u64)
         {
@@ -1367,9 +1371,13 @@ func createViewer(host: Viewer.Host)
         {
             view.jsonStructure = JsonTree.Panel.create(host, reveal)
         }
-        else
+        else if xml
         {
             view.xmlStructure = XmlTree.Panel.create(host, reveal)
+        }
+        else
+        {
+            view.tomlStructure = TomlTree.Panel.create(host, reveal)
         }
 
         view.numberWindow()

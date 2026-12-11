@@ -1,19 +1,19 @@
 # Swag Scope Configuration Viewer Backlog
 
-This backlog covers planned structural inspection of configuration files: typed YAML and
-TOML trees and section/key inspection for INI, properties, and environment files.
+This backlog covers structural inspection of TOML, typed YAML, and section/key inspection for
+INI, properties, and environment files.
 
-### app.scope.config.001 — YAML and TOML have no typed configuration reader
+### app.scope.config.001 — Complete TOML structure and add typed YAML inspection
 
-- Evidence: YAML and TOML open as colored code. YAML mappings, sequences, anchors, aliases, tags,
-  block scalars, multi-document streams, and duplicate keys are not exposed; TOML tables, arrays of
-  tables, dotted keys, dates, integers, and spelling diagnostics likewise remain flat text.
-  [yq](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
-  exposes both formats to path-based inspection. Scope displays ripgrep's Cargo manifest as
-  syntax-colored source. `tomlq` resolves `package.edition.workspace` to a boolean and
-  `workspace.members` to an array in the same file. [Source](https://github.com/BurntSushi/ripgrep/blob/master/Cargo.toml)
-- Next: define format-specific parsers behind one synchronized path/tree/source contract, shipping
-  TOML before the substantially larger and riskier YAML surface.
+- Evidence: TOML Structure shows table and key paths, typed scalar and aggregate values, and
+  their UTF-8 source spans. The uv 0.9.9 manifest contains a string `project.version`, a boolean
+  `tool.maturin.strip`, and an array `project.keywords`. Arrays and inline tables are shown as
+  whole values. Arrays of tables, date/time values, multiline strings, escaped keys, and numeric
+  bases other than decimal use the source view. YAML still opens as colored code.
+  [uv manifest](https://github.com/astral-sh/uv/blob/0.9.9/pyproject.toml) · [yq format support](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
+- Next: expose array and inline-table children, cover the remaining TOML syntax and produce
+  source-linked diagnostics. Add YAML mappings, sequences, anchors, aliases, tags, block scalars
+  and document boundaries through the same path and source contract.
 - Done when: nodes retain exact spelling and source ranges, paths are searchable and copyable,
   duplicate/conflicting keys and type damage are diagnosed, YAML alias expansion is cycle- and
   budget-safe, schemas are never fetched implicitly, and huge collections remain virtualized.
@@ -33,8 +33,9 @@ TOML trees and section/key inspection for INI, properties, and environment files
 
 ### app.scope.config.003 — Inspect configuration against explicit local schemas
 
-- Evidence: Scope registers YAML and TOML with the Code lexer and has no schema association or
-  configuration diagnostics. [Taplo](https://github.com/tamasfe/taplo/blob/master/crates/taplo-cli/src/commands/lint.rs)
+- Evidence: Scope has syntax-colored configuration source and bounded TOML structure. Schema
+  associations and source-linked configuration diagnostics are open.
+  [Taplo](https://github.com/tamasfe/taplo/blob/master/crates/taplo-cli/src/commands/lint.rs)
   validates TOML syntax and optionally applies a JSON Schema.
 - Next: add opt-in schema selection and a shared diagnostic model over the typed tree in
   app.scope.config.001. Keep URI resolution inside the chosen local schema set.

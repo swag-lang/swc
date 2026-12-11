@@ -251,6 +251,7 @@ func reduceWaveform(samples: [..] const s16, channels: u32, pointCount: u64)->Ar
     var result: Array!{Sound.WaveformPoint}
     result.resize(pointCount)
     var reducer = Sound.WaveformReducer{ref result, samples.count / channels, pointCount, channels}
+    reducer.gatherChannelPeaks = channels == 2
     reducer.consume(samples)
     reducer.finish()
     Swag.require(reducer.readyCount == pointCount)
@@ -311,7 +312,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
         let target = Math.min(frame * pointCount / frameCount, pointCount - 1)
         if target != current
         {
-            result[current] = Sound.WaveformPoint{peak, count ? cast(f32, (sum / cast(f64, count))) : 0}
+            result[current] = Sound.WaveformPoint{peak: peak, body: count ? cast(f32, (sum / cast(f64, count))) : 0}
             deref ready     = current + 1
             current         = target
             peak            = 0
@@ -333,7 +334,7 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
 
     if count
     {
-        result[current] = Sound.WaveformPoint{peak, cast(f32, (sum / cast(f64, count)))}
+        result[current] = Sound.WaveformPoint{peak: peak, body: cast(f32, (sum / cast(f64, count)))}
         deref ready     = current + 1
     }
 
@@ -389,6 +390,10 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
 
     let stereo = reduceWaveform([16384_s16, 16384, -16384, 16384], 2, 2)
     Swag.require(stereo[0].peak == 0.5 and stereo[1].peak == 0)
+    Swag.require(stereo[1].channelPeaks[0] == 0.5 and stereo[1].channelPeaks[1] == 0.5)
+    let separate = reduceWaveform([-32768_s16, 0, 0, 16384, -8192, 0, 0, -8192], 2, 2)
+    Swag.require(separate[0].channelPeaks[0] == 1 and separate[0].channelPeaks[1] == 0.5)
+    Swag.require(separate[1].channelPeaks[0] == 0.25 and separate[1].channelPeaks[1] == 0.25)
 }
 
 // Reads a recorded sound rather than a synthesized one. Its metadata and waveform must not depend
@@ -462,6 +467,53 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     // The panel mixes both channels to mono before drawing: the intentionally phase-opposed
     // transient is quieter there, while the burst envelope still stands well above silence.
     Swag.require(highest > 0.25 and lowest < 0.02)
+}
+
+// Different waveform presentations use the same published samples and source-time axis.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.wav"), false)
+    let view   = assume cast(*Sound.Panel, window.currentView)
+    waitForSoundOpen(ref host, view)
+    finishWaveform(view)
+    view.seekSeconds(1)
+    let wave   = view.waveform
+    let points = wave.readyCount
+    let frames = view.sound.sampleFrameCount()
+    Swag.require(wave.canSeparate and not wave.separateChannels and wave.duration == 6)
+
+    window.lens.open(">Show Separate Waveforms")
+    let entry = unwrap window.lens.chosenEntry()
+    Swag.require(entry.bindId == "scope.sound.waveformChannels")
+    window.lens.runChosen()
+    Swag.require(wave.separateChannels and wave.readyCount == points and not view.waveformTask.isPending())
+    Swag.require(view.elapsed == 1 and not view.playing and view.sound.sampleFrameCount() == frames)
+
+    wave.setSceneAxis(1, 2)
+    let bounds = wave.surfaceRect()
+    var top    = Math.Point{bounds.center().x, bounds.y + bounds.height * 0.25}
+    host.surface.surfaceToScreen(ref top)
+    host.click(top)
+    Swag.require(Math.isEqualEpsilon(view.elapsed, 2, 0.001) and not view.playing)
+    var bottom = Math.Point{bounds.center().x, bounds.y + bounds.height * 0.75}
+    host.surface.surfaceToScreen(ref bottom)
+    host.click(bottom)
+    Swag.require(Math.isEqualEpsilon(view.elapsed, 2, 0.001) and not view.playing)
+    Swag.require(host.render(window).isValid())
+
+    window.lens.open(">Show Combined Waveform")
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.sound.waveformChannels")
+    window.lens.close()
+    host.finishAnimations()
+    host.clickPopupMenuItemWhenShown(Sound.WaveformAction.ToggleChannels)
+    host.clickWnd(wave, .Right)
+    Swag.require(host.autoHandled, host.autoFailure)
+    Swag.require(not wave.separateChannels and wave.readyCount == points and not view.waveformTask.isPending())
+    Swag.require(Math.isEqualEpsilon(view.elapsed, 2, 0.001) and wave.sceneStart == 1 and wave.sceneSpan == 2)
 }
 
 // Answers a sound that has been played through with the continuation stored on the view.

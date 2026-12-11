@@ -70,9 +70,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
-- Evidence: `ViewerReadingState` mostly saves scroll pixels through child-index paths, which can
-  become stale on reflow or control-tree changes. EPUB's finer reading-line location remains
-  in memory even though its chapter and source offset persist.
+- Evidence: EPUB saves a reading line and PDF saves a point on the page. Other reading positions
+  still use scroll pixels and child-index paths, which can become stale on reflow or when the
+  control tree changes.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -91,10 +91,10 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
 
-- Evidence: `ViewerFileWatch` delivers one Boolean after two stable metadata observations and
-  suppresses metadata errors. The host cannot classify the change or retain a labelled snapshot.
-- Next: deliver typed observations and stable identity, then let viewers declare reload,
-  append-following or snapshot behavior.
+- Evidence: `ViewerFileWatch` distinguishes stable metadata changes and temporary path loss. Birth
+  time is only a hint for replacement, and an increase in file size does not establish an append.
+- Next: use stable file identity and distinguish permission loss from other observation errors.
+  Let viewers declare reload, append-following or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.

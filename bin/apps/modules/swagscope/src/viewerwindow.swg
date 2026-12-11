@@ -570,9 +570,12 @@ impl IWnd for ViewerWindow
                 return
             }
 
-            if .fileWatch.poll(.currentFile)
+            switch .fileWatch.poll(.currentFile)
             {
+            case .Modified, .Grew, .Shrank, .Replaced, .Restored:
                 .reloadCurrentFile()
+            default:
+                break
             }
 
             return

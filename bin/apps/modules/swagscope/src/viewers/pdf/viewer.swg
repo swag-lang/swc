@@ -56,11 +56,12 @@ struct DocumentFacts
 // What opening a PDF produces: the reader, its first page, its outline, and its facts.
 struct ViewerContent
 {
-    reader:  Pdf.Reader
-    page:    Pdf.Page
-    facts:   DocumentFacts
-    outline: Array!{Pdf.OutlineEntry}
-    labels:  Array!{String}     // Page labels the document gives, or empty when it gives none.
+    reader:       Pdf.Reader
+    page:         Pdf.Page
+    facts:        DocumentFacts
+    outline:      Array!{Pdf.OutlineEntry}
+    labels:       Array!{String}     // Page labels the document gives, or empty when it gives none.
+    fileIdentity: String
 }
 
 // A small, independent render window used by the page rail. Images are capped by both
@@ -238,7 +239,13 @@ private func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBat
 private func loadViewerContent(fileName: string)->ViewerContent fail
 {
     var result: #returntype
-    result.reader  = #move try Pdf.Reader.open(fileName)
+    let identity  = viewerFileIdentity(fileName)
+    result.reader = #move try Pdf.Reader.open(fileName)
+    if identity == viewerFileIdentity(fileName)
+    {
+        result.fileIdentity = identity
+    }
+
     result.outline = result.reader.loadOutline()
     result.labels  = result.reader.loadPageLabels()
     if not result.reader.pageCount()
@@ -322,6 +329,7 @@ struct Panel
     pageLabels:       Array!{String}     // Labels the document gives its pages, one per page, or empty.
     history:          Viewer.History!{PdfReadingPosition}
     fileName:         String
+    fileIdentity:     String
     thumbnailTask:    Swag.Task!{ThumbnailBatch}
     pageExportTask:   Swag.Task!{String}
     pageExporting:    bool
@@ -432,8 +440,9 @@ private impl IWnd for Panel
         .pageLabels = #move content.labels
         .publishBookmarks()
 
-        .facts   = #move content.facts
-        .details = detailsText(ref .facts)
+        .fileIdentity = #move content.fileIdentity
+        .facts        = #move content.facts
+        .details      = detailsText(ref .facts)
         .applyLayout()
         .refreshNavigation()
         .services.showDetails(me, .details)

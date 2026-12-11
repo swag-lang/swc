@@ -321,8 +321,10 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and color-model information
 
-- Evidence: the layer selector exposes independent 8- and 16-bit rasters. Floating-point
-  layers, PSD layer masks, Photoshop color modes beyond RGB/gray, layer blend state and
+- Evidence: the layer selector exposes independent 8- and 16-bit rasters. The merged
+  8-bit RGB reader removes the white matte when the file marks a composite transparency
+  channel, as in the [RetroArch Ozone cursor](https://raw.githubusercontent.com/libretro/retroarch-assets/b44ba03e1b9191d290f5d64ab474e18bc6b261f8/src/ozone/cursor_static_dark.psd).
+  Floating-point layers, PSD layer masks, Photoshop color modes beyond RGB/gray, layer blend state and
   effects are outside the current decoder contract. ImageMagick reads opacity masks and
   CMYK layers.
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)

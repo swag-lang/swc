@@ -17,7 +17,7 @@ func psdAddU32(result: *ConcatBuffer, value: u32)
     result.addNative(cast(u8, (value & 0xFF)))
 }
 
-func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->ConcatBuffer
+func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16, layerSection: [..] const u8 = "")->ConcatBuffer
 {
     var result: #returntype
     result.addBytes("8BPS")
@@ -32,11 +32,10 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     psdAddU32(ref result, width)
     psdAddU16(ref result, depth)
     psdAddU16(ref result, colorMode)
-    for 3
-    {
-        psdAddU32(ref result, 0)
-    }
-
+    psdAddU32(ref result, 0)     // Color mode data.
+    psdAddU32(ref result, 0)     // Image resources.
+    psdAddU32(ref result, cast(u32, layerSection.count))
+    result.addBytes(layerSection)
     return result
 }
 
@@ -66,6 +65,70 @@ func psdHeader(channels: u16, width, height: u32, depth, colorMode: u16)->Concat
     assertImage(image, 3, 1, .GrayAlpha8)
     Swag.require(image.pixelColor(0, 0) == Color.fromArgb(40, 10, 10, 10))
     Swag.require(image.pixelColor(2, 0) == Color.fromArgb(60, 30, 30, 30))
+}
+
+// A marked composite records colors mixed with white. The layer record stays independent.
+#test
+{
+    const Samples: [16] u8 = [17, 127, 255, 255, 23, 191, 255, 180, 29, 255, 255, 223, 255, 128, 0, 64]
+    for marked in [false, true]
+    {
+        var layers: ConcatBuffer
+        psdAddU16(ref layers, marked ? 0xFFFF_u16 : 1_u16)
+        for 4
+        {
+            psdAddU32(ref layers, 0)     // Empty layer bounds.
+        }
+
+        psdAddU16(ref layers, 0)         // Layer channel count.
+        layers.addBytes("8BIMnorm")
+        psdAddU32(ref layers, 0xFF00_0000)
+        psdAddU32(ref layers, 12)        // Empty mask, blending ranges and layer name.
+        for 3
+        {
+            psdAddU32(ref layers, 0)
+        }
+
+        var section: ConcatBuffer
+        psdAddU32(ref section, cast(u32, layers.count()))
+        section.addBytes(nnBytes(layers.toSlice()))
+        psdAddU32(ref section, 0)        // Global mask.
+
+        for compression in [0_u16, 1]
+        {
+            var fixture = psdHeader(4, 4, 1, 8, 3, nnBytes(section.toSlice()))
+            psdAddU16(ref fixture, compression)
+            if compression
+            {
+                for 4
+                {
+                    psdAddU16(ref fixture, 5)
+                }
+            }
+
+            for channel in 4
+            {
+                if compression
+                {
+                    fixture.addNative(3_u8)
+                }
+
+                fixture.addBytes(Samples[channel * 4 until (channel + 1) * 4])
+            }
+
+            let encoded = nnBytes(fixture.toSlice())
+            var reader  = expect ImageReader.decode("matted.psd", encoded)
+            let image   = expect reader.read(0)
+            assertImage(image, 4, 1, .RGBA8)
+            Swag.require(reader.info.frames.count == 1 and image.alphaMode == .Straight)
+            assertPixel(image, 0, 0, Color.fromRgb(17, 23, 29))
+            assertPixel(image, 1, 0, marked ? Color.fromArgb(128, 0, 128, 255) : Color.fromArgb(128, 127, 191, 255))
+            assertPixel(image, 2, 0, Color.fromArgb(0, 255, 255, 255))
+            assertPixel(image, 3, 0, marked ? Color.fromArgb(64, 255, 0, 128) : Color.fromArgb(64, 255, 180, 223))
+            let direct = expect Image.decode("matted.psd", encoded)
+            Swag.require(Slice.equals(image.pixels.toSlice(), direct.pixels.toSlice()))
+        }
+    }
 }
 
 // Floating composites preserve negative and HDR values and alpha in both supported compression modes.

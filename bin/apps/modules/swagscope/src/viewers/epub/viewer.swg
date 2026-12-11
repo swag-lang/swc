@@ -222,6 +222,7 @@ struct Panel
     canvasColor:           Color
     searchSkipped:         bool
     regexSearch:           RegexSearch
+    readingTimer:          maybe *Timer
 
     overlayReader:         Video.Reader
     overlaySoundFile:      SoundFile
@@ -259,13 +260,19 @@ private impl IWnd for Panel
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
-        if evt.timer != .overlayTimer
+        if evt.timer == .readingTimer
+        {
+            .stopTimer(ref .readingTimer)
+            .followReading(markOutline: false)
+        }
+        else if evt.timer == .overlayTimer
+        {
+            .advanceOverlay()
+        }
+        else
         {
             evt.accepted = false
-            return
         }
-
-        .advanceOverlay()
     }
 
     mtd impl onTaskEvent(evt: *TaskEvent)
@@ -326,6 +333,7 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .refreshNavigation()
+            .followReading(markOutline: false)
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
@@ -670,9 +678,8 @@ private impl Panel
             .status.show()
         }
 
-        let hasChapter = .chapter < .book.chapters.count
-        var index      = .chapter
-        var count      = .book.chapters.count
+        var index = .chapter
+        var count = .book.chapters.count
         if paged
         {
             let view = unwrap .view
@@ -683,11 +690,6 @@ private impl Panel
         if .steps.updateSteps(index, count)
         {
             .services.chromeChanged(me)
-        }
-
-        if hasChapter
-        {
-            .services.showDetails(me, .book.metadata.title.isEmpty() ? texts().ui_Name : .book.metadata.title.toString())
         }
     }
 
@@ -1030,6 +1032,7 @@ private impl Panel
             .history.visit(.currentVisit())
         }
 
+        .stopTimer(ref .readingTimer)
         .pendingPosition = {}
         .fragment        = fragment
         .resource        = resourcePath
@@ -1088,7 +1091,7 @@ private impl Panel
                 }
             }
 
-            // Only an open outline follows the reading as it moves; a closed one catches up as it opens.
+            // A closed outline catches up when opened. Resolve the status title once scrolling settles.
             .sigScrolled += func|panel = me|(_)
             {
                 if panel.paged and
@@ -1106,7 +1109,21 @@ private impl Panel
                     panel.refreshNavigation()
                 }
 
-                panel.outline.followOpenReading()
+                if panel.outline.toggle.isChecked
+                {
+                    panel.outline.followReading()
+                }
+                else if panel.resource.isEmpty() and not panel.book.navigation.entries.isEmpty()
+                {
+                    if let timer = panel.readingTimer
+                    {
+                        timer.restart()
+                    }
+                    else
+                    {
+                        panel.readingTimer = panel.addTimer(120_ms)
+                    }
+                }
             }
 
             .sigLoadFailed += func|panel = me|(_, reason)
@@ -1172,25 +1189,53 @@ private impl Panel
         .followReading()
     }
 
-    // Marks in the outline the contents entry being read: the last one in an earlier chapter, at
-    // the start of this one, or at a fragment of this one standing at or before the text at the
-    // top of the view. A fragment not read yet does not count.
-    //
-    // At the end of a chapter a passage cannot rise to the top, so the one the reader went to
-    // counts as read there.
-    mtd followReading()
+    mtd followReading(markOutline = true)
     {
-        if not .view or not .resource.isEmpty() or .chapter >= .book.chapters.count
+        let view = .view
+        if not view or .chapter >= .book.chapters.count
         {
             return
         }
 
-        let reading      = .view.readingOffset()
-        let atEnd        = .view.readingProgress() >= 1
+        let bookTitle = .book.metadata.title.isEmpty() ? texts().ui_Name : .book.metadata.title.toString()
+        if not .resource.isEmpty()
+        {
+            .services.showDetails(me, bookTitle)
+            return
+        }
+
+        let reading = view.readingOffset()
+        let atEnd   = view.readingProgress() >= 1
+        if markOutline
+        {
+            let entry = .readingEntry(view, .contents.toSlice(), reading, atEnd, includeEarlier: true)
+            if entry != Swag.U64.Max
+            {
+                .outline.markReading(entry, atEnd: atEnd)
+            }
+        }
+
+        let authored = .book.navigation.entries.toSlice()
+        let entry    = .readingEntry(view, authored, reading, atEnd, includeEarlier: false)
+        let title    = entry < authored.count ? authored[entry].title.toString() : ""
+        if title.count and title != bookTitle
+        {
+            .services.showDetails(me, Format.toString("% · %", bookTitle, title))
+        }
+        else
+        {
+            .services.showDetails(me, bookTitle)
+        }
+    }
+
+    // The start of the chapter and fragments at or above the text in view have been reached.
+    // At the end, the selected fragment may stay below the first visible line.
+    mtd readingEntry(view: *HtmlView, entries: [..] const NavigationEntry, reading: u64, atEnd, includeEarlier: bool)->u64
+    {
         var entry        = Swag.U64.Max
         var entryChapter = Swag.U64.Max
         var entryOffset  = 0_u64
-        for content, index in .contents
+        for content, index in entries
         {
             if content.chapter > .chapter
             {
@@ -1199,7 +1244,7 @@ private impl Panel
 
             if content.chapter < .chapter
             {
-                if entry == Swag.U64.Max or content.chapter >= entryChapter
+                if includeEarlier and (entry == Swag.U64.Max or content.chapter >= entryChapter)
                 {
                     entry        = index
                     entryChapter = content.chapter
@@ -1229,7 +1274,7 @@ private impl Panel
                 continue
             }
 
-            let offset = reading != Swag.U64.Max ? .view.fragmentOffset(content.fragment) : Swag.U64.Max
+            let offset = reading != Swag.U64.Max ? view.fragmentOffset(content.fragment) : Swag.U64.Max
             if offset != Swag.U64.Max and
                offset <= reading and
                (entry == Swag.U64.Max or entryChapter < .chapter or offset >= entryOffset)
@@ -1240,10 +1285,7 @@ private impl Panel
             }
         }
 
-        if entry != Swag.U64.Max
-        {
-            .outline.markReading(entry, atEnd: atEnd)
-        }
+        return entry
     }
 
     // A book link stays inside its spine. External URLs and escaping paths never reach the OS.
@@ -1529,6 +1571,7 @@ private impl Panel
 
     internal mtd retire()->bool
     {
+        .stopTimer(ref .readingTimer)
         .stopTimer(ref .overlayTimer)
         .destroyOverlayVoice()
         .overlayReader.close()

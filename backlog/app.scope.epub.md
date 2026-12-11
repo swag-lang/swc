@@ -97,6 +97,9 @@ EPUB book navigation, layout, and reading position.
   256 KiB) and a declared PNG, JPEG, GIF, or WebP (up to 2 MiB compressed and expanded). A
   missing or unreadable alternative shows its reason and leaves the next chapter available.
   [Original EPUB](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub).
+  In the published [A Byte of Python](https://github.com/swaroopch/byte-of-python/releases/download/v84f4dd8d6f09836fa58226eaafe922b8a7baabc6/byte-of-python.epub),
+  Foliate also displays the cover JPEG inside the Calibre div-wrapped SVG. Scope displays a blank
+  first chapter even though the package declares the JPEG and the cover XHTML separately.
   [Foliate JS](https://github.com/johnfactotum/foliate-js).
 - Next: render the authored SVG through the document image path, including packaged raster
   references, vector details, and the cover viewport. Preserve captions and surrounding XHTML,
@@ -106,17 +109,18 @@ EPUB book navigation, layout, and reading position.
   and chapter navigation.
 - Related: app.scope.epub.004, std.gui.html.009.
 
-### app.scope.epub.009 — Distinguish authored chapter names from spine positions
+### app.scope.epub.009 — Address whole-book reading locations independently of spine order
 
-- Evidence: the reading line labels Chapter 2 of [The Little Go Book](https://github.com/karlseguin/the-little-go-book/releases/download/latest/go.epub)
-  `ch. 7 / 12` because the cover, title page and other front matter occupy spine entries.
-  The chapter jump addresses that same package order. In [Pro Git](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub),
-  both “Branches in a Nutshell” and “Remote Branches” read `ch. 11 / 21`. [Foliate JS](https://github.com/johnfactotum/foliate-js)
-  distinguishes those locations as `16% · Loc 141` and `20% · Loc 175`.
-- Next: expose the nearest authored contents title and a separate whole-book position in the
-  reading controls. Let the jump resolve one of those visible addresses and keep an explicit
-  spine ordinal for files without a usable outline. Derive position from the logical reading
-  anchor so font size and column reflow cannot change its meaning.
-- Done when: front matter no longer renumbers the visible authored chapters, two distant passages
-  in one spine item report distinct locations, and both locations can be reached after reflow.
+- Evidence: the reading line and outline now identify authored chapter and subsection names.
+  On the same published [A Byte of Python](https://github.com/swaroopch/byte-of-python/releases/download/v84f4dd8d6f09836fa58226eaafe922b8a7baabc6/byte-of-python.epub),
+  the reading line identifies “Basics” and “Functions.” The separate numeric jump addresses
+  `ch. 9 / 27` and `ch. 12 / 27`; Foliate JS also states `19% · Loc 59` and `37% · Loc 115`.
+  Within [Pro Git](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub),
+  “Branches in a Nutshell” and “Remote Branches” share `ch. 11 / 21`, but Foliate reports
+  `16% · Loc 141` and `20% · Loc 175`.
+- Next: expose a separate whole-book position derived from the logical reading anchor. Accept a
+  visible location and supported authored titles in the jump while keeping the explicit spine
+  ordinal for package-order navigation and books without usable contents.
+- Done when: two passages in the same chapter have distinct jumpable locations that keep their
+  meaning after font, display mode or column reflow.
 - Related: app.scope.epub.001, app.scope.epub.006.

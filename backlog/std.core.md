@@ -270,7 +270,7 @@ acting on an entry that proposes a boundary change.
   element/count/operator combination has supported packed semantics.
 - Done when: specialization is compile-time selected, unsupported shapes remain scalar, and
   generated-code tests prove no hidden conversion or temporary array.
-- Related: compiler.codegen.019, std.core.042.
+- Related: std.core.042.
 
 ### std.core.054 — SHA-1, SHA-256, and MD5 have no multi-buffer kernels
 

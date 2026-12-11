@@ -478,3 +478,20 @@ ships; history lives in Git, not here.
   text style, coordinates and clipping. A missing rasterizer or invalid viewport leaves
   the remaining vector drawing visible.
 - Related: std.gui.html.009, std.pixel.image.077
+
+### std.pixel.image.079 — Match descendant selectors and selector lists in SVG stylesheets
+
+- Evidence: the Tauri architecture SVG colors its groups with `#container .cluster rect`
+  and its nodes with a list of descendant selectors. Scope renders the original groups
+  black. A diagnostic that assigns the same declarations through simple classes restores
+  the yellow groups and lavender nodes. Adding an unmatched class to the node selector
+  list turns only those nodes black again in Scope. Chromium renders all three versions
+  identically, with the XHTML labels unchanged.
+  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
+- Next: split selector lists into independent alternatives and match tag, class, and ID
+  conditions along the SVG ancestor chain. Preserve rule specificity, source order, and
+  inline declarations.
+- Done when: the original group and node geometry has the authored fills and strokes,
+  comma-separated alternatives apply independently, and existing simple-selector styling
+  passes its raster checks.
+- Related: std.pixel.image.078

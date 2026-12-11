@@ -263,6 +263,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   power-of-two magnitude. On arrays of 1,024 vectors, packed division and remainder by 8
   use 41–71% of scalar CPU time in 128 bits and 35–54% in 256 bits. A signed division by
   7 with the observed widening multiply-high sequence uses 141% and 145%, respectively.
+- Evidence: Pixel's RGBA8 source-over row reuses each runtime alpha divisor for three colors.
+  Exact 24-bit reciprocals and one quotient correction use 77–87% of the previous f32 row's
+  median CPU time across three alpha distributions. The packed path and scalar tail agree
+  across all alpha pairs and exact half-byte ties. A general prepared word/dword control
+  uses 39–86% of scalar CPU time for two uses and 27–71% for three, including preparation.
 - Next: define runtime per-lane and general 64-bit division, with explicit fallbacks where
   a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,

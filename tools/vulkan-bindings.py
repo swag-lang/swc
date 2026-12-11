@@ -587,14 +587,18 @@ class Generator:
         members = self.members(name)
         out.append(f'{keyword} {name}')
         out.append('{')
+        # Members are public: programs of other modules fill these structures.
+        out.append('    public')
+        out.append('    {')
         pad = max(len(m[0]) for m in members) + 1
         tpad = max(len(m[1]) for m in members)
         for field, ftype, default in members:
             label = (field + ':').ljust(pad)
             if default:
-                out.append(f'    {label} {ftype.ljust(tpad)} = {default}')
+                out.append(f'        {label} {ftype.ljust(tpad)} = {default}')
             else:
-                out.append(f'    {label} {ftype}')
+                out.append(f'        {label} {ftype}')
+        out.append('    }')
         out.append('}')
 
     def funcpointer(self, element):
@@ -777,10 +781,13 @@ class Generator:
             out.append('// name first, then under each extension alias.')
             out.append(f'struct {type_name}')
             out.append('{')
+            out.append('    public readonly')
+            out.append('    {')
             for name in names:
                 field = f'late {name}:' if name in required else f'{name}:'
                 kind = f'PFN_{name}' if name in required else f'maybe PFN_{name}'
-                out.append(f'    {field.ljust(pad + 5)} {kind}')
+                out.append(f'        {field.ljust(pad + 5)} {kind}')
+            out.append('    }')
             out.append('}')
             out.append('')
             out.append(f'impl {type_name}')

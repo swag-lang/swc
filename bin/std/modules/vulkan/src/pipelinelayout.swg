@@ -34,9 +34,9 @@ struct PipelineLayoutOptions
     {
         // Descriptor count of a runtime-sized array binding, such as a bindless texture table.
         //
-        // Zero rejects runtime-sized arrays. Otherwise such a binding is created partially bound
-        // and updatable after bind, which needs the matching descriptor indexing features on the
-        // device. The runtime-sized array of highest binding number in its set also has a
+        // Zero rejects runtime-sized arrays. Otherwise such a binding is created partially bound,
+        // updatable after bind and while unused entries are pending, which needs the matching
+        // descriptor indexing features on the device. The runtime-sized array of highest binding number in its set also has a
         // variable count up to this value, as Vulkan allows for that binding only: allocate its
         // set with a `VkDescriptorSetVariableDescriptorCountAllocateInfo`.
         runtimeArrayCount: u32
@@ -94,7 +94,7 @@ impl PipelineLayout
                     }
 
                     count           = options.runtimeArrayCount
-                    bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT
+                    bindingFlags    = .VK_DESCRIPTOR_BINDING_PARTIALLY_BOUND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_AFTER_BIND_BIT | .VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
                     updateAfterBind = true
                 }
 

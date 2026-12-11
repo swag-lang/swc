@@ -38,12 +38,17 @@ defer vki.vkDestroyInstance(instance, null)
 let devices = try Vulkan.enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
 ```
 
+Shaders come from the [[Shader]] toolchain as SPIR-V. [[Vulkan.PipelineLayout.create]] turns a
+[[Shader.Layout]] reflected from them into descriptor set layouts and a pipeline layout, and
+[[Vulkan.descriptorType]] and [[Vulkan.shaderStages]] translate its resource kinds and stages.
+
 Commands report errors through their `VkResult`; [[Vulkan.check]] turns an error code into a
 [[Vulkan.ResultError]]. Ownership follows the Vulkan specification: every created object must be
 destroyed by the caller before its parent, and the [[Vulkan.Loader]] must outlive every table.
 */
 
 #import("core")
+#import("shader")
 
 #run
 {

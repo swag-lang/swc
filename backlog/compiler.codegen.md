@@ -10,9 +10,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `PostRAPeephole_SpillStoreSinkingTracksStackDepth` fails without that fix. No source under
   `bin/unittests` does: Core-only and two-loop reductions change register allocation and no
   longer place the two loops' spills at the conflicting adjusted displacements.
-- Next: reduce the interacting loops and their register pressure while checking the pre-fix
-  post-allocation instruction stream, then keep a native suite case that fails without the
-  fix.
+- Evidence: a standalone arithmetic probe with ten live accumulators and calls with eight
+  and twelve arguments retains equal raw spill displacements at two stack depths. With equal
+  call areas, or with a second arity that uses only existing alignment padding, stack
+  normalization removes that shape. The unequal-area probe still overwrites the saved register
+  before the first branch and targets consecutive labels, so the old sinking rule would reject it.
+- Next: retain the unequal call areas while reducing the path to one eligible branch target.
+  Check that the old pass deletes a live store before adding the case to the native suite.
 - Done when: `bin/unittests/native` reproduces this stack-depth aliasing independently of
   GUI, alongside the existing C++ regression and PDF consumer tests.
 
@@ -201,11 +205,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: a Release `image.raw.dng.linear.swg` failure changed one or more coefficients by
   exactly 1.0 in the forward-matrix scaling loop. Logging made the result stable, and the
   decoder now spells out the coefficient updates. Restoring the original nested loop in the
-  full Pixel caller passes repeated Linux Release runs. Its emitted code updates all nine
-  fields and passes separate input and result storage at the call.
-- Next: retry the restored loop on Windows Release with the full Pixel fixture. If it fails,
-  reduce the original caller pressure to a native compiler regression and follow the first
-  changed coefficient to its defining instruction.
+  full Pixel caller passes repeated Linux Release runs. The restored loop and explicit updates
+  each pass both focused Windows Release tests under Wine. The restored code emits all nine
+  updates and uses separate input and result storage at the call.
+- Next: replay the full Pixel fixture with the compiler and loop from `f837f59a14`, before
+  the explicit updates were introduced. If it fails, follow the first changed coefficient to
+  its defining instruction and reduce the caller pressure to a native compiler regression.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 

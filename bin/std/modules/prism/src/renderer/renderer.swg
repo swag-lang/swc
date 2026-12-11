@@ -67,7 +67,8 @@ private struct CachedEnvironment
 // opaque and masked casters culled against it into the shadow atlas, a depth prepass of the opaque
 // and masked draws, the forward pass that shades them (and draws the environment behind them when
 // asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
-// and the output pass that tone maps the linear, pre-exposed scene color with
+// bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
+// that tone maps the linear, pre-exposed scene color with
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
 #[Swag.NoCopy]
 struct Renderer
@@ -101,6 +102,8 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
+    postProcessing:     bool                     // Whether the current frame runs `post`.
+    post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -205,6 +208,7 @@ impl Renderer
         .deformation.destroy(.device)
         .lightGrid.release(.device)
         .shadows.release(.device)
+        .post.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -459,6 +463,17 @@ impl Renderer
             }
         }
 
+        .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
+        if .postProcessing
+        {
+            if not .post.isCreated()
+            {
+                .post = try PostProcess.create(.device)
+            }
+
+            try .post.prepare(.device, targetDesc.width, targetDesc.height, .settings.bloom)
+        }
+
         let transmits = .needsTransmission()
         if transmits
         {
@@ -598,10 +613,26 @@ impl Renderer
                 recorders.add(ref transparentPass)
             }
 
+            // Post-processing: bloom and metered exposure over the linear scene color.
+            if me.postProcessing
+            {
+                me.post.declare(graph, sceneColor, me.settings, ref outputPass, ref recorders)
+            }
+
             outputPass.sceneColor = sceneColor
             outputPass.display    = display
             let output = .addPass("output")
             .read(output, sceneColor)
+            if outputPass.bloom.isValid()
+            {
+                .read(output, outputPass.bloom)
+            }
+
+            if outputPass.exposure.isValid()
+            {
+                .read(output, outputPass.exposure)
+            }
+
             .write(output, display)
             recorders.add(ref outputPass)
         }

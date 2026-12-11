@@ -1,0 +1,43 @@
+#version 450
+
+// Counts the texels of the half-resolution post source by log2 luminance into the 64 bins of
+// the exposure histogram: bin zero for black, bins 1 to 63 spread evenly over the metered range.
+// Each workgroup counts in shared memory first, then adds its counts to the buffer.
+layout(local_size_x = 16, local_size_y = 16) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 tables;     // Histogram buffer, source texture and nearest sampler entries.
+    ivec4 size;       // Width and height of the source.
+    vec4  range;      // Lowest log2 luminance, then the width of the metered range in stops.
+};
+
+PRISM_BUFFER(Histogram) { uint bins[]; } PRISM_BUFFER_INSTANCE(histograms);
+
+shared uint counts[64];
+
+void main()
+{
+    if (gl_LocalInvocationIndex < 64u)
+        counts[gl_LocalInvocationIndex] = 0u;
+    barrier();
+
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    if (all(lessThan(texel, size.xy)))
+    {
+        vec3 color      = texelFetch(prismTexture2D(none, tables.y, tables.z), texel, 0).rgb;
+        float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
+        uint bin        = 0u;
+        if (luminance > 0.0)
+        {
+            float t = clamp((log2(luminance) - range.x) / range.y, 0.0, 1.0);
+            bin     = min(uint(t * 63.0), 62u) + 1u;
+        }
+
+        atomicAdd(counts[bin], 1u);
+    }
+
+    barrier();
+    if (gl_LocalInvocationIndex < 64u && counts[gl_LocalInvocationIndex] != 0u)
+        atomicAdd(prismBuffer(histograms, tables.x).bins[gl_LocalInvocationIndex], counts[gl_LocalInvocationIndex]);
+}

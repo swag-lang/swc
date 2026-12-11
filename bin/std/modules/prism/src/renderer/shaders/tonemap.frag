@@ -3,8 +3,13 @@
 layout(std140) uniform Output
 {
     vec4  background;     // Display color shown where nothing was drawn.
-    ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX.
+    ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX; bloom levels in Y.
+    uvec4 resources;      // Bloom chain buffer entry, first texel of its upsampled level zero, exposure state entry.
+    vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
 };
+
+PRISM_BUFFER(BloomChain) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(bloomChains);
+PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates);
 
 // Resolved scene color: pre-exposed linear radiance, premultiplied by the coverage in alpha.
 uniform sampler2D sceneColor;
@@ -75,6 +80,23 @@ vec3 toneMapAgx(vec3 color)
     return pow(max(outset * curve, vec3(0.0)), vec3(2.2));
 }
 
+// Bilinear sample of the upsampled bloom level zero, at the center of the fragment.
+vec3 bloomAt(vec2 fragment)
+{
+    ivec2 size  = ivec2(post.yz);
+    vec2 p      = fragment * vec2(size) / vec2(textureSize(sceneColor, 0)) - 0.5;
+    ivec2 base  = ivec2(floor(p));
+    vec2 f      = p - vec2(base);
+    vec3 texels[4];
+    for (int i = 0; i < 4; i++)
+    {
+        ivec2 texel = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), size - 1);
+        texels[i]   = prismBuffer(bloomChains, resources.x).texels[resources.y + uint(texel.y * size.x + texel.x)].rgb;
+    }
+
+    return mix(mix(texels[0], texels[1], f.x), mix(texels[2], texels[3], f.x), f.y);
+}
+
 // Encodes linear values with the sRGB transfer function of IEC 61966-2-1.
 vec3 encodeSrgb(vec3 linear)
 {
@@ -83,23 +105,49 @@ vec3 encodeSrgb(vec3 linear)
     return mix(low, high, step(vec3(0.0031308), linear));
 }
 
+// Decodes values encoded with the sRGB transfer function.
+vec3 decodeSrgb(vec3 encoded)
+{
+    vec3 low  = encoded / 12.92;
+    vec3 high = pow((encoded + 0.055) / 1.055, vec3(2.4));
+    return mix(low, high, step(vec3(0.04045), encoded));
+}
+
+vec3 toneMap(vec3 color)
+{
+    if (options.x == 1)
+        return toneMapAces(color);
+    if (options.x == 2)
+        return color;
+    if (options.x == 3)
+        return toneMapAgx(color);
+    return toneMapPbrNeutral(color);
+}
+
 void main()
 {
     vec4 scene    = texelFetch(sceneColor, ivec2(gl_FragCoord.xy), 0);
     float covered = clamp(scene.a, 0.0, 1.0);
     vec3 color    = max(scene.rgb / max(scene.a, 1e-6), vec3(0.0));
 
-    vec3 mapped;
-    if (options.x == 1)
-        mapped = toneMapAces(color);
-    else if (options.x == 2)
-        mapped = color;
-    else if (options.x == 3)
-        mapped = toneMapAgx(color);
-    else
-        mapped = toneMapPbrNeutral(color);
+    // Bloom replaces a share of the frame by the average of its blurred levels, which keeps its
+    // energy. The glow is light over the whole pixel: over the covered share it mixes with the
+    // surface, over the rest it adds to the background.
+    vec3 glow = vec3(0.0);
+    if (resources.x != 0u)
+    {
+        glow  = bloomAt(gl_FragCoord.xy) / float(options.y) * post.x;
+        color = color * (1.0 - post.x) + glow;
+    }
+
+    // The metered exposure scales what the forward pass exposed.
+    float scale = resources.z != 0u ? prismBuffer(exposureStates, resources.z).state.y : 1.0;
 
     // Edges blend with the background in display space, as the background is a display color.
-    vec3 display = encodeSrgb(clamp(mapped, 0.0, 1.0));
-    fragment     = vec4(mix(background.rgb, display, covered), mix(background.a, 1.0, covered));
+    vec3 display = encodeSrgb(clamp(toneMap(color * scale), 0.0, 1.0));
+    vec3 behind  = background.rgb;
+    if (resources.x != 0u && covered < 1.0)
+        behind = encodeSrgb(clamp(decodeSrgb(behind) + toneMap(glow * scale), 0.0, 1.0));
+
+    fragment = vec4(mix(behind, display, covered), mix(background.a, 1.0, covered));
 }

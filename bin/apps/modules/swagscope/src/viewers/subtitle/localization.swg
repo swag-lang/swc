@@ -38,6 +38,8 @@ struct Texts
 
     ui_InspectCue:       string = "Inspect Cue…"
     ui_CueDetailsHeader: string = "Cue % · %–%"
+    ui_CueReadingSpeed:  string = "Reading speed · %{f2} characters/s"
+    ui_CueReadingCount:  string = "Unicode code points · % in %{f3} s, excluding controls."
     ui_CueIdentifier:    string = "Authored identifier"
     ui_CueSettings:      string = "Authored timing settings"
 }

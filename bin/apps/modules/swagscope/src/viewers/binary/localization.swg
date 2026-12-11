@@ -87,6 +87,32 @@ struct Texts
     rep_Unknown:     string = "Unrecognized binary"                              // Format name of a file nothing claims.
     rep_UnknownDesc: string = "no reader recognized this file"                   // Summary of a file nothing claims.
 
+    sqlite_Header:           string = "Database header"
+    sqlite_PageSize:         string = "Page size"
+    sqlite_PageSizeInvalid:  string = "Invalid SQLite page size"
+    sqlite_WriteVersion:     string = "Write format version"
+    sqlite_ReadVersion:      string = "Read format version"
+    sqlite_Rollback:         string = "Rollback journal"
+    sqlite_Wal:              string = "Write-ahead log"
+    sqlite_UnknownCode:      string = "Unknown code"
+    sqlite_ReservedBytes:    string = "Reserved bytes per page"
+    sqlite_ChangeCounter:    string = "File change counter"
+    sqlite_DeclaredPages:    string = "Declared database pages"
+    sqlite_CountStale:       string = "The header page count is unset or stale."
+    sqlite_MissingPages:     string = "The declared database pages run past the end of the file."
+    sqlite_PhysicalPages:    string = "Whole pages in this file"
+    sqlite_PartialPage:      string = "The file does not contain a whole number of pages."
+    sqlite_FreelistHead:     string = "First freelist trunk"
+    sqlite_FreelistPages:    string = "Freelist pages"
+    sqlite_SchemaVersion:    string = "Schema version"
+    sqlite_SchemaFormat:     string = "Schema format"
+    sqlite_Encoding:         string = "Text encoding"
+    sqlite_UserVersion:      string = "User version"
+    sqlite_ApplicationId:    string = "Application ID"
+    sqlite_ValidFor:         string = "Version-valid-for"
+    sqlite_LibraryVersion:   string = "SQLite writer version"
+    sqlite_WalScope:         string = "Header reports WAL mode. Only the main database file is inspected."
+
     dicom_FileMeta:             string = "File Meta Information"                                  // DICOM group preceding the data set.
     dicom_ImageProperties:      string = "Image properties"                                      // Group of DICOM pixel geometry and sample properties.
     dicom_InvalidMeta:          string = "The file metadata stops at an invalid element."         // Warning after a malformed group 0002 element.

@@ -107,16 +107,20 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: the ISO-BMFF box tree, the Matroska EBML tree, and the track, codec, duration and
   resolution summaries are reported like any other structure.
 
-### app.scope.binary.012 — SQLite databases are only identified
+### app.scope.binary.012 — SQLite schema and table pages are not inspected
 
-- Evidence: `.db` and `.sqlite` match only the `SQLite format 3` signature; the schema and table
-  pages are not read. [DB Browser for SQLite](https://github.com/sqlitebrowser/sqlitebrowser#what-it-is)
-  exposes schema navigation and record browsing.
-- Next: report the database header, then walk the page-1 `sqlite_schema` b-tree under page and
-  cell budgets to list tables and indexes.
+- Evidence: Binary inspects the 100-byte database header, including page size and counts,
+  encoding, schema version, and journal format. The published PROJ 9.6.0 coordinate reference
+  database reports 4,096-byte pages, 2,285 physical pages and UTF-8 in Scope and SQLite. SQLite
+  can also enumerate 40 schema tables. [PROJ package](https://deb.debian.org/debian/pool/main/p/proj/proj-data_9.6.0-1_all.deb) ·
+  [SQLite file format](https://sqlite.org/fileformat.html) ·
+  [DB Browser for SQLite](https://github.com/sqlitebrowser/sqlitebrowser#what-it-is)
+- Next: walk the page-1 `sqlite_schema` b-tree under page and cell budgets to list tables and
+  indexes, then add bounded record browsing.
 - Done when: the schema and tables are listed, a table is browsable through a bounded window
-  over its pages, and counts distinguish complete scans from partial results. A live database
-  with an unapplied write-ahead log makes the snapshot scope explicit.
+  over its pages, and counts distinguish complete scans from partial results. Schema and table
+  browsing must explicitly describe whether it includes the write-ahead log. The current
+  header report reads the main database file and labels WAL mode.
 
 ### app.scope.binary.013 — Certificates and keys are not decoded
 

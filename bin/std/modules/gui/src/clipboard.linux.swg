@@ -1080,9 +1080,10 @@ namespace Clipboard
 
     // Replaces the clipboard with a PNG copy of `image` and reports whether it was published.
     //
-    // An invalid or unencodable image leaves the clipboard empty.
+    // An invalid or unencodable image leaves the clipboard empty. With `remember` false, the
+    // selection requests exclusion from clipboard history in managers that support the hint.
     #[Swag.Discardable]
-    public func addImage(image: Image)->bool
+    public func addImage(image: Image, remember = true)->bool
     {
         if g_Fake.enabled
         {
@@ -1109,6 +1110,11 @@ namespace Clipboard
             LinuxSelection.mutex.lock()
             defer LinuxSelection.mutex.unlock()
             try LinuxSelection.ensure()
+            if not remember and not (try offerHistoryHint())
+            {
+                return false
+            }
+
             return LinuxSelection.publish(LinuxSelection.service.clipboard, try LinuxSelection.atom("image/png"), bytes.toSlice())
         }
 
@@ -1245,8 +1251,15 @@ namespace Clipboard
         return {}
     }
 
-    // Replaces the clipboard content with the files at `paths`, offered as a `text/uri-list`.
-    public func setFiles(paths: [..] const String)
+    private func offerHistoryHint()->bool fail
+    {
+        return LinuxSelection.publish(LinuxSelection.service.clipboard, try LinuxSelection.atom("x-kde-passwordManagerHint"), "secret")
+    }
+
+    // Replaces the clipboard with `paths` as a `text/uri-list` and reports whether it was published.
+    // With `remember` false, the selection requests exclusion from supporting clipboard managers.
+    #[Swag.Discardable]
+    public func setFiles(paths: [..] const String, remember = true)->bool
     {
         if g_Fake.enabled
         {
@@ -1256,7 +1269,7 @@ namespace Clipboard
                 g_Fake.files.add(deref path)
             }
 
-            return
+            return true
         }
 
         // One `file://` URI per line, every byte outside the unreserved set percent-encoded.
@@ -1300,8 +1313,15 @@ namespace Clipboard
         {
             try LinuxSelection.ensure()
             LinuxSelection.clear(LinuxSelection.service.clipboard)
-            discard LinuxSelection.publish(LinuxSelection.service.clipboard, try LinuxSelection.atom("text/uri-list"), list.toSlice())
+            if not remember and not (try offerHistoryHint())
+            {
+                return false
+            }
+
+            return LinuxSelection.publish(LinuxSelection.service.clipboard, try LinuxSelection.atom("text/uri-list"), list.toSlice())
         }
+
+        return false
     }
 
     // Returns the paths of the local files the clipboard holds, empty when it holds none.

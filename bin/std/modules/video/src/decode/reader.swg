@@ -392,7 +392,7 @@ impl Reader
     func open(fileName: string, pictureOnly: bool = false)->Reader fail
     {
         var result: #returntype
-        result.source = try ByteSource.openFile(fileName, .ReadWrite)
+        result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
         try result.start(fileName, pictureOnly)
         return result
     }

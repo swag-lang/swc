@@ -149,7 +149,7 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     defer discard catch File.delete(fileName)
     var source: String
     source += "WEBVTT\n\nbroken-id\n00:00:xx.000 --> 00:00:03.000\nBroken\n\n"
-    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<v Narrator><b>Morning</b> report</v>\n"
+    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<v Narrator><b>Café</b> &amp; report\nÇa va 👋?</v>\n"
     discard expect File.writeAllText(fileName, source)
     let destination = Gui.Testing.tempFilePath("scope-cues-normalized-", ".srt")
     defer discard catch File.delete(destination)
@@ -159,10 +159,13 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     defer discard catch host.app.setLanguage(ReferenceLanguage)
     var result     = openTestViewer(Captions.viewerPlugin(), ref host.root, fileName)
     let view       = assume cast(*Captions.Panel, result.view)
-    let normalized = "1\n00:00:01,000 --> 00:00:02,500\nMorning report\n\n"
+    let normalized = "1\n00:00:01,000 --> 00:00:02,500\nCafé & report\nÇa va 👋?\n\n"
     Swag.require(view.sheet.voiceText(0) == "Narrator")
     let details = view.cueDetails(0)
-    Swag.require(details == "Cue 1 · 00:00:01,000–00:00:02,500\n\nAuthored identifier\ncue-west-bank\n\nAuthored timing settings\nalign:start\n\nMorning report", details)
+    Swag.require(Utf8.contains(details, "Cue 1 · 00:00:01,000–00:00:02,500") and
+                 Utf8.contains(details, "Reading speed · 14.00 characters/s\nUnicode code points · 21 in 1.500 s, excluding controls.") and
+                 Utf8.contains(details, "Authored identifier\ncue-west-bank\n\nAuthored timing settings\nalign:start\n\nCafé & report\nÇa va 👋?"),
+                 details)
     Swag.require((expect view.normalizedTranscript()) == normalized)
     let loss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(loss, "WebVTT") and
@@ -176,6 +179,8 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
 
     expect host.app.setLanguage("fr")
     host.notify(.LanguageChanged)
+    let frenchDetails = view.cueDetails(0)
+    Swag.require(Utf8.contains(frenchDetails, "Vitesse de lecture · 14.00 caractères/s"), frenchDetails)
     let frenchLoss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(frenchLoss, "identifiants") and Utf8.contains(frenchLoss, "a ignoré 1 entrées malformées ou vides"), frenchLoss)
 }

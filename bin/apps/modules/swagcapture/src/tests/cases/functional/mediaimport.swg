@@ -27,6 +27,8 @@ func writeImportVideo(path: string)
     let path = Testing.tempFilePath("capture-linked-video-", ".mp4")
     defer discard catch File.delete(path)
     writeImportVideo(path)
+    var viewer = expect Reader.open(path)
+    defer viewer.close()
 
     let highlight = FileDropHighlight.create(f.main, "")
     f.main.dropHighlight = highlight
@@ -43,15 +45,31 @@ func writeImportVideo(path: string)
     capture.setTrim(100_000, 0)
     f.main.editorOptions.confirmLinkedOverwrite = false
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
+    let update = unwrap f.main.videoTrimJob
+    update.task.wait()
     f.gui.pump()
+    Swag.require(f.main.videoTrimJob == null)
 
     var output = expect Mp4.openReader(path)
     defer output.close()
     Swag.require(output.frameCount() == 2 and capture.linkedUpToDate)
+    Swag.require(viewer.frameCount() == 3 and (expect viewer.decodeFrame(2)).isValid())
     Swag.require(capture.frames!.frameCount() == 3 and capture.trimStart() == 100_000)
     let saved = expect Capture.load(document)
     defer Memory.delete(saved)
     Swag.require(Path.equals(saved.linkedFile(), path) and saved.linkedUpToDate)
+
+    let destination = Testing.tempFilePath("capture-cancel-cut-", ".mp4")
+    defer discard catch File.delete(destination)
+    discard expect File.writeAllText(destination, "previous destination")
+    f.main.doSaveAsImage(destination)
+    let cancelled = f.main.videoTrimJob
+    Swag.require(cancelled != null)
+    f.main.sendCommandEvent(ActionFile.CancelCutExport)
+    cancelled.task.wait()
+    f.gui.pump()
+    Swag.require(f.main.videoTrimJob == null)
+    Swag.require(expect File.readAllText(destination) == "previous destination")
 }
 
 // The same editor opens a private picture and video without producing a library entry or cache.
@@ -80,7 +98,14 @@ func writeImportVideo(path: string)
     Swag.require(f.main.privacyIndicator.isLocallyVisible())
     Swag.require(f.main.privacyIndicator.iconColor == f.gui.theme.colors.critical)
     Swag.require(f.main.recentWnd.recentView.items.isEmpty() and g_Library.files.isEmpty())
-    Swag.require(f.main.sendComputeCommandStateEvent(ActionFile.SaveAsImage).disabled)
+    Swag.require(not f.main.sendComputeCommandStateEvent(ActionFile.SaveAsImage).disabled)
+    Swag.require(not f.main.sendComputeCommandStateEvent(ActionFile.CopyImage).disabled)
+    let outputPicture = Testing.tempFilePath("capture-private-export-", ".png")
+    defer discard catch File.delete(outputPicture)
+    f.main.doSaveAsImage(outputPicture)
+    Swag.require((expect Image.load(outputPicture)).isValid())
+    f.main.sendCommandEvent(ActionFile.CopyImage)
+    Swag.require(Clipboard.getImage().isValid())
     f.main.editorOptions.confirmLinkedOverwrite = false
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
     f.gui.pump()
@@ -101,6 +126,28 @@ func writeImportVideo(path: string)
     Swag.require(f.main.fileDlgState.currentFolder.isEmpty() and f.main.fileDlgState.recentFolders.isEmpty())
 
     timed.setTrim(100_000, 0)
+    let outputVideo = Testing.tempFilePath("capture-private-export-", ".mp4")
+    defer discard catch File.delete(outputVideo)
+    f.main.doSaveAsImage(outputVideo)
+    scope
+    {
+        var export = expect Mp4.openReader(outputVideo)
+        Swag.require(export.frameCount() == 2)
+    }
+
+    Swag.require(not f.main.sendComputeCommandStateEvent(ActionCopyPaste.CopyAsImage).disabled)
+    f.main.sendCommandEvent(ActionCopyPaste.CopyAsImage)
+    let payload = Clipboard.getFiles()
+    Swag.require(payload.count == 1 and Path.equals(Path.directoryName(payload[0]) orelse "", root))
+    scope
+    {
+        var copy = expect Mp4.openReader(payload[0])
+        Swag.require(copy.frameCount() == 2)
+    }
+
+    Clipboard.clear()
+    f.gui.fireTimer(f.main.privacyTimer)
+    Swag.require(not File.exists(payload[0]) and f.main.savedPaths.isEmpty())
     f.main.sendCommandEvent(ActionFile.UpdateLinkedImage)
     f.gui.pump()
     let updated = unwrap f.main.getCapture()
@@ -109,9 +156,13 @@ func writeImportVideo(path: string)
     let libraryAfter = expect Library.enumerateSupportedFiles(Library.getFolder())
     Swag.require(libraryAfter.count == libraryBefore.count)
 
+    f.main.sendCommandEvent(ActionFile.CopyImage)
+    let original = Clipboard.getFiles()
+    Swag.require(original.count == 1 and Path.equals(original[0], video))
     publisher.close()
     f.gui.fireTimer(f.main.privacyTimer)
     Swag.require(f.main.getCapture() == null and not f.main.privacyIndicator.isLocallyVisible())
+    Swag.require(Clipboard.getFiles().isEmpty())
 }
 
 // An animated picture from a private mount seeks by the source's frame durations without a sidecar.

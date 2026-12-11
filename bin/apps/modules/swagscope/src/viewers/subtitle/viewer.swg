@@ -814,9 +814,35 @@ impl Panel
         }
 
         let strings    = texts()
+        let start      = track.cueStartTime(index)
+        let end        = track.cueEndTime(index)
+        let content    = track.cueContent(index)
         let identifier = track.cueIdentifier(index)
         let settings   = track.cueTimingSettings(index)
-        var result     = Format.toString(strings.ui_CueDetailsHeader, index + 1, clockText(track.cueStartTime(index)), clockText(track.cueEndTime(index)))
+        var result     = Format.toString(strings.ui_CueDetailsHeader, index + 1, clockText(start), clockText(end))
+        let duration   = end - start
+        if duration > 0 and Math.isFinite(duration)
+        {
+            // Count Unicode code points in the transcript. Its line breaks and other controls
+            // do not contribute to the reading speed. Spaces and punctuation do.
+            var count  = 0_u64
+            var offset = 0_u64
+            while offset < content.count
+            {
+                let {c, eat} = Utf8.decodeRune(content[offset to])
+                offset += eat
+                if not Unicode.isControl(c)
+                {
+                    count += 1
+                }
+            }
+
+            result += "\n\n"
+            result += Format.toString(strings.ui_CueReadingSpeed, cast(f64, count) / duration)
+            result += "\n"
+            result += Format.toString(strings.ui_CueReadingCount, count, duration)
+        }
+
         if identifier.count
         {
             result += "\n\n"
@@ -830,7 +856,7 @@ impl Panel
         }
 
         result += "\n\n"
-        result += track.cueContent(index)
+        result += content
         return result
     }
 

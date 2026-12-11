@@ -17,6 +17,11 @@ struct TimelineBar
     late main:       *MainWnd
     late panel:      *FloatingPanel     // The floating ground the bar stands on, placed by the main window.
     late playButton: *IconButton
+    late cutButton:  *IconButton
+    late trimMarks:  *StackLayoutCtrl
+    late trimOutput: *StackLayoutCtrl
+    late trimStartButton, trimEndButton, exportButton, replaceButton, cancelExportButton: *IconButton
+    late keptReading: *Label
     playTimer:       maybe *Gui.Timer
     seekTimer:       maybe *Gui.Timer
     playStart:       u64     // Monotonic time playback started, in microseconds.
@@ -29,7 +34,8 @@ struct TimelineBar
     ownsAudioEngine: bool
     audioClockLast:  f64 = -1
     isDragging:      bool
-    dragEdge:        TimelineEdge     // The selected form edge being dragged, if any.
+    dragEdge:        TimelineEdge
+    trimDragTime:    u64
     dragFromStart:   u64     // Selected form's span when its end is dragged.
     dragFromEnd:     u64
     viewStart:       u64             // First time visible on the track.
@@ -50,6 +56,8 @@ struct TimelineBar
 enum TimelineEdge
 {
     None          // The playhead.
+    CutStart      // The first retained video frame.
+    CutEnd        // The end of the retained video span.
     FormStart     // The selected form's first visible time.
     FormEnd       // The selected form's end.
 }
@@ -59,6 +67,8 @@ const TimelineEdgeReach = 6.0
 
 impl IWnd for TimelineBar
 {
+    mtd impl onLayout() => .layoutTrimControls()
+
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopTimer(ref .seekTimer)
@@ -78,7 +88,6 @@ impl IWnd for TimelineBar
         let painter = evt.paintContext.painter
         let metrics = .themeMetrics()
         let colors  = .themeColors()
-        let client  = .clientRect()
         painter.setParams(.Antialiased)
 
         // The time at the playhead, with tenths, against the length of the capture.
@@ -89,11 +98,11 @@ impl IWnd for TimelineBar
         text += Capture.clockText(frames.endTime)
         let font  = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
         let textX = TimelinePadding + TimelineButton + TimelinePadding
-        painter.drawString(textX, font.opticalLineTop(client.vertCenter()), text, font, colors.softText)
+        let track = .trackRect()
+        painter.drawString(textX, font.opticalLineTop(track.vertCenter()), text, font, colors.softText)
 
         // The kept part sits on a compact rail. Its bounds mark the trim, while the playhead
         // shows progress through it; the recording outside it stays visibly muted.
-        let track = .trackRect()
         if .zoom > 1
         {
             .prepareThumbnails(capture)
@@ -109,20 +118,28 @@ impl IWnd for TimelineBar
         }
 
         let played     = .trackX(time)
-        let keepL      = .trackX(capture.trimStart())
-        let keepR      = .trackX(capture.trimEnd())
+        let keepL      = .trackX(.dragEdge == .CutStart ? .trimDragTime : capture.trimStart())
+        let keepR      = .trackX(.dragEdge == .CutEnd ? .trimDragTime : capture.trimEnd())
+        let videoCut   = capture.media == .Video and capture.isTrimmed()
         let railHeight = track.height * 0.15
         let railRadius = railHeight * 0.5
         let railY      = track.y + track.height * 0.5
-        painter.fillRoundRect({track.x, railY - railRadius, track.width, railHeight}, railRadius, railRadius, colors.raised)
-        let shownLeft  = Math.max(keepL, track.x)
-        let shownRight = Math.min(Math.min(played, keepR), track.right())
-        if shownRight > shownLeft
+        if videoCut
         {
-            painter.fillRoundRect({shownLeft, railY - railRadius, shownRight - shownLeft, railHeight}, railRadius, railRadius, colors.arc)
+            .paintVideoCut(painter, track, keepL, keepR)
+        }
+        else
+        {
+            painter.fillRoundRect({track.x, railY - railRadius, track.width, railHeight}, railRadius, railRadius, colors.raised)
+            let shownLeft  = Math.max(keepL, track.x)
+            let shownRight = Math.min(Math.min(played, keepR), track.right())
+            if shownRight > shownLeft
+            {
+                painter.fillRoundRect({shownLeft, railY - railRadius, shownRight - shownLeft, railHeight}, railRadius, railRadius, colors.arc)
+            }
         }
 
-        if capture.isTrimmed()
+        if capture.media != .Video and capture.isTrimmed()
         {
             let shade      = colors.disabled.withAlpha(72)
             let beforeEnd  = Math.clamp(keepL, track.x, track.right())
@@ -138,7 +155,7 @@ impl IWnd for TimelineBar
             }
         }
 
-        for bound in [keepL, keepR] where bound >= track.x and bound <= track.right()
+        for bound in [keepL, keepR] where capture.media != .Video and bound >= track.x and bound <= track.right()
         {
             let boundWidth = railHeight / 3
             painter.fillRoundRect({bound - boundWidth * 0.5, railY - railHeight, boundWidth, railHeight * 2},
@@ -149,9 +166,9 @@ impl IWnd for TimelineBar
 
         if played >= track.x and played <= track.right()
         {
-            let playheadWidth = railHeight / 3
+            let playheadWidth = videoCut ? metrics.separator_HairlineSize : railHeight / 3
             painter.fillRoundRect({played - playheadWidth * 0.5, track.y + track.height * 0.15,
-                                   playheadWidth, track.height * 0.5},
+                                   playheadWidth, track.height * (videoCut ? 0.7 : 0.5)},
                                   playheadWidth * 0.5,
                                   playheadWidth * 0.5,
                                   colors.text)
@@ -216,7 +233,18 @@ impl IWnd for TimelineBar
             }
 
             .captureMouse()
-            .drag(position.x)
+            if .dragEdge == .CutStart or .dragEdge == .CutEnd
+            {
+                let capture = unwrap .capture()
+                let frames  = unwrap capture.frames
+                .trimDragTime = .dragEdge == .CutStart ? capture.trimStart() : capture.trimEnd()
+                .stop(materialize: false)
+                .seekFrame(capture, frames.frameAt(.trimDragTime))
+            }
+            else
+            {
+                .drag(position.x)
+            }
 
         case .Move where .isDragging:
             .drag(position.x)
@@ -379,6 +407,19 @@ impl TimelineBar
             .sigPressed += func|bar = result|(_) { bar.togglePlay() }
         }
 
+        with result.cutButton = IconButton.create(result, result.theme().icon(.Cut), flags: .Flat)
+        {
+            .toolTip     = appStrings().tip_MarkVideoCut
+            .focusPolicy = .None
+            .hide()
+            .sigPressed += func|bar = result|(button)
+            {
+                bar.showActions(button.localToSurface(Math.Point{0, button.position.height}), cutOnly: true)
+            }
+        }
+
+        result.createTrimControls()
+
         if not Swag.jit()
         {
             result.decoder.start(result.taskNotifier(ref result.decoder.task))
@@ -387,23 +428,184 @@ impl TimelineBar
         return result
     }
 
+    private mtd createTrimControls()
+    {
+        with .trimMarks = StackLayoutCtrl.create(me, .Left)
+        {
+            .backgroundStyle = .Transparent
+            .spacing = me.themeMetrics().wnd_CaptionActionGap
+            .hide()
+        }
+
+        with .trimOutput = StackLayoutCtrl.create(me, .Left)
+        {
+            .backgroundStyle = .Transparent
+            .spacing = me.themeMetrics().wnd_CaptionActionGap
+            .hide()
+        }
+
+        .trimStartButton = IconButton.createQuiet(.trimMarks, ActionTimeline.TrimStart, menu: false)
+        .trimEndButton = IconButton.createQuiet(.trimMarks, ActionTimeline.TrimEnd, menu: false)
+        .exportButton = IconButton.createQuiet(.trimOutput, ActionFile.SaveAsImage, menu: false)
+        .replaceButton = IconButton.createQuiet(.trimOutput, ActionFile.UpdateLinkedImage, menu: false)
+        .cancelExportButton = IconButton.createQuiet(.trimOutput, ActionFile.CancelCutExport, menu: false)
+        for button in [.trimStartButton, .trimEndButton, .exportButton, .replaceButton, .cancelExportButton]
+        {
+            button.owner = .main
+            button.focusPolicy = .None
+            let glyph = .themeMetrics().toolDock_Glyph
+            button.setIconSize(glyph, glyph)
+            button.position.height = .themeMetrics().miniBar_ButtonSize
+        }
+
+        with .keptReading = Label.create(me, "", flags: .Ellipsis | .SecondaryText)
+        {
+            .setTextAlignment(.Center, .Center)
+            .hide()
+        }
+    }
+
+    private mtd cutControlsHeight()->f32 => .themeMetrics().miniBar_ButtonSize + 2 * .themeMetrics().miniBar_Padding
+
+    private mtd const hasCutRow(capture: *const Capture)->bool => capture.media == .Video and capture.isTrimmed()
+
+    mtd heightFor(capture: *const Capture)->f32 => TimelineHeight + (.hasCutRow(capture) ? .cutControlsHeight() : 0)
+
+    mtd layoutTrimControls()
+    {
+        if .keptReading == null
+        {
+            return
+        }
+
+        let current = .capture()
+        let video   = current and current.media == .Video and current.frames
+        let cutRow  = video and .hasCutRow(unwrap current)
+        let row     = cutRow ? .cutControlsHeight() : 0
+        let buttonY = row + (TimelineHeight - TimelineButton) * 0.5
+        .toolTip = video ? appStrings().tip_VideoCutTimeline : appStrings().tip_TimelineContext
+        .playButton.setPosition({TimelinePadding, buttonY, TimelineButton, TimelineButton}, computeLayout: false)
+        .cutButton.show(video and not cutRow)
+        .cutButton.setPosition({.clientRect().right() - TimelinePadding - TimelineButton, buttonY, TimelineButton, TimelineButton}, computeLayout: false)
+        .trimMarks.show(cutRow)
+        .trimOutput.show(cutRow)
+        if not cutRow
+        {
+            .keptReading.hide()
+            return
+        }
+
+        let capture = unwrap current
+        let busy = .main.videoTrimJob != null
+        let cut  = capture.isTrimmed()
+        .exportButton.show(cut and not busy)
+        .replaceButton.show(cut and not busy and capture.canUpdateLinkedMedia())
+        .cancelExportButton.show(busy)
+        .keptReading.show(cut or busy)
+        for button in [.trimStartButton, .trimEndButton, .exportButton, .replaceButton, .cancelExportButton]
+        {
+            if button.isLocallyVisible()
+            {
+                button.updateCommandState()
+            }
+        }
+
+        let room = .clientRect()
+        let inset = .themeMetrics().miniBar_Padding
+        let height = .themeMetrics().miniBar_ButtonSize
+        let left = .trimMarks.itf.measureContent({}).x
+        .replaceButton.updateFlags(remove: .IconOnly)
+        var right = .trimOutput.itf.measureContent({}).x
+        if left + right + 3 * TimelinePadding > room.width
+        {
+            .replaceButton.updateFlags(add: .IconOnly)
+            right = .trimOutput.itf.measureContent({}).x
+        }
+
+        .replaceButton.toolTip = appStrings().act_ReplaceLinkedVideo
+        .trimMarks.setPosition({TimelinePadding + inset, inset, left, height}, computeLayout: false)
+        .trimOutput.setPosition({room.right() - TimelinePadding - inset - right, inset, right, height}, computeLayout: false)
+        let statusWidth = Math.max(room.width - left - right - 3 * TimelinePadding, 0)
+        .keptReading.setPosition({left + 1.5 * TimelinePadding, 0, statusWidth, row}, computeLayout: false)
+        if .keptReading.isLocallyVisible()
+        {
+            let duration = Capture.clockText(capture.keptDuration(), tenths: true)
+            let status = busy ? appStrings().ui_ExportingCut : Format.toString(appStrings().ui_KeptDuration, duration)
+            .keptReading.setText(status)
+            .keptReading.toolTip = status
+            if not busy and .keptReading.itf.measureContent({}).x > statusWidth
+            {
+                .keptReading.setText(duration)
+            }
+        }
+
+        .trimMarks.applyLayout()
+        .trimOutput.applyLayout()
+    }
+
+    private mtd paintVideoCut(painter: *Painter, track: Math.Rectangle, start, finish: f32)
+    {
+        let left    = Math.clamp(start, track.x, track.right())
+        let right   = Math.clamp(finish, track.x, track.right())
+        let top     = track.y + track.height * 0.12
+        let height  = track.height * 0.76
+        let colors  = .themeColors()
+        let metrics = .themeMetrics()
+        let corner  = metrics.corner_Control
+        if right > left
+        {
+            let kept = Math.Rectangle{left, top, right - left, height}
+            painter.fillRoundRect(kept, corner, corner, colors.selection.withAlpha(96))
+            painter.drawRoundRect(kept, corner, corner, colors.arc, metrics.separator_HairlineSize)
+        }
+
+        for removed in [Math.Rectangle{track.x, top, left - track.x, height}, Math.Rectangle{right, top, track.right() - right, height}] where not removed.isEmpty()
+        {
+            painter.fillRoundRect(removed, corner, corner, colors.raised)
+            painter.pushClippingRect(removed)
+            let step = metrics.floating_Inset * 0.5
+            var x = removed.x - height
+            while x < removed.right()
+            {
+                painter.drawLine(x, removed.bottom(), x + height, removed.y, colors.softText.withAlpha(100), metrics.separator_HairlineSize)
+                x += step
+            }
+
+            painter.popClippingRect()
+        }
+
+        let grip = metrics.separator_HairlineSize * 3
+        for edge in [start, finish] where edge >= track.x and edge <= track.right()
+        {
+            let x = Math.clamp(edge - grip * 0.5, track.x, Math.max(track.right() - grip, track.x))
+            painter.fillRoundRect({x, top, grip, height}, grip * 0.5, grip * 0.5, colors.arc)
+        }
+    }
+
     // Opens the timeline commands at the pointer that requested its context menu.
-    mtd showActions(surfacePos: Math.Point)
+    mtd showActions(surfacePos: Math.Point, cutOnly = false)
     {
         let main      = .main
         with let menu = MenuCtrl.createPopup(main, owner: main)
         {
-            .addItem(ActionTimeline.Play)
-            .addItem(ActionTimeline.PrevFrame)
-            .addItem(ActionTimeline.NextFrame)
-            .addSeparator()
+            if not cutOnly
+            {
+                .addItem(ActionTimeline.Play)
+                .addItem(ActionTimeline.PrevFrame)
+                .addItem(ActionTimeline.NextFrame)
+                .addSeparator()
+            }
+
             .addItem(ActionTimeline.TrimStart)
             .addItem(ActionTimeline.TrimEnd)
             .addItem(ActionTimeline.KeepAll)
-            .addSeparator()
-            .addItem(ActionTimeline.ShowFrom)
-            .addItem(ActionTimeline.ShowUntil)
-            .addItem(ActionTimeline.ShowAlways)
+            if not cutOnly
+            {
+                .addSeparator()
+                .addItem(ActionTimeline.ShowFrom)
+                .addItem(ActionTimeline.ShowUntil)
+                .addItem(ActionTimeline.ShowAlways)
+            }
         }
 
         menu.updateState()
@@ -416,6 +618,13 @@ impl TimelineBar
         let current = .main.getCapture()
         if current != .viewCapture
         {
+            if .isDragging
+            {
+                .isDragging = false
+                .dragEdge   = .None
+                .releaseMouse()
+            }
+
             if .viewCapture
             {
                 .stop(materialize: false)
@@ -535,6 +744,7 @@ impl TimelineBar
         if .isPlaying()
         {
             .stop(materialize: false)
+            .layoutTrimControls()
             return
         }
 
@@ -544,7 +754,9 @@ impl TimelineBar
             return
         }
 
-        let frame = .navigationFrame(capture)
+        let requested = .navigationFrame(capture)
+        let time      = capture.frames.timeOf(requested)
+        let frame     = time < capture.trimStart() or time >= capture.trimEnd() ? capture.frames.frameAt(capture.trimStart()) : requested
         .playFrom = capture.frames.timeOf(frame)
         if capture.media == .Video and not Swag.jit()
         {
@@ -797,6 +1009,18 @@ impl TimelineBar
             }
         }
 
+        if capture.media == .Video and capture.isTrimmed()
+        {
+            let left  = .trackX(capture.trimStart())
+            let right = .trackX(capture.trimEnd())
+            let nearLeft  = left >= track.x and left <= track.right() and Math.abs(x - left) <= TimelineEdgeReach
+            let nearRight = right >= track.x and right <= track.right() and Math.abs(x - right) <= TimelineEdgeReach
+            if nearLeft or nearRight
+            {
+                return nearLeft and (not nearRight or Math.abs(x - left) <= Math.abs(x - right)) ? .CutStart : .CutEnd
+            }
+        }
+
         return .None
     }
 
@@ -810,12 +1034,39 @@ impl TimelineBar
         }
 
         // A form edge follows the pointer without leaving an undo step at each move; the release
-        // makes the whole drag one step. Video trim bounds belong to the context menu.
+        // makes the whole drag one step. A video edge previews a frame without changing the saved span.
         switch .dragEdge
         {
         case .None:
             .seek(x)
             return
+
+        case .CutStart, .CutEnd:
+            let frames = capture.frames
+            let time   = .timeAt(x)
+            var frame = frames.frameAt(time)
+            if .dragEdge == .CutStart
+            {
+                frame = Math.min(frame, frames.frameAt(capture.trimEnd() - 1))
+                .trimDragTime = frames.timeOf(frame)
+            }
+            else
+            {
+                let count    = frames.frameCount()
+                let earliest = frames.frameAt(capture.trimStart()) + 1
+                frame = Math.max(frame, Math.min(earliest, count - 1))
+                .trimDragTime = time >= frames.endTime or earliest == count ? frames.endTime : frames.timeOf(frame)
+            }
+
+            if .isPlaying()
+            {
+                .stop(materialize: false)
+            }
+
+            if frame != .navigationFrame(capture)
+            {
+                .seekFrame(capture, frame)
+            }
 
         case .FormStart:
             let form: *BaseForm = capture.forms[capture.selection[0]]
@@ -839,7 +1090,21 @@ impl TimelineBar
         let edge = .dragEdge
         .dragEdge = .None
         let capture = .capture()
-        if edge == .None or not capture or capture.selection.count != 1
+        if edge == .None or not capture
+        {
+            return
+        }
+
+        if edge == .CutStart or edge == .CutEnd
+        {
+            let start  = edge == .CutStart ? .trimDragTime : capture.trimStart()
+            let finish = edge == .CutEnd ? .trimDragTime : capture.trimEnd()
+            capture.setTrim(start, finish)
+            .invalidate()
+            return
+        }
+
+        if capture.selection.count != 1
         {
             return
         }
@@ -921,6 +1186,8 @@ impl TimelineBar
                 .seekTimer = .addTimer(10_ms)
             }
 
+            .trimStartButton.updateCommandState()
+            .trimEndButton.updateCommandState()
             .invalidate()
             return
         }
@@ -962,6 +1229,8 @@ impl TimelineBar
         }
 
         let left = TimelinePadding + TimelineButton + TimelinePadding + textWidth
-        return {left, client.y, Math.max(client.width - left - TimelinePadding - 6, 0), client.height}
+        let row = capture and .hasCutRow(capture) ? .cutControlsHeight() : 0
+        let right = capture and capture.media == .Video and not row ? TimelinePadding + TimelineButton : 0
+        return {left, client.y + row, Math.max(client.width - left - TimelinePadding - 6 - right, 0), Math.max(client.height - row, 0)}
     }
 }

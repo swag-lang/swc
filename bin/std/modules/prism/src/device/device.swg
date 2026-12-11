@@ -124,9 +124,9 @@ struct PipelineDesc
     public
     {
         shaders:       ShaderSources                  // Shader stages.
-        attributes:    [..] const VertexAttribute     // Vertex inputs.
-        uniformBlocks: [..] const string              // Uniform block names, by binding.
-        samplers:      [..] const string              // Sampler names, by texture unit.
+        attributes:    [..] const VertexAttribute = []     // Vertex inputs.
+        uniformBlocks: [..] const string = []         // Uniform block names, by binding.
+        samplers:      [..] const string = []         // Sampler names, by texture unit.
         cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
         depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
     }

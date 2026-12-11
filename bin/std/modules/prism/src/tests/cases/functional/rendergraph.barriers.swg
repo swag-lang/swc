@@ -199,3 +199,65 @@ func requireTargetBarrier(barrier: Barrier, target: TargetHandle, aspect: Target
 
     Swag.require(handover.before == .ShaderRead and handover.after == .ColorTarget and handover.discardContent)
 }
+
+// A pass that draws into the texture of its resource.
+struct TextureDrawPass
+{
+    resource: GraphResource
+}
+
+impl IRenderPass for TextureDrawPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        commands.beginTexturePass({graph.texture(.resource)}, {})
+        commands.endPass()
+    }
+}
+
+// A texture of the caller handed from the pass that draws it to the pass that samples it: the
+// writer discards what the texture held and finds it as a color image without a depth image, and
+// the reader samples it. A frame where nothing reads the texture drops its writer.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let copy = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(copy)
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    for read in [false, true]
+    {
+        graph.begin()
+        let texture  = graph.importTexture("copy", copy)
+        let shown    = graph.importTarget("display", display)
+        var copier   = TextureDrawPass{texture}
+        var reader   = BarrierPass{shown, true}
+        let written  = graph.addPass("copy")
+        graph.write(written, texture)
+        let sampling = graph.addPass("sample")
+        if read
+        {
+            graph.read(sampling, texture)
+        }
+
+        graph.write(sampling, shown)
+        let recorders: [2] IRenderPass = [ref copier, ref reader]
+        expect graph.execute(gpu, recorders)
+        Swag.require(graph.isLive(written) == read and graph.texture(texture).id == copy.id)
+        if not read
+        {
+            continue
+        }
+
+        let drawn = graph.barriersBefore(written)
+        Swag.require(drawn.count == 1 and drawn[0].resource == .Texture and drawn[0].texture.id == copy.id)
+        Swag.require(drawn[0].after == .ColorTarget and drawn[0].discardContent)
+
+        let sampled = graph.barriersBefore(sampling)
+        Swag.require(sampled[0].resource == .Texture and sampled[0].before == .ColorTarget and sampled[0].after == .ShaderRead)
+        Swag.require(device.stateOf(copy.id) == .ShaderRead)
+    }
+}

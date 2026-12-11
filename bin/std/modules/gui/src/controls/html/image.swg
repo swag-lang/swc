@@ -11,7 +11,7 @@ private const HtmlSvgRasterPixels = 8 * 1024 * 1024_u64
 private const HtmlImageParseLimit = 4_u64
 
 // Resolves a package resource lexically, without allowing it above the extracted package root.
-private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)->String
+private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string, allowRoot: bool)->String
 {
     if resourceRoot.count == 0
     {
@@ -80,7 +80,7 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)-
         parts.add(part)
     }
 
-    if parts.isEmpty()
+    if parts.isEmpty() and not allowRoot
     {
         return {}
     }
@@ -94,7 +94,7 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string)-
     return result
 }
 
-internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: string = "")->String
+internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: string = "", allowRoot = false)->String
 {
     if not Path.isValidPathName(source) or
        Utf8.contains(source, "://") or
@@ -116,7 +116,7 @@ internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: stri
 
     if resourceRoot.count
     {
-        return htmlResourcePathInsideRoot(basePath, source, resourceRoot)
+        return htmlResourcePathInsideRoot(basePath, source, resourceRoot, allowRoot)
     }
 
     let fileName = Path.isRooted(source) ? String.from(source) : Path.combine(basePath, source)
@@ -128,6 +128,37 @@ internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: stri
     }
 
     return fileName
+}
+
+// Resolves an authored local base URL to the directory for relative resources.
+internal func htmlLocalBaseDirectory(documentDirectory, href, resourceRoot: string)->String
+{
+    let url      = Latin1.trim(href)
+    let query    = Utf8.indexOf(url, '?'_rune)
+    let fragment = Utf8.indexOf(url, '#'_rune)
+    let end      = Math.min(url.count, Math.min(query, fragment))
+    if not end
+    {
+        return {}
+    }
+
+    let path = url[until end]
+    if not Path.isValidPathName(path)
+    {
+        return {}
+    }
+
+    // A base ending in a slash names a directory; a base ending in a filename names the
+    // directory containing that file. Literal dot segments are directory URLs too.
+    let leaf      = Path.fileName(path)
+    let directory = not leaf or leaf == "." or leaf == ".."
+    let resolved  = htmlLocalResourcePath(documentDirectory, path, resourceRoot, allowRoot: directory)
+    if resolved.isEmpty() or directory
+    {
+        return resolved
+    }
+
+    return String.from(Path.directoryName(resolved.toString()) orelse documentDirectory)
 }
 
 // Returns the markup of an `image/svg+xml` data URI, percent-encoded or base64, or empty when the

@@ -370,3 +370,19 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   styles, layout, and hit targets when the pointer or focus moves.
 - Done when: visible links support keyboard focus and activation, hidden links stay out of the
   tab order, and browser-checked hover and focus fixtures cover inherited paint and geometry.
+
+### std.gui.html.037 — Complete base URL handling for offline HTML
+
+- Evidence: the file viewer resolves the first local `base href` in the document head for linked
+  stylesheets, images and relative file navigation, within any enclosing publication root.
+  The original LibreOffice Draw help chapter again shows its styled masthead, command card and
+  media when opened directly from its installed directory tree.
+  [LibreOffice French help 25.2.3, `fr/text/sdraw/01/insert_layer.html`](https://deb.debian.org/debian/pool/main/libr/libreoffice/libreoffice-help-fr_25.2.3-2+deb13u12_all.deb)
+- Evidence: unsupported base URLs retain the document directory, while percent-encoded local
+  path components and fragment-only links still use the viewer's original path and navigation rules.
+- Next: share URL resolution across resource types and navigation, with percent-encoded local
+  paths, base-relative fragment destinations and passive handling of nonlocal base schemes.
+- Done when: an encoded resource path reaches its authored local file, a fragment resolves
+  against a local base naming a document, and a remote base keeps its relative destinations
+  passive without opening files of the same name nearby.
+- Related: std.gui.html.028

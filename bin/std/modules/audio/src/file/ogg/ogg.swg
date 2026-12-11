@@ -528,7 +528,7 @@ private impl HeaderPageOrder
 
 // Reads the second packet in the same logical stream that playback identifies as sound.
 // Both Vorbis and Opus carry their comments in that packet, before any sound data.
-func readTags(path: string, withPicture: bool)->SoundTags fail
+func readTags(path: string, flags: SoundTagReadFlags)->SoundTags fail
 {
     // Multiplexed pages also use this budget. Leave room for page headers and identification.
     var walker: Walker
@@ -562,7 +562,7 @@ func readTags(path: string, withPicture: bool)->SoundTags fail
                 packet.add(body[offset until offset + size])
                 if size < 255
                 {
-                    return readCommentPacket(packet.toSlice(), info.kind, withPicture)
+                    return readCommentPacket(packet.toSlice(), info.kind, flags)
                 }
             }
             else
@@ -584,7 +584,7 @@ func readTags(path: string, withPicture: bool)->SoundTags fail
     return SoundTags{}
 }
 
-private func readCommentPacket(packet: [..] const u8, kind: StreamKind, withPicture: bool)->SoundTags
+private func readCommentPacket(packet: [..] const u8, kind: StreamKind, flags: SoundTagReadFlags)->SoundTags
 {
     let prefix = kind == .Vorbis ? "\x03vorbis" : "OpusTags"
     if packet.count < prefix.count or packet[until prefix.count] != cast([..] const u8, prefix)
@@ -594,7 +594,7 @@ private func readCommentPacket(packet: [..] const u8, kind: StreamKind, withPict
 
     var tags:        SoundTags
     let commentKind: VorbisCommentKind = kind == .Vorbis ? .Vorbis : .Opus
-    if not tags.decodeVorbisComment(packet[prefix.count to], commentKind, withPicture)
+    if not tags.decodeVorbisComment(packet[prefix.count to], commentKind, flags)
     {
         return SoundTags{}
     }

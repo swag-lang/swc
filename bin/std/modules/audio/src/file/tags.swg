@@ -1,11 +1,30 @@
 //! Format: Descriptive tags of sound files.
 //! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, and Ogg Vorbis and Opus comments with picture blocks.
 //! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC and MP4 comments, linked pictures, and writing tags.
-//! Role: This file owns reading the title, artist, album artist, album, year and embedded picture a sound file declares.
+//! Role: This file reads descriptive tags, embedded pictures, and optional original Ogg comments.
 //
 #global public
 
 using Core
+
+// Selects optional data to read with the normalized sound tags.
+#[Swag.EnumFlags]
+enum SoundTagReadFlags
+{
+    None = 0        // Keeps normalized descriptive fields only.
+    Picture         // Reads embedded picture data.
+    OggComments     // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
+}
+
+// One original key and value from an Ogg Vorbis or Opus comment packet.
+struct SoundTagComment
+{
+    public
+    {
+        name:  String     // Field name with its original spelling and casing.
+        value: String     // UTF-8 field value with its original whitespace.
+    }
+}
 
 // What a sound file says about the recording it holds.
 //
@@ -23,6 +42,11 @@ struct SoundTags
         disc:        String     // Disc of a set the recording is on, as the file spells it (`1/2`).
         genre:       String     // Genre named in words; a bare numeric ID3v1 reference is left out.
 
+        // Ogg text comments in packet order, including repeated field names. Requested with
+        // [[Audio.SoundTagReadFlags.OggComments]]. The array owns its names and values.
+        oggComments:        Array!{SoundTagComment}
+        skippedOggComments: u32     // Text comments omitted for invalid text or size limits.
+
         // Encoded bytes of the picture the file embeds, its front cover when it names one, and
         // the extension of their format (`.jpg`, `.png`, `.gif`, `.bmp` or `.webp`). Read only
         // when asked for; empty when the file embeds none in a format named here.
@@ -33,8 +57,11 @@ struct SoundTags
     pictureKind: u8     // Picture type the tag gives `picture`; 3 is the front cover.
 }
 
-private const Id3HeaderSize = 10_u64
-internal const TagSizeLimit = 16 * 1024 * 1024_u64
+private const Id3HeaderSize        = 10_u64
+internal const TagSizeLimit        = 16 * 1024 * 1024_u64
+private const OggCommentLimit      = 64_u64
+private const OggCommentNameLimit  = 128_u64
+private const OggCommentValueLimit = 2048_u64
 
 internal enum VorbisCommentKind
 {
@@ -45,7 +72,9 @@ internal enum VorbisCommentKind
 
 impl SoundTags
 {
-    // Reports whether the file has no descriptive text; embedded artwork does not affect the result.
+    // Reports whether the file has no normalized descriptive text.
+    //
+    // Embedded artwork and original Ogg comments are independent of these fields.
     mtd const isEmpty()->bool => .title.isEmpty() and
                                  .artist.isEmpty() and
                                  .album.isEmpty() and
@@ -64,8 +93,20 @@ impl SoundTags
     // larger than 16 MiB. An unreadable Ogg picture comment leaves valid text available.
     func read(fileName: string, withPicture = false)->SoundTags
     {
+        return SoundTags.read(fileName, withPicture ? SoundTagReadFlags.Picture : SoundTagReadFlags.None)
+    }
+
+    // Reads normalized tags and the optional fields selected in `flags`.
+    //
+    // [[Audio.SoundTagReadFlags.OggComments]] retains up to 64 valid text fields from the
+    // selected Ogg Vorbis or Opus stream. It preserves their order, spelling and duplicates.
+    // Names are limited to 128 bytes and values to 2,048 UTF-8 bytes without nulls.
+    // Encoded picture comments are omitted from the text independently of artwork decoding.
+    func read(fileName: string, flags: SoundTagReadFlags)->SoundTags
+    {
+        let withPicture = (flags & .Picture) != .None
         var result: #returntype
-        var file = catch File.openReadLive(fileName) { return result }
+        var file        = catch File.openReadLive(fileName) { return result }
         defer file.close()
 
         var head: [Id3HeaderSize] u8
@@ -103,7 +144,7 @@ impl SoundTags
 
         if head[until 4] == cast([..] const u8, "OggS")
         {
-            return catch Ogg.readTags(fileName, withPicture) { return result }
+            return catch Ogg.readTags(fileName, flags) { return result }
         }
 
         if head[0] == 'f' and head[1] == 'L' and head[2] == 'a' and head[3] == 'C'
@@ -535,10 +576,42 @@ internal impl SoundTags
         .pictureKind      = kind
     }
 
-    // Reads common fields and optional artwork from the codec's comment payload.
-    mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, withPicture = false)->bool
+    private mtd readOggComment(name, value: string)
     {
-        var offset = 0_u64
+        if Utf8.compare(name, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0 or Utf8.compare(name, "COVERART", .Latin1NoCase) == 0
+        {
+            return
+        }
+
+        if .oggComments.count >= OggCommentLimit or
+           not name.count or
+           name.count > OggCommentNameLimit or
+           value.count > OggCommentValueLimit or
+           not Utf8.isValid(value) or
+           Utf8.contains(value, 0_u8)
+        {
+            .skippedOggComments += 1
+            return
+        }
+
+        for byte in name
+        {
+            if byte < 0x20 or byte > 0x7D
+            {
+                .skippedOggComments += 1
+                return
+            }
+        }
+
+        .oggComments.add({name: String.from(name), value: String.from(value)})
+    }
+
+    // Reads common fields and optional artwork and text from the codec's comment payload.
+    mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, flags = SoundTagReadFlags.None)->bool
+    {
+        let withPicture     = (flags & .Picture) != .None
+        let withOggComments = kind != .Flac and (flags & .OggComments) != .None
+        var offset          = 0_u64
         if offset + 4 > block.count
         {
             return false
@@ -584,8 +657,14 @@ internal impl SoundTags
             }
 
             // Field names are case-insensitive ASCII.
-            let key   = field[until equal]
-            let value = Latin1.trim(field[equal + 1 to])
+            let key      = field[until equal]
+            let rawValue = field[equal + 1 to]
+            let value    = Latin1.trim(rawValue)
+            if withOggComments
+            {
+                .readOggComment(key, rawValue)
+            }
+
             if Utf8.compare(key, "TITLE", .Latin1NoCase) == 0
             {
                 .title = String.from(value)

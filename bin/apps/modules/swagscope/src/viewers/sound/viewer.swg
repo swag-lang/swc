@@ -2557,7 +2557,7 @@ impl Panel
         result.openTask.submit(func|view|()->SoundOpenResult fail
         {
             var opened: SoundOpenResult
-            opened.tags = SoundTags.read(view.openFileName, withPicture: true)
+            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments)
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
@@ -2631,6 +2631,20 @@ impl Panel
         }
 
         data.describe(sheet)
+        if .openFinished and (.tags.oggComments.count or .tags.skippedOggComments)
+        {
+            let strings = texts()
+            sheet.addSection(strings.ui_OggSourceComments)
+            for ref comment in .tags.oggComments
+            {
+                sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
+            }
+
+            if .tags.skippedOggComments
+            {
+                sheet.addNote(Format.toString(strings.ui_OggCommentsOmitted, .tags.skippedOggComments))
+            }
+        }
     }
 }
 

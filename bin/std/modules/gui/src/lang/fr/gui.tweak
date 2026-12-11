@@ -163,6 +163,7 @@ markdown_EmptyDocument  Ce document Markdown est vide.
 markdown_LoadFailed     Impossible de lire ce document Markdown.
 markdown_ReadFailed     La source Markdown n'a pas pu être lue
 markdown_NotUtf8        La source Markdown contient un octet nul et n'est pas du texte UTF-8 pris en charge
+markdown_SourceByteRange Octets source % – %
 
 edit_Cut       Couper
 edit_Copy      Copier
@@ -172,7 +173,7 @@ edit_SelectLoadedText Sélectionner le texte chargé
 edit_CopyLoadedText Copier le texte chargé
 edit_SelectedLoadedText Seul le texte chargé est sélectionné.
 edit_CopyingLoadedText Copie du texte chargé uniquement.
-edit_LoadedByteRange Octets %–%
+edit_LoadedByteRange Octets % – %
 
 prop_Copy             Copier
 prop_Paste            Coller

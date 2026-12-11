@@ -65,6 +65,11 @@ struct Toast
     hotAction:  bool               // Whether the pointer is over the action.
     actionRect: Math.Rectangle     // Where the action stands, in local coordinates.
     barTop:     f32                // Top of a bar floating at the foot of the parent, or zero.
+
+    wrapText:       bool           // Keep the text readable when the toast does not fit on one line.
+    wrapped:        bool           // The current placement uses stacked text.
+    wrappedMessage: RichString
+    wrappedDetail:  RichString
 }
 
 impl IWnd for Toast
@@ -81,6 +86,16 @@ impl IWnd for Toast
         let colors  = .themeColors()
         let body    = .clientRect()
         paintFloatingGround(me, painter, body, metrics.toast_Corner)
+        if .wrapped
+        {
+            painter.drawRichString(.wrappedMessage.layoutRect, ref .wrappedMessage, .wrappedTextFormat(false))
+            if not .detail.isEmpty()
+            {
+                painter.drawRichString(.wrappedDetail.layoutRect, ref .wrappedDetail, .wrappedTextFormat(true))
+            }
+
+            return
+        }
 
         let font    = .theme().createDefaultFont(metrics.defaultFontSize)
         let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
@@ -224,6 +239,26 @@ private impl Toast
         .timer = .addTimer(Time.Duration.fromSeconds(.action.length ? metrics.toast_ActionSeconds : metrics.toast_Seconds))
     }
 
+    mtd wrappedTextFormat(mono: bool)->RichStringFormat
+    {
+        var result: #returntype
+        let size   = .themeMetrics().defaultFontSize
+        let colors = .themeColors()
+        .theme().setTextColors(ref result, mono ? colors.faintText : colors.text)
+        result.font  = mono ? .theme().createDefaultFontFamilyFs(size - 1) : .theme().createDefaultFontFamily(size)
+        result.flags = .WordWrap
+        return result
+    }
+
+    mtd layoutWrappedText(text: *RichString, value: string, top, width: f32, mono: bool)->f32
+    {
+        text.set(value)
+        text.compute()
+        let rect = Math.Rectangle{.themeMetrics().toast_Padding, top, width, Swag.F32.Max}
+        Painter.computeLayout(rect, text, .wrappedTextFormat(mono), .deviceScale())
+        return Math.ceil(text.boundRect.height)
+    }
+
     // Measures the pill for what it says, and stands it centred above the foot of its parent.
     mtd place()
     {
@@ -257,7 +292,23 @@ private impl Toast
 
         let bounds       = parent.clientRect()
         let naturalWidth = Math.ceil(width)
-        width = Math.max(Math.min(Math.ceil(width), bounds.width - 2 * metrics.floating_Inset), 0)
+        width = Math.max(Math.min(naturalWidth, bounds.width - 2 * metrics.floating_Inset), 0)
+        var height = metrics.toast_Height
+        .wrapped = .wrapText and width < naturalWidth
+        if .wrapped
+        {
+            let room    = Math.max(width - 2 * metrics.toast_Padding, 1)
+            let padding = metrics.toast_DetailGap
+            var bottom  = padding + .layoutWrappedText(ref .wrappedMessage, .message.toString(), padding, room, false)
+            if not .detail.isEmpty()
+            {
+                bottom += padding * 0.5
+                bottom += .layoutWrappedText(ref .wrappedDetail, .detail.toString(), bottom, room, true)
+            }
+
+            height = Math.max(height, bottom + padding)
+        }
+
         if .action.length
         {
             let room    = Math.max(width - 2 * metrics.toast_Padding, 0)
@@ -273,13 +324,13 @@ private impl Toast
         }
 
         let x = Math.round(bounds.horzCenter() - width * 0.5)
-        var y = bounds.bottom() - metrics.toast_Bottom - metrics.toast_Height
+        var y = bounds.bottom() - metrics.toast_Bottom - height
         if .barTop > 0
         {
-            y = Math.min(y, .barTop - metrics.floating_Inset - metrics.toast_Height)
+            y = Math.min(y, .barTop - metrics.floating_Inset - height)
         }
 
-        .setPosition(Math.Rectangle{x, y, width, metrics.toast_Height})
+        .setPosition(Math.Rectangle{x, y, width, height})
     }
 }
 
@@ -306,11 +357,23 @@ impl Toast
     // A toast already on screen takes the new message in place, without leaving first.
     mtd show(message: string, detail: string = "", tone = ToastTone.Done, action: string = "")
     {
+        .present(message, detail, tone, action, false)
+    }
+
+    // Allows a neutral notice with essential text to grow vertically in a narrow parent.
+    internal mtd showWrapped(message, detail: string)
+    {
+        .present(message, detail, .None, "", true)
+    }
+
+    private mtd present(message, detail: string, tone: ToastTone, action: string, wrapText: bool)
+    {
         .message   = String.from(message)
         .detail    = String.from(detail)
         .action    = String.from(action)
         .tone      = tone
         .hotAction = false
+        .wrapText  = wrapText
         liftFloating(me)
         .place()
         .bringToFront()

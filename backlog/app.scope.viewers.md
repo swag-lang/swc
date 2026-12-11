@@ -44,17 +44,6 @@ are separate product capabilities.
 
 ## Entries
 
-### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
-
-- Evidence: Basic Text and Code name a whole-window selection as loaded text, show its exact
-  inclusive source byte range, and repeat the range before copying. Manual selections and files
-  already loaded in full keep their ordinary commands. Markdown still selects materialized blocks
-  without an equivalent disclosure. Hexadecimal names its 1 MiB bounded-copy limit.
-- Next: extend the contract to Markdown. Evaluate whole-file logical selection without making a
-  multi-gigabyte clipboard copy resident.
-- Done when: select-all reaches the whole file or the copy command says exactly which bounded
-  part will leave, before the user pastes it.
-
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
 - Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,

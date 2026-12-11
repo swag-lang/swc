@@ -3,6 +3,21 @@
 
 using Core, Viewers
 
+// Reading text excludes spacing tokens, but painting keeps the supported prefix and reserves.
+#test
+{
+    let code     = Xlsx.NumberFormat{String.from("_(\"$\"* #,##0.00_);_(\"$\"* (#,##0.00)")}
+    let positive = code.format("12693")
+    let negative = code.format("-12693")
+    Swag.require(positive.text == "$12,693.00" and positive.accounting == Xlsx.AccountingSpacing{1, '('_u8, ')'_u8})
+    Swag.require(negative.text == "$(12,693.00)" and negative.accounting == Xlsx.AccountingSpacing{1, '('_u8, 0})
+
+    let euro = Xlsx.NumberFormat{String.from("[$€-407]* #,##0.00")}.format("12")
+    Swag.require(euro.text == "€12.00" and euro.accounting.split == "€".count)
+    let unsupported = Xlsx.NumberFormat{String.from("\"$\"*x0.00")}.format("12")
+    Swag.require(unsupported.text == "$12.00" and not unsupported.accounting.split)
+}
+
 // Common numeric formats display quantities rather than their unformatted stored scalars.
 #test
 {

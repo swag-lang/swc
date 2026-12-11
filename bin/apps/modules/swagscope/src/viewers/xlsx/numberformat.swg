@@ -3,6 +3,14 @@
 
 using Core
 
+// The byte offset of a space-fill separator and the glyph advances reserved at the sides.
+struct AccountingSpacing
+{
+    split:    u16
+    leading:  u8
+    trailing: u8
+}
+
 // A stored value and whether its authored number format could be represented.
 struct FormattedCell
 {
@@ -10,6 +18,7 @@ struct FormattedCell
     omitted:      bool
     calendarDate: bool
     general:      bool
+    accounting:   AccountingSpacing
 }
 
 const GeneralPrecision = 15_s64
@@ -47,6 +56,7 @@ private struct DecodedFormat
     valid:           bool
     dateLocale:      string
     systemLongDate:  bool
+    accounting:      AccountingSpacing
 }
 
 private enum ConditionMatch
@@ -272,8 +282,9 @@ impl NumberFormat
             section = 2
         }
 
-        let selected = sections[section]
-        var at       = 0_u64
+        let selected  = sections[section]
+        var at        = 0_u64
+        var supported = true
         quoted = false
         while at < selected.count
         {
@@ -308,7 +319,50 @@ impl NumberFormat
                     return result
                 }
 
-                at += 1     // Accounting alignment does not change the displayed quantity.
+                let {c, eat} = Utf8.decodeRune(selected[at to])
+                if not eat
+                {
+                    return result
+                }
+
+                at += eat
+
+                // Keep one interior space fill and optional single glyph reserves at the edges.
+                if value == '*'_u8
+                {
+                    if c != ' '_rune or
+                       not result.items.count or
+                       result.accounting.split or
+                       result.items.count > Swag.U16.Max
+                    {
+                        supported = false
+                    }
+                    else
+                    {
+                        result.accounting.split = cast(u16, result.items.count)
+                    }
+                }
+                else if c >= ' '_rune and c < 127
+                {
+                    if not result.items.count and
+                       not result.accounting.leading and
+                       not result.accounting.split
+                    {
+                        result.accounting.leading = cast(u8, c)
+                    }
+                    else if at == selected.count
+                    {
+                        result.accounting.trailing = cast(u8, c)
+                    }
+                    else
+                    {
+                        supported = false
+                    }
+                }
+                else
+                {
+                    supported = false
+                }
             }
             else if value == '['_u8
             {
@@ -374,6 +428,11 @@ impl NumberFormat
             {
                 result.items.add(FormatToken{value})
             }
+        }
+
+        if not supported
+        {
+            result.accounting = {}
         }
 
         result.valid = not quoted
@@ -941,6 +1000,14 @@ impl NumberFormat
         for index in suffixStart until items.count
         {
             result.text += items[index].value
+        }
+
+        // The text before the separator still corresponds byte for byte to the authored affix.
+        if decoded.accounting.split and
+           decoded.accounting.split <= first and
+           (number >= 0 or decoded.negativeSection)
+        {
+            result.accounting = decoded.accounting
         }
 
         result.omitted = false

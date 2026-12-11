@@ -163,10 +163,10 @@ impl SlidePage
                     }
                 }
 
-                if token.isElement("sld")
+                if token.isElement("sld") or token.isElement("sldLayout")
                 {
                     result.showMasterShapes = token.attribute("showMasterSp") != "0" and token.attribute("showMasterSp") != "false"
-                    result.hidden = token.attribute("show") == "0" or token.attribute("show") == "false"
+                    result.hidden = token.isElement("sld") and (token.attribute("show") == "0" or token.attribute("show") == "false")
                 }
 
                 if token.isElement("grpSp")
@@ -452,15 +452,16 @@ impl SlidePage
             }
         }
 
-        let slideSimplified = result.simplified
+        let showMasterShapes = result.showMasterShapes and layout.showMasterShapes
+        let slideSimplified  = result.simplified
         result.simplified = result.simplified or
                             backgroundOmitted or
                             layout.simplified or
-                            (master.simplified and result.showMasterShapes)
+                            (master.simplified and showMasterShapes)
 
         // Static master/layout shapes form the back of the slide; placeholder sample text does not.
         var inherited: Array!{SlideShape}
-        for shape in master.shapes where not shape.placeholder and result.showMasterShapes
+        for shape in master.shapes where not shape.placeholder and showMasterShapes
         {
             inherited.add(shape)
         }

@@ -26,6 +26,7 @@ struct Options
     toneMapper:           Prism.ToneMapper = .PbrNeutral     // Curve from exposed radiance to the display range.
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
     shadows:              bool = true                        // Whether punctual lights cast shadows.
+    screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
     animation:            Pose = .Rest                       // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
@@ -76,6 +77,8 @@ func renderSettings(options: Options)->Prism.RenderSettings
     result.environmentRotation  = Angle.fromDegrees(options.environmentRotation)
     result.headlight            = options.headlight
     result.shadows.enabled      = options.shadows
+    result.screenSpace.enabled  = options.screenSpace
+    result.screenSpace.diffuse.enabled = options.screenSpace
     return result
 }
 
@@ -392,6 +395,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
     var settings: Prism.RenderSettings
     settings.exposure   = {options.exposure}
     settings.background = .Environment
+    settings.screenSpace.enabled         = options.screenSpace
+    settings.screenSpace.diffuse.enabled = options.screenSpace
     renderer.settings   = settings
     let background = Vector4{0, 0, 0, 0}
 
@@ -424,6 +429,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         settings.environmentIntensity = pass == 0 ? 1 : 0
         if pass == 1
         {
+            // The light of the screen is indirect light, which the direct frames leave out.
+            settings.screenSpace.enabled = false
             settings.toneMapper = .PbrNeutral
             settings.exposure   = {options.exposure}
             renderer.settings   = settings

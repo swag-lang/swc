@@ -51,15 +51,24 @@ lives in `app.scope.viewers.003`.
   charts and embedded objects still differ from Writer. On page 3 of the WG5 report, the cost table
   stores explicit horizontal band qualifiers on six rows. Scope applies their saved `#C1E4F5`
   table-style fill. Inferred banding and the remaining conditional style effects are still open.
+  On page 1 of the WG3 and WG4 reports, Writer shows a translucent anchored rectangle behind the
+  title with four organization names. Scope shows two image notices and omits the fill and names in
+  both reports. Each rectangle is authored as DrawingML with a VML fallback for the same object.
   [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
   [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx)
-  [WG5 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG5_Capacity_Report%204b_for%20open%20consultation.docx).
+  [WG5 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG5_Capacity_Report%204b_for%20open%20consultation.docx)
+  [WG3 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG3_AI_Report%204b%20Report_For%20Open%20Consultation.docx)
+  [WG4 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG4_Methods_Report%204b_for%20open%20consultation.docx).
 - Next: infer conditions for tables that omit row qualifiers and match shared-border precedence,
-  conditional typography and vertical bands. Compare fitted wide tables and anchored drawings.
-  Identify omitted text boxes, shapes, charts and embedded objects at their authored locations.
+  conditional typography and vertical bands. Compare fitted wide tables. Start anchored drawing
+  coverage with a behind-text `wp:anchor` rectangle carrying `wps:txbx/w:txbxContent`.
+  Honor its position, extent, fill opacity and text insets. Select one `mc:AlternateContent`
+  branch so the four names appear once and the title keeps its normal text flow. Identify
+  unsupported shapes, charts and embedded objects at their authored locations.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Supported
   inline and anchored drawings remain at their authored text locations, and unsupported structures
-  have a visible local notice.
+  have a visible local notice. Both report covers show a single translucent rectangle behind
+  the title, all four organization names once and no omission notice for that rectangle.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.005 — Inspect tracked DOCX changes beside the reading projection

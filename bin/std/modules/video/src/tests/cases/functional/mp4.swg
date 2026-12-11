@@ -303,6 +303,64 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(coarse.count < fine.count)
 }
 
+// The file type preserves ordered FourCC values, including spaces and repeated brands.
+#test
+{
+    let rate = expect FrameRate.create(25, 1)
+    var clip = expect Clip.create(16, 16, rate)
+    expect clip.addFrame(videoGrayImage(16, 16, 96))
+    var bytes = expect clip.encodeToBytes("brands.mp4")
+    let tag   = mp4FindTag(bytes.toSlice(), "ftyp")
+    Swag.require(tag == 4 and mp4ReadU32(bytes.toSlice(), 0) == 28)
+
+    for byte, index in "qt  iso2qt  "
+    {
+        bytes[tag + 12 + index] = byte
+    }
+
+    var reader   = expect Reader.openMemory("brands.mp4", bytes.toSlice())
+    let fileType = reader.streamInfo().isoBmffFileType
+    Swag.require(fileType.present and fileType.majorBrand == 0x6973_6F6D and fileType.minorVersion == 512)
+    Swag.require(fileType.compatibleBrandCount == 3 and fileType.retainedBrandCount() == 3)
+    Swag.require(fileType.compatibleBrand(0) == 0x7174_2020 and
+                 fileType.compatibleBrand(1) == 0x6973_6F32 and
+                 fileType.compatibleBrand(2) == 0x7174_2020 and
+                 fileType.compatibleBrand(3) == 0)
+    reader.close()
+
+    for byte, index in "free"
+    {
+        bytes[tag + index] = byte
+    }
+
+    let legacy = expect Reader.openMemory("no-file-type.mov", bytes.toSlice())
+    Swag.require(not legacy.streamInfo().isoBmffFileType.present and legacy.frameCount() == 1)
+}
+
+// A malformed file-type payload yields no declaration. Large lists keep their initial entries.
+#test
+{
+    var bytes: [88] u8     // Eight fixed bytes and twenty compatible brands.
+    for index in 20
+    {
+        bytes[8 + index * 4 + 3] = cast(u8, index + 1)
+    }
+
+    var source   = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
+    let fileType = expect Mp4.readFileType(ref source, bytes.count)
+    Swag.require(fileType.present and fileType.compatibleBrandCount == 20 and fileType.retainedBrandCount() == 16)
+    Swag.require(fileType.compatibleBrand(0) == 1 and
+                 fileType.compatibleBrand(15) == 16 and
+                 fileType.compatibleBrand(16) == 0)
+
+    for malformedSize in [7_u64, 9_u64]
+    {
+        expect source.seek(0)
+        let malformed = expect Mp4.readFileType(ref source, malformedSize)
+        Swag.require(not malformed.present and malformed.retainedBrandCount() == 0)
+    }
+}
+
 // MP4 sample aspect ratio is written as container metadata and does not alter coded dimensions.
 #test
 {
@@ -395,6 +453,20 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(unsupported.streamInfo().displayRotationQuarterTurns == 0)
     let image = expect unsupported.decodeFrame(0)
     Swag.require(image.width == 32 and image.height == 16)
+}
+
+// The AVC configuration distinguishes an absent range flag from explicit limited and full range.
+#test
+{
+    let cases = [{file: "ffmpeg-h264-baseline.mp4", range: VideoSampleRange.Unspecified},
+                 {file: "x264-high-gray-cavlc.mp4", range: VideoSampleRange.Limited},
+                 {file: "x264-high-gray-cabac.mp4", range: VideoSampleRange.Full}]
+    for item in cases
+    {
+        let reader = expect Reader.open(videoFixturePath(item.file))
+        let color  = reader.streamInfo().avcColor
+        Swag.require(color.range == item.range and not color.hasColorDescription, item.file)
+    }
 }
 
 // Invalid MP4 options and dimensions leave an existing destination untouched.

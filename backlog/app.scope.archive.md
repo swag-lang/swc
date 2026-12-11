@@ -93,3 +93,36 @@ Shared provenance and resource budgets for nested previews live in
 - Done when: GNU-format long targets appear in the same inert link preview, ordinary member
   boundaries stay correct, and extraction reports skipped links.
 - Related: app.scope.archive.004, app.scope.viewers.020
+
+### app.scope.archive.007 — Preserve extended TAR member modification dates
+
+- Evidence: the PCRE2 10.46 release TAR.GZ records octal Unix seconds for files and
+  directories. GNU tar and Scope can inspect these times through the member listing
+  and information sheet. Scope leaves the date unknown when the field uses GNU
+  base-256 or a PAX `mtime` override is present.
+  [PCRE2 10.46 release TAR.GZ](https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.46/pcre2-10.46.tar.gz) ·
+  [GNU tar archive format](https://www.gnu.org/software/tar/manual/html_node/Standard.html)
+- Next: read signed GNU base-256 seconds and PAX decimal `mtime`. Define the
+  available precision, handling of out-of-range dates, and precedence of global
+  and per-member PAX values.
+- Done when: the effective date is available in Details and member information
+  for representable timestamps, missing and invalid dates remain unknown, and
+  selected member dates and file content agree with an independent reader.
+- Related: app.scope.archive.004, app.scope.archive.006
+
+### app.scope.archive.008 — Browse Debian packages as archives
+
+- Evidence: Scope Binary shows the Debian `hello` 2.10-3 amd64 package as a static library
+  with three AR members. The same package lists in GNU ar as `debian-binary` (4 bytes),
+  `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian format marker
+  reads `2.0` and `dpkg-deb --info` identifies the package. Archive has no `.deb` selector or
+  Debian package reader.
+  [Debian hello 2.10-3 amd64](https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3_amd64.deb) ·
+  [Debian package format](https://manpages.debian.org/bookworm/dpkg-dev/deb.5.en.html)
+- Next: recognize a modern Debian package from its AR members, expose the outer member list
+  in Archive, and allow bounded direct reads by member range. Use the existing archive
+  navigation for nested member formats it supports. Track XZ expansion in app.scope.archive.001.
+- Done when: a Debian package opens in Archive with the recorded member names, exact lengths,
+  and the correct package version. A member can be inspected through its source range, and
+  an unavailable inner codec is identified without running package scripts or installing it.
+- Related: app.scope.archive.001, app.scope.archive.005

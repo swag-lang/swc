@@ -34,9 +34,9 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback. Narrow mono or stereo PCM16 ranges show signed
-  samples from one background-decoded window of at most 1,024 frames when the viewport has
-  room for them. The wider overview uses the 4,096-column peak cache. The 64-frame view of
+  The window stays fixed during playback. Narrow mono or stereo PCM16 and little-endian PCM24
+  ranges show signed samples at source precision from one background-decoded window of at most
+  1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak cache. The 64-frame view of
   the original VSCO snare at 44.1 kHz shows the same changes of sign as Audacity.
   [Published WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/drums/snare/OldSnare/snare_f.wav)
   **Go to Sample Frame** seeks by the zero-based decoded sample frame on a local voice and
@@ -46,9 +46,13 @@ the professional listening and inspection surface; decoder and output-engine wor
   With the published recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
   Scope and Audacity can both expand 10.000–12.000 seconds and show the transient near 11.6 seconds.
   Scope uses about 133 cached peak bins for that interval. Audacity can zoom further to the
-  surrounding samples.
-- Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend
-  the signed-sample view to other sample formats and indexed decoders where practical.
+  surrounding samples. The first 64 frames of the published 24-bit MFB Tanzbar kick sample show
+  the negative excursion at frame 59 in Scope and Audacity. FFmpeg and the WAV bytes agree on
+  the source value −1,521,099.
+  [Published PCM24 WAV](https://raw.githubusercontent.com/zs-sz/MFB-Tanzbar-Sample-Pack-For-Elektron-Digitakt/a2291787bd8add49c0fcf6bc875059d903eb2dd7/samples/bd1/bd1_B.wav)
+- Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
+  signed-sample view to other sample formats, including big-endian PCM24, and indexed decoders
+  where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
@@ -118,8 +122,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   `DESCRIPTION`, `ENCODER`, `LICENSE` and `WEBSITE`. mpv exposes their values and labels the
   original `DESCRIPTION` field as `comment`.
   [Published Ogg Vorbis track](https://raw.githubusercontent.com/wesnoth/wesnoth/9b3950b708e38a1ed4858ca778835f6eea6784bb/data/core/music/underground.ogg)
-  Original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
-  trim and interpreted ReplayGain/R128 facts remain unexposed.
+  The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
+  sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
+  date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
+  original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.

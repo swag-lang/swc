@@ -2,6 +2,14 @@
 
 ## Repository-generated fixtures
 
+`viewer.glb` is a binary glTF 2.0 scene authored for Swag Scope's 3D model viewer. It places
+two nodes: a unit cube with a copper metallic material, turned 45 degrees around Y, and an
+octahedron of radius 0.6 with a blue dielectric material. Positions, flat normals and 16-bit
+indices are written by a repository script; the scene has 20 triangles and no texture. The
+fixture is covered by this repository's licence.
+
+- SHA-256: `b96cb0fe3f731b4497d4a9b75a2d1855606c7855ea2551371c6e099d78566a8e`
+
 `viewer.project.zip` is a deterministic ZIP bundle authored for Swag Scope's archive reader. Its
 fictional field-survey project has seven UTF-8 files: a root README and fixture licence, nested
 site configuration, observation data, handling notes, and source/catalog files. The archive uses

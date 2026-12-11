@@ -191,10 +191,19 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     view.tags.oggComments.add({name: "DESCRIPTION", value: "A recording description"})
     view.tags.oggComments.add({name: "Comment", value: "Another authored value"})
     view.tags.skippedOggComments = 2
+    view.tags.broadcastWave = {
+        present:         true,
+        originator:      "ZOOM F4",
+        originationDate: "2018-09-22",
+        originationTime: "13-31-09",
+        timeReference:   2_018_019,
+        version:         1,
+    }
     let sheet = InfoSheet.create(ref host.root)
     view.describeInformation(sheet)
     let information = sheet.text()
     Swag.require(Utf8.contains(information, "Tags\nAlbum artist\nVarious Artists\nYear\n1999\nTrack\n4/12\nGenre\nAmbient"), information)
+    Swag.require(Utf8.contains(information, "Broadcast Wave\nOriginator\nZOOM F4\nOrigination Date\n2018-09-22\nOrigination Time\n13-31-09\nTime Reference (Frames)\n2018019\nBWF Version\n1"), information)
     Swag.require(Utf8.contains(information, "Ogg Source Comments\nDESCRIPTION\nA recording description\nComment\nAnother authored value\nOgg comments omitted · 2"), information)
     view.tags = {}
     view.refreshDetails()
@@ -599,7 +608,10 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     Swag.require(wave.detail.channels == 2 and wave.detail.samples.count == 128)
     var expected: [128] s16
     expect view.sound.decodePcm16(1024, expected)
-    Swag.require(Slice.equals(wave.detail.samples.toSlice(), expected))
+    for sample, index in expected
+    {
+        Swag.require(wave.detail.samples[index] == cast(f32, sample) / 32768)
+    }
     Swag.require(host.render(window).isValid() and view.elapsed == 4)
 
     window.lens.open(">Show Full Waveform")
@@ -611,6 +623,38 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
                  wave.separateChannels and
                  wave.readyCount == points and
                  wave.detail.samples.isEmpty())
+}
+
+// A nonzero PCM24 frame range keeps the channel order and all low bits of the source.
+#test
+{
+    const Samples: [18] u8 = [
+        0x01, 0x00, 0x00, 0x00, 0x00, 0x80,
+        0x56, 0x34, 0x12, 0x01, 0x00, 0x80,
+        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x7F]
+    var wav: Array!{u8}
+    wav.add(TinyWav[until 44])
+    wav.add(Samples)
+    writeU32(ref wav, 4, cast(u32, wav.count - 8))
+    writeU16(ref wav, 22, 2)
+    writeU32(ref wav, 28, 48_000)
+    writeU16(ref wav, 32, 6)
+    writeU16(ref wav, 34, 24)
+    writeU32(ref wav, 40, cast(u32, Samples.count))
+
+    let fileName = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("viewer.sound.detail-%.wav", Guid128.random()))
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, wav.toSlice())
+
+    let sound  = expect SoundFile.load(fileName, preloadData: false)
+    let detail = expect Sound.WaveformDetail.read(ref sound, {first: 1, count: 2})
+    Swag.require(sound.sampleEncoding() == .Pcm24 and Sound.WaveformDetail.canRead(.Pcm24))
+    Swag.require(detail.frames.first == 1 and detail.frames.count == 2)
+    Swag.require(detail.sampleRate == 8_000 and detail.channels == 2 and detail.samples.count == 4)
+    for sample, index in [0x123456_s32, -8388607, -1, 8388607]
+    {
+        Swag.require(detail.samples[index] == cast(f32, sample) / 8388608)
+    }
 }
 
 // Answers a sound that has been played through with the continuation stored on the view.

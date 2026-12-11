@@ -512,10 +512,11 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
               <c:dPt><c:idx val="1"/>
                 <c:spPr><a:solidFill><a:srgbClr val="A0BA38"/></a:solidFill></c:spPr>
               </c:dPt>
+              <c:dLbls><c:showPercent val="1"/></c:dLbls>
               <c:cat><c:strLit><c:pt idx="0"><c:v>March</c:v></c:pt><c:pt idx="1"><c:v>April</c:v></c:pt></c:strLit></c:cat>
               <c:val><c:numLit><c:pt idx="0"><c:v>25</c:v></c:pt><c:pt idx="1"><c:v>75</c:v></c:pt></c:numLit></c:val>
             </c:ser>
-            <c:dLbls><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
+            <c:dLbls><c:dLblPos val="ctr"/><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
           </c:doughnutChart>
         </c:plotArea></c:chart></c:chartSpace>"""
     let theme  = Package.OfficeTheme.defaults()
@@ -525,6 +526,17 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(chart.series.count == 1 and chart.categories[1] == "April")
     Swag.require(chart.series[0].pointColors[0] == 0xFF604999 and chart.series[0].pointColors[1] == 0xFFA0BA38)
     Swag.require(chart.series[0].explosion == 12 and chart.series[0].explosions[0] == 0)
+    let labels = chart.series[0].pieLabels
+    Swag.require(chart.pieLabels.position == .Center and labels.present and labels.percent)
+    Swag.require(labels.radius(60, 100, chart.pieLabels.position) == 80)
+    Swag.require(Math.abs(labels.radius(0, 100, .Inherit) - 64) < 0.001)
+
+    // A series position explicitly overrides the chart's center setting.
+    var overrideSource = String.from(source)
+    overrideSource.replace("<c:dLbls><c:showPercent", "<c:dLbls><c:dLblPos val='outEnd'/><c:showPercent")
+    let override = Xlsx.WorksheetChart.parse(overrideSource, [], 0, ref theme)
+    Swag.require(override.series[0].pieLabels.position == .Other)
+    Swag.require(Math.abs(override.series[0].pieLabels.radius(0, 100, override.pieLabels.position) - 64) < 0.001)
 
     var host: HeadlessHost
     let window  = framedViewerWindow(ref host, scopeTestDataPath("viewer.monthly-budget.xlsx"), true, width: 1200, height: 900)

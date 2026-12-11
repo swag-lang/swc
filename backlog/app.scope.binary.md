@@ -66,7 +66,10 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 
 - Evidence: readers can emit local meanings and truncated states, but there is no severity model,
   consolidated warning list, overlapping-range check, impossible-count/budget report, checksum
-  status, or link from a finding to its row and bytes.
+  status, or link from a finding to its row and bytes. AR object decoding checks the member's
+  loaded range before adding COFF fields. The Debian `hello` package contains a four-byte
+  `debian-binary` member, whose report retains its AR metadata and skips object decoding.
+  [Debian hello 2.10-3 amd64](https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3_amd64.deb)
 - Next: introduce format-neutral Info/Warning/Error findings and common range/integrity validators,
   then let each format contribute checks.
 - Done when: malformed but readable files keep their partial report, every recovery is listed,

@@ -120,6 +120,7 @@ struct AvcStream
     height:             s32
     sampleAspectWidth:  u32 = 1
     sampleAspectHeight: u32 = 1
+    initialColor:       AvcColorDescription
     cropLeft:           s32
     cropTop:            s32
 }
@@ -159,6 +160,20 @@ impl AvcStream
         .sampleAspectHeight = sps.sampleAspectHeight
         .cropLeft           = sps.cropLeft
         .cropTop            = sps.cropTop
+
+        .initialColor = {}
+        if sps.hasVideoSignal
+        {
+            .initialColor.range = sps.fullRange ? .Full : .Limited
+        }
+
+        if sps.hasColorDescription
+        {
+            .initialColor.hasColorDescription = true
+            .initialColor.primaries = sps.colorPrimaries
+            .initialColor.transfer  = sps.transferCharacteristics
+            .initialColor.matrix    = sps.matrixCoefficients
+        }
 
         let pixels = cast(u64, sps.mbWidth) * cast(u64, sps.mbHeight) * 256
         let wanted = cast(u32, Math.min((pixels + AvcPixelsPerLane - 1) / AvcPixelsPerLane, cast(u64, AvcMaxFrameThreads)))

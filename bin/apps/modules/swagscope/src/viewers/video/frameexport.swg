@@ -5,6 +5,8 @@ using Core, Gui, Pixel
 
 impl Panel
 {
+    mtd const canCopyFrame()->bool => .hasFrame and not .retireRequested and not .frameExporting
+
     mtd const hasPausedFrame()->bool
     {
         return .hasFrame and
@@ -53,7 +55,7 @@ impl Panel
     // encodes and writes a saved frame, while a clipboard image is handed back to the GUI thread.
     private mtd startFrameExport(index: u64, path: string = "")
     {
-        if not .hasFrame or .retireRequested or .frameExporting
+        if not .canCopyFrame()
         {
             return
         }

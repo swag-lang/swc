@@ -1,28 +1,29 @@
 # Swag Scope 3D Model Viewer Backlog
 
-Swag Scope has no 3D viewer: glTF, OBJ, STL, and PLY files open only as text or binary. This
-backlog owns the planned model viewer under `bin/apps/modules/swagscope/src/viewers/model/`.
-Import, the scene model, and rendering belong to the planned `std/prism` module in
+Swag Scope shows glTF scenes in a model viewer under
+`bin/apps/modules/swagscope/src/viewers/model/`; OBJ, STL, and PLY files still open only as text
+or binary. Import, the scene model, and rendering belong to the `std/prism` module in
 [std.prism.md](std.prism.md); the viewer owns navigation, inspection, and presentation. Like every
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.
 
-The first goal is that Scope opens a simple glTF scene and shows it, rendered by `prism`.
-app.scope.model.001 is that slice; later entries build on it.
+The first slice, a simple glTF scene opened and shown through `prism`, works on Linux;
+app.scope.model.001 tracks its validation on Windows, and later entries build on it.
 
-### app.scope.model.001 — Open a glTF scene in a 3D model viewer
+### app.scope.model.001 — Validate the glTF model viewer on Windows
 
-- Evidence: no plugin in the viewer registry (`swagscope/src/viewerpluginregistry.swg`) selects
-  a 3D extension.
-- Next: add a `model` viewer plugin selecting `.gltf` and `.glb` that imports the file with
-  std.prism.006, renders it with std.prism.007 through the std.prism.004 GUI surface, and frames
-  the scene bounds with an orbit camera. Report import failures and unsupported extensions in the
-  viewer instead of a blank view. Add small published glTF fixtures with their licences recorded in
-  `tests/datas/THIRDPARTY.md`.
-- Done when: the fixtures open from the Explorer and from the command line on Windows and Linux,
-  show the whole model lit and textured, rotate with the pointer, and a malformed fixture shows a
-  located error.
-- Related: std.prism.004, std.prism.006, std.prism.007
+- Evidence: the `model` viewer plugin (`swagscope/src/viewers/model/viewer.swg`) imports `.gltf`
+  and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
+  display density, frames the scene with an orbit camera that turns on a left drag and dollies on
+  the wheel, and reports node, mesh and triangle counts in localized strings.
+  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.opengl`) checks the
+  counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
+  file, on Linux only.
+- Next: run that test and the Scope smoke on Windows, where the render context comes from a hidden
+  WGL window (std.prism.003), and fix what differs.
+- Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
+  on Windows shows its scene.
+- Related: std.prism.003, std.prism.004, std.prism.006
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
@@ -53,14 +54,15 @@ app.scope.model.001 is that slice; later entries build on it.
   palette roles of the active theme.
 - Done when: each mode is a lens command, modes combine where it makes sense, and goldens cover
   them with one theme per scenario.
-- Related: app.scope.model.001, std.prism.007, std.prism.008
+- Related: app.scope.model.001, std.prism.008
 
 ### app.scope.model.005 — Open OBJ, STL, and PLY models
 
 - Evidence: these formats are common for scans, 3D printing, and exchange, and they appear in
   folders next to glTF files.
-- Next: add `prism` importers for OBJ with MTL, ASCII and binary STL, and ASCII and binary PLY
-  including point clouds, then add their extensions to the model viewer's selectors.
+- Next: register `prism` importers (`Prism.Scene.registerImporter`) for OBJ with MTL, ASCII and
+  binary STL, and ASCII and binary PLY including point clouds, then add their extensions to the model viewer's
+  selectors.
 - Done when: published fixtures of each format open with correct geometry, materials where the
   format has them, and counts in the inspector.
 - Related: app.scope.model.001, app.scope.model.003, std.prism.006
@@ -83,4 +85,4 @@ app.scope.model.001 is that slice; later entries build on it.
   skinning and morph evaluation.
 - Done when: animated fixtures play at their authored timing, seek exactly, and the inspector
   lists every clip with its duration.
-- Related: app.scope.model.001, std.prism.007
+- Related: app.scope.model.001

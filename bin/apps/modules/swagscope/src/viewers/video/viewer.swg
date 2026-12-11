@@ -434,11 +434,113 @@ private impl Panel
     }
 }
 
+private func isoBmffBrandText(id: u32, quotePadding = false)->String
+{
+    var brand: String
+    for index in 4
+    {
+        let byte = cast(u8, (id >> cast(u32, (3 - index) * 8)) & 0xFF)
+        if byte < 0x20 or byte >= 0x7F
+        {
+            return Format.toString("0x%{X08}", id)
+        }
+
+        brand.append(cast(rune, byte))
+    }
+
+    if quotePadding and (brand.toString()[0] == ' '_u8 or brand.toString()[3] == ' '_u8)
+    {
+        return Format.toString("“%”", brand)
+    }
+
+    return brand
+}
+
+private func describeIsoBmffFileType(sheet: *InfoSheet, fileType: IsoBmffFileType)
+{
+    if not fileType.present
+    {
+        return
+    }
+
+    let strings = texts()
+    let version = Format.toString("%", fileType.minorVersion)
+    sheet.addSection(strings.ui_IsoBmffFileType)
+    sheet.addReading(strings.ui_IsoBmffMajorBrand, isoBmffBrandText(fileType.majorBrand, quotePadding: true), copyValue: isoBmffBrandText(fileType.majorBrand))
+    sheet.addReading(strings.ui_IsoBmffMinorVersion, version, copyValue: version)
+
+    let retained = fileType.retainedBrandCount()
+    if not retained
+    {
+        sheet.addReading(strings.ui_IsoBmffBrands, strings.ui_IsoBmffNoBrands, mono: false)
+        return
+    }
+
+    var brands: String
+    var copy:   String
+    for index in retained
+    {
+        if index
+        {
+            brands += " · "
+            copy   += "\n"
+        }
+
+        let brand = fileType.compatibleBrand(index)
+        brands += isoBmffBrandText(brand, quotePadding: true)
+        copy   += isoBmffBrandText(brand)
+    }
+
+    sheet.addReading(strings.ui_IsoBmffBrands, brands, copyValue: copy)
+    if retained < fileType.compatibleBrandCount
+    {
+        sheet.addNote(Format.toString(strings.ui_IsoBmffBrandsOmitted, fileType.compatibleBrandCount - retained))
+    }
+}
+
+private func avcColorCodeText(code: u8, name: string)->String
+{
+    let strings = texts()
+    if code == 2
+    {
+        return Format.toString(strings.ui_AvcColorNamedCode, strings.ui_AvcColorUnspecified, code)
+    }
+
+    if name.count
+    {
+        return Format.toString(strings.ui_AvcColorNamedCode, name, code)
+    }
+
+    return Format.toString(strings.ui_AvcColorCode, code)
+}
+
 impl Panel
 {
     mtd describeInformation(sheet: *InfoSheet)
     {
         .information.describe(sheet)
+
+        let info = .video.streamInfo()
+        describeIsoBmffFileType(sheet, info.isoBmffFileType)
+
+        let color = info.avcColor
+        if color.range == .Unspecified
+        {
+            return
+        }
+
+        let strings = texts()
+        sheet.addSection(strings.ui_AvcColor)
+        sheet.addReading(strings.ui_AvcColorRange, color.range == .Full ? strings.ui_AvcColorFull : strings.ui_AvcColorLimited, mono: false)
+        if color.hasColorDescription
+        {
+            let primaries = color.primaries == 1 ? "BT.709" : (color.primaries == 9 ? "BT.2020" : "")
+            let transfer  = color.transfer == 1 ? "BT.709" : (color.transfer == 11 ? "IEC 61966-2-4" : "")
+            let matrix    = color.matrix == 1 ? "BT.709" : (color.matrix == 9 ? "BT.2020 NCL" : "")
+            sheet.addReading(strings.ui_AvcColorPrimaries, avcColorCodeText(color.primaries, primaries), mono: false)
+            sheet.addReading(strings.ui_AvcColorTransfer, avcColorCodeText(color.transfer, transfer), mono: false)
+            sheet.addReading(strings.ui_AvcColorMatrix, avcColorCodeText(color.matrix, matrix), mono: false)
+        }
     }
 
     mtd frameSeconds(index: u64)->f64 => .video.frameTimestamp(index)
@@ -1400,7 +1502,7 @@ private impl Panel
         entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
         entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
-        entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .hasFrame or .frameExporting, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
+        entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .canCopyFrame(), defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
         entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .canSaveFrame(), bindId: "scope.video.saveFrame")
         entries.add(strings.cmd_InspectFrame, .Information, func|view = me|() { view.inspectDisplayedFrame() }, disabled: not .hasFrame, bindId: "scope.video.inspectFrame")
         entries.add(strings.cmd_LoopStart, .RepeatAll, func|view = me|() { view.setLoopStart() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem4}, bindId: "scope.video.loopStart")

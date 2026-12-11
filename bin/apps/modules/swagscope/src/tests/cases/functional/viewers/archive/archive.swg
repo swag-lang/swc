@@ -65,6 +65,19 @@ func buildZipLinkFixture()->Array!{u8}
     return buildZipEntries(entries[0 until entries.count])
 }
 
+private struct ArchiveFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*ArchiveFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 // The recorded target has its own verified bytes. A file reader must never receive it as content.
 #test
 {
@@ -425,6 +438,44 @@ func buildZipLinkFixture()->Array!{u8}
     var error: Swag.Error
     discard catch Archive.Zip.load(scopeTestDataPath("viewer.zip-damaged-directory.zip")) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
+}
+
+// The Archive viewer preserves the malformed ZIP category and parser detail for its host.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, true)
+    defer host.shutdown()
+    let path = scopeTestDataPath("viewer.zip-damaged-directory.zip")
+    var session: ViewerSession = {}
+    with var pluginHost: ViewerPluginHost
+    {
+        .thumbnail       = false
+        .embedded        = false
+        .session         = ref session
+        .documentParent  = window.documentPanel
+        .sidePanelParent = window.documentPanel
+        .sideSplitter    = null
+        .sidePaneIndex   = 1
+        .actionParent    = window.documentPanel
+        .infoParent      = window.documentPanel
+        .commandParent   = window.documentPanel
+        .sourceFileName  = path
+        .pluginIcon      = {}
+        .hostServices    = {reportFailureDiagnostic: ref captureArchiveFailureDiagnostic}
+        .window          = window
+    }
+
+    let viewerHost: Viewer.Host = ref pluginHost
+    let plugin = Archive.viewerPlugin()
+    plugin.create(viewerHost)
+    let view = assume cast(*Archive.Panel, session.view)
+    var failure: ArchiveFailureCapture
+    view.userData = ref failure
+    completeViewerBackgroundLoad(ref host, ref view.load)
+
+    Swag.require(failure.kind == .InvalidContent)
+    Swag.require(not failure.detail.isEmpty(), failure.detail)
 }
 
 // A declared output above PreviewLimit remains listable but never reaches extraction or disk.

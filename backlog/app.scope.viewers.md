@@ -182,7 +182,10 @@ immediately, and coalesce elapsed-time updates independently of painting.
   keyboard and wheel. The commands are unavailable in Tracks view. Video Save Frame now shares
   one paused-frame predicate across its named action, popup and save guard; a functional test
   checks the popup row enabled while paused and disabled during playback. Other compact-menu
-  and pointer actions still need common applicability.
+  and pointer actions still need common applicability. Hex Copy Bytes, Copy Text and Copy Dump
+  publish the same no-selection disabled state to their named actions as the lens and toolbar.
+  Video Copy Frame shares its availability across the named action, popup and export guard, including
+  missing frames and an export already in progress.
 - Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
@@ -374,8 +377,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   content and explicit limits and retain the decoder detail. The failure surface keeps a direct
   hexadecimal choice when several readers are available. The video reader carries its open-error
   category and decoder detail from the worker into the host; a malformed Y4M test checks the
-  `InvalidContent` category and original parser reason. Partial content in PDF, Office, RTF and
-  notebooks still uses viewer-specific surfaces.
+  `InvalidContent` category and original parser reason. The table reader uses the same structured
+  handoff for invalid UTF-8 in a CSV file. Archive also reports malformed ZIP open failures with
+  their category and parser detail. MIDI preserves the category and parser detail for a malformed
+  score. Partial content in PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,

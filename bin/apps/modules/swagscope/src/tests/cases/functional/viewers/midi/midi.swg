@@ -344,6 +344,19 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(image.pixelColor(x, rowY(roll, 60)) != image.pixelColor(x, rowY(roll, 62)))
 }
 
+private struct MidiFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*MidiFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 #test
 {
     let fileName = Gui.Testing.tempFilePath("scope-midi-bad-", ".mid")
@@ -352,11 +365,17 @@ private func requireMidiFormatFailure(fileName: string)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
+    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root,
+                                services: {reportFailureDiagnostic: ref captureMidiFailureDiagnostic})
     Swag.require(result.view != null and result.commands == null and result.info != null)
     let viewer = assume cast(*Midi.Panel, result.view)
+    var failure: MidiFailureCapture
+    viewer.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref viewer.load)
-    Swag.require(not viewer.failureReason.isEmpty())
+    Swag.require(viewer.failure.kind == .InvalidContent)
+    Swag.require(not viewer.failure.detail.isEmpty(), viewer.failure.detail)
+    Swag.require(failure.kind == viewer.failure.kind)
+    Swag.require(failure.detail == viewer.failure.detail and not failure.detail.isEmpty())
 
     // A file that failed has no roll to translate or describe.
     host.notify(.LanguageChanged)

@@ -801,9 +801,9 @@ struct Panel
     searchColumn:  u64
     searchOffset:  u64
     searchLength:  u64
-    load:          Viewer.BackgroundLoad!{Document}
-    services:      Viewer.HostServices
-    failureReason: String
+    load:         Viewer.BackgroundLoad!{Document}
+    services:     Viewer.HostServices
+    failure:      Viewer.FailureDiagnostic
 
     // The sum the foot shows and the column it adds up. Moving the focus renames the row in the
     // foot but leaves the sum alone, so the column is added up again only when it changes.
@@ -823,7 +823,7 @@ private impl IWnd for Panel
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
     {
-        if evt.kind == .LanguageChanged and not .load.isPending() and .failureReason.isEmpty()
+        if evt.kind == .LanguageChanged and not .load.isPending() and .failure.kind == .None
         {
             .refreshColumnNames()
             .refreshDetails()
@@ -840,10 +840,10 @@ private impl IWnd for Panel
             return
         }
 
-        .failureReason = .load.finish(ref .document)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref .document)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

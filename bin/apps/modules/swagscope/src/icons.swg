@@ -34,6 +34,7 @@ enum ViewerIcons
     Odp          // OpenDocument presentation reading canvas.
     Notebook     // Jupyter notebook cell reader.
     Odg          // OpenDocument drawing canvas.
+    Model        // 3D scene viewer.
 
     // Scope-specific document, layout and listing commands.
     SingleView
@@ -50,9 +51,9 @@ enum ViewerIcons
     DocumentOutline
 }
 
-const ViewerIconValues: [26] ViewerIcons = [
+const ViewerIconValues: [27] ViewerIcons = [
     .Html, .Code, .Markdown, .Image, .Video, .Pdf, .Sound, .Font, .Binary, .Hex, .Text, .Table,
-    .Midi, .Subtitle, .Archive, .Comic, .Epub, .Docx, .Xlsx, .Pptx, .Rtf, .Odt, .Ods, .Odp, .Notebook, .Odg]
+    .Midi, .Subtitle, .Archive, .Comic, .Epub, .Docx, .Xlsx, .Pptx, .Rtf, .Odt, .Ods, .Odp, .Notebook, .Odg, .Model]
 
 private const IconsSvg = #include("../datas/icons.svg")
 

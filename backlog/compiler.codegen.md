@@ -105,6 +105,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   direct filters execute 5.84% fewer instructions, make 15,291,400 fewer explicit scalar
   frame accesses, and save or restore registers 13,415,216 fewer times. Five other profiles
   improve and six decoded plane digests match.
+- Evidence: on 1080p Main8, four input values account for 5,611,024 of
+  `filterFlaggedEdge`'s 7,791,984 explicit frame accesses: stores of flags, x, index Q and SPS,
+  then their required reloads. A local variant constructs the neighbor address only when the
+  edge crosses a CTB boundary. It removes 438,656 same-CTB calls and executes 0.522% fewer
+  whole-decode instructions; 4:2:2 10-bit and 4:4:4 12-bit controls execute 0.466% and 0.299%
+  fewer instructions. Its two bodies shrink by 26 bytes, and nine JIT plus nine native tests and
+  13 plane digests match. Two 12-triplet A/A/B runs show no repeatable CPU gain on Main8 or the
+  noisy 1080p stream, so keep this variant out of the default path.
 - Evidence: HEVC reuses the two four-sample block indices for boundary strength, motion
   and QP. The 1080p Main control executes 20.14 million fewer instructions and removes
   3.05 million direct frame accesses and 3.24 million register saves and restores across
@@ -123,8 +131,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   A/A/B runs show
   no repeatable CPU gain on either stream; the CAVLC no-B control also adds stack references
   in the caller, so keep the candidate unretained.
-- Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  check. Keep the H.264 transfer candidate out of the default path without a stable consumer gain.
+- Next: inspect the remaining luma/chroma staging accesses after the crossing decision for
+  unnecessary reloads without increasing spills. Keep the H.264 and HEVC transfer candidates
+  out of the default path without a stable consumer gain.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -270,10 +279,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: split ELF and PE require the runtime interface count and array to come from the
   same linked descriptor. A compile-time receiver can preserve a module-local count after
   descriptor unification changes the runtime array.
+- Evidence: PE reduction now merges compatible imported interface rows into the declaring
+  descriptor before pruning the imported row tables and vtables. A native reducer test covers
+  three disjoint interface imports, an empty owner, malformed rows, duplicate relocations, and a
+  relocation in the count field; invalid groups retain their separate descriptors. On the prior
+  Windows Release baseline `542d7f3390`, a PE32+ build and seven Wine consumer probes passed,
+  including disjoint interfaces and rebasing by `+0x80000000`. On current master `83cab9e3e5`,
+  the DevMode compiler build and all 2,051 C++ unit tests pass (154 filesystem tests are excluded
+  by the default C++ stage).
 - Next: preserve compile-time reflection of the current module's view and keep runtime slice
-  reads consistent. Merge interface rows by strict identity into the declaring header before
-  pruning unreachable objects. Cover disjoint importers and rebasing in split PE and ELF, then
-  check unsplit incremental PE objects. Measure link time and memory on Windows.
+  reads consistent. Cover disjoint importers and rebasing in split ELF, then check unsplit
+  incremental PE objects. Measure link time and memory on Windows.
 - Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.optimization.119.

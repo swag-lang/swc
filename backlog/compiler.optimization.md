@@ -138,6 +138,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: CFG identity and unchanged definitions now allow operand refresh and several analyses to
   reuse current SSA values, phi inputs, reaching definitions, and rename trees. Definition-changing
   rewrites still rebuild SSA; copy elimination is one remaining caller.
+- Rejected: merging redirected reads into value-use lists in a function without phis
+  avoids 5,271 renames in a fresh Core build (92,959 to 87,688) and emits the same `.text`.
+  CPU time across three pinned, interleaved Release-program rebuild pairs rose from
+  31.52 to 32.60 s at the median. Find a cheaper refresh contract before retrying.
 - Next: identify remaining rebuild callers at a measurement milestone. Any reuse contract must
   preserve reaching values, phi edges, duplicate uses, and visit order, with a safe fallback when a
   later instruction invalidates its assumptions.
@@ -945,7 +949,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   On the corpus it cuts the default path from 132.1M to 127.9M instructions per pass and
   the compact path from 110.6M to 107.4M. The same blocks take 101.0M and 82.7M in liblz4.
   The current fast path keeps `matchLength` in a register. The elapsed-time comparisons
-  did not resolve a difference.
+  did not resolve a difference. It handles 2.18M default and 1.71M compact sequences.
+  Capturing all four slice fields in scalar locals adds about 0.4% executed instructions
+  on each block with the precomputed output bound.
 - Next: attribute the remaining instruction gap to the input guard, the 18-byte copy or
   the slow-exit sequence handling with per-path dynamic counts. Check byte-shift/extend
   patterns elsewhere before generalizing the zero-extended-load case.

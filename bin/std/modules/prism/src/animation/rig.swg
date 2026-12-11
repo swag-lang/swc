@@ -1,0 +1,219 @@
+#global public
+
+using Core, Core.Math
+
+// A node of an [[Prism.AnimationRig]] that places a mesh.
+internal struct RigMesh
+{
+    node:        u32     // Index of the node in the scene.
+    mesh:        u32     // Index of the mesh in the scene.
+    skin:        u32     // Index in the rig's skins, or `NoSkin` when the mesh is not skinned.
+    weightFirst: u32     // First morph weight of the node in an instance's weights.
+    weightCount: u32     // Morph targets of the mesh.
+    boxFirst:    u32     // First joint box in `jointBoxes` for a skinned mesh with tight boxes.
+    targetFirst: u32     // First target box in `targetBoxes`.
+    bounds:      Bounds  // Rest box of the mesh, in its own space.
+    tightBoxes:  bool    // Whether `jointBoxes` bound its skinned vertices joint by joint.
+}
+
+// A joint hierarchy of an [[Prism.AnimationRig]].
+internal struct RigSkin
+{
+    joints:              Array!{u32}           // Scene nodes, `Swag.U32.Max` for an absent one.
+    inverseBindMatrices: Array!{Matrix4x4}
+}
+
+// What every animated copy of a scene shares: its hierarchy, rest pose, clips and skins.
+//
+// A rig is built once from a [[Prism.Scene]] by [[Prism.AnimationRig.create]] and never changes;
+// it keeps no pointer into the scene. Each [[Prism.AnimationInstance]] borrows a rig and owns only
+// its pose, so a thousand characters made from one model share one rig. The clips of the rig
+// are the scene's [[Prism.Scene.animations]], with the same indices.
+//
+// Culling boxes of skinned meshes are bounded joint by joint: the rig stores, for every joint,
+// the box of the vertices it moves in the joint's own space, so the box of a posed mesh is the
+// union of those boxes carried by the joints. A mesh that is both skinned and morphed takes the
+// looser box of its whole rest box, grown by its morph offsets, under every joint.
+#[Swag.Opaque]
+struct AnimationRig
+{
+    parents:        Array!{u32}           // Parent of each scene node, `Swag.U32.Max` for a root.
+    order:          Array!{u32}           // Nodes the roots reach, parents before children.
+    translations:   Array!{Vector3}       // Rest translation of each node.
+    rotations:      Array!{Quaternion}    // Rest rotation of each node.
+    scales:         Array!{Vector3}       // Rest scale of each node.
+    restMatrices:   Array!{Matrix4x4}     // Local transform of nodes given as a matrix.
+    usesMatrix:     Array!{bool}          // Whether a node keeps its matrix: given as one and never animated.
+    nodeWeights:    Array!{u32}           // First morph weight of each node in an instance's weights, or `Swag.U32.Max`.
+    restWeights:    Array!{f32}           // Morph weights of the rest pose, per mesh node.
+    clips:          Array!{Animation}
+    durations:      Array!{f32}           // Length of each clip.
+    meshes:         Array!{RigMesh}
+    skins:          Array!{RigSkin}
+    jointBoxes:     Array!{WorldBox}      // Joint-space box of the vertices each joint moves.
+    targetBoxes:    Array!{Bounds}        // Box of the position offsets of each morph target.
+    maxJoints:      u32
+}
+
+impl AnimationRig
+{
+    // Builds the rig of `scene`.
+    func create(scene: *const Scene)->AnimationRig
+    {
+        var result: #returntype
+        let nodeCount = scene.nodes.count
+        result.parents.resize(nodeCount)
+        result.nodeWeights.resize(nodeCount)
+        result.usesMatrix.resize(nodeCount)
+        for index in nodeCount
+        {
+            result.parents[index]     = Swag.U32.Max
+            result.nodeWeights[index] = Swag.U32.Max
+        }
+
+        for node, index in scene.nodes
+        {
+            for child in node.children
+            {
+                result.parents[child] = cast(u32, index)
+            }
+
+            result.translations.add(node.translation)
+            result.rotations.add(node.rotation)
+            result.scales.add(node.scale)
+            result.restMatrices.add(node.matrix)
+            result.usesMatrix[index] = node.hasMatrix
+        }
+
+        // A node given as a matrix but animated by a clip takes its translation, rotation and
+        // scale, as glTF forbids animating it otherwise.
+        for clip in scene.animations
+        {
+            result.clips.add(clip)
+            result.durations.add(clip.duration())
+            for channel in clip.channels where channel.path != .Weights
+            {
+                result.usesMatrix[channel.node] = false
+            }
+        }
+
+        // Parents before children, from the roots in order.
+        var pending: Array!{u32}
+        for root in scene.roots.reversed()
+        {
+            pending.add(root)
+        }
+
+        while not pending.isEmpty()
+        {
+            let index = pending.popBack()
+            result.order.add(index)
+            for child in scene.nodes[index].children.reversed()
+            {
+                pending.add(child)
+            }
+        }
+
+        for skin in scene.skins
+        {
+            result.skins.add(RigSkin{skin.joints, skin.inverseBindMatrices})
+            result.maxJoints = Math.max(result.maxJoints, cast(u32, skin.joints.count))
+        }
+
+        for index in result.order where scene.nodes[index].mesh != NoMesh
+        {
+            result.addMesh(scene, index)
+        }
+
+        return result
+    }
+
+    // Returns the number of clips.
+    mtd const clipCount()->u64 => .clips.count
+
+    // Returns the length of clip `clip` in seconds.
+    mtd const duration(clip: u32)->f32 => .durations[clip]
+
+    // Returns the name of clip `clip`.
+    mtd const clipName(clip: u32)->string => .clips[clip].name
+}
+
+private impl AnimationRig
+{
+    // Records mesh node `index`, with the boxes that bound its deformation.
+    mtd addMesh(scene: *const Scene, index: u32)
+    {
+        let node = ref scene.nodes[index]
+        let mesh = ref scene.meshes[node.mesh]
+        var entry = RigMesh{node: index, mesh: node.mesh, skin: NoSkin, bounds: mesh.bounds()}
+
+        // Morph weights, the node's own or the mesh defaults.
+        let targetCount = mesh.targetCount()
+        if targetCount
+        {
+            entry.weightFirst   = cast(u32, .restWeights.count)
+            entry.weightCount   = cast(u32, targetCount)
+            .nodeWeights[index] = entry.weightFirst
+            let weights         = scene.morphWeights(index)
+            .restWeights.resize(.restWeights.count + targetCount)
+            for weight, position in weights
+            {
+                .restWeights[entry.weightFirst + position] = weight
+            }
+
+            entry.targetFirst = cast(u32, .targetBoxes.count)
+            .targetBoxes.resize(.targetBoxes.count + targetCount)
+            for primitive in mesh.primitives
+            {
+                for target, position in primitive.targets
+                {
+                    .targetBoxes[entry.targetFirst + position].add(target.positionBounds())
+                }
+            }
+        }
+
+        if node.skin == NoSkin or not mesh.isSkinned()
+        {
+            .meshes.add(entry)
+            return
+        }
+
+        entry.skin = node.skin
+        if targetCount
+        {
+            .meshes.add(entry)
+            return
+        }
+
+        // The box of the vertices each joint moves, in the joint's space.
+        let skin = ref scene.skins[node.skin]
+        entry.boxFirst   = cast(u32, .jointBoxes.count)
+        entry.tightBoxes = true
+        var boxes: Array!{Bounds}
+        boxes.resize(skin.joints.count)
+        for primitive in mesh.primitives
+        {
+            for set in primitive.influences
+            {
+                for position, vertex in primitive.positions
+                {
+                    let weights = set.weights[vertex]
+                    let weight: [4] f32 = [weights.x, weights.y, weights.z, weights.w]
+                    for influence in 4 where weight[influence] > 0
+                    {
+                        let joint = set.joints[vertex * 4 + influence]
+                        let local = skin.inverseBindMatrices[joint].transformPoint(position)
+                        boxes[joint].add(local)
+                    }
+                }
+            }
+        }
+
+        for box in boxes
+        {
+            .jointBoxes.add(WorldBox.from(box))
+        }
+
+        .meshes.add(entry)
+    }
+}

@@ -578,8 +578,7 @@ impl Prediction
         let limit      = cast(u64, .view.base!.cornerCount()) + 1
         var sums: Array!{s32}
         sums.resize(components)
-        var flagPositions: Array!{u64}
-        flagPositions.resize(4)
+        var flagPositions: [4] u64
         .originalValue(unwrap .zero.buffer, values)
         for entry in 1 until mapSize
         {

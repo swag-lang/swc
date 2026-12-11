@@ -498,9 +498,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
   within a GPU memory budget that evicts what is least visible, and show the scene as soon as
   its coarsest data is resident.
-- Draco: decode primitives on task-graph jobs. In release-safe, a fixed local `[4] u64` indexed at run time in
-  `Prediction.constrainedMultiParallelogram` read stale values, so it is an `Array` there until
-  the compiler defect is fixed.
+- Draco: decode primitives on task-graph jobs.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

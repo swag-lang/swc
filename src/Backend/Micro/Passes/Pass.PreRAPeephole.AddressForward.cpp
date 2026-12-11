@@ -524,6 +524,16 @@ namespace PreRaPeephole
             if (!consumer)
                 break;
 
+            // An indexed access stays inside the object its base points at,
+            // which is how scalar promotion bounds it: the displacement may
+            // carry a constant moved out of the index, `[a + i*8 - 8]` for
+            // `a[i - 1]`. A frame address displaced from its base can point at
+            // another frame object than that base, and forwarding it would
+            // leave the indexed access anchored on the wrong object.
+            MicroPassHelpers::AmcLayout indexedLayout;
+            if (defOps[3].valueU64 && MicroPassHelpers::amcLayoutFor(indexedLayout, consumer->op) && ctx.isFrameDerived(baseReg))
+                break;
+
             ConsumerRewrite rewrite;
             if (!buildAddrRewrite(rewrite, *consumer, ctx.operandsFor(consumerRef), addrReg, baseReg, defOps[3].valueU64))
                 break;

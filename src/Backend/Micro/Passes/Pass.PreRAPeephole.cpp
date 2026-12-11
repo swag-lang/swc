@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.h"
+#include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/Passes/Pass.PreRAPeephole.Internal.h"
@@ -63,11 +64,13 @@ Result MicroPreRaPeepholePass::run(MicroPassContext& context)
     ctx.claimed.clear();
     ctx.actions.clear();
     ctx.relocated.clear();
-    ctx.relocationsReady = false;
-    ctx.builder          = context.builder;
-    ctx.encoder          = context.encoder;
-    ctx.storage          = context.instructions;
-    ctx.operands         = context.operands;
+    ctx.relocationsReady  = false;
+    ctx.frameDerivedReady = false;
+    ctx.stackPointer      = CallConv::get(context.callConvKind).stackPointer;
+    ctx.builder           = context.builder;
+    ctx.encoder           = context.encoder;
+    ctx.storage           = context.instructions;
+    ctx.operands          = context.operands;
     runPerInstructionPatterns(ctx);
 
     if (ctx.actions.empty())

@@ -902,16 +902,20 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
         const MicroReg memoryBase = hasAmc ? amcBase : opaqueBase;
         if (memoryBase.isValid() && (isFrameRegister(memoryBase) || isTracked(memoryBase)))
         {
-            // The object is the one at the base's offset plus the access's
-            // displacement: a lea of the array's address folded into the
-            // indexed form leaves the array behind the displacement, not
-            // behind the base.
-            // Fixed-offset accesses without a promotion rule need the same
-            // displacement-aware treatment. In particular, a folded SIMD widen
-            // still reads its source slot even though it is no longer a load.
+            // A fixed-offset access reaches the object at the base's offset
+            // plus its displacement. Accesses without a promotion rule need
+            // that displacement-aware treatment: a folded SIMD widen still
+            // reads its source slot even though it is no longer a load.
+            // An indexed access stays inside the object its base points at,
+            // whatever its displacement: instruction combine moves the
+            // constant of an index into it, so `flags[i - 1]` reads
+            // `[flags + i*8 - 8]`, a displacement that names the object before
+            // `flags`, or none. The displaced object is poisoned as well: a
+            // frame address folded into the base leaves its object there.
             const uint64_t displacement  = ops[hasAmc ? amcLayout.addIdx : instrInfo.memOffsetOperandIndex].valueU64;
             uint64_t       escapedOffset = 0;
-            if (!escapedObjectOffset(memoryBase, escapedOffset) || !poisonTrackedEscape(memoryBase, escapedOffset, displacement))
+            if (!escapedObjectOffset(memoryBase, escapedOffset) || !poisonTrackedEscape(memoryBase, escapedOffset, displacement) ||
+                (hasAmc && displacement && !poisonTrackedEscape(memoryBase, escapedOffset, 0)))
             {
                 bail = true;
                 break;

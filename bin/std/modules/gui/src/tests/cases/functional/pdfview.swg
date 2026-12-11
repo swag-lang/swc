@@ -568,14 +568,19 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     // An invalid captured point is rejected before it can change the view.
     var invalidPlace = place
     invalidPlace.point.x = Swag.F32.NaN
+    view.selAnchor       = PdfTextPosition{1, 0}
+    view.selCaret        = PdfTextPosition{1, 6}
+    view.pendingReveal   = true
     let beforeInvalidRestore = view.scroll.scrollPosition()
     Swag.require(not view.restoreReadingPosition(invalidPlace))
     Swag.require(view.pageIndex == 1 and view.effectiveZoom() == 3)
-    Swag.require(view.scroll.scrollPosition() == beforeInvalidRestore)
+    Swag.require(view.scroll.scrollPosition() == beforeInvalidRestore and view.pendingReveal)
 
     view.zoomToFit()
     view.showPage(0)
+    Swag.require(view.pendingReveal)
     Swag.require(view.restoreReadingPosition(place))
+    Swag.require(not view.pendingReveal and view.hasSelection())
     Swag.require(view.zoomMode == .Free and view.effectiveZoom() == 3)
     Swag.require(Math.abs(view.scroll.scrollPosition().x - scrolled.x) < 1)
     Swag.require(Math.abs(view.scroll.scrollPosition().y - scrolled.y) < 1)

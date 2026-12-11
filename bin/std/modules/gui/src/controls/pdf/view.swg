@@ -2003,6 +2003,7 @@ impl PdfView
     //
     // Returns false without changing anything when the position is invalid, no document is
     // open, or the document has no such page. The page layout, selection, and search are kept.
+    // A successful restore cancels any pending scroll to a search hit.
     //
     // ```swag
     // let place = view.readingPosition()
@@ -2021,6 +2022,7 @@ impl PdfView
             return false
         }
 
+        .pendingReveal = false
         if position.zoomMode != .Free
         {
             .setZoomMode(position.zoomMode)

@@ -846,6 +846,9 @@ public impl Painter
             path.lineTo(pt.x, pt.y)
         }
 
+        // A short final edge still belongs to this polygon. LinePath.close may
+        // omit it when its endpoints differ by less than half a path unit.
+        path.lineTo(points[0].x, points[0].y)
         path.close()
         .fillPath(ref path, brush)
     }

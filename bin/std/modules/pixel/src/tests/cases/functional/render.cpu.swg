@@ -237,6 +237,26 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
     assertPixel(image, 120, 110, Argb.Zero)
 }
 
+// The fringe of a narrow closed rectangle stays between its short end edges.
+#test
+{
+    let strip = [Math.Vector2{16, 20.45}, Math.Vector2{48, 20.45},
+                 Math.Vector2{48, 20.517}, Math.Vector2{16, 20.517}]
+
+    var painter: Painter
+    painter.begin()
+    painter.setColorMaskFull()
+    painter.clear(Argb.Zero)
+    painter.setAntialiased(true)
+    painter.fillPolygon(strip, Brush.createSolid(Argb.Red))
+    painter.end()
+
+    let image = renderCpu(64, 40, ref painter)
+    assertPixel(image, 14, 20, Argb.Zero)
+    Swag.require(image.pixelColor(32, 20).a > 0)
+    assertPixel(image, 50, 20, Argb.Zero)
+}
+
 // Constant vertex colors produce a uniform blend across both triangles of a filled rectangle.
 #test
 {

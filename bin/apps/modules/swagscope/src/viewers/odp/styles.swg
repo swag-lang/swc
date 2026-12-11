@@ -17,6 +17,7 @@ struct Paint
     showBackground: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
     lineEnabled:    Docx.FormatSwitch
+    pathRule:       String
     limited:        bool
 }
 
@@ -77,6 +78,11 @@ private impl Paint
         if other.lineEnabled != .Inherit
         {
             .lineEnabled = other.lineEnabled
+        }
+
+        if other.pathRule.count
+        {
+            .pathRule = other.pathRule
         }
 
         .mask    |= other.mask
@@ -250,6 +256,11 @@ private impl Paint
                 .fillEnabled = .Off
                 .limited     = true
             }
+        }
+
+        if let value = token.attribute("svg:fill-rule")
+        {
+            .pathRule = value
         }
 
         if let value = token.attribute("fill-color")

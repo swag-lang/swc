@@ -524,6 +524,14 @@ impl SlidePage
         for shape in .shapes where shape.positioned
         {
             var bounds = shape.bounds
+            if shape.pathPadding
+            {
+                bounds.x      -= shape.pathPadding
+                bounds.y      -= shape.pathPadding
+                bounds.width  += 2 * shape.pathPadding
+                bounds.height += 2 * shape.pathPadding
+            }
+
             let horizontalBrace = shape.rightBrace and
                                   (shape.rotation == 90 or
                                    shape.rotation == 270 or

@@ -957,6 +957,7 @@ AstNodeRef Parser::parsePrimaryExpression()
         case TokenId::IntrinsicVecSelect:
         case TokenId::IntrinsicVecMultiplyAdd52Low:
         case TokenId::IntrinsicVecMultiplyAdd52High:
+        case TokenId::IntrinsicVecDotAddPairs:
         case TokenId::IntrinsicVecClmul:
         case TokenId::IntrinsicVecSha1Rounds4:
         case TokenId::IntrinsicVecSha256Rounds2:

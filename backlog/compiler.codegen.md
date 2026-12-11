@@ -211,9 +211,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.022 — Dot products have no VNNI form
 
-- Next: select the VNNI dot-product instructions where the host has them. Unsigned and signed
-  byte SAD (`psadbw`), the 16-bit pairwise product (`pmaddwd`) and the unsigned/signed byte
-  product (`pmaddubsw`) are the baseline forms and are already selected.
+- Evidence: `Swag.vecDotAddPairs` implements 128- and 256-bit signed-word accumulation with
+  `vpdpwssd` and wrapping dword results. `PackedWordDot` checks VNNI, vector length support and
+  OS-enabled AVX-512 state. The reference fallback uses `vecMulAddPairs` and addition, and the
+  differential tests also pass with AVX-512 masked.
+- Evidence: an HEVC experiment runs the measured strips 11–20% faster and preserves the 90
+  decoded pictures. Whole-decoder measurements vary, and the fallback caller gains 48 bytes
+  of frame storage. The codec dispatch remains experimental.
+- Next: reduce the fallback caller pressure and identify another measured VNNI consumer.
+  Compare hardware dispatch with the existing packed pair and SAD baselines.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.

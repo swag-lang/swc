@@ -444,3 +444,4 @@ SWC_TOKEN_DEF(TypeCString, "cstring", TokenIdKindE::Type)
 SWC_TOKEN_DEF(TypeTypeInfo, "typeinfo", TokenIdKindE::Type)
 
 SWC_TOKEN_DEF(IntrinsicVecMulRoundQ15, "Swag.vecMulRoundQ15", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::Portable)
+SWC_TOKEN_DEF(IntrinsicVecDotAddPairs, "Swag.vecDotAddPairs", TokenIdKindE::Intrinsic | TokenIdKindE::Return | TokenIdKindE::ArgumentStorageOnly)

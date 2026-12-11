@@ -141,7 +141,7 @@ Swag.vecAesDecryptLastRound  Swag.vecAesDecryptRound  Swag.vecAesEncryptLastRoun
 Swag.vecAesEncryptRound  Swag.vecAesInverseMixColumns
 Swag.vecAlign  Swag.vecAll  Swag.vecAny  Swag.vecAvgRound  Swag.vecCarrylessMul
 Swag.vecCarrylessMul2XorPair  Swag.vecCarrylessMul2XorQuad  Swag.vecCarrylessProductSum16  Swag.vecWeightedByteSums
-Swag.vecGather  Swag.vecHalfHi  Swag.vecHalfLo  Swag.vecJoin
+Swag.vecDotAddPairs  Swag.vecGather  Swag.vecHalfHi  Swag.vecHalfLo  Swag.vecJoin
 Swag.vecMultiplyAdd52High  Swag.vecMultiplyAdd52Low
 Swag.vecInterleaveHi  Swag.vecInterleaveLo  Swag.vecMask  Swag.vecMulAddPairs
 Swag.vecMulAddPairsSat  Swag.vecMulHigh  Swag.vecMulRoundQ15

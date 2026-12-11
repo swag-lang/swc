@@ -7168,6 +7168,75 @@ SWC_TEST_BEGIN(InstCombine_ExtractsOnlyPrivateBoundedWideLanes)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(InstCombine_BuildsFullWidthQwordPairsInPrivateFrameObjects)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg first  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg second = MicroReg::virtualIntReg(3);
+    constexpr MicroReg other  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg vector = MicroReg::virtualFloatReg(1);
+
+    enum class Scenario
+    {
+        Private,
+        PartialObject,
+        OverlappingRead,
+        EscapingAddress,
+    };
+    for (const Scenario scenario : {Scenario::Private, Scenario::PartialObject, Scenario::OverlappingRead, Scenario::EscapingAddress})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, conv.stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegReg(first, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(second, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadMemReg(frame, 0, first, MicroOpBits::B64);
+        builder.emitLoadMemReg(frame, 8, second, MicroOpBits::B64);
+        builder.emitLoadRegMem(vector, frame, 0, MicroOpBits::B128);
+        builder.emitLoadRegReg(conv.floatReturn, vector, MicroOpBits::B128);
+        if (scenario == Scenario::OverlappingRead)
+            builder.emitLoadRegMem(conv.intReturn, frame, 8, MicroOpBits::B64);
+        if (scenario == Scenario::EscapingAddress)
+        {
+            builder.emitLoadAddressRegMem(other, frame, 0, MicroOpBits::B64);
+            builder.emitLoadMemReg(conv.intArgRegs[2], 0, other, MicroOpBits::B64);
+        }
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        const uint64_t objectBytes       = scenario == Scenario::PartialObject ? 24 : 16;
+        context.frameObjects.push_back({.offset = 0, .size = objectBytes});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        uint32_t stores       = 0;
+        bool     movesQword   = false;
+        bool     insertsQword = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadMemReg && ops[0].reg == frame)
+                ++stores;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[1].reg == first && ops[0].reg.isVirtualFloat())
+                movesQword |= ops[2].opBits == MicroOpBits::B64;
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegRegImm && ops[4].microOp == MicroOp::VecInsert64)
+                insertsQword |= ops[2].reg == second && ops[5].valueU64 == 1;
+        }
+        const bool optimized = scenario == Scenario::Private;
+        if (stores != (optimized ? 0u : 2u) || movesQword != optimized || insertsQword != optimized)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A lane written into a vector that was stored whole is an insertion into that vector: no
 // narrow store, and no wide load stalled behind it. The vector register has to hold the same
 // value where the load stood, including a full-width qword lane.

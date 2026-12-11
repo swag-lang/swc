@@ -27,8 +27,8 @@
 // The front end builds a vector from scalars by storing every lane into a
 // frame temporary and loading the whole: a store per lane, a load, and a
 // store-forwarding stall on the wide load behind the narrow stores. The same
-// vector comes out of the register file. The first lane arrives through
-// movd, the others are inserted; a lane repeated over its neighbor comes from
+// vector comes out of the register file. A scalar move supplies the first
+// lane and inserts supply the others; a lane repeated over its neighbor comes from
 // interleaving the half-built vector with itself, and a unit that repeats
 // across the vector is built once and broadcast. Nothing else may read the
 // bytes the stores wrote, since the stores go with the load.
@@ -153,6 +153,13 @@ namespace InstructionCombine
                     return false;
             }
             return true;
+        }
+
+        bool hasExactFrameObject(const MicroPassContext& context, const uint64_t offset, const uint64_t size)
+        {
+            const auto objects = MicroPassHelpers::frameObjects(context);
+            const auto object  = std::ranges::lower_bound(objects, offset, {}, &MicroFrameObject::offset);
+            return object != objects.end() && object->offset == offset && object->size == size;
         }
 
         // Whether any instruction other than the load and its stores reads
@@ -444,7 +451,7 @@ namespace InstructionCombine
                 return reg;
             }
 
-            MicroReg movd(const Lane& lane)
+            MicroReg moveFirstLane(const Lane& lane)
             {
                 const MicroReg src = scalarReg(lane);
                 const MicroReg reg = freshFloat();
@@ -453,7 +460,7 @@ namespace InstructionCombine
                 s.numOps           = 3;
                 s.ops[0].reg       = reg;
                 s.ops[1].reg       = src;
-                s.ops[2].opBits    = MicroOpBits::B32;
+                s.ops[2].opBits    = laneBytes == 8 ? MicroOpBits::B64 : MicroOpBits::B32;
                 return reg;
             }
 
@@ -502,28 +509,28 @@ namespace InstructionCombine
 
             // A register whose first `count` lanes are the given ones; the
             // lanes beyond are unspecified, and every later step reads only
-            // the lanes this one defines. movd defines lane zero and clears
-            // the rest of its dword, so a zero lane inside that dword still
-            // has to be written, and a zero lane beyond it comes free.
+            // the lanes this one defines. The initial move copies a qword
+            // for a 64-bit lane and a dword for narrower lanes. A zero lane
+            // sharing that dword must overwrite its bits from the source.
             MicroReg buildDirect(std::span<const Lane> lanes)
             {
                 const uint32_t count      = static_cast<uint32_t>(lanes.size());
                 const uint32_t dwordLanes = 4 / laneBytes;
 
                 // An immediate costs its materialization on top of the insert.
-                uint32_t viaMovd  = lanes[0].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
+                uint32_t viaMove  = lanes[0].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
                 uint32_t viaClear = MicroOptimizationLimits::InstructionCombineBuildVector::K_VECTOR_CLEAR_COST;
                 for (uint32_t i = 0; i < count; ++i)
                 {
                     const bool     zero = isZeroLane(lanes[i]);
                     const uint32_t cost = lanes[i].isImm ? MicroOptimizationLimits::InstructionCombineBuildVector::K_IMMEDIATE_INSERT_COST : MicroOptimizationLimits::InstructionCombineBuildVector::K_REGISTER_INSERT_COST;
                     if (i > 0 && (!zero || i < dwordLanes))
-                        viaMovd += cost;
+                        viaMove += cost;
                     if (!zero)
                         viaClear += cost;
                 }
 
-                if (viaClear <= viaMovd)
+                if (viaClear <= viaMove)
                 {
                     MicroReg reg = clear();
                     for (uint32_t i = 0; i < count; ++i)
@@ -534,7 +541,7 @@ namespace InstructionCombine
                     return reg;
                 }
 
-                MicroReg reg = movd(lanes[0]);
+                MicroReg reg = moveFirstLane(lanes[0]);
                 for (uint32_t i = 1; i < count; ++i)
                 {
                     if (!isZeroLane(lanes[i]) || i < dwordLanes)
@@ -770,9 +777,7 @@ namespace InstructionCombine
         if (indexValue == MicroSsaState::K_INVALID_VALUE || valueUpperBoundOf(ctx, indexValue) >= vectorBytes / laneBytes)
             return false;
 
-        const auto frameObjects = MicroPassHelpers::frameObjects(*ctx.passContext);
-        const auto object       = std::ranges::lower_bound(frameObjects, slotOffset, {}, &MicroFrameObject::offset);
-        if (object == frameObjects.end() || object->offset != slotOffset || object->size != vectorBytes)
+        if (!hasExactFrameObject(*ctx.passContext, slotOffset, vectorBytes))
             return false;
 
         if (slotHasOtherReaders(ctx, base, slotOffset, vectorBytes, loadRef, {storeRef}))
@@ -829,10 +834,11 @@ namespace InstructionCombine
         MicroReg                       whole     = MicroReg::invalid();
         if (!collectStores(ctx, loadRef, base, slotOffset, lanes, laneBytes, storeRefs, whole))
             return false;
-        // Two qword stores also build non-vector aggregates such as slices.
-        // Only update an already stored vector until those aggregate cases
-        // have their own complete alias and lifetime proof.
-        if (laneBytes == 8 && !whole.isValid())
+        // Two qword stores can also fill an aggregate field. Restrict a fresh
+        // pair to one complete frame object and keep the reader proof below.
+        if (laneBytes == 8 && !whole.isValid() &&
+            (!ctx.passContext || ctx.passContext->debugStackBaseVirtualReg != base ||
+             !hasExactFrameObject(*ctx.passContext, slotOffset, 16)))
             return false;
         for (const MicroInstrRef ref : storeRefs)
         {

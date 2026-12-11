@@ -185,16 +185,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
 
-### compiler.codegen.023 — Lower dynamic SIMD lanes and prove two-qword vector construction
+### compiler.codegen.023 — Extend measured dynamic SIMD lane lowering
 
 - Evidence: a bounded computed dword read from a 256-bit value now selects directly from the
   vector. The isolated read went from eight to seven instructions and removed its frame
   accesses. Reads from caller-owned storage keep their memory form.
-- Evidence: a trial that combined two qword stores changed H.264 output. The same stores can
-  build scalar aggregates or slices.
-- Next: isolate the two-qword failure and prove alias and lifetime conditions. Compare dynamic
-  updates with the spill path and look for measured consumers of other read widths. Preserve
-  separate rounding for explicit `Swag.mulAdd`.
+- Next: compare dynamic updates with the spill path and look for measured consumers of other
+  read widths. Preserve address-backed updates and separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.

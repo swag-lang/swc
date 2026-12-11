@@ -28,16 +28,20 @@ struct ChoicePoint
 
 struct Backtracker
 {
-    trail:        Array!{TrailEntry}      // Slots to put back when a branch fails.
-    trailTop:     u64                     // How much of it is in use.
-    choices:      Array!{ChoicePoint}     // Branches left to try.
-    choicesTop:   u64                     // How many of them there are.
-    slots:        Array!{u64}             // Capture slots of the branch being explored, and of the match once one is found.
-    budget:       u64                     // Steps left before the search gives up.
-    limit:        u64                     // Offset the search may not read past.
-    ignoreCase:   bool                    // Whether a backreference compares without case.
-    exhausted:    bool                    // Whether the budget ran out, so a refusal is not an answer.
-    wholeSubject: bool                    // Whether only a match ending at 'limit' counts.
+    trail:         Array!{TrailEntry}      // Slots to put back when a branch fails.
+    trailTop:      u64                     // How much of it is in use.
+    choices:       Array!{ChoicePoint}     // Branches left to try.
+    choicesTop:    u64                     // How many of them there are.
+    slots:         Array!{u64}             // Capture slots of the branch being explored, and of the match once one is found.
+    budget:        u64                     // Steps left before the search gives up.
+    stackEntries:  u64                     // Most live entries allowed in each work stack.
+    untilCheck:    u64                     // Work units before the next task cancellation check.
+    limit:         u64                     // Offset the search may not read past.
+    ignoreCase:    bool                    // Whether a backreference compares without case.
+    exhausted:     bool                    // Whether the budget ran out, so a refusal is not an answer.
+    interruptible: bool                    // Whether to check task cancellation and count auxiliary work.
+    cancelled:     bool                    // Whether the current search observed cancellation.
+    wholeSubject:  bool                    // Whether only a match ending at 'limit' counts.
 }
 
 // How many instruction steps one search may take. A backreference pattern can be exponential
@@ -57,18 +61,29 @@ impl Backtracker
             limit: u64,
             anchored: bool,
             wholeSubject: bool,
-            budget = BacktrackBudget)->bool
+            budget = BacktrackBudget,
+            stackEntries = Swag.U64.Max,
+            interruptible = false)->bool
     {
         .slots.resize(program.slotCount)
-        .budget       = budget
-        .exhausted    = false
-        .limit        = limit
-        .ignoreCase   = program.ignoreCase
-        .wholeSubject = wholeSubject
+        .budget        = budget
+        .stackEntries  = stackEntries
+        .untilCheck    = 0
+        .exhausted     = false
+        .interruptible = interruptible
+        .cancelled     = false
+        .limit         = limit
+        .ignoreCase    = program.ignoreCase
+        .wholeSubject  = wholeSubject
 
         var pos = start
         for
         {
+            if .interruptible and not .spendSteps(program.slotCount)
+            {
+                return false
+            }
+
             .slots.fill(NoSlot)
             .trailTop   = 0
             .choicesTop = 0
@@ -77,7 +92,7 @@ impl Backtracker
                 return true
             }
 
-            if anchored or pos >= limit
+            if .exhausted or .cancelled or anchored or pos >= limit
             {
                 return false
             }
@@ -87,6 +102,11 @@ impl Backtracker
             pos += 1
             while pos < limit and (hay[pos] & 0xC0) == 0x80
             {
+                if .interruptible and not .spendSteps()
+                {
+                    return false
+                }
+
                 pos += 1
             }
         }
@@ -117,13 +137,10 @@ impl Backtracker
 
         for
         {
-            if .budget == 0
+            if not .spendSteps()
             {
-                .exhausted = true
                 return false
             }
-
-            .budget -= 1
 
             let instruction = instructions + pc
             var failed      = false
@@ -155,6 +172,12 @@ impl Backtracker
                 let slot = instruction.slot
                 if slot < slotCount
                 {
+                    if .trailTop >= .stackEntries
+                    {
+                        .exhausted = true
+                        return false
+                    }
+
                     if .trailTop >= .trail.count
                     {
                         me.growTrail()
@@ -180,6 +203,12 @@ impl Backtracker
                 }
 
             case .Split:
+                if .choicesTop >= .stackEntries
+                {
+                    .exhausted = true
+                    return false
+                }
+
                 if .choicesTop >= .choices.count
                 {
                     me.growChoices()
@@ -238,7 +267,11 @@ impl Backtracker
 
                 .choicesTop -= 1
                 let choice = .choices.storage() + .choicesTop
-                .unwind(choice.mark)
+                if not .unwind(choice.mark)
+                {
+                    return false
+                }
+
                 pc  = choice.pc
                 pos = choice.pos
             }
@@ -247,26 +280,64 @@ impl Backtracker
         return false
     }
 
+    #[Swag.Inline]
+    mtd spendSteps(count = 1_u64)->bool
+    {
+        if .interruptible
+        {
+            if count >= .untilCheck
+            {
+                if Swag.isCancelled()
+                {
+                    .cancelled = true
+                    return false
+                }
+
+                .untilCheck = 1024
+            }
+
+            .untilCheck -= Math.min(count, .untilCheck)
+        }
+
+        if .budget < count
+        {
+            .exhausted = true
+            return false
+        }
+
+        .budget -= count
+        return true
+    }
+
     // Both stacks grow by doubling, and only when a pattern actually needs the room.
     mtd growTrail()
     {
-        .trail.resize(.trail.count == 0 ? 64 : .trail.count * 2)
+        let capacity = .trail.count == 0 ? 64 : .trail.count * 2
+        .trail.resize(Math.min(capacity, .stackEntries))
     }
 
     mtd growChoices()
     {
-        .choices.resize(.choices.count == 0 ? 64 : .choices.count * 2)
+        let capacity = .choices.count == 0 ? 64 : .choices.count * 2
+        .choices.resize(Math.min(capacity, .stackEntries))
     }
 
     // Puts the capture slots back the way they were before a branch was tried.
-    mtd unwind(mark: u64)
+    mtd unwind(mark: u64)->bool
     {
         while .trailTop > mark
         {
+            if .interruptible and not .spendSteps()
+            {
+                return false
+            }
+
             .trailTop -= 1
             let entry = .trail.storage() + .trailTop
             .slots[entry.slot] = entry.value
         }
+
+        return true
     }
 
     // Returns how many bytes of the subject at 'pos' repeat 'referenced', or 'NoSlot' when
@@ -288,6 +359,11 @@ impl Backtracker
 
             for var i = 0_u64; i < referenceBytes; i += 1
             {
+                if .interruptible and not .spendSteps()
+                {
+                    return NoSlot
+                }
+
                 if hay[pos + i] != referenced[i]
                 {
                     return NoSlot
@@ -303,6 +379,11 @@ impl Backtracker
         var referenceOffset = 0_u64
         while referenceOffset < referenceBytes
         {
+            if .interruptible and not .spendSteps()
+            {
+                return NoSlot
+            }
+
             if subjectOffset >= .limit
             {
                 return NoSlot

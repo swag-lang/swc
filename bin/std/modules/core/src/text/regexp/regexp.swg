@@ -5,8 +5,40 @@ using Errors
 // One occurrence of a pattern in a subject, as byte offsets into that subject.
 public struct Span
 {
-    start: u64     // Offset of the first byte of the occurrence.
-    end:   u64     // Offset just past its last byte.
+    public readonly
+    {
+        start: u64     // Offset of the first byte of the occurrence.
+        end:   u64     // Offset just past its last byte.
+    }
+}
+
+// Caps pattern size and expansion when compiling a regular expression.
+public struct RegExpCompileLimits
+{
+    public
+    {
+        patternBytes:   u64     // Maximum number of UTF-8 bytes accepted as a pattern.
+        expansionSteps: u64     // Maximum combined expansion visits and emitted instructions.
+    }
+}
+
+// Limits one or more successive regular expression searches.
+public struct RegExpSearchBudget
+{
+    public
+    {
+        stepsRemaining: u64     // Work left. Each search deducts the steps it used.
+        stackEntries:   u64     // Maximum live entries in each of the choice and capture stacks.
+    }
+}
+
+// Reports what a bounded search established.
+public enum RegExpFindStatus
+{
+    NoMatch       // The searched portion of the subject has no occurrence.
+    Match         // The result contains an occurrence.
+    Exhausted     // A work or stack limit stopped the search before it had an answer.
+    Cancelled     // The current task was asked to stop.
 }
 
 // A compiled regular expression.
@@ -99,20 +131,34 @@ public impl RegExp
     // Compiles a pattern into this expression, replacing whatever it held.
     mtd compile(expr: string, ignoreCase = false) fail
     {
+        try .compile(expr, {patternBytes: Swag.U64.Max, expansionSteps: Swag.U64.Max}, ignoreCase)
+    }
+
+    // Compiles a pattern subject to the supplied source and expansion limits.
+    //
+    // Raises [[Core.Errors.OverflowError]] when it would exceed a limit and leaves the expression
+    // uncompiled. A syntax error also leaves it uncompiled.
+    mtd compile(expr: string, limits: RegExpCompileLimits, ignoreCase = false) fail
+    {
         .clear()
+        defer #fail .clear()
+        if expr.count > limits.patternBytes
+        {
+            fail OverflowError{"regular expression exceeds the pattern size limit"}
+        }
 
         var flags: Regex.Flags
         flags.ignoreCase = ignoreCase
 
         var ast = try Regex.Ast.parse(expr, flags)
-        .program      = try Regex.Program.compile(ref ast, false)
-        .reverse      = try Regex.Program.compile(ref ast, true)
+        .program      = try Regex.Program.compile(ref ast, false, expansionSteps: limits.expansionSteps)
+        .reverse      = try Regex.Program.compile(ref ast, true, expansionSteps: .program.expansionSteps)
         .prefilter    = Regex.Prefilter.fromProgram(ref .program)
         .captureNames = ast.captureNames
-        .compiled     = true
 
         .slots.resize(.program.slotCount)
-        try .prepareInnerLiteral(ref ast)
+        try .prepareInnerLiteral(ref ast, .reverse.expansionSteps)
+        .compiled = true
 
         // A hit that costs one anchored attempt is only worth it while hits are rare; past
         // that, reading forwards once and backwards once over the whole subject is cheaper.
@@ -260,6 +306,59 @@ public impl RegExp
         result.found = true
         result.span  = .matchedSpan()
         return result
+    }
+
+    // Finds the first occurrence at or after `start` under a shared work and stack budget.
+    //
+    // Offsets and captures follow the ordinary `find`. The search responds to cancellation of
+    // the current task and returns a distinct status when a limit prevents an answer. Cancelled
+    // and exhausted searches clear the last match and its captures.
+    mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->{ status: RegExpFindStatus, span: Span }
+    {
+        var result: #returntype
+        let subject = str orelse ""
+        .clearMatchResult(subject)
+        if Swag.isCancelled()
+        {
+            result.status = .Cancelled
+            return result
+        }
+
+        if not .compiled or start > subject.count or (.program.anchoredStart and start != 0)
+        {
+            return result
+        }
+
+        let hay   = cast([..] const u8, subject)
+        let found = .backtracker.run(ref .program,
+                                     hay,
+                                     start,
+                                     subject.count,
+                                     .program.anchoredStart,
+                                     false,
+                                     budget.stepsRemaining,
+                                     budget.stackEntries,
+                                     interruptible: true)
+        budget.stepsRemaining = .backtracker.budget
+        if .backtracker.cancelled
+        {
+            result.status = .Cancelled
+            return result
+        }
+
+        if .backtracker.exhausted
+        {
+            result.status = .Exhausted
+            return result
+        }
+
+        if not found
+        {
+            return result
+        }
+
+        .keepSlots(.backtracker.slots.buffer)
+        return {status: .Match, span: .matchedSpan()}
     }
 
     // Returns where every occurrence of the pattern is in the subject, in order.
@@ -454,7 +553,7 @@ private impl RegExp
     // It costs a third program — the pattern before that literal, reversed — because a hit
     // says where the middle of a match is, and the start has to be found by reading backwards
     // from there.
-    mtd prepareInnerLiteral(ast: *Regex.Ast) fail
+    mtd prepareInnerLiteral(ast: *Regex.Ast, expansionSteps: u64) fail
     {
         .useInner = false
         if .prefilter.complete or .program.anchoredStart
@@ -479,7 +578,7 @@ private impl RegExp
         }
 
         .innerScan   = scan
-        .innerPrefix = try Regex.Program.compile(ast, true, inner.prefixRoot)
+        .innerPrefix = try Regex.Program.compile(ast, true, inner.prefixRoot, expansionSteps)
         .useInner    = true
     }
 

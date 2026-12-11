@@ -186,6 +186,95 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].offset == First + 54)
 }
 
+// Anchors and whole words are matched on decoded UTF-16 while results keep their file offsets.
+#test
+{
+    let path = Testing.tempFilePath("scope-find-utf16-", ".txt")
+    defer discard catch File.delete(path)
+    let bytes = expect Text.encode("Été xété été!", .Utf16Le, includeBom: true)
+    expect File.writeAllBytes(path, bytes.toSlice())
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.setSearchOption(ViewerCommands.WholeWord)
+    window.searchBox.setText("^été")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].offset == 2)
+
+    window.searchBox.setText("été")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 2)
+    Swag.require(window.searchMatches[0].offset == 2 and window.searchMatches[0].length == 6)
+    Swag.require(window.searchMatches[1].offset == 20 and window.searchMatches[1].length == 6)
+
+    window.searchBox.setText("^|été")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].offset == 20)
+}
+
+// Replacing or cancelling an in-flight regexp must never publish matches for the old query.
+#test
+{
+    let path = Testing.tempFilePath("scope-find-queries-", ".txt")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllText(path, "first second third")
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("f.rst")
+    Swag.require(window.searchTimer != null and not window.searchStream.isOpen())
+    window.searchBox.setText("s.cond")
+    window.searchBox.setText("th.rd")
+    completeFind(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchMatches[0].offset == 13)
+
+    window.searchBox.setText("f.rst")
+    window.cancelSearch()
+    host.fireTimers()
+    Swag.require(window.searchCancelled and window.searchMatches.isEmpty())
+
+    window.searchBox.setText("(")
+    completeFind(ref host, window)
+    Swag.require(window.searchCountLabel.text() == "!" and not window.searchBox.isValid())
+
+    window.searchBox.setText("does not occur")
+    completeFind(ref host, window)
+    Swag.require(window.searchCountLabel.text() == "0/0" and window.searchBox.isValid())
+}
+
+// A file above the regex input limit reports the limit, even when its prefix has a match.
+#[Swag.TestTag("stress")]
+#test
+{
+    let path = Testing.tempFilePath("scope-find-large-regex-", ".txt")
+    defer discard catch File.delete(path)
+    var file = expect File.open(path, .CreateNew, .Write, .Read)
+    const Line = "This line contains the word target.\n"
+    for 512
+    {
+        expect file.writeAll(cast([..] const u8, Line))
+    }
+
+    discard expect file.seek(.Begin, FileRegexSearch.SourceByteLimit)
+    expect file.writeAll(cast([..] const u8, "x"))
+    file.close()
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("target")
+    completeFind(ref host, window)
+    let size    = StrConv.toDisplaySize(FileRegexSearch.SourceByteLimit)
+    let message = Format.toString(appStrings().ui_SearchRegexSourceLimit, size)
+    Swag.require(window.searchCountLabel.text() == "!" and window.searchCountLabel.toolTip == message)
+    Swag.require(window.searchMatches.isEmpty())
+}
+
 // Find uses the matched text to paint a regexp occurrence in rendered documents.
 #test
 {

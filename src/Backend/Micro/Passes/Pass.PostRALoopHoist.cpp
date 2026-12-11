@@ -787,8 +787,10 @@ namespace
         const auto slotKey = [](const MicroReg base, const uint64_t offset) {
             return (static_cast<uint64_t>(base.hash()) << 32) ^ offset;
         };
-        thread_local std::unordered_map<uint64_t, SlotUse> slots;
-        thread_local std::vector<FrameRef>                 blockedRanges;
+        // Ordered by key, so the candidates are visited in an order that does not depend on the
+        // functions this worker compiled before.
+        thread_local std::map<uint64_t, SlotUse> slots;
+        thread_local std::vector<FrameRef>       blockedRanges;
         slots.clear();
         blockedRanges.clear();
 

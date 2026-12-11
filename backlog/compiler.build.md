@@ -218,25 +218,6 @@ backends are the supported architecture. Refresh measurements before using them 
   no-op reuse and link failures pass workspace checks with both compiler executables.
 - Related: compiler.build.069, compiler.build.007
 
-### compiler.build.082 — Free emitted code from worker-kept map traversal order
-
-- Evidence: in a Callgrind profile of a single-worker Release build of `std/core`, standard node
-  containers total 0.8% of instructions: mem2reg `slots` about 0.1%, sanitizer sparse facts
-  0.08%, SLP `locations` 0.01% (rebuilt per block) and PostRA loop-hoist `slots` almost nothing.
-  `upperRegValues` stays sparse; the facts are too cheap to justify 16 bytes per state.
-  Worker-kept flat tables that are only looked up now reset just their occupied slots, which
-  removed 0.15% of the instructions with byte-identical `core` and `gui` artifacts;
-  branch simplification's `RelocationRefCache` still scans its retained table (0.03%).
-- Evidence: mem2reg and loop-hoist `slots` are worker-kept `std::unordered_map`s whose `clear()`
-  keeps the bucket count, so their traversal order depends on the functions the worker compiled
-  before. Resetting only mem2reg's bucket count changes `core.so`, so parallel builds can emit
-  different code for the same input.
-- Next: give both `slots` tables a traversal independent of worker history (offset order or
-  insertion order in a flat table), accept the one-time output change, and compare repeated
-  parallel `core` builds.
-- Done when: emitted code no longer depends on the worker-kept map history, and no remaining map
-  takes a measurable share of a Release profile.
-
 ### compiler.build.083 — Define an embeddable compiler driver boundary
 
 - Evidence: `src/main.cpp` owns process setup and cleanup: allocator configuration, the Windows

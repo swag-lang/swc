@@ -700,7 +700,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     // ---- Pass 2: classify accesses; an unexplained escape poisons the
     //      containing variable, or bails the whole function when it cannot be
     //      pinned to one. ----
-    thread_local std::unordered_map<uint64_t, SlotInfo> slots;
+    // Ordered by offset: the passes below walk the slots, and a worker-kept hash table would make
+    // that order, and so the emitted code, depend on the functions the worker compiled before.
+    thread_local std::map<uint64_t, SlotInfo> slots;
     slots.clear();
     SmallVector<std::pair<uint64_t, uint64_t>> wrappingRanges;
     bool                                       bail               = false;

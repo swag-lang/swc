@@ -282,11 +282,13 @@ modern engine that the first slice must not prevent; they are not part of that s
 
   The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
   streaming tier fails at import for every compressed variant.
-- Next: give Prism the reference's lighting so that shading differences measure shading: an
-  option of `Prism.View` (or the renderer) to light from an HDR environment with intensity and
-  rotation, to turn the camera-following key light and the sky and ground ambient off, to
-  select the Khronos PBR Neutral tone mapper with an exposure, and to draw KHR_lights_punctual
-  lights; the driver will then pass the same settings as the reference. The camera needs nothing
+  This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
+  mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Next: give Prism the rest of the reference's lighting so that shading differences measure
+  shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
+  a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
+  KHR_lights_punctual lights; the driver will then pass the same settings as the reference
+  (`-exposure` and `-tone-mapper` options once more than the defaults are compared). The camera needs nothing
   more: the public fields of `OrbitCamera` carry the shared camera. Add Filament and Babylon.js
   as further references. Add the large published environments that the sandbox cannot fetch
   (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes,

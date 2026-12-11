@@ -433,8 +433,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   texture read through a comparison sampler. A light counts until its illuminance falls below
   1/4096 of display white after exposure. Depth bias is pipeline state, read when the shadow
   pipelines compile.
-- Next: run the lighting-tier and Sponza-with-sun checks under `integration.renderer.vulkan`
-  once the Vulkan device lands (falloff and a shadowed against an unshadowed pixel), then build
+- Evidence: on Vulkan the light data is a storage buffer of the bindless table (set 0, binding
+  2) reached through the prelude's `PRISM_BUFFER` macros, and the atlas a `D32_SFLOAT` image drawn
+  by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth
+  pass and comparison sampler, the point light falloff against KHR_lights_punctual, and a shadowed
+  against an unshadowed pixel under a sun, on lavapipe with the validation layer.
+- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build
   the clusters in a compute pass with the CPU build as its reference, keep one light buffer per
   frame in flight, blend cascades, cache static shadow views, and put the bias in the shader key.
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan

@@ -64,11 +64,19 @@ impl OrbitCamera
     // Returns the transform from world space to camera space.
     mtd const viewMatrix()->Matrix4x4 => Matrix4x4.createLookAt(.position(), .target, {0, 1, 0})
 
-    // Returns the projection for a viewport `aspect` times wider than high.
-    mtd const projectionMatrix(aspect: f32)->Matrix4x4
+    // Returns the distances from the camera of the near and far clip planes, which enclose the
+    // scene radius around the target.
+    mtd const depthRange()->{nearPlane: f32, farPlane: f32}
     {
         let farPlane  = .distance + .sceneRadius * 2
         let nearPlane = Math.max(.distance - .sceneRadius * 2, farPlane * 0.001)
-        return Matrix4x4.createPerspective(.verticalFov.radians, aspect, nearPlane, farPlane)
+        return {nearPlane, farPlane}
+    }
+
+    // Returns the projection for a viewport `aspect` times wider than high.
+    mtd const projectionMatrix(aspect: f32)->Matrix4x4
+    {
+        let range = .depthRange()
+        return Matrix4x4.createPerspective(.verticalFov.radians, aspect, range.nearPlane, range.farPlane)
     }
 }

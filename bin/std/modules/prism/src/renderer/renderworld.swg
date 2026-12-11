@@ -1,0 +1,447 @@
+#global public
+
+using Core, Core.Math, Core.Math.Geometry
+
+// A node index that names no node.
+private const NoNode = Swag.U32.Max
+
+// Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
+//
+// A handle stays valid until its instance is removed. The slot is then reused by a later
+// instance under another generation, so the old handle never names the new instance.
+struct InstanceHandle
+{
+    public
+    {
+        slot:       u32     // Index of the instance in the world's arrays.
+        generation: u32     // Use count of the slot, zero for no instance.
+    }
+}
+
+impl InstanceHandle
+{
+    // Reports whether the handle names an instance, live or removed since.
+    mtd const isValid()->bool => .generation != 0
+}
+
+// An axis-aligned box as a center and half extents, the form the frustum test reads.
+internal struct WorldBox
+{
+    center: Vector3
+    extent: Vector3     // Half the edge lengths; negative for an empty box.
+}
+
+internal impl WorldBox
+{
+    // Returns the box of `bounds`, empty when it is.
+    func from(bounds: Bounds)->WorldBox
+    {
+        if bounds.isEmpty()
+        {
+            return {{}, {-1, -1, -1}}
+        }
+
+        return {bounds.center(), bounds.size() * 0.5}
+    }
+
+    // Reports whether the box holds no point.
+    #[Swag.Inline]
+    mtd const isEmpty()->bool => .extent.x < 0
+
+    // Returns the box that contains this one once `transform` maps it, for row vectors.
+    mtd const transformed(transform: Matrix4x4)->WorldBox
+    {
+        if .isEmpty()
+        {
+            return me
+        }
+
+        // Each world axis gathers the local half extents weighted by the absolute linear part.
+        let m = transform.m
+        let e = .extent
+        return {transform.transformPoint(.center),
+                {Math.abs(m[0, 0]) * e.x + Math.abs(m[1, 0]) * e.y + Math.abs(m[2, 0]) * e.z,
+                 Math.abs(m[0, 1]) * e.x + Math.abs(m[1, 1]) * e.y + Math.abs(m[2, 1]) * e.z,
+                 Math.abs(m[0, 2]) * e.x + Math.abs(m[1, 2]) * e.y + Math.abs(m[2, 2]) * e.z}}
+    }
+
+    // Returns the corners' box as [[Prism.Bounds]].
+    mtd const toBounds()->Bounds
+    {
+        var result: #returntype
+        if not .isEmpty()
+        {
+            result.add(.center - .extent)
+            result.add(.center + .extent)
+        }
+
+        return result
+    }
+}
+
+// How a box lies against a frustum.
+internal enum Containment
+{
+    Outside      // Wholly outside one plane.
+    Partial      // Crosses at least one plane; it may still miss at a corner.
+    Inside       // Inside every plane.
+}
+
+// The six inward planes of a view frustum, laid out for the box test.
+internal struct CullPlanes
+{
+    planes: [6] Plane3
+}
+
+internal impl CullPlanes
+{
+    // Returns the planes of the frustum seen through `viewProjection`, for row vectors.
+    func from(viewProjection: Matrix4x4)->CullPlanes
+    {
+        let frustum = Frustum3.fromMatrix(viewProjection)
+        return {[frustum.left, frustum.right, frustum.bottom, frustum.top, frustum.near, frustum.far]}
+    }
+
+    // Returns how `box` lies against the planes. An empty box is outside.
+    #[Swag.Inline]
+    mtd const classify(box: WorldBox)->Containment
+    {
+        if box.isEmpty()
+        {
+            return .Outside
+        }
+
+        var result = Containment.Inside
+        for plane in .planes
+        {
+            let n      = plane.normal
+            let reach  = Math.abs(n.x) * box.extent.x + Math.abs(n.y) * box.extent.y + Math.abs(n.z) * box.extent.z
+            let offset = n.dot(box.center) - plane.distance
+            if offset + reach < 0
+            {
+                return .Outside
+            }
+
+            if offset - reach < 0
+            {
+                result = .Partial
+            }
+        }
+
+        return result
+    }
+}
+
+// One primitive placed by one instance, as culling keeps it for drawing.
+internal struct DrawItem
+{
+    instance:  u32     // Slot of the instance.
+    primitive: u32     // Index of the primitive across every mesh, mesh by mesh.
+}
+
+// What a renderer draws, extracted from a [[Prism.Scene]] into flat arrays.
+//
+// A frame never reads the authored scene: [[Prism.RenderWorld.extract]] copies what drawing needs
+// into one slot per instance, a mesh placed by a node, with its world transform, its normal
+// matrix and its world box, in separate arrays that culling and recording walk in order. The
+// world also keeps the local box of every mesh and primitive, so an instance can move without the
+// scene.
+//
+// Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
+// [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
+// [[Prism.RenderWorld.add]], [[Prism.RenderWorld.setTransform]] and [[Prism.RenderWorld.remove]]
+// change single instances, as simulation or streaming does. The world refers to meshes by their
+// index in the scene it was extracted from, and draws with the GPU copy a [[Prism.Renderer]]
+// uploaded from that same scene.
+//
+// The world holds no GPU resource and no pointer into the scene, so it can be filled on one
+// thread while another renders a previous world.
+#[Swag.Opaque]
+struct RenderWorld
+{
+    // One entry per instance slot. A free slot places `NoMesh`.
+    transforms:     Array!{Matrix4x4}
+    normalMatrices: Array!{Matrix4x4}       // Inverse transpose of each transform.
+    boxes:          Array!{WorldBox}        // World box of each instance.
+    meshes:         Array!{u32}             // Mesh each instance places, or `NoMesh`.
+    mirrored:       Array!{bool}            // Whether each transform mirrors its geometry.
+    generations:    Array!{u32}             // Generation of the handle naming each slot.
+    freeSlots:      Array!{u32}
+    liveCount:      u64
+
+    // Local boxes of the meshes the instances place.
+    meshBoxes:      Array!{WorldBox}
+    meshFirst:      Array!{u32}             // First primitive of each mesh, then the primitive count.
+    primitiveBoxes: Array!{WorldBox}
+
+    // Extraction state of the last extracted scene, indexed like its nodes.
+    nodeInstances:  Array!{InstanceHandle}
+    nodeParents:    Array!{u32}
+    nodeWorlds:     Array!{Matrix4x4}
+    nodeReached:    Array!{bool}
+}
+
+impl RenderWorld
+{
+    // Replaces the content of the world with the instances that `scene` places.
+    //
+    // Every node that a root reaches and that places a mesh becomes one instance, whose handle
+    // [[Prism.RenderWorld.instanceOf]] returns.
+    mtd extract(scene: *const Scene)
+    {
+        .clear()
+
+        // Mesh and primitive boxes, flattened mesh by mesh as the renderer uploads them.
+        for mesh in scene.meshes
+        {
+            .meshBoxes.add(WorldBox.from(mesh.bounds()))
+            .meshFirst.add(cast(u32, .primitiveBoxes.count))
+            for primitive in mesh.primitives
+            {
+                .primitiveBoxes.add(WorldBox.from(primitive.bounds()))
+            }
+        }
+
+        .meshFirst.add(cast(u32, .primitiveBoxes.count))
+
+        // Walk the hierarchy from the roots, parents before children.
+        let nodeCount = scene.nodes.count
+        .nodeInstances.resize(nodeCount)
+        .nodeParents.resize(nodeCount)
+        .nodeWorlds.resize(nodeCount)
+        .nodeReached.resize(nodeCount)
+        for ref parent in .nodeParents
+        {
+            deref parent = NoNode
+        }
+
+        // Pushed in reverse, so that instances follow the order of the roots and of the children.
+        var pending: Array!{u32}
+        for root in scene.roots.reversed()
+        {
+            pending.add(root)
+        }
+
+        while not pending.isEmpty()
+        {
+            let index = pending.popBack()
+            let node  = ref scene.nodes[index]
+            .nodeReached[index] = true
+            discard .placeNode(scene, index)
+            for child in node.children.reversed()
+            {
+                .nodeParents[child] = index
+                pending.add(child)
+            }
+        }
+    }
+
+    // Updates the instances of `nodes` and of every node under them after their local transforms
+    // changed in `scene`, the scene last extracted.
+    //
+    // Only those instances are touched, so the cost follows the number of moved nodes, not the
+    // size of the scene. A change of hierarchy, mesh or node count needs a new
+    // [[Prism.RenderWorld.extract]]. Returns the number of instances updated.
+    #[Swag.Discardable]
+    mtd refresh(scene: *const Scene, nodes: [..] const u32)->u64
+    {
+        Swag.assert(scene.nodes.count == .nodeWorlds.count, "the scene is not the one extracted")
+        var result:  u64
+        var pending: Array!{u32}
+        for node in nodes where .nodeReached[node]
+        {
+            pending.add(node)
+            while not pending.isEmpty()
+            {
+                let index = pending.popBack()
+                if .placeNode(scene, index)
+                {
+                    result += 1
+                }
+
+                pending.add(scene.nodes[index].children.toSlice())
+            }
+        }
+
+        return result
+    }
+
+    // Adds an instance placing mesh `mesh` of the extracted scene at `transform`.
+    mtd add(mesh: u32, transform: Matrix4x4)->InstanceHandle
+    {
+        Swag.assert(mesh < .meshBoxes.count, "the world does not know this mesh")
+        var slot: u32
+        if .freeSlots.isEmpty()
+        {
+            slot = cast(u32, .meshes.count)
+            .transforms.add(transform)
+            .normalMatrices.add({})
+            .boxes.add({})
+            .meshes.add(mesh)
+            .mirrored.add(false)
+            .generations.add(0)
+        }
+        else
+        {
+            slot = .freeSlots.popBack()
+            .meshes[slot] = mesh
+        }
+
+        .generations[slot] += 1
+        .liveCount += 1
+        .place(slot, transform)
+        return {slot, .generations[slot]}
+    }
+
+    // Moves the instance `instance` to `transform`.
+    mtd setTransform(instance: InstanceHandle, transform: Matrix4x4)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        .place(instance.slot, transform)
+    }
+
+    // Removes the instance `instance`; its handle no longer names anything.
+    mtd remove(instance: InstanceHandle)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        .meshes[instance.slot] = NoMesh
+        .boxes[instance.slot]  = WorldBox.from({})
+        .freeSlots.add(instance.slot)
+        .liveCount -= 1
+    }
+
+    // Reports whether `instance` names a live instance of this world.
+    mtd const contains(instance: InstanceHandle)->bool
+    {
+        return instance.isValid() and
+               instance.slot < .generations.count and
+               .generations[instance.slot] == instance.generation and
+               .meshes[instance.slot] != NoMesh
+    }
+
+    // Returns the number of live instances.
+    mtd const instanceCount()->u64 => .liveCount
+
+    // Returns the instance that node `node` of the extracted scene places, or an invalid handle.
+    mtd const instanceOf(node: u32)->InstanceHandle => node < .nodeInstances.count ? .nodeInstances[node] : {}
+
+    // Returns the world transform of the live instance `instance`, for row vectors.
+    mtd const transform(instance: InstanceHandle)->Matrix4x4
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        return .transforms[instance.slot]
+    }
+
+    // Returns the world-space box of every live instance.
+    mtd const bounds()->Bounds
+    {
+        var result: #returntype
+        for box in .boxes
+        {
+            result.add(box.toBounds())
+        }
+
+        return result
+    }
+
+    // Forgets every instance and mesh.
+    mtd clear()
+    {
+        .transforms.clear()
+        .normalMatrices.clear()
+        .boxes.clear()
+        .meshes.clear()
+        .mirrored.clear()
+        .generations.clear()
+        .freeSlots.clear()
+        .liveCount = 0
+        .meshBoxes.clear()
+        .meshFirst.clear()
+        .primitiveBoxes.clear()
+        .nodeInstances.clear()
+        .nodeParents.clear()
+        .nodeWorlds.clear()
+        .nodeReached.clear()
+    }
+}
+
+internal impl RenderWorld
+{
+    // Returns the number of instance slots, live or free.
+    mtd const slotCount()->u64 => .meshes.count
+
+    // Appends to `items` the primitives of the instances in slots `first` until `end` that may be
+    // seen through `planes`.
+    //
+    // An instance crossing a plane tests each of its primitives, so a large mesh of many parts,
+    // such as a building, draws only the parts in view.
+    mtd const cull(planes: CullPlanes, first, end: u64, items: *Array!{DrawItem})
+    {
+        for slot in first until end
+        {
+            let mesh = .meshes[slot]
+            if mesh == NoMesh
+            {
+                continue
+            }
+
+            let containment = planes.classify(.boxes[slot])
+            if containment == .Outside
+            {
+                continue
+            }
+
+            let firstPrimitive = .meshFirst[mesh]
+            let endPrimitive   = .meshFirst[mesh + 1]
+            let testParts      = containment == .Partial and endPrimitive - firstPrimitive > 1
+            for primitive in firstPrimitive until endPrimitive
+            {
+                if testParts and planes.classify(.primitiveBoxes[primitive].transformed(.transforms[slot])) == .Outside
+                {
+                    continue
+                }
+
+                items.add(DrawItem{cast(u32, slot), primitive})
+            }
+        }
+    }
+}
+
+private impl RenderWorld
+{
+    // Computes the world transform of node `index` from its parent's, and moves its instance.
+    // Returns whether the node places an instance.
+    mtd placeNode(scene: *const Scene, index: u32)->bool
+    {
+        let node   = ref scene.nodes[index]
+        let parent = .nodeParents[index]
+        let local  = node.localTransform()
+        let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
+        .nodeWorlds[index] = world
+        if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
+        {
+            return false
+        }
+
+        let instance = .nodeInstances[index]
+        if .contains(instance)
+        {
+            .place(instance.slot, world)
+        }
+        else
+        {
+            .nodeInstances[index] = .add(node.mesh, world)
+        }
+
+        return true
+    }
+
+    // Sets the transform of slot `slot` and everything derived from it.
+    mtd place(slot: u32, transform: Matrix4x4)
+    {
+        .transforms[slot]     = transform
+        .normalMatrices[slot] = transform.inverted().transposed()
+        .mirrored[slot]       = transform.determinant() < 0
+        .boxes[slot]          = .meshBoxes[.meshes[slot]].transformed(transform)
+    }
+}

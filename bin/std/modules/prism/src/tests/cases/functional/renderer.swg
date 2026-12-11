@@ -9,6 +9,7 @@ struct RecordedDraw
     pipeline:   u32         // Pipeline id.
     vertices:   u32         // Vertex buffer id.
     stride:     u32         // Bytes between two vertices.
+    material:   u64         // Offset of the material uniforms in the submitted data.
     uniforms:   u64         // Offset of the per-draw uniforms in the submitted data.
     textures:   [5] u32     // Texture id bound to each unit.
     indexCount: u32         // Indices drawn.
@@ -18,16 +19,17 @@ struct RecordedDraw
 const NormalOffset  = 12_u64
 const TangentOffset = 32_u64
 
-// Byte offsets of the base color and the normal scale in the per-draw uniforms.
-const BaseColorOffset   = 128_u64
-const NormalScaleOffset = 168_u64
+// Byte offsets of the base color and the normal scale in the material uniforms.
+const BaseColorOffset   = 0_u64
+const NormalScaleOffset = 40_u64
 
-// Returns the draws of the last submission of `device`, with what each one binds.
+// Returns the draws of the last forward pass of `device`, with what each one binds.
 func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
 {
     var result: #returntype
     var draw:   RecordedDraw
-    for command in device.commands
+    let pass = device.lastPassInto(.Rgba16Float)
+    for command in pass.commands
     {
         switch command.kind
         {
@@ -37,6 +39,8 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
             draw.vertices = command.buffer.id
             draw.stride   = command.stride
         case .SetUniforms where command.slot == 1:
+            draw.material = command.dataOffset
+        case .SetUniforms where command.slot == 2:
             draw.uniforms = command.dataOffset
         case .SetTexture:
             draw.textures[command.slot] = command.texture.id
@@ -49,6 +53,12 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
     }
 
     return result
+}
+
+// Returns the uniform data of the last forward pass of `device`.
+func forwardUniforms(device: RecordingDevice)->Array!{u8}
+{
+    return device.lastPassInto(.Rgba16Float).uniforms
 }
 
 // Reads a float at `offset` in `bytes`.
@@ -92,17 +102,19 @@ func place(scene: *Scene, primitive: #move Primitive)
     scene.meshes.add(#move mesh)
 }
 
-// Uploads `scene` on `device` and renders it once into a new target.
+// Uploads `scene` on `device`, extracts its render world, and renders it once into a new target.
 func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     let gpu: IDevice = device
     expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
 
     var camera: OrbitCamera
     camera.fit(scene.bounds())
-    expect renderer.render(scene, camera, target, 1, {0, 0, 0, 1})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
 }
 
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
@@ -149,8 +161,9 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     }
 
     // Without a normal texture the normal scale is zero, so the flat stand-in is exact.
-    Swag.require(readF32(device.uniforms.toSlice(), draws[0].uniforms + NormalScaleOffset) == 0.5)
-    Swag.require(readF32(device.uniforms.toSlice(), draws[1].uniforms + NormalScaleOffset) == 0)
+    let uniforms = forwardUniforms(device)
+    Swag.require(readF32(uniforms.toSlice(), draws[0].material + NormalScaleOffset) == 0.5)
+    Swag.require(readF32(uniforms.toSlice(), draws[1].material + NormalScaleOffset) == 0)
 }
 
 // A primitive without a material draws single-sided with the default white surface.
@@ -167,15 +180,17 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2 and draws[0].pipeline != draws[1].pipeline)
-    Swag.require(readVector4(device.uniforms.toSlice(), draws[0].uniforms + BaseColorOffset).isEqualEpsilon({1, 1, 1, 1}))
-    Swag.require(readVector4(device.uniforms.toSlice(), draws[1].uniforms + BaseColorOffset).isEqualEpsilon({0, 1, 0, 1}))
+    let uniforms = forwardUniforms(device)
+    Swag.require(readVector4(uniforms.toSlice(), draws[0].material + BaseColorOffset).isEqualEpsilon({1, 1, 1, 1}))
+    Swag.require(readVector4(uniforms.toSlice(), draws[1].material + BaseColorOffset).isEqualEpsilon({0, 1, 0, 1}))
     Swag.require(device.pipeline(draws[0].pipeline).cullMode == .Back)
     Swag.require(device.pipeline(draws[1].pipeline).cullMode == .None)
     Swag.require(device.pipeline(draws[0].pipeline).frontFace == .CounterClockwise)
 }
 
 // A node mirrored by a negative scale draws with clockwise front faces, in its own culling mode,
-// and a node mirrored twice, through its parent too, draws like an unmirrored one.
+// and a node mirrored twice, through its parent too, draws like an unmirrored one. Draws are
+// grouped by pipeline, so the unmirrored ones come first.
 #test
 {
     var scene: Scene
@@ -195,9 +210,9 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     let draws = recordedDraws(device)
     Swag.require(draws.count == 4)
     let plain    = device.pipeline(draws[0].pipeline)
-    let mirrored = device.pipeline(draws[1].pipeline)
-    let twoSided = device.pipeline(draws[2].pipeline)
-    let twice    = device.pipeline(draws[3].pipeline)
+    let twice    = device.pipeline(draws[1].pipeline)
+    let mirrored = device.pipeline(draws[2].pipeline)
+    let twoSided = device.pipeline(draws[3].pipeline)
     Swag.require(plain.cullMode == .Back and plain.frontFace == .CounterClockwise)
     Swag.require(mirrored.cullMode == .Back and mirrored.frontFace == .Clockwise)
     Swag.require(twoSided.cullMode == .None and twoSided.frontFace == .Clockwise)
@@ -264,13 +279,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 }
 
 // Uploading replaces the previous scene, releasing exactly what it created, and only the nodes
-// the roots reach are drawn.
+// the roots reach are drawn. The scene color target stays pooled between frames.
 #test
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    let fixed    = device.liveCount()
-    Swag.require(fixed == 6)
+    Swag.require(device.liveCount() == 7)
+    let fixed = device.liveCount() + 1
 
     var three: Scene
     for 3
@@ -307,19 +322,22 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
-    Swag.require(device.liveCount() == 10)
+    Swag.require(device.liveCount() == 11)
 
     device.bufferQuota = 3
     var error: Swag.Error
     discard catch renderer.upload(ref scene) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(device.liveCount() == 6)
+    Swag.require(device.liveCount() == 7)
 
-    // The scene the renderer no longer holds is not drawn, even though its nodes place meshes.
+    // The scene the renderer no longer holds is not drawn, even though its world places meshes.
     let gpu: IDevice = ref device
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
+    var world: RenderWorld
+    world.extract(ref scene)
     var camera: OrbitCamera
-    expect renderer.render(ref scene, camera, target, 1, {0, 0, 0, 1})
+    camera.fit(scene.bounds())
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     Swag.require(recordedDraws(device).isEmpty())
 }

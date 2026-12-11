@@ -448,9 +448,11 @@ impl HtmlStyleResolver
         // A closed disclosure shows its summary and nothing else. The rule belongs here rather
         // than in the box builder, because a document is free to override it.
         let container = .document.constNode(element).parent
-        if container != HtmlNoNode and .document.constNode(container).tag == .Details
+        if container != HtmlNoNode and
+           .document.constNode(container).tag == .Details and
+           not .document.hasAttribute(container, "open")
         {
-            if node.tag != .Summary and not .document.hasAttribute(container, "open")
+            if node.tag != .Summary or .document.disclosureSummary(container) != element
             {
                 style.display = .None
             }

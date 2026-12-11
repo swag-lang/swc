@@ -221,12 +221,13 @@ impl HtmlChildren
 // remember, and the tree costs two allocations instead of three per element.
 struct HtmlDocument
 {
-    nodes:         Array!{HtmlNode}
-    attributePool: Array!{HtmlAttribute}
-    classPool:     Array!{HtmlRange}
-    inlineSvgs:    HashTable!{u32, HtmlRange}
-    sourceText:    String
-    builtText:     String
+    nodes:           Array!{HtmlNode}
+    attributePool:   Array!{HtmlAttribute}
+    classPool:       Array!{HtmlRange}
+    inlineSvgs:      HashTable!{u32, HtmlRange}
+    disclosureState: HashTable!{u32, bool}
+    sourceText:      String
+    builtText:       String
 }
 
 impl HtmlDocument
@@ -577,6 +578,7 @@ impl HtmlDocument
         .attributePool.clear()
         .classPool.clear()
         .inlineSvgs.clear()
+        .disclosureState.clear()
         .sourceText.clear()
         .builtText.clear()
         var root: HtmlNode
@@ -966,9 +968,40 @@ impl HtmlDocument
         return .classPool.toSlice()[range.start until range.start + range.count]
     }
 
+    // The first authored summary is the toggle for a details element.
+    mtd const disclosureSummary(details: u32)->u32
+    {
+        for child in .children(details) where .constNode(child).tag == .Summary
+        {
+            return child
+        }
+
+        return HtmlNoNode
+    }
+
+    mtd const hidesDisclosureText(node: u32)->bool
+    {
+        let parent = .constNode(node).parent
+        return parent != HtmlNoNode and
+               .constNode(parent).tag == .Details and
+               not .hasAttribute(parent, "open")
+    }
+
+    // Store the current state beside the source tree so style matching sees the effective
+    // boolean attribute and source byte offsets remain available to the reader.
+    mtd toggleDisclosure(details: u32)
+    {
+        .disclosureState.add(details, not .hasAttribute(details, "open"))
+    }
+
     // Returns an attribute value, or an empty string when the element does not carry it.
     mtd const attribute(element: u32, name: string)->string
     {
+        if name == "open" and .disclosureState.tryFind(element)
+        {
+            return ""
+        }
+
         for attribute in .attributes(element) where .text(attribute.name) == name
         {
             return .text(attribute.value)
@@ -980,6 +1013,14 @@ impl HtmlDocument
     // Reports whether an element carries an attribute, whatever its value.
     mtd const hasAttribute(element: u32, name: string)->bool
     {
+        if name == "open"
+        {
+            if let state = .disclosureState.tryFind(element)
+            {
+                return state.value
+            }
+        }
+
         for attribute in .attributes(element) where .text(attribute.name) == name
         {
             return true

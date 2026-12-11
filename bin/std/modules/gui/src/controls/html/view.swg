@@ -137,7 +137,8 @@ internal struct HtmlCanvas
     using wnd: Wnd
 
     late owner: *HtmlView
-    titleElement = HtmlNoNode
+    titleElement      = HtmlNoNode
+    pressedDisclosure = HtmlNoNode
 }
 
 // One independently scrolled element retained while an incremental parse rebuilds the box tree.
@@ -695,6 +696,7 @@ internal impl HtmlView
     mtd rebuild()
     {
         .canvas.clearTitleTip()
+        .canvas.pressedDisclosure = HtmlNoNode
         let viewport      = .layoutViewportSize()
         let regionScrolls = .captureRegionScrolls()
 
@@ -1459,7 +1461,7 @@ internal impl HtmlView
 
     private mtd const isSearchableText(node: u32)->bool
     {
-        if not .layout.styleOfNode(node).visible
+        if .document.hidesDisclosureText(node) or not .layout.styleOfNode(node).visible
         {
             return false
         }
@@ -2012,6 +2014,48 @@ internal impl HtmlView
             }
 
             element = current.parent
+        }
+
+        return HtmlNoNode
+    }
+
+    // Returns the details node for a summary hit, leaving interactive descendants to their
+    // own handlers. Embedded fragments use the outer reader's height and interaction model.
+    mtd const disclosureAt(node: u32)->u32
+    {
+        if .embedded
+        {
+            return HtmlNoNode
+        }
+
+        var walk = node
+        while walk != HtmlNoNode
+        {
+            let current = .document.constNode(walk)
+            let tag     = current.tag
+            if (tag == .A and .document.hasAttribute(walk, "href")) or
+               tag == .Button or
+               tag == .Input or
+               tag == .Select or
+               tag == .TextArea
+            {
+                return HtmlNoNode
+            }
+
+            if tag == .Summary
+            {
+                let details = current.parent
+                if details != HtmlNoNode and
+                   .document.constNode(details).tag == .Details and
+                   .document.disclosureSummary(details) == walk
+                {
+                    return details
+                }
+
+                return HtmlNoNode
+            }
+
+            walk = current.parent
         }
 
         return HtmlNoNode
@@ -2790,7 +2834,7 @@ internal impl IWnd for HtmlCanvas
                 .updateTitleTip(bar.box == HtmlNoNode ? node : HtmlNoNode, evt.surfacePos)
             }
 
-            if (owner.linkAt(node)).count
+            if (owner.linkAt(node)).count or owner.disclosureAt(node) != HtmlNoNode
             {
                 .app().setFrameCursor(Cursor.from(.Hand))
             }
@@ -2801,6 +2845,7 @@ internal impl IWnd for HtmlCanvas
 
         case .Leave:
             .clearTitleTip()
+            .pressedDisclosure = HtmlNoNode
             if owner.scrollDragBox == HtmlNoNode
             {
                 owner.hoverRegionBar(HtmlNoNode)
@@ -2812,6 +2857,7 @@ internal impl IWnd for HtmlCanvas
             }
 
         case .Pressed where evt.button == .Left:
+            .pressedDisclosure = HtmlNoNode
             owner.setFocus()
             var painter = owner.painter()
             let bar     = painter.scrollBarAt(point)
@@ -2834,7 +2880,8 @@ internal impl IWnd for HtmlCanvas
                 return
             }
 
-            let url = owner.linkAt(painter.nodeAt(point))
+            let node = painter.nodeAt(point)
+            let url  = owner.linkAt(node)
             if url.count
             {
                 // A reference into the document itself is followed here; anything else is a
@@ -2846,6 +2893,8 @@ internal impl IWnd for HtmlCanvas
 
                 return
             }
+
+            .pressedDisclosure = owner.disclosureAt(node)
 
             // Plain text under the press starts a selection drag; a press elsewhere drops any
             // previous one, which is how every document viewer reads.
@@ -2862,7 +2911,7 @@ internal impl IWnd for HtmlCanvas
                 return
             }
 
-            evt.accepted = false
+            evt.accepted = .pressedDisclosure != HtmlNoNode
 
         case .DoubleClick where evt.button == .Left:
             var painter = owner.painter()
@@ -2880,12 +2929,26 @@ internal impl IWnd for HtmlCanvas
             owner.showContextMenu(evt.surfacePos)
 
         case .Released where evt.button == .Left:
-            if owner.selecting
+            let pressed   = .pressedDisclosure
+            let selecting = owner.selecting
+            .pressedDisclosure = HtmlNoNode
+            if selecting or pressed != HtmlNoNode
             {
                 owner.selecting = false
                 if .mouseCapture() == me
                 {
                     .releaseMouse()
+                }
+
+                if pressed != HtmlNoNode and not owner.hasSelection()
+                {
+                    var painter = owner.painter()
+                    if painter.visible.contains(point) and owner.disclosureAt(painter.nodeAt(point)) == pressed
+                    {
+                        owner.document.toggleDisclosure(pressed)
+                        owner.rebuild()
+                        .invalidate()
+                    }
                 }
 
                 return

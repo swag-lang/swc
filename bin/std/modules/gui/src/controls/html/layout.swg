@@ -510,7 +510,11 @@ impl HtmlLayout
         let child = .document.constNode(node)
         if child.kind == .Text
         {
-            .appendText(pending, node, .styleIndexOf(node), .document.textOf(node))
+            if not .document.hidesDisclosureText(node)
+            {
+                .appendText(pending, node, .styleIndexOf(node), .document.textOf(node))
+            }
+
             return
         }
 
@@ -885,7 +889,9 @@ impl HtmlLayout
     private mtd buildDisclosureMarker(box: u32, node: u32)
     {
         let parent = .document.constNode(node).parent
-        if parent == HtmlNoNode or .document.constNode(parent).tag != .Details
+        if parent == HtmlNoNode or
+           .document.constNode(parent).tag != .Details or
+           .document.disclosureSummary(parent) != node
         {
             return
         }

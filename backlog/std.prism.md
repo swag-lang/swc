@@ -16,15 +16,6 @@ The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, ren
 tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
 modern engine that the first slice must not prevent; they are not part of that slice.
 
-### std.prism.001 — Enforce the device-layer boundary with a test
-
-- Evidence: `bin/std/modules/prism` keeps every `Ogl` call under `src/device/ogl/`, but nothing
-  checks it. `src/device/selection.swg` is the only portable-facing file that names a backend.
-- Next: add a functional test that scans the module sources and fails when a file outside
-  `src/device/<api>/` imports or names a graphics API module.
-- Done when: the test rejects a deliberate `using Ogl` placed in a portable file.
-- Related: std.prism.002
-
 ### std.prism.002 — Test the device contract against a recording device
 
 - Evidence: `Prism.IDevice` and `Prism.CommandList` exist, but only the OpenGL backend exercises
@@ -32,7 +23,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Next: add a recording stub that implements `Prism.IDevice` in the tests, and assert the command
   stream the renderer records for a known scene (passes, pipelines, uniforms, draws).
 - Done when: renderer changes are covered by a functional test that needs no graphics driver.
-- Related: std.prism.001, std.prism.008
+- Related: std.prism.008
 
 ### std.prism.003 — Validate the OpenGL device backend on Windows
 

@@ -1,6 +1,6 @@
 # Swag Scope viewer feature audit
 
-This audit compares all 26 plugins registered by `createViewerPluginRegistry` with published
+This audit compares all 27 plugins registered by `createViewerPluginRegistry` with published
 features of dedicated readers. It is a feature inventory for local, read-only opening, reading,
 navigation and inspection; the referenced product may also edit, synchronize or use cloud services.
 Swag Scope is a read-only viewer: it will not create or edit publication content, notes, highlights
@@ -31,6 +31,7 @@ the named reference. `app.scope.viewers.014` covers clean-machine single-executa
 | Sound | [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/playback.html) | Native decoded playback and waveform | Zoom/loop, chapters, channel/frequency/loudness probes, tags and ReplayGain, output diagnostics | `app.scope.audio.001–011`, `std.audio` |
 | Font | [FontForge metrics view](https://fontforge.org/docs/ui/mainviews/metricsview.html) | First-face TrueType specimen and character map | Collection faces, CFF, glyph search/detail, shaping, kerning, variable/color fonts | `app.scope.font.001–013`, `std.truetype` |
 | MIDI | [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) | Static zoomable piano roll | Playback, exact event and musical-time navigation, automation lanes, optional interpreted score | `app.scope.midi.001–014` |
+| 3D model | [Khronos glTF Sample Viewer](https://github.com/KhronosGroup/glTF-Sample-Viewer) | glTF and GLB scene with metallic-roughness shading and an orbit camera | Pan and standard views, node tree and statistics, inspection modes, OBJ/STL/PLY, thumbnails, animation | `app.scope.model.001–007`, `std.prism` |
 | Table | [Modern CSV](https://www.moderncsv.com/documentation/basics/) | Virtualized CSV/TSV grid up to 32 MiB | Streamed huge files, dialect corrections, sort/filter/freeze, formatting, selection/export | `app.scope.table.001–007` |
 | RTF | [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word) | Formatted prose and simple tables | Fonts/colors, pagination, images, complex tables, encoded text | `app.scope.rtf.001` |
 | DOCX | [Word Read Mode](https://support.microsoft.com/en-gb/word/read-documents-in-word) | Styled prose and lists; nested tables and vertical merges; bounded inline images; default header/footer text; navigable footnotes, endnotes, classic comments, bookmarks and safe HTTP(S)/mailto links | Authored page/section geometry and pagination, exact footnote/comment placement, repeated header/footer variants, complex table/drawing fidelity, search and restore | `app.scope.docx.001–004` |

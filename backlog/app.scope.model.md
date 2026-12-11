@@ -7,23 +7,22 @@ or binary. Import, the scene model, and rendering belong to the `std/prism` modu
 Scope surface it follows the Silence charter: nothing on screen but the model, every command in
 the lens.
 
-The first slice, a simple glTF scene opened and shown through `prism`, works as a proof of
-concept; app.scope.model.001 tracks what it still lacks, and later entries build on it.
+The first slice, a simple glTF scene opened and shown through `prism`, works on Linux;
+app.scope.model.001 tracks its validation on Windows, and later entries build on it.
 
-### app.scope.model.001 — Finish the glTF model viewer
+### app.scope.model.001 — Validate the glTF model viewer on Windows
 
-- Evidence: the `model` viewer plugin (`swagscope/src/viewers/model/viewer.swg`) opens `.gltf`
-  and `.glb`, renders the scene with `Prism.View` on a worker thread, frames its bounds with an
-  orbit camera that rotates on a left drag and dollies on the wheel, and shows node, mesh and
-  triangle counts in its identity. `tests/cases/functional/viewers/model/viewer.swg` (tag
-  `integration.renderer.opengl`) opens `tests/datas/viewer.glb` and checks the counts and the
-  rendered pixels on Linux. The file is imported on the GUI thread before the view opens; the
-  frame is read back and uploaded again each time (std.prism.004); the frame size ignores the
-  display scale; the plugin name is not localized; the test has not run on Windows.
-- Next: import on a background thread with the viewer's loading state, render at the display
-  scale, localize the plugin name and the identity line, and run the viewer test on Windows.
-- Done when: a large model opens without freezing the window, the image is sharp on a scaled
-  display, and the viewer test passes on Windows and Linux.
+- Evidence: the `model` viewer plugin (`swagscope/src/viewers/model/viewer.swg`) imports `.gltf`
+  and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
+  display density, frames the scene with an orbit camera that turns on a left drag and dollies on
+  the wheel, and reports node, mesh and triangle counts in localized strings.
+  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.opengl`) checks the
+  counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
+  file, on Linux only.
+- Next: run that test and the Scope smoke on Windows, where the render context comes from a hidden
+  WGL window (std.prism.003), and fix what differs.
+- Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
+  on Windows shows its scene.
 - Related: std.prism.003, std.prism.004, std.prism.006
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views

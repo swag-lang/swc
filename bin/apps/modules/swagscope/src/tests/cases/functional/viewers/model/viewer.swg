@@ -49,3 +49,23 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     Swag.require(covered > 20)
 }
+
+// A file that is not a scene fails in the background, and the viewer keeps the reason.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let path = Gui.Testing.tempFilePath("scope-model-broken-", ".glb")
+    defer
+    {
+        discard catch File.delete(path)
+    }
+
+    expect File.writeAllBytes(path, [0x67_u8, 0x6C_u8, 0x54_u8, 0x46_u8, 2_u8, 0_u8])
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path)
+    let view   = assume cast(*Viewers.Model.ModelView, result.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    Swag.require(not view.failureReason.isEmpty() and view.triangleCount == 0)
+}

@@ -238,7 +238,7 @@ func renderParityScene(renderer: IRenderer)->Image
 
 func makeRenderParityFont(renderer: IRenderer, size: u32, mode: FontRenderMode)->*Font
 {
-    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return renderer.fontCache().createFont(face, size, mode)
 }
 

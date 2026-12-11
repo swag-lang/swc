@@ -56,8 +56,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   instructions and makes 55.03% fewer explicit scalar frame accesses. Register saves and
   transposition work are unchanged. Four high-depth profiles also improve and six decoded
   plane digests match.
-- Next: attribute the remaining integer staging in `H264.mcChroma` and the HEVC
-  `filterFlaggedEdge` caller on the same streams.
+- Evidence: outlining the clamped-window path in `H264.mcChroma` keeps the fractional
+  phases in registers on the padded direct path. The CABAC 1080p and CAVLC B-frame controls
+  use 13.47% fewer instructions and 40% fewer explicit frame accesses in the wrapper. Its
+  six remaining explicit accesses per direct call are incoming and outgoing ABI arguments.
+  The decoded planes match for both streams and the original CAVLC and HEVC controls.
+- Next: attribute the integer staging in HEVC `filterFlaggedEdge` and compare the ABI cost
+  of the remaining H.264 wrapper and its interpolation call.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.

@@ -19,7 +19,8 @@ decoder only turns those bytes into plain data. Three families exist, one interf
 requires an extension then imports when a decoder for it is registered, and fails otherwise. An
 optional extension without a decoder is listed in [[Prism.Scene.ignoredExtensions]] and its
 fallback data is read. Some extensions are read without a registered decoder: both meshopt
-extensions by [[Prism.Meshopt.decode]], and `KHR_texture_basisu`, `EXT_texture_webp` and
+extensions by [[Prism.Meshopt.decode]], `KHR_draco_mesh_compression` by
+[[Prism.Draco.GltfDecoder]], and `KHR_texture_basisu`, `EXT_texture_webp` and
 `MSFT_texture_dds` by [[Pixel.Image.decode]]. A registered decoder replaces the built-in one.
 
 Decoders are called with no instance behind them, from the thread that imports, so they must not
@@ -266,6 +267,11 @@ internal impl DecoderRegistry
             return Swag.makeInterface(null, type, IPrimitiveDecoder)
         }
 
+        if Slice.contains(PrimitiveExtensionNames, extension)
+        {
+            return Swag.makeInterface(null, #typeof(Draco.GltfDecoder), IPrimitiveDecoder)
+        }
+
         return null
     }
 
@@ -276,6 +282,7 @@ internal impl DecoderRegistry
                find(images, extension) != null or
                find(primitives, extension) != null or
                Slice.contains(BufferViewExtensionNames, extension) or
+               Slice.contains(PrimitiveExtensionNames, extension) or
                Slice.contains(BuiltinImageExtensionNames, extension)
     }
 }

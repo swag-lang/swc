@@ -123,7 +123,8 @@ impl Gltf.IPrimitiveDecoder for TriangleDecoder
     }
 }
 
-// A compressed primitive fills accessors that have no buffer view.
+// A compressed primitive fills accessors that have no buffer view. The built-in Draco decoder
+// rejects bytes that are not a Draco stream; a registered decoder replaces it.
 #test
 {
     let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
@@ -133,7 +134,7 @@ impl Gltf.IPrimitiveDecoder for TriangleDecoder
 "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
   "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 7}}}}]}],
 "nodes": [{"mesh": 0}]}"""
-    Swag.require(decodeFailure(json) == "glTF required extension KHR_draco_mesh_compression is not supported")
+    Swag.require(decodeFailure(json).startsWith("glTF mesh 0 primitive 0 cannot be decompressed: "))
 
     Gltf.registerDecoder!{TriangleDecoder}()
     defer Gltf.unregisterDecoder!{TriangleDecoder}()

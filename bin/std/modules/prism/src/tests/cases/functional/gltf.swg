@@ -139,8 +139,8 @@ func requireCube(scene: Scene)
 
 #test
 {
-    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "extensionsRequired": ["KHR_draco_mesh_compression"]}""") ==
-                 "glTF required extension KHR_draco_mesh_compression is not supported")
+    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "extensionsRequired": ["EXT_texture_avif"]}""") ==
+                 "glTF required extension EXT_texture_avif is not supported")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "1.0"}}""") == "glTF version 1.0 is not supported")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "buffers": [{"uri": "../outside.bin", "byteLength": 4}]}""") ==
                  "glTF buffer 0 refers to \"../outside.bin\", which is not a file next to the document")

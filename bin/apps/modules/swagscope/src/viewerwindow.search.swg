@@ -129,6 +129,13 @@ impl ViewerWindow
             return .Valid
         }
 
+        if .explorerActive and .explorer
+        {
+            // Explorer.fill compiles the pattern once per filter pass using its own limits.
+            let explorer = .explorer
+            return .searchRegexOption and explorer.filter.text() == edit.text() and explorer.nameFilterStatus == .InvalidPattern ? .InvalidVisible : .Valid
+        }
+
         if not .lineComparison() and .activeChoiceIndex < .instances.count
         {
             let instance = ref .instances[.activeChoiceIndex]
@@ -140,7 +147,6 @@ impl ViewerWindow
 
             if .searchRegexOption and
                not .searchFilterMode and
-               not .isExploring() and
                not instance.collectMatches and
                not instance.collectFileMatches
             {
@@ -539,7 +545,7 @@ impl ViewerWindow
             .searchNext.enable(false)
             .searchCancelButton.show(false)
             .searchCancelButton.enable(false)
-            .searchBox.toolTip = .searchBox.isValid() ? .searchToolTip.toString() : appStrings().ui_SearchInvalidRegularExpression
+            .searchBox.toolTip = explorerRegexError(.explorer!.nameFilterStatus) orelse .searchToolTip.toString()
             return
         }
 

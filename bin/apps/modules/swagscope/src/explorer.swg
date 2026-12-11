@@ -195,7 +195,8 @@ struct Explorer
 
     detailNameWidth:     f32
     layingHeader:        bool
-    filterOpen:          bool       // Whether the filename field stands open in the header.
+    filterOpen:          bool     // Whether the filename field stands open in the header.
+    nameFilterStatus:    ExplorerRegexStatus
     footCount:           String     // What the listing counts, before its weight or its selection.
     mode:                ExplorerMode          = .Medium
     history:             NavigationHistory
@@ -2079,6 +2080,17 @@ impl Explorer
         }
     }
 
+    mtd emptyListingMessage()->string
+    {
+        if let message = explorerRegexError(.nameFilterStatus)
+        {
+            return message
+        }
+
+        let texts = appStrings()
+        return .filter.text().count or .kindFilter != .All ? texts.explore_NoMatches : texts.explore_Empty
+    }
+
     mtd fill()
     {
         .grid.hovered = Swag.U64.Max
@@ -2088,40 +2100,48 @@ impl Explorer
         let options = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                            wholeWord: .window.searchWholeWordOption,
                                            regularExpression: .window.searchRegexOption}
-        let validPattern = Viewer.patternIsValid(query, options)
-        var matcher: Text.NameMatcher
-        if query.count and validPattern
+        var regex:   ExplorerRegexFilter
+        var literal: Text.NameMatcher
+        if query.count
         {
-            matcher = assume Viewer.createNameMatcher(query, options)
+            if options.regularExpression
+            {
+                regex.prepare(query, options)
+            }
+            else
+            {
+                literal = assume Viewer.createNameMatcher(query, options)
+            }
         }
 
-        var matches: Array!{Viewer.SearchMatch}
         let sorted = .sortOrder.count == .entries.count
         for position in .entries.count
         {
+            if regex.status != .Complete
+            {
+                break
+            }
+
             let index = sorted ? .sortOrder[position] : position
-            let entry = ref .entries[index]
             if not .matchesKind(index)
             {
                 continue
             }
 
-            if query.count
+            let name = .entries[index].name.toString()
+            if query.count and not (options.regularExpression ? regex.matches(name) : not literal.findAll(name).isEmpty())
             {
-                if not validPattern
-                {
-                    continue
-                }
-
-                matches.clear()
-                Viewer.collectTextMatches(entry.name, ref matcher, 0, 0, 0, ref matches)
-                if matches.isEmpty()
-                {
-                    continue
-                }
+                continue
             }
 
             .shown.add(index)
+        }
+
+        .nameFilterStatus = regex.status
+        let filterError = explorerRegexError(.nameFilterStatus)
+        if filterError
+        {
+            .shown.clear()
         }
 
         var selectionVisible = false
@@ -2177,7 +2197,7 @@ impl Explorer
             count = Format.toString(appStrings().explore_OfItems, .shown.count, .entries.count)
         }
 
-        .footCount = count
+        .footCount = filterError ? "" : count.toString()
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
@@ -2201,8 +2221,13 @@ impl Explorer
             count = Format.toString(appStrings().explore_ArchiveSummary, count, StrConv.toDisplaySize(zip.compressedSize), StrConv.toDisplaySize(zip.uncompressedSize))
         }
 
-        .setStatus(count, listing: true)
-        .list.setEmptyText(query.count or .kindFilter != .All ? appStrings().explore_NoMatches : appStrings().explore_Empty)
+        .setStatus(filterError orelse count.toString(), listing: true)
+        .list.setEmptyText(.emptyListingMessage())
+        if .window.isExploring() and .window.searchBox.text() == query
+        {
+            discard .window.searchBox.revalidate()
+            .window.searchBox.toolTip = filterError orelse appStrings().ui_FilterFiles
+        }
 
         .list.setVirtualCount(cast(u32, .shown.count))
         for index, row in .shown where index == .selected
@@ -4504,10 +4529,9 @@ impl IWnd for ExplorerGrid
         let range   = .visibleRange()
         if .explorer.shown.isEmpty()
         {
-            let filtered = .explorer.filter.text().count or .explorer.kindFilter != .All
-            let text     = filtered ? appStrings().explore_NoMatches : appStrings().explore_Empty
-            let font     = unwrap .font().regular
-            let x        = Math.max(CellInset, (.clientRect().width - Painter.measureString(text, font).width) * 0.5)
+            let text = .explorer.emptyListingMessage()
+            let font = unwrap .font().regular
+            let x    = Math.max(CellInset, (.clientRect().width - Painter.measureString(text, font).width) * 0.5)
 
             // The sentence answers the filter, so it stands under the find bar floating over
             // the page rather than behind it.

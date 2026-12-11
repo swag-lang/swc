@@ -267,8 +267,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
 - Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
-  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
-  rows, and Explorer's filename filter, still use separate evaluation paths.
+  engine work, and results. Explorer filename filtering uses a single bounded regex budget across
+  the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
+  Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
+  1,025 filenames, with painting excluded. Viewer-owned searches still use separate paths.
 - Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
   user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement

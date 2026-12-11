@@ -33,7 +33,7 @@ struct AnimationInstance
     worlds:       Array!{Matrix4x4}     // World transform of each node.
     palette:      Array!{Matrix4x4}     // Joint matrices of the skin being written.
     samples:      Array!{f32}           // Morph weights of one sample.
-    handles:      Array!{InstanceHandle}    // Render world instance of each mesh node of the rig.
+    handles:      Array!{InstanceHandle}    // Render world instance of each placement of a mesh node of the rig.
 }
 
 impl AnimationInstance
@@ -58,15 +58,15 @@ impl AnimationInstance
         return result
     }
 
-    // Adds one render world instance per mesh node of the rig to `world`, placed by the current
-    // pose. `world` must draw the scene the rig was built from.
+    // Adds one render world instance per placement of each mesh node of the rig to `world`,
+    // placed by the current pose. `world` must draw the scene the rig was built from.
     mtd attach(world: *RenderWorld)
     {
         let rig = unwrap .rig
         for mesh, index in rig.meshes
         {
             let jointCount = mesh.skin != NoSkin ? cast(u32, rig.skins[mesh.skin].joints.count) : 0
-            .handles[index] = world.addDeformed(mesh.mesh, .worlds[mesh.node], jointCount, mesh.weightCount)
+            .handles[index] = world.addDeformed(mesh.mesh, mesh.transform.multiplied(.worlds[mesh.node]), jointCount, mesh.weightCount)
         }
 
         .write(world)
@@ -78,7 +78,8 @@ impl AnimationInstance
     {
         for mesh, index in (unwrap .rig).meshes
         {
-            .handles[index] = world.instanceOf(mesh.node)
+            let instances = world.instancesOf(mesh.node)
+            .handles[index] = mesh.placement < instances.count ? instances[mesh.placement] : InstanceHandle{}
         }
     }
 
@@ -286,7 +287,7 @@ private impl AnimationInstance
             }
 
             let nodeWorld = .worlds[mesh.node]
-            world.setTransform(handle, nodeWorld)
+            world.setTransform(handle, mesh.transform.multiplied(nodeWorld))
             if mesh.weightCount
             {
                 world.setMorphWeights(handle, .weights.toSlice()[mesh.weightFirst until mesh.weightFirst + mesh.weightCount])

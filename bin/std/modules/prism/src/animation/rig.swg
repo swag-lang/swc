@@ -14,6 +14,8 @@ internal struct RigMesh
     targetFirst: u32     // First target box in `targetBoxes`.
     bounds:      Bounds  // Rest box of the mesh, in its own space.
     tightBoxes:  bool    // Whether `jointBoxes` bound its skinned vertices joint by joint.
+    placement:   u32     // Index among the placements of the node, see [[Prism.Node.instances]].
+    transform:   Matrix4x4     // Placement relative to the node, applied before the node's world transform.
 }
 
 // A joint hierarchy of an [[Prism.AnimationRig]].
@@ -174,14 +176,14 @@ private impl AnimationRig
 
         if node.skin == NoSkin or not mesh.isSkinned()
         {
-            .meshes.add(entry)
+            .addPlacements(node, entry)
             return
         }
 
         entry.skin = node.skin
         if targetCount
         {
-            .meshes.add(entry)
+            .addPlacements(node, entry)
             return
         }
 
@@ -214,6 +216,18 @@ private impl AnimationRig
             .jointBoxes.add(WorldBox.from(box))
         }
 
-        .meshes.add(entry)
+        .addPlacements(node, entry)
+    }
+
+    // Records `entry` once per placement of `node`: every placement shares the pose of the node.
+    mtd addPlacements(node: Node, entry: RigMesh)
+    {
+        for placement in node.placementCount()
+        {
+            var copy = entry
+            copy.placement = cast(u32, placement)
+            copy.transform = node.instances.isEmpty() ? Matrix4x4.createIdentity() : node.instances[placement].toMatrix4x4()
+            .meshes.add(copy)
+        }
     }
 }

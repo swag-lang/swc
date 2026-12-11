@@ -164,7 +164,8 @@ private impl RenderWorld
         }
     }
 
-    // Deforms the instance of node `index` as its scene and its joints stand.
+    // Deforms the instances of node `index`, one per placement, as its scene and its joints
+    // stand: every placement shares the pose of the node.
     //
     // The box is conservative without reading vertices: the rest box of the mesh, grown by the
     // weighted boxes of its target offsets, then for a skin the union of that box under every
@@ -172,45 +173,56 @@ private impl RenderWorld
     // lies within that union.
     mtd deformNode(scene: *const Scene, index: u32)
     {
-        let instance = .nodeInstances[index]
-        if not .contains(instance)
+        let instances = .instancesOf(index)
+        if not instances.count or not .contains(instances[0])
         {
             return
         }
 
-        let slot    = instance.slot
         let node    = ref scene.nodes[index]
         let mesh    = node.mesh
         let weights = scene.morphWeights(index)
-        .setMorphWeights(instance, weights)
-
         let targets = .targetBoxes[.targetFirst[mesh] until .targetFirst[mesh + 1]]
         let morphed = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
-        let jointCount = .jointCounts[slot]
-        if not jointCount
+        let source  = instances[0].slot
+        let skinned = .jointCounts[source] != 0
+        var bounds  = morphed
+        if skinned
         {
-            .setLocalBounds(instance, morphed)
-            return
+            // A joint matrix takes bind space to the joint's world, then back to the node's space.
+            let skin    = ref scene.skins[node.skin]
+            let inverse = .nodeWorlds[index].inverted()
+            var element = .deformFirst[source]
+            bounds = {}
+            for joint, position in skin.joints
+            {
+                let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()
+                let matrix     = skin.inverseBindMatrices[position].multiplied(jointWorld).multiplied(inverse)
+                let m          = matrix.m
+                .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
+                .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
+                .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
+                element += 3
+                bounds.add(morphed.transformed(matrix))
+            }
         }
 
-        // A joint matrix takes bind space to the joint's world, then back to the node's space.
-        let skin    = ref scene.skins[node.skin]
-        let inverse = .nodeWorlds[index].inverted()
-        var element = .deformFirst[slot]
-        var bounds: Bounds
-        for joint, position in skin.joints
+        for instance, placement in instances where .contains(instance)
         {
-            let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()
-            let matrix     = skin.inverseBindMatrices[position].multiplied(jointWorld).multiplied(inverse)
-            let m          = matrix.m
-            .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
-            .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
-            .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
-            element += 3
-            bounds.add(morphed.transformed(matrix))
-        }
+            .setMorphWeights(instance, weights)
+            if skinned and placement
+            {
+                let count       = cast(u64, .jointCounts[source]) * 3
+                let fromElement = cast(u64, .deformFirst[source])
+                let toElement   = cast(u64, .deformFirst[instance.slot])
+                for element in count
+                {
+                    .deformation[toElement + element] = .deformation[fromElement + element]
+                }
+            }
 
-        .setLocalBounds(instance, bounds)
+            .setLocalBounds(instance, bounds)
+        }
     }
 }
 

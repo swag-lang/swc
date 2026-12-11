@@ -117,3 +117,54 @@ using Core, Core.Math
 
     Swag.require(Math.isEqualEpsilon(total, 1, 0.0001))
 }
+
+// A skinned node placed several times deforms every placement with the same pose, each in its
+// own range, and an animation instance bound to the world drives every placement.
+#test
+{
+    var scene = expect Scene.load(testFixturePath("khronos/rigged-figure.glb"))
+    var skinned = Swag.U32.Max
+    for node, index in scene.nodes where node.mesh != NoMesh and node.skin != NoSkin
+    {
+        skinned = cast(u32, index)
+    }
+
+    Swag.require(skinned != Swag.U32.Max)
+    var offset = Transform3.Identity
+    offset.position = {10, 0, 0}
+    scene.nodes[skinned].instances.add(Transform3.Identity)
+    scene.nodes[skinned].instances.add(offset)
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    let instances = world.instancesOf(skinned)
+    Swag.require(instances.count == 2)
+    let first  = world.deformationOf(instances[0].slot)
+    let second = world.deformationOf(instances[1].slot)
+    let joints = world.jointCount(instances[0])
+    Swag.require(joints == 19 and world.jointCount(instances[1]) == joints and first.joints != second.joints)
+    for element in joints * 3
+    {
+        Swag.require(world.deformation[first.joints + element] == world.deformation[second.joints + element])
+    }
+
+    let extent0 = world.boxes[instances[0].slot].extent
+    let extent1 = world.boxes[instances[1].slot].extent
+    Swag.require(extent0.x > 0 and Math.abs(extent0.x - extent1.x) < 0.001 and Math.abs(extent0.z - extent1.z) < 0.001)
+
+    let rig = AnimationRig.create(ref scene)
+    var pose = AnimationInstance.create(ref rig)
+    pose.bind(ref world)
+    pose.players.add(AnimationPlayer{clip: 0, time: 0.5})
+    pose.evaluate(ref world)
+    let moved0 = world.deformationOf(instances[0].slot)
+    let moved1 = world.deformationOf(instances[1].slot)
+    for element in joints * 3
+    {
+        Swag.require(world.deformation[moved0.joints + element] == world.deformation[moved1.joints + element])
+    }
+
+    let expected = world.transform(instances[0]).transformPoint({10, 0, 0})
+    let placed   = world.transform(instances[1]).transformPoint({0, 0, 0})
+    Swag.require((placed - expected).length() < 0.001)
+}

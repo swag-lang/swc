@@ -5,6 +5,9 @@ using Core, Core.Math, Core.Math.Geometry
 // A node index that names no node.
 private const NoNode = Swag.U32.Max
 
+// Marks a node without entries in the placements of a [[Prism.RenderWorld]].
+private const NoPlacement = Swag.U32.Max
+
 // Names an instance of a [[Prism.RenderWorld]]; the zero value names nothing.
 //
 // A handle stays valid until its instance is removed. The slot is then reused by a later
@@ -144,7 +147,8 @@ internal struct DrawItem
 // into one slot per instance, a mesh placed by a node, with its world transform, its normal
 // matrix and its world box, in separate arrays that culling and recording walk in order. The
 // world also keeps the local box of every mesh and primitive, so an instance can move without the
-// scene.
+// scene. A node with `EXT_mesh_gpu_instancing` instances places one instance per entry of
+// [[Prism.Node.instances]].
 //
 // Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
 // [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
@@ -183,8 +187,11 @@ struct RenderWorld
     targetFirst:    Array!{u32}             // First box of each mesh in `targetBoxes`, then their count.
     targetBoxes:    Array!{Bounds}          // Box of the position offsets of each morph target.
 
-    // Extraction state of the last extracted scene, indexed like its nodes.
-    nodeInstances: Array!{InstanceHandle}
+    // Extraction state of the last extracted scene, indexed like its nodes, except `placements`
+    // and `placementNodes`: the instances of each node that places a mesh, one per placement.
+    placements:     Array!{InstanceHandle}
+    placementNodes: Array!{u32}     // Node of each entry of `placements`.
+    nodePlacements: Array!{u32}     // First entry of each node in `placements`, or `NoPlacement`.
     nodeParents:   Array!{u32}
     nodeWorlds:    Array!{Matrix4x4}
     nodeReached:   Array!{bool}
@@ -195,8 +202,8 @@ impl RenderWorld
 {
     // Replaces the content of the world with the instances that `scene` places.
     //
-    // Every node that a root reaches and that places a mesh becomes one instance, whose handle
-    // [[Prism.RenderWorld.instanceOf]] returns.
+    // Every node that a root reaches and that places a mesh becomes one instance per placement,
+    // whose handles [[Prism.RenderWorld.instancesOf]] returns.
     mtd extract(scene: *const Scene)
     {
         .clear()
@@ -218,7 +225,12 @@ impl RenderWorld
 
         // Walk the hierarchy from the roots, parents before children.
         let nodeCount = scene.nodes.count
-        .nodeInstances.resize(nodeCount)
+        .nodePlacements.resize(nodeCount)
+        for ref first in .nodePlacements
+        {
+            deref first = NoPlacement
+        }
+
         .nodeParents.resize(nodeCount)
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
@@ -269,10 +281,7 @@ impl RenderWorld
             while not pending.isEmpty()
             {
                 let index = pending.popBack()
-                if .placeNode(scene, index)
-                {
-                    result += 1
-                }
+                result += .placeNode(scene, index)
 
                 pending.add(scene.nodes[index].children.toSlice())
             }
@@ -354,8 +363,32 @@ impl RenderWorld
     // Returns the number of live instances.
     mtd const instanceCount()->u64 => .liveCount
 
-    // Returns the instance that node `node` of the extracted scene places, or an invalid handle.
-    mtd const instanceOf(node: u32)->InstanceHandle => node < .nodeInstances.count ? .nodeInstances[node] : {}
+    // Returns the first instance that node `node` of the extracted scene places, or an invalid handle.
+    mtd const instanceOf(node: u32)->InstanceHandle
+    {
+        let instances = .instancesOf(node)
+        return instances.count ? instances[0] : {}
+    }
+
+    // Returns the instances that node `node` of the extracted scene places, one per placement:
+    // one per entry of [[Prism.Node.instances]], or one at the node. Empty for a node that places
+    // no mesh or that no root reaches.
+    mtd const instancesOf(node: u32)->[..] const InstanceHandle
+    {
+        if node >= .nodePlacements.count or .nodePlacements[node] == NoPlacement
+        {
+            return Swag.makeSlice(.placements.buffer, 0)
+        }
+
+        let first = .nodePlacements[node]
+        var last  = first + 1
+        while last < .placements.count and .placementNodes[last] == node
+        {
+            last += 1
+        }
+
+        return .placements[first until last]
+    }
 
     // Returns the world transform of the live instance `instance`, for row vectors.
     mtd const transform(instance: InstanceHandle)->Matrix4x4
@@ -399,7 +432,9 @@ impl RenderWorld
         .meshBoxes.clear()
         .meshFirst.clear()
         .primitiveBoxes.clear()
-        .nodeInstances.clear()
+        .placements.clear()
+        .placementNodes.clear()
+        .nodePlacements.clear()
         .nodeParents.clear()
         .nodeWorlds.clear()
         .nodeReached.clear()
@@ -450,9 +485,10 @@ internal impl RenderWorld
 
 private impl RenderWorld
 {
-    // Computes the world transform of node `index` from its parent's, and moves its instance.
-    // Returns whether the node places an instance.
-    mtd placeNode(scene: *const Scene, index: u32)->bool
+    // Computes the world transform of node `index` from its parent's, and moves its instances,
+    // each instance transform applying before the node's world transform. Returns the number of
+    // instances the node places.
+    mtd placeNode(scene: *const Scene, index: u32)->u64
     {
         let node   = ref scene.nodes[index]
         let parent = .nodeParents[index]
@@ -461,26 +497,44 @@ private impl RenderWorld
         .nodeWorlds[index] = world
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
-            return false
+            return 0
         }
 
-        let instance = .nodeInstances[index]
-        if .contains(instance)
+        let count = node.placementCount()
+        if .nodePlacements[index] == NoPlacement
         {
-            .place(instance.slot, world)
-        }
-        else
-        {
-            let jointCount  = node.skin < scene.skins.count and scene.meshes[node.mesh].isSkinned() ? scene.skins[node.skin].joints.count : 0
-            let weightCount = scene.meshes[node.mesh].targetCount()
-            .nodeInstances[index] = .addDeformed(node.mesh, world, cast(u32, jointCount), cast(u32, weightCount))
-            if jointCount or weightCount
+            .nodePlacements[index] = cast(u32, .placements.count)
+            for count
             {
-                .deformedNodes.add(index)
+                .placements.add({})
+                .placementNodes.add(index)
             }
         }
 
-        return true
+        // A skinned or morphed node deforms each of its placements: every one gets its own range
+        // of the deformation array, filled with the same pose.
+        let jointCount  = node.skin < scene.skins.count and scene.meshes[node.mesh].isSkinned() ? scene.skins[node.skin].joints.count : 0
+        let weightCount = scene.meshes[node.mesh].targetCount()
+        let first       = .nodePlacements[index]
+        for placement in count
+        {
+            let transform = node.instances.isEmpty() ? world : node.instances[placement].toMatrix4x4().multiplied(world)
+            let instance  = .placements[first + placement]
+            if .contains(instance)
+            {
+                .place(instance.slot, transform)
+            }
+            else
+            {
+                .placements[first + placement] = .addDeformed(node.mesh, transform, cast(u32, jointCount), cast(u32, weightCount))
+                if (jointCount or weightCount) and placement == 0
+                {
+                    .deformedNodes.add(index)
+                }
+            }
+        }
+
+        return count
     }
 
     // Sets the transform of slot `slot` and everything derived from it.

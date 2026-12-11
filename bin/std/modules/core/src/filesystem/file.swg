@@ -135,6 +135,26 @@ func open(fullName: string, mode: FileMode, access: FileAccess, share: FileShare
 // Opens an existing file for shared reading.
 func openRead(fullName: string)->FileStream fail => try open(fullName, .Open, .Read, .Read)
 
+// The host cannot reopen the regular file without following its path again.
+struct RegularFileAccessUnavailableError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+}
+
+// Opens an existing regular file for reading, sharing read, write and delete access on Windows.
+//
+// Symbolic links are followed. On Linux the target is inspected before it is opened for
+// reading, using procfs to reopen the same regular file without following a replacement path.
+// If procfs is unavailable, the call reports [[Core.File.RegularFileAccessUnavailableError]].
+// Other file types are rejected. The stream retains the opened object until it closes.
+func openReadRegular(fullName: string)->FileStream fail
+{
+    let handle = try openReadRegularNative(fullName)
+    var result: #returntype
+    result.open(fullName, handle, true, false, true)
+    return result
+}
+
 // Opens a read-only stream that releases the file between operations.
 //
 // Each read, seek, or size query reopens the path with read, write, and delete sharing. The

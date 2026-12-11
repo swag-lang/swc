@@ -170,3 +170,51 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
     owned = true
     return nativeFileHandle(descriptor)
 }
+
+internal func openReadRegularNative(fullName: string)->FileHandle fail
+{
+    let native = try Path.nativePath(fullName)
+    var reference: s32
+    for
+    {
+        reference = Linux.openat(Linux.AT_FDCWD, native.storage(), Linux.O_PATH | Linux.O_CLOEXEC)
+        if reference >= 0
+        {
+            break
+        }
+
+        let error = Linux.errno()
+        if error != Linux.EINTR
+        {
+            try Errors.failLinuxError(error, fullName)
+        }
+    }
+
+    defer discard Linux.close(reference)
+    let info = try nativeDescriptorInfo(reference, fullName)
+    if (info.st_mode & Linux.S_IFMT) != Linux.S_IFREG
+    {
+        fail Errors.BadParameterError{}
+    }
+
+    let descriptorPath = Format.toString("/proc/self/fd/%", reference)
+    for
+    {
+        let descriptor = Linux.openat(Linux.AT_FDCWD, descriptorPath.storage(), Linux.O_RDONLY | Linux.O_CLOEXEC | Linux.O_NONBLOCK)
+        if descriptor >= 0
+        {
+            return nativeFileHandle(descriptor)
+        }
+
+        let error = Linux.errno()
+        if error == Linux.ENOENT or error == Linux.ENOTDIR
+        {
+            fail RegularFileAccessUnavailableError{"opening a stable regular file requires procfs"}
+        }
+
+        if error != Linux.EINTR
+        {
+            try Errors.failLinuxError(error, fullName)
+        }
+    }
+}

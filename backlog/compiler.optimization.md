@@ -852,6 +852,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   enables `backend.math.unsafe`. Release leaves it disabled. The opted-in 1,048,579-element
   f32 dot product gains 2.28x paired median speedup across 21 Release trials. A cancellation
   fixture observes 1 in strict order and 64 with the opt-in on both Linux and Wine.
+- Evidence. AVX2 sign-extends 32-bit loads directly into the 64-bit wrapping sum lanes.
+  At 16,387 elements the loop gains 2.85x on Linux and 3.08x under Wine. Dispatch stays
+  scalar below 24 elements. At one and three elements the Linux dispatch adds about 0.6 ns.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
   Extend legal mixed-width loads and conversions where measured gains justify them.

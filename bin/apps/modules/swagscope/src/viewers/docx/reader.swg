@@ -43,6 +43,17 @@ private func bookmarkFragment(name: string)->String
     return Format.toString("docx-bookmark-%", name)
 }
 
+private struct TablePaintState
+{
+    styleId:      String
+    reader:       TablePaintReader
+    resolved:     TablePaint
+    tagCloseAt:   u64
+    rows:         u64
+    inProperties: bool
+    ready:        bool
+}
+
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
 private struct Reader
 {
@@ -89,6 +100,8 @@ private struct Reader
     pendingTablePageBreak:     bool
     pendingTableFootnoteCount: u64
     tableRowColumns:           [8]u8
+    tablePaint:                [8] TablePaintState
+    cellPaint:                 TablePaintReader
     skipMergedCell:            bool
     activeMergeRows:           [63]u64
     nextMergeRows:             [63]u64
@@ -335,6 +348,52 @@ private impl Reader
         }
     }
 
+    mtd startStyledTableRow()
+    {
+        if not .tableDepth or .tableDepth > 8
+        {
+            return
+        }
+
+        let table = ref .tablePaint[.tableDepth - 1]
+        if not table.ready
+        {
+            let id = table.styleId.count ? table.styleId : .styles.defaultTableId
+            if id.count
+            {
+                if let style = .styles.lookup(id, .Table)
+                {
+                    table.resolved = style.table
+                    .document.stylesSimplified = .document.stylesSimplified or style.limited
+                }
+                else
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+
+            table.resolved.overlay(ref table.reader.paint)
+            .document.stylesSimplified = .document.stylesSimplified or table.resolved.limited
+            let css = table.resolved.tableCss()
+            if css.count
+            {
+                .sectionHtml.insert(table.tagCloseAt, Format.toString(" style=\"%\"", css))
+            }
+
+            table.ready = true
+        }
+
+        table.rows += 1
+    }
+
+    mtd reopenStyledTable()
+    {
+        let table = ref .tablePaint[0]
+        let css   = table.resolved.tableCss()
+        .sectionHtml += css.count ? Format.toString("<table style=\"%\">", css) : String.from("<table>")
+        table.rows   = 0
+    }
+
     mtd closeCellTag()
     {
         if not .cellTagOpen
@@ -426,6 +485,13 @@ private impl Reader
         else if .cellVerticalMerge == 3
         {
             .document.tableMergesSimplified = true
+        }
+
+        if .tableDepth and .tableDepth <= 8
+        {
+            let table = ref .tablePaint[.tableDepth - 1]
+            table.resolved.appendCellCss(ref .cellStyle, ref .cellPaint.paint, table.rows > 1, .cellColumn > 0)
+            .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
         }
 
         if not .cellStyle.isEmpty()
@@ -1997,9 +2063,39 @@ private impl Reader
             }
 
             .tableDepth += 1
+            if .tableDepth <= 8
+            {
+                .tablePaint[.tableDepth - 1] = {tagCloseAt: .sectionHtml.count - 1}
+            }
+        }
+        else if token.isElement("tblPr") and .tableDepth and .tableDepth <= 8
+        {
+            let table = ref .tablePaint[.tableDepth - 1]
+            table.inProperties = not token.empty and not table.ready
+        }
+        else if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].inProperties
+        {
+            let table = ref .tablePaint[.tableDepth - 1]
+            if token.isElement("tblStyle")
+            {
+                let id = token.attribute("val") orelse ""
+                if id.count <= 256
+                {
+                    table.styleId = id
+                }
+                else
+                {
+                    .document.stylesSimplified = true
+                }
+            }
+            else
+            {
+                discard table.reader.start(token, "tblBorders")
+            }
         }
         else if token.isElement("tr")
         {
+            .startStyledTableRow()
             if .tableDepth and .tableDepth <= 8
             {
                 .tableRowColumns[.tableDepth - 1] = 0
@@ -2028,6 +2124,7 @@ private impl Reader
             .cellWidthSet      = false
             .cellAlignmentSet  = false
             .cellStyle.clear()
+            .cellPaint = {}
             if token.empty
             {
                 .closeCellTag()
@@ -2036,6 +2133,10 @@ private impl Reader
         else if token.isElement("tcPr")
         {
             .inCellProperties = not token.empty
+        }
+        else if .inCellProperties and .cellPaint.start(token, "tcBorders")
+        {
+            return
         }
         else if .inCellProperties and token.isElement("gridSpan")
         {
@@ -2353,6 +2454,22 @@ private impl Reader
                 .paragraphHasNumPr = false
             }
         }
+        else if .tableDepth and .tableDepth <= 8 and .tablePaint[.tableDepth - 1].inProperties
+        {
+            let table = ref .tablePaint[.tableDepth - 1]
+            if token.isElement("tblPr")
+            {
+                table.inProperties = false
+            }
+            else
+            {
+                table.reader.end(token, "tblBorders")
+            }
+        }
+        else if .inCellProperties and token.isElement("tcBorders")
+        {
+            .cellPaint.end(token, "tcBorders")
+        }
         else if token.isElement("tcPr")
         {
             .inCellProperties = false
@@ -2383,8 +2500,8 @@ private impl Reader
             {
                 .sectionHtml += "</table>"
                 .flushSectionWithFootnotes(.pendingTableFootnoteCount - .pageFootnoteCursor)
-                .document.html             += "<hr>"
-                .sectionHtml               += "<table>"
+                .document.html += "<hr>"
+                .reopenStyledTable()
                 .pendingTablePageBreak     = false
                 .pendingTableFootnoteCount = 0
             }

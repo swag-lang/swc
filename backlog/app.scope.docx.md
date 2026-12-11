@@ -44,15 +44,19 @@ and per-file state have shared viewer entries `app.scope.viewers.016` and `app.s
 
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
 
-- Evidence: simple and nested tables, bounded inline raster images, horizontal spans, authored
-  widths, vertical cell alignment and vertical merges across column spans are supported. Unmatched or
-  malformed vertical merges stay visible with a simplification notice. Borders, floating drawings,
-  text boxes, shapes, charts and embedded objects are not represented faithfully.
-- Next: add Word-authored cases for table borders and floating drawings; identify text boxes, shapes,
-  charts and embedded objects at their location instead of silently omitting them.
-- Done when: supported tables retain row/cell order, spans, widths and alignment, supported inline
-  and anchored drawings remain at their authored text location, and unsupported structures have a
-  visible local notice.
+- Evidence: Scope preserves nested tables, horizontal and vertical spans, authored widths, vertical
+  alignment, plain cell fills and solid borders from direct properties or unconditional table styles.
+  The ESIC reports use an inherited `TableGrid` in WG1 and directly colored borders in WG2. Wide
+  table fitting, competing shared edges, conditional styles, patterned shading, floating drawings,
+  text boxes, shapes, charts and embedded objects still differ from Writer.
+  [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
+  [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx).
+- Next: match Word’s shared-border precedence and conditional styling, then compare fitted wide
+  tables and anchored drawings. Identify omitted text boxes, shapes, charts and embedded objects at
+  their authored locations.
+- Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Supported
+  inline and anchored drawings remain at their authored text locations, and unsupported structures
+  have a visible local notice.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.005 — Inspect tracked DOCX changes beside the reading projection

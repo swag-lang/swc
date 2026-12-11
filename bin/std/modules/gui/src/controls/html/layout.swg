@@ -28,6 +28,7 @@ struct HtmlLayout
     root = HtmlNoNode
 
     viewport:       Math.Point
+    documentWidth:  f32
     documentHeight: f32
     pages:          Array!{HtmlPageSlice}
     deviceScale:    f32 = 1
@@ -1732,6 +1733,7 @@ impl HtmlLayout
         .placeOutOfFlow()
 
         let paintBounds = .computePaintBounds(.root)
+        .documentWidth  = Math.max(.viewport.x, Math.ceil(paintBounds.right()))
         .documentHeight = Math.max(contentHeight, paintBounds.bottom())
     }
 
@@ -1753,15 +1755,26 @@ impl HtmlLayout
             }
         }
 
-        for item in .boxes[box].items where item.box != HtmlNoNode
+        var inlineRight = result.right()
+        for ref item in .boxes[box].items
         {
-            let childBounds = .computePaintBounds(item.box)
-            if expands
+            if item.box != HtmlNoNode
             {
-                result.combine(childBounds)
+                let childBounds = .computePaintBounds(item.box)
+                if expands
+                {
+                    result.combine(childBounds)
+                }
+            }
+            else if expands and item.visible
+            {
+                inlineRight = Math.max(inlineRight, item.x + item.width)
             }
         }
 
+        // An unwrapped run can extend past its own border box without moving nearby boxes.
+        // Include its painted right edge independently of the box's used CSS width.
+        result.width = Math.max(result.width, inlineRight - result.x)
         .boxes[box].paintBounds = result
         return result
     }

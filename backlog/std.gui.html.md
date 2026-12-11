@@ -12,15 +12,19 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ## Entries
 
-### std.gui.html.001 — Make horizontal overflow reachable in flow layouts
+### std.gui.html.001 — Add horizontal scrolling to bounded overflow regions
 
-- Evidence: a fixed CSS viewport can pan during visual zoom, as `htmlview.viewport.swg` verifies.
-  Ordinary flow still disables the outer horizontal bar; nested overflow boxes track only
-  vertical offset. A wide preformatted line or table can be clipped past its reachable edge.
-- Next: add horizontal scroll geometry and input for bounded overflow boxes and give the outer
-  flow a content-width extent without changing the authored viewport used for CSS layout.
-- Done when: both a wide document and an `overflow-x: auto` region expose their right edge via
-  keyboard, wheel or scrollbar, and selection and hit testing follow the scrolled content.
+- Evidence: Scope can pan to the right edge of the original PostgreSQL 17.12 `CREATE TABLE`
+  and `CREATE INDEX` pages, as Chromium does on the same HTML and stylesheet. The outer
+  viewport tracks unwrapped inline runs and visible overflowing boxes independently of CSS
+  layout width. Regression tests cover keys, hit testing, selection, search, fragment links
+  and viewport resize. Bounded CSS regions track their vertical offset only.
+  [PostgreSQL 17.12 documentation package](https://deb.debian.org/debian/pool/main/p/postgresql-17/postgresql-doc-17_17.12-0+deb13u1_all.deb).
+- Next: add horizontal content extents and per-region offsets for bounded overflow, including
+  a horizontal thumb and input that targets the region under the pointer or focus.
+- Done when: an `overflow-x: auto` region can expose the right edge of wide text and tables,
+  `overflow-x: hidden` stays clipped, selection and links follow the region's scroll position,
+  and its scroll gestures preserve the outer document offset.
 
 ### std.gui.html.002 — Keep table row spans within their row group
 

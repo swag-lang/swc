@@ -23,7 +23,7 @@ struct HtmlPainter
     hasDocumentTransform:   bool
     transformOverflowClips: bool
     scrollY:                f32
-    pageSlotX:              f32
+    offsetX:                f32
     pageBottom:             f32
 
     // The link under the pointer and the theme colour it takes when painted.
@@ -1114,7 +1114,7 @@ impl HtmlPainter
 
                 let padTop    = item.ascent * 0.28
                 let padBottom = item.descent * 0.4
-                let rect      = Math.Rectangle{span.left + .pageSlotX, item.y - .scrollY - padTop, span.width,
+                let rect      = Math.Rectangle{span.left + .offsetX, item.y - .scrollY - padTop, span.width,
                                                item.ascent + item.descent + padTop + padBottom}
                 if not found
                 {
@@ -1593,7 +1593,7 @@ impl HtmlPainter
             }
         }
 
-        .paintBox(.layout.root, Math.Point{.pageSlotX, -.scrollY}, 1)
+        .paintBox(.layout.root, Math.Point{.offsetX, -.scrollY}, 1)
     }
 }
 
@@ -1608,7 +1608,7 @@ impl HtmlPainter
             return {}
         }
 
-        return .scrollBarAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .scrollBarAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     private mtd const scrollBarAtStackedChildren(box: u32, point: Math.Point, offset: Math.Point, positive: bool)->HtmlRegionScrollBar
@@ -1733,7 +1733,7 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        return .nodeAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .nodeAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     // Hit-tests one sign of positioned stacking levels from front to back.
@@ -1929,7 +1929,7 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        return .scrollableAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .scrollableAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     // Finds a scrollable box through one sign of positioned stacking levels, frontmost first.
@@ -2056,7 +2056,7 @@ impl HtmlPainter
         result.distance = Swag.F32.Max
         if .layout.root != HtmlNoNode and (.pageBottom <= .scrollY or .visible.contains(point))
         {
-            .textHitBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY}, ref result)
+            .textHitBox(.layout.root, point, Math.Point{.offsetX, -.scrollY}, ref result)
         }
 
         return result

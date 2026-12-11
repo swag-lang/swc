@@ -325,15 +325,42 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
     var target   = position.y
     switch evt.key
     {
-    case .Up where evt.modifiers == .None:                                target -= scroll.verticalScrollStep
-    case .Down where evt.modifiers == .None:                              target += scroll.verticalScrollStep
-    case .PageUp where evt.modifiers == .None:                            target -= page
-    case .PageDown where evt.modifiers == .None:                          target += page
-    case .Home where evt.modifiers == .None or evt.modifiers == .Control: target = 0
-    case .End where evt.modifiers == .None or evt.modifiers == .Control:  target = scroll.scrollableClientRect().height
-    case .Space where evt.modifiers == .None:                             target += page
-    case .Space where evt.modifiers == .Shift:                            target -= page
-    default: return false
+    case .Left, .Right where evt.modifiers == .None:
+        if scroll.flags.has(.DisableHorizontal) or scroll.scrollableClientRect().width <= viewport.width
+        {
+            return false
+        }
+
+        let delta = evt.key == .Left ? -scroll.horizontalScrollStep : scroll.horizontalScrollStep
+        scroll.setScrollPos(position.x + delta, position.y)
+        return true
+
+    case .Up where evt.modifiers == .None:
+        target -= scroll.verticalScrollStep
+
+    case .Down where evt.modifiers == .None:
+        target += scroll.verticalScrollStep
+
+    case .PageUp where evt.modifiers == .None:
+        target -= page
+
+    case .PageDown where evt.modifiers == .None:
+        target += page
+
+    case .Home where evt.modifiers == .None or evt.modifiers == .Control:
+        target = 0
+
+    case .End where evt.modifiers == .None or evt.modifiers == .Control:
+        target = scroll.scrollableClientRect().height
+
+    case .Space where evt.modifiers == .None:
+        target += page
+
+    case .Space where evt.modifiers == .Shift:
+        target -= page
+
+    default:
+        return false
     }
 
     scroll.setScrollPos(position.x, target)
@@ -433,13 +460,11 @@ internal impl HtmlView
             return .Ready
         }
 
-        let viewport  = .viewportSize()
         let sourceTop = .layout.pages.isEmpty() ? 0 : .layout.pages[.pageIndex].top
         let previous  = .readingPosition()
         .horizontalPagination = false
         .paginationStatus     = .Ready
-        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
-        .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+        .placeFlowDocument()
         .scroll.setScrollPos(0, sourceTop)
         if previous.isValid()
         {
@@ -847,34 +872,48 @@ internal impl HtmlView
 
             .horizontalPagination = false
             .paginationStatus     = .Unsupported
-            if not .scroll.flags.has(.DisableHorizontal) or .scroll.flags.has(.HideBars)
-            {
-                .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
-            }
-
-            .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+            .placeFlowDocument()
             .scroll.setScrollPos(0, sourceTop)
             if previous.isValid()
             {
                 discard .restoreReadingPosition(previous)
             }
 
-            .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
-            .canvas.invalidate()
             return
         }
 
-        // The canvas is one viewport tall whatever the document measures, and the paint applies
-        // the scroll offset itself. A window as tall as the document would be a window of a
-        // quarter of a million pixels, which is not a shape the surface geometry is built for.
+        .placeFlowDocument()
+    }
+
+    private mtd placeFlowDocument()
+    {
+        if .scroll.flags.has(.DisableHorizontal) != .embedded or .scroll.flags.has(.HideBars)
+        {
+            if .embedded
+            {
+                .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+            }
+            else
+            {
+                .scroll.updateFlags(remove: .DisableHorizontal | .HideBars)
+            }
+        }
+
+        // Keep the canvas viewport-sized. The document's overflow changes the scroll extent,
+        // while line breaking and percentage lengths still use the viewport.
+        let viewport      = .viewportSize()
         let laidOutHeight = Math.max(.layout.documentHeight, viewport.y)
         let height        = .embedded ? viewport.y : (.virtualSource and .virtualHeight > 0 ? .virtualHeight : laidOutHeight)
-        .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+        let width         = .embedded ? viewport.x : Math.max(.layout.documentWidth, viewport.x)
 
         // Updating the extent already clamps the viewport. Reapplying its position would
         // cancel an active glide every time streaming publishes another layout.
-        .scroll.setScrollSize(viewport.x, height)
-        .scroll.verticalScrollStep = Math.max(cast(f32, .documentStyle.bodyFontSize) * 3, 24)
+        .scroll.setScrollSize(width, height)
+        let display = .viewportSize()
+        .canvas.setPosition(Math.Rectangle{0, 0, display.x, display.y})
+        let step = Math.max(cast(f32, .documentStyle.bodyFontSize) * 3, 24)
+        .scroll.horizontalScrollStep = step
+        .scroll.verticalScrollStep   = step
         .canvas.invalidate()
     }
 
@@ -1038,7 +1077,7 @@ internal impl HtmlView
 
         // Rebuild already laid out this window. Only its virtual extent and origin changed;
         // neither needs a second text layout or a restart of the current scroll animation.
-        .scroll.setScrollSize(.viewportSize().x, .virtualHeight)
+        .scroll.setScrollSize(Math.max(.layout.documentWidth, .viewportSize().x), .virtualHeight)
         if requestedY < 0 or .scroll.scrollPosition().y != Math.round(targetY)
         {
             .scroll.setScrollPos(.scroll.scrollPosition().x, targetY)
@@ -1294,6 +1333,7 @@ internal impl HtmlView
         .searchStart = start
         .searchEnd   = start + text.count
         discard .scrollToNode(nodeIndex)
+        .revealSearchAcrossViewport()
         .canvas.invalidate()
         return true
     }
@@ -1414,12 +1454,15 @@ internal impl HtmlView
             return false
         }
 
-        // A node whose text lives in a line box is found more precisely through that line, so a
-        // match inside a long block scrolls to the line and not to the top of the block.
-        var top = .layout.constBox(box).rect.y
-        for item in .layout.constBox(box).items where item.node == node and item.visible
+        // Find the line a run or an inline fragment belongs to, rather than using the start of
+        // its containing block for navigation.
+        let rect = .layout.constBox(box).rect
+        var top  = rect.y
+        var left = rect.x
+        for item in .layout.constBox(box).items where item.node == node and (item.visible or item.kind == .OpenInline)
         {
-            top = item.y
+            top  = item.y
+            left = item.x
             break
         }
 
@@ -1470,7 +1513,14 @@ internal impl HtmlView
 
         let position = .scroll.scrollPosition()
         let origin   = .virtualSource ? .virtualOrigin : 0
-        .scroll.setScrollPos(position.x, Math.max(origin + top - clearance, 0))
+        let viewport = .viewportSize()
+        var x        = position.x
+        if useScrollMargin and (left < x or left >= x + viewport.x)
+        {
+            x = left
+        }
+
+        .scroll.setScrollPos(x, Math.max(origin + top - clearance, 0))
         .canvas.invalidate()
         return true
     }
@@ -1578,6 +1628,7 @@ internal impl HtmlView
                 .searchNode  = index
                 .searchStart = match
                 .searchEnd   = match + text.count
+                .revealSearchAcrossViewport()
                 .canvas.invalidate()
                 return true
             }
@@ -1656,12 +1707,41 @@ internal impl HtmlView
                 .searchNode  = cast(u32, index)
                 .searchStart = match
                 .searchEnd   = match + text.count
+                .revealSearchAcrossViewport()
                 .canvas.invalidate()
                 return true
             }
         }
 
         return false
+    }
+
+    private mtd revealSearchAcrossViewport()
+    {
+        let viewport = .viewportSize()
+        if .embedded or
+           .hasFixedViewport or
+           .horizontalPagination or
+           .layout.documentWidth <= viewport.x
+        {
+            return
+        }
+
+        var bounds: Math.Rectangle
+        if not .painter().searchMatchRect(ref bounds)
+        {
+            return
+        }
+
+        let position = .scroll.scrollPosition()
+        if bounds.x < 0 or bounds.width >= viewport.x
+        {
+            .scroll.setScrollPos(position.x + bounds.x, position.y)
+        }
+        else if bounds.right() > viewport.x
+        {
+            .scroll.setScrollPos(position.x + bounds.right() - viewport.x, position.y)
+        }
     }
 
     // Clears the current match when an embedding document starts another search.
@@ -1915,8 +1995,13 @@ internal impl HtmlView
         result.documentTransform    = .fixedViewportTransform()
         result.hasDocumentTransform = .hasFixedViewport
         result.scrollY              = .hasFixedViewport ? 0 : (.horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0))
-        result.pageSlotX            = .horizontalPagination ? cast(f32, .pageIndex) * .viewportSize().x - .scroll.scrollPosition().x : 0
-        result.visible              = .scroll.view.paddedClientRect()
+        result.offsetX              = .hasFixedViewport ? 0 : -.scroll.scrollPosition().x
+        if .horizontalPagination
+        {
+            result.offsetX += cast(f32, .pageIndex) * .viewportSize().x
+        }
+
+        result.visible = .scroll.view.paddedClientRect()
         if .hasFixedViewport
         {
             result.visible = result.documentTransform.inverse().transformBounds(result.visible)
@@ -2120,7 +2205,7 @@ internal impl HtmlView
         .hasFixedViewport   = false
         .fixedViewportZoom  = 100
         .fixedResizePending = false
-        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+        .scroll.setScrollPos(0, .scroll.scrollPosition().y)
         .rebuild()
         .invalidate()
     }
@@ -2244,7 +2329,8 @@ internal impl HtmlView
                 return
             }
 
-            if target.virtualSource and
+            if newPosition.y != oldPosition.y and
+               target.virtualSource and
                target.virtualHeight > 0 and
                target.fileSize > target.virtualContentStart
             {

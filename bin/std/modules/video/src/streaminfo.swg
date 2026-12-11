@@ -24,6 +24,34 @@ struct AvcColorDescription
     }
 }
 
+private const MaxRetainedIsoBmffBrands = 16_u64
+
+// File-type declaration from the ISO-BMFF `ftyp` box.
+//
+// Brand codes keep the four original bytes as big-endian integers. The first sixteen
+// compatible brands are retained in the order in which they appear.
+struct IsoBmffFileType
+{
+    public
+    {
+        present:              bool     // Whether a well-formed file-type declaration was read.
+        majorBrand:           u32      // FourCC of the file's major brand.
+        minorVersion:         u32      // Revision of the major brand as declared by the file.
+        compatibleBrandCount: u64      // Total compatible brands declared in the box.
+    }
+
+    internal compatibleBrands: [MaxRetainedIsoBmffBrands] u32
+}
+
+impl IsoBmffFileType
+{
+    // Returns how many compatible brands were retained for inspection.
+    mtd const retainedBrandCount()->u64 => Math.min(.compatibleBrandCount, MaxRetainedIsoBmffBrands)
+
+    // Returns a retained compatible brand in source order, or zero outside that range.
+    mtd const compatibleBrand(index: u64)->u32 => index < .retainedBrandCount() ? .compatibleBrands[index] : 0
+}
+
 // Describes the video stream a codec opened or is about to write.
 //
 // It is what a decoder reports from the header of a stream, and what an encoder is handed
@@ -52,7 +80,8 @@ struct StreamInfo
 
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
 
-        avcColor: AvcColorDescription     // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
+        avcColor:        AvcColorDescription     // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
+        isoBmffFileType: IsoBmffFileType         // File-type declaration when the ISO-BMFF source supplies one.
 
         frameRate: FrameRate     // Exact playback rate.
 

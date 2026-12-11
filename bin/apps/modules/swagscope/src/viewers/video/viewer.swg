@@ -434,6 +434,70 @@ private impl Panel
     }
 }
 
+private func isoBmffBrandText(id: u32, quotePadding = false)->String
+{
+    var brand: String
+    for index in 4
+    {
+        let byte = cast(u8, (id >> cast(u32, (3 - index) * 8)) & 0xFF)
+        if byte < 0x20 or byte >= 0x7F
+        {
+            return Format.toString("0x%{X08}", id)
+        }
+
+        brand.append(cast(rune, byte))
+    }
+
+    if quotePadding and (brand.toString()[0] == ' '_u8 or brand.toString()[3] == ' '_u8)
+    {
+        return Format.toString("“%”", brand)
+    }
+
+    return brand
+}
+
+private func describeIsoBmffFileType(sheet: *InfoSheet, fileType: IsoBmffFileType)
+{
+    if not fileType.present
+    {
+        return
+    }
+
+    let strings = texts()
+    let version = Format.toString("%", fileType.minorVersion)
+    sheet.addSection(strings.ui_IsoBmffFileType)
+    sheet.addReading(strings.ui_IsoBmffMajorBrand, isoBmffBrandText(fileType.majorBrand, quotePadding: true), copyValue: isoBmffBrandText(fileType.majorBrand))
+    sheet.addReading(strings.ui_IsoBmffMinorVersion, version, copyValue: version)
+
+    let retained = fileType.retainedBrandCount()
+    if not retained
+    {
+        sheet.addReading(strings.ui_IsoBmffBrands, strings.ui_IsoBmffNoBrands, mono: false)
+        return
+    }
+
+    var brands: String
+    var copy:   String
+    for index in retained
+    {
+        if index
+        {
+            brands += " · "
+            copy   += "\n"
+        }
+
+        let brand = fileType.compatibleBrand(index)
+        brands += isoBmffBrandText(brand, quotePadding: true)
+        copy   += isoBmffBrandText(brand)
+    }
+
+    sheet.addReading(strings.ui_IsoBmffBrands, brands, copyValue: copy)
+    if retained < fileType.compatibleBrandCount
+    {
+        sheet.addNote(Format.toString(strings.ui_IsoBmffBrandsOmitted, fileType.compatibleBrandCount - retained))
+    }
+}
+
 private func avcColorCodeText(code: u8, name: string)->String
 {
     let strings = texts()
@@ -456,7 +520,10 @@ impl Panel
     {
         .information.describe(sheet)
 
-        let color = .video.streamInfo().avcColor
+        let info = .video.streamInfo()
+        describeIsoBmffFileType(sheet, info.isoBmffFileType)
+
+        let color = info.avcColor
         if color.range == .Unspecified
         {
             return

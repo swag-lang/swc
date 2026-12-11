@@ -51,7 +51,7 @@ func minMaxS64(values: [*] const s64, count: u64, low, high: s64)->u64
         }
     }
 
-    return cast(u64, minimum) ^ cast(u64, maximum)
+    return cast #wrap (u64, minimum) ^ cast #wrap (u64, maximum)
 }
 
 #[Swag.NoInline]
@@ -102,7 +102,7 @@ func largerS64(a, b: s64)->s64 => a > b ? a : b
 
                     Swag.require(minS64(values.buffer + offset, count, low) == minimum)
                     Swag.require(maxS64(values.buffer + offset, count, high) == maximum)
-                    Swag.require(minMaxS64(values.buffer + offset, count, low, high) == (cast(u64, minimum) ^ cast(u64, maximum)))
+                    Swag.require(minMaxS64(values.buffer + offset, count, low, high) == (cast #wrap (u64, minimum) ^ cast #wrap (u64, maximum)))
                 }
             }
         }

@@ -267,6 +267,7 @@ internal struct Layout
     hasFragments:     bool
     movieTimescale:   u32
     unsupportedCodec: u32
+    fileType:         IsoBmffFileType
 }
 
 // Skips the version and flags shared by every full box and returns the version.
@@ -369,6 +370,30 @@ private func describeId(id: u32)->String
         result.append(value >= 0x20 and value < 0x7F ? cast(rune, value) : '?'_rune)
     }
 
+    return result
+}
+
+// Reads the file-type payload without allowing a diagnostic to change track selection.
+internal func readFileType(source: *ByteSource, end: u64)->IsoBmffFileType fail
+{
+    const FixedBytes = 8_u64
+    const BrandBytes = 4_u64
+    let start = source.position()
+    var result: #returntype
+    if start > end or end - start < FixedBytes or (end - start - FixedBytes) % BrandBytes != 0
+    {
+        return result
+    }
+
+    result.majorBrand           = try source.readBigEndian!{u32}()
+    result.minorVersion         = try source.readBigEndian!{u32}()
+    result.compatibleBrandCount = (end - start - FixedBytes) / BrandBytes
+    for index in result.retainedBrandCount()
+    {
+        result.compatibleBrands[index] = try source.readBigEndian!{u32}()
+    }
+
+    result.present = true
     return result
 }
 
@@ -480,6 +505,12 @@ impl Layout
 
             switch box.kind
             {
+            case FileTypeId:
+                if not .fileType.present
+                {
+                    .fileType = catch readFileType(source, box.end) orelse {}
+                }
+
             case MovieId:
                 .hasMovie = true
                 try .parseMovie(source, box.end)
@@ -2023,6 +2054,7 @@ impl IDecoder for Decoder
     {
         var layout: Layout
         try layout.parse(source)
+        .info.isoBmffFileType = layout.fileType
         var frames: Array!{FrameEntry}
         var times:  Array!{s64}
         var presentationEndTime = Swag.S64.Min

@@ -17,10 +17,17 @@ Reading and inspecting OpenDocument text documents.
 ### app.scope.odt.002 — Connect ODT notes, comments and revisions to source ranges
 
 - Evidence: `Odt.Reader` flattens bounded note and comment text into labels and skips tracked
-  changes. [LibreOffice's review guide](https://help.libreoffice.org/latest/en-US/text/shared/guide/redlining.html)
-  documents displaying saved changes with attribution.
-- Next: preserve note kind, comment author and anchors, then add a review fixture with
-  insertions/deletions and separately distinguish original and current text projections.
+  changes. In the French ministry's Base guide, notes 1 and 2 belong to cells C1 and A6 of
+  `conversions_critères`. Writer keeps their numeric markers in the table and places their
+  bodies below it on page 18. Scope joins each citation directly to its body within the cell
+  (for example, `[Footnote: 1Si un critère…]`). At 96 dpi the A6 row measures 26 px in Writer
+  and 104 px in Scope. Writer also supports displaying saved changes with attribution.
+  [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt)
+  [Writer review guide](https://help.libreoffice.org/latest/en-US/text/shared/guide/redlining.html).
+- Next: preserve note IDs, kind, citations and separate bodies, including references in table
+  headers or cells. Keep the Base guide's cells to their authored marker and provide two-way
+  navigation to the separate body. Preserve comment authors and anchors and add review cases
+  with tracked insertions and deletions and separate original and current text projections.
 - Done when: footnotes, endnotes and comments have stable markers and reference return; their
   text and authors stay inspectable; the current text and saved changes can be reviewed in place.
 - Related: app.scope.docx.003, app.scope.docx.005
@@ -35,14 +42,22 @@ Reading and inspecting OpenDocument text documents.
   its 1.386 cm indent. Scope reads simple embedded MathML with indices and exponents when the
   cached preview is unavailable, including sulfate in the Math guide’s introduction. Writer also
   renders the fraction with a radical and the matrix in that example. Other embedded objects and
-  parts of the Draw guide’s vector illustration remain unavailable.
+  parts of the Draw guide’s vector illustration remain unavailable. In `conversions_critères`
+  on page 18 of the Base guide, Writer paints A6's black text highlight with a light foreground.
+  Scope paints it with a dark foreground. Writer shows the authored `#B2B2B2` fill in the blank
+  A7-style cells below. Scope draws black bars over that fill where the empty paragraphs have a
+  black text highlight.
   [Extensions guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/6.3/libo_extensions_6.3.odt)
   [Draw guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_draw_version_7.2.odt)
   [General guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt)
-  [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt).
+  [Math guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_math_ecrire_une_formule_7.2.odt)
+  [Base guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/7.2/odt/libo_base_version_72-mode_d_emploi.odt).
 - Next: cover repeat-and-merge combinations, repeated headings, inherited columns and
   paragraph-anchored shapes with wrapping text. Compare rendered fractions, radicals and matrices
-  with the introductory Math guide examples.
+  with the introductory Math guide examples. Keep paragraph text highlights separate from
+  cell fills and use a readable automatic foreground over the authored highlight.
 - Done when: cell geometry, repeated headings and drawing bounds follow the source, nested content
-  stays in reading order and unsupported objects receive an explicit local marker.
+  stays in reading order and unsupported objects receive an explicit local marker. The Base guide's
+  A6 label stays legible on its black highlight and adjacent blank A7-style cells retain the gray
+  fill without painting a highlight where there is no text.
 - Related: app.scope.odg.001, app.scope.viewers.009

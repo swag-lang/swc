@@ -73,18 +73,25 @@ func reportArchive(image: *BinaryImage, report: *Report)
         {
             report.derived(texts.ar_LongNames, stored)
         }
-        else if image.u16At(dataAt) == 0 and image.u16At(dataAt + 2) == 0xFFFF
+        else if size >= PeFileHeaderSize and image.has(dataAt, PeFileHeaderSize)
         {
-            reportArImportMember(image, report, dataAt)
-            imports += 1
-        }
-        else if isCoffObject(image) or image.has(dataAt, PeFileHeaderSize)
-        {
-            let machine = image.u16At(dataAt)
-            report.hexField(dataAt, 2, "Machine", cast(u64, machine), peMachineName(machine))
-            report.numField(dataAt + 2, 2, "NumberOfSections", cast(u64, image.u16At(dataAt + 2)))
-            report.numField(dataAt + 12, 4, "NumberOfSymbols", cast(u64, image.u32At(dataAt + 12)))
-            objects += 1
+            let available = Math.min(size, image.bytes.count - dataAt)
+            var member: BinaryImage
+            member.bytes    = image.bytes[dataAt until dataAt + available]
+            member.fileSize = size
+            if member.u16At(0) == 0 and member.u16At(2) == 0xFFFF and member.u16At(4) == 0
+            {
+                reportArImportMember(ref member, report, dataAt)
+                imports += 1
+            }
+            else if isCoffObject(ref member)
+            {
+                let machine = member.u16At(0)
+                report.hexField(dataAt, 2, "Machine", cast(u64, machine), peMachineName(machine))
+                report.numField(dataAt + 2, 2, "NumberOfSections", cast(u64, member.u16At(2)))
+                report.numField(dataAt + 12, 4, "NumberOfSymbols", cast(u64, member.u32At(12)))
+                objects += 1
+            }
         }
 
         report.endGroup()
@@ -171,27 +178,50 @@ private func reportArLinkerMember(image: *BinaryImage, report: *Report, at, size
     report.endGroup()
 }
 
-// Adds one short import record, the member form a linker turns into a thunk rather than into code.
-private func reportArImportMember(image: *BinaryImage, report: *Report, at: u64)
+// Reads a short import from the member while keeping the field offsets relative to the file.
+private func reportArImportMember(member: *BinaryImage, report: *Report, at: u64)
 {
-    let texts   = texts()
-    let machine = image.u16At(at + 6)
-    let ordinal = image.u16At(at + 16)
-    let flags   = image.u16At(at + 18)
-    let symbol  = image.cstringAt(at + 20)
-    let library = image.cstringAt(at + 20 + symbol.length + 1)
-    let stamp   = epochText(cast(u64, image.u32At(at + 8)))
-    let origin  = Format.toString(texts.ar_ImportDll, library)
+    let texts     = texts()
+    let machine   = member.u16At(6)
+    let ordinal   = member.u16At(16)
+    let flags     = member.u16At(18)
+    let size      = cast(u64, member.u32At(12))
+    let end       = Math.min(PeFileHeaderSize + size, member.bytes.count)
+    let symbol    = arImportName(member, PeFileHeaderSize, end)
+    let libraryAt = PeFileHeaderSize + symbol.length + 1
+    let library   = symbol.length ? arImportName(member, libraryAt, end) : String{}
+    let stamp     = epochText(cast(u64, member.u32At(8)))
+    let origin    = library.length ? Format.toString(texts.ar_ImportDll, library) : String{}
 
-    report.beginGroup(texts.ar_Import, symbol, origin, offset: at, length: 20)
+    report.beginGroup(texts.ar_Import, symbol, origin, offset: at, length: PeFileHeaderSize)
     report.hexField(at + 6, 2, "Machine", cast(u64, machine), peMachineName(machine))
     report.field(at + 8, 4, "TimeDateStamp", stamp)
-    report.sizeField(at + 12, 4, "SizeOfData", cast(u64, image.u32At(at + 12)))
+    report.sizeField(at + 12, 4, "SizeOfData", size)
     report.numField(at + 16, 2, "OrdinalOrHint", cast(u64, ordinal))
     report.hexField(at + 18, 2, "Type", cast(u64, flags), arImportTypeName(flags))
-    report.field(at + 20, symbol.length + 1, texts.fld_Symbol, symbol)
-    report.field(at + 20 + symbol.length + 1, library.length + 1, texts.fld_Library, library)
+    if symbol.length
+    {
+        report.field(at + PeFileHeaderSize, symbol.length + 1, texts.fld_Symbol, symbol)
+    }
+
+    if library.length
+    {
+        report.field(at + libraryAt, library.length + 1, texts.ar_ImportDll, library)
+    }
+
     report.endGroup()
+}
+
+private func arImportName(member: *BinaryImage, at, end: u64)->String
+{
+    if at >= end
+    {
+        return {}
+    }
+
+    let name = member.cstringAt(at, Math.min(end - at, 512_u64))
+    let nul  = at + name.length
+    return nul < end and member.u8At(nul) == 0 ? name : String{}
 }
 
 // Returns what a linker is being asked to generate for one imported symbol.

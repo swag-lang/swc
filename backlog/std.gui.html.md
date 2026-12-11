@@ -417,3 +417,19 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   browser behavior for focus, pointer and keyboard activation. Expanding embedded details
   reveals the full content and preserves the outer reader's scroll anchor.
 - Related: std.gui.html.036
+
+### std.gui.html.039 — Place inline floats on the active line
+
+- Evidence: the original Sphinx 8.1.3 Logging and Project API pages use
+  `.viewcode-link { float: right }` for their `[source]` links. Chromium puts the link on
+  the same line as `getLogger`, `SphinxLoggerAdapter`, `warning`, and `doc2path`. Scope
+  puts those links one line below. Chromium already drops the link for the longer
+  `Project` signature when the two cannot share the line.
+  [Sphinx 8.1.3 manual, `extdev/logging.html` and `extdev/projectapi.html`](https://deb.debian.org/debian/pool/main/s/sphinx/sphinx-doc_8.1.3-5_all.deb)
+- Next: preserve an inline float's position in the sequence of runs. Place it beside the
+  active line when the laid-out text, float margins, and existing exclusions leave room.
+  Keep the existing block-float behavior and preserve `clear`, source order, and link hit
+  targets.
+  [CSS 2.2 float placement](https://www.w3.org/TR/CSS22/visuren.html#float-position)
+- Done when: the original short signatures match Chromium's single-line placement and the
+  longer signatures and narrow viewports move the float to a later line without overlap.

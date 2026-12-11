@@ -403,6 +403,90 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(Utf8.contains(doc.report.summary.toSlice(), "1 member"))
 }
 
+func appendArFixture(bytes: *Array!{u8}, name: string, payload: [..] const u8)->u64
+{
+    Swag.require(name.count <= 16)
+    let at = bytes.count
+    let dataAt = at + 60
+    bytes.resize(dataAt)
+    for index in at until dataAt
+    {
+        bytes[index] = ' '
+    }
+
+    pokeText(bytes, at, name)
+    pokeText(bytes, at + 40, "100644")
+    pokeText(bytes, at + 48, Format.toString("%", payload.count))
+    pokeText(bytes, at + 58, "`\n")
+    bytes.add(payload)
+    if payload.count & 1
+    {
+        bytes.add('\n'_u8)
+    }
+
+    return dataAt
+}
+
+// AR object fields use the member range. Non-object bytes and a neighboring header provide no COFF facts.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add("!<arch>\n")
+    let markerAt = appendArFixture(ref bytes, "debian-binary", "2.0\n")
+
+    var object: Array!{u8}
+    object.resize(60)
+    poke(ref object, 0, 0x8664, 2)
+    poke(ref object, 2, 1, 2)
+    poke(ref object, 12, 2, 4)
+    let objectAt = appendArFixture(ref bytes, "member.obj", object.toSlice())
+
+    var import: Array!{u8}
+    import.resize(20)
+    poke(ref import, 2, 0xFFFF, 2)
+    poke(ref import, 6, 0x8664, 2)
+    poke(ref import, 12, 18, 4)
+    import.add("sample\0sample.dll\0")
+    let importAt = appendArFixture(ref bytes, "sample.imp", import.toSlice())
+
+    // The symbol fits while the unterminated DLL name ends at this member's boundary.
+    import.resize(20)
+    import.add("symbol\0clipped")
+    let clippedAt = appendArFixture(ref bytes, "clipped.imp", import.toSlice())
+    discard appendArFixture(ref bytes, "control.tar.xz", "compressed data")
+
+    let fileName = writeFixture("archive-member-coff", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName) and doc.kind == .Archive)
+    let marker = unwrap findRow(ref doc.report, "debian-binary")
+    Swag.require(marker.offset == markerAt and marker.length == 4)
+    Swag.require(findRow(ref doc.report, "control.tar.xz") != null)
+    let sections = unwrap findRow(ref doc.report, "NumberOfSections")
+    let symbols  = unwrap findRow(ref doc.report, "NumberOfSymbols")
+    Swag.require(sections.offset == objectAt + 2 and symbols.offset == objectAt + 12)
+
+    var machineRows: u64
+    var libraryRows: u64
+    for row in doc.report.rows
+    {
+        if row.label == "Machine"
+        {
+            Swag.require(row.offset == objectAt or row.offset == importAt + 6 or row.offset == clippedAt + 6)
+            machineRows += 1
+        }
+
+        if row.label == Binary.texts().ar_ImportDll
+        {
+            Swag.require(row.offset == importAt + 27 and row.value == "sample.dll")
+            libraryRows += 1
+        }
+    }
+
+    Swag.require(machineRows == 3 and libraryRows == 1)
+}
+
 // A container written by the standard writer is read back through its own reader.
 #test
 {

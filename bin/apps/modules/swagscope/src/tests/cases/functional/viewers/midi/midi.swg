@@ -198,10 +198,13 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(result.view != null and result.commands == null and result.info != null)
 
     let viewer = assume cast(*Midi.Panel, result.view)
+    let progress = unwrap result.readLoadingProgress
 
     // While the score loads there is no roll yet: the information sheet says nothing of it, and
     // the lens offers the zoom of the roll disabled.
     Swag.require(viewer.load.isPending())
+    let opening = progress()
+    Swag.require(opening.phase == .IndexingDocument and opening.percent == -1)
     viewer.describeInformation(InfoSheet.create(ref host.root))
     var pending: Lens.Results
     var pendingEntries = Viewer.LensEntries.create(ref pending, "MIDI", host.theme)
@@ -216,6 +219,8 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(zoomRows == 1)
 
     completeViewerBackgroundLoad(ref host, ref viewer.load)
+    let idle = progress()
+    Swag.require(idle.phase == .Opening and idle.percent == -1)
     Swag.require(result.info.preferredSize.x == Viewer.InfoOptionsWidth + Viewer.ZoomSlotWidth)
     Swag.require(Utf8.contains(viewer.details.toSlice(), "7 notes"))
     viewer.dockStyle = .Center

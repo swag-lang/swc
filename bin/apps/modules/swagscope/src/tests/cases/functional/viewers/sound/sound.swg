@@ -11,6 +11,30 @@ const TinyWav: [48] u8 = [
     0x01, 0x00, 0x08, 0x00, 0x64, 0x61, 0x74, 0x61,
     0x04, 0x00, 0x00, 0x00, 0x00, 0x80, 0xFF, 0x80]
 
+func requireSoundSeekLensMatchesButtons(view: *Sound.Panel, theme: *Theme)
+{
+    var results = Testing.lensResults("Sound")
+    var entries = Viewer.LensEntries.create(ref results, "Sound", theme)
+    view.describeLens(ref entries)
+    var foundBackward = false
+    var foundForward  = false
+    for ref entry in results.sections[0]!.entries
+    {
+        if entry.title == appStrings().cmd_SeekBackward
+        {
+            Swag.require(entry.disabled == not view.backwardButton.isEnabled())
+            foundBackward = true
+        }
+        else if entry.title == appStrings().cmd_SeekForward
+        {
+            Swag.require(entry.disabled == not view.forwardButton.isEnabled())
+            foundForward = true
+        }
+    }
+
+    Swag.require(foundBackward and foundForward)
+}
+
 // Builds a 16-bit mono WAV whose loudness moves the way real material does, so the picture the
 // plot is judged on shows what the plot is for: bursts that decay, a transient above the body of
 // each one, and silences between them.
@@ -153,10 +177,12 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     Swag.require(result.commands != null and result.isLoading != null and result.needsLoadingOverlay != null)
     let view = assume cast(*Sound.Panel, result.view)
     Swag.require(result.isLoading() and result.needsLoadingOverlay())
+    requireSoundSeekLensMatchesButtons(view, host.theme)
     waitForSoundOpen(ref host, view)
     Swag.require(not result.needsLoadingOverlay())
     Swag.require(view.engineReady and view.playButton.isEnabled())
     Swag.require(view.backwardButton.icon.isValid() and view.forwardButton.icon.isValid())
+    requireSoundSeekLensMatchesButtons(view, host.theme)
     Swag.require(view.muteButton.icon.isValid() and view.muteButton.flags.has(.Toggle))
     Swag.require(not view.sound.isDataPreloaded())
     Swag.require(view.waveform.samples.count == 4)

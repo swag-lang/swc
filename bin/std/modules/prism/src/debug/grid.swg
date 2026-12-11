@@ -6,10 +6,10 @@ using Core, Core.Math
 /*
 How the reference grid of a viewer looks.
 
-The grid lies on the horizontal plane at `height` and reaches the horizon. Minor lines are
-`cellSize` apart, and every `majorEvery` cells a major line is drawn. Lines fade out where they
-would crowd closer than a few pixels apart, so the coarser lines carry on alone into the distance
-and at a wide zoom. The line along X, where Z is zero, and the line along Z, where X is zero, are
+The grid lies on the horizontal plane at `height` and fades out sixty camera heights away, at
+least four major cells. Minor lines are `cellSize` apart, and every `majorEvery` cells a major
+line is drawn. Lines fade out where they would crowd closer than a few pixels apart, so the
+coarser lines carry on alone into the distance and at a wide zoom. The line along X, where Z is zero, and the line along Z, where X is zero, are
 drawn in their axis colors.
 */
 struct GridSettings
@@ -42,40 +42,25 @@ impl GridSettings
     }
 }
 
-// Constants of the grid shaders, in std140 layout.
-#[Swag.NoDoc]
-struct GridUniforms
-{
-    viewProjection:        Matrix4x4
-    inverseViewProjection: Matrix4x4
-    eye:                   Vector4     // Camera position, fade distance in W.
-    plane:                 Vector4     // Height, cell size, cells per major cell, exposure.
-    minorColor:            Vector4
-    majorColor:            Vector4
-    axisXColor:            Vector4
-    axisZColor:            Vector4
-}
-
 /*
-Draws the reference grid of [[Prism.DebugDraw.GridSettings]] as an overlay of a frame.
+Writes the reference grid of [[Prism.DebugDraw.GridSettings]] as lines, an emitter of a
+[[Prism.DebugDraw.Overlay]].
 
-One triangle covers the target. Its fragments find the ground plane behind them, blend over the
-scene with premultiplied alpha, and write no depth. The owner changes the settings with `set`
-from any thread while a view draws the overlay on its own; a hidden grid records nothing.
+Each frame, the grid writes the lines of three levels around the camera: the minor cells, the
+major cells, and cells as many times larger again. A level reaches as far as its lines stay a few
+pixels apart, and fades out on the way: its records carry that distance in their style. Lines a
+coarser level draws are left to it, and the two axis lines carry the fade of the whole grid. The
+owner changes the settings with `set` from any thread; a hidden grid writes nothing.
 */
 #[Swag.NoCopy]
-struct GridOverlay
+struct Grid
 {
     mutex:    Swag.Mutex
     settings: GridSettings
-    pipeline: PipelineHandle
 }
 
-impl GridOverlay
+impl Grid
 {
-    private const VertexShader   = #include("shaders/grid.vert")
-    private const FragmentShader = #include("shaders/grid.frag")
-
     // Changes what the next frames draw.
     mtd set(settings: GridSettings)
     {
@@ -91,67 +76,126 @@ impl GridOverlay
     }
 }
 
-impl IRenderOverlay for GridOverlay
+impl IEmitter for Grid
 {
-    mtd impl prepare(device: IDevice) fail
-    {
-        if .pipeline.isValid()
-        {
-            return
-        }
-
-        let blocks: [1] string = ["Grid"]
-        let desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
-                                uniformBlocks: blocks,
-                                cullMode: .None,
-                                depthWrite: false,
-                                blend: .Alpha}
-        .pipeline = try device.createPipeline(desc)
-    }
-
-    mtd impl record(context: *const OverlayContext, commands: *CommandList)
+    mtd impl emit(context: *const OverlayContext, writer: *Writer)
     {
         let settings = .get()
-        if not settings.visible or not .pipeline.isValid()
+        if settings.visible
         {
-            return
+            writeGrid(writer, settings, context)
         }
-
-        // The grid colors are meant as they are seen, so they skip the exposure of the scene.
-        commands.setPipeline(.pipeline)
-        commands.setUniforms(0, gridUniforms(settings, context.viewProjection, context.eye))
-        commands.draw(3)
-    }
-
-    mtd impl release(device: IDevice)
-    {
-        device.destroyPipeline(.pipeline)
-        .pipeline = {}
     }
 }
 
 // Distance at which the grid has faded out, in heights of the camera above the plane.
 const GridFadeHeights: f32 = 60
 
-// Fills the grid constants for one frame.
-//
-// `exposure` is the scale the scene color is pre-exposed by; the grid divides it out so its
-// colors reach the display as given.
-func gridUniforms(settings: GridSettings, viewProjection: Matrix4x4, eye: Vector3, exposure: f32 = 1)->GridUniforms
+// Pixels between the lines of a level where it has faded out.
+const GridMinSpacing: f32 = 3
+
+// Most lines of one level along one axis.
+const GridMaxLines = 2048_u32
+
+// Writes the lines of the grid of `settings` seen from `context` with `writer`.
+func writeGrid(writer: *Writer, settings: GridSettings, context: *const OverlayContext)
 {
     let valid  = settings.sanitized()
-    let major  = valid.cellSize * cast(f32, valid.majorEvery)
+    let eye    = context.eye
     let height = Math.abs(eye.y - valid.height)
+    let major  = valid.cellSize * cast(f32, valid.majorEvery)
     let fade   = Math.max(height * GridFadeHeights, major * 4)
 
-    var result: #returntype
-    result.viewProjection        = viewProjection
-    result.inverseViewProjection = viewProjection.inverted()
-    result.eye                   = {eye.x, eye.y, eye.z, fade}
-    result.plane                 = {valid.height, valid.cellSize, cast(f32, valid.majorEvery), exposure}
-    result.minorColor            = valid.minorColor
-    result.majorColor            = valid.majorColor
-    result.axisXColor            = valid.axisXColor
-    result.axisZColor            = valid.axisZColor
-    return result
+    // Pixels a unit spans across the view, at a view depth of one in perspective.
+    let scale = pixelScale(context)
+    let cells: [3] f32 = [valid.cellSize, major, major * cast(f32, valid.majorEvery)]
+    for level in 3
+    {
+        let cell  = cells[level]
+        var reach = fade
+        if scale.perspective
+        {
+            reach = Math.min(fade, cell * scale.pixels / GridMinSpacing)
+        }
+        else if cell * scale.pixels < GridMinSpacing
+        {
+            continue
+        }
+
+        let color = level ? valid.majorColor : valid.minorColor
+        let skip  = level < 2 ? valid.majorEvery : 0
+        writeLevel(writer, eye, valid.height, cell, skip, reach, color)
+    }
+
+    // The axes run through the whole grid.
+    if fade > height
+    {
+        let radius = Math.sqrt(fade * fade - height * height)
+        let style  = Style{fadeDistance: fade}
+        writer.line({eye.x - radius, valid.height, 0}, {eye.x + radius, valid.height, 0}, valid.axisXColor, 1.5, style)
+        writer.line({0, valid.height, eye.z - radius}, {0, valid.height, eye.z + radius}, valid.axisZColor, 1.5, style)
+    }
+}
+
+// Writes the lines `cell` apart within `reach` of `eye` on the plane at `plane`, except the axes
+// and every `skip`-th line, which a coarser level draws.
+private func writeLevel(writer: *Writer, eye: Vector3, plane: f32, cell: f32, skip: u32, reach: f32, color: Vector4)
+{
+    let height = Math.abs(eye.y - plane)
+    if reach <= height
+    {
+        return
+    }
+
+    let radius = Math.min(Math.sqrt(reach * reach - height * height), cell * cast(f32, GridMaxLines / 2))
+    let style  = Style{fadeDistance: reach}
+    for axis in 2
+    {
+        let center = axis ? eye.z : eye.x
+        let across = axis ? eye.x : eye.z
+        let first  = cast(s64, Math.floor((center - radius) / cell))
+        let last   = cast(s64, Math.ceil((center + radius) / cell))
+        for i in first to last
+        {
+            if i == 0 or (skip and i % cast(s64, skip) == 0)
+            {
+                continue
+            }
+
+            let at = cast(f32, i) * cell
+            if axis
+            {
+                writer.line({across - radius, plane, at}, {across + radius, plane, at}, color, 1, style)
+            }
+            else
+            {
+                writer.line({at, plane, across - radius}, {at, plane, across + radius}, color, 1, style)
+            }
+        }
+    }
+}
+
+// Returns the pixels a unit spans across the view of `context`: at a view depth of one in
+// perspective, anywhere in an orthographic view.
+private func pixelScale(context: *const OverlayContext)->{ pixels: f32, perspective: bool }
+{
+    let m = context.viewProjection.m
+    let perspective = m[0, 3] != 0 or m[1, 3] != 0 or m[2, 3] != 0
+
+    // A point one unit ahead of the eye and a point one unit beside it, at the same depth.
+    let ahead   = context.inverseViewProjection.transformPoint({0, 0, 1}) - context.inverseViewProjection.transformPoint({0, 0, -1})
+    let forward = ahead.normalizedOrZero()
+    let seed    = Math.abs(forward.y) < 0.9 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
+    let side    = seed.cross(forward).normalizedOrZero()
+    let center  = context.eye + forward
+    let a       = context.viewProjection.transformVector({center.x, center.y, center.z, 1})
+    let b       = context.viewProjection.transformVector({center.x + side.x, center.y + side.y, center.z + side.z, 1})
+    if a.w <= 0 or b.w <= 0
+    {
+        return {0, perspective}
+    }
+
+    let dx = (b.x / b.w - a.x / a.w) * cast(f32, context.width) * 0.5
+    let dy = (b.y / b.w - a.y / a.w) * cast(f32, context.height) * 0.5
+    return {Math.sqrt(dx * dx + dy * dy), perspective}
 }

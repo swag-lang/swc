@@ -113,7 +113,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   lifetimes do not overlap share one; a target unused for three frames is destroyed), records each
   live pass into its own `Prism.CommandList` through an internal `IRenderPass`, and submits the
   lists in order. Today's frame is forward (multisampled RGBA16F scene color and depth), optional
-  caller overlays (`Prism.IRenderOverlay`, resumed into the same color and depth), then output
+  caller overlays (`Prism.IRenderOverlay`, whose passes resume the same color and depth), then output
   (tone map into the caller's target). Culling, sorting and recording still run on the calling
   thread, except culling, which runs as `parallel for` batches above 32 768 instance slots, and
   `Prism.View` still runs on a raw `Threading.Thread`. The graph now records live passes as
@@ -476,7 +476,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   `ImageReader.readCompressedTexture` transcodes ETC1S to BC7 mode 5 blocks with their layout
   (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
   fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
-  around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
+  around both add 1 to 3 ms per image. UASTC transcodes to BC7 the same way
+  (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
+  the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
+  decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
+  2048x2048 texture of random blocks takes about 54 ms (77 Mtexel/s, one thread), against 28 ms to
+  decode it to RGBA8. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -487,11 +492,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: UASTC to GPU block formats and BC7 upload
-  through the device contract.
-- Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
-  RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
-  `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
+  unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7
+  upload through the device contract.
+- Next: transcode UASTC to ASTC 4x4 and ETC2 for other devices, behind one
+  `transcode(target block format)` entry next to `Uastc.transcodeBc7`, which the ETC1S to BC7
   path can join. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
@@ -552,36 +556,59 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
 - Evidence: tools need drawings a shipped game never shows: the reference grid of Swag Scope,
-  and later bounds, normals, light volumes, wireframes, cascade and cluster views, and the pass
-  timings of std.prism.026. Drawn inside the renderer, each of them would add a branch to the
-  frame code and stay in every game.
+  and later bounds, normals, light volumes, wireframes, collision meshes, cascade and cluster
+  views, and the pass timings of std.prism.026. Drawn inside the renderer, each of them would add
+  a branch to the frame code and stay in every game. Tools also draw them in very large numbers
+  (every bound of a scene, every contact of a physics frame), so the cost of one line or one
+  marker must stay at a few tens of nanoseconds on the CPU and nothing per draw call.
 - Decision: debug drawing lives in `src/debug/` under the `Prism.DebugDraw` namespace, and
-  nothing else in the module refers to it. The renderer knows only a generic overlay pass,
-  recorded after the opaque scene into the same HDR color and depth, depth-tested, with alpha
-  blending, and free when no overlay is given. A game that never builds a `DebugDraw` overlay
-  draws nothing more and pays nothing; deleting `src/debug/` and its tests leaves the module
-  compiling. The namespace is not `Debug`, which would hide `Core.Debug` in generic code
-  instantiated inside the module.
-- Progress: `DebugDraw.GridSettings` and its shaders draw an infinite ground grid. A full-screen
-  triangle casts a ray per pixel onto the plane, so the grid reaches the horizon without a mesh,
-  writes the depth of the plane so the scene hides it, and keeps a vanishing depth beyond the far
-  plane. Lines are analytic and anti-aliased from screen-space derivatives. The minor, major and
-  next coarser levels fade out as they crowd below a few pixels apart, so the grid stays readable
-  at every zoom. It also fades with distance in camera heights and at grazing angles. The
-  X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
-  the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
-- Progress: `DebugDraw.GridOverlay` implements `Prism.IRenderOverlay` with a premultiplied
-  alpha pipeline that writes no depth. Its owner changes the settings under its own lock, and
-  Swag Scope hands it once to `Prism.View.setOverlays`. Swag Scope shots of CesiumMan, ToyCar,
-  Fox and Avocado show the grid hidden behind the models and fading to the horizon. Grid
-  colors skip the scene exposure but still pass through tone mapping, so they come out a little
-  lighter than given.
-- Next: an OpenGL test that renders the grid behind a model, and a viewer test for the toggle
-  and settings. Then add the next debug views as overlays in `src/debug/`: bounds, normals,
-  wireframe, light volumes.
-- Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
-  OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
-- Related: std.prism.009, std.prism.026, app.scope.model.008
+  nothing else in the module refers to it. The renderer knows only overlays
+  (`Prism.IRenderOverlay`): after the opaque scene, each overlay declares its own passes and
+  buffers in the frame's render graph through `Prism.OverlayGraph` (draw passes resume the scene
+  color and depth; compute passes and buffer usages are declared like the renderer's own), so
+  the graph orders them, places their barriers and records them in parallel. A game that never
+  builds an overlay declares no pass and pays nothing; deleting `src/debug/` and its tests
+  leaves the module compiling. The namespace is not `Debug`, which would hide `Core.Debug` in
+  generic code instantiated inside the module.
+- Decision: the debug path targets the explicit device contract and Vulkan only. Its shaders are
+  Vulkan GLSL 4.50 (push constants, the bindless buffer table at set 0 binding 2,
+  `gl_VertexIndex`); a device without native bindless tables, storage buffers and indirect draws
+  draws no debug geometry. OpenGL is not served: Swag Scope shows no grid on it until the Vulkan
+  backend (std.prism.030) runs.
+- Decision: records, not meshes. A line or a point is one 32-byte record (two `uvec4`: ends or
+  center, RGBA8 color, width or size in pixels). Records live in blocks of 256 of one kind and
+  style (depth mode, fade distance), reserved from a per-frame pool by one atomic add, so any
+  number of `DebugDraw.Writer`s fill one frame from parallel jobs without a lock. A frame has one
+  record budget; past it, blocks are refused and records counted as dropped. The overlay keeps
+  three frames (written, published, read) and swaps them under a lock, so the producer and the
+  device thread never wait for each other; a published frame stays drawn until replaced.
+  `DebugDraw.IEmitter`s (the grid) write the camera-dependent part on the device thread after the
+  published records. Each frame is copied into an upload buffer of its frame slot
+  (`OverlayContext.frameSlot`, from the renderer's `FrameRing`), grouped by kind and depth mode;
+  vertices pull their record from storage (six vertices a record, expanded on screen with an
+  antialiased edge, segments clipped at the near plane), and each group is one `drawIndirect`
+  over its blocks. Depth modes: tested, in front, and x-ray (hidden parts drawn dimmed with a
+  `Greater` test, then the rest tested).
+- Progress: step 1 is in place. `DebugDraw.Frame`, `Writer` (lines, polylines, points with four
+  shapes, boxes, axes, circles, spheres, arrows, crosses, frusta), `Budget`, `Stats` and
+  `Overlay`, with recording-device tests for packing, blocks, budgets, rewinds, eight parallel
+  writers, the declared pass and its indirect arguments. A stress test writes 4 million lines
+  with 8 writers in 119 ms on 4 cores (first frame, blocks allocated), keeps the 3 million the
+  budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is now an emitter: per
+  level (minor, major, coarser), the lines within the distance where they stay 3 pixels apart,
+  each level fading out over its own distance, the colored axes through the whole grid; Swag
+  Scope adds it to a `DebugDraw.Overlay`.
+- Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
+  test, front and x-ray modes); give pipelines the attachment layout of the scene color, which
+  `OverlayContext` does not carry yet. Step 2: shape templates (wire and solid) and registered
+  meshes drawn flat or as wireframe (collision views), instanced from records. Step 3: retained
+  batches in device memory for static debug geometry. Step 4: GPU culling of blocks in a compute
+  pass before the draws, icons and text. Step 5: Swag Scope views (bounds, normals, wireframe)
+  and the stats on screen. The per-record write cost and the single-threaded upload copy are
+  the first things to measure again at scale.
+- Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
+  lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
+- Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008
 
 ### std.prism.028 — Render opaque and transparent surfaces through separate paths
 

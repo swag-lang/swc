@@ -603,8 +603,8 @@ using Core, Gui, Pixel, Audio
             let name: string = explorer.entries[entry].name
             switch name
             {
-            case "txt/comprehensive.txt": first = row
-            case "cpp/sample.cpp":        second = row
+            case "code-example.cpp": first = row
+            case "sample.cpp":       second = row
             }
         }
 

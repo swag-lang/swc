@@ -54,19 +54,18 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   sanitized, embedded assets retain source provenance without silent conversion, signatures report
   cryptographic status and limits, layers can be toggled temporarily, form values are inspectable,
   and active content never runs.
-- Related: std.gui.pdf.003, std.gui.pdf.008
+- Related: std.gui.pdf.003, std.gui.pdf.008, std.gui.pdf.047, std.gui.pdf.048
 
-### app.scope.pdf.007 — Password-protected PDFs have no application interaction
+### app.scope.pdf.007 — Prompt for a PDF password when authorization is required
 
-- Evidence: std.gui.pdf.001 records that encrypted documents are refused, and the viewer result can only
-  return a terminal failure string. There is no secure password prompt, retry policy, permissions
-  summary, or credential lifetime decision.
-- Next: extend progressive viewer opening with a credential request that never persists or logs the
-  password, then connect it to the engine work from std.gui.pdf.001.
-- Done when: empty and entered passwords can unlock supported encryption, cancellation returns
-  to a stable viewer state, retry is bounded, permissions are shown, and secrets leave memory when
-  the document closes.
-- Related: std.gui.pdf.001
+- Evidence: the reader opens supported Standard revision 2–4 files with an empty password.
+  A document requiring an entered password currently produces a terminal opening failure.
+- Next: connect typed engine outcomes from std.gui.pdf.001 to a progressive credential request
+  that distinguishes a missing password, a rejected password, and unsupported encryption.
+- Done when: supported protected documents open after authorization, retry and cancellation leave
+  the viewer in a stable state, available permissions are shown, and the password is confined to
+  the active read and absent from app state and diagnostics.
+- Related: std.gui.pdf.001, std.gui.pdf.050
 
 ### app.scope.pdf.009 — Add PDF region selection, magnification, and table export
 

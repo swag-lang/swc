@@ -12,343 +12,169 @@ Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compile
 
 ## Entries
 
-Touch inertia (std.gui.021) and docking feedback (std.gui.026) will need animation; docking also
-depends on drag and drop.
-Each entry names the
-smallest coherent version that can ship and the existing controls or applications that would
-prove it. Operating-system integrations live in
+Operating-system integrations, including native accessibility and input methods, live in
 [platform.portability.md](platform.portability.md).
-
-### std.gui.054 — Measure wheel-to-display latency under CPU contention
-
-- Evidence: ordinary frames keep the content in an OpenGL target and present on the window
-  thread. The native presenter can wait for the driver and compositor. Message round-trip
-  probes do not measure wheel-to-display latency.
-- Reproducer: the user reports slow scrolling of `backlog/compiler.build.md` in Swag Scope
-  while the CPU is busy, with Typora remaining fluid on the same document under that load;
-  the slowdown affects the entire application, not only Markdown.
-- On the Intel Arc Windows host, two ten-second Markdown wheel probes report 12–18% 3D use
-  and 55–57 painted frames per second with native swaps, versus 34% and 108 with the old bitmap
-  presenter. Compare input latency and GPU use at a matched display rate.
-- Constraint: the default OpenGL context is owned by the window thread, because a worker
-  renderer let drawable reallocation overlap native sizing (std.gui.056). `Pixel.RenderThread`
-  remains an explicit adapter. A discrete size change prepares its frame before placement and
-  swaps after the native drawable has adopted the new size.
-- Next: timestamp input arrival, dispatch, and presentation under repeatable wheel input on
-  that document at matched CPU contention. Separate recording, GPU blit, swap and desktop
-  composition, and compare visible latency with Typora on the same display.
-- Done when: real scrolling has a measured input-to-display budget under matched contention,
-  including tail latency and any remaining window-thread stalls.
-- Related: std.gui.049, std.gui.056, std.gui.057, platform.portability.066
-
-### std.gui.057 — Validate complete frames across physical displays and distinguish device resets
-
-- Evidence: desktop captures at 12–30 fps can miss a single-refresh artifact. The offscreen
-  golden harness can report a device reset as a pixel mismatch. A zero-alpha frame without
-  a reset belongs to std.pixel.035. Intel Arc resets also affected the DisplayLink driver.
-- Next: have `HeadlessHost` identify renderer resets after each render. Capture discrete placement
-  and physical border dragging at verified display cadence across DPI and adapter boundaries,
-  targeting the known Scope window and starting with normal/full-screen/normal. Separate stale
-  swaps from clipped desktop frames. Prior DirectComposition commit orderings all showed clipping.
-- Done when: captures show complete old and new frames only, reset failures are identified,
-  and physical drags meet the sustained presentation budget from std.gui.056.
-- Related: std.gui.054, std.gui.056, std.pixel.035
-
-### std.gui.042 — Text outside a framed field is still centered on its line box, so its height follows the face
-
-- Evidence: `EditBox`, `ComboBox` and `PopupListCtrl` center a single line on its capitals
-  through `StringVertAlignment.OpticalCenter` (`Pixel.Font.opticalLineTop`, `drawstring.swg`).
-  Labels, menu rows and list rows still center the line box, so their capitals sit where each
-  face's internal leading puts them, and two families side by side disagree. Offsets measured
-  before the theme switched to Inter and Roboto Mono no longer apply.
-- Next: measure the cap-center offset of the current faces under line-box centering, then
-  decide whether labels, menus and list rows follow the framed fields. If they do,
-  `Gui.opticalTop` (`module.init.swg`) becomes plain centering and every golden that holds
-  text moves by its face's offset. Pin the decision with a headless test that sets one field
-  of each family side by side and asserts their capitals share a center.
-- Done when: A headless side-by-side case measures the cap centers of framed fields, labels,
-  menus, and list rows across shipped font families; the chosen placement rule is documented
-  and the resulting goldens pin the decision.
-
-### std.gui.049 — One dirty rectangle couples distant changes on a surface
-
-- Evidence: invalidations are unioned into one `dirtyRect`, which
-  `Surface.paintToRenderTarget` (`surface.swg`) uses as the clip for the hierarchy and the
-  chrome. A video picture and a distant timeline therefore grow a small update to most of the
-  window. Earlier traces put adapter work above CPU recording cost. They are not a current
-  frame budget.
-- Next: compare a bounded list of dirty rectangles with dirty-subtree clips on separated
-  animated widgets. Include overlapping effects, antialiasing, and shadow extents, so that
-  smaller clips cannot leave stale pixels or repaint overlaps incorrectly.
-- Done when: distant local changes stay local under a bounded invalidation policy, or the
-  single rectangle is kept for a measured reason, with paint/golden tests for the decision.
-- Related: std.gui.054
 
 ### std.gui.001 — Clipboard data cannot represent virtual files
 
-
-Expose the same virtual-file descriptor and deferred contents through clipboard ownership without
-making clipboard completion depend on drag interaction.
-
+- Evidence: `Clipboard.setFiles` publishes paths. The drag service models file descriptors and
+  deferred contents, which the clipboard has no corresponding ownership API for.
 - Related: platform.portability.068
-
 - Next: expose virtual-file descriptors and deferred contents through clipboard ownership
   independently of drag interaction.
-- Done when: A clipboard owner publishes virtual-file names, metadata, and deferred contents through the typed-value API, and another GUI consumer retrieves them after the copy action without initiating a drag.
-
-### std.gui.013 — Gesture recognizers have no claim arbitration
-
-
-Add an arena or claim rule so a child control and its scrolling parent cannot both execute one raw
-pointer sequence.
-
-- Related: std.gui.011, std.gui.012, std.gui.014, std.gui.016, std.gui.017, std.gui.018, std.gui.019
-
-- Next: define claim arbitration between child controls and scrolling parents for one raw pointer
-  sequence.
-- Done when: A child recognizer and scrolling parent receive one pointer sequence under an explicit winner/cancellation rule, and tests prove only the winner performs the action.
-
-### std.gui.014 — No tap recognizer
-
-
-Recognize a tap with platform-appropriate distance and timing thresholds.
-
-- Related: std.gui.013, std.gui.015
-
-- Next: recognize taps using documented platform-appropriate movement and duration thresholds.
-- Done when: A touch sequence within documented movement and duration thresholds emits one tap, while movement, cancellation, and a second pointer prevent a false tap in headless tests.
-
-### std.gui.015 — No double-tap recognizer
-
-
-Recognize double tap as a composition of successful taps without delaying the single-tap contract
-unless a control explicitly requests it.
-
-- Related: std.gui.013, std.gui.014
-
-- Next: compose qualifying taps into double tap without delaying single tap unless a control
-  requests arbitration.
-- Done when: Two qualifying taps within the configured interval and distance emit one double tap, and a single tap is delayed only for controls that request double-tap arbitration.
-
-### std.gui.016 — No long-press recognizer
-
-
-Recognize long press with movement cancellation and an explicit interaction with context menus.
-
-- Related: std.gui.013
-
-- Next: recognize long press with movement cancellation and an explicit context-menu interaction.
-- Done when: A stationary held contact emits one long press and its requested context action, while release, movement, cancellation, or a competing gesture prevents it.
-
-### std.gui.017 — No pan recognizer
-
-
-Recognize single- and multi-pointer pan with capture transfer and velocity reporting.
-
-- Related: std.gui.013, std.gui.021
-
-- Next: recognize single- and multi-pointer pan with capture transfer and velocity reporting.
-- Done when: Single- and multi-pointer movement emit pan deltas and bounded velocity, transfer capture according to the claim rule, and stop on cancellation in headless tests.
-
-### std.gui.018 — No pinch recognizer
-
-
-Report scale around the contact centroid without combining pinch completion with rotation.
-
-- Related: std.gui.013, std.gui.019
-
-- Next: report pinch scale around the contact centroid independently of rotation.
-- Done when: Two contacts report scale around their centroid with stable start, update, and end phases, while rotation remains separately observable and contact loss ends the pinch.
-
-### std.gui.019 — No rotate recognizer
-
-
-Report rotation independently of pinch scale while sharing std.gui.013's arbitration.
-
-- Related: std.gui.013, std.gui.018
-
-- Next: report rotation independently of pinch while sharing gesture arbitration.
-- Done when: Two contacts report signed rotation around their centroid independently of pinch scale, and gesture arbitration prevents duplicate actions in headless tests.
-
-### std.gui.020 — No touch-sized input profile
-
-
-Add a touch theme/input profile whose hit targets are larger even when the painted glyph is not —
-  the 12-pixel slider thumb and the small scroll-bar profile are not finger targets.
-
-- Related: std.gui.013, std.gui.021, std.gui.022
-
-- Next: add a touch input profile that expands effective hit targets without enlarging the painted
-  glyphs.
-- Done when: A touch input profile expands effective hit targets for the slider, scroll bar, and representative small controls without enlarging their painted glyphs, with headless boundary tests.
-
-### std.gui.021 — Touch scrolling has no inertia
-
-
-Drive kinetic scrolling from the shared animation scheduler using the velocity reported by std.gui.017,
-with deterministic deceleration and reduced-motion behavior.
-
-- Related: std.gui.017
-
-- Next: drive kinetic scrolling from the animation scheduler with deterministic deceleration and
-  reduced-motion behavior.
-- Done when: A pan release continues scrolling with bounded deterministic deceleration, stops at content bounds or cancellation, and follows reduced-motion policy in scheduler-driven tests.
-
-### std.gui.022 — Nested scroll views do not chain touch motion
-
-
-Transfer unconsumed pan motion to the next scrollable ancestor at a boundary.
-
-- Related: std.gui.013, std.gui.017, std.gui.021
-
-- Next: transfer unconsumed pan motion at a boundary to the nearest eligible scrollable ancestor.
-- Done when: At a scroll boundary, unconsumed pan distance transfers once to the nearest eligible ancestor without losing or duplicating motion, with nested-view headless tests.
-
-### std.gui.023 — Pen pressure is not modeled end to end
-
-
-Carry pressure and pen identity from native input through drawing tools. `Swag Capture` is the proving
-application, and the headless host must inject pen events so the behavior is testable without
-hardware.
-
-- Related: std.gui.011, std.gui.024
-
-- Next: carry pen identity and pressure through native and headless input routing to a Swag Capture
-  drawing tool.
-- Done when: Native and headless pen events carry identity and pressure through GUI routing to a Swag Capture drawing tool, and varying pressure changes the recorded stroke in a deterministic test.
-
-### std.gui.024 — No palm rejection during a pen stroke
-
-
-Suppress competing touch contacts according to an explicit rule while a pen owns the drawing
-gesture, with headless mixed-device tests.
-
-- Related: std.gui.012, std.gui.013, std.gui.023
-
-- Next: define and test suppression of competing touch contacts while a pen owns a drawing gesture.
-- Done when: An explicit palm-rejection rule suppresses competing touch contacts while a pen owns a drawing gesture and restores ordinary touch behavior after pen release, with mixed-device headless tests.
-
-### std.gui.026 — Docking has no tab-reorder or landing-preview interaction
-
-
-Add internal tab reorder and edge/stack docking with an overlay that shows the exact landing
-rectangle. Moving a pane transfers logical ownership, commands, and focus without destroying it.
-
-- Next: add tab reorder and edge/stack docking with an exact landing overlay while preserving pane
-  ownership and focus.
-- Done when: Tab reorder and edge or stack docking show an accurate landing rectangle and transfer pane identity, commands, and focus without destroying the view, with interaction tests.
-
-### std.gui.027 — Docked panes cannot float and redock
-
-
-Move a pane into a floating surface and redock it while preserving identity, focus, and DPI-correct
-geometry.
-
-- Related: std.gui.026, std.gui.028
-
-- Next: move panes into floating surfaces and redock them with stable identity, focus, and
-  DPI-correct geometry.
-- Done when: A pane floats into its own surface and redocks with unchanged identity and focus; geometry remains usable when monitor scale or topology changes.
-
-### std.gui.029 — No multi-document host
-
-
-Add `DocumentHost` over a tab stack: active document, dirty marker, close veto/save flow,
-close-others, reorder, and command routing to the active view. Lazily create or virtualize heavy
-pages, and test close veto and focus independently of docking. Swag Capture's open captures are the
-first consumer; Swag Vault does not need this merely as a demonstration.
-
-- Next: add a tab-stack `DocumentHost` with active/dirty state, close veto/save, reorder, and
-  command routing, using Capture as the first consumer.
-- Done when: DocumentHost tracks active and dirty documents, close veto/save, close-others, reorder, and command routing, while tests cover lazy pages and focus independently of docking.
-
-### std.gui.035 — Data-driven UI resource for `std/gui`
-
-- Evidence: a UI described by a data string pays off only if callers never need the controls
-  back. The removed `FormCtrl` showed the opposite: every consumer recovered typed pointers by
-  string identifier, so `FormLayoutCtrl` builders that return the concrete control replaced
-  it. `Core.File.TweakFile` already parses text onto struct fields through reflection, and
-  `ThemeStyle.addStyleSheetColors` is the existing string-resource precedent in `std/gui`.
-- Next: prototype the compile-time half first. Parse a small UI resource in a `#run` block
-  modeled on `TweakFile`, and check whether the parsed tree can emit typed member declarations
-  for a window struct through `#code` or generated source. Evaluate an editor only if typed
-  accessors can be generated.
-- Done when: A bounded compile-time resource prototype either generates typed window members
-  consumed without runtime string lookup, or demonstrates why that route fails and retires the
-  resource proposal before editor work.
-
-### std.gui.004 — French is the only shipped GUI translation
-
-
-Add each additional shipped language as an independently reviewable resource contribution, with
-coverage checks that prevent untranslated keys. Use `Core.Globalization.CultureInfo` for locale
-date/name data and plural selection instead of maintaining GUI-local culture tables.
-
-- Next: add one independently reviewed GUI translation with key-coverage checks and
-  `Core.Globalization` locale data.
-- Done when: At least one additional GUI translation ships as a separately reviewed resource, its key coverage is checked, and locale data and plural selection use Core.Globalization rather than GUI-local rules.
-
-### std.gui.011 — No pointer-event model
-
-
-`MouseEvent` describes one mouse position,
-one button and one global capture owner; it has no pointer identifier, device kind, contact area,
-pressure or tilt. Treating touch as synthesized mouse input permits one finger to click, but loses
-multiple contacts and cannot distinguish a pen stroke
-from a pan.
-
-The smallest coherent input layer is:
-
-- Add a `PointerEvent` carrying a stable pointer id, mouse/touch/pen kind, primary/contact state,
-  surface position, buttons, pressure, tilt and contact rectangle, routed and bubbled like the
-  existing events. Native adapters belong to platform.portability.054.
+- Done when: a clipboard owner publishes virtual-file names, metadata, and deferred contents through
+  the typed-value API, and another GUI consumer retrieves them after the copy action without
+  initiating a drag.
+
+### std.gui.004 — Add another shipped GUI translation
+
+- Evidence: the default English GUI string table and its French resource are shipped.
+  The registry supports additional languages, and its embedded-translation validation has a
+  complete-key mode.
+- Next: add one independently reviewed GUI translation and enable complete-key validation for
+  that resource. Use `Core.Globalization` for locale-specific dates and plural selection.
+- Done when: one additional language loads and updates live controls, missing keys fail resource
+  validation, and representative date and plural strings follow the selected language.
+
+### std.gui.011 — Route simultaneous mouse, touch and pen pointers
+
+- Evidence: `MouseEvent` has a position, delta and one button. It carries no contact identity,
+  device kind, pressure, tilt or contact area, so it cannot represent simultaneous contacts.
+- Next: add a platform-neutral `PointerEvent` for identity, kind, contact, position, buttons,
+  pressure, tilt and contact bounds, then route and bubble it through the headless host.
+- Done when: two simultaneous contacts retain distinct identities through routing and bubbling,
+  and existing mouse-only controls continue to receive their ordinary events.
 - Related: std.gui.012, std.gui.013, std.gui.020, std.gui.023, platform.portability.054
-
-- Next: add the stated platform-neutral `PointerEvent` fields and route and bubble simultaneous
-  contacts through the headless host.
-- Done when: Common GUI events carry pointer identity, mouse/touch/pen kind, contact state, position, buttons, pressure, tilt, and contact bounds through routing and bubbling, with headless tests for simultaneous contacts.
 
 ### std.gui.012 — Pointer capture is application-wide rather than per pointer
 
-
-Add capture per pointer rather than one application-wide mouse capture, with cancellation when the
-OS takes a contact away and an explicit rule for suppressing compatibility mouse events.
-The native translation belongs to platform.portability.054.
-- Related: std.gui.011, std.gui.013
-
+- Related: std.gui.011, std.gui.013, platform.portability.054
 - Next: add capture per pointer with cancellation and a rule suppressing duplicate compatibility
   mouse events.
-- Done when: Two active pointers can hold independent capture owners, cancellation releases only the affected owner, and compatibility mouse messages do not trigger a second action in mixed-device tests.
+- Done when: two active pointers can hold independent capture owners, cancellation releases only the
+  affected owner, and compatibility mouse messages do not trigger a second action in mixed-device
+  tests.
 
-### std.gui.045 — Verify the gui10 first-frame palette report
+### std.gui.013 — Gesture recognizers have no claim arbitration
 
-- Recorded observation: a Palettes-page launch was reported to show neutral selector colors
-  until a pointer-triggered repaint. No frame capture or minimal reproducer is checked in.
-- The recorded command used `--light --palettes`. Current `main.swg` maps `--light` to the
-  neutral Light variant, whose system-blue accent is intentionally `#1473E6`; that color alone
-  does not demonstrate a wrong palette. The same blue on the Widgets page is also expected.
-- Source check: `variantColors` builds plain `ThemeColors` values and one local `Theme` for the
-  sheet variant. `setLight` changes that value's palette, metrics and rectangles; this does not
-  establish the earlier hypothesis that a local theme changes the application theme.
-- Next: capture the first and second frames with the checkout-local DevMode compiler using
-  `tools/examples.bat dm run gui10 --run-arg=--swagdark --run-arg=--palettes`, then compare the
-  selector, caption and ground against the requested variant. If a mismatch remains, trace the
-  affected window's style cache and invalidation. Remove this lead if the corrected reproduction
-  is stable.
+- Related: std.gui.011, std.gui.012, std.gui.014, std.gui.016, std.gui.017, std.gui.018, std.gui.019
+- Next: define claim arbitration between child controls and scrolling parents for one raw pointer
+  sequence.
+- Done when: a child recognizer and scrolling parent receive one pointer sequence under an explicit
+  winner/cancellation rule, and tests prove only the winner performs the action.
 
-- Done when: A checkout-local gui10 capture records the first and next frames under --swagdark --palettes; either a reproducible mismatch is fixed with a frame regression or stable matching frames retire this lead with evidence.
+### std.gui.014 — No tap recognizer
+
+- Related: std.gui.013, std.gui.015
+- Next: recognize taps using documented platform-appropriate movement and duration thresholds.
+- Done when: a touch sequence within documented movement and duration thresholds emits one tap,
+  while movement, cancellation, and a second pointer prevent a false tap in headless tests.
+
+### std.gui.015 — No double-tap recognizer
+
+- Related: std.gui.013, std.gui.014
+- Next: compose qualifying taps into double tap without delaying single tap unless a control
+  requests arbitration.
+- Done when: two qualifying taps within the configured interval and distance emit one double tap,
+  and a single tap is delayed only for controls that request double-tap arbitration.
+
+### std.gui.016 — No long-press recognizer
+
+- Related: std.gui.013
+- Next: recognize long press with movement cancellation and an explicit context-menu interaction.
+- Done when: a stationary held contact emits one long press and its requested context action, while
+  release, movement, cancellation, or a competing gesture prevents it.
+
+### std.gui.017 — No pan recognizer
+
+- Related: std.gui.013, std.gui.021, std.gui.071
+- Next: recognize single- and multi-pointer pan with capture transfer and velocity reporting.
+- Done when: single- and multi-pointer movement emit pan deltas and bounded velocity, transfer
+  capture according to the claim rule, and stop on cancellation in headless tests.
+
+### std.gui.018 — No pinch recognizer
+
+- Related: std.gui.013, std.gui.019
+- Next: report pinch scale around the contact centroid independently of rotation.
+- Done when: two contacts report scale around their centroid with stable start, update, and end
+  phases, while rotation remains separately observable and contact loss ends the pinch.
+
+### std.gui.019 — No rotate recognizer
+
+- Related: std.gui.013, std.gui.018
+- Next: report rotation independently of pinch while sharing gesture arbitration.
+- Done when: two contacts report signed rotation around their centroid independently of pinch scale,
+  and gesture arbitration prevents duplicate actions in headless tests.
+
+### std.gui.020 — No touch-sized input profile
+
+- Related: std.gui.013, std.gui.021, std.gui.022
+- Next: add a touch input profile that expands effective hit targets without enlarging the painted
+  glyphs.
+- Done when: a touch input profile expands effective hit targets for the slider, scroll bar, and
+  representative small controls without enlarging their painted glyphs, with headless boundary
+  tests.
+
+### std.gui.021 — Touch scrolling has no inertia
+
+- Related: std.gui.017
+- Next: drive kinetic scrolling from the animation scheduler with deterministic deceleration and
+  reduced-motion behavior.
+- Done when: a pan release continues scrolling with bounded deterministic deceleration, stops at
+  content bounds or cancellation, and follows reduced-motion policy in scheduler-driven tests.
+
+### std.gui.022 — Nested scroll views do not chain touch motion
+
+- Related: std.gui.013, std.gui.017, std.gui.021
+- Next: transfer unconsumed pan motion at a boundary to the nearest eligible scrollable ancestor.
+- Done when: at a scroll boundary, unconsumed pan distance transfers once to the nearest eligible
+  ancestor without losing or duplicating motion, with nested-view headless tests.
+
+### std.gui.023 — Pen pressure is not modeled end to end
+
+- Related: std.gui.011, std.gui.024
+- Next: carry pen identity and pressure through native and headless input routing to a Swag Capture
+  drawing tool.
+- Done when: native and headless pen events carry identity and pressure through GUI routing to a
+  Swag Capture drawing tool, and varying pressure changes the recorded stroke in a deterministic
+  test.
+
+### std.gui.024 — No palm rejection during a pen stroke
+
+- Related: std.gui.012, std.gui.013, std.gui.023
+- Next: define and test suppression of competing touch contacts while a pen owns a drawing gesture.
+- Done when: an explicit palm-rejection rule suppresses competing touch contacts while a pen owns a
+  drawing gesture and restores ordinary touch behavior after pen release, with mixed-device headless
+  tests.
+
+### std.gui.026 — Docking has no tab-reorder or landing-preview interaction
+- Next: add tab reorder and edge/stack docking with an exact landing overlay while preserving pane
+  ownership and focus.
+- Done when: tab reorder and edge or stack docking show an accurate landing rectangle and transfer
+  pane identity, commands, and focus without destroying the view, with interaction tests.
+
+### std.gui.027 — Docked panes cannot float and redock
+
+- Related: std.gui.026, std.gui.028
+- Next: move panes into floating surfaces and redock them with stable identity, focus, and
+  DPI-correct geometry.
+- Done when: a pane floats into its own surface and redocks with unchanged identity and focus;
+  geometry remains usable when monitor scale or topology changes.
 
 ### std.gui.028 — Docking layouts cannot be persisted
 
-
-Serialize stable pane identifiers, splits, active tabs, and floating rectangles. Restore constrains
-missing-monitor rectangles and ignores panes the application no longer registers.
-
 - Related: platform.portability.084, std.gui.027
-
 - Next: serialize stable pane IDs, splits, active tabs, and floating rectangles with constrained
   restore and missing-pane handling.
-- Done when: A dock layout round-trips stable pane IDs, splits, active tabs, and floating rectangles, and restore ignores missing panes while constraining rectangles to available monitors in tests.
+- Done when: a dock layout round-trips stable pane IDs, splits, active tabs, and floating
+  rectangles, and restore ignores missing panes while constraining rectangles to available monitors
+  in tests.
+
+### std.gui.029 — No multi-document host
+- Next: add a tab-stack `DocumentHost` with active/dirty state, close veto/save, reorder, and
+  command routing, using Capture as the first consumer.
+- Done when: DocumentHost tracks active and dirty documents, close veto/save, close-others, reorder,
+  and command routing, while tests cover lazy pages and focus independently of docking.
 
 ### std.gui.030 — Accept application-defined print layouts
 
@@ -372,6 +198,21 @@ missing-monitor rectangles and ignores panes the application no longer registers
   partial job behind.
 - Related: platform.portability.086
 
+### std.gui.035 — Data-driven UI resource for `std/gui`
+
+- Evidence: a UI described by a data string pays off only if callers never need the controls
+  back. The removed `FormCtrl` showed the opposite: every consumer recovered typed pointers by
+  string identifier, so `FormLayoutCtrl` builders that return the concrete control replaced
+  it. `Core.File.TweakFile` already parses text onto struct fields through reflection, and
+  `ThemeStyle.addStyleSheetColors` is the existing string-resource precedent in `std/gui`.
+- Next: prototype the compile-time half first. Parse a small UI resource in a `#run` block
+  modeled on `TweakFile`, and check whether the parsed tree can emit typed member declarations
+  for a window struct through `#code` or generated source. Evaluate an editor only if typed
+  accessors can be generated.
+- Done when: A bounded compile-time resource prototype either generates typed window members
+  consumed without runtime string lookup, or demonstrates why that route fails and retires the
+  resource proposal before editor work.
+
 ### std.gui.040 — A check box does not line up with the fields of the form it stands in
 
 - Evidence: `CheckButton` and `RadioButton` place their marker in a `ThemeMetrics.btnCheck_Size`
@@ -388,6 +229,56 @@ missing-monitor rectangles and ignores panes the application no longer registers
   representative GUI layouts across shipped palettes and scales, without changing hit bounds
   or clipping the atlas tile.
 
+### std.gui.042 — Text outside a framed field is still centered on its line box, so its height follows the face
+
+- Evidence: `EditBox`, `ComboBox` and `PopupListCtrl` center a single line on its capitals
+  through `StringVertAlignment.OpticalCenter` (`Pixel.Font.opticalLineTop`, `drawstring.swg`).
+  Labels, menu rows and list rows still center the line box, so their capitals sit where each
+  face's internal leading puts them, and two families side by side disagree. Offsets measured
+  before the theme switched to Inter and Roboto Mono no longer apply.
+- Next: measure the cap-center offset of the current faces under line-box centering, then
+  decide whether labels, menus and list rows follow the framed fields. If they do,
+  `Gui.opticalTop` (`module.init.swg`) becomes plain centering and every golden that holds
+  text moves by its face's offset. Pin the decision with a headless test that sets one field
+  of each family side by side and asserts their capitals share a center.
+- Done when: A headless side-by-side case measures the cap centers of framed fields, labels,
+  menus, and list rows across shipped font families; the chosen placement rule is documented
+  and the resulting goldens pin the decision.
+
+### std.gui.045 — Verify the gui10 first-frame palette report
+
+- Evidence: `--light --palettes` selects the neutral Light variant of `gui10`, whose system-blue
+  accent is expected. The report of a selector changing on first pointer motion needs a frame
+  capture with the Encre variant selected.
+- Next: run `tools/examples.bat dm run gui10 --run-arg=--swagdark --run-arg=--palettes`.
+  Compare the first frame and the first pointer-triggered paint for selector, caption and ground.
+- Done when: a reproducible mismatch has a regression and fix, or matching frames retire the lead.
+
+### std.gui.049 — One dirty rectangle couples distant changes on a surface
+
+- Evidence: invalidations are unioned into one `dirtyRect`, which
+  `Surface.paintToRenderTarget` (`surface.swg`) uses as the clip for the hierarchy and the
+  chrome. A video picture and a distant timeline therefore grow a small update to most of the
+  window. Earlier traces put adapter work above CPU recording cost. They are not a current
+  frame budget.
+- Next: compare a bounded list of dirty rectangles with dirty-subtree clips on separated
+  animated widgets. Include overlapping effects, antialiasing, and shadow extents, so that
+  smaller clips cannot leave stale pixels or repaint overlaps incorrectly.
+- Done when: distant local changes stay local under a bounded invalidation policy, or the
+  single rectangle is kept for a measured reason, with paint/golden tests for the decision.
+- Related: std.gui.054
+
+### std.gui.054 — Measure wheel-to-display latency under CPU contention
+
+- Evidence: slow scrolling was reported on `backlog/compiler.build.md` in Swag Scope while
+  the CPU was busy. The current native path records to an OpenGL target and presents on the
+  window thread. Earlier swap and layered bitmap probes did not measure wheel-to-display latency.
+- Next: timestamp wheel input, dispatch, frame recording and visible presentation under
+  repeatable contention and compare with Typora on the same document, display and refresh rate.
+- Done when: the current backend has an input-to-display budget for ordinary and tail latency
+  under matched contention, and any remaining delay is attributed to its stage.
+- Related: std.gui.049, std.gui.056, std.gui.057, platform.portability.066
+
 ### std.gui.056 — Measure physical WGL resize latency and choose a budget
 
 - Evidence: the current presenter uses a fixed offscreen WGL drawable and a layered window
@@ -400,17 +291,19 @@ missing-monitor rectangles and ignores panes the application no longer registers
   responsiveness and its ownership contract during geometry changes.
 - Related: std.gui.054, std.gui.057, platform.portability.066
 
-### std.gui.058 — Guard application teardown against late task notifications
+### std.gui.057 — Validate complete frames across physical displays and distinguish device resets
 
-- Evidence: `Wnd.taskNotifier` gives worker closures a raw application pointer. Teardown
-  destroys hosted window trees and surfaces, but no application invariant proves that every
-  outstanding notifier has posted before application storage is released. A late post reaches
-  `Application.postEvent` through that borrowed pointer.
-- Next: count outstanding `Wnd.taskNotifier` notifications on `Application` and assert the
-  count is zero after surface/window destruction and task joins. Cover cancellation and
-  custom executors, including a task paused immediately before posting.
-- Done when: the invariant holds across the standard and application suites, and repeated
-  Scope runs cannot post into a released application.
+- Evidence: desktop captures at 12–30 fps can miss a single-refresh artifact. The physical Windows
+  device-reset integration asserts recovery, while golden failures can still report a reset as
+  a pixel mismatch. A zero-alpha frame without
+  a reset belongs to std.pixel.035. Intel Arc resets also affected the DisplayLink driver.
+- Next: have `HeadlessHost` identify renderer resets after each render. Capture discrete placement
+  and physical border dragging at verified display cadence across DPI and adapter boundaries,
+  targeting the known Scope window and starting with normal/full-screen/normal. Separate stale
+  swaps from clipped desktop frames.
+- Done when: captures show complete old and new frames only, reset failures are identified,
+  and physical drags meet the sustained presentation budget from std.gui.056.
+- Related: std.gui.054, std.gui.056, std.pixel.035
 
 ### std.gui.059 — Pack the widgets vector atlas more tightly
 
@@ -420,63 +313,18 @@ missing-monitor rectangles and ignores panes the application no longer registers
   shape, and GUI rendering goldens pass at the supported scales.
 - Evidence: the current 352 × 352 atlas contains substantial unused space between tile groups.
 
-### std.gui.060 — Reduce the remaining work before the first usable application frame
+### std.gui.060 — Measure and reduce time to the first usable application frame
 
-- Evidence: Release Capture takes a median 324 ms to a visible window and 340 ms to its first
-  successful `WM_NULL` response. The 325 ms usable-frame target remains unproven. These are
-  eight alternating warm launches against a rebuilt baseline (660/688 ms), using the same compiler, isolated copies
-  of the same settings and one capture, and no other task-owned build during measurement.
-  Process creation is the clock origin; tool/compiler launch is excluded. Polling is about
-  5 ms, CPU admission is at most 15%, and no OS-cache flush is performed. Visibility and message
-  response do not establish first usable presentation or cold-start latency.
-- The median settled working set is about 28 MiB smaller; the native EXE grows by 216,576 bytes
-  (1.83%). Checked-in derivatives use
-  DevMode to preserve the established goldens; Release SVG coverage can differ by one alpha level.
-- Next: measure process-to-document presentation without debugger stops, including cold starts.
-  The existing `FrameTrace` is armed in `Application.run` after initial show and discards its
-  first 20 painted frames; it cannot serve as a startup clock without a dedicated mode.
-  Attribute state restoration and initial native frame preparation; examine the pending empty
-  frame that is published after document selection but before the first document-bearing paint.
-  Compare bounded early restoration of the selected document with the deferred recent-list scan,
-  preserving responsiveness for large libraries, corrupt candidates and explicit file arguments.
-  Traced spans are not additive: callers include their descendants, and the debugger perturbs
-  scheduling. Measure the first document-bearing presentation as well as window visibility.
-- A shared 96-pixel-per-cell raster with linear filtering produced visibly uneven small strokes
-  and diagonals at 14-24 px in the GUI/Capture sheets. Do not replace size-specific supersampling
-  with that policy without a better reviewed resampling method. If current attribution still
-  warrants caching, compare a bounded generated or persistent cache with the current renderer,
-  retaining custom SVG, unsupported sizes and monitor-DPI changes through the existing API.
-  Include source content and rasterization parameters in cache identity; measure EXE size,
-  decode latency and retained CPU/GPU memory alongside startup.
-- Done when: matched process-to-first-usable-frame measurements show that avoidable atlas and
-  duplicate presentation work no longer delay normal startup, with both palettes, small glyphs,
-  fractional/mixed DPI and SVG overrides covered. Do not count an earlier blank window as a gain.
-- Reproduction: `%LOCALAPPDATA%/swc-agent-builds/startup-midnight-20261030` contains the
-  `baseline-document-*` and `document-*` launch records, artifact hashes, CPU/memory measurements,
-  `document-content-*` attribution and `compare-release.log` for exact-size versus reduced rasters.
-  Instrumented document publication took 512–558 ms in the final traces and 794–798 ms in
-  the baseline. These times include debugger overhead and are separate from visibility.
-  `probe.py` and `ab-document.py`
-  reproduce the external milestones through `tools/apps.bat`.
-  Recreate both builds from the same source/compiler before replaying; their temporary worktrees
-  are disposable. The initial function-attribution probe remains in
-  `%LOCALAPPDATA%/swc-agent-builds/capture-startup-20261030`. Debug or terminate only probe-owned
-  processes, and never use the personal library as a writable benchmark profile.
-- Related: std.gui.059 (widgets packing), std.gui.057 (GPU presentation), std.gui.054
-  (input-to-display measurement), compiler.codegen.017 (distinct relocation investigation).
-
-### std.gui.061 — Keep borrowed atlas images stable across cache growth
-
-- Evidence: `IconAtlas.image` and `themeWidgetsImage` return a pointer to an `Image` stored
-  directly in a `HashTable`, then release the cache mutex before the caller uploads it.
-  Inserting another size can grow that table and move its values. `IconAtlas.image` currently
-  describes the borrow as valid for the atlas lifetime; the storage does not establish that
-  contract across growth. Ordinary same-thread immediate uploads have not reproduced a failure.
-- Next: exercise concurrent first requests for distinct sizes with an upload paused after lookup.
-  Establish stable owned image storage, or keep the borrow inside a lock-scoped upload contract,
-  before parallelizing atlas requests. Include widget scales and explicit cache reset in the review.
-- Done when: cache growth cannot invalidate an image being uploaded, reset/lifetime rules are
-  explicit, and the concurrency boundary has a native regression test.
+- Evidence: the previous warm Release Capture comparison reached a visible window in 324 ms
+  and a `WM_NULL` response in 340 ms. Neither milestone establishes the 325 ms target for a usable
+  document frame. `FrameTrace` starts after initial show and discards its first 20 painted frames.
+- Next: measure process creation to the first presented document frame for warm and cold runs.
+  Attribute selected-document restoration, atlas work and duplicate presentation separately,
+  using the same profile and compiler for each comparison. Preserve small-glyph coverage when
+  changing raster caching.
+- Done when: the normal path meets its measured usable-frame target with both palettes, mixed
+  DPI and SVG overrides. Include explicit files, large libraries and unreadable saved selections.
+- Related: std.gui.054, std.gui.057, std.gui.059, compiler.codegen.017
 
 ### std.gui.063 — Copied files have not been pasted into a Linux file manager
 
@@ -490,7 +338,7 @@ missing-monitor rectangles and ignores panes the application no longer registers
 - Done when: a file copied by Swag Capture pastes as a file in GNOME Files and Dolphin.
 - Related: platform.portability.101
 
-### std.gui.065 — The event loop wakes sixty times a second while idle
+### std.gui.065 — Wake the Linux GUI loop for queued events and due timers
 
 - Evidence: `nativeFrameWaitMicroseconds` waits at most 16 ms even when no surface is dirty, no
   animation runs and no timer is due, because an event posted from a worker has no way to wake
@@ -498,7 +346,7 @@ missing-monitor rectangles and ignores panes the application no longer registers
   a pass over every key and keycode). An idle Swag Capture window under Xvfb costs about 6 % of a
   core once pointer buttons stopped rebuilding the keyboard state.
 - Next: give `postEvent` from another thread a wake (an eventfd polled beside the X connection on
-  Linux, a thread message on Windows), then wait for input, a posted event or the next timer.
+  Linux), then wait for input, a posted event or the next timer.
 - Done when: an idle application blocks until input, a posted event or a timer, with a test that a
   worker's posted event is still delivered promptly.
 
@@ -528,3 +376,49 @@ missing-monitor rectangles and ignores panes the application no longer registers
 - Next: rasterize the same glyphs on Windows and Linux, find the operation that diverges (sample
   count, coverage accumulation, or fused arithmetic), and make both produce the shipped pixels.
 - Done when: `theme.rasters.swg` passes on both platforms with the same shipped rasters.
+
+### std.gui.070 — Preserve identity across updates to virtual list models
+
+- Evidence: `ListCtrl` supplies transient virtual rows by visible index and keeps no virtual
+  row objects. `setVirtualCount` clears the current selection and focus, and `sort` skips virtual
+  rows. A refreshed or sorted file collection cannot reuse the retained row identity contract.
+  [Qt item models](https://github.com/qt/qtbase/blob/dev/src/corelib/itemmodels/qabstractitemmodel.cpp).
+- Next: let a virtual provider map stable identities to visible indexes and publish bounded
+  insert, remove and reorder notifications.
+- Done when: a large virtual list preserves selection, focus and scroll anchors across targeted
+  edits and reordering, drops deleted identities and materializes only requested rows.
+
+### std.gui.071 — Route high-resolution scroll deltas on both axes
+
+- Evidence: `sendMouseWheelEvent` sets only a vertical integer delta. Windows divides
+  `WM_MOUSEWHEEL` by `WHEEL_DELTA`; X11 translates buttons 4 and 5 to one vertical notch.
+  `ScrollWnd` synthesizes horizontal scrolling from Shift. Qt distinguishes pixel deltas,
+  angular deltas, axes, phases and inversion. [Qt wheel events](https://github.com/qt/qtbase/blob/dev/src/gui/kernel/qevent.cpp).
+- Next: carry two-axis pixel or angular deltas and their available phase through the existing
+  event path. Preserve sub-notch fractions and use the native horizontal input where supported.
+- Done when: high-resolution devices scroll in small steps and diagonals without losing native
+  motion; ordinary wheel, Shift-wheel and nested scrolling retain predictable behavior.
+- Related: std.gui.021, std.gui.022, std.gui.054
+
+### std.gui.072 — Exchange rich document fragments with a plain-text fallback
+
+- Evidence: public clipboard helpers handle plain text, images, files and Swag typed payloads.
+  `Markdown.View` copies only rendered text. The module has no interoperable HTML fragment helper
+  for rich documents. [Qt MIME clipboard data](https://github.com/qt/qtbase/blob/dev/src/corelib/kernel/qmimedata.cpp).
+- Next: publish bounded HTML fragments beside plain text using the native clipboard formats,
+  then use the helper for a rendered selection that already has meaningful inline structure.
+- Done when: a document selection pastes with supported formatting into an independent editor
+  and as readable Unicode into a text editor, retaining links and whitespace safely.
+- Related: app.scope.markdown.004
+
+### std.gui.073 — Move and delete text at grapheme boundaries
+
+- Evidence: EditBox uses `Utf8.decodeRune` and `decodeLastRune` for cursor movement, and RichEdit
+  documents deletion by rune. Combining accents and emoji sequences can therefore be separated by
+  a normal cursor key or delete. Qt's text cursor honors grapheme boundaries.
+  [Qt text cursor](https://github.com/qt/qtbase/blob/dev/src/gui/text/qtextcursor.cpp).
+- Next: use the common boundary iterator from std.core.060 in EditBox and RichEdit and align
+  mouse caret, keyboard selection and deletion with the same offsets.
+- Done when: combining marks, emoji modifiers, family emoji, regional indicators and mixed
+  ordinary text move and delete as graphemes, with exact owned-text offsets and undo coverage.
+- Related: std.core.060, platform.portability.049

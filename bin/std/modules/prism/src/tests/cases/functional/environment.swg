@@ -94,7 +94,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
         var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 64})
         Swag.require(device.submissions.count == 1)
         Swag.require(countCommands(ref device, .BeginTexturePass) == 1)
-        Swag.require(device.texture(baker.brdfTable.id).format == .Rg16Float)
+        Swag.require(device.texture(baker.brdfTable.id).format == .Rgba16Float)
         Swag.require(device.texture(baker.brdfTable.id).width == 32)
         Swag.require(device.samplers.count == 3)
 
@@ -108,22 +108,26 @@ func constantImage(radiance: Vector3)->Pixel.Image
         Swag.require(device.texture(environment.specular.texture.id).dimension == .Cube)
         Swag.require(device.texture(environment.irradiance.id).width == 9)
 
-        // Six faces from the image, six per specular level, one projection.
-        Swag.require(countCommands(ref device, .BeginTexturePass) == 6 + 6 * 3 + 1)
+        // The sheen cube shares the specular cube's levels: 32, 16 and 8 texels.
+        Swag.require(environment.sheen.size == 32 and environment.sheen.levels == 3)
+
+        // Six faces from the image, six per specular and sheen level, one projection.
+        Swag.require(countCommands(ref device, .BeginTexturePass) == 6 + 6 * 3 + 6 * 3 + 1)
         Swag.require(countCommands(ref device, .GenerateMipmaps) == 1)
-        Swag.require(countCommands(ref device, .Draw) == 6 + 6 * 3 + 1)
+        Swag.require(countCommands(ref device, .Draw) == 6 + 6 * 3 + 6 * 3 + 1)
 
         // Binding reads the environment's textures and the baker's table.
         var commands: Prism.CommandList
         environment.intensity = 2
         baker.bind(ref commands, ref environment, 5, 1)
-        Swag.require(commands.commands.count == 4)
+        Swag.require(commands.commands.count == 5)
         Swag.require(commands.commands[0].slot == 5 and commands.commands[0].texture.id == environment.specular.texture.id)
         Swag.require(commands.commands[1].slot == 6 and commands.commands[1].texture.id == environment.irradiance.id)
         Swag.require(commands.commands[2].slot == 7 and commands.commands[2].texture.id == baker.brdfTable.id)
-        Swag.require(commands.commands[3].kind == .SetUniforms and commands.commands[3].slot == 1)
+        Swag.require(commands.commands[3].slot == 8 and commands.commands[3].texture.id == environment.sheen.texture.id)
+        Swag.require(commands.commands[4].kind == .SetUniforms and commands.commands[4].slot == 1)
         let uniforms = environment.uniforms()
-        Swag.require(uniforms.params.x == 2 and uniforms.params.y == 3)
+        Swag.require(uniforms.params.x == 2 and uniforms.params.y == 3 and uniforms.params.z == 3)
         Swag.require(uniforms.rotation.transformDirection({1, 0, 0}).isEqualEpsilon({1, 0, 0}, Tolerance))
     }
 

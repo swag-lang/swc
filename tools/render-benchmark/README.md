@@ -65,10 +65,12 @@ python3 tools/render-benchmark/run.py compare before/results.json after/results.
 ```
 
 `compare` prints each scene that stopped rendering, whose FLIP rose by more than `--flip`
-(0.01), whose SSIM, PSNR or IoU fell by more than `--ssim` (0.01), `--psnr` (0.5 dB) or `--iou`
+(0.01) or its covered FLIP by more than `--flip-covered` (0.02), whose SSIM, PSNR or IoU fell by more than `--ssim` (0.01), `--psnr` (0.5 dB) or `--iou`
 (0.005), or whose import, first-frame or median frame time rose by more than `--time` (15 %) and
 `--time-floor` (1 ms). It exits with 1 when any scene regressed; `--improvements` also lists the
-scenes that improved. Compare only results from the same machine, image size and manifest.
+scenes that improved. Compare only results from the same machine, image size and manifest; it
+says so when the two runs gave Prism different options. Results without a metric, such as runs
+older than the covered FLIP, are compared on the metrics both have.
 
 The tests of the metrics run with `python3 tools/render-benchmark/test_benchimage.py`.
 
@@ -127,8 +129,9 @@ camera, the browser, the WebGL renderer and the rendering time. The key is the S
 resolved camera, the image size, the whole `reference` entry and the sources of
 `reference/page.html` and `reference/render.cjs`; changing any of them renders the scene again.
 
-Prism renders the same scene with its clear color at zero alpha, so its frame is also a
-premultiplied color with its coverage. Both frames are composited over the manifest's
+Prism renders the same scene over black, then once more over white, and its color and coverage
+come from the two frames in the same way: a transmissive surface shows the background it
+refracts in both renderers, and the part of the background that shows counts as uncovered. Both frames are composited over the manifest's
 `background` display color, `(0.05, 0.05, 0.06)`, before scoring.
 
 ## Prism settings
@@ -166,6 +169,9 @@ scene), and the scene's light, animation and posed clip counts.
 - **SSIM**, the mean structural similarity of Wang et al. (2004) on BT.601 luma, with an 11x11
   Gaussian window of sigma 1.5.
 - **PSNR** in dB over the three channels, capped at 99 for identical images.
+- **Covered FLIP**, the mean of the same map over the pixels either frame covers at all: the
+  whole-frame mean counts the background both frames share, so it shrinks with the scene's size
+  on screen, and this one does not.
 - **IoU**, the intersection over union of the pixels at least half covered in each frame. A low
   IoU points at geometry, camera, skinning or culling; a high IoU with a high FLIP points at
   shading.

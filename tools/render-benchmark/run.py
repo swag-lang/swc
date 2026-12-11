@@ -28,7 +28,7 @@ import benchimage
 HERE = Path(__file__).parent
 MANIFEST = HERE / "scenes.json"
 REFERENCE_HARNESS = [HERE / "reference" / "render.cjs", HERE / "reference" / "page.html"]
-METRICS = ("flip", "ssim", "psnr", "iou")
+METRICS = ("flip", "flip_covered", "ssim", "psnr", "iou")
 TIMES = ("import_us", "first_frame_us", "frame_median_us")
 
 
@@ -473,7 +473,11 @@ def score(manifest, result, frame, reference_folder, output):
     if len(images) == 2:
         errors = benchimage.flip(images["reference"], images["prism"])
         images["flip"] = benchimage.heat_map(errors)
+        # The mean over the whole frame counts the background both frames share; the mean over what
+        # either renderer covers measures the scene alone.
+        covered = (reference_alpha > 0.5 / 255) | (prism_alpha > 0.5 / 255)
         result["metrics"] = {"flip": round(float(errors.mean()), 5),
+                             "flip_covered": round(float(errors[covered].mean()) if covered.any() else 0.0, 5),
                              "ssim": round(benchimage.ssim(images["reference"], images["prism"]), 5),
                              "psnr": round(benchimage.psnr(images["reference"], images["prism"]), 3),
                              "iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
@@ -632,7 +636,7 @@ def write_html(manifest, report, output):
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
-                  "<th class='sort'>FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
+                  "<th class='sort'>FLIP</th><th class='sort'>Covered FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
                   "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
                   "<th class='sort'>Triangles</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
@@ -667,7 +671,7 @@ def write_html(manifest, report, output):
             + (", ".join(f"{html.escape(c['scene'])} {html.escape(c['status'])} ({c['iou']})" for c in report["parity"])
                or "not measured") + ".</p>"
             "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th>"
-            "<th>FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
+            "<th>FLIP</th><th>Covered FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
             "<th>Median frame ms</th></tr></thead><tbody>" + "".join(summary_rows) + "</tbody></table>"
             + "".join(sections) +
             "<script>for (const th of document.querySelectorAll('th.sort')) th.addEventListener('click', () => {"
@@ -701,7 +705,8 @@ def compare(args):
             improvements.append(f"{name}: now renders")
         old_metrics, new_metrics = previous.get("metrics") or {}, result.get("metrics") or {}
         # Higher is better for every metric but FLIP.
-        limits = {"flip": -args.flip, "ssim": args.ssim, "psnr": args.psnr, "iou": args.iou}
+        limits = {"flip": -args.flip, "flip_covered": -args.flip_covered, "ssim": args.ssim, "psnr": args.psnr,
+                  "iou": args.iou}
         for metric, limit in limits.items():
             if metric not in old_metrics or metric not in new_metrics:
                 continue
@@ -761,6 +766,8 @@ def main():
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)
     compare_parser.add_argument("--flip", type=float, default=0.01, help="largest accepted rise of the FLIP mean")
+    compare_parser.add_argument("--flip-covered", type=float, default=0.02,
+                                help="largest accepted rise of the FLIP mean over the covered pixels")
     compare_parser.add_argument("--ssim", type=float, default=0.01, help="largest accepted fall of SSIM")
     compare_parser.add_argument("--psnr", type=float, default=0.5, help="largest accepted fall of PSNR, in dB")
     compare_parser.add_argument("--iou", type=float, default=0.005, help="largest accepted fall of the silhouette IoU")

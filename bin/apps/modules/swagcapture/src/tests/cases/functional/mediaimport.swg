@@ -131,6 +131,10 @@ func writeImportVideo(path: string)
     let outputVideo = Testing.tempFilePath("capture-private-export-", ".mp4")
     defer discard catch File.delete(outputVideo)
     f.main.doSaveAsImage(outputVideo)
+    let videoExport = unwrap f.main.videoTrimJob
+    videoExport.task.wait()
+    f.gui.pump()
+    Swag.require(f.main.videoTrimJob == null)
     scope
     {
         var export = expect Mp4.openReader(outputVideo)

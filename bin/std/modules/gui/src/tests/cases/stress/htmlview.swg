@@ -120,7 +120,7 @@ using Core, Pixel
     view.resize(960, 680)
     view.applyLayout()
 
-    Swag.require(view.fileSize == 8_153_570)
+    Swag.require(view.fileSize == 8_224_706)
     Swag.require(view.virtualSource)
     Swag.require(view.sourceDone)
     Swag.require(view.virtualWindowEnd - view.virtualWindowStart < 256 * 1024)

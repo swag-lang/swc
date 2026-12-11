@@ -409,7 +409,7 @@ private func updateLinkedImage(main: *MainWnd, capture: *Capture)
         {
             capture.linkedUpToDate = true
             main.saveCapture(capture)
-            main.recentWnd.updateRecent()
+            main.updateRecent()
         }
 
         return
@@ -1014,7 +1014,7 @@ impl MainWnd
         }
 
         .saveCapture(capture)
-        .recentWnd.updateRecent()
+        .updateRecent()
         .confirmSaved(target)
     }
 

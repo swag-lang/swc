@@ -217,16 +217,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   origin and fallback to a former layer have independent tests.
 - Related: std.gui.html.015
 
-### std.gui.html.017 — Show themed tooltips for HTML title attributes
-
-- Evidence: `HtmlView.documentFacts` exposes the head title and description to callers. The
-  hovered element path does not resolve its effective `title` attribute into a toolkit tooltip.
-- Next: use the existing hit-test path to resolve the nearest title and connect it to the themed
-  tooltip delay and hide behavior.
-- Done when: a pointer over a titled element or its untitled child shows the correct tooltip,
-  and an explicit empty title or leaving the element cancels it.
-- Related: app.scope.html.006
-
 ### std.gui.html.018 — A search cannot cross a text-node boundary
 
 - Intent: `findText` runs `Utf8.indexOf` inside one text node at a time, so a phrase

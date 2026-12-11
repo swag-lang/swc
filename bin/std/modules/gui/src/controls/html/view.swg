@@ -137,6 +137,7 @@ internal struct HtmlCanvas
     using wnd: Wnd
 
     late owner: *HtmlView
+    titleElement = HtmlNoNode
 }
 
 // One independently scrolled element retained while an incremental parse rebuilds the box tree.
@@ -665,6 +666,7 @@ internal impl HtmlView
     // Recomputes styles and boxes, then places them.
     mtd rebuild()
     {
+        .canvas.clearTitleTip()
         let viewport      = .layoutViewportSize()
         let regionScrolls = .captureRegionScrolls()
 
@@ -2316,6 +2318,7 @@ internal impl HtmlView
 
         result.scroll.sigScrollPositionChanged += func|target = result|(_, oldPosition, newPosition)
         {
+            target.canvas.clearTitleTip()
             if target.horizontalPagination
             {
                 let pageWidth = target.viewportSize().x
@@ -2653,6 +2656,41 @@ internal impl IWnd for HtmlView
     }
 }
 
+internal impl HtmlCanvas
+{
+    mtd clearTitleTip()
+    {
+        if .titleElement != HtmlNoNode
+        {
+            .titleElement = HtmlNoNode
+            .app().toolTip.hideOwnedBy(me)
+        }
+    }
+
+    mtd updateTitleTip(node: u32, surfacePos: Math.Point)
+    {
+        var element  = .owner.hoverElement(node)
+        let document = ref .owner.document
+        while element != HtmlNoNode and not document.hasAttribute(element, "title")
+        {
+            element = document.constNode(element).parent
+        }
+
+        if element == .titleElement
+        {
+            return
+        }
+
+        .clearTitleTip()
+        .titleElement = element
+        if element != HtmlNoNode
+        {
+            // An empty title is explicit. It cancels the inherited title of any ancestor.
+            .app().toolTip.show(me, surfacePos, document.attribute(element, "title"))
+        }
+    }
+}
+
 internal impl IWnd for HtmlCanvas
 {
     mtd impl onPaint(evt: *PaintEvent)
@@ -2674,6 +2712,10 @@ internal impl IWnd for HtmlCanvas
     {
         let owner = .owner
         let point = owner.documentPoint(.surfaceToLocal(evt.surfacePos))
+        if evt.kind == .Pressed or evt.kind == .Wheel
+        {
+            .clearTitleTip()
+        }
 
         switch evt.kind
         {
@@ -2685,7 +2727,8 @@ internal impl IWnd for HtmlCanvas
             }
 
             var painter = owner.painter()
-            owner.hoverRegionBar(painter.scrollBarAt(point).box)
+            let bar     = painter.scrollBarAt(point)
+            owner.hoverRegionBar(bar.box)
 
             if owner.selecting
             {
@@ -2701,10 +2744,16 @@ internal impl IWnd for HtmlCanvas
                 return
             }
 
-            let node = painter.nodeAt(point)
-            if node != owner.hovered and owner.setHovered(node)
+            let node    = painter.nodeAt(point)
+            let changed = node != owner.hovered
+            if changed and owner.setHovered(node)
             {
                 .invalidate()
+            }
+
+            if changed or evt.kind == .Enter or evt.delta.x != 0 or evt.delta.y != 0
+            {
+                .updateTitleTip(bar.box == HtmlNoNode ? node : HtmlNoNode, evt.surfacePos)
             }
 
             if (owner.linkAt(node)).count
@@ -2717,6 +2766,7 @@ internal impl IWnd for HtmlCanvas
             }
 
         case .Leave:
+            .clearTitleTip()
             if owner.scrollDragBox == HtmlNoNode
             {
                 owner.hoverRegionBar(HtmlNoNode)

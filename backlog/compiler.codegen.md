@@ -264,6 +264,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `storeMotion`, `startPicture` and `memset`: sixteen-bit working planes, their conversion to the
   output planes, and whole-plane copies and clears. `inverseTransform` and `combinePrediction`
   hold the most mispredictions (1.9 and 1.6 million).
+- Evidence: in-place SAO now skips copying unchanged blocks back to the picture. On a
+  12-picture sample with four workers, `applySaoBlock` executes 1.78 million fewer instructions
+  over two passes. The one-worker whole-picture SAO kernels execute the same instructions.
+  The decoded planes match for both worker counts on 12- and 90-picture streams.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

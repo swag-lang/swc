@@ -23,7 +23,7 @@ using Swag, Core
 
 // Reconstruct the atlas exactly as an incremental texture upload does. This checks row stride,
 // the vertical storage flip, multi-channel offsets, and glyphs wrapping onto the next shelf.
-private func test-atlasUpload(mode: FontRenderMode)
+private func testAtlasUpload(mode: FontRenderMode)
 {
     var cache: FontCache
     let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
@@ -62,8 +62,8 @@ private func test-atlasUpload(mode: FontRenderMode)
     Swag.require(not atlas.dirty and not font.cache.dirty)
 }
 
-#test { test-atlasUpload(.Bitmap) }
-#test { test-atlasUpload(.Msdf) }
+#test { testAtlasUpload(.Bitmap) }
+#test { testAtlasUpload(.Msdf) }
 
 // One upload command covers glyphs added by later draws in the same recording.
 #test

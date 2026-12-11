@@ -203,16 +203,6 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: every row of `TextureSettingsTest` shows a green check in the model viewer.
 - Related: std.prism.013
 
-### std.prism.017 — Flip face winding under a mirroring transform (done)
-
-- Evidence: a node whose world transform has a negative determinant kept counter-clockwise front
-  faces, so the Khronos `NegativeScaleTest` fixture showed red crosses on its "scale -1.0" row.
-- Outcome: `Prism.PipelineDesc.frontFace` selects the winding of front faces, and the renderer
-  draws nodes whose world matrix has a negative determinant with clockwise pipelines, single-sided
-  and double-sided. Every cell of `NegativeScaleTest` is green in Swag Scope, and the recording
-  device tests check the pipeline chosen for plain, mirrored and twice-mirrored nodes.
-- Related: std.prism.013
-
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
 - Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets

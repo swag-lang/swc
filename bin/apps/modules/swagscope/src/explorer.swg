@@ -664,7 +664,7 @@ impl Explorer
         page.addCommandLink(text.explore_Sort, SortOptions, .window, .theme().icon(.Sort, size))
         page.addCommandLink(text.explore_FilterByType, ViewerCommands.KindFilters, .window, .theme().icon(.Filter, size))
         page.addCommandLink(text.ui_SearchOptions, TextOptions, .window, .theme().icon(.Search, size))
-        if .listing.isArchive
+        if .listing.isArchive and not .listing.archive.isDebian()
         {
             page.addCommand(ViewerCommands.ExtractAll, .window)
         }
@@ -1088,7 +1088,7 @@ impl Explorer
     // or, without `all`, the chosen member or folder of the archive right there.
     mtd chooseExtraction(all: bool)
     {
-        if not .listing.isArchive or .extraction.started
+        if not .listing.isArchive or .listing.archive.isDebian() or .extraction.started
         {
             return
         }
@@ -1126,7 +1126,7 @@ impl Explorer
     // Extracts into `target`: the whole archive with `all`, else the chosen member or folder.
     mtd extractTo(target: string, all: bool)
     {
-        if not .listing.isArchive or .extraction.started
+        if not .listing.isArchive or .listing.archive.isDebian() or .extraction.started
         {
             return
         }
@@ -2857,7 +2857,7 @@ impl Explorer
         }
 
         let entry = ref .entries[index]
-        if entry.archiveLink
+        if entry.archiveLink or .listing.archive.isDebian()
         {
             .selected = index
             .leave()
@@ -2896,7 +2896,7 @@ impl Explorer
     mtd openActionName()->String
     {
         let entry = .selected < .entries.count ? ref .entries[.selected] : null
-        if entry and entry.archiveLink
+        if entry and (entry.archiveLink or .listing.archive.isDebian())
         {
             return String.from(appStrings().cmd_Information)
         }
@@ -2908,7 +2908,8 @@ impl Explorer
     // Submit every useful visible preview; the runtime admits background work for the host.
     mtd requestPreview()
     {
-        if .clearingCaches or .load.started or (.shown.isEmpty() and .pendingOpen == Swag.U64.Max)
+        if .clearingCaches or .load.started or .listing.archive.isDebian() or
+           (.shown.isEmpty() and .pendingOpen == Swag.U64.Max)
         {
             return
         }

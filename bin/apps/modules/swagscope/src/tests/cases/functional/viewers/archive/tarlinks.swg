@@ -205,7 +205,7 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let member = unwrap listing.archive.tryFindEntry(Regular)
     Swag.require(member.isZstdTar and member.isTar and not Archive.memberHasPackedSize(member))
     Swag.require(Archive.memberCompression(member, compact: true) == "ZSTD")
-    Swag.require(member.tarVersion.sameVersion(expect File.version(fileName)))
+    Swag.require(member.sourceVersion.sameVersion(expect File.version(fileName)))
 
     expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit - 1024)
     defer pool.finish(busy, written: false, needsCleanup: false)

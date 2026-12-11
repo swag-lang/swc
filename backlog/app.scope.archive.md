@@ -110,19 +110,19 @@ Shared provenance and resource budgets for nested previews live in
   selected member dates and file content agree with an independent reader.
 - Related: app.scope.archive.004, app.scope.archive.006
 
-### app.scope.archive.008 — Browse Debian packages as archives
+### app.scope.archive.008 — Browse nested Debian package contents in place
 
-- Evidence: Scope Binary shows the Debian `hello` 2.10-3 amd64 package as a static library
-  with three AR members. The same package lists in GNU ar as `debian-binary` (4 bytes),
-  `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian format marker
-  reads `2.0` and `dpkg-deb --info` identifies the package. Archive has no `.deb` selector or
-  Debian package reader.
+- Evidence: Archive lists the outer members of Debian 2.x packages in read-only Details.
+  On the Debian `hello` 2.10-3 amd64 package, GNU ar lists `debian-binary` (4 bytes),
+  `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian marker
+  reads `2.0`, and the member information shows the package version and source byte range.
+  Inner TAR navigation still requires decoding from those bounded AR ranges.
   [Debian hello 2.10-3 amd64](https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3_amd64.deb) ·
   [Debian package format](https://manpages.debian.org/bookworm/dpkg-dev/deb.5.en.html)
-- Next: recognize a modern Debian package from its AR members, expose the outer member list
-  in Archive, and allow bounded direct reads by member range. Use the existing archive
-  navigation for nested member formats it supports. Track XZ expansion in app.scope.archive.001.
-- Done when: a Debian package opens in Archive with the recorded member names, exact lengths,
-  and the correct package version. A member can be inspected through its source range, and
-  an unavailable inner codec is identified without running package scripts or installing it.
+- Next: give the existing bounded TAR readers a source view of the selected AR member,
+  supporting uncompressed and already available codecs first. Track XZ expansion in
+  app.scope.archive.001.
+- Done when: the control and data collections can be browsed in place with truthful
+  provenance, exact member lengths and an explicit status for unavailable inner codecs.
+  Compare the same package against `dpkg-deb --info` and `dpkg-deb --contents`.
 - Related: app.scope.archive.001, app.scope.archive.005

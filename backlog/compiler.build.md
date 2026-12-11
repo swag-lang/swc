@@ -198,9 +198,18 @@ backends are the supported architecture. Refresh measurements before using them 
   `appendSymbolTable` and `finishImage` remain serial. In a 16-worker DevMode `gui` rebuild,
   image lowering took about 0.6 s and resolution about 0.2 s of wall time over the five
   native modules.
-- Next: measure `link prepare` in a 16-worker `gui` rebuild with `--dev-sched-stats` and decide
-  whether the remaining serial time justifies splitting descriptions further or resolving
-  archive members in parallel.
+- Evidence (Linux): `ELFLinker::prepareLink` only builds object bytes; resolution and placement
+  run in `buildElfImage` on the background link job. In a 4-worker DevMode `gui` rebuild,
+  `link prepare` takes about 1 s over the five shared modules, almost all in the two parallel
+  object builds (image and one-function archive members). The archive partition, about
+  0.1 s of driver time, now fills its members in an indexed parallel loop, and the report
+  shows `link prepare` at 0.0% serial. The exposed remainder is the last module's background
+  link, about 0.3 s on one worker for `gui` (image about 0.15 s, archive build and write about
+  0.17 s), reported as `workspace link wait`.
+- Next: measure `link prepare` in a 16-worker Windows `gui` rebuild with `--dev-sched-stats` and
+  decide whether the remaining serial PE placement justifies splitting descriptions further or
+  resolving archive members in parallel. On Linux, publish the image and the static archive as
+  two link jobs, since they are independent.
 - Done when: `link prepare` no longer shows as serial time in the scheduler report, with the
   linker and PDB C++ tests, the native suite, and a linked consumer green under both
   executables.

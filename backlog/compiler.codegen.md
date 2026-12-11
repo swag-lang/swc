@@ -289,6 +289,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   median CPU time across three alpha distributions. The packed path and scalar tail agree
   across all alpha pairs and exact half-byte ties. A general prepared word/dword control
   uses 39–86% of scalar CPU time for two uses and 27–71% for three, including preparation.
+- Evidence: SILK selects its spectral codebook tables once before the coefficient loop.
+  `decodeNlsf` and its two getters execute 22.1% fewer instructions on the Opus fixtures
+  with identical PCM. Timings of the complete decoder overlap the repeated control.
+  Precomputed reciprocals reach parity with cold tables at their observed alignment.
 - Next: define runtime per-lane and general 64-bit division, with explicit fallbacks where
   a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,

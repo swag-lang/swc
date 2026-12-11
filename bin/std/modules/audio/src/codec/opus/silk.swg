@@ -851,11 +851,13 @@ private impl SilkChannel
             resQ10[i] = outQ10
         }
 
-        let base = cast(u32, .indices.nlsfIndices[0]) * cb.order
+        let base    = cast(u32, .indices.nlsfIndices[0]) * cb.order
+        let weights = cb.weightsQ9()
+        let centers = cb.cb1Q8()
         for k in cb.order
         {
-            let value = ((resQ10[k] << 14) / cast(s32, cb.weightsQ9()[base + k])) +
-                        (cast(s32, cb.cb1Q8()[base + k]) << 7)
+            let value = ((resQ10[k] << 14) / cast(s32, weights[base + k])) +
+                        (cast(s32, centers[base + k]) << 7)
             nlsfQ15[k] = Math.clamp(value, 0, 32767)
         }
 

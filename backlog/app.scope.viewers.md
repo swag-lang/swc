@@ -409,7 +409,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | HTML | `.html` `.htm` `.xhtml` | rendered, code, and raw text | DOM/source/resource inspection; advanced engine layout | [app.scope.html.002](app.scope.html.md), [HTML roadmap](std.gui.html.md) |
 | Archived HTML | `.mht` `.mhtml` | generic fallbacks | qualify a local page and embedded resources in the format matrix | [app.scope.viewers.009](app.scope.viewers.md), [app.scope.html.004](app.scope.html.md) |
 | JSON and JSON Lines | `.json` `.jsonl` | Code with a foldable outline, source jumps and copied JSON Pointers for bounded strict JSON | tree filtering, pointer jumps into the tree, large and malformed inputs, JSON Lines, schema facts | [app.scope.json.001](app.scope.json.md) |
-| XML | `.xml` `.xsd` `.xsl` `.xslt` | code and raw text | namespace-aware tree and paths | [app.scope.xml.001](app.scope.xml.md) |
+| XML | `.xml` `.xsd` `.xsl` `.xslt` | Code with a bounded namespace-aware UTF-8 element tree, source jumps and path copy | attributes and non-element nodes, bounded path selection, large and damaged inputs | [app.scope.xml.001](app.scope.xml.md) |
 | YAML and TOML | `.yaml` `.yml` `.toml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | text | parsed files/hunks, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
 | Log | `.log` | streamed text, jump to end | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |

@@ -343,3 +343,52 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState)
     Swag.require(settled > overhead + 0.02, "the light the sunlit wall bounces does not reach the ground")
     Swag.require(Math.abs(soon - settled) < 0.25 * (settled - overhead), "the bounced light does not follow the sun within four frames")
 }
+
+// Every pass of the probe volume is timed on the GPU, and the frame prints what each costs in the
+// glowing room at 64x64, every probe updated each frame, against the same frame without the volume.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        return
+    }
+
+    let target = expect gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+    let scene  = cornellRoom(0.5)
+    let camera = giCamera({0, 0, 0}, 1.5)
+
+    const Names: [6] string = ["ray scene top", "probe trace", "probe relocation", "probe irradiance", "probe distances", "forward"]
+    var gpuMs: [2] f64
+    for enabled in 2
+    {
+        var renderer = expect giRenderer(gpu, [5, 6, 5], 0.5)
+        renderer.settings.globalIllumination.enabled = enabled == 1
+        expect renderer.upload(scene)
+        var world: RenderWorld
+        world.extract(scene)
+        for 12
+        {
+            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        let stats = renderer.frameStats()
+        Swag.require(stats.gpuTimed and stats.passesMs <= stats.gpuMs)
+        gpuMs[enabled] = stats.recentGpu.median
+        if enabled
+        {
+            for name in Names
+            {
+                let ms = stats.passMs(name)
+                Swag.require(ms > 0, "a pass of the probe volume is timed")
+                Console.printf("probe volume cost at 64x64, 150 probes of 64 rays: % % ms\n", name, ms)
+            }
+        }
+    }
+
+    Console.printf("probe volume cost at 64x64: frame GPU median % ms without, % ms with\n", gpuMs[0], gpuMs[1])
+}

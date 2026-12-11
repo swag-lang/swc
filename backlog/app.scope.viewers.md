@@ -206,11 +206,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
-  libraries in an isolated offline run. The equivalent Windows import closure and clean offline
-  startup are unverified.
-- Next: inventory the release executable's non-OS imports and run it from an otherwise empty
-  directory on a clean offline Windows profile. Statically include or embed required Swag runtime,
-  codec, font, and viewer assets; keep any parser worker as a mode of the same executable.
+  libraries in an isolated offline run. The [Windows artifact audit](../tools/scope-release-audit.py)
+  checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
+  Synthetic PE fixtures verify its accepted and rejected manifests. A clean Windows run is pending.
+- Next: audit the built Windows Release artifact and run it on a clean offline Windows profile.
+  Statically include or embed required Swag runtime, codec, font and viewer assets. Keep any parser
+  worker as a mode of the same executable.
 - Done when: one `swagscope.exe` with no adjacent payload opens representative fixtures for all
   registered viewers offline, including after a clean reboot; a release gate checks its
   import closure and installed-file manifest, and no reader calls an external decoder or service.

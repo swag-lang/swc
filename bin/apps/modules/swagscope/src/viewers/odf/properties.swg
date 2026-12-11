@@ -276,6 +276,69 @@ impl Properties
         }
     }
 
+    // Carries the authored table measure and alignment into the HTML reading projection.
+    mtd readTable(token: *const Package.Token)
+    {
+        .readCell(token)
+        let numbers: Globalization.NumberFormatInfo
+        if let value = token.attribute("width")
+        {
+            let width = points(value)
+            if width.valid and width.value > 0
+            {
+                .cellCss += Format.toString("width:%pt;", numbers.format(width.value, 3))
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+
+        if let value = token.attribute("rel-width")
+        {
+            var percent = 0.0_f64
+            if Utf8.endsWith(value, "%")
+            {
+                percent = catch StrConv.toF64(value[until value.count - 1]) orelse 0
+            }
+
+            if Math.isFinite(percent) and percent > 0 and percent <= 400
+            {
+                .cellCss += Format.toString("width:%", numbers.format(percent, 3))
+                .cellCss += "%;"
+            }
+            else
+            {
+                .limited = true
+            }
+        }
+
+        for edge in ["margin-left", "margin-right"]
+        {
+            if let value = token.attribute(edge)
+            {
+                let margin = points(value)
+                if margin.valid
+                {
+                    .cellCss += Format.toString("%:%pt;", edge, numbers.format(margin.value, 3))
+                }
+                else
+                {
+                    .limited = true
+                }
+            }
+        }
+
+        switch token.attribute("align") orelse ""
+        {
+        case "left":        .cellCss += "margin-right:auto;"
+        case "right":       .cellCss += "margin-left:auto;"
+        case "center":      .cellCss += "margin-left:auto;margin-right:auto;"
+        case "", "margins": return
+        default:            .limited = true
+        }
+    }
+
     mtd readCell(token: *const Package.Token)
     {
         let numbers: Globalization.NumberFormatInfo

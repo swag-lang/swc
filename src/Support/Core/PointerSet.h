@@ -604,8 +604,8 @@ using TrackedClearFlatKeyMap = FlatKeyMap<V, K, true>;
 
 // A set of 32-bit (or 64-bit) keys held in one flat table, for the instruction sets a pass collects
 // once per function and then only asks about. An empty set owns nothing; a filled one is one
-// allocation.
-template<typename K = uint32_t>
+// allocation. The tracked variant suits a set a worker keeps and clears between functions.
+template<typename K = uint32_t, bool TrackOccupiedSlots = false>
 class FlatKeySetOf
 {
 public:
@@ -626,11 +626,13 @@ public:
     void   reserve(size_t count) { map_.reserve(count); }
 
 private:
-    FlatKeyMap<bool, K> map_;
+    FlatKeyMap<bool, K, TrackOccupiedSlots> map_;
 };
 
-using FlatKeySet   = FlatKeySetOf<uint32_t>;
-using FlatKey64Set = FlatKeySetOf<uint64_t>;
+using FlatKeySet               = FlatKeySetOf<uint32_t>;
+using FlatKey64Set             = FlatKeySetOf<uint64_t>;
+using TrackedClearFlatKeySet   = FlatKeySetOf<uint32_t, true>;
+using TrackedClearFlatKey64Set = FlatKeySetOf<uint64_t, true>;
 
 // The nodes on the current path of a recursive walk that must not re-enter itself. Each node
 // leaves the path before its frame returns, so the path is never deeper than the recursion and a

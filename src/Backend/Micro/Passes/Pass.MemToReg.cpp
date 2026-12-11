@@ -413,11 +413,11 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     // Keyed by the packed register and only looked up: a fresh flat table costs what this run
     // records. The other two describe one function, but their capacity can serve later mem2reg
     // rounds and functions on the same worker.
-    FlatKeyMap<AddrRegInfo> addrRegOffset;
-    thread_local FlatKeySet addressAdjustments;
+    FlatKeyMap<AddrRegInfo>             addrRegOffset;
+    thread_local TrackedClearFlatKeySet addressAdjustments;
     // The further frame offsets a register is given by later leas or copies:
     // it may point at any of those objects, so an escape poisons them all.
-    thread_local FlatKeyMap<uint32_t>                  addrRegMoreOffsetGroups;
+    thread_local TrackedClearFlatKeyMap<uint32_t>      addrRegMoreOffsetGroups;
     thread_local std::vector<SmallVector<uint64_t, 2>> addrRegMoreOffsets;
     addressAdjustments.clear();
     addrRegMoreOffsetGroups.clear();
@@ -493,7 +493,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
     FlatKeySet addressCopies;
     if (!addrRegOffset.empty())
     {
-        thread_local FlatKeyMap<uint32_t> definitions;
+        thread_local TrackedClearFlatKeyMap<uint32_t> definitions;
         definitions.clear();
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {

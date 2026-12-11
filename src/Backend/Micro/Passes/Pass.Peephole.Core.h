@@ -16,7 +16,8 @@ class MicroOperandStorage;
 namespace MicroPeephole
 {
     // Most pass runs claim no instructions or carry no relocations. An empty flat
-    // set owns no table, and a filled one is a single allocation.
+    // set owns no table, and a filled one is a single allocation. A worker keeps these
+    // sets between functions, so clearing one resets only the slots its last fill used.
     class LazyU32Set
     {
     public:
@@ -33,7 +34,7 @@ namespace MicroPeephole
         void insert(uint32_t value) { values_.insert(value); }
 
     private:
-        FlatKeySet values_;
+        TrackedClearFlatKeySet values_;
     };
 
     struct Action

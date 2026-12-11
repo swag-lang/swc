@@ -94,7 +94,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   fewer frame accesses at the same code size. The default 128 KiB path and `decodePairs`
   retain their measured instruction counts.
 - Next: prove disjointness for the carried dword through initialization and one inner loop,
-  then check overlapping widths and seed/write-back on each exit.
+  retaining four independent lookup chains. A uniform-table specialization uses 67% of
+  baseline CPU time on the 32-symbol control, but none of 4,341 `decodeFour` calls across
+  30 real-data short-block controls qualify. Grouping variable-width lookups reduces
+  frame traffic and slows the weighted control. Check overlapping widths and seed/write-back
+  on each exit before promoting the slot.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -389,6 +393,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   completion. On two passes over the 12-picture Main prefix this avoids 5,760 duplicate
   row copies (16.59 MB) and lowers simulated D1 write misses 1.39%. The serial copy count
   is identical. Both 90-picture streams match FFmpeg at one and four configured workers.
+- Evidence: HEVC CABAC reuses the loaded range and tests the low offset register directly
+  before a refill. On the 12-picture Main prefix, residual coding executes 2.04% fewer
+  instructions. Whole-decode instructions fall 0.47% and data reads fall 1.69%. Both 90-picture
+  streams and the transform-skip fixture match FFmpeg.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

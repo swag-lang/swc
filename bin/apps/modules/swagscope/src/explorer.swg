@@ -1378,6 +1378,7 @@ impl Explorer
         .previewSettings.clear()
         .setStatus(appStrings().explore_ClearingCaches)
         .retirePreviews()
+        .window.archivePreviews.clearTar()
         for ref entry in .entries
         {
             entry.duration  = 0
@@ -1405,8 +1406,8 @@ impl Explorer
     private mtd startListing()
     {
         .watchRefreshAt = 0
-        .watchReload  = false
-        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me)
+        .watchReload    = false
+        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews)
     }
 
     private mtd visit(location: string)

@@ -165,9 +165,10 @@ impl CabacReader
     mtd decision(contextIndex: u32)->u32
     {
         let state = cast(s64, .contexts[contextIndex])
-        let lps   = cast(u32, CabacDecisionTables[CabacLpsAt + cast(u64, (2 * (.range & 0xC0))) + cast(u64, state)])
-        var range = .range - lps
+        var range = .range
+        let lps   = cast(u32, CabacDecisionTables[CabacLpsAt + cast(u64, (2 * (range & 0xC0))) + cast(u64, state)])
         var low   = .low
+        range -= lps
 
         let scaledRange = cast(u64, range) << OffsetShift
         let isLps       = low >= scaledRange
@@ -180,7 +181,7 @@ impl CabacReader
         let shift = Swag.leadingZeros(range) - 23
         range <<= shift
         low   <<= shift
-        if (low & RefillMask) == 0
+        if cast #wrap(u32, low) == 0
         {
             low = .reload(low)
         }
@@ -195,7 +196,7 @@ impl CabacReader
     mtd bypass()->u32
     {
         var low = .low << 1
-        if (low & RefillMask) == 0
+        if cast #wrap(u32, low) == 0
         {
             low = .reload(low)
         }
@@ -217,7 +218,7 @@ impl CabacReader
         for count
         {
             low <<= 1
-            if (low & RefillMask) == 0
+            if cast #wrap(u32, low) == 0
             {
                 low = .reload(low)
             }
@@ -248,7 +249,7 @@ impl CabacReader
         {
             .range <<= 1
             .low   <<= 1
-            if (.low & RefillMask) == 0
+            if cast #wrap(u32, .low) == 0
             {
                 .low = .reload(.low)
             }

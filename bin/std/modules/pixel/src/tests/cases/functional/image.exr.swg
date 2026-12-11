@@ -31,12 +31,12 @@ func exrAddAttribute(result: *ConcatBuffer, name, type: string, payload: [..] co
     result.addBytes(payload)
 }
 
-func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: maybe [..] const u8 = null, compressionMode = 0_u8)->ConcatBuffer
+func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlock = 1_u32, blocks = 1_u32, alternate: maybe [..] const u8 = null, compressionMode = 0_u8, height = 0_u32, pLinear = false)->ConcatBuffer
 {
     var channels: ConcatBuffer
     exrAddText(ref channels, "Y")
     exrAddU32(ref channels, 1)     // HALF channel.
-    exrAddU32(ref channels, 0)
+    exrAddU32(ref channels, pLinear ? 1 : 0)
     exrAddU32(ref channels, 1)
     exrAddU32(ref channels, 1)
     channels.addNative(0_u8)
@@ -47,7 +47,7 @@ func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlo
     exrAddU32(ref dataWindow, 0)
     exrAddU32(ref dataWindow, 0)
     exrAddU32(ref dataWindow, width - 1)
-    exrAddU32(ref dataWindow, blocks * rowsPerBlock - 1)
+    exrAddU32(ref dataWindow, (height ? height : blocks * rowsPerBlock) - 1)
 
     var header: ConcatBuffer
     exrAddAttribute(ref header, "channels", "chlist", unwrap channels.toSlice())
@@ -364,6 +364,42 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     exrAddU32(ref result, cast(u32, samples.count()))
     result.addBytes(unwrap samples.toSlice())
     return result
+}
+
+// B44A combines a differential block and constant blocks at the right and bottom image edges.
+#test
+{
+    const Packed: [23] u8 = [0xBC, 0x00, 0x02, 0x18, 0x61, 0x8A, 0x28, 0xA2, 0x8A, 0x28, 0xA2, 0x8A, 0x28, 0xA2,
+                             0x43, 0xFF, 0xFC, 0xC0, 0x00, 0xFC, 0xB8, 0x00, 0xFC]
+    const Expected: [25] u16 = [0x4000, 0x4000, 0x4000, 0x4000, 0x3800,
+                                0x3C03, 0x3C05, 0x3C07, 0x3C09, 0xBC00,
+                                0x3C02, 0x3C04, 0x3C06, 0x3C08, 0xBC00,
+                                0x3C01, 0x3C03, 0x3C05, 0x3C07, 0xBC00,
+                                0x3C00, 0x3C02, 0x3C04, 0x3C06, 0xBC00]
+    let fixture = exrZipFixture(5, Packed, rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5)
+    let image   = expect Image.decode("b44a.exr", nnBytes(fixture.toSlice()))
+    assertImage(image, 5, 5, .GrayF16)
+    Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
+
+    var outcome: Swag.Error
+    let truncated = exrZipFixture(5, Packed[until 22], rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5)
+    discard catch Image.decode("truncated-b44a.exr", nnBytes(truncated.toSlice())) into outcome
+    Swag.require(outcome.value() is Errors.InvalidFormatError)
+    let perceptual = exrZipFixture(5, Packed, rowsPerBlock: 32, compressionMode: Exr.B44ACompression, height: 5, pLinear: true)
+    discard catch Image.decode("perceptual-b44a.exr", nnBytes(perceptual.toSlice())) into outcome
+    Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+}
+
+// B44 stores full float planes verbatim while half channels reconstruct into interleaved scanlines.
+#test
+{
+    const Packed: [19] u8 = [0, 0, 0x80, 0x3F, 0, 0, 0, 0x40, 0, 0, 0x40, 0x40, 0, 0, 0x80, 0x40, 0xBC, 0, 0xFC]
+    const Expected: [12] u16 = [0, 0x3F80, 0, 0x4000, 0x3C00, 0x3C00,
+                                0, 0x4040, 0, 0x4080, 0x3C00, 0x3C00]
+    const Channels: [2] Exr.Channel = [{name: "G", pixelType: 2}, {name: "R", pixelType: 1}]
+    var output: Array!{u8}
+    expect Exr.decodeB44(Packed, 24, 2, 2, Channels, ref output)
+    Swag.require(Memory.compare(ref Expected[0], output.storage(), Expected.count * 2) == 0)
 }
 
 // Each encoded row includes a float plane for a different view between two default color planes.

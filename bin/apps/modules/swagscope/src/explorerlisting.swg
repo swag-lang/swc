@@ -322,7 +322,7 @@ struct ExplorerListing
 
 impl ExplorerListing
 {
-    func load(path: string)->ExplorerListing fail
+    func load(path: string, pool: maybe *Viewers.Archive.PreviewPool = null)->ExplorerListing fail
     {
         var result: #returntype
         result.path = try Path.absolute(path)
@@ -400,7 +400,7 @@ impl ExplorerListing
         }
         else
         {
-            result.archive   = try Viewers.Archive.Zip.load(path)
+            result.archive   = try Viewers.Archive.Zip.loadForPreview(path, pool)
             result.isArchive = true
         }
 

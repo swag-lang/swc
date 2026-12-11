@@ -168,7 +168,7 @@ impl StandardFont
             return {font: StandardFont.TimesRoman, found: true}
         }
 
-        if lower.contains("helvetica") or lower.contains("arial-regular")
+        if lower.contains("helvetica") or lower.contains("arial")
         {
             if bold and slant
             {

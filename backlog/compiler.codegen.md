@@ -141,18 +141,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
-### compiler.codegen.018 — Measure the runtime-symbol opt-out on Windows executables
-
-- Evidence: `--no-runtime-symbols` omits the `.swagdbg` runtime stack table independently of native
-  debugger information. ELF executable checks cover clean and incremental switches, file sizes
-  and panic output. A Release PE size comparison remains unmeasured; a Linux cross-target attempt
-  stopped at unresolved `TlsSetValue` without Windows API link inputs.
-- Next: build the same Release executable with and without the flag on a Windows link host, compare
-  file and `.swagdbg` sizes, then check default stack frames after incremental switches in both
-  directions.
-- Done when: the opt-out is measured on a Release PE as well as ELF, while the default retains runtime
-  frames.
-
 ### compiler.codegen.019 — Verify the 256-bit SIMD module ABI and alignment
 
 - Evidence: `TypeInfoSimd` is emitted, and boxed 16- and 32-byte values report their expected

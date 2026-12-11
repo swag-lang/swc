@@ -260,3 +260,25 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   agree with the reference tool. Invalid descriptors or catalog entries
   yield bounded diagnostics. This entry covers Binary metadata inspection.
 - Related: app.scope.binary.002, app.scope.binary.006
+
+### app.scope.binary.022 — Stop GNU AR member names at the string-table delimiter
+
+- Evidence: GNU `ar` 2.44 lists 16 object names in the published SDL 2.32.10
+  MinGW x64 `libSDL2_test.a`. Thirteen use the GNU `//` string table at
+  `[2368, 2654)`. Scope Binary joins adjacent names, displaying the first as
+  `SDL_test_assert.o/.SD…`. Reference `/0` resolves to `SDL_test_assert.o`
+  at `[2368, 2385)`, followed by a slash and line feed. Its object bytes
+  already occupy the correct `[2714, 25134)` range.
+  [SDL 2.32.10 MinGW SDK](https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-mingw.tar.gz) ·
+  [GNU ar](https://sourceware.org/binutils/docs/binutils/ar.html)
+- To reproduce, read `SDL2-2.32.10/x86_64-w64-mingw32/lib/libSDL2_test.a`
+  from the release with `tar -xOzf`, compare `ar tv libSDL2_test.a`, then
+  open the same library in Scope Binary. The library SHA-256 is
+  `ee7d7964f1ca27d3b24814c1391612a5ea3087a9e64e590529b61ae6a9770740`.
+- Next: bound GNU decimal name offsets to the declared `//` table range
+  and stop at its slash/line-feed delimiter. Preserve the raw reference for
+  malformed offsets and unterminated entries, and keep member data ranges.
+- Done when: all 16 object names agree with GNU `ar`, the 13 long-name
+  payloads remain byte-identical to `ar p`, and an invalid or unterminated
+  reference cannot read from the next member.
+- Related: app.scope.binary.005, app.scope.binary.019

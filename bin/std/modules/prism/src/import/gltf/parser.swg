@@ -132,6 +132,7 @@ struct Parser
     vertexCount:       u64
     indexCount:        u64
     instanceCount:     u64
+    sceneNodes:        Array!{u32}               // Index in the scene of each document node, or `Missing` when not imported.
 }
 
 impl Parser
@@ -159,6 +160,8 @@ impl Parser
 
         result.meshes = try .importMeshes()
         try .importNodes(ref result)
+        result.skins      = try .importSkins(ref result)
+        result.animations = try .importAnimations(ref result)
         return result
     }
 
@@ -976,7 +979,8 @@ impl Parser
         for mesh, meshIndex in .document.meshes
         {
             var imported: Mesh
-            imported.name = mesh.name
+            imported.name    = mesh.name
+            imported.weights = mesh.weights
             for primitive, primitiveIndex in mesh.primitives where primitive.mode == TrianglesMode
             {
                 let user      = Format.toString("mesh % primitive %", meshIndex, primitiveIndex)
@@ -987,6 +991,7 @@ impl Parser
                 }
             }
 
+            try .checkTargets(ref imported, cast(u32, meshIndex))
             result.add(#move imported)
         }
 
@@ -1018,7 +1023,7 @@ impl Parser
         // Pair each compressed attribute identifier with the accessor it fills.
         var requests:  Array!{AttributeRequest}
         var accessors: Array!{u32}
-        let semantics: [8] {id: u32, accessor: u32} = [
+        let semantics: [16] {id: u32, accessor: u32} = [
             {compressed.attributes.position, primitive.attributes.position},
             {compressed.attributes.normal, primitive.attributes.normal},
             {compressed.attributes.tangent, primitive.attributes.tangent},
@@ -1026,7 +1031,15 @@ impl Parser
             {compressed.attributes.texCoord1, primitive.attributes.texCoord1},
             {compressed.attributes.texCoord2, primitive.attributes.texCoord2},
             {compressed.attributes.texCoord3, primitive.attributes.texCoord3},
-            {compressed.attributes.color0, primitive.attributes.color0}]
+            {compressed.attributes.color0, primitive.attributes.color0},
+            {compressed.attributes.joints0, primitive.attributes.joints0},
+            {compressed.attributes.joints1, primitive.attributes.joints1},
+            {compressed.attributes.joints2, primitive.attributes.joints2},
+            {compressed.attributes.joints3, primitive.attributes.joints3},
+            {compressed.attributes.weights0, primitive.attributes.weights0},
+            {compressed.attributes.weights1, primitive.attributes.weights1},
+            {compressed.attributes.weights2, primitive.attributes.weights2},
+            {compressed.attributes.weights3, primitive.attributes.weights3}]
         for semantic in semantics where semantic.id != Missing and semantic.accessor != Missing
         {
             if semantic.accessor >= .document.accessors.count
@@ -1235,6 +1248,8 @@ impl Parser
             }
         }
 
+        try .importDeformation(primitive, user, ref result)
+
         // Triangle indices, generated in order for a primitive without an index accessor.
         if primitive.indices == Missing
         {
@@ -1321,6 +1336,8 @@ impl Parser
             {
                 fail invalidError("glTF node % refers to missing light %", index, light)
             }
+
+            try .checkNodeDeformation(scene, cast(u32, index))
 
             for child in node.children
             {
@@ -1416,6 +1433,10 @@ impl Parser
         var order:    Array!{u32}
         var renumber: Array!{u32}
         renumber.resize(nodes.count)
+        for ref number in renumber
+        {
+            deref number = Missing
+        }
         for index in reversed(roots.count)
         {
             pending.add(roots[index])
@@ -1449,6 +1470,8 @@ impl Parser
         {
             scene.roots.add(renumber[root])
         }
+
+        .sceneNodes = #move renumber
     }
 
     mtd importNode(index: u32)->Node fail
@@ -1459,6 +1482,8 @@ impl Parser
             .name     = node.name
             .mesh     = node.mesh
             .camera   = node.camera
+            .skin     = node.skin
+            .weights  = node.weights
             .light    = node.extensions.KHR_lights_punctual.light
             .visible  = node.extensions.KHR_node_visibility.visible
             .children = node.children

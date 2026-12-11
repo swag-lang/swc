@@ -16,6 +16,49 @@ struct VariantMaterial
     }
 }
 
+// The joints that move one vertex and how much each one does, for four joints per vertex.
+//
+// A set is the pair of glTF attributes `JOINTS_n` and `WEIGHTS_n`. Joint indices are positions in
+// [[Prism.Skin.joints]] of the skin of the node that places the mesh. The weights of all the sets
+// of a vertex add up to one.
+struct SkinInfluences
+{
+    public
+    {
+        joints:  Array!{u16}        // Four joint indices per vertex.
+        weights: Array!{Vector4}    // Weight of each of the four joints, per vertex.
+    }
+}
+
+// Offsets that one morph target adds to the vertices of a primitive, scaled by its weight.
+//
+// Each array is empty or holds one offset per vertex. A tangent offset changes the XYZ part of the
+// tangent; the bitangent sign is not morphed.
+struct MorphTarget
+{
+    public
+    {
+        positions: Array!{Vector3}     // Position offsets.
+        normals:   Array!{Vector3}     // Normal offsets.
+        tangents:  Array!{Vector3}     // Tangent offsets.
+    }
+}
+
+impl MorphTarget
+{
+    // Returns the box of the position offsets, empty when the target moves no position.
+    mtd const positionBounds()->Bounds
+    {
+        var result: #returntype
+        for offset in .positions
+        {
+            result.add(offset)
+        }
+
+        return result
+    }
+}
+
 // One indexed triangle list drawn with one material.
 //
 // Every attribute array is empty or holds one element per vertex. `positions` is never empty in
@@ -29,6 +72,11 @@ struct VariantMaterial
 // Missing normals are computed by the renderer from the faces, and missing tangents from the
 // faces and texture coordinates. As in glTF, the bitangent of a vertex is the
 // cross product of its normal and tangent, multiplied by the tangent's W.
+//
+// A skinned primitive has one or more [[Prism.SkinInfluences]] sets, and a morphed one has
+// [[Prism.MorphTarget]] offsets: the deformed vertex is the vertex plus the weighted sum of the
+// target offsets, then blended by its joints. Every primitive of a mesh has the same number of
+// targets, weighted by [[Prism.Mesh.weights]] unless the node gives its own.
 struct Primitive
 {
     public
@@ -41,6 +89,8 @@ struct Primitive
         indices:      Array!{u32}                 // Three vertex indices per triangle.
         material:     u32 = NoMaterial            // Index in [[Prism.Scene.materials]], or `NoMaterial`.
         variants:     Array!{VariantMaterial}     // Materials that replace `material` under a variant.
+        influences:   Array!{SkinInfluences}      // Joint influence sets of a skinned primitive, or empty.
+        targets:      Array!{MorphTarget}         // Morph targets, or empty.
     }
 }
 
@@ -91,11 +141,26 @@ struct Mesh
     {
         name:       String               // Name given by the source file, possibly empty.
         primitives: Array!{Primitive}    // Parts of the mesh, one per material.
+        weights:    Array!{f32}          // Default morph target weights, one per target, or empty for zeros.
     }
 }
 
 impl Mesh
 {
+    // Returns the number of morph targets of every primitive.
+    mtd const targetCount()->u64 => .primitives.isEmpty() ? 0 : .primitives[0].targets.count
+
+    // Returns whether a primitive has joint influences.
+    mtd const isSkinned()->bool
+    {
+        for primitive in .primitives where not primitive.influences.isEmpty()
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns the box of all primitives in local space.
     mtd const bounds()->Bounds
     {

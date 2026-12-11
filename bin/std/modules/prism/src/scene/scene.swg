@@ -22,6 +22,8 @@ struct Scene
         images:            Array!{Pixel.Image}    // Decoded texture images; one that could not be read is empty.
         lights:            Array!{Light}          // Punctual lights placed by nodes.
         cameras:           Array!{Camera}         // Cameras placed by nodes.
+        skins:             Array!{Skin}           // Joint hierarchies that deform skinned meshes.
+        animations:        Array!{Animation}      // Clips that animate nodes and morph weights.
         variants:          Array!{String}         // Names of the material variants primitives can switch to.
         ignoredExtensions: Array!{String}         // Extensions the source file uses that the importer did not read.
     }
@@ -81,6 +83,19 @@ impl Scene
         }
 
         return result
+    }
+
+    // Returns the morph target weights that node `node` gives its mesh: its own, else the
+    // defaults of the mesh. Empty when both are, which weighs every target zero.
+    mtd const morphWeights(node: u32)->[..] const f32
+    {
+        let placed = ref .nodes[node]
+        if not placed.weights.isEmpty() or placed.mesh == NoMesh
+        {
+            return placed.weights.toSlice()
+        }
+
+        return .meshes[placed.mesh].weights.toSlice()
     }
 
     // Returns the index in `images` of the image that `reference` reads, or `NoImage`.

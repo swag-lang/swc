@@ -314,9 +314,24 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
     Swag.require(wired == 300)
 
-    // The pass reads the shape buffer, whose descriptors the draws name.
+    // The pass reads the shape buffer, whose descriptors the draws of shapes name in their push
+    // constants. Their pipelines exist once a frame drew, and declaring where they read the
+    // indices makes the next frame record every index its draws use.
     let shapes = overlay.library.buffer
     Swag.require(device.owns(shapes.id, .Buffer) and device.stateOf(shapes.id) == .AnyRead)
+    let shapeSlots: [2] RecordedSlot = [{kind: .Buffer, offset: cast(u32, #offsetof(DebugDraw.DrawPush.edges))},
+                                        {kind: .Buffer, offset: cast(u32, #offsetof(DebugDraw.DrawPush.vertices))}]
+    for kind in [cast(u32, DebugDraw.RecordKind.Wire), cast(u32, DebugDraw.RecordKind.Solid)]
+    {
+        for depth in 3
+        {
+            device.declareSlots(overlay.drawer.pipelines[kind * 3 + depth], shapeSlots)
+        }
+    }
+
+    device.descriptorUses.clear()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(overlay.library.buffer.id == shapes.id)
     var named = 0_u32
     for use in device.descriptorUses where use.kind == .Buffer
     {

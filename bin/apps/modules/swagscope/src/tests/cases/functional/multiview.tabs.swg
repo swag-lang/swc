@@ -40,7 +40,7 @@ using Core, Gui, Pixel
     host.shortcut(.O, .Control)
     openViews(ref host, workspace)
     Swag.require(host.autoHandled and workspace.scenes.count == 2 and workspace.documentCount() == 1)
-    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "md/sample.md")
+    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "sample.md")
 
     workspace.selectScene(0)
     openViews(ref host, workspace)
@@ -138,7 +138,7 @@ using Core, Gui, Pixel
     let opened = workspace.activeDocument().runCommand(TabCommands.OpenFile)
     openViews(ref host, workspace)
     Swag.require(opened and host.autoHandled and workspace.scenes.count == 2 and workspace.active == 1)
-    Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "md/sample.md")
+    Swag.require(workspace.scene()!.manual and Path.fileName(workspace.activeDocument().currentFile) == "sample.md")
 
     let tabs  = workspace.tabs
     var point = tabs.localToSurface(tabs.items[0].rect.center())
@@ -147,7 +147,7 @@ using Core, Gui, Pixel
     host.click(point, .Right)
     Swag.require(host.autoHandled and workspace.scenes.count == 1 and workspace.scene() == first)
     openViews(ref host, workspace)
-    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "cpp/sample.cpp")
+    Swag.require(Path.fileName(workspace.activeDocument().currentFile) == "sample.cpp")
 }
 
 #test

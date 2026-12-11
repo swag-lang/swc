@@ -363,6 +363,56 @@ private func requireMidiFormatFailure(fileName: string)
     Swag.require(drum.isHit() and not piano.isHit())
 }
 
+// Tempo marks follow authored ticks, display fractional BPM and preserve the score duration.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.add(cast([..] const u8, "MThd"))
+    bytes.add([0_u8, 0, 0, 6, 0, 0, 0, 1, 1, 0xE0])
+    appendMidiTrack(ref bytes, [0_u8, 0xFF, 0x51, 3, 0x0C, 0x5F, 0x3B,
+                                0, 0x90, 60, 100,
+                                0x83, 0x60, 0xFF, 0x51, 3, 0x0C, 0x20, 0x4E,
+                                0x78, 0xFF, 0x51, 3, 0x0C, 0x5F, 0x3B,
+                                0x83, 0x60, 0x80, 60, 0,
+                                0, 0xFF, 0x2F, 0])
+    let fileName = Testing.tempFilePath("scope-midi-tempo-marks-", ".mid")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    let viewer = assume cast(*Midi.Panel, window.currentView)
+    completeViewerBackgroundLoad(ref host, ref viewer.load)
+    let roll = viewer.roll
+    Swag.require(not roll.tempoRuler.visible)
+    Swag.require(Math.isEqualEpsilon(roll.document.durationSeconds, 1.8202975, 0.0000001))
+
+    window.lens.open(">Show Tempo Marks")
+    let show = unwrap window.lens.chosenEntry()
+    Swag.require(show.bindId == "scope.midi.tempoMarks")
+    window.lens.runChosen()
+    Swag.require(roll.tempoRuler.visible and roll.tempoRuler.reading(roll) == "74.000 BPM · Tick 0")
+    Swag.require(roll.tempoRulerRect().height > 0 and roll.tempoRulerRect().bottom() == roll.laneRect(0).y)
+
+    window.lens.open(">Next Tempo Mark")
+    let next = unwrap window.lens.chosenEntry()
+    Swag.require(next.bindId == "scope.midi.nextTempoMark" and not next.disabled)
+    window.lens.runChosen()
+    Swag.require(roll.document.tempos[roll.tempoRuler.selected].tick == 480)
+    Swag.require(roll.tempoRuler.reading(roll) == "75.500 BPM · Tick 480")
+    let expectedX = cast(f64, roll.plotLeft()) + 480 * cast(f64, roll.pixelsPerTick)
+    Swag.require(roll.tempoRuler.xAtTick(roll, 480) == expectedX)
+
+    roll.setMode(.Pitches)
+    Swag.require(roll.tempoRulerRect().bottom() == roll.plotTop)
+    roll.tempoRuler.selectAt(roll, cast(f32, roll.tempoRuler.xAtTick(roll, 600)))
+    Swag.require(roll.tempoRuler.selected == 2 and not roll.tempoRuler.canStep(roll, true))
+    Swag.require(host.render(ref host.root).isValid())
+    roll.tempoRuler.toggle(roll)
+    Swag.require(not roll.tempoRuler.visible and roll.tempoRulerRect().height == 0)
+    Swag.require(Math.isEqualEpsilon(roll.document.durationSeconds, 1.8202975, 0.0000001))
+}
+
 // The information sheet gives the tempo, the meter and the key of the whole file: the range a
 // tempo moves through, and how many times each of them changes.
 #test

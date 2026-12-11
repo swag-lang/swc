@@ -131,12 +131,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   inputs this removes 4.17–4.19 million decoder instructions with exact output and identical
   `decodePairs` counts. Five real-data short-block inputs also execute fewer instructions.
   Native timings, including the immediate reload control, overlap the repeated baseline.
-- Next: prove disjointness for the carried dword through initialization and one inner loop,
-  retaining four independent lookup chains. A uniform-table specialization uses 67% of
+- Evidence: a uniform-table specialization uses 67% of
   baseline CPU time on the 32-symbol control, but none of 4,341 `decodeFour` calls across
   30 real-data short-block controls qualify. Grouping variable-width lookups reduces
-  frame traffic and slows the weighted control. Check overlapping widths and seed/write-back
-  on each exit before promoting the slot.
+  frame traffic and slows the weighted control.
+- Evidence: the current borrow summary treats the real initializer as opaque and marks its
+  indexed frame address escaped. The shared loop exit also has an outside predecessor.
+- Next: prove per-object initialization and width disjointness for the carried dword, then
+  establish a unique write-back edge for one inner loop while preserving that outside path.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -365,6 +367,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   with VNNI accumulation. Dispatching once per frame preserves the masked decoder's kernel
   instruction and stack counts, at a cost of 3,970 cloned code bytes. Seven PCM outputs match
   with the feature enabled and masked. The paired decoder CPU timings overlap the controls.
+- Evidence: a standalone BGRA-to-NV12 Swag kernel passes 270 JIT and native frames plus
+  284 independent C++ cases, including UBSan and VNNI-masked fallback. Repacking the AVX2
+  loop cuts CPU time about 52% at 1080p and 43–47% at 4K. VNNI removes five more loop
+  instructions, but its timing delta remains within control variation; this kernel does not
+  validate an end-to-end consumer dispatch.
 - Next: measure a dispatch with less caller pressure on a real workload. Compare the packed
   pair, SAD and constant-memory forms before selecting the default path.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
@@ -470,6 +477,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the residual decoder reuses the significance mask left by the greater-than-one
   loop. Over the CABAC control, this removes another 5.76 million instructions on the Main
   prefix, or 1.06% in `residualCoding` and 0.20% overall. The full planes remain byte-exact.
+- Evidence: `inverseTransform` reuses a 32×32 s16 buffer owned by each private WPP decoder.
+  Release stack reservation drops from 2,928 to 96 bytes while each decoder grows by 2 KiB.
+  One hundred seven HEVC tests pass in JIT and native, including all 8-, 10- and 12-bit
+  transform shapes. The 90-picture Main and noisy streams and the 48-picture 16-worker
+  Main10 WPP corpus remain byte-exact to FFmpeg and the stock decoder.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

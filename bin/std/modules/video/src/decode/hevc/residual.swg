@@ -281,24 +281,10 @@ impl Decoder
             var signIndex  = significantCount - (signHidden ? 1_u32 : 0_u32)
             let signs      = .cabac.bypassBits(signIndex)
 
-            // Only a coefficient whose flags reach their ceiling carries a remaining magnitude:
-            // one past the eighth, one greater than one, or the first of those when it is also
-            // greater than two. Knowing them up front leaves the walk below two bit tests.
+            // The greater-than-one loop left the unflagged coefficients in pending. They
+            // carry remaining levels, as do the flagged coefficients at their coded ceiling.
             let greater2Bit = greater2 ? firstGreater1 : 0_u32
-            var flagged     = significant
-            if significantCount > 8
-            {
-                flagged = 0
-                var rest = significant
-                for 8
-                {
-                    let bit = 1_u32 << (31 - Swag.leadingZeros(rest))
-                    rest    ^= bit
-                    flagged |= bit
-                }
-            }
-
-            let escapes = (significant & ~flagged) | (greater1 & ~firstGreater1) | greater2Bit
+            let escapes     = pending | (greater1 & ~firstGreater1) | greater2Bit
 
             // Decode the remaining magnitudes and write only the significant positions.
             var sumAbsLevel    = significantCount + Swag.countOnes(greater1) + (greater2 ? 1_u32 : 0_u32)

@@ -397,6 +397,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   before a refill. On the 12-picture Main prefix, residual coding executes 2.04% fewer
   instructions. Whole-decode instructions fall 0.47% and data reads fall 1.69%. Both 90-picture
   streams and the transform-skip fixture match FFmpeg.
+- Evidence: the residual decoder reuses the significance mask left by the greater-than-one
+  loop. Over the CABAC control, this removes another 5.76 million instructions on the Main
+  prefix, or 1.06% in `residualCoding` and 0.20% overall. The full planes remain byte-exact.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

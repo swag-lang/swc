@@ -282,3 +282,24 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   payloads remain byte-identical to `ar p`, and an invalid or unterminated
   reference cannot read from the next member.
 - Related: app.scope.binary.005, app.scope.binary.019
+
+### app.scope.binary.023 — Show WebAssembly memory import limits
+
+- Evidence: in the published SQLite Wasm 3.55.0-build1 module, Scope Binary
+  reports `env.memory` at `0x2E6` with an empty value. WABT `wasm-objdump`
+  1.0.36 reports the first memory import with 128 initial and 32,768 maximum
+  pages. Its flags occupy `[0x2F2, 0x2F3)`, its initial limit `[0x2F3, 0x2F5)`,
+  and its maximum `[0x2F5, 0x2F8)`, where the next import begins.
+  [SQLite Wasm 3.55.0-build1](https://registry.npmjs.org/@sqlite.org/sqlite-wasm/-/sqlite-wasm-3.55.0-build1.tgz) ·
+  [WABT wasm-objdump](https://github.com/WebAssembly/wabt/tree/1.0.36#tools)
+- To reproduce, read `package/dist/sqlite3.wasm` from the published tarball
+  with `tar -xOzf`. Open `Sections → import → Imports` in Scope Binary and
+  compare `wasm-objdump -x sqlite3.wasm` on the same module. The module's
+  SHA-256 is `179b9ead9276152427a51ff88a9e670fb35a13ff432713f9fdf0a4788ecdb3b5`.
+- Next: decode the minimum and optional maximum for ordinary 32-bit memory
+  imports within the import section's declared range. Expose both in pages,
+  associate each value with its LEB128 byte range, and preserve the next import.
+- Done when: the SQLite memory limits and following import agree with WABT,
+  an absent maximum is explicit, and a truncated descriptor cannot consume
+  bytes outside the import section.
+- Related: app.scope.binary.003, app.scope.binary.006

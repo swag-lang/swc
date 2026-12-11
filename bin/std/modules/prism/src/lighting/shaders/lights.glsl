@@ -1,6 +1,7 @@
-// Punctual lights and their shadows from a Prism.LightGrid, after the Khronos glTF Sample Viewer
-// (source/shaders/punctual.glsl). Inserted after the prelude of a stage that defines
-// PRISM_LIGHTS; Prism.LightGrid.bind supplies the data.
+// The lights of a Prism.LightGrid and their shadows. Punctual lights follow the Khronos glTF
+// Sample Viewer (source/shaders/punctual.glsl); sized lights are integrated over their shape with
+// linearly transformed cosines. Inserted after the prelude of a stage that defines PRISM_LIGHTS;
+// Prism.LightGrid.bind supplies the data.
 //
 // Nothing here depends on the pass: the forward pass, the transparent pass and a compute resolve
 // of a visibility buffer give each function the world position and the pixel, and light the
@@ -9,17 +10,24 @@
 //     LightList lights = lightList(position, pixel);
 //     for (uint i = 0u; i < lightListCount(lights); i++)
 //     {
-//         PunctualLight light   = lightListLight(lights, i);
-//         vec3          toLight = lightPointToLight(light, position);
-//         vec3          arrives = lightIntensity(light, toLight) * lightShadow(light, position, normal, lights.viewDepth);
+//         SceneLight light   = lightListLight(lights, i);
+//         vec3       toLight = lightPointToLight(light, position);
+//         vec3       arrives = lightIntensity(light, toLight) * lightShadow(light, position, normal, lights.viewDepth, pixel);
 //     }
+//
+// A punctual light gives its illuminance with lightIntensity. A sized light (a sphere, tube,
+// rectangle or disk, or a sun with an angular diameter) is integrated over its shape for each
+// lobe: lightShapeFormFactor gives the share of a linearly transformed cosine its shape covers,
+// horizon clipped, and lightSunDirection the representative point of the sun disk; the material
+// functions turn them into radiance.
 //
 // The light data is one storage buffer of texels of four 32-bit words, read through lightTexel:
 // a header, the lights, the shadow views, the cluster ranges and the light index list. Its index
 // in the buffer table is the first push constant. GLSL 4.50 indexes the bindless buffer table,
 // set PRISM_BINDLESS_SET, binding 2; OpenGL binds the buffer to the block LightData through the
 // descriptor slot of the pipeline. The shadow atlas is a depth texture read through a comparison
-// sampler.
+// sampler, and through a plain one to find the casters of a soft shadow; the table of linearly
+// transformed cosines is a 32-bit float texture read texel by texel.
 
 #ifdef PRISM_LIGHTS
 
@@ -61,12 +69,18 @@ uvec4 lightTexel(uint index)
 }
 #endif
 
-SAMPLER(0, 8) uniform sampler2DShadow lightShadowAtlas;
+SAMPLER(0, 8) uniform sampler2DShadow lightShadowAtlas;   // Shadow atlas, compared with a depth.
+SAMPLER(0, 9) uniform sampler2D lightLtcTable;            // Inverse LTC matrices of Prism.LtcTable.
+SAMPLER(0, 10) uniform sampler2D lightShadowDepth;        // Shadow atlas depths, for the caster search.
 
-const uint LightDirectional = 0u;
-const uint LightPoint       = 1u;
-const uint LightSpot        = 2u;
-const uint LightNoShadow    = 0xFFFFFFFFu;
+const uint  LightDirectional = 0u;
+const uint  LightPoint       = 1u;
+const uint  LightSpot        = 2u;
+const uint  LightTube        = 3u;
+const uint  LightRect        = 4u;
+const uint  LightDisk        = 5u;
+const uint  LightNoShadow    = 0xFFFFFFFFu;
+const float LightPi          = 3.14159265358979;
 
 // The header: the first thirteen texels.
 vec4  lightViewDepthRow()  { return uintBitsToFloat(lightTexel(0u)); }   // dot(vec4(p, 1), row) is the depth of p in front of the camera.
@@ -74,42 +88,54 @@ vec4  lightClusterScale()  { return uintBitsToFloat(lightTexel(1u)); }   // Tile
 uvec4 lightClusterCounts() { return lightTexel(2u); }                    // Tiles across, tiles down, slices, directional lights.
 uvec4 lightSections()      { return lightTexel(3u); }                    // First texel of the lights, the shadow views, the clusters, the light indices.
 uvec4 lightDirectional(uint slot) { return lightTexel(4u + slot); }      // Light index, first shadow view, cascade count.
-vec4  lightShadowParams()  { return uintBitsToFloat(lightTexel(12u)); }  // One over the atlas size, the atlas size, the filter radius in texels.
+vec4  lightShadowParams()  { return uintBitsToFloat(lightTexel(12u)); }  // One over the atlas size, the atlas size, the filter radius, the widest soft filter, in texels.
 
-// One punctual light: four texels of the light data.
-struct PunctualLight
+// One light: six texels of the light data.
+struct SceneLight
 {
-    vec3  position;         // Origin of a point or spot light.
+    vec3  position;         // Center of a point, spot or area light.
     float range;            // Distance where the light ends, zero for none.
-    vec3  direction;        // Unit direction the light travels.
-    uint  kind;             // LightDirectional, LightPoint or LightSpot.
-    vec3  intensity;        // Color times intensity, in lux or candela.
+    vec3  direction;        // Unit direction the light travels, or that a rect or disk faces.
+    uint  kind;             // LightDirectional to LightDisk.
+    vec3  intensity;        // Color times intensity: lux, candela, or nits for a rect or disk.
     uint  shadowView;       // First shadow view, LightNoShadow without a shadow.
     float spotScale;        // The spot falloff is clamp(cos * spotScale + spotOffset, 0, 1) squared.
     float spotOffset;
-    uint  shadowViewCount;  // Shadow views: one for a spot, six for a point, the cascades of a directional light.
+    uint  shadowViewCount;  // Shadow views: one for a spot, six around other local lights, the cascades of a directional light.
     uint  directionalSlot;  // Index of a directional light among the directional lights.
+    vec3  axisX;            // Unit axis of a tube, width axis of a rectangle.
+    float extentX;          // Sphere or disk radius, half tube length, half width, or sine of the sun's angular radius.
+    vec3  axisY;            // Unit height axis of a rectangle.
+    float extentY;          // Tube radius, half height, disk radius, or cosine of the sun's angular radius.
+    bool  twoSided;         // Whether a rect or disk emits from both faces.
 };
 
 // Returns the light of index `index`.
-PunctualLight lightRecord(uint index)
+SceneLight lightRecord(uint index)
 {
-    uint  base = lightSections().x + index * 4u;
+    uint  base = lightSections().x + index * 6u;
     uvec4 t0   = lightTexel(base);
     uvec4 t1   = lightTexel(base + 1u);
     uvec4 t2   = lightTexel(base + 2u);
     uvec4 t3   = lightTexel(base + 3u);
-    PunctualLight light;
+    uvec4 t4   = lightTexel(base + 4u);
+    uvec4 t5   = lightTexel(base + 5u);
+    SceneLight light;
     light.position        = uintBitsToFloat(t0.xyz);
     light.range           = uintBitsToFloat(t0.w);
     light.direction       = uintBitsToFloat(t1.xyz);
-    light.kind            = t1.w;
+    light.kind            = t1.w & 0xFFu;
+    light.twoSided        = (t1.w & 0x100u) != 0u;
     light.intensity       = uintBitsToFloat(t2.xyz);
     light.shadowView      = t2.w;
     light.spotScale       = uintBitsToFloat(t3.x);
     light.spotOffset      = uintBitsToFloat(t3.y);
     light.shadowViewCount = t3.z;
     light.directionalSlot = t3.w;
+    light.axisX           = uintBitsToFloat(t4.xyz);
+    light.extentX         = uintBitsToFloat(t4.w);
+    light.axisY           = uintBitsToFloat(t5.xyz);
+    light.extentY         = uintBitsToFloat(t5.w);
     return light;
 }
 
@@ -169,65 +195,397 @@ uint lightListCount(LightList list)
 }
 
 // Returns light `i` of `list`.
-PunctualLight lightListLight(LightList list, uint i)
+SceneLight lightListLight(LightList list, uint i)
 {
     if (i < list.directional)
         return lightRecord(lightDirectional(i).x);
     return lightRecord(lightClusterLight(list.first + i - list.directional));
 }
 
+// KHR_lights_punctual: the smooth window that brings a light to zero at its range.
+float lightRangeWindow(float range, float distance)
+{
+    if (range <= 0.0)
+        return 1.0;
+    return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0);
+}
+
 // KHR_lights_punctual: the inverse square law, windowed smoothly to zero at the range.
 float lightRangeAttenuation(float range, float distance)
 {
-    float d2 = max(distance * distance, 1e-8);
-    if (range <= 0.0)
-        return 1.0 / d2;
-    return clamp(1.0 - pow(distance / range, 4.0), 0.0, 1.0) / d2;
+    return lightRangeWindow(range, distance) / max(distance * distance, 1e-8);
 }
 
-// Returns the illuminance of `light` at the point `pointToLight` away from it.
-vec3 lightIntensity(PunctualLight light, vec3 pointToLight)
+// Returns the spot falloff of `light` toward the point `pointToLight` away from it, one for a
+// light that is not a spot.
+float lightSpotFalloff(SceneLight light, vec3 pointToLight)
+{
+    if (light.kind != LightSpot)
+        return 1.0;
+    float cone = clamp(dot(light.direction, normalize(-pointToLight)) * light.spotScale + light.spotOffset, 0.0, 1.0);
+    return cone * cone;
+}
+
+// Returns the illuminance of a punctual `light` at the point `pointToLight` away from it.
+vec3 lightIntensity(SceneLight light, vec3 pointToLight)
 {
     if (light.kind == LightDirectional)
         return light.intensity;
-    float attenuation = lightRangeAttenuation(light.range, length(pointToLight));
-    if (light.kind == LightSpot)
-    {
-        float cone = clamp(dot(light.direction, normalize(-pointToLight)) * light.spotScale + light.spotOffset, 0.0, 1.0);
-        attenuation *= cone * cone;
-    }
-    return attenuation * light.intensity;
+    return lightRangeAttenuation(light.range, length(pointToLight)) * lightSpotFalloff(light, pointToLight) * light.intensity;
 }
 
 // Returns the vector from `worldPosition` to `light`.
-vec3 lightPointToLight(PunctualLight light, vec3 worldPosition)
+vec3 lightPointToLight(SceneLight light, vec3 worldPosition)
 {
     return light.kind == LightDirectional ? -light.direction : light.position - worldPosition;
 }
 
-// Returns the fraction of shadow view `view` lit at `worldPosition`, filtered over three by three
-// bilinear comparisons, or -1 when the point falls outside the view.
-float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight)
+// Reports whether `light` has a size: a sun with an angular diameter, a sphere, a tube, a
+// rectangle or a disk.
+bool lightIsSized(SceneLight light)
 {
-    uint base   = lightSections().y + view * 6u;
+    return light.kind >= LightTube || light.extentX > 0.0;
+}
+
+// Returns the luminance of the surface of a sized local light, in nits: a rect or disk emits its
+// intensity; a sphere or tube is a Lambertian surface that emits the flux of a point light of
+// its intensity, four times the intensity over its area.
+vec3 lightLuminance(SceneLight light)
+{
+    if (light.kind == LightRect || light.kind == LightDisk)
+        return light.intensity;
+    float r = light.kind == LightTube ? light.extentY : light.extentX;
+    float h = light.kind == LightTube ? light.extentX : 0.0;
+    return light.intensity / (LightPi * r * (r + h));
+}
+
+// Returns the illuminance at normal incidence that a point light at the center of the sized
+// local `light` would bring from `pointToLight` away: what a lobe evaluated toward the center
+// alone receives.
+vec3 lightCenterIntensity(SceneLight light, vec3 pointToLight)
+{
+    float d2 = max(dot(pointToLight, pointToLight), 1e-8);
+    if (light.kind == LightRect || light.kind == LightDisk)
+    {
+        float facing = dot(light.direction, -pointToLight) * inversesqrt(d2);
+        float area   = light.kind == LightRect ? 4.0 * light.extentX * light.extentY : LightPi * light.extentX * light.extentX;
+        return light.intensity * area * (light.twoSided ? abs(facing) : max(facing, 0.0)) / d2;
+    }
+
+    return light.intensity / d2;
+}
+
+// The sun disk -----------------------------------------------------------------------------------
+
+// Returns the direction of the sun disk of angular radius given by its sine and cosine, around
+// the unit direction `l`, closest to the unit reflected direction `r`: its representative point.
+vec3 lightSunDirection(vec3 l, vec3 r, float sinRadius, float cosRadius)
+{
+    float lr = dot(l, r);
+    if (lr >= cosRadius)
+        return r;
+    return normalize(l * cosRadius + normalize(r - lr * l) * sinRadius);
+}
+
+// Linearly transformed cosines -------------------------------------------------------------------
+
+// Returns the entry of Prism.LtcTable for a view at cosine `nv` and a perceptual `roughness`,
+// blended between its four nearest texels.
+vec4 lightLtcEntry(float nv, float roughness)
+{
+    ivec2 size = textureSize(lightLtcTable, 0);
+    vec2  last = vec2(size - 1);
+    vec2  at   = clamp(vec2(roughness, sqrt(max(1.0 - nv, 0.0))) * last, vec2(0.0), last);
+    ivec2 base = min(ivec2(at), size - 2);
+    vec2  f    = at - vec2(base);
+    vec4  low  = mix(texelFetch(lightLtcTable, base, 0), texelFetch(lightLtcTable, base + ivec2(1, 0), 0), f.x);
+    vec4  high = mix(texelFetch(lightLtcTable, base + ivec2(0, 1), 0), texelFetch(lightLtcTable, base + ivec2(1, 1), 0), f.x);
+    return mix(low, high, f.y);
+}
+
+// Returns the transform from world directions around the unit normal `n`, seen from the unit
+// view `v`, into the frame of the cosine of the table entry `entry`.
+mat3 lightLtcTransform(vec4 entry, vec3 n, vec3 v)
+{
+    vec3 t1 = v - n * dot(v, n);
+    if (dot(t1, t1) < 1e-10)
+        t1 = abs(n.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    t1 = normalize(t1 - n * dot(t1, n));
+    vec3 t2      = cross(n, t1);
+    mat3 inverse = mat3(vec3(entry.x, 0.0, entry.z), vec3(0.0, 1.0, 0.0), vec3(entry.y, 0.0, entry.w));
+    return inverse * transpose(mat3(t1, t2, n));
+}
+
+// Returns the transform from world directions into the frame of the clamped cosine around the
+// unit normal `n`, which integrates a diffuse lobe.
+mat3 lightCosineTransform(vec3 n)
+{
+    vec3 t1 = abs(n.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+    t1 = normalize(t1 - n * dot(t1, n));
+    return transpose(mat3(t1, cross(n, t1), n));
+}
+
+// Returns the form factor of a spherical cap of half angle sigma, given by the square of its
+// sine, at the cosine `cosOmega` from the normal, clipped by the horizon (Snyder 1996).
+float lightSphereFormFactor(float sin2Sigma, float cosOmega)
+{
+    float sin2   = clamp(sin2Sigma, 0.0, 1.0);
+    float cosW   = clamp(cosOmega, -1.0, 1.0);
+    float sinS   = sqrt(sin2);
+    float sigma  = asin(sinS);
+    float omega  = acos(cosW);
+    float halfPi = 0.5 * LightPi;
+    if (omega >= halfPi + sigma)
+        return 0.0;
+    if (omega <= halfPi - sigma)
+        return sin2 * cosW;
+
+    float sin2W = max(1.0 - cosW * cosW, 1e-12);
+    float cos2S = 1.0 - sin2;
+    float sin2G = min(cos2S / sin2W, 1.0);
+    float cos2G = 1.0 - sin2G;
+    float sinG  = sqrt(sin2G);
+    float cosG  = sqrt(cos2G);
+    float gamma = asin(sinG);
+    float g     = (-2.0 * sqrt(sin2W * cos2S) + sinG) * cosG + (halfPi - gamma);
+    float h     = cosW * (cosG * sqrt(max(sin2 - cos2G, 0.0)) + sin2 * asin(min(cosG / max(sinS, 1e-6), 1.0)));
+    return max(omega < halfPi ? sin2 * cosW + (g - h) / LightPi : (g + h) / LightPi, 0.0);
+}
+
+// Returns the form factor of a shape of vector form factor `f`, clipped by the horizon of +Z as
+// a sphere of the same vector form factor would be.
+float lightClippedFormFactor(vec3 f)
+{
+    float len = length(f);
+    return len > 0.0 ? lightSphereFormFactor(len, f.z / len) : 0.0;
+}
+
+// Returns the integral over the great arc from `a` to `b`, unit directions, of the vector form
+// factor, times two pi.
+vec3 lightLtcEdge(vec3 a, vec3 b)
+{
+    vec3  c = cross(a, b);
+    float s = length(c);
+    float t = atan(s, dot(a, b));
+    return s > 1e-7 ? c * (t / s) : c;
+}
+
+// Returns the horizon-clipped form factor of the quadrilateral `p0` to `p3` around the shading
+// point, through the transform `m` into the frame of a cosine.
+float lightLtcPolygon(mat3 m, vec3 p0, vec3 p1, vec3 p2, vec3 p3)
+{
+    vec3 q0 = normalize(m * p0);
+    vec3 q1 = normalize(m * p1);
+    vec3 q2 = normalize(m * p2);
+    vec3 q3 = normalize(m * p3);
+    vec3 f  = (lightLtcEdge(q0, q1) + lightLtcEdge(q1, q2) + lightLtcEdge(q2, q3) + lightLtcEdge(q3, q0)) / (2.0 * LightPi);
+
+    // The vector points toward the polygon when the point is behind its winding.
+    if (dot(cross(p1 - p0, p3 - p0), p0 + p2) < 0.0)
+        f = -f;
+    return lightClippedFormFactor(f);
+}
+
+// Returns the vector form factor of the elliptic cone through the ellipse of center `c` and
+// conjugate half axes `a` and `b`: its axis times the form factor around that axis, unclipped.
+vec3 lightEllipseFormFactor(vec3 c, vec3 a, vec3 b)
+{
+    vec3  normal = cross(a, b);
+    float area   = length(normal);
+    if (area < 1e-12)
+        return vec3(0.0);
+    normal /= area;
+    float distance = dot(c, normal);
+    if (distance < 0.0)
+    {
+        normal   = -normal;
+        distance = -distance;
+    }
+
+    // Directions through the ellipse make the quadratic form q = g1 g1' + g2 g2' - n n' negative.
+    float volume = dot(cross(a, b), normal);
+    vec3  dualA  = cross(b, normal) / volume;
+    vec3  dualB  = cross(normal, a) / volume;
+    vec3  g1     = dualA * distance - normal * dot(c, dualA);
+    vec3  g2     = dualB * distance - normal * dot(c, dualB);
+    mat3  q      = outerProduct(g1, g1) + outerProduct(g2, g2) - outerProduct(normal, normal);
+    float scale  = max(max(max(abs(q[0][0]), abs(q[1][1])), abs(q[2][2])), max(max(abs(q[0][1]), abs(q[0][2])), abs(q[1][2])));
+    q /= scale;
+
+    // Eigenvalues of the symmetric form, by the trigonometric solution of its cubic.
+    float mean = (q[0][0] + q[1][1] + q[2][2]) / 3.0;
+    float off  = q[0][1] * q[0][1] + q[0][2] * q[0][2] + q[1][2] * q[1][2];
+    vec3  diag = vec3(q[0][0], q[1][1], q[2][2]) - mean;
+    float p    = sqrt((dot(diag, diag) + 2.0 * off) / 6.0);
+    if (p < 1e-12)
+        return vec3(0.0);
+    mat3  shifted = (q - mat3(mean)) / p;
+    float phi     = acos(clamp(determinant(shifted) * 0.5, -1.0, 1.0)) / 3.0;
+    float high    = mean + 2.0 * p * cos(phi);
+    float low     = mean + 2.0 * p * cos(phi + 2.0 * LightPi / 3.0);
+    float middle  = 3.0 * mean - high - low;
+    if (low >= 0.0 || middle <= 0.0)
+        return vec3(0.0);
+
+    // The axis is the eigenvector of the negative eigenvalue: the longest cross product of two
+    // rows of the shifted form.
+    mat3 r    = q - mat3(low);
+    vec3 c01  = cross(r[0], r[1]);
+    vec3 c02  = cross(r[0], r[2]);
+    vec3 c12  = cross(r[1], r[2]);
+    vec3 axis = dot(c01, c01) > dot(c02, c02) ? c01 : c02;
+    axis = dot(c12, c12) > dot(axis, axis) ? c12 : axis;
+    axis = normalize(axis);
+    if (dot(axis, c) < 0.0)
+        axis = -axis;
+
+    float t1 = -low / middle;
+    float t2 = -low / high;
+    return axis * sqrt(t1 * t2 / ((1.0 + t1) * (1.0 + t2)));
+}
+
+// Returns the horizon-clipped form factor of the ellipse of center `c` and conjugate half axes
+// `a` and `b` around the shading point, through the transform `m` into the frame of a cosine.
+float lightLtcEllipse(mat3 m, vec3 c, vec3 a, vec3 b)
+{
+    return lightClippedFormFactor(lightEllipseFormFactor(m * c, m * a, m * b));
+}
+
+// Returns the horizon-clipped form factor of the shape of the sized local `light`, seen from
+// `worldPosition` through the transform `m` into the frame of a cosine: the rectangle, the disk,
+// the outline of the sphere, or a rectangle facing the point that stands for the tube, as long
+// as the tube and its caps and as wide.
+float lightShapeFormFactor(SceneLight light, vec3 worldPosition, mat3 m)
+{
+    vec3 c = light.position - worldPosition;
+    if (light.kind == LightRect)
+    {
+        vec3 x = light.axisX * light.extentX;
+        vec3 y = light.axisY * light.extentY;
+        return lightLtcPolygon(m, c - x - y, c + x - y, c + x + y, c - x + y);
+    }
+
+    if (light.kind == LightDisk)
+        return lightLtcEllipse(m, c, light.axisX * light.extentX, light.axisY * light.extentY);
+
+    if (light.kind == LightTube)
+    {
+        float radius = light.extentY;
+        vec3  across = cross(light.axisX, c);
+        if (dot(across, across) < 1e-12)
+            across = cross(light.axisX, abs(light.axisX.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0));
+        vec3 x = light.axisX * (light.extentX + 0.25 * LightPi * radius);
+        vec3 y = normalize(across) * radius;
+        return lightLtcPolygon(m, c - x - y, c + x - y, c + x + y, c - x + y);
+    }
+
+    // The outline of a sphere is the circle where its tangent cone touches it.
+    float d2 = max(dot(c, c), 1e-8);
+    float s2 = min(light.extentX * light.extentX / d2, 0.9999);
+    vec3  w  = c * inversesqrt(d2);
+    vec3  t  = normalize(cross(w, abs(w.y) < 0.9 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0)));
+    float r  = light.extentX * sqrt(1.0 - s2);
+    return lightLtcEllipse(m, c * (1.0 - s2), t * r, cross(w, t) * r);
+}
+
+// Soft shadows -----------------------------------------------------------------------------------
+
+// Returns the radius that stands for the light's surface in a soft shadow, as
+// Prism.RenderLight.shadowRadius: meters for a local light, the tangent of the angular radius
+// of a sun, zero for a punctual light.
+float lightShadowRadius(SceneLight light)
+{
+    if (light.kind == LightDirectional)
+        return light.extentY > 0.0 ? light.extentX / light.extentY : 0.0;
+    if (light.kind == LightTube)
+        return 0.5 * (light.extentX + light.extentY);
+    if (light.kind == LightRect)
+        return sqrt(4.0 * light.extentX * light.extentY / LightPi);
+    return light.extentX;
+}
+
+// Returns the radius in texels of the penumbra a caster at distance `blocker` from the light
+// casts on a receiver at distance `receiver`, as Prism.ShadowMaps.penumbraTexels.
+float lightPenumbraTexels(float receiver, float blocker, float radius, float texelSize, bool perspective)
+{
+    float gap = max(receiver - blocker, 0.0);
+    if (perspective)
+        return radius * gap / (max(blocker, 1e-6) * texelSize * max(receiver, 1e-6));
+    return gap * radius / texelSize;
+}
+
+// Returns tap `i` of `count` spread over the unit disk, turned by `angle`.
+vec2 lightDiskTap(int i, int count, float angle)
+{
+    float r     = sqrt((float(i) + 0.5) / float(count));
+    float theta = float(i) * 2.39996323 + angle;
+    return r * vec2(cos(theta), sin(theta));
+}
+
+// Returns the fraction of shadow view `view` lit at `worldPosition`, or -1 when the point falls
+// outside the view. A punctual light filters over three by three bilinear comparisons. A light
+// of shadow radius `lightRadius` casts a contact-hardening shadow: the casters found around the
+// point give the width of the penumbra, which the comparisons then cover.
+float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight, float lightRadius, vec2 pixel)
+{
+    uint base   = lightSections().y + view * 7u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
                        uintBitsToFloat(lightTexel(base + 1u)),
                        uintBitsToFloat(lightTexel(base + 2u)),
                        uintBitsToFloat(lightTexel(base + 3u)));
-    vec4 rect   = uintBitsToFloat(lightTexel(base + 4u));
-    vec4 params = uintBitsToFloat(lightTexel(base + 5u));
+    vec4 rect    = uintBitsToFloat(lightTexel(base + 4u));
+    vec4 params  = uintBitsToFloat(lightTexel(base + 5u));
+    vec4 toDepth = uintBitsToFloat(lightTexel(base + 6u));
 
     // Normal offset: a texel of the view covers more surface farther from a perspective view.
-    float texelSize = params.y > 0.5 ? params.x * distanceToLight : params.x;
-    vec4  clip      = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
-    vec3  p         = clip.xyz / clip.w;
+    bool  perspective = params.y > 0.5;
+    float texelSize   = perspective ? params.x * distanceToLight : params.x;
+    vec4  clip        = toView * vec4(worldPosition + normal * texelSize * params.z, 1.0);
+    vec3  p           = clip.xyz / clip.w;
     if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
         return -1.0;
 
-    vec4  shadow = lightShadowParams();
-    vec2  texel  = vec2(shadow.x);
-    vec2  low    = rect.xy + texel * 0.5;
-    vec2  high   = rect.zw - texel * 0.5;
+    vec4 shadow = lightShadowParams();
+    vec2 texel  = vec2(shadow.x);
+    vec2 low    = rect.xy + texel * 0.5;
+    vec2 high   = rect.zw - texel * 0.5;
+    if (lightRadius > 0.0 && shadow.w > 0.0)
+    {
+        // Interleaved gradient noise turns the taps from pixel to pixel.
+        float angle    = 2.0 * LightPi * fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715))));
+        float receiver = perspective ? 1.0 / (toDepth.x * p.z + toDepth.y) : toDepth.x * p.z + toDepth.y;
+        float nearest  = perspective ? 1.0 / toDepth.y : toDepth.y;
+
+        // Casters between the light and the point lie where their penumbra would reach it: no
+        // farther than the penumbra of a caster at the near plane, nor than the widest filter.
+        float search  = clamp(lightPenumbraTexels(receiver, nearest, lightRadius, params.x, perspective), 1.0, shadow.w);
+        float casters = 0.0;
+        float found   = 0.0;
+        for (int i = 0; i < 16; i++)
+        {
+            vec2  uv    = clamp(p.xy + lightDiskTap(i, 16, angle) * texel * search, low, high);
+            float depth = textureLod(lightShadowDepth, uv, 0.0).r;
+            if (depth < p.z)
+            {
+                casters += perspective ? 1.0 / (toDepth.x * depth + toDepth.y) : toDepth.x * depth + toDepth.y;
+                found   += 1.0;
+            }
+        }
+
+        if (found == 0.0)
+            return 1.0;
+
+        float radius = clamp(lightPenumbraTexels(receiver, casters / found, lightRadius, params.x, perspective), shadow.z, shadow.w);
+        float lit    = 0.0;
+        for (int i = 0; i < 16; i++)
+        {
+            vec2 uv = clamp(p.xy + lightDiskTap(i, 16, angle) * texel * radius, low, high);
+            lit += texture(lightShadowAtlas, vec3(uv, p.z));
+        }
+
+        return lit / 16.0;
+    }
+
     float result = 0.0;
     for (int y = -1; y <= 1; y++)
     {
@@ -242,13 +600,15 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
 }
 
 // Returns the fraction of `light` that reaches `worldPosition` past the shadow casters, one
-// without a shadow. `normal` is the geometric normal of the surface, and `viewDepth` the depth of
-// the point in front of the camera, which selects a cascade of a directional light.
-float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float viewDepth)
+// without a shadow. `normal` is the geometric normal of the surface, `viewDepth` the depth of
+// the point in front of the camera, which selects a cascade of a directional light, and `pixel`
+// where it is seen, which turns the taps of a soft shadow.
+float lightShadow(SceneLight light, vec3 worldPosition, vec3 normal, float viewDepth, vec2 pixel)
 {
     if (light.shadowView == LightNoShadow)
         return 1.0;
 
+    float radius = lightShadowRadius(light);
     if (light.kind == LightDirectional)
     {
         // The first cascade whose far depth is beyond the point; none past the last one.
@@ -257,7 +617,7 @@ float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float vi
         {
             if (viewDepth <= splits[cascade])
             {
-                float lit = lightShadowView(light.shadowView + cascade, worldPosition, normal, 1.0);
+                float lit = lightShadowView(light.shadowView + cascade, worldPosition, normal, 1.0, radius, pixel);
                 return lit < 0.0 ? 1.0 : lit;
             }
         }
@@ -268,7 +628,7 @@ float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float vi
     vec3  fromLight = worldPosition - light.position;
     float distance  = length(fromLight);
     uint  view      = light.shadowView;
-    if (light.kind == LightPoint)
+    if (light.kind != LightSpot)
     {
         // The cube face of the major axis, in the order +X, -X, +Y, -Y, +Z, -Z.
         vec3 a = abs(fromLight);
@@ -280,7 +640,7 @@ float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float vi
             view += fromLight.z > 0.0 ? 4u : 5u;
     }
 
-    float lit = lightShadowView(view, worldPosition, normal, distance);
+    float lit = lightShadowView(view, worldPosition, normal, distance, radius, pixel);
     return lit < 0.0 ? 1.0 : lit;
 }
 

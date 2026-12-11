@@ -5,8 +5,15 @@
 // toward the viewer. They read the material record and maps, the frame constants and the
 // environment, and nothing of the pass that calls them, so the opaque pass, the transparent pass
 // and a future visibility-buffer resolve shade with the same code. Inserted after the prelude,
-// the BRDF terms and the image-based lighting chunk. Features and maps are selected by the
-// `MATERIAL_*` and `HAS_*_MAP` defines of the permutation.
+// the BRDF terms, the image-based lighting chunk and, with PRISM_LIGHTS, the lights. Features and
+// maps are selected by the `MATERIAL_*` and `HAS_*_MAP` defines of the permutation.
+//
+// PRISM_ADVANCED_LIGHTING, which the renderer defines for SPIR-V devices, adds what the OpenGL
+// frames do without: specular anti-aliasing of normal-mapped surfaces (Tokuyoshi and Kaplanyan),
+// the multiple-scattering energy of the GGX lobe on analytic lights, and a specular occlusion
+// apart from the diffuse one (Lagarde). PRISM_AMBIENT_OCCLUSION lets the including stage provide
+// `vec4 ambientOcclusion(Surface s)`, a bent normal and a visibility, which a screen-space pass
+// computes; the material's own occlusion stands alone without it.
 
 // One material record of the material table, as Prism.MaterialRecord packs it.
 BLOCK(1, 0) uniform Material
@@ -134,7 +141,9 @@ struct MaterialInfo
     vec3  f0Dielectric;
     vec3  f90Dielectric;
     float specularWeight;
-    float occlusion;
+    float occlusion;                // Visibility of the diffuse ambient light.
+    float specularOcclusion;        // Visibility of the specular ambient light.
+    vec3  bentNormal;               // Average unoccluded direction, which ambient diffuse light is read along.
     vec3  emissive;
     float clearcoatFactor;
     float clearcoatRoughness;
@@ -200,6 +209,21 @@ vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
     return normalize(mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z));
 }
 
+#ifdef PRISM_ADVANCED_LIGHTING
+// Widens a perceptual `roughness` by the variation of the unit normal `n` across the pixel, so
+// that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan,
+// "Improved Geometric Specular Antialiasing" (2019), with their kernel variance and clamp.
+float filteredRoughness(vec3 n, float roughness)
+{
+    vec3  dx       = dFdx(n);
+    vec3  dy       = dFdy(n);
+    float variance = 0.15915494 * (dot(dx, dx) + dot(dy, dy));
+    float kernel   = min(2.0 * variance, 0.18);
+    float alpha2   = roughness * roughness * roughness * roughness;
+    return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
+}
+#endif
+
 // Reads every input of the material at `s`.
 MaterialInfo evaluateMaterial(Surface s)
 {
@@ -247,6 +271,9 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
+#ifdef PRISM_ADVANCED_LIGHTING
+    m.perceptualRoughness = filteredRoughness(m.n, m.perceptualRoughness);
+#endif
     m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
 
     m.ior            = matDielectric.x;
@@ -271,6 +298,8 @@ MaterialInfo evaluateMaterial(Surface s)
     float ao    = texture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
     m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
 #endif
+    m.specularOcclusion = m.occlusion;
+    m.bentNormal        = m.n;
 
     m.emissive = matEmissive.rgb;
 #ifdef HAS_EMISSIVE_MAP
@@ -295,6 +324,9 @@ MaterialInfo evaluateMaterial(Surface s)
         m.clearcoatNormal = tiltNormal(texture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
 #endif
     m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
+#ifdef PRISM_ADVANCED_LIGHTING
+    m.clearcoatRoughness = filteredRoughness(m.clearcoatNormal, m.clearcoatRoughness);
+#endif
 #endif
 
     m.sheenColor     = vec3(0.0);
@@ -552,14 +584,15 @@ vec3 iblAnisotropicLight(vec3 n, vec3 v, float roughness, float anisotropy, vec3
     return iblSpecularLight(bentNormal, v, roughness);
 }
 
-// Light the environment sends toward `v` from the surface, occlusion applied.
+// Light the environment sends toward `v` from the surface, occlusion applied: the diffuse
+// occlusion to diffuse light, read along the bent normal, the specular occlusion to reflections.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
     vec3  n         = m.n;
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     vec3  baseColor = m.baseColor.rgb;
 
-    vec3 diffuse = iblDiffuseLight(n) * baseColor;
+    vec3 diffuse = iblDiffuseLight(m.bentNormal) * baseColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     vec3 scattered = iblDiffuseLight(-n) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
@@ -570,12 +603,14 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 #ifdef MATERIAL_TRANSMISSION
     diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
 #endif
+    diffuse *= m.occlusion;
 
 #ifdef MATERIAL_ANISOTROPY
     vec3 specular = iblAnisotropicLight(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
 #else
     vec3 specular = iblSpecularLight(n, v, m.perceptualRoughness);
 #endif
+    specular *= m.specularOcclusion;
 
     vec3 metal      = iblGgxFresnel(n, v, m.perceptualRoughness, baseColor, 1.0) * specular;
     vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, m.perceptualRoughness, m.f0Dielectric, m.specularWeight));
@@ -588,33 +623,217 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
-    color = iblSheenLight(n, v, m.sheenRoughness) * m.sheenColor + color * (1.0 - maxComponent(m.sheenColor) * iblSheenAlbedo(nv, m.sheenRoughness));
+    color = iblSheenLight(n, v, m.sheenRoughness) * m.sheenColor * m.specularOcclusion + color * (1.0 - maxComponent(m.sheenColor) * iblSheenAlbedo(nv, m.sheenRoughness));
 #endif
 #ifdef MATERIAL_CLEARCOAT
     float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
-    vec3  coat        = iblSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness);
+    vec3  coat        = iblSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness) * m.specularOcclusion;
     color = mix(color, coat, m.clearcoatFactor * coatFresnel);
 #endif
-    return color * m.occlusion;
+    return color;
 }
 
-// Light a punctual light sends toward `v` from the surface: `pointToLight` points from the
-// surface to the light (a unit direction for a directional light), and `intensity` is the
-// radiance it brings to the surface.
-vec3 shadeLight(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
+// Applies to `m` the ambient occlusion the stage provides, and derives the specular occlusion
+// seen from `v`: Lagarde and de Rousiers, "Moving Frostbite to Physically Based Rendering"
+// (2014), which narrows the visible cone with roughness.
+void applyOcclusion(inout MaterialInfo m, Surface s, vec3 v)
+{
+#ifdef PRISM_AMBIENT_OCCLUSION
+    vec4 ambient = ambientOcclusion(s);
+    m.occlusion *= ambient.w;
+    if (dot(ambient.xyz, ambient.xyz) > 0.0)
+        m.bentNormal = normalize(ambient.xyz);
+#endif
+    m.specularOcclusion = m.occlusion;
+#ifdef PRISM_ADVANCED_LIGHTING
+    float nv = clamp(dot(m.n, v), 0.0, 1.0);
+    m.specularOcclusion = clamp(pow(nv + m.occlusion, exp2(-16.0 * m.alphaRoughness - 1.0)) - 1.0 + m.occlusion, 0.0, 1.0);
+#endif
+}
+
+// What one light brings to a surface point for each lobe of the material, integrated over the
+// light's shape.
+//
+// For a punctual light, each lobe is evaluated toward the light; `shadeLight` then gives the
+// Sample Viewer's punctual shading. A sized light fills the same terms with integrals: the form
+// factor of its shape for the diffuse lobe, a linearly transformed cosine for the GGX lobes,
+// with the split-sum table's magnitude and Fresnel split, and the representative point of the
+// sun disk. The other lobes (sheen, transmission, diffuse transmission) are evaluated toward the
+// light's center with the irradiance the diffuse lobe receives; anisotropic lobes are integrated
+// as isotropic ones of the same area.
+struct LightIncidence
+{
+    vec3  toLight;      // From the surface to the light's center, a unit direction for a directional light.
+    vec3  l;            // Unit direction toward the light's center.
+    vec3  intensity;    // Illuminance at normal incidence that a point at the center would bring.
+    vec3  irradiance;   // Cosine-weighted irradiance on the shading normal: the diffuse lobe's light.
+    vec3  specular;     // The base GGX lobe integrated over the light, before Fresnel.
+    float fresnel;      // Weight of f90 against f0 in the base lobe's Fresnel: (1 - v.h)^5, or its average.
+    vec3  coat;         // The clear coat's GGX lobe integrated over the light, before Fresnel.
+    bool  reaches;      // Whether the light reaches the point at all.
+};
+
+// Returns the base GGX lobe toward `l` times the cosine: distribution times visibility times n.l.
+float baseLobe(MaterialInfo m, vec3 v, vec3 l)
+{
+    vec3  n  = m.n;
+    vec3  h  = normalize(l + v);
+    float nl = clamp(dot(n, l), 0.0, 1.0);
+    float nv = clamp(dot(n, v), 0.0, 1.0);
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+#ifdef MATERIAL_ANISOTROPY
+    float alphaT = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
+    float alphaB = clamp(m.alphaRoughness, 0.001, 1.0);
+    vec3  tA     = m.anisotropicT;
+    vec3  bA     = m.anisotropicB;
+    return nl * visibilityGgxAnisotropic(nl, nv, dot(bA, v), dot(tA, v), dot(tA, l), dot(bA, l), alphaT, alphaB)
+              * distributionGgxAnisotropic(nh, dot(tA, h), dot(bA, h), alphaT, alphaB);
+#else
+    return nl * visibilityGgx(nl, nv, m.alphaRoughness) * distributionGgx(nh, m.alphaRoughness);
+#endif
+}
+
+// Returns the clear coat's GGX lobe toward `l` times the cosine.
+float coatLobe(MaterialInfo m, vec3 v, vec3 l)
+{
+    vec3  cn    = m.clearcoatNormal;
+    vec3  h     = normalize(l + v);
+    float cnl   = clamp(dot(cn, l), 0.0, 1.0);
+    float cnv   = clamp(dot(cn, v), 0.0, 1.0);
+    float cnh   = clamp(dot(cn, h), 0.0, 1.0);
+    float alpha = m.clearcoatRoughness * m.clearcoatRoughness;
+    return cnl * visibilityGgx(cnl, cnv, alpha) * distributionGgx(cnh, alpha);
+}
+
+// Returns what a punctual light brings: `pointToLight` points from the surface to the light (a
+// unit direction for a directional light), and `intensity` is its illuminance at normal incidence.
+LightIncidence punctualIncidence(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
+{
+    LightIncidence li;
+    li.toLight    = pointToLight;
+    li.l          = normalize(pointToLight);
+    li.intensity  = intensity;
+    li.irradiance = intensity * clamp(dot(m.n, li.l), 0.0, 1.0);
+    li.specular   = intensity * baseLobe(m, v, li.l);
+    li.fresnel    = pow(clamp(1.0 - dot(v, normalize(li.l + v)), 0.0, 1.0), 5.0);
+    li.coat       = vec3(0.0);
+#ifdef MATERIAL_CLEARCOAT
+    li.coat = intensity * coatLobe(m, v, li.l);
+#endif
+    li.reaches = maxComponent(intensity) > 0.0;
+    return li;
+}
+
+#ifdef PRISM_LIGHTS
+// Returns what a directional light brings from the unit direction `l`, with its `illuminance`,
+// when its disk has the angular radius of sine `sinRadius` and cosine `cosRadius`.
+//
+// Diffuse light is the clipped form factor of the disk. Each GGX lobe reflects the point of the
+// disk closest to its mirror direction, widened as a roughness grown by half the angular radius
+// would be, which keeps its energy (after Karis, "Real Shading in Unreal Engine 4", 2013).
+LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, float sinRadius, float cosRadius)
+{
+    if (sinRadius <= 0.0)
+        return punctualIncidence(m, v, l, illuminance);
+
+    LightIncidence li;
+    float sin2    = sinRadius * sinRadius;
+    li.toLight    = l;
+    li.l          = l;
+    li.intensity  = illuminance;
+    li.irradiance = illuminance * lightSphereFormFactor(sin2, dot(m.n, l)) / sin2;
+
+    vec3  r      = reflect(-v, m.n);
+    vec3  toward = lightSunDirection(l, r, sinRadius, cosRadius);
+    float widened = min(m.alphaRoughness + 0.5 * sinRadius, 1.0);
+    float energy  = m.alphaRoughness / max(widened, 1e-6);
+    li.specular = illuminance * baseLobe(m, v, toward) * energy * energy;
+    li.fresnel  = pow(clamp(1.0 - dot(v, normalize(toward + v)), 0.0, 1.0), 5.0);
+    li.coat     = vec3(0.0);
+#ifdef MATERIAL_CLEARCOAT
+    vec3  coatToward  = lightSunDirection(l, reflect(-v, m.clearcoatNormal), sinRadius, cosRadius);
+    float coatAlpha   = m.clearcoatRoughness * m.clearcoatRoughness;
+    float coatWidened = min(coatAlpha + 0.5 * sinRadius, 1.0);
+    float coatEnergy  = coatAlpha / max(coatWidened, 1e-6);
+    li.coat = illuminance * coatLobe(m, v, coatToward) * coatEnergy * coatEnergy;
+#endif
+    li.reaches = maxComponent(illuminance) > 0.0;
+    return li;
+}
+
+// Returns the directional albedo of the GGX lobe at `nv` and a perceptual roughness, split into
+// the scale and the bias of F0: the split-sum table of the environment.
+vec2 ggxAlbedo(float nv, float roughness)
+{
+    return texture(environmentBrdfTable, clamp(vec2(nv, roughness), 0.0, 1.0)).rg;
+}
+
+// Returns what the light `light` of the light grid brings to the point `position`.
+LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight light)
+{
+    vec3 toLight = lightPointToLight(light, position);
+    if (light.kind == LightDirectional)
+        return sunIncidence(m, v, toLight, light.intensity, light.extentX, light.extentY);
+    if (!lightIsSized(light))
+        return punctualIncidence(m, v, toLight, lightIntensity(light, toLight));
+
+    LightIncidence li;
+    float distance = length(toLight);
+    float fade     = lightRangeWindow(light.range, distance) * lightSpotFalloff(light, toLight);
+    bool  oneSided = (light.kind == LightRect || light.kind == LightDisk) && !light.twoSided;
+    if (oneSided && dot(light.direction, -toLight) <= 0.0)
+        fade = 0.0;
+
+    li.toLight    = toLight;
+    li.l          = toLight / max(distance, 1e-6);
+    li.intensity  = lightCenterIntensity(light, toLight) * fade;
+    li.irradiance = vec3(0.0);
+    li.specular   = vec3(0.0);
+    li.fresnel    = 0.0;
+    li.coat       = vec3(0.0);
+    li.reaches    = fade > 0.0;
+    if (!li.reaches)
+        return li;
+
+    vec3 radiance = lightLuminance(light) * fade;
+    li.irradiance = LightPi * radiance * lightShapeFormFactor(light, position, lightCosineTransform(m.n));
+
+    // The base lobe: anisotropy is integrated as the isotropic lobe of the same area.
+    float nv        = clamp(dot(m.n, v), 0.0, 1.0);
+    float roughness = m.perceptualRoughness;
+#ifdef MATERIAL_ANISOTROPY
+    float alphaT = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
+    roughness = sqrt(sqrt(alphaT * clamp(m.alphaRoughness, 0.001, 1.0)));
+#endif
+    vec2 albedo = ggxAlbedo(nv, roughness);
+    mat3 frame  = lightLtcTransform(lightLtcEntry(nv, roughness), m.n, v);
+    li.specular = radiance * lightShapeFormFactor(light, position, frame) * (albedo.x + albedo.y);
+    li.fresnel  = albedo.y / max(albedo.x + albedo.y, 1e-6);
+#ifdef MATERIAL_CLEARCOAT
+    float cnv        = clamp(dot(m.clearcoatNormal, v), 0.0, 1.0);
+    vec2  coatAlbedo = ggxAlbedo(cnv, m.clearcoatRoughness);
+    mat3  coatFrame  = lightLtcTransform(lightLtcEntry(cnv, m.clearcoatRoughness), m.clearcoatNormal, v);
+    li.coat = radiance * lightShapeFormFactor(light, position, coatFrame) * (coatAlbedo.x + coatAlbedo.y);
+#endif
+    return li;
+}
+#endif
+
+// Light a light sends toward `v` from the surface, from what it brings to each lobe.
+vec3 shadeLight(MaterialInfo m, vec3 v, LightIncidence li)
 {
     vec3  n         = m.n;
     vec3  baseColor = m.baseColor.rgb;
-    vec3  l         = normalize(pointToLight);
+    vec3  l         = li.l;
     vec3  h         = normalize(l + v);
     float nl        = clamp(dot(n, l), 0.0, 1.0);
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     float nh        = clamp(dot(n, h), 0.0, 1.0);
-    float vh        = clamp(dot(v, h), 0.0, 1.0);
 
-    vec3 dielectricFresnel = fresnelSchlick(m.f0Dielectric * m.specularWeight, m.f90Dielectric, vh);
-    vec3 metalFresnel      = fresnelSchlick(baseColor, vec3(1.0), vh);
-    vec3 diffuse           = intensity * nl * baseColor / Pi;
+    vec3 dielectricF0      = m.f0Dielectric * m.specularWeight;
+    vec3 dielectricFresnel = dielectricF0 + (m.f90Dielectric - dielectricF0) * li.fresnel;
+    vec3 metalFresnel      = baseColor + (vec3(1.0) - baseColor) * li.fresnel;
+    vec3 diffuse           = li.irradiance * baseColor / Pi;
 
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
     diffuse *= 1.0 - m.diffuseTransmissionFactor;
@@ -622,9 +841,9 @@ vec3 shadeLight(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
     {
         // Light from behind scatters through, seen as if mirrored on the surface.
         float behind    = clamp(dot(-n, l), 0.0, 1.0);
-        vec3  scattered = intensity * behind * m.diffuseTransmissionColor / Pi;
+        vec3  scattered = li.intensity * behind * m.diffuseTransmissionColor / Pi;
         vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
-        dielectricFresnel = fresnelSchlick(m.f0Dielectric * m.specularWeight, m.f90Dielectric, clamp(dot(v, normalize(mirrored + v)), 0.0, 1.0));
+        dielectricFresnel = fresnelSchlick(dielectricF0, m.f90Dielectric, clamp(dot(v, normalize(mirrored + v)), 0.0, 1.0));
 #ifdef MATERIAL_VOLUME
         scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif
@@ -636,12 +855,12 @@ vec3 shadeLight(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
     {
         // Light that crosses the volume reaches the viewer through the refracted lobe.
         vec3  ray       = volumeTransmissionRay(n, v, m.thickness, m.ior);
-        vec3  through   = normalize(pointToLight - ray);
+        vec3  through   = normalize(li.toLight - ray);
         vec3  mirrored  = normalize(through + 2.0 * n * dot(-through, n));
         vec3  hm        = normalize(mirrored + v);
         float roughness = applyIorToRoughness(m.alphaRoughness, m.ior);
         float lobe      = distributionGgx(clamp(dot(n, hm), 0.0, 1.0), roughness) * visibilityGgx(clamp(dot(n, mirrored), 0.0, 1.0), nv, roughness);
-        vec3  refracted = intensity * baseColor * lobe;
+        vec3  refracted = li.intensity * baseColor * lobe;
 #ifdef MATERIAL_VOLUME
         refracted = applyVolumeAttenuation(refracted, length(ray), m.attenuationColor, m.attenuationDistance);
 #endif
@@ -649,42 +868,35 @@ vec3 shadeLight(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
     }
 #endif
 
-#ifdef MATERIAL_ANISOTROPY
-    float alphaT   = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
-    float alphaB   = clamp(m.alphaRoughness, 0.001, 1.0);
-    vec3  tA       = m.anisotropicT;
-    vec3  bA       = m.anisotropicB;
-    float lobe     = visibilityGgxAnisotropic(nl, nv, dot(bA, v), dot(tA, v), dot(tA, l), dot(bA, l), alphaT, alphaB)
-                   * distributionGgxAnisotropic(nh, dot(tA, h), dot(bA, h), alphaT, alphaB);
-    vec3  specular = intensity * nl * lobe;
-#else
-    vec3 specular = intensity * nl * visibilityGgx(nl, nv, m.alphaRoughness) * distributionGgx(nh, m.alphaRoughness);
+    vec3 specular      = li.specular;
+    vec3 metalSpecular = specular;
+#ifdef PRISM_ADVANCED_LIGHTING
+    // The energy the single-scattering lobe loses comes back by multiple scattering, tinted by
+    // F0 (Kulla and Conty; Fdez-Aguera's term for the environment).
+    vec2  albedo = texture(environmentBrdfTable, clamp(vec2(nv, m.perceptualRoughness), 0.0, 1.0)).rg;
+    float lost   = 1.0 / max(albedo.x + albedo.y, 1e-4) - 1.0;
+    metalSpecular = specular * (vec3(1.0) + baseColor * lost);
+    specular      = specular * (vec3(1.0) + dielectricF0 * lost);
 #endif
 
-    vec3 metal      = metalFresnel * specular;
+    vec3 metal      = metalFresnel * metalSpecular;
     vec3 dielectric = mix(diffuse, specular, dielectricFresnel);
 #ifdef MATERIAL_IRIDESCENCE
     vec3 filmMetal      = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, baseColor);
     vec3 filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
-    metal      = mix(metal, specular * filmMetal, m.iridescenceFactor);
+    metal      = mix(metal, metalSpecular * filmMetal, m.iridescenceFactor);
     dielectric = mix(dielectric, rgbMix(diffuse, specular, filmDielectric), m.iridescenceFactor);
 #endif
 
     vec3 color = mix(dielectric, metal, m.metallic);
 #ifdef MATERIAL_SHEEN
-    vec3  sheen      = intensity * nl * m.sheenColor * distributionCharlie(m.sheenRoughness, nh) * visibilitySheen(nl, nv, m.sheenRoughness);
+    vec3  sheen      = li.irradiance * m.sheenColor * distributionCharlie(m.sheenRoughness, nh) * visibilitySheen(nl, nv, m.sheenRoughness);
     float sheenTaken = maxComponent(m.sheenColor) * max(iblSheenAlbedo(nv, m.sheenRoughness), iblSheenAlbedo(nl, m.sheenRoughness));
     color = sheen + color * (1.0 - sheenTaken);
 #endif
 #ifdef MATERIAL_CLEARCOAT
-    vec3  cn          = m.clearcoatNormal;
-    float cnl         = clamp(dot(cn, l), 0.0, 1.0);
-    float cnv         = clamp(dot(cn, v), 0.0, 1.0);
-    float cnh         = clamp(dot(cn, h), 0.0, 1.0);
-    float coatAlpha   = m.clearcoatRoughness * m.clearcoatRoughness;
-    vec3  coat        = intensity * cnl * vec3(visibilityGgx(cnl, cnv, coatAlpha) * distributionGgx(cnh, coatAlpha));
-    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, cnv);
-    color = mix(color, coat, m.clearcoatFactor * coatFresnel);
+    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
+    color = mix(color, li.coat, m.clearcoatFactor * coatFresnel);
 #endif
     return color;
 }
@@ -707,20 +919,20 @@ vec4 shadeSurface(Surface s)
 #ifdef MATERIAL_UNLIT
     return m.baseColor;
 #else
-    vec3 v     = normalize(cameraPosition.xyz - s.position);
+    vec3 v = normalize(cameraPosition.xyz - s.position);
+    applyOcclusion(m, s, v);
     vec3 color = shadeEnvironment(m, s.position, v);
     if (maxComponent(lightColor.rgb) > 0.0)
-        color += shadeLight(m, v, lightDirection.xyz, lightColor.rgb);
+        color += shadeLight(m, v, punctualIncidence(m, v, lightDirection.xyz, lightColor.rgb));
 #ifdef PRISM_LIGHTS
-    // The scene's punctual lights that reach the point, with their shadows (lights.glsl).
+    // The scene's lights that reach the point, with their shadows (lights.glsl).
     LightList lights = lightList(s.position, gl_FragCoord.xy);
     for (uint i = 0u; i < lightListCount(lights); i++)
     {
-        PunctualLight light   = lightListLight(lights, i);
-        vec3          toLight = lightPointToLight(light, s.position);
-        vec3          arrives = lightIntensity(light, toLight);
-        if (maxComponent(arrives) > 0.0)
-            color += shadeLight(m, v, toLight, arrives * lightShadow(light, s.position, m.ng, lights.viewDepth));
+        SceneLight     light    = lightListLight(lights, i);
+        LightIncidence incident = lightIncidence(m, v, s.position, light);
+        if (incident.reaches)
+            color += shadeLight(m, v, incident) * lightShadow(light, s.position, m.ng, lights.viewDepth, gl_FragCoord.xy);
     }
 #endif
     color += shadeEmission(m, v);

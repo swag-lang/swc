@@ -701,6 +701,12 @@ private impl Renderer
             defines += "#define PRISM_LIGHTS\n"
         }
 
+        // A SPIR-V device takes the lighting the OpenGL frames do without (material.glsl).
+        if .device.features().shaderLanguage == .Spirv
+        {
+            defines += "#define PRISM_ADVANCED_LIGHTING\n"
+        }
+
         defines += shaderDefines(key)
 
         var vertex = defines

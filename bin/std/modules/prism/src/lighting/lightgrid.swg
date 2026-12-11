@@ -30,7 +30,7 @@ internal struct LightHeader
     sections:      [4] u32          // First texel of the lights, the shadow views, the clusters and the light indices.
     directional:   [16] u32         // Per directional light: light index, first shadow view, cascade count, unused.
     cascadeSplits: [16] f32         // Per directional light, four by four: the far view depth of each cascade.
-    shadowAtlas:   Vector4          // One over the atlas size, the atlas size, the PCF radius in texels, unused.
+    shadowAtlas:   Vector4          // One over the atlas size, the atlas size, the PCF radius in texels, the widest soft shadow filter in texels.
 }
 
 // Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.
@@ -42,29 +42,40 @@ internal struct LightConstants
 
 #assert(#sizeof(LightConstants) == LightGrid.PushConstantBytes)
 
-// One light as the shaders read it: four texels of four words.
+// One light as the shaders read it: six texels of four words.
+//
+// The texels hold the position and range; the direction and the kind (the two-sided flag in bit
+// 8); the radiance and the first shadow view; the spot falloff, the shadow view count and the
+// slot among the directional lights; then the X axis and the X extent, and the Y axis and the Y
+// extent of the shape, as [[RenderLight]] defines them.
 internal struct GpuLight
 {
-    words: [16] u32
+    words: [24] u32
 }
 
-// One shadow view as the shaders read it: six texels of four words.
+// One shadow view as the shaders read it: seven texels of four words.
 //
 // The first four texels are the columns of the transform from world space to the atlas, texture
 // coordinates in X and Y and depth in Z, all from zero to one. The fifth holds the rectangle of the
 // view in the atlas, in texture coordinates, which filtering stays inside. The sixth holds the
 // size of a texel in world units (at distance one for a perspective view), whether the view is a
-// perspective, and how many texels the normal offset moves a receiver.
+// perspective, and how many texels the normal offset moves a receiver. The seventh turns a depth
+// `d` of the atlas back into a distance from the light along the view axis: `1 / (x d + y)` for
+// a perspective view, `x d + y` for an orthographic one.
 internal struct GpuShadowView
 {
-    words: [24] u32
+    words: [28] u32
 }
 
-// The bound of one point or spot light in view space, with the slices it touches.
+// The bound of one local light in view space, with the slices it touches.
+//
+// Coordinates are view-space X and Y, then the depth in front of the camera. A one-sided area
+// light lights only the front of its plane, which cuts the sphere.
 internal struct LightBound
 {
-    center:     Vector3     // View-space X and Y, then the depth in front of the camera.
+    center:     Vector3     // Center of the sphere the light reaches.
     radius:     f32
+    plane:      Vector4     // Normal toward the lit side and offset of the plane; zero for none.
     firstSlice: u32
     lastSlice:  u32
     visible:    bool        // Whether some slice of the view may see it.
@@ -79,16 +90,17 @@ internal struct LightSlice
     indices: Array!{u32}         // GPU light indices, cluster by cluster.
 }
 
-// Assigns the punctual lights of a [[Prism.RenderWorld]] to the clusters of a view, so that a
-// shader evaluates at each pixel only the lights that reach it.
+// Assigns the lights of a [[Prism.RenderWorld]] to the clusters of a view, so that a shader
+// evaluates at each pixel only the lights that reach it.
 //
 // The view frustum is cut into [[Prism.LightGrid.TilesX]] by [[Prism.LightGrid.TilesY]] screen
 // tiles and [[Prism.LightGrid.Slices]] depth slices, spaced logarithmically so that clusters keep
-// a similar shape from near to far. [[Prism.LightGrid.build]] bounds every point and spot light
-// by a sphere of the distance it reaches, finds the slices it crosses, then, slice by slice,
-// tests it against the box of each cluster in its screen rectangle. Each cluster ends with a range
-// of a flat list of light indices. Directional lights reach every cluster and are listed apart,
-// up to [[Prism.LightGrid.MaxDirectionalLights]].
+// a similar shape from near to far. [[Prism.LightGrid.build]] bounds every local light by a
+// sphere of the distance it reaches, from its shape and the cutoff illuminance, finds the slices
+// it crosses, then, slice by slice, tests it against the box of each cluster in its screen
+// rectangle; a one-sided rect or disk light also drops the clusters behind its plane. Each cluster
+// ends with a range of a flat list of light indices. Directional lights reach every cluster and
+// are listed apart, up to [[Prism.LightGrid.MaxDirectionalLights]].
 //
 // The build runs as jobs of a [[Core.Threading.TaskGraph]] once there are enough lights to pay
 // for them: bounding in chunks of lights, then one job per slice, each writing only its own
@@ -98,9 +110,11 @@ internal struct LightSlice
 // the index list into one storage buffer of the device, an array of texels of four 32-bit words
 // that shaders index through [[Prism.LightGrid.glslSource]]. A compute pass can build the same
 // lists on the GPU into the same layout; the CPU build stays as its fallback and its reference.
-// The shadow atlas is a depth texture read through a comparison sampler.
+// The shadow atlas is a depth texture read through a comparison sampler, and through a plain one
+// to find the casters of a soft shadow. Rect, disk, sphere and tube lights read the table of
+// [[Prism.LtcTable]], which the grid uploads.
 //
-// The grid owns a buffer, its descriptor, a texture and a sampler of the device it uploads to;
+// The grid owns a buffer, its descriptor, textures and samplers of the device it uploads to;
 // release them with [[Prism.LightGrid.release]] before the device goes.
 #[Swag.NoCopy]
 struct LightGrid
@@ -114,8 +128,8 @@ struct LightGrid
     // Lights in GPU order: every live light of the world, in slot order.
     gpuLights:   Array!{GpuLight}
     slotIndices: Array!{u32}             // GPU index of each world slot, or `Swag.U32.Max`.
-    localLights: Array!{u32}             // GPU index of each point and spot light, in bound order.
-    locals:      Array!{RenderLight}     // Each point and spot light, in bound order.
+    localLights: Array!{u32}             // GPU index of each local light, in bound order.
+    locals:      Array!{RenderLight}     // Each light other than a directional one, in bound order.
     bounds:      Array!{LightBound}      // One per local light.
     directional: Array!{u32}             // GPU indices of the directional lights.
     slices:      Array!{LightSlice}
@@ -133,6 +147,9 @@ struct LightGrid
     staging:     Array!{u32}             // Words uploaded to `buffer`.
     emptyAtlas:  TextureHandle           // One texel at the far depth, bound when no atlas is given.
     compare:     SamplerHandle           // Comparison sampler of the shadow atlas.
+    nearest:     SamplerHandle           // Plain sampler of the shadow atlas depths, for the soft shadow caster search.
+    ltcTable:    TextureHandle           // The table of linearly transformed cosines of area lights.
+    ltcSampler:  SamplerHandle           // Bilinear sampler of `ltcTable`.
     shadowAtlas: TextureHandle           // Atlas the shadow views point into, or none.
 }
 
@@ -168,8 +185,14 @@ impl LightGrid
     // bindless tables.
     const DescriptorSlots: [1] DescriptorSlot = [{name: "LightData", kind: .Buffer, offset: 0}]
 
-    // Name of the shadow atlas sampler [[Prism.LightGrid.glslSource]] declares.
-    const SamplerName = "lightShadowAtlas"
+    // Texels of one light and of one shadow view in the light data.
+    internal const LightTexels      = 6_u32
+    internal const ShadowViewTexels = 7_u32
+
+    // Names of the samplers [[Prism.LightGrid.glslSource]] declares, in the order of the texture
+    // units [[Prism.LightGrid.bind]] binds them to: the shadow atlas through its comparison
+    // sampler, the table of linearly transformed cosines, and the shadow atlas depths.
+    const SamplerNames: [3] string = ["lightShadowAtlas", "lightLtcTable", "lightShadowDepth"]
 
     private const LightsSource = #include("shaders/lights.glsl")
 
@@ -177,18 +200,25 @@ impl LightGrid
     //
     // The source does not depend on the pass that includes it: a forward pass, a transparent
     // pass, or a compute pass resolving a visibility buffer gives each function the world
-    // position and the pixel. It follows the punctual lights of the Khronos glTF Sample Viewer:
+    // position and the pixel. Punctual lights follow the Khronos glTF Sample Viewer:
     // - `lightList(worldPosition, pixel)` lists the lights reaching a point: the directional
     //   lights, then the lights of its cluster; `lightListLight(list, i)` reads one;
     // - `lightPointToLight(light, worldPosition)` and `lightIntensity(light, pointToLight)` give
     //   the direction and the illuminance, with the KHR_lights_punctual range and cone falloff;
-    // - `lightShadow(light, worldPosition, normal, viewDepth)` is the fraction of the light that
-    //   reaches the point, from the shadow atlas, one without a shadow.
+    // - `lightShadow(light, worldPosition, normal, viewDepth, pixel)` is the fraction of the
+    //   light that reaches the point, from the shadow atlas, one without a shadow; a sized light
+    //   casts a contact-hardening soft shadow.
+    //
+    // Sized lights are integrated over their shape: `lightLtcMatrix` reads the table of
+    // [[Prism.LtcTable]], `lightLtcRect`, `lightLtcDisk` and `lightLtcSphere` return the form
+    // factor of a shape through a linearly transformed cosine, horizon clipped, and
+    // `lightSunDirection` the representative point of the sun disk. The material functions of
+    // the renderer turn them into the radiance of each layer.
     //
     // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
     // from the storage buffer [[Prism.LightGrid.DescriptorSlots]] names, indexed by the push
-    // constants of [[Prism.LightGrid.bind]], and the atlas through the sampler
-    // [[Prism.LightGrid.SamplerName]]. GLSL 4.50 indexes the bindless buffer table instead; an
+    // constants of [[Prism.LightGrid.bind]], and its textures through the samplers
+    // [[Prism.LightGrid.SamplerNames]]. GLSL 4.50 indexes the bindless buffer table instead; an
     // OpenGL stage below 4.30 needs `GL_ARB_shader_storage_buffer_object`.
     func glslSource()->string => cast(string, LightsSource)
 
@@ -304,9 +334,9 @@ impl LightGrid
         try device.flushBuffer(.buffer, 0, bytes)
     }
 
-    // Creates on `device` what the grid binds besides its data: the comparison sampler of the
-    // shadow atlas, and the atlas bound when there is none. [[Prism.LightGrid.upload]] does it
-    // first when it was not done.
+    // Creates on `device` what the grid binds besides its data: the samplers of the shadow atlas,
+    // the atlas bound when there is none, and the table of linearly transformed cosines.
+    // [[Prism.LightGrid.upload]] does it first when it was not done.
     mtd prepare(device: IDevice) fail
     {
         if .emptyAtlas.isValid()
@@ -318,18 +348,25 @@ impl LightGrid
         .emptyAtlas = try device.createTexture({width: 1, height: 1, format: .Depth32Float, mipmaps: false},
                                               Swag.makeSlice(cast([*] const u8, far.buffer), 4))
         .compare    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None, compare: true})
+        .nearest    = try device.createSampler({minFilter: .Nearest, magFilter: .Nearest, addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
+        .ltcTable   = try LtcTable.createTexture(device)
+        .ltcSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
     }
 
     // Binds the uploaded grid to the following draws: the light data through the push constants,
-    // and the shadow atlas to texture unit `atlasUnit` with its comparison sampler.
+    // and its textures to the units from `firstUnit`, in the order of
+    // [[Prism.LightGrid.SamplerNames]].
     //
     // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants,
-    // the slots [[Prism.LightGrid.DescriptorSlots]], and [[Prism.LightGrid.SamplerName]] at unit
-    // `atlasUnit`.
-    mtd const bind(commands: *CommandList, atlasUnit: u32)
+    // the slots [[Prism.LightGrid.DescriptorSlots]], and the [[Prism.LightGrid.SamplerNames]] at
+    // the units from `firstUnit`.
+    mtd const bind(commands: *CommandList, firstUnit: u32)
     {
+        let atlas = .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas
         commands.setPushConstants(LightConstants{lightData: .descriptor.index})
-        commands.setTexture(atlasUnit, .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas, .compare)
+        commands.setTexture(firstUnit, atlas, .compare)
+        commands.setTexture(firstUnit + 1, .ltcTable, .ltcSampler)
+        commands.setTexture(firstUnit + 2, atlas, .nearest)
     }
 
     // Releases the copy the grid uploaded to `device`.
@@ -337,9 +374,15 @@ impl LightGrid
     {
         .releaseBuffer(device)
         device.destroyTexture(.emptyAtlas)
+        device.destroyTexture(.ltcTable)
         device.destroySampler(.compare)
+        device.destroySampler(.nearest)
+        device.destroySampler(.ltcSampler)
         .emptyAtlas = {}
+        .ltcTable   = {}
         .compare    = {}
+        .nearest    = {}
+        .ltcSampler = {}
     }
 }
 
@@ -385,10 +428,13 @@ internal impl LightGrid
             let index = cast(u32, .gpuLights.count)
             .slotIndices[slot] = index
             var gpu: GpuLight
+            let kind = cast(u32, light.kind) | (light.twoSided ? 0x100 : 0)
             gpu.words = [bits(light.position.x), bits(light.position.y), bits(light.position.z), bits(light.range),
-                         bits(light.direction.x), bits(light.direction.y), bits(light.direction.z), cast(u32, light.kind),
+                         bits(light.direction.x), bits(light.direction.y), bits(light.direction.z), kind,
                          bits(light.radiance.x), bits(light.radiance.y), bits(light.radiance.z), Swag.U32.Max,
-                         bits(light.spotScale), bits(light.spotOffset), 0, 0]
+                         bits(light.spotScale), bits(light.spotOffset), 0, 0,
+                         bits(light.axisX.x), bits(light.axisX.y), bits(light.axisX.z), bits(light.extentX),
+                         bits(light.axisY.x), bits(light.axisY.y), bits(light.axisY.z), bits(light.extentY)]
             .gpuLights.add(gpu)
             if light.kind == .Directional
             {
@@ -427,14 +473,15 @@ internal impl LightGrid
         }
     }
 
-    // Returns the view-space sphere around what `light` reaches, and the slices it crosses.
+    // Returns the view-space sphere around what `light` reaches, the plane that cuts it for a
+    // one-sided light, and the slices it crosses.
     mtd const boundOf(light: RenderLight)->LightBound
     {
         var result: #returntype
         let reach = light.reach(.cutoff)
         var center = light.position
         result.radius = reach
-        if light.kind == .Spot
+        if light.kind == .Spot and light.extentX == 0
         {
             // The smallest sphere around a cone of slant `reach` and half angle `angle`: around
             // its base disc for a wide cone, through its apex and base rim for a narrow one.
@@ -458,6 +505,17 @@ internal impl LightGrid
 
         let inView = .view.view.transformPoint(center)
         result.center = {inView.x, inView.y, -inView.z}
+
+        // The plane of a one-sided light, through its surface, facing where it shines.
+        if light.isOneSided()
+        {
+            let normal = .view.view.transformDirection(light.direction)
+            let origin = .view.view.transformPoint(light.position)
+            let facing = Vector3{normal.x, normal.y, -normal.z}
+            let point  = Vector3{origin.x, origin.y, -origin.z}
+            result.plane = {facing.x, facing.y, facing.z, -facing.dot(point)}
+        }
+
         let nearest = result.center.z - result.radius
         let farthest = result.center.z + result.radius
         result.visible = farthest > .view.nearPlane and nearest < .view.farPlane and result.radius > 0
@@ -564,6 +622,19 @@ internal impl LightGrid
                         continue
                     }
 
+                    // The corner of the box farthest along the plane normal is behind it: unlit.
+                    let plane = bound.plane
+                    if plane.w != 0 or plane.x != 0 or plane.y != 0 or plane.z != 0
+                    {
+                        let front = (plane.x > 0 ? maxX : minX) * plane.x +
+                                    (plane.y > 0 ? maxY : minY) * plane.y +
+                                    (plane.z > 0 ? far : near) * plane.z + plane.w
+                        if front < 0
+                        {
+                            continue
+                        }
+                    }
+
                     let cluster = x + y * TilesX
                     slice.counts[cluster] += 1
                     slice.pairs.add((cast(u64, cluster) << 32) | .localLights[boundIndex])
@@ -643,8 +714,8 @@ internal impl LightGrid
     // build move the clusters and the indices.
     mtd fillSections()
     {
-        let shadowFirst  = HeaderTexels + cast(u32, .gpuLights.count * 4)
-        let clusterFirst = shadowFirst + cast(u32, .shadowViews.count * 6)
+        let shadowFirst  = HeaderTexels + cast(u32, .gpuLights.count) * LightTexels
+        let clusterFirst = shadowFirst + cast(u32, .shadowViews.count) * ShadowViewTexels
         let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
         .header.sections = [HeaderTexels, shadowFirst, clusterFirst, indexFirst]
     }

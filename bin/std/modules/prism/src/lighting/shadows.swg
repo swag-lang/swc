@@ -7,8 +7,16 @@ using Core, Core.Math
 // Every shadow is drawn into one square depth atlas, within a fixed budget. Each directional light
 // gets `cascadeCount` cascades of `cascadeSize` texels. Point and spot lights then get tiles by
 // how much of the screen they may light, the largest first, from `localMaxSize` down to
-// `localMinSize` texels, until `localViews` views are drawn or the atlas is full; a point light
-// takes six views, one per cube face. Lights left out are unshadowed this frame.
+// `localMinSize` texels, until `localViews` views are drawn or the atlas is full; a spot light
+// takes one view, every other local light six, one per cube face around its center. Lights left
+// out are unshadowed this frame.
+//
+// A light with a size (a sun with an angular diameter, a sphere, tube, rect or disk light) casts
+// a contact-hardening soft shadow when `softShadows` is on: the shader averages the depth of the
+// casters between the receiver and the light, sizes the penumbra from the light's size and the
+// distances to the casters and the receiver, as percentage-closer soft shadows do, and filters
+// that wide, up to `maxPenumbra` texels. Punctual lights keep the fixed filter of
+// `filterRadius`.
 struct ShadowSettings
 {
     public
@@ -26,6 +34,8 @@ struct ShadowSettings
         slopeBias:       f32 = 2          // Slope-scaled depth bias of shadow casters.
         normalOffset:    f32 = 1.5        // Distance receivers move along their normal, in shadow texels.
         filterRadius:    f32 = 1          // Spacing of the filter taps, in shadow texels.
+        softShadows:     bool = true      // Whether sized lights cast contact-hardening soft shadows.
+        maxPenumbra:     f32 = 16         // Widest radius of a soft shadow filter, in shadow texels.
     }
 }
 
@@ -111,7 +121,8 @@ internal impl ShadowAtlas
     }
 }
 
-// One view drawn into the shadow atlas: a cascade, a spot light, or a face of a point light.
+// One view drawn into the shadow atlas: a cascade, a spot light, or a cube face of any other local
+// light.
 internal struct ShadowView
 {
     viewProjection: Matrix4x4         // World to the clip space of the view, for row vectors.
@@ -189,7 +200,8 @@ internal impl ShadowMaps
         .viewCount = 0
         .allocator.reset(.atlasSize)
         grid.shadowAtlas        = .atlas
-        grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, 0}
+        let soft = settings.softShadows ? Math.max(settings.maxPenumbra, 1) : 0
+        grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, soft}
 
         for light, slot in grid.directional
         {
@@ -231,11 +243,55 @@ internal impl ShadowMaps
     }
 }
 
+internal impl ShadowMaps
+{
+    // Returns `x` and `y` that turn a depth `d` of a view of `projection`, from zero to one, into
+    // the distance from the view's origin along its axis: `1 / (x d + y)` for a perspective
+    // projection, `x d + y` for an orthographic one.
+    //
+    // The projections are those of [[Core.Math.Matrix4x4.createPerspective]] and
+    // [[Core.Math.Matrix4x4.createOrthographic]], with a clip depth from minus one to one that the
+    // atlas maps to zero to one.
+    func depthToDistance(projection: Matrix4x4, perspective: bool)->Vector2
+    {
+        let a = projection.m[2, 2]
+        let b = projection.m[3, 2]
+        if perspective
+        {
+            // d = (b / distance - a + 1) / 2.
+            return {2 / b, (a - 1) / b}
+        }
+
+        // d = (b - a distance + 1) / 2.
+        return {-2 / a, (b + 1) / a}
+    }
+
+    // Returns the radius in texels of the penumbra a caster at distance `blocker` from the light
+    // casts on a receiver at distance `receiver`, as the soft shadow filter sizes it.
+    //
+    // `radius` is the light's shadow radius in meters, and `texelSize` the world size of a texel
+    // of the view at distance one. For an orthographic view of a directional light, `radius` is
+    // the tangent of the sun's angular radius and `texelSize` the world size of a texel.
+    func penumbraTexels(receiver, blocker, radius, texelSize: f32, perspective: bool)->f32
+    {
+        let gap = Math.max(receiver - blocker, 0)
+        if perspective
+        {
+            // The light's disk seen from the receiver through the caster's plane, in texels of
+            // the receiver's depth.
+            return radius * gap / (Math.max(blocker, 1e-6) * texelSize * Math.max(receiver, 1e-6))
+        }
+
+        return gap * radius / texelSize
+    }
+}
+
 private impl ShadowMaps
 {
     // Adds a view drawn into `tile` with `viewProjection`, and its record in `grid`. `texelSize`
-    // is the world size of a texel, at distance one for a perspective view.
-    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool)
+    // is the world size of a texel, at distance one for a perspective view, and
+    // `depthToDistance` turns a depth of the view back into a distance from the light.
+    mtd addView(grid: *LightGrid, settings: ShadowSettings, viewProjection: Matrix4x4, tile: AtlasTile, texelSize: f32, perspective: bool, depthToDistance: Vector2)
     {
         if .views.count == .viewCount
         {
@@ -281,6 +337,8 @@ private impl ShadowMaps
         record.words[20] = LightGrid.bits(texelSize)
         record.words[21] = LightGrid.bits(perspective ? 1 : 0)
         record.words[22] = LightGrid.bits(settings.normalOffset)
+        record.words[24] = LightGrid.bits(depthToDistance.x)
+        record.words[25] = LightGrid.bits(depthToDistance.y)
         grid.shadowViews.add(record)
     }
 
@@ -343,7 +401,7 @@ private impl ShadowMaps
             }
 
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward, radius)
-            .addView(grid, settings, view.multiplied(projection), tile, texel, false)
+            .addView(grid, settings, view.multiplied(projection), tile, texel, false, depthToDistance(projection, false))
             grid.header.cascadeSplits[slot * 4 + cascade] = split
             count += 1
             start = split
@@ -358,7 +416,7 @@ private impl ShadowMaps
         }
     }
 
-    // Gives views to point and spot lights, the most important first, within the budget.
+    // Gives views to local lights, the most important first, within the budget.
     mtd planLocalLights(grid: *LightGrid, settings: ShadowSettings)
     {
         .requests.clear()
@@ -386,7 +444,7 @@ private impl ShadowMaps
         for request in .requests
         {
             let record = grid.locals[request.bound]
-            let views  = record.kind == .Point ? 6_u32 : 1_u32
+            let views  = record.kind == .Spot ? 1_u32 : 6_u32
             if views > budget
             {
                 continue
@@ -442,23 +500,25 @@ private impl ShadowMaps
         let near  = Math.max(reach * 0.002, 0.01)
         if light.kind == .Spot
         {
-            let cosOuter = Math.clamp(-light.spotOffset / light.spotScale, 0.05, 1)
-            let fov      = Math.min(2 * Math.acos(cosOuter) + 0.02, 3)
-            let up       = Math.abs(light.direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
-            let view     = Matrix4x4.createLookAt(light.position, light.position + light.direction, up)
-            let tile     = tiles[0]
-            .addView(grid, settings, view.multiplied(Matrix4x4.createPerspective(fov, 1, near, reach)), tile, 2 * Math.tan(fov / 2) / tile.size, true)
+            let cosOuter   = Math.clamp(-light.spotOffset / light.spotScale, 0.05, 1)
+            let fov        = Math.min(2 * Math.acos(cosOuter) + 0.02, 3)
+            let up         = Math.abs(light.direction.y) < 0.99 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
+            let view       = Matrix4x4.createLookAt(light.position, light.position + light.direction, up)
+            let projection = Matrix4x4.createPerspective(fov, 1, near, reach)
+            let tile       = tiles[0]
+            .addView(grid, settings, view.multiplied(projection), tile, 2 * Math.tan(fov / 2) / tile.size, true, depthToDistance(projection, true))
             return true
         }
 
-        // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z.
+        // Cube faces in the order +X, -X, +Y, -Y, +Z, -Z, around the center of the light.
         let directions: [6] Vector3 = [{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}]
         let ups: [6] Vector3        = [{0, 1, 0}, {0, 1, 0}, {0, 0, 1}, {0, 0, 1}, {0, 1, 0}, {0, 1, 0}]
         let projection = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 1, near, reach)
+        let toDistance = depthToDistance(projection, true)
         for face in 6
         {
             let view = Matrix4x4.createLookAt(light.position, light.position + directions[face], ups[face])
-            .addView(grid, settings, view.multiplied(projection), tiles[face], 2 / cast(f32, tiles[face].size), true)
+            .addView(grid, settings, view.multiplied(projection), tiles[face], 2 / cast(f32, tiles[face].size), true, toDistance)
         }
 
         return true

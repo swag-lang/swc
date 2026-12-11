@@ -523,8 +523,9 @@ namespace
         }
         else if (relocation.targetSymbol)
         {
-            const bool validKind = relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress;
-            if (!validKind || !relocation.targetSymbol->isFunction())
+            const bool functionTarget = (relocation.kind == MicroRelocation::Kind::LocalFunctionAddress || relocation.kind == MicroRelocation::Kind::ForeignFunctionAddress) && relocation.targetSymbol->isFunction();
+            const bool globalTarget   = (relocation.kind == MicroRelocation::Kind::GlobalZeroAddress || relocation.kind == MicroRelocation::Kind::GlobalInitAddress) && relocation.targetSymbol->isVariable();
+            if (!functionTarget && !globalTarget)
             {
                 return reportError(context, phase, std::format("relocation #{} uses incompatible symbol target", relocationIndex));
             }

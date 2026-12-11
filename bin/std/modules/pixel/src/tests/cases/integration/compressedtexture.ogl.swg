@@ -49,6 +49,9 @@ func compressedDdsFixture(format: CompressedTextureFormat)->ConcatBuffer
 
     case .BC7:
         unreachable     // BC7 needs a dedicated DX10 block fixture.
+
+    case .ASTC4x4, .ETC2RGB, .ETC2RGBA:
+        unreachable     // DDS has no ASTC or ETC2 block format.
     }
 
     for 5

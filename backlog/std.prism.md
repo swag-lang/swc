@@ -498,7 +498,16 @@ modern engine that the first slice must not prevent; they are not part of that s
   2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
   to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
   fused rounding of the release build reproduced exactly so every configuration writes the same
-  blocks. The ETC1S global codebooks are decoded again for each
+  blocks. `DecodeOptions.transcodeTarget` also sends UASTC to ASTC 4x4
+  (`uastc.astc.swg`: the coded endpoints, weights and partition seeds rewritten under each mode's
+  ASTC block mode, subsets that would trip blue contraction swapped, solid blocks as void
+  extents), which decodes to exactly the UASTC texels for every mode and for the FlightHelmet
+  crop, and to ETC2 RGB or RGBA (`uastc.etc2.swg`: ETC1 colors from the encoder's flip,
+  intensity and bias hints, EAC alpha from its table hint), about 28 dB on that crop, 2 dB under a
+  search of every flip and intensity. The 2048x2048 random texture takes about 27 ms to ASTC
+  (153 Mtexel/s), 61 ms to ETC2 RGB and 75 ms to ETC2 RGBA, not yet optimized. `std/pixel` decodes
+  ASTC 4x4 LDR and ETC2 RGB/RGBA (ETC1, T, H, planar and EAC) blocks on the CPU, also read from
+  KTX2 Vulkan formats 147/148, 151/152 and 157/158; BasisLZ still transcodes only to BC7. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -510,11 +519,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7
+  unless another decoder is registered. Missing: ETC1S to ASTC and ETC2, and BC7, ASTC and ETC2
   upload through the device contract.
-- Next: transcode UASTC to ASTC 4x4 and ETC2 for other devices, behind one
-  `transcode(target block format)` entry next to `Uastc.transcodeBc7`, which the ETC1S to BC7
-  path can join. Speed up the meshopt attribute codec with the byte-shuffle group
+- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD, then let ETC1S join the
+  ASTC and ETC2 targets. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,

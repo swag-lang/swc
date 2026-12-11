@@ -1,10 +1,11 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC7 blocks; Basis Universal UASTC LDR blocks and BasisLZ (ETC1S) textures, decoded
-//!            to RGBA8; and optional per-level Zstandard or ZLIB supercompression.
-//!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
+//!            BC1 through BC7, ETC2 RGB8/RGBA8, and ASTC 4x4 LDR blocks; Basis Universal UASTC LDR blocks
+//!            and BasisLZ (ETC1S) textures, decoded to RGBA8; and optional per-level Zstandard or ZLIB
+//!            supercompression.
+//!            Block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
 //!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ images transcode to BC7.
-//! Not supported: ETC/ASTC, or signed/depth pixel formats.
+//! Not supported: ETC2 punch-through alpha, EAC R11/RG11, other ASTC footprints, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
 #global namespace Ktx2
@@ -68,6 +69,9 @@ func vkPixelFormat(vk: u32, format: *PixelFormat, blocks: *TextureBlocks.Format)
     case 143:                deref blocks = .BC6HUnsigned
     case 144:                deref blocks = .BC6HSigned
     case 145, 146:           deref blocks = .BC7
+    case 147, 148:           deref blocks = .ETC2RGB
+    case 151, 152:           deref blocks = .ETC2RGBA
+    case 157, 158:           deref blocks = .ASTC4x4
     default:                 return false
     }
 
@@ -359,7 +363,10 @@ impl Decoder
                                blocks == .BC3 or
                                blocks == .BC4 or
                                blocks == .BC5 or
-                               blocks == .BC7
+                               blocks == .BC7 or
+                               blocks == .ETC2RGB or
+                               blocks == .ETC2RGBA or
+                               blocks == .ASTC4x4
         let needsCompressedLevel = compressedTarget and compressedReady and compressedFrame and (canExtractBlocks or blocks == .UASTC)
         let needsDecodedLevel    = not compressedTarget and options.decodePixels
 
@@ -427,22 +434,30 @@ impl Decoder
                 switch #complete blocks
                 {
                 case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
-                case .BC1: compressedFormat = .BC1
-                case .BC2: compressedFormat = .BC2
-                case .BC3: compressedFormat = .BC3
-                case .BC4: compressedFormat = .BC4
-                case .BC5: compressedFormat = .BC5
-                case .BC7: compressedFormat = .BC7
+                case .BC1:      compressedFormat = .BC1
+                case .BC2:      compressedFormat = .BC2
+                case .BC3:      compressedFormat = .BC3
+                case .BC4:      compressedFormat = .BC4
+                case .BC5:      compressedFormat = .BC5
+                case .BC7:      compressedFormat = .BC7
+                case .ETC2RGB:  compressedFormat = .ETC2RGB
+                case .ETC2RGBA: compressedFormat = .ETC2RGBA
+                case .ASTC4x4:  compressedFormat = .ASTC4x4
                 }
 
                 let isSrgb = vkFormat == 132 or
                              vkFormat == 134 or
                              vkFormat == 136 or
                              vkFormat == 138 or
-                             vkFormat == 146
+                             vkFormat == 146 or
+                             vkFormat == 148 or
+                             vkFormat == 152 or
+                             vkFormat == 158
                 let hasAlpha = blocks == .BC2 or
                                blocks == .BC3 or
                                blocks == .BC7 or
+                               blocks == .ETC2RGBA or
+                               blocks == .ASTC4x4 or
                                (blocks == .BC1 and (vkFormat == 133 or vkFormat == 134))
                 try (deref compressedTarget).initialize(compressedFormat,
                                                         deref compressedFrame,

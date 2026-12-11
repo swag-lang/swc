@@ -118,6 +118,7 @@ func createViewerPluginRegistry()->ViewerPluginRegistry
     expect result.register(Viewers.Sound.viewerPlugin())
     expect result.register(Viewers.Typeface.viewerPlugin())
     expect result.register(Viewers.Midi.viewerPlugin())
+    expect result.register(Viewers.Model.viewerPlugin())
     expect result.register(Viewers.Table.viewerPlugin())
     expect result.register(Viewers.Rtf.viewerPlugin())
     expect result.register(Viewers.Docx.viewerPlugin())

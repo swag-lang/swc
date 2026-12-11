@@ -3,6 +3,7 @@
 #import("truetype", location: "swag@std")
 #import("video", location: "swag@std")
 #import("net", location: "swag@std")
+#import("prism", location: "swag@std")
 
 #run
 {

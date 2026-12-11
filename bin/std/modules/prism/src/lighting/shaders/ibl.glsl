@@ -11,7 +11,7 @@ layout(std140) uniform Environment
 
 uniform samplerCube environmentSpecularMap;       // GGX-prefiltered radiance, roughness growing with the level.
 uniform sampler2D   environmentIrradianceMap;     // Nine spherical-harmonic coefficients in one row.
-uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0, sheen scale and sheen albedo.
+uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0 in red and green, sheen albedo in alpha.
 uniform samplerCube environmentSheenMap;          // Charlie-prefiltered radiance, sheen roughness growing with the level.
 
 // Returns real spherical harmonic `index`, in band order, at unit direction `d`.
@@ -61,23 +61,27 @@ vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
     return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x;
 }
 
-// Returns the prefiltered radiance a sheen layer reflects around `n` toward `v`, scaled by the
-// reflectance of the sheen lobe: the glTF Sample Viewer's `getIBLRadianceCharlie` without the
-// sheen color.
+// Returns the directional albedo of a white sheen lobe seen at cosine `nv`: the share of light
+// the lobe reflects, and the share the layers under it lose (the glTF Sample Viewer's
+// `albedoSheenScalingLUT`).
+float iblSheenAlbedo(float nv, float sheenRoughness)
+{
+    return texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).a;
+}
+
+// Returns the prefiltered radiance a white sheen layer reflects around `n` toward `v`: the glTF
+// Sample Viewer's `getIBLRadianceCharlie` without the sheen color. The prefiltered light is
+// scaled by the directional albedo of the same lobe the punctual lights evaluate, Charlie with the
+// visibility of Estevez and Kulla, and the layers under the sheen lose that albedo: under a
+// uniform environment the sheen and the layers under it reflect exactly what one layer would.
+// The Sample Viewer scales by the albedo of a Charlie lobe with Ashikhmin's visibility instead,
+// which differs from the share it removes by a quarter of the light at grazing angles.
 vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
 {
     float nv         = clamp(dot(n, v), 0.0, 1.0);
     float lod        = sheenRoughness * (environmentParams.z - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
-    float scale      = texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).b;
-    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x * scale;
-}
-
-// Returns the directional albedo of a white sheen lobe seen at cosine `nv`, which the layers
-// under the sheen lose: the glTF Sample Viewer's `albedoSheenScalingLUT`.
-float iblSheenAlbedo(float nv, float sheenRoughness)
-{
-    return texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).a;
+    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x * iblSheenAlbedo(nv, sheenRoughness);
 }
 
 // Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation

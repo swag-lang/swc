@@ -96,6 +96,24 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     return (scale, bias)
 }
 
+// Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
+// view cosine and sheen roughness per column of a 4 by 1 texture.
+const SheenFurnaceFragment = """
+    out vec4 fragment;
+
+    void main()
+    {
+        const vec2 cases[4] = vec2[4](vec2(0.2, 0.3), vec2(0.5, 0.8), vec2(0.9, 0.5), vec2(0.08, 1.0));
+        vec2  point = cases[int(gl_FragCoord.x)];
+        vec3  n     = normalize(vec3(0.3, 0.8, -0.5));
+        vec3  side  = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
+        vec3  v     = point.x * n + sqrt(1.0 - point.x * point.x) * side;
+        vec3  sheen = iblSheenLight(n, v, point.y);
+        vec3  under = iblDiffuseLight(n) * (1.0 - iblSheenAlbedo(point.x, point.y));
+        fragment = vec4(sheen + under, 1.0);
+    }
+    """
+
 // A constant environment, read from a Radiance file, stays that constant through every step: the
 // radiance cube, every level of the specular cube, the band-zero spherical harmonic alone, and
 // the shader functions, whose GGX reflectance of a white metal conserves energy exactly.
@@ -267,4 +285,53 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     // A smooth surface seen head-on reflects everything: the scale is one and the bias zero.
     let smooth = texelAt(table, Size - 1, 0)
     Swag.require(Math.abs(smooth.x + smooth.y - 1) < 0.01 and smooth.y < 0.01)
+}
+
+// A white furnace: under a constant environment, a white sheen over a white Lambertian layer
+// reflects the environment unchanged, the sheen giving back exactly the light the layer under it
+// loses, at any view angle and sheen roughness.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    let radiance = Vector3{0.25, 0.5, 1}
+    let image    = equirectImage(32, 16, func|radiance|(_, _: f32)->Vector3 => radiance)
+    let bytes    = expect image.encodeToBytes("sky.hdr")
+    let decoded  = expect Pixel.Image.decode("sky.hdr", bytes.toSlice())
+    let stored   = cast([*] const f32, decoded.pixels.toSlice().buffer)
+    let expected = Vector4{stored[0], stored[1], stored[2], 1}
+
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 256})
+    var options     = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, sheenSize: 32, irradianceSize: 8}
+    var environment = expect baker.bake(decoded, options)
+
+    var source = String.from("#version 450\n")
+    source += Environment.glslSource()
+    source += SheenFurnaceFragment
+    let blocks: [1] string = [Environment.UniformBlockName]
+    let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source},
+                                              uniformBlocks: blocks,
+                                              samplers: Environment.SamplerNames,
+                                              cullMode: .None,
+                                              depthTest: false})
+    defer gpu.destroyPipeline(pipeline)
+    let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, mipmaps: false, renderable: true}, [])
+    defer gpu.destroyTexture(output)
+
+    var commands: CommandList
+    commands.beginTexturePass({output}, {})
+    commands.setPipeline(pipeline)
+    baker.bind(ref commands, ref environment, 0, 0)
+    commands.draw(3)
+    commands.endPass()
+    expect gpu.submit(ref commands)
+
+    let lit = expect gpu.readTexture({output})
+    for column in 4
+    {
+        requireTexel(lit, column, 0, expected, 0.003)
+    }
 }

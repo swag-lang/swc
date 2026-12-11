@@ -96,6 +96,7 @@ struct ZipEntryExtract
     archiveFileName: String
     entry:           ZipEntry
     destination:     String
+    budget:          PreviewBudget
     error:           String
 }
 
@@ -103,21 +104,29 @@ impl ZipEntryExtract
 {
     // Extracts `entry` of the archive to `destination` on the worker task. `owner` receives a
     // [[Gui.TaskEvent]] when it ends; [[ZipEntryExtract.finish]] then hands over the error.
-    mtd start(archiveFileName: string, entry: *const ZipEntry, destination: string, owner: maybe *Wnd = null)
+    mtd start(archiveFileName: string,
+              entry: *const ZipEntry,
+              destination: string,
+              owner: maybe *Wnd = null,
+              budget: PreviewBudget = {})
     {
         Swag.assert(not .started)
         .archiveFileName = archiveFileName
         .entry           = deref entry
         .destination     = destination
+        .budget          = budget
         .error.clear()
 
         let operation = me
         .submit(func|operation|()
         {
-            var extractErrorOutcome: Swag.Error
-            catch Zip.extractEntry(operation.archiveFileName, ref operation.entry, operation.destination) into extractErrorOutcome
-            let extractError = extractErrorOutcome.value()
-            operation.error = Viewer.failureText(extractError)
+            operation.budget = catch operation.budget.extractEntry(operation.archiveFileName,
+                                                                   ref operation.entry,
+                                                                   operation.destination) as e
+            {
+                operation.error = previewFailureText(e)
+                return
+            }
         },
                 owner)
     }
@@ -176,6 +185,7 @@ struct Panel
     entryLines:         Array!{maybe *ListLine}
     load:               Viewer.BackgroundLoad!{Zip}
     extract:            ZipEntryExtract
+    budget:             PreviewBudget
     previewTimer:       maybe *Timer
     pendingPreview:     u64 = Swag.U64.Max
     sortColumn:         u32
@@ -476,11 +486,13 @@ private impl Panel
                 // Failed extraction never transfers ownership of the destination file.
                 .previewFile.clear()
                 .activePreview = Swag.U64.Max
-                .showPreviewStatus(Format.toString("%\n%", texts().ui_PreviewError, error))
-                return
+                if .pendingPreview == Swag.U64.Max
+                {
+                    .showPreviewStatus(Format.toString("%\n%", texts().ui_PreviewError, error))
+                    return
+                }
             }
-
-            if .pendingPreview != Swag.U64.Max and .pendingPreview != .activePreview
+            else if .pendingPreview != Swag.U64.Max and .pendingPreview != .activePreview
             {
                 .clearPreviewFile()
             }
@@ -523,7 +535,7 @@ private impl Panel
         var tempName = Format.toString("swagscope-archive-%", Guid64.random())
         tempName     += extension
         .previewFile = Path.combine(Env.getSpecialDirectory(.Temp), tempName)
-        .extract.start(.sourceFile, entry, .previewFile, me)
+        .extract.start(.sourceFile, entry, .previewFile, me, budget: .budget)
     }
 
     mtd showPreviewStatus(text: string)
@@ -642,13 +654,21 @@ private impl Panel
     // archive listing in the background.
     func create(host: Viewer.Host)->*Panel
     {
-        let services = host.services()
-
-        with let result = Wnd.create!{Panel}(host.contentParent(), "scope.archive")
+        let parent      = host.contentParent()
+        with let result = Wnd.create!{Panel}(parent, "scope.archive")
         {
             .backgroundStyle = .View
             .sourceFile      = host.fileName()
-            .services        = services
+            .services        = host.services()
+        }
+
+        if let archive = parent.ancestorByType!{Panel}()
+        {
+            result.budget = archive.extract.budget
+        }
+        else if let embedded = parent.ancestorByType!{EmbeddedViewer}()
+        {
+            result.budget = embedded.archiveBudget
         }
 
         with result.facts = Label.create(result, "", {0, 0, 0, ViewerReadingLine.Height}, null, .Ellipsis | .SecondaryText)

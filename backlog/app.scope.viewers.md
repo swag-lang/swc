@@ -46,26 +46,27 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ## Entries
 
-### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
+### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
 
-- Evidence: Image, Video, Comic, PDF, Sound (the sleeve its tags embed, else its waveform), EPUB
-  (the cover its package names) and MIDI (its notes as a small piano roll, drums in a softer tone)
-  can supply content thumbnails; a plugin decoder answering an empty image keeps the shared
-  preview. Text, Code, Markdown and Subtitle still show a bounded source sample. Table draws a small
-  CSV/TSV grid from at most 16 KiB; HTML and RTF draw text from their parsed documents;
-  Archive, Binary, DOCX, ODT, ODS, ODP, EPUB without a cover, Font, Hex, PPTX and XLSX show neutral
-  file facts. The old fallback's byte map
-  was misleading for binary documents and is no longer used.
-- Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model: EPUB first spine page when no cover is named, Office first page/slide/sheet, and a font
-  specimen. Keep archive and hexadecimal previews
-  explicitly neutral when no single rendered page represents the file. Use the same page
-  provider for a bounded scrollable PDF/Office preview after first-page previews work.
-- Done when: every registered viewer either supplies a representative content image through its
-  own decoder or deliberately declares a neutral preview; first-visible-preview latency,
-  cancellation, damaged-file fallback, and both themes have focused coverage. A multipage
-  preview releases stale requests when the selected file changes.
-- Related: app.scope.viewers.009
+- Evidence: the basic text and `Code` viewers use `RichEditCtrl`; Ctrl+A selects only their
+  resident 256 KiB window. The Markdown viewer likewise selects only materialized blocks. The
+  `Hexadecimal` viewer is the positive example because its bounded copy command names its 1 MiB
+  limit before copying.
+- Next: define one shared streamed-selection contract and apply it to basic text, Code, and
+  Markdown without making a multi-gigabyte copy resident.
+- Done when: select-all reaches the whole file or the copy command says exactly which bounded
+  part will leave, before the user pastes it.
+
+### app.scope.viewers.002 — Paginate additional Scope formats
+
+- Evidence: the common Print command paginates PDF and source text documents. Office, Markdown,
+  HTML, and hexadecimal views still submit a raster of their visible viewport. Scrolling
+  changes what is printed, and a page range cannot reach offscreen content.
+- Next: use the application-defined page source to paginate those viewers with their own
+  layout rules and offer their page ranges in the shared dialog.
+- Done when: each of those viewers can preview and print a range spanning content beyond
+  its current position, with the applicable actual-size and fit-to-page choices.
+- Related: std.gui.030, platform.portability.086
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
@@ -77,35 +78,16 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
   transfer state to a replacement, and one command resets the current viewer or all preferences.
 
-### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
+### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
 
-- Evidence: the existing fixture matrix checks first-viewer selection and image decoding. The
-  [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
-  includes a mislabeled `.erf` with raw RGB bytes; use the authentic Epson R-D1 fixture for ERF.
-- Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
-  themes/DPI and visual states. Start with the weakest document readers, then archive and media
-  variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
-  fields, safe and rejected links, malformed package parts, bounded loading and replacement.
-- Next: compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
-  Measure cold/warm first content, cancellation, peak resident memory, and bytes read before
-  first content. Keep decoder costs separate and establish absolute thresholds before gating.
-- Done when: both themes exercise every registered viewer, licences and unsupported variants
-  are recorded, and focused suites catch format-choice, resource, latency, accessibility, and
-  cancellation regressions.
-
-### app.scope.viewers.014 — A lone release executable is not a verified delivery contract
-
-- Evidence: the [application README](../bin/apps/modules/swagscope/README.md) says the build contains
-  every viewer in one executable but allows the publisher to place standard-module runtime files
-  beside it. No clean, offline launch check proves that the executable alone opens every supported
-  format. Separately packaged viewer support would also violate the product boundary.
-- Next: inventory the release executable's non-OS imports and run it from an otherwise empty
-  directory on a clean offline Windows profile. Statically include or embed required Swag runtime,
-  codec, font, and viewer assets; keep any parser worker as a mode of the same executable.
-- Done when: one `swagscope.exe` with no adjacent payload opens representative fixtures for all
-  twenty-five registered viewers offline, including after a clean reboot; a release gate checks its
-  import closure and installed-file manifest, and no reader calls an external decoder or service.
-- Related: app.scope.viewers.009, app.scope.viewers.011
+- Evidence: viewers independently use workers and the host loading overlay, but parsing, indexing,
+  waveform building, rendering, and search cannot consistently report units completed, yield a
+  partial result, or distinguish cancellation from failure.
+- Next: extend `Viewer.LifecycleApi` with cancellable phases, determinate or indeterminate progress,
+  partial-publication rules, and a shared terminal status.
+- Done when: opening and analysis operations remain interruptible, replacement files retire old
+  work promptly, the overlay names the current phase, and cancellation never becomes an error.
+- Related: std.gui.pdf.029
 
 ### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
 
@@ -128,6 +110,44 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.
 - Related: app.scope.image.003
+
+### app.scope.viewers.007 — Custom-painted viewers cannot expose a professional accessibility model
+
+- Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
+  meaning without semantic children. The toolkit itself still has no accessibility bridge, so
+  keyboard focus alone cannot describe values, ranges, selection, or playback state.
+- Next: specify the semantic tree and keyboard contract for every custom viewer while platform.portability.048 builds
+  the toolkit bridge, beginning with roles, names, values, bounds, and change notifications.
+- Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
+  focus order is stable, animation and playback state are announced without flooding, and the
+  shipped platform bridge exposes the same model.
+- Related: platform.portability.048, app.scope.hexa.014
+
+### app.scope.viewers.008 — Viewer commands need consistent discovery and state
+
+- Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
+  Some operations still live in compact menus, context menus, or raw key handlers with separate
+  applicability checks. Disabled actions do not consistently say why they are unavailable.
+- Next: connect the remaining operations and their applicability to the named viewer actions.
+- Done when: every non-pointer-only action can be found and invoked by name, and the lens,
+  compact controls, menus, and key handlers share its applicability and presentation.
+- Related: app.scope.hexa.016
+
+### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
+
+- Evidence: the existing fixture matrix checks first-viewer selection and image decoding. The
+  [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
+  includes a mislabeled `.erf` with raw RGB bytes; use the authentic Epson R-D1 fixture for ERF.
+- Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
+  themes/DPI and visual states. Start with the weakest document readers, then archive and media
+  variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
+  fields, safe and rejected links, malformed package parts, bounded loading and replacement.
+- Next: compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
+  Measure cold/warm first content, cancellation, peak resident memory, and bytes read before
+  first content. Keep decoder costs separate and establish absolute thresholds before gating.
+- Done when: both themes exercise every registered viewer, licences and unsupported variants
+  are recorded, and focused suites catch format-choice, resource, latency, accessibility, and
+  cancellation regressions.
 
 ### app.scope.viewers.011 — Attacker-controlled decoders share the application process
 
@@ -160,27 +180,40 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   nothing claims, and every viewer a probe offers can open the file it claimed.
 - Related: app.scope.image.001
 
-### app.scope.viewers.002 — Paginate additional Scope formats
+### app.scope.viewers.014 — A lone release executable is not a verified delivery contract
 
-- Evidence: the common Print command paginates PDF and source text documents. Office, Markdown,
-  HTML, and hexadecimal views still submit a raster of their visible viewport. Scrolling
-  changes what is printed, and a page range cannot reach offscreen content.
-- Next: use the application-defined page source to paginate those viewers with their own
-  layout rules and offer their page ranges in the shared dialog.
-- Done when: each of those viewers can preview and print a range spanning content beyond
-  its current position, with the applicable actual-size and fit-to-page choices.
-- Related: std.gui.030, platform.portability.086
+- Evidence: the [application README](../bin/apps/modules/swagscope/README.md) says the build contains
+  every viewer in one executable but allows the publisher to place standard-module runtime files
+  beside it. No clean, offline launch check proves that the executable alone opens every supported
+  format. Separately packaged viewer support would also violate the product boundary.
+- Next: inventory the release executable's non-OS imports and run it from an otherwise empty
+  directory on a clean offline Windows profile. Statically include or embed required Swag runtime,
+  codec, font, and viewer assets; keep any parser worker as a mode of the same executable.
+- Done when: one `swagscope.exe` with no adjacent payload opens representative fixtures for all
+  twenty-five registered viewers offline, including after a clean reboot; a release gate checks its
+  import closure and installed-file manifest, and no reader calls an external decoder or service.
+- Related: app.scope.viewers.009, app.scope.viewers.011
 
-### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
+### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: viewers independently use workers and the host loading overlay, but parsing, indexing,
-  waveform building, rendering, and search cannot consistently report units completed, yield a
-  partial result, or distinguish cancellation from failure.
-- Next: extend `Viewer.LifecycleApi` with cancellable phases, determinate or indeterminate progress,
-  partial-publication rules, and a shared terminal status.
-- Done when: opening and analysis operations remain interruptible, replacement files retire old
-  work promptly, the overlay names the current phase, and cancellation never becomes an error.
-- Related: std.gui.pdf.029
+- Evidence: Image, Video, Comic, PDF, Sound (the sleeve its tags embed, else its waveform), EPUB
+  (the cover its package names) and MIDI (its notes as a small piano roll, drums in a softer tone)
+  can supply content thumbnails; a plugin decoder answering an empty image keeps the shared
+  preview. Text, Code, Markdown and Subtitle still show a bounded source sample. Table draws a small
+  CSV/TSV grid from at most 16 KiB; HTML and RTF draw text from their parsed documents;
+  Archive, Binary, DOCX, ODT, ODS, ODP, EPUB without a cover, Font, Hex, PPTX and XLSX show neutral
+  file facts. The old fallback's byte map
+  was misleading for binary documents and is no longer used.
+- Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
+  model: EPUB first spine page when no cover is named, Office first page/slide/sheet, and a font
+  specimen. Keep archive and hexadecimal previews
+  explicitly neutral when no single rendered page represents the file. Use the same page
+  provider for a bounded scrollable PDF/Office preview after first-page previews work.
+- Done when: every registered viewer either supplies a representative content image through its
+  own decoder or deliberately declares a neutral preview; first-visible-preview latency,
+  cancellation, damaged-file fallback, and both themes have focused coverage. A multipage
+  preview releases stale requests when the selected file changes.
+- Related: app.scope.viewers.009
 
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
@@ -210,50 +243,16 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
   is enforced; and exhaustion is reported separately from no match.
 - Related: app.scope.viewers.016, app.scope.viewers.004, app.scope.viewers.009
 
-### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
-
-- Evidence: the basic text and `Code` viewers use `RichEditCtrl`; Ctrl+A selects only their
-  resident 256 KiB window. The Markdown viewer likewise selects only materialized blocks. The
-  `Hexadecimal` viewer is the positive example because its bounded copy command names its 1 MiB
-  limit before copying.
-- Next: define one shared streamed-selection contract and apply it to basic text, Code, and
-  Markdown without making a multi-gigabyte copy resident.
-- Done when: select-all reaches the whole file or the copy command says exactly which bounded
-  part will leave, before the user pastes it.
-
-### app.scope.viewers.007 — Custom-painted viewers cannot expose a professional accessibility model
-
-- Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
-  meaning without semantic children. The toolkit itself still has no accessibility bridge, so
-  keyboard focus alone cannot describe values, ranges, selection, or playback state.
-- Next: specify the semantic tree and keyboard contract for every custom viewer while platform.portability.048 builds
-  the toolkit bridge, beginning with roles, names, values, bounds, and change notifications.
-- Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
-  focus order is stable, animation and playback state are announced without flooding, and the
-  shipped platform bridge exposes the same model.
-- Related: platform.portability.048, app.scope.hexa.014
-
-### app.scope.viewers.008 — Viewer commands need consistent discovery and state
-
-- Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
-  Some operations still live in compact menus, context menus, or raw key handlers with separate
-  applicability checks. Disabled actions do not consistently say why they are unavailable.
-- Next: connect the remaining operations and their applicability to the named viewer actions.
-- Done when: every non-pointer-only action can be found and invoked by name, and the lens,
-  compact controls, menus, and key handlers share its applicability and presentation.
-- Related: app.scope.hexa.016
-
----
-
 ### app.scope.viewers.020 — Container previews have no shared provenance or resource budget
 
-- Evidence: Archive extracts stored and Deflate ZIP members into temporary files and opens them
-  through `EmbeddedViewer`. That host uses the complete registry, including Archive, so its model
-  is not restricted to one container level. Each child shows a member title, but there is no
-  composed container path, source byte-range/compression provenance, or shared extraction budget
-  across descendants. RIFF, SCC, and Binary report assets do not use this child-file contract.
+- Evidence: Explorer composes a nested archive path and preserves its parent route. Each active
+  preview route caps the number and cumulative extracted size of its ancestors. Separate sibling
+  previews can still retain temporary files through navigation history. Byte ranges, compression
+  and checksums are not part of the child-file identity. RIFF, SCC, and Binary report assets use
+  separate paths.
 - Next: replace the temporary-path-only seam with a virtual child-file contract carrying parent
-  identity, member path, source offset, compression, sizes, checksum, and a shared resource budget.
+  identity, member path, source offset, compression, sizes, and checksum. Share the work and
+  residency budget across siblings and history as well as ancestors.
 - Done when: nested supported content retains its complete container path and parent route,
   decompression work and resident bytes are bounded across levels, traversal names cannot choose
   output paths, and raw extraction remains an explicit action.

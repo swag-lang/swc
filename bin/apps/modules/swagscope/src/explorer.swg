@@ -145,10 +145,11 @@ func thumbnailDuration(image: *const Image)->u64
 
 struct ExplorerTemporary
 {
-    file:    String
-    title:   String
-    path:    String
-    archive: String
+    file:          String
+    title:         String
+    path:          String
+    archive:       String
+    archiveBudget: Viewers.Archive.PreviewBudget
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -1418,6 +1419,17 @@ impl Explorer
         }
 
         return path
+    }
+
+    // Restores the budget for an already materialized archive, or starts a new route.
+    mtd archiveBudgetFor(path: string)->Viewers.Archive.PreviewBudget
+    {
+        for file in .temporaryFiles where file.file == path
+        {
+            return file.archiveBudget
+        }
+
+        return {}
     }
 
     // Goes to a location typed into the address: the folder or archive it names, a folder inside
@@ -2913,7 +2925,8 @@ impl Explorer
         preview.privacy     = .listing.isArchive ? .window.privacy.policy(.listing.path) : {}
         if .listing.isArchive
         {
-            preview.entry = .listing.archive.entries[entry.archiveIndex]
+            preview.entry         = .listing.archive.entries[entry.archiveIndex]
+            preview.archiveBudget = .archiveBudgetFor(.listing.path)
         }
 
         if not opening and
@@ -3064,7 +3077,12 @@ impl IWnd for Explorer
                     let path    = Format.toString("%/%", .logicalPath(preview.archivePath), preview.path)
                     let archive = String.from(.sourceArchivePath(preview.archivePath))
                     .window.privacy.inherit(preview.temporary, preview.archivePath)
-                    .temporaryFiles.add(ExplorerTemporary{#move preview.temporary, title, path, archive})
+                    .temporaryFiles.add({
+                        file: #move preview.temporary,
+                        title: title,
+                        path: path,
+                        archive: archive,
+                        archiveBudget: preview.archiveBudget})
                 }
 
                 if preview.generation == .generation

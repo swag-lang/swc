@@ -129,10 +129,11 @@ are separate product capabilities.
 - Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
   Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
   values, characters, the caret and selection, and uses the grid's existing focus, selection and
-  copy operations. Native tests exercise those operations with a bounded file. Image, waveform,
-  piano-roll, font-map and video-overlay surfaces still need semantic models.
-- Next: expose the hexadecimal model through the platform bridge in platform.portability.048.
-  Add semantic models and corresponding keyboard fixtures for the other surfaces below.
+  copy operations. The font character map exposes the active face, visible Unicode cells and
+  selected character, including the focused cell when it scrolls offscreen. Native tests exercise
+  selection, arrow navigation, copy and revision changes across font faces.
+- Next: expose the semantic models through the platform bridge in platform.portability.048.
+  Add models and keyboard fixtures for images, waveforms, piano rolls and video overlays.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.

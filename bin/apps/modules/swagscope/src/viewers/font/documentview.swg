@@ -184,6 +184,7 @@ struct DocumentView
     pageEnd:         u32
     hasNext:         bool
     shown:           rune     // Character the reader asked to see, marked in its cell; zero for none.
+    faceRevision:    u32 = 1
 
     sigMarked: SigArray!{func||(*DocumentView)}     // Emitted when a click or the lens marks another character.
 }
@@ -436,7 +437,6 @@ private impl DocumentView
         let corner = .themeRects().btnIcon_RoundSquareBk.radius
         for row in first until last
         {
-            let top = .layout.gridTop + cast(f32, row) * pitch
             for column in .layout.columns
             {
                 let index = row * .layout.columns + column
@@ -446,7 +446,7 @@ private impl DocumentView
                 }
 
                 let cell = ref .cells[index]
-                let box  = Math.Rectangle{.layout.gridLeft + cast(f32, column) * (CellWidth + CellGap), top, CellWidth, .layout.cellHeight}
+                let box  = .cellDocumentBounds(index)
                 painter.fillRoundRect(box, corner, corner, cell.character == .shown ? colors.listItem_SelectedBk : colors.wnd_Bk)
 
                 let codeTop   = box.bottom() - CellPadding - .fontCode.height
@@ -508,6 +508,16 @@ impl IWnd for DocumentView
             return
         }
 
+        if evt.modifiers == .Control and evt.key == .C and .copyMarkedCharacter()
+        {
+            return
+        }
+
+        if evt.modifiers == .None and .moveMarkedCharacter(evt.key)
+        {
+            return
+        }
+
         let line = .layout.cellHeight + CellGap
         let page = Math.max(.clientRect().height - line, line)
         switch evt.key
@@ -535,15 +545,14 @@ impl IWnd for DocumentView
         point.x += .scrollPos.x
         point.y += .scrollPos.y
         let index = .cellAt(point)
-        if index >= .cells.count or .cells[index].character == .shown
+        if index >= .cells.count
         {
             evt.accepted = false
             return
         }
 
-        .shown = .cells[index].character
-        .invalidate()
-        .sigMarked.call(me)
+        .setFocus()
+        .markCharacter(.cells[index].character)
     }
 
     mtd impl onPaint(evt: *PaintEvent)
@@ -604,11 +613,12 @@ impl DocumentView
     mtd replaceFace(face: *Face, typeFace: *TypeFace)
     {
         let oldFace = unwrap .face
-        .face      = face
-        .typeFace  = typeFace
-        .fontGlyph = .app().renderer.fontCache().createFont(typeFace, GlyphSize)
-        .shown     = 0
-        .pageIndex = 0
+        .face         = face
+        .typeFace     = typeFace
+        .fontGlyph    = .app().renderer.fontCache().createFont(typeFace, GlyphSize)
+        .shown        = 0
+        .pageIndex    = 0
+        .faceRevision += 1
         buildCharacterIndex(face, ref .pageStarts, ref .glyphCharacters)
         buildGlyphNameIndex(face, ref .glyphNames)
 
@@ -794,6 +804,84 @@ impl DocumentView
         return index < .cells.count ? index : Swag.U64.Max
     }
 
+    // Uses the same document-space geometry as painting and pointer hit testing.
+    mtd const cellDocumentBounds(index: u64)->Math.Rectangle
+    {
+        let row    = index / .layout.columns
+        let column = index % .layout.columns
+        return {.layout.gridLeft + cast(f32, column) * (CellWidth + CellGap),
+                .layout.gridTop + cast(f32, row) * (.layout.cellHeight + CellGap),
+                CellWidth, .layout.cellHeight}
+    }
+
+    private mtd markCharacter(character: rune)
+    {
+        if .shown != character
+        {
+            .shown = character
+            .invalidate()
+            .sigMarked.call(me)
+        }
+    }
+
+    private mtd moveMarkedCharacter(key: Input.Key)->bool
+    {
+        if not .shown
+        {
+            return false
+        }
+
+        var delta: s64
+        switch key
+        {
+        case .Left:  delta = -1
+        case .Right: delta = 1
+        case .Up:    delta = -cast(s64, .layout.columns)
+        case .Down:  delta = cast(s64, .layout.columns)
+        default:     return false
+        }
+
+        let band = .clientRect()
+        for cell, index in .cells where cell.character == .shown
+        {
+            let current = .cellDocumentBounds(index)
+            let scrollY = .scrollPos.y
+            if current.bottom() <= band.y + scrollY or current.y >= band.bottom() + scrollY
+            {
+                return false
+            }
+
+            let target = cast(u64, Math.clamp(cast(s64, index) + delta, 0, cast(s64, .cells.count - 1)))
+            .markCharacter(.cells[target].character)
+            let box = .cellDocumentBounds(target)
+            if box.y < band.y + scrollY
+            {
+                .scroll.setScrollPos(0, box.y - band.y)
+            }
+            else if box.bottom() > band.bottom() + scrollY
+            {
+                .scroll.setScrollPos(0, box.bottom() - band.bottom())
+            }
+
+            return true
+        }
+
+        return false
+    }
+
+    mtd copyMarkedCharacter()->bool
+    {
+        if not .shown
+        {
+            return false
+        }
+
+        var text: String
+        text.append(.shown)
+        Clipboard.setString(text)
+        return true
+    }
+
     // Shows the page holding `character` and marks its cell in the middle of the view. A character
     // the face does not map shows nothing new.
     mtd showCharacter(character: rune)
@@ -804,18 +892,16 @@ impl DocumentView
             return
         }
 
-        .goToCharacterPage(cast(u32, character))
-        if .shown != character
+        if not .hasCharacter(character)
         {
-            .shown = character
-            .sigMarked.call(me)
+            .goToCharacterPage(cast(u32, character))
         }
 
+        .markCharacter(character)
         for cell, index in .cells where cell.character == character
         {
-            let pitch = .layout.cellHeight + CellGap
-            let top   = .layout.gridTop + cast(f32, index / .layout.columns) * pitch
-            .scroll.setScrollPos(0, top - Math.max(.clientRect().height - .layout.cellHeight, 0) * 0.5)
+            let box = .cellDocumentBounds(index)
+            .scroll.setScrollPos(0, box.y - Math.max(.clientRect().height - box.height, 0) * 0.5)
             break
         }
 

@@ -756,12 +756,7 @@ private impl Panel
             text.append(.document.shown)
             entries.add(Format.toString(strings.ui_CopyCharacter, text),
                         .Copy,
-                        func|view = me|()
-                        {
-                            var marked: String
-                            marked.append(view.document.shown)
-                            Clipboard.setString(marked)
-                        },
+                        func|view = me|() { discard view.document.copyMarkedCharacter() },
                         bindId: "scope.font.copyCharacter")
         }
 
@@ -1094,14 +1089,14 @@ impl Panel
         let identity = ref .facts.identity
         let strings  = texts()
         let readings: [8] {label, value: string} = [
-            {strings.ui_FullName, identity.fullName.toString()},
-            {strings.ui_PostScriptName, identity.postScriptName.toString()},
+            {strings.ui_FullName,         identity.fullName.toString()},
+            {strings.ui_PostScriptName,   identity.postScriptName.toString()},
             {strings.ui_UniqueIdentifier, identity.uniqueIdentifier.toString()},
-            {strings.ui_Manufacturer, identity.manufacturer.toString()},
-            {strings.ui_VendorId, identity.vendorId.toString()},
-            {strings.ui_Description, identity.description.toString()},
-            {strings.ui_License, identity.license.toString()},
-            {strings.ui_LicenseUrl, identity.licenseUrl.toString()}]
+            {strings.ui_Manufacturer,     identity.manufacturer.toString()},
+            {strings.ui_VendorId,         identity.vendorId.toString()},
+            {strings.ui_Description,      identity.description.toString()},
+            {strings.ui_License,          identity.license.toString()},
+            {strings.ui_LicenseUrl,       identity.licenseUrl.toString()}]
         for reading in readings where reading.value.count
         {
             sheet.addSection(reading.label)

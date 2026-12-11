@@ -2933,15 +2933,24 @@ namespace
                     SWC_ASSERT(laneBits * laneCount == 256);
                     auto& result    = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
                     result.reg      = codeGen.nextVirtualFloatRegister();
-                    uint8_t control = 0;
-                    bool    same128 = constantPattern;
+                    uint8_t control     = 0;
+                    uint8_t pairControl = 0;
+                    bool    same128     = constantPattern;
+                    bool    wholePairs  = constantPattern;
                     for (uint32_t lane = 0; lane < 4; ++lane)
                     {
                         same128 &= laneIndices[lane] < 4 && laneIndices[lane + 4] == laneIndices[lane] + 4;
                         control |= static_cast<uint8_t>(laneIndices[lane] << (lane * 2));
+
+                        // A low dword and its adjacent high dword can move as one quadword.
+                        const uint8_t low = laneIndices[lane * 2];
+                        wholePairs &= (low & 1u) == 0 && laneIndices[lane * 2 + 1] == low + 1;
+                        pairControl |= static_cast<uint8_t>((low >> 1) << (lane * 2));
                     }
                     if (same128)
                         builder.emitVecShuffleRegRegImm(result.reg, firstReg, control, vectorBits);
+                    else if (wholePairs)
+                        builder.emitOpBinaryRegRegImm(result.reg, firstReg, ApInt(pairControl, 8), MicroOp::VecPermQ64, vectorBits);
                     else
                         builder.emitOpBinaryRegRegReg(result.reg, wideIndexReg(), firstReg, MicroOp::VecPermD32, vectorBits);
                     outHandled = true;

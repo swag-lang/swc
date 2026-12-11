@@ -367,6 +367,8 @@ namespace
                 return "vec.permb";
             case MicroOp::VecPermD32:
                 return "vec.permd32";
+            case MicroOp::VecPermQ64:
+                return "vec.permq64";
             case MicroOp::VecPermute128:
                 return "vec.permi128";
             case MicroOp::VecBlend32:

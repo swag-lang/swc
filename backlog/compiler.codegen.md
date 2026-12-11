@@ -442,6 +442,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   million fewer instructions over two passes (37.5% fewer in the converter and 0.67% fewer
   overall). All six 8-, 10- and 12-bit outputs match. The paired native runs vary by more
   than the whole-process instruction change.
+- Evidence: constant AVX2 shuffles that preserve dword pairs use an immediate quadword
+  permutation. The 8-bit HEVC reducer executes 9.09% fewer instructions and reads 2.33
+  million fewer mask operands over two passes of the 12-picture control. The 10- and
+  12-bit reducers also execute fewer instructions, and the decoded planes match.
 - Evidence: across ten paired blocks per 1080p stream, the seven combined decoder changes
   produce byte-identical planes to the control and FFmpeg 7.1.5. With the repository benchmark’s
   timing, Swag takes 1.31x FFmpeg on CABAC, 1.62x on CAVLC, and 1.59x and 1.47x on the

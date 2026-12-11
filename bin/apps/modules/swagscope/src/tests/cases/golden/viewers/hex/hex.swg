@@ -84,7 +84,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     Swag.require(not view.analysis.isPending())
 }
 
-// The floating inspector keeps each numeric reading legible, including binary16, at a wide size.
+// The floating inspector keeps each numeric reading legible, including binary16 and binary64.
 #[Swag.TestTag("golden")]
 #test
 {
@@ -186,7 +186,7 @@ func completeHexViewerAnalysis(host: *Testing.HeadlessHost, view: *Hex.Panel)
     with let inspector = view.inspectorView
     {
         Swag.require(.headline == "2 917 007 360" and .caption == "u32 LE at 0x0003FFFC")
-        Swag.require(.readings.count == 15 and .readings[0].value == "222")
+        Swag.require(.readings.count == 18 and .readings[0].value == "222")
         Swag.require(.readings[2].label == "f16 LE")
         Swag.require(.readings[2].value == Format.toString("%{g4}", Hex.float16ToFloat(0xADDE)))
         Swag.require(.readings[3].label == Hex.texts().ui_InspectorUleb128 and .readings[3].value == "233 805 534")

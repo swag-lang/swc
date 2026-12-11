@@ -912,7 +912,10 @@ impl Panel
         .inspector.show(wide and .grid.doc.fileSize != 0)
         if wide
         {
-            .inspector.setPosition({width - InspectorWidth - InspectorGap, InspectorTop, InspectorWidth, .inspectorView.contentHeight()})
+            let content = .inspectorView.contentHeight()
+            let height  = Math.min(content, Math.max(0, .position.height - 2 * InspectorTop))
+            .inspector.setPosition({width - InspectorWidth - InspectorGap, InspectorTop, InspectorWidth, height})
+            .inspectorView.scroll.setScrollSize(0, content)
         }
     }
 
@@ -1107,6 +1110,14 @@ impl Panel
         view.readings.add({Format.toString("s32 %", order), Viewer.groupThousands(Format.toString("%", signedScalar(word, 4))), false})
         view.readings.add({Format.toString("u32 %", order), Viewer.groupThousands(word), false})
         view.readings.add({Format.toString("f32 %", order), Format.toString("%{g4}", cast #bit (f32, cast(u32, word))), false})
+
+        if bytes.count >= 8
+        {
+            let wide = readScalar(bytes[until 8], bigEndian)
+            view.readings.add({Format.toString("s64 %", order), Viewer.groupThousands(formatScalar(.Signed64, wide)), false})
+            view.readings.add({Format.toString("u64 %", order), Viewer.groupThousands(wide), false})
+            view.readings.add({Format.toString("f64 %", order), formatScalar(.Float64, wide), false})
+        }
     }
 
     // Lists the fields of the structure that holds the caret, the one it stands on in strong ink.

@@ -1043,6 +1043,43 @@ internal func writeSampleFile()->String
     Swag.require(cast(string, view.grid.cellText.toSlice()) == "2018915346")
 }
 
+// The inspector decodes a complete 64-bit value from the exact caret, independent of grid grouping.
+#test
+{
+    let fileName = Gui.Testing.tempFilePath("viewer-hex-wide-values-", ".bin")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, [0_u8, 0xC0, 0, 0, 0, 0, 0, 0xF0, 0x3F])
+
+    var host: Testing.HeadlessHost
+    host.setup(1200, 440)
+    let view = hexTestViewer(ref host, fileName, 1200, 400)
+    let card = view.inspectorView
+    let grid = view.grid
+    grid.setGrouping(.Unsigned32)
+    grid.moveCaret(1, false)
+    let count = card.readings.count
+    Swag.require(count >= 3)
+    Swag.require(card.readings[count - 3].label == "s64 LE" and card.readings[count - 3].value == "4 607 182 418 800 017 600")
+    Swag.require(card.readings[count - 2].label == "u64 LE" and card.readings[count - 2].value == "4 607 182 418 800 017 600")
+    Swag.require(card.readings[count - 1].label == "f64 LE" and card.readings[count - 1].value == "1.00000000000004")
+    Swag.require(view.inspector.isLocallyVisible() and view.inspector.position.bottom() <= view.position.height)
+    Swag.require(card.scroll.scrollSize.y == card.contentHeight() and card.scroll.scrollSize.y > card.position.height)
+    card.scroll.setScrollPos(0, card.scroll.scrollSize.y)
+    Swag.require(card.scroll.scrollPosition().y > 0)
+
+    view.setBigEndian(true)
+    Swag.require(grid.caret == 1 and card.readings.count == count)
+    Swag.require(card.readings[count - 3].label == "s64 BE" and card.readings[count - 3].value == "-4 611 686 018 427 326 401")
+    Swag.require(card.readings[count - 2].label == "u64 BE" and card.readings[count - 2].value == "13 835 058 055 282 225 215")
+    Swag.require(card.readings[count - 1].label == "f64 BE" and card.readings[count - 1].value == "-2.00000000002731")
+
+    grid.moveCaret(2, false)
+    for reading in card.readings
+    {
+        Swag.require(reading.label != "s64 BE" and reading.label != "u64 BE" and reading.label != "f64 BE")
+    }
+}
+
 // The byte-order option changes raw interpretations inside a decoded format as well as standalone bytes.
 #test
 {

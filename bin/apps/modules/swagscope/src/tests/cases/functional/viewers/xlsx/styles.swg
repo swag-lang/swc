@@ -121,6 +121,66 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(styles.normalFont.face == themeFace)
 }
 
+// A Calibri accounting column fits at its saved width and still marks true overflow.
+#test
+{
+    let parts = [
+        {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Amounts' id='s'/></sheets></workbook>"},
+        {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
+        {part: "xl/styles.xml",              source: """
+            <styleSheet>
+              <numFmts><numFmt numFmtId='44' formatCode='_(&quot;$&quot;* #,##0.00_)'/></numFmts>
+              <fonts><font><sz val='11'/><name val='Calibri'/></font><font><b/><sz val='11'/><name val='Calibri'/></font></fonts>
+              <cellStyleXfs><xf fontId='0'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>
+              <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/></cellXfs>
+            </styleSheet>"""},
+        {part: "xl/worksheets/sheet.xml",    source: """
+            <worksheet><cols><col min='4' max='4' width='11.5703125'/><col min='5' max='5' width='4'/></cols><sheetData>
+              <row r='4'><c r='D4'><v>35119</v></c></row>
+              <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c></row>
+              <row r='6'><c r='D6' s='1'><v>22426</v></c></row>
+            </sheetData></worksheet>"""}]
+    var entries: Array!{ZipFixtureEntry}
+    for ref member in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = member.part
+        entry.plain.add(member.source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-worksheet-accounting-", ".xlsx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+    let sheet  = unwrap grid.sheet
+    Swag.require(not FontFamily.hasSystemFontAccess())
+    Swag.require(grid.styles.normalFont.size == 11 and grid.styles.normalFont.face!.familyName() == "Carlito")
+    Swag.require(sheet.columns[3].width == 81 and sheet.columns[4].width == 28)
+
+    var painter = Painter.create(host.app.renderer)
+    painter.begin()
+    let amounts = ["$35,119.00", "$12,693.00", "$22,426.00"]
+    for expected, index in amounts
+    {
+        let address = Xlsx.Address{cast(u32, index + 3), 3}
+        let cell    = unwrap sheet.cellAt(address)
+        grid.drawCell(ref painter, grid.cellRect(address, address), cell, addressRow: address.row)
+        Swag.require(grid.scratch.text == expected)
+    }
+
+    let narrow = Xlsx.Address{4, 4}
+    let cell   = unwrap sheet.cellAt(narrow)
+    grid.drawCell(ref painter, grid.cellRect(narrow, narrow), cell, addressRow: narrow.row)
+    painter.end()
+    Swag.require(cell.text == "$12,693.00" and Utf8.startsWith(grid.scratch.text, "#"))
+}
+
 // A right-angle worksheet label keeps its ink inside the authored cell.
 #test
 {

@@ -555,6 +555,14 @@ namespace
             return Result::Continue;
         }
 
+        if (!laneType.isFloat() && (tokId == TokenId::SymSlash || tokId == TokenId::SymPercent))
+        {
+            const auto&    node = codeGen.node(codeGen.curNodeRef()).cast<AstBinaryExpr>();
+            const MicroReg lhs  = CodeGenVectorHelpers::loadVectorOperand(codeGen, *encodeCtx.leftPayload);
+            nodePayload.reg = CodeGenVectorHelpers::emitUnsignedWordDivision(codeGen, lhs, node.nodeRightRef, vectorBits, tokId == TokenId::SymPercent);
+            return Result::Continue;
+        }
+
         // A scalar operand was already converted to the lane type by sema and
         // broadcasts over the lanes here.
         MicroReg lhsReg;

@@ -198,9 +198,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
 
-- Next: define integer lane division/remainder semantics and implement constant-divisor strength
-  reduction plus a profitable target-independent sequence or explicit fallback, instead of treating
-  the absence of one machine instruction as a permanent operator restriction.
+- Evidence: unsigned 16-bit SIMD lanes support division and remainder by a nonzero constant
+  scalar that fits `u16`, including compound assignment and constant folding. The portable
+  lowering uses shifts or unsigned multiply-high and corrective arithmetic. Tests sweep every
+  dividend for ten divisors on 128- and 256-bit vectors. Both execution modes also pass the
+  language reference and SIMD suites with Release and DevMode compilers.
+- Next: define the signed, wider-lane and variable-divisor contracts. Compare their candidate
+  sequences or fallbacks with scalar code before selecting a lowering.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.
@@ -326,9 +330,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   registers the body reuses for temporaries, so the merge after the cold arms restores them. A
   scan of `[a-z]+[0-9]+[a-z_0-9]*` over 470 KB runs about 20 instructions per byte, 8 of them
   frame traffic.
-- Next: dump the allocation of that loop with `--print-micro` and find why the invariants are not
-  given registers the hot path leaves alone, with the cold calls saving them instead. Prefer a
-  general split around cold call arms over a change to the DFA source.
+- Evidence: the backend now moves two of the five remaining latch reloads after the last
+  guarded call or possibly aliasing store, when register and frame values agree on all other
+  paths. On the matched Release DFA workload, the scan drops from 306.0 to 286.2 million
+  instructions and from 69.1 to 49.4 million direct frame accesses at the same code size.
+  The 80 regexp cases pass in both modes and the three codec controls decode identically.
+  Before the in-place SAO change, the HEVC control added 6,818 cold `applySaoBlock` frame
+  loads, with a negligible change in whole-process instructions.
+- Next: inspect the three remaining reloads and the loop-carried position stores. Preserve
+  the proof for escaped frame homes and remeasure the codec controls with the current SAO.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.

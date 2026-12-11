@@ -4137,7 +4137,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecHalfLo</span>(whole))[<span class="SNum">2</span>] == <span class="SNum">3</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Element-Wise_Operators">Element-Wise Operators</h3>
-<p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. The operators follow what the hardware provides on every target: packed integer divide and modulo remain unavailable. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
+<p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. Unsigned 16-bit lanes support <span class="code-inline">/</span> and <span class="code-inline">%</span> with a nonzero compile-time integer scalar that fits in <span class="code-inline">u16</span>. Division rounds down and remainder gives the leftover in each lane. The same divisor rule applies to <span class="code-inline">/=</span> and <span class="code-inline">%=</span>. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> v = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>])
@@ -4164,6 +4164,11 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> factors2 = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">2</span>] <span class="STpe">u64</span>, [<span class="SNum">2</span>, <span class="SNum">0x1_0000_0001</span>])
     <span class="SKwd">let</span> products = <span class="SKwd">cast</span>([<span class="SNum">2</span>] <span class="STpe">u64</span>, (factors1 * factors2))
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(products[<span class="SNum">0</span>] == <span class="SNum">0xFFFF_FFFF_FFFF_FFFE</span> <span class="SLgc">and</span> products[<span class="SNum">1</span>] == <span class="SNum">0x2_0000_0001</span>)
+
+    <span class="SKwd">let</span> words       = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">511_</span><span class="STpe">u16</span>)
+    <span class="SKwd">let</span> quotient    = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words / <span class="SNum">255_</span><span class="STpe">u16</span>)
+    <span class="SKwd">let</span> remainder   = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words % <span class="SNum">255_</span><span class="STpe">u16</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(quotient[<span class="SNum">0</span>] == <span class="SNum">2</span> <span class="SLgc">and</span> remainder[<span class="SNum">7</span>] == <span class="SNum">1</span>)
 
     <span class="SCmt">// Lanes wrap by definition.</span>
     <span class="SKwd">let</span> big  = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">2_147_483_647_</span><span class="STpe">s32</span>)

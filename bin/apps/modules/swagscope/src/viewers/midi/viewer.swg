@@ -250,6 +250,21 @@ impl Panel
         entries.add(appStrings().cmd_ZoomReset, .ActualSize, func|view = me|() { view.roll.applyZoom(1) }, checked: not missing and .zoomPercent() == 100, disabled: missing, defaultKey: {modifiers: .Control, key: .D0}, bindId: "scope.midi.zoomReset")
         entries.add(texts().ui_Fit, .FitView, func|view = me|() { view.roll.zoomToFit() }, checked: not missing and .roll.fit, disabled: missing, defaultKey: {modifiers: .None, key: .F}, bindId: "scope.midi.fit")
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, disabled: missing, bindId: "scope.midi.zoomMenu")
+        if not missing and not .roll.document.tempos.isEmpty()
+        {
+            let roll    = .roll
+            let strings = texts()
+            entries.add(roll.tempoRuler.visible ? strings.cmd_HideTempoMarks : strings.cmd_ShowTempoMarks,
+                        .LineNumbers,
+                        func|roll|() { roll.tempoRuler.toggle(roll) },
+                        checked: roll.tempoRuler.visible,
+                        bindId: "scope.midi.tempoMarks")
+            if roll.tempoRuler.visible
+            {
+                entries.add(strings.cmd_PreviousTempoMark, .ChevronLeft, func|roll|() { roll.tempoRuler.step(roll, false) }, disabled: not roll.tempoRuler.canStep(roll, false), bindId: "scope.midi.previousTempoMark")
+                entries.add(strings.cmd_NextTempoMark, .ChevronRight, func|roll|() { roll.tempoRuler.step(roll, true) }, disabled: not roll.tempoRuler.canStep(roll, true), bindId: "scope.midi.nextTempoMark")
+            }
+        }
     }
 
     // Opens what the roll shows and how: the track, the presentation, the names of the pitches,

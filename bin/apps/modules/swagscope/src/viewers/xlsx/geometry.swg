@@ -19,17 +19,20 @@ func maximumDigitWidth(normal: *const CellFont)->f32
 {
     if let face = normal.face
     {
+        // Round the digit advance at 96 dpi without first rounding the font size to a pixel.
         var cache: FontCache
-        let font  = cache.createFont(face, normal.pixelSize(), .Bitmap)
+        let font  = cache.createFont(face, 1, .Msdf)
+        let scale = font.scale() * Math.max(normal.size * 4 / 3, 1)
         var width = 0.0_f32
-        for digit in ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9"]
+        for digit in "0123456789"
         {
-            width = Math.max(width, Painter.measureStringSnapped(digit, font))
+            let advance = catch font.referenceGlyphAdvance(font.glyphIndex(cast(rune, digit))) orelse 0
+            width = Math.max(width, advance * scale)
         }
 
-        if width >= 1
+        if width > 0
         {
-            return Math.round(width)
+            return Math.max(Math.round(width), 1)
         }
     }
 

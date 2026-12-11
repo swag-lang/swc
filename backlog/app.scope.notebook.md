@@ -46,14 +46,15 @@ The read-only reader for Jupyter notebooks and their stored outputs.
   widgets and code stay inert.
 - Related: app.scope.notebook.002, app.scope.markdown.003, app.scope.viewers.011
 
-### app.scope.notebook.004 — Render passive inline markup in notebook prose
+### app.scope.notebook.004 — Preserve passive prose markup and exact code examples
 
-- Evidence: Scope displays literal `<button>` and `<i>` tags inside the first shortcut
-  explanation in Jupyter’s published *Running Code* notebook. The static nbconvert version keeps
-  the sentence readable and shows the inactive button without exposing its tags.
+- Evidence: Jupyter's toolbar examples use button/icon pairs for Run, Stop and Restart. The
+  static nbconvert export also handles other inline emphasis and controls. Scope substitutes
+  labels for the known toolbar pairs and escapes other HTML-like source as text. The same
+  escapes place entity spellings inside literal Markdown code.
   [Running Code notebook](https://github.com/jupyter/notebook/blob/1992b5c1f41f00c188bd306ad97a88ad87ee605d/docs/source/examples/Notebook/Running%20Code.ipynb).
-- Next: transform a bounded subset of authored inline tags into passive text or marks. Preserve
-  readable fallback text for unknown elements and exact markup inside literal code.
-- Done when: inline controls and icons have a readable inert equivalent, surrounding prose keeps
-  its order, and attributes cannot activate handlers or load resources.
+- Next: preserve a small set of additional prose marks and authored control labels, and keep
+  exact literal Markdown code through a rendering path that disables HTML and resource actions.
+- Done when: supported inline markup has a readable inert equivalent, unknown markup remains
+  readable in context, and literal code preserves its original characters.
 - Related: app.scope.notebook.003

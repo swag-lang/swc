@@ -29,6 +29,17 @@ impl CellFont
 
     mtd resolveFamily(name: string)
     {
+        func carlitoFace(style: FontFamilyStyle)->*TypeFace fail
+        {
+            switch #complete style
+            {
+            case .Regular, .Light: return try TypeFace.create("scope:carlito-regular", #include("../../../vendor/carlito/Carlito-Regular.ttf"))
+            case .Bold, .SemiBold: return try TypeFace.create("scope:carlito-bold", #include("../../../vendor/carlito/Carlito-Bold.ttf"))
+            case .Italic:          return try TypeFace.create("scope:carlito-italic", #include("../../../vendor/carlito/Carlito-Italic.ttf"))
+            case .BoldItalic:      return try TypeFace.create("scope:carlito-bold-italic", #include("../../../vendor/carlito/Carlito-BoldItalic.ttf"))
+            }
+        }
+
         if not name.count
         {
             return
@@ -47,9 +58,22 @@ impl CellFont
         {
             switch family.toString()
             {
-            case "calibri":         .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
-            case "arial":           .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
-            case "times new roman": .face = catch FontFamily.createTypeFace("Liberation Serif", style) orelse null
+            case "calibri", "carlito":
+                if family == "calibri"
+                {
+                    .face = catch FontFamily.createTypeFace("Carlito", style) orelse null
+                }
+
+                if not .face
+                {
+                    catch { .face = try carlitoFace(style) }
+                }
+
+            case "arial":
+                .face = catch FontFamily.createTypeFace("Liberation Sans", style) orelse null
+
+            case "times new roman":
+                .face = catch FontFamily.createTypeFace("Liberation Serif", style) orelse null
             }
         }
     }

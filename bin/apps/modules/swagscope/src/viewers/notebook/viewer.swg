@@ -346,27 +346,6 @@ private func fenced(source: string)->String
     return result
 }
 
-private func markdownSafe(source: string)->String
-{
-    // Raw HTML, image requests, and Markdown links are displayed as inert text. This preserves
-    // headings, lists, emphasis and code while preventing notebook-authored resource loads/actions.
-    var result: #returntype
-    for c in source
-    {
-        switch c
-        {
-        case '<': result += "&lt;"
-        case '>': result += "&gt;"
-        case '[': result += "\\["
-        case ']': result += "\\]"
-        case '!': result += "\\!"
-        default:  result += c
-        }
-    }
-
-    return result
-}
-
 // The first two lines cover both ATX and underlined headings.
 private func startsWithHeading(source: string)->bool
 {

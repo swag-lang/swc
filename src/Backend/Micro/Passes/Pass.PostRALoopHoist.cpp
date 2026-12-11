@@ -492,23 +492,31 @@ namespace
         mutable std::optional<FlatKeyMap<uint64_t>> stackOffsets;
         mutable std::optional<FlatKeyMap<uint64_t>> entryStackOffsets;
 
-        bool isPrivateSpill(const FrameRef& slot, const uint32_t index) const
+        std::optional<int64_t> entryStackOffset(const uint32_t index) const
         {
-            if (slot.base != conv.stackPointer || context.spillFrameEntryLo >= context.spillFrameEntryHi || slot.hi < slot.lo)
-                return false;
             const uint32_t entry = cfg.singleEntry();
             if (entry == MicroControlFlowGraph::K_NO_INDEX)
-                return false;
+                return std::nullopt;
             if (!entryStackOffsets)
                 entryStackOffsets = MicroPassHelpers::collectStackPointerOffsets(context, cfg.instructionRefs()[entry], 0);
             const auto* delta = entryStackOffsets->find(cfg.instructionRefs()[index].get());
             if (!delta)
+                return std::nullopt;
+            const int64_t signedDelta = static_cast<int64_t>(*delta);
+            if (signedDelta < INT32_MIN || signedDelta > INT32_MAX)
+                return std::nullopt;
+            return signedDelta;
+        }
+
+        bool isPrivateSpill(const FrameRef& slot, const uint32_t index) const
+        {
+            if (slot.base != conv.stackPointer || context.spillFrameEntryLo >= context.spillFrameEntryHi || slot.hi < slot.lo)
                 return false;
-            const int64_t signedDelta  = static_cast<int64_t>(*delta);
+            const auto    delta        = entryStackOffset(index);
             const int64_t displacement = static_cast<int64_t>(slot.lo);
-            if (signedDelta < INT32_MIN || signedDelta > INT32_MAX || displacement < INT32_MIN || displacement > INT32_MAX)
+            if (!delta || displacement < INT32_MIN || displacement > INT32_MAX)
                 return false;
-            const int64_t start = signedDelta + displacement;
+            const int64_t start = *delta + displacement;
             return start >= context.spillFrameEntryLo && start <= context.spillFrameEntryHi &&
                    slot.hi - slot.lo <= static_cast<uint64_t>(context.spillFrameEntryHi - start);
         }
@@ -1466,6 +1474,163 @@ namespace
         return true;
     }
 
+    // Prove register/home equality on every path reaching a latch reload.
+    // A previous iteration may assume the same equality at this reload. The
+    // first iteration must find an independent seed. The other paths restore
+    // the register after their last call or potentially aliasing store.
+    bool findLatchReloadRestore(const FrameRangeNormalizer& ranges, uint32_t& restoreBefore, const NaturalLoop& loop, const MicroPhysLiveness& liveness, const uint32_t loadIndex)
+    {
+        const auto& cfg      = ranges.cfg;
+        const auto  refs     = cfg.instructionRefs();
+        const auto& storage  = *ranges.context.instructions;
+        const auto& operands = *ranges.context.operands;
+        const auto& conv     = ranges.conv;
+        const auto* load     = storage.ptr(refs[loadIndex])->ops(operands);
+        const auto  dst      = load[0].reg;
+        const auto  stack    = conv.stackPointer;
+        const FrameRef slot{stack, load[3].valueU64, load[3].valueU64 + sizeof(uint64_t)};
+        if (!ranges.isPrivateSpill(slot, loadIndex))
+            return false;
+        const auto loadDepth = ranges.entryStackOffset(loadIndex);
+
+        FlatKeySet                seen;
+        SmallVector<uint32_t, 16> pending;
+        const auto&               incoming = cfg.predecessors(loadIndex);
+        pending.append(incoming.data(), incoming.size());
+        bool retainedTrip = false;
+        while (!pending.empty())
+        {
+            const uint32_t index = pending.back();
+            pending.pop_back();
+            if (index == loadIndex)
+            {
+                retainedTrip = true;
+                continue;
+            }
+            if (!seen.insert(index))
+                continue;
+            if (seen.size() > MicroOptimizationLimits::PostRALoopHoist::K_MAX_LATCH_RELOAD_VISITS ||
+                ranges.entryStackOffset(index) != loadDepth)
+                return false;
+
+            const MicroInstr*        inst = storage.ptr(refs[index]);
+            const MicroInstrOperand* ops  = inst->ops(operands);
+            if (ops && inst->op == MicroInstrOpcode::LoadRegMem && ops[0].reg == dst && ops[1].reg == stack && ops[2].opBits == MicroOpBits::B64 && ops[3].valueU64 == slot.lo)
+                continue;
+            if (ops && inst->op == MicroInstrOpcode::LoadMemReg && ops[0].reg == stack && ops[1].reg == dst && ops[2].opBits == MicroOpBits::B64 && ops[3].valueU64 == slot.lo)
+                continue;
+
+            const auto& useDef = liveness.useDefs[index];
+            if (useDef.definesReg(stack) || index == cfg.singleEntry() || cfg.predecessors(index).empty() || MicroPassHelpers::isAtomicOrdering(*inst, ops))
+                return false;
+            // A non-call definition is not a spill restore, and a call that
+            // preserves the register can still modify an escaped home.
+            if (useDef.definesReg(dst) != useDef.isCall)
+                return false;
+
+            const auto& info = MicroInstr::info(inst->op);
+            bool needsRestore = useDef.isCall;
+            if (!needsRestore && info.flags.has(MicroInstrFlagsE::WritesMemory))
+            {
+                FrameRef written;
+                if (frameWriteRange(written, *inst, ops, conv, ranges.reach.localBaseReg))
+                {
+                    if (written.hi < written.lo || overlaps(slot, written))
+                        return false;
+                }
+                else
+                    needsRestore = true;
+            }
+            if (needsRestore)
+            {
+                // The home can have aliases even though its allocation range
+                // is private. Reload after the last operation that may change
+                // it, rather than assuming a stack-derived pointer is disjoint.
+                const auto& successors = cfg.successors(index);
+                if (restoreBefore != MicroControlFlowGraph::K_NO_INDEX || !loop.inBody[index] || liveness.isLiveOut(index, dst) ||
+                    successors.size() != 1 || successors.front() != index + 1)
+                    return false;
+                if (!useDef.isCall)
+                {
+                    // Only defer a guarded call's restore past an aliasing store.
+                    // The call must be on every path leading to that store.
+                    const uint32_t budget = MicroOptimizationLimits::PostRALoopHoist::K_MAX_LATCH_RELOAD_VISITS;
+                    const uint32_t first  = index - std::min(index - loop.bodyBegin, budget);
+                    bool           guardedCall = false;
+                    for (uint32_t before = index; before > first;)
+                    {
+                        --before;
+                        const auto& earlier = liveness.useDefs[before];
+                        if (loop.inBody[before] && earlier.isCall && earlier.definesReg(dst) && ranges.dom.dominates(before, index))
+                        {
+                            guardedCall = true;
+                            break;
+                        }
+                    }
+                    if (!guardedCall)
+                        return false;
+                }
+                restoreBefore = index + 1;
+                continue;
+            }
+            const auto& predecessors = cfg.predecessors(index);
+            pending.append(predecessors.data(), predecessors.size());
+        }
+
+        return retainedTrip && restoreBefore != MicroControlFlowGraph::K_NO_INDEX && ranges.entryStackOffset(restoreBefore) == loadDepth;
+    }
+
+    bool moveLatchReloadToGuardedPath(const NaturalLoop& loop, const FrameRangeNormalizer& ranges, const MicroPhysLiveness& liveness)
+    {
+        const auto& cfg = ranges.cfg;
+        if (!cfg.addressTakenLabelIndices().empty())
+            return false;
+
+        const auto& context  = ranges.context;
+        auto&       storage  = *context.instructions;
+        auto&       operands = *context.operands;
+        const auto  refs     = cfg.instructionRefs();
+        for (const uint32_t tail : loop.tails)
+        {
+            const MicroInstr* jump = storage.ptr(refs[tail]);
+            if (jump->op != MicroInstrOpcode::JumpCond || jump->ops(operands)[0].cpuCond != MicroCond::Unconditional)
+                continue;
+
+            for (uint32_t loadIndex = tail; loadIndex > loop.header + 1;)
+            {
+                --loadIndex;
+                const MicroInstr*        load = storage.ptr(refs[loadIndex]);
+                const MicroInstrOperand* ops  = load->op == MicroInstrOpcode::LoadRegMem ? load->ops(operands) : nullptr;
+                if (!ops || ops[1].reg != ranges.conv.stackPointer)
+                    break;
+                const MicroReg dst = ops[0].reg;
+                if (!dst.isInt() || isFrameBaseRegister(dst, ranges.conv) || dst == ranges.reach.localBaseReg || ops[2].opBits != MicroOpBits::B64)
+                    continue;
+
+                uint32_t restoreBefore = MicroControlFlowGraph::K_NO_INDEX;
+                if (!findLatchReloadRestore(ranges, restoreBefore, loop, liveness, loadIndex))
+                    continue;
+
+                // The restore must not run repeatedly in an inner cycle.
+                // A non-header back edge in this loop leaves that cost unknown.
+                for (uint32_t i = loop.bodyBegin; i < loop.bodyEnd; ++i)
+                {
+                    if (i == loop.header || !loop.inBody[i])
+                        continue;
+                    if (std::ranges::any_of(cfg.predecessors(i), [&](const uint32_t pred) { return pred >= i && loop.inBody[pred]; }))
+                        return false;
+                }
+
+                const std::array restore{ops[0], ops[1], ops[2], ops[3]};
+                storage.insertDerivedBefore(operands, refs[restoreBefore], MicroInstrOpcode::LoadRegMem, restore);
+                storage.erase(refs[loadIndex]);
+                context.builder->invalidateControlFlowGraph();
+                return true;
+            }
+        }
+        return false;
+    }
+
     bool hoistRound(MicroPassContext& context, const CallConv& conv, FrameReachability& framePrivacy)
     {
         if (!context.builder->hasLabelReferences())
@@ -1585,6 +1750,9 @@ namespace
         // Innermost first, so a load leaves the loop it costs most in before the
         // enclosing one is considered.
         std::ranges::sort(loops, [](const NaturalLoop* a, const NaturalLoop* b) { return a->bodySize < b->bodySize; });
+        for (const auto* loop : loops)
+            if (moveLatchReloadToGuardedPath(*loop, ranges, liveness))
+                return true;
 
         struct Rewrite
         {

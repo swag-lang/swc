@@ -5,7 +5,9 @@
 #include "Compiler/CodeGen/Core/CodeGenConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Constant/ConstantValue.h"
+#include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
+#include "Support/Math/UnsignedDivisionMagic.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
@@ -631,6 +633,51 @@ namespace
         const MicroReg highCountReg = emitVecBinary(codeGen, tableReg, highReg, MicroOp::VecPermB);
         return emitVecBinary(codeGen, lowCountReg, highCountReg, MicroOp::VecAdd8);
     }
+}
+
+MicroReg CodeGenVectorHelpers::emitUnsignedWordDivision(CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, MicroOpBits vectorBits, bool remainder)
+{
+    const SemaNodeView divisorView = codeGen.viewConstant(divisorRef);
+    SWC_ASSERT(divisorView.hasConstant());
+    const ApsInt& constant = divisorView.cst()->getIntLike();
+    SWC_ASSERT((constant.isUnsigned() || !constant.isNegative()) && constant.fits64() && constant.as64() > 0 && constant.as64() <= std::numeric_limits<uint16_t>::max());
+    const uint64_t divisor = constant.as64();
+
+    if (Math::isPowerOfTwo(divisor))
+    {
+        if (remainder)
+        {
+            if (divisor == 1)
+                return emitVecBinary(codeGen, dividend, dividend, MicroOp::VecXor, vectorBits);
+            return emitVecBinary(codeGen, dividend, repeatedConstant(codeGen, 2, divisor - 1, vectorBits), MicroOp::VecAnd, vectorBits);
+        }
+        if (divisor == 1)
+            return dividend;
+        return emitVecBinaryImm(codeGen, dividend, std::countr_zero(divisor), MicroOp::VecShiftRight16, vectorBits);
+    }
+
+    const Math::UnsignedDivisionMagic magic = Math::computeUnsignedDivisionMagic(divisor, 16);
+    const MicroReg reducedDividend = magic.preShift ? emitVecBinaryImm(codeGen, dividend, magic.preShift, MicroOp::VecShiftRight16, vectorBits) : dividend;
+    const MicroReg multiplier = repeatedConstant(codeGen, 2, magic.multiplier, vectorBits);
+    MicroReg       quotient   = emitVecBinary(codeGen, reducedDividend, multiplier, MicroOp::VecMulHiU16, vectorBits);
+    uint32_t       shift      = magic.shift;
+    if (magic.addFixup)
+    {
+        SWC_ASSERT(shift >= 1);
+        const MicroReg difference = emitVecBinary(codeGen, reducedDividend, quotient, MicroOp::VecSub16, vectorBits);
+        const MicroReg half       = emitVecBinaryImm(codeGen, difference, 1, MicroOp::VecShiftRight16, vectorBits);
+        quotient = emitVecBinary(codeGen, quotient, half, MicroOp::VecAdd16, vectorBits);
+        --shift;
+    }
+    if (shift)
+        quotient = emitVecBinaryImm(codeGen, quotient, shift, MicroOp::VecShiftRight16, vectorBits);
+
+    if (!remainder)
+        return quotient;
+
+    const MicroReg divisorVec = repeatedConstant(codeGen, 2, divisor, vectorBits);
+    const MicroReg product    = emitVecBinary(codeGen, quotient, divisorVec, MicroOp::VecMul16, vectorBits);
+    return emitVecBinary(codeGen, dividend, product, MicroOp::VecSub16, vectorBits);
 }
 
 MicroReg CodeGenVectorHelpers::emitLaneShiftImm(CodeGen& codeGen, MicroReg valueReg, const TypeInfo& laneType, uint32_t count, bool shiftLeft)

@@ -54,6 +54,9 @@ namespace CodeGenVectorHelpers
     // packed forms require decomposition on the baseline target.
     MicroReg emitDecomposedMultiply(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
 
+    // Divides unsigned word lanes by one nonzero compile-time scalar.
+    MicroReg emitUnsignedWordDivision(CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, MicroOpBits vectorBits, bool remainder);
+
     // Shifts every lane by one scalar count. Shapes without a direct packed
     // instruction are synthesized without leaving the register file.
     MicroReg emitVariableShift(CodeGen& codeGen, TokenId tokId, MicroReg valueReg, MicroReg countVecReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);

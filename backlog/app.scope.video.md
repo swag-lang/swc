@@ -46,8 +46,13 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   passage in the MDN clip. The range still cannot be drawn on the timeline or played once.
   [Published MDN clip](https://raw.githubusercontent.com/mdn/shared-assets/ae5b843ec692b2d445405c17aed0af5dfcca985e/videos/learn/bug_video_640.mp4)
   [mpv loop options](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
-- Next: let readers draw and adjust ranges on the existing source-time axis. Add play-once preview
-  and verify audio and subtitles across repeated seeks to the range start.
+  On the published Chrome animation, both players started at frame 31 and 1.001 s with
+  B set to 2.002 s. mpv completed one pass and held frame 61. Scope was still playing
+  after 2.77 s and displayed a different picture at 4.38 s with the A/B loop armed.
+  [Published animation](https://raw.githubusercontent.com/GoogleChrome/samples/e794e5640cebaa53c227a013e063ae957534a17c/muted-autoplay/chrome-clip.mp4)
+- Next: add a one-pass audition that starts at A and pauses at B on the existing source-time
+  axis. Let readers draw and adjust the same boundaries with a pointer. Verify audio and
+  subtitles at the B boundary and across repeated seeks to the range start.
 - Done when: precise pointer selection complements the existing time and playhead controls, a range
   can play once, preroll stays hidden, audio and subtitles repeat in sync, and clearing the range restores
   normal end behavior.

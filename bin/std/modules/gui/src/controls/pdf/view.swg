@@ -1171,10 +1171,10 @@ internal impl PdfView
     }
 
     // Uses the same displayed page geometry as text hit-testing, without indexing the text.
-    mtd localLinkAt(local: Math.Point)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
+    mtd linkAt(local: Math.Point, kind = Pdf.LinkTargetKind.Page)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
     {
         var result: #returntype
-        if .sigLocalLinkActivated.isEmpty() or not .canvas.clientRect().contains(local)
+        if (kind == .Page and .sigLocalLinkActivated.isEmpty()) or not .canvas.clientRect().contains(local)
         {
             return result
         }
@@ -1194,8 +1194,8 @@ internal impl PdfView
 
         // The Invisible, Hidden, and NoView flags also suppress the annotation's appearance.
         const HiddenFlags = 0x23_u32
-        for ref link, index in entry.page.links where link.kind == .Page and
-                                                      link.pageIndex < .pageSizes.count and
+        for ref link, index in entry.page.links where link.kind == kind and
+                                                      (kind != .Page or link.pageIndex < .pageSizes.count) and
                                                       not (link.flags & HiddenFlags) and
                                                       link.bounds.contains(hit.point)
         {
@@ -1552,7 +1552,7 @@ internal impl IWnd for PdfCanvas
             owner.scrollByWheel(evt.delta.y, evt.modifiers)
 
         case .DoubleClick where evt.button == .Left:
-            if evt.modifiers == .None and owner.localLinkAt(local).link
+            if evt.modifiers == .None and owner.linkAt(local).link
             {
                 return
             }
@@ -1579,7 +1579,7 @@ internal impl IWnd for PdfCanvas
             owner.linkPress = {}
             if evt.modifiers == .None
             {
-                let hit = owner.localLinkAt(local)
+                let hit = owner.linkAt(local)
                 if hit.link
                 {
                     owner.linkPress = {hit.pageIndex, hit.linkIndex, evt.surfacePos}
@@ -1635,7 +1635,7 @@ internal impl IWnd for PdfCanvas
 
             if not owner.isPanning
             {
-                if evt.modifiers == .None and owner.localLinkAt(local).link
+                if evt.modifiers == .None and owner.linkAt(local).link
                 {
                     .app().setFrameCursor(Cursor.from(.Hand))
                     return
@@ -1673,7 +1673,7 @@ internal impl IWnd for PdfCanvas
                evt.modifiers == .None and
                not .exceedsDragThreshold(press.point, evt.surfacePos)
             {
-                let hit = owner.localLinkAt(local)
+                let hit = owner.linkAt(local)
                 if hit.link and hit.pageIndex == press.pageIndex and hit.linkIndex == press.linkIndex
                 {
                     owner.clearSelection()
@@ -2435,8 +2435,9 @@ impl PdfView
         return false
     }
 
-    internal const CtxCopy      = "Pdf.CtxCopy"
-    internal const CtxSelectAll = "Pdf.CtxSelectAll"
+    internal const CtxCopy        = "Pdf.CtxCopy"
+    internal const CtxSelectAll   = "Pdf.CtxSelectAll"
+    internal const CtxCopyAddress = "Pdf.CtxCopyAddress"
 
     // Starts extracting the document's text for search, once per document.
     internal mtd ensureDocumentText()
@@ -2471,10 +2472,27 @@ impl PdfView
         .invalidate()
     }
 
-    // Shows the reading context menu at `surfacePos`: copy and select all, with their keyboard shortcuts.
+    // Shows reading actions and offers the literal address when opened over a URI annotation.
     internal mtd showContextMenu(surfacePos: Math.Point)
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
+        var address: String
+        // The reader currently decodes page streams but may retain ciphertext in link strings.
+        if let link = .linkAt(.canvas.surfaceToLocal(surfacePos), .Uri).link where not .reader.parser.isEncrypted
+        {
+            let uri      = link.uri.toString()
+            let copyable = canCopyPdfUri(uri)
+            if copyable
+            {
+                // The modal menu can outlive the cached page from which the link came.
+                address = uri
+            }
+
+            menu.addNote(pdfUriPreview(uri))
+            menu.addItem(strings().pdf_CopyLinkAddress, CtxCopyAddress, disabled: not copyable)
+            menu.addSeparator()
+        }
+
         menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
         menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
@@ -2482,8 +2500,53 @@ impl PdfView
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked
         {
-        case CtxCopy:      discard .copySelection()
-        case CtxSelectAll: .selectAll()
+        case CtxCopy:        discard .copySelection()
+        case CtxSelectAll:   .selectAll()
+        case CtxCopyAddress: Clipboard.setString(address)
         }
     }
+}
+
+private func isPdfUriUnsafeByte(byte: u8)->bool => byte < '!' or byte > '~'
+
+private func canCopyPdfUri(uri: string)->bool
+{
+    if uri.count > 8192
+    {
+        return false
+    }
+
+    for byte in uri where isPdfUriUnsafeByte(byte)
+    {
+        return false
+    }
+
+    return true
+}
+
+private func pdfUriPreview(uri: string)->String
+{
+    const Limit = 88_u64
+    var result: #returntype
+    for byte in uri
+    {
+        let escaped = isPdfUriUnsafeByte(byte)
+        if result.count + (escaped ? 3 : 1) > Limit
+        {
+            result += "…"
+            return result
+        }
+
+        if escaped
+        {
+            result += '%'_u8
+            result += Format.toString("%{X02}", byte)
+        }
+        else
+        {
+            result += byte
+        }
+    }
+
+    return result
 }

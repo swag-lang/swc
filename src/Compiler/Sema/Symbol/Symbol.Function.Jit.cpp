@@ -11,6 +11,7 @@
 #include "Compiler/Sema/Helpers/SemaHelpers.h"
 #include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
+#include "Compiler/Sema/Symbol/SymbolGenericData.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
 #include "Main/Global.h"
@@ -329,29 +330,34 @@ bool SymbolFunction::tryMarkJitPatchJobScheduled() noexcept
     return jitState_.tryAdd(JitStateE::PatchJobScheduled);
 }
 
-void SymbolFunction::refreshJitOrderCache() const
+SymbolFunction::JitCaches& SymbolFunction::ensureJitCaches() const noexcept
+{
+    return SymbolGenericData::ensure(jitCaches_);
+}
+
+void SymbolFunction::refreshJitOrderCache(JitCaches& caches) const
 {
     // Metadata queries, relocation patching, and dependency walks reuse this order.
     // Recompute only when a graph change affects its closure.
     const uint64_t version = callGraphVersion();
 
     {
-        const std::shared_lock lock(jitOrderCacheMutex_);
-        if (!jitOrderCache_.empty())
+        const std::shared_lock lock(caches.orderMutex);
+        if (!caches.order.empty())
         {
-            if (jitOrderCacheVersion_.load(std::memory_order_relaxed) == version)
+            if (caches.orderVersion.load(std::memory_order_relaxed) == version)
                 return;
 
             // The graph moved somewhere. The walk reads nothing but the dependency list and the
             // ignored state of the functions it reaches, which are the ones this order holds, so
             // the order stands when none of them moved: one load per function instead of the walk.
             uint64_t epochSum = 0;
-            for (const SymbolFunction* function : jitOrderCache_)
+            for (const SymbolFunction* function : caches.order)
                 epochSum += function->callGraphEpoch();
 
-            if (epochSum == jitOrderCacheEpochSum_)
+            if (epochSum == caches.orderEpochSum)
             {
-                jitOrderCacheVersion_.store(version, std::memory_order_relaxed);
+                caches.orderVersion.store(version, std::memory_order_relaxed);
                 return;
             }
         }
@@ -360,34 +366,35 @@ void SymbolFunction::refreshJitOrderCache() const
     SmallVector<SymbolFunction*> order;
     const uint64_t               epochSum = appendDepOrder(order, *const_cast<SymbolFunction*>(this));
 
-    const std::unique_lock lock(jitOrderCacheMutex_);
-    jitOrderCache_.assign(order.begin(), order.end());
-    jitOrderCacheVersion_.store(version, std::memory_order_relaxed);
-    jitOrderCacheEpochSum_ = epochSum;
+    const std::unique_lock lock(caches.orderMutex);
+    caches.order.assign(order.begin(), order.end());
+    caches.orderVersion.store(version, std::memory_order_relaxed);
+    caches.orderEpochSum = epochSum;
 }
 
 const std::vector<uint64_t>& SymbolFunction::globalInitRelocationOffsets() const
 {
-    if (globalInitOffsetsComputed_.load(std::memory_order_acquire))
-        return globalInitOffsetsCache_;
+    JitCaches& caches = ensureJitCaches();
+    if (caches.globalInitOffsetsComputed.load(std::memory_order_acquire))
+        return caches.globalInitOffsets;
 
-    const std::unique_lock lock(globalInitOffsetsMutex_);
-    if (globalInitOffsetsComputed_.load(std::memory_order_relaxed))
-        return globalInitOffsetsCache_;
+    const std::unique_lock lock(caches.globalInitOffsetsMutex);
+    if (caches.globalInitOffsetsComputed.load(std::memory_order_relaxed))
+        return caches.globalInitOffsets;
 
     for (const MicroRelocation& relocation : loweredCode().codeRelocations)
     {
         if (relocation.kind == MicroRelocation::Kind::GlobalInitAddress)
-            globalInitOffsetsCache_.push_back(relocation.targetAddress);
+            caches.globalInitOffsets.push_back(relocation.targetAddress);
     }
 
-    std::ranges::sort(globalInitOffsetsCache_);
-    const auto duplicates = std::ranges::unique(globalInitOffsetsCache_);
-    globalInitOffsetsCache_.erase(duplicates.begin(), duplicates.end());
+    std::ranges::sort(caches.globalInitOffsets);
+    const auto duplicates = std::ranges::unique(caches.globalInitOffsets);
+    caches.globalInitOffsets.erase(duplicates.begin(), duplicates.end());
 
-    globalInitOffsetsComputed_.store(true, std::memory_order_release);
+    caches.globalInitOffsetsComputed.store(true, std::memory_order_release);
 
-    return globalInitOffsetsCache_;
+    return caches.globalInitOffsets;
 }
 
 Result SymbolFunction::emit(TaskContext& ctx)

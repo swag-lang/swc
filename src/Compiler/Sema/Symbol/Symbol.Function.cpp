@@ -642,11 +642,22 @@ struct SymbolFunction::GenericData
     std::vector<SemaLexicalScope> lexicalScopes;
 };
 
+const SymbolFunction::BorrowEffects SymbolFunction::K_NO_BORROW_EFFECTS{};
+
 SymbolFunction::~SymbolFunction()
 {
     releaseMicroInstrBuilder();
     auto* data = genericData();
     heapDelete(data);
+    auto* effects = borrowEffects_.load(std::memory_order_acquire);
+    heapDelete(effects);
+    auto* caches = jitCaches_.load(std::memory_order_acquire);
+    heapDelete(caches);
+}
+
+SymbolFunction::BorrowEffects& SymbolFunction::ensureBorrowEffects() noexcept
+{
+    return SymbolGenericData::ensure(borrowEffects_);
 }
 
 RtAttributeFlags SymbolFunction::rtAttributeFlags() const
@@ -940,7 +951,7 @@ bool SymbolFunction::hasReturnFieldBorrowParam(size_t paramIndex, std::string_vi
     const auto matches = [paramIndex, fieldName](const ReturnFieldBorrow& entry) {
         return entry.paramIndex == paramIndex && entry.fieldName == fieldName;
     };
-    return std::ranges::any_of(returnFieldBorrows_, matches) || std::ranges::any_of(importedReturnFieldBorrows(), matches);
+    return std::ranges::any_of(returnFieldBorrows(), matches) || std::ranges::any_of(importedReturnFieldBorrows(), matches);
 }
 
 std::span<const SymbolFunction::ReturnFieldBorrow> SymbolFunction::importedReturnFieldBorrows() const noexcept
@@ -962,46 +973,46 @@ namespace
 bool SymbolFunction::hasFreedParamField(size_t paramIndex, std::string_view fieldName) const noexcept
 {
     const AttributeList* attrs = attributesIfAny();
-    return hasBorrowSummaryField(freedParamFields_, paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->freesParamFields, paramIndex, fieldName));
+    return hasBorrowSummaryField(freedParamFields(), paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->freesParamFields, paramIndex, fieldName));
 }
 
 bool SymbolFunction::hasResetParamField(size_t paramIndex, std::string_view fieldName) const noexcept
 {
     const AttributeList* attrs = attributesIfAny();
-    return hasBorrowSummaryField(resetParamFields_, paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->resetsParamFields, paramIndex, fieldName));
+    return hasBorrowSummaryField(resetParamFields(), paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->resetsParamFields, paramIndex, fieldName));
 }
 
 bool SymbolFunction::hasPossiblyWrittenParamField(size_t paramIndex, std::string_view fieldName) const noexcept
 {
     const AttributeList* attrs = attributesIfAny();
-    return hasBorrowSummaryField(writtenParamFields_, paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->writesParamFields, paramIndex, fieldName));
+    return hasBorrowSummaryField(writtenParamFields(), paramIndex, fieldName) || (attrs && hasBorrowSummaryField(attrs->writesParamFields, paramIndex, fieldName));
 }
 
 bool SymbolFunction::hasFreedGlobal(const SymbolVariable& global) const noexcept
 {
-    return std::ranges::find(freedGlobals_, &global) != freedGlobals_.end();
+    return std::ranges::contains(freedGlobals(), &global);
 }
 
 void SymbolFunction::addFreedGlobal(const SymbolVariable& global)
 {
     if (!hasFreedGlobal(global))
-        freedGlobals_.push_back(&global);
+        ensureBorrowEffects().freedGlobals.push_back(&global);
 }
 
 bool SymbolFunction::hasWrittenGlobal(const SymbolVariable& global) const noexcept
 {
-    return std::ranges::find(writtenGlobals_, &global) != writtenGlobals_.end();
+    return std::ranges::contains(writtenGlobals(), &global);
 }
 
 void SymbolFunction::addWrittenGlobal(const SymbolVariable& global)
 {
     if (!hasWrittenGlobal(global))
-        writtenGlobals_.push_back(&global);
+        ensureBorrowEffects().writtenGlobals.push_back(&global);
 }
 
 bool SymbolFunction::hasResetGlobal(const std::string_view key) const noexcept
 {
-    if (std::ranges::find(resetGlobalKeys_, key) != resetGlobalKeys_.end())
+    if (std::ranges::contains(resetGlobalKeys(), key))
         return true;
     const AttributeList* attrs = attributesIfAny();
     return attrs && std::ranges::find(attrs->resetGlobalKeys, key) != attrs->resetGlobalKeys.end();
@@ -1009,37 +1020,42 @@ bool SymbolFunction::hasResetGlobal(const std::string_view key) const noexcept
 
 void SymbolFunction::addResetGlobalCandidate(const SymbolVariable& global)
 {
-    if (std::ranges::find(resetGlobalCandidates_, &global) == resetGlobalCandidates_.end())
-        resetGlobalCandidates_.push_back(&global);
+    if (!std::ranges::contains(resetGlobalCandidates(), &global))
+        ensureBorrowEffects().resetGlobalCandidates.push_back(&global);
 }
 
 void SymbolFunction::removeResetGlobalCandidate(const SymbolVariable& global)
 {
-    std::erase(resetGlobalCandidates_, &global);
-    std::erase(resetGlobals_, &global);
+    BorrowEffects* effects = borrowEffects_.load(std::memory_order_acquire);
+    if (!effects)
+        return;
+
+    std::erase(effects->resetGlobalCandidates, &global);
+    std::erase(effects->resetGlobals, &global);
 }
 
 void SymbolFunction::addResetGlobal(const SymbolVariable& global)
 {
-    if (std::ranges::find(resetGlobals_, &global) == resetGlobals_.end())
-        resetGlobals_.push_back(&global);
+    if (!std::ranges::contains(resetGlobals(), &global))
+        ensureBorrowEffects().resetGlobals.push_back(&global);
 }
 
 void SymbolFunction::addResetGlobalKey(const std::string_view key)
 {
-    if (!key.empty() && std::ranges::find(resetGlobalKeys_, key) == resetGlobalKeys_.end())
-        resetGlobalKeys_.emplace_back(key);
+    if (!key.empty() && !std::ranges::contains(resetGlobalKeys(), key))
+        ensureBorrowEffects().resetGlobalKeys.emplace_back(key);
 }
 
 void SymbolFunction::removeResetGlobalKey(const std::string_view key)
 {
-    std::erase(resetGlobalKeys_, key);
+    if (BorrowEffects* effects = borrowEffects_.load(std::memory_order_acquire))
+        std::erase(effects->resetGlobalKeys, key);
 }
 
 void SymbolFunction::addReturnGlobalKey(std::string_view key)
 {
-    if (!key.empty() && std::ranges::find(returnGlobalKeys_, key) == returnGlobalKeys_.end())
-        returnGlobalKeys_.emplace_back(key);
+    if (!key.empty() && !std::ranges::contains(returnGlobalKeys(), key))
+        ensureBorrowEffects().returnGlobalKeys.emplace_back(key);
 }
 
 std::span<const std::string> SymbolFunction::importedReturnGlobalKeys() const noexcept
@@ -1082,10 +1098,10 @@ void SymbolFunction::addFreedParamField(size_t paramIndex, std::string_view fiel
     if (paramIndex >= 64 || fieldName.empty())
         return;
     ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
-    if (unknownCallMayWriteParamFields_ || (!allowWrittenField && std::ranges::find(writtenParamFields_, entry) != writtenParamFields_.end()))
+    if (unknownCallMayWriteParamFields_ || (!allowWrittenField && std::ranges::contains(writtenParamFields(), entry)))
         return;
-    if (std::ranges::find(freedParamFields_, entry) == freedParamFields_.end())
-        freedParamFields_.push_back(std::move(entry));
+    if (!std::ranges::contains(freedParamFields(), entry))
+        ensureBorrowEffects().freedParamFields.push_back(std::move(entry));
 }
 
 void SymbolFunction::markParamFieldPossiblyWritten(size_t paramIndex, std::string_view fieldName)
@@ -1093,17 +1109,19 @@ void SymbolFunction::markParamFieldPossiblyWritten(size_t paramIndex, std::strin
     if (paramIndex >= 64 || fieldName.empty())
         return;
 
-    ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
-    if (std::ranges::find(writtenParamFields_, entry) == writtenParamFields_.end())
-        writtenParamFields_.push_back(entry);
+    const ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
+    BorrowEffects&          effects = ensureBorrowEffects();
+    if (!std::ranges::contains(effects.writtenParamFields, entry))
+        effects.writtenParamFields.push_back(entry);
 
-    std::erase(freedParamFields_, entry);
+    std::erase(effects.freedParamFields, entry);
 }
 
 void SymbolFunction::suppressInferredFreedParamFields()
 {
     unknownCallMayWriteParamFields_ = true;
-    freedParamFields_.clear();
+    if (BorrowEffects* effects = borrowEffects_.load(std::memory_order_acquire))
+        effects->freedParamFields.clear();
 }
 
 void SymbolFunction::addResetParamField(size_t paramIndex, std::string_view fieldName)
@@ -1111,8 +1129,8 @@ void SymbolFunction::addResetParamField(size_t paramIndex, std::string_view fiel
     if (paramIndex >= 64 || fieldName.empty())
         return;
     ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
-    if (std::ranges::find(resetParamFields_, entry) == resetParamFields_.end())
-        resetParamFields_.push_back(std::move(entry));
+    if (!std::ranges::contains(resetParamFields(), entry))
+        ensureBorrowEffects().resetParamFields.push_back(std::move(entry));
 }
 
 std::span<const SymbolFunction::ReturnFieldBorrow> SymbolFunction::importedFreedParamFields() const noexcept
@@ -1173,18 +1191,20 @@ bool SymbolFunction::writesNothingVisibleByAttributes() const noexcept
 
 bool SymbolFunction::writesNothingVisibleWithDeclaredCallees() const noexcept
 {
-    const WriteSummary state = writeSummary_.load(std::memory_order_acquire);
-    if ((state != WriteSummary::Candidate && state != WriteSummary::ReadOnly) || writeSummaryCallees_.empty())
+    const WriteSummary state   = writeSummary_.load(std::memory_order_acquire);
+    const auto&        callees = borrowEffectsView().writeSummaryCallees;
+    if ((state != WriteSummary::Candidate && state != WriteSummary::ReadOnly) || callees.empty())
         return false;
 
-    return std::ranges::all_of(writeSummaryCallees_, [](const SymbolFunction* callee) {
+    return std::ranges::all_of(callees, [](const SymbolFunction* callee) {
         return (callee->isForeign() || callee->isEmpty()) && callee->writesNothingVisibleByAttributes();
     });
 }
 
 void SymbolFunction::setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees)
 {
-    writeSummaryCallees_ = std::move(callees);
+    if (!callees.empty() || borrowEffects_.load(std::memory_order_acquire))
+        ensureBorrowEffects().writeSummaryCallees = std::move(callees);
     writeSummary_.store(WriteSummary::Candidate, std::memory_order_release);
 }
 
@@ -1210,7 +1230,7 @@ bool SymbolFunction::candidateClosureIsReadOnly() const noexcept
     {
         const SymbolFunction* function = pending.back();
         pending.pop_back();
-        for (const SymbolFunction* callee : function->writeSummaryCallees_)
+        for (const SymbolFunction* callee : function->borrowEffectsView().writeSummaryCallees)
         {
             if (!callee)
                 return false;
@@ -1244,7 +1264,7 @@ bool SymbolFunction::candidateClosureIsReadOnly() const noexcept
 
 bool SymbolFunction::writeSummaryCalleesAreReadOnly() const noexcept
 {
-    for (const SymbolFunction* callee : writeSummaryCallees_)
+    for (const SymbolFunction* callee : borrowEffectsView().writeSummaryCallees)
     {
         if (callee == this || callee->isWriteSummaryCandidate() || callee->writesNothingVisible())
             continue;
@@ -1277,7 +1297,7 @@ uint64_t SymbolFunction::storesIndirectIntoParamPairs() const noexcept
     const AttributeList* attrs = attributesIfAny();
     uint64_t             pairs = storesIndirectIntoParamPairs_ | (attrs ? attrs->storesIndirectIntoParamPairs : 0);
 
-    for (const PendingBorrowStore& store : pendingBorrowStores_)
+    for (const PendingBorrowStore& store : borrowEffectsView().pendingBorrowStores)
     {
         if (store.indirect)
             pairs |= 1ULL << (store.intoIndex * 8 + store.storedIndex);
@@ -1299,7 +1319,7 @@ uint64_t SymbolFunction::storesIntoParamPairs() const noexcept
 
     // Bodies synthesized outside ordinary function completion still expose the
     // conservative store until their retention proof has actually run.
-    for (const PendingBorrowStore& store : pendingBorrowStores_)
+    for (const PendingBorrowStore& store : borrowEffectsView().pendingBorrowStores)
     {
         if (!store.indirect)
             pairs |= 1ULL << (store.intoIndex * 8 + store.storedIndex);

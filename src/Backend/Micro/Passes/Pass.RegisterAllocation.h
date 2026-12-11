@@ -284,7 +284,8 @@ private:
     void buildLiveIntervals(std::vector<LiveInterval>& out) const;
     void buildFixedIntervals(std::vector<LiveInterval>& outByPoolIndex, SmallVector<MicroReg>& outPoolRegs) const;
     bool walkIntervals(std::vector<LiveInterval>&& intervals, IntervalWalkResult& out) const;
-    bool applyIntervalAllocation(IntervalWalkResult& result);
+    bool retryComputedJumpAllocation(IntervalWalkResult& result, uint32_t dispatch);
+    bool applyIntervalAllocation(IntervalWalkResult& result, bool allowComputedJumpRetry);
     bool runIntervalAllocation();
     bool coalesceSameValueCopies();
 

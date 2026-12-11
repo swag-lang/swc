@@ -28,6 +28,7 @@ enum CommandKind
     CopyBufferToTexture
     WriteTimestamp
     ResetQueries
+    BeginDepthPass
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -58,6 +59,7 @@ struct Command
     size:        u64
     groups:      [3] u32
     pool:        QueryPoolHandle
+    region:      PassRegion
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -211,6 +213,17 @@ impl CommandList
     mtd beginTexturePass(view: TextureView, clearColor: Vector4)
     {
         .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, clearColor: clearColor})
+    }
+
+    // Starts drawing depth only into `region` of one level of a renderable `Depth32Float`
+    // texture, after clearing that region to `clearDepth`.
+    //
+    // The pass has no color image. Draws are clipped to the region, which a shadow atlas uses to
+    // draw several views into one texture; their pipelines state an attachment layout without
+    // color.
+    mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1)
+    {
+        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, region: region, clearDepth: clearDepth})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.

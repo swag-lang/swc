@@ -711,6 +711,18 @@ vec4 shadeSurface(Surface s)
     vec3 color = shadeEnvironment(m, s.position, v);
     if (maxComponent(lightColor.rgb) > 0.0)
         color += shadeLight(m, v, lightDirection.xyz, lightColor.rgb);
+#ifdef PRISM_LIGHTS
+    // The scene's punctual lights that reach the point, with their shadows (lights.glsl).
+    LightList lights = lightList(s.position, gl_FragCoord.xy);
+    for (uint i = 0u; i < lightListCount(lights); i++)
+    {
+        PunctualLight light   = lightListLight(lights, i);
+        vec3          toLight = lightPointToLight(light, s.position);
+        vec3          arrives = lightIntensity(light, toLight);
+        if (maxComponent(arrives) > 0.0)
+            color += shadeLight(m, v, toLight, arrives * lightShadow(light, s.position, m.ng, lights.viewDepth));
+    }
+#endif
     color += shadeEmission(m, v);
     return vec4(color, m.baseColor.a);
 #endif

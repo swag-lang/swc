@@ -8,6 +8,7 @@ enum ShadingPass: u64
     Depth           // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
     Opaque          // Shading of opaque and masked draws over the prepass depth, tested for equality.
     Transparent     // Shading of blended and transmissive draws, blended over the scene color.
+    Shadow          // Depth of shadow casters into a view of the shadow atlas: no color, alpha-tested.
 }
 
 // Selects one permutation of the forward shaders and the pipeline state it is drawn with.
@@ -62,12 +63,12 @@ impl ShaderKey
 
     // Returns the key of the pipeline that draws `materialAndPrimitive` in `pass`.
     //
-    // The depth prepass keeps only what decides coverage, so that every opaque material shares
-    // a few depth pipelines.
+    // The depth prepass and the shadow pass keep only what decides coverage, so that every
+    // opaque material shares a few depth pipelines.
     func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
     {
         var bits = materialAndPrimitive
-        if pass == .Depth
+        if pass == .Depth or pass == .Shadow
         {
             let alpha = (bits >> AlphaShift) & 3
             if alpha == cast(u64, AlphaMode.Mask)
@@ -75,7 +76,7 @@ impl ShaderKey
                 let transform = cast(u64, MaterialFeatures.TextureTransform) << FeatureShift
                 let baseColor = 1_u64 << cast(u64, TextureSlot.BaseColor)
                 bits &= baseColor | transform | (3_u64 << AlphaShift) | PrimitiveMask | DoubleSidedBit
-                if multisample
+                if multisample and pass == .Depth
                 {
                     bits |= MultisampleBit
                 }
@@ -101,6 +102,7 @@ impl ShaderKey
         {
         case cast(u64, ShadingPass.Depth):  return .Depth
         case cast(u64, ShadingPass.Opaque): return .Opaque
+        case cast(u64, ShadingPass.Shadow): return .Shadow
         default:                            return .Transparent
         }
     }

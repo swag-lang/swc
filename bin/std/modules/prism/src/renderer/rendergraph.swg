@@ -42,12 +42,13 @@ enum GraphUsage
     UniformRead         // A buffer of constants.
     CopySource          // A resource read by a copy.
     CopyDest            // A resource written by a copy.
+    DepthTarget         // A depth texture drawn into by a depth pass.
 }
 
 impl GraphUsage
 {
     // Reports whether the usage writes the resource.
-    func isWrite(me)->bool => me == .ColorTarget or me == .StorageWrite or me == .CopyDest
+    func isWrite(me)->bool => me == .ColorTarget or me == .StorageWrite or me == .CopyDest or me == .DepthTarget
 }
 
 // Records the GPU work of one pass of a [[RenderGraph]].
@@ -566,6 +567,9 @@ private impl RenderGraph
                 write = true
             case .CopyDest:
                 main  = .CopyDest
+                write = true
+            case .DepthTarget:
+                main  = .DepthWrite
                 write = true
             case .Sampled, .StorageRead:
                 read = .ShaderRead

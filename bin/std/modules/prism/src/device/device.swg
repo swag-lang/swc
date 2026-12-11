@@ -102,6 +102,7 @@ enum TextureFormat
     Rgba16Float     // Red, green, blue and alpha as 16-bit floats.
     Rgba32Float     // Red, green, blue and alpha as 32-bit floats.
     Rg16Float       // Red and green as 16-bit floats; blue reads as zero and alpha as one.
+    Depth32Float    // Depth as a 32-bit float, drawn by depth passes and read through comparison samplers.
 }
 
 impl TextureFormat
@@ -111,7 +112,7 @@ impl TextureFormat
     {
         switch me
         {
-        case .Rgba8, .Rgba8Srgb, .Rg16Float: return 4
+        case .Rgba8, .Rgba8Srgb, .Rg16Float, .Depth32Float: return 4
         case .Rgba16Float: return 8
         case .Rgba32Float: return 16
         }
@@ -207,7 +208,7 @@ struct TextureDesc
         mipmaps:    bool = true                       // Whether the device builds and samples a mip chain.
         dimension:  TextureDimension = .Texture2D     // Plain image or cube.
         levels:     u32                               // Mip levels; zero means the full chain with `mipmaps`, one level without.
-        renderable: bool                              // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]].
+        renderable: bool                              // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]] or [[Prism.CommandList.beginDepthPass]].
     }
 }
 
@@ -241,6 +242,7 @@ struct SamplerDesc
         minFilter:     FilterMode    = .Linear     // Filter when a pixel covers several texels.
         mipFilter:     MipFilterMode = .Linear     // Filter between mip levels.
         maxAnisotropy: f32           = 1           // Largest anisotropy ratio filtered, one or more.
+        compare:       bool                        // Whether it compares a reference with a depth texture, passing with `LessEqual`.
     }
 }
 
@@ -305,6 +307,19 @@ struct AttachmentLayout
         color:   TextureFormat = .Rgba8     // Format of the color image.
         samples: u32                        // Samples per pixel; zero when unknown.
         depth:   bool = true                // Whether the pass has a depth image, as a target has and a texture pass has not.
+        noColor: bool                       // Whether the pass has no color image, as a depth pass.
+    }
+}
+
+// A rectangle of a texture level a depth pass draws into, in texels from the first row.
+struct PassRegion
+{
+    public
+    {
+        x:      u32     // First column.
+        y:      u32     // First row.
+        width:  u32     // Columns, zero for the whole level.
+        height: u32     // Rows, zero for the whole level.
     }
 }
 
@@ -334,6 +349,8 @@ struct PipelineDesc
         colorWrite:        bool = true                       // Whether drawn fragments store their color; off for a depth-only pass.
         alphaToCoverage:   bool                              // Whether fragment alpha selects the samples covered in a multisampled target.
         blend:             BlendMode = .Opaque               // How drawn colors combine with the target.
+        depthBias:         f32                               // Constant added to drawn depths, in units of the smallest depth step.
+        slopeBias:         f32                               // Factor of the depth slope of a triangle added to its depths.
         attachments:       AttachmentLayout                  // Formats of the images drawn into.
         pushConstantBytes: u32                               // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
         descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.

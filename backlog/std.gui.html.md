@@ -286,7 +286,10 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Evidence: `font-family` can choose installed named faces; linked CSS and images already have an
   offline resource root. `parseAtRule` has no `@font-face` path and `HtmlLayout` therefore falls
   back on the host's available fonts even when an EPUB ships its own files.
+  The Rust Book ownership chapter shows missing-glyph marks for its navigation icons. Chromium
+  renders those icons using the bundled Font Awesome font.
   [CSS Fonts font resources](https://www.w3.org/TR/css-fonts-4/#font-resources).
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
 - Next: resolve bounded local `@font-face` assets under the stylesheet's resource root and
   register them for that document, with a deterministic fallback for missing or unknown formats.
 - Done when: a local embedded face with separate regular and bold files changes only its own
@@ -351,16 +354,3 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   `rem` in `font-size` against the initial size. Recheck implicit roots and media-query units.
 - Done when: font, offset, box and `calc()` values agree with the reference at authored root
   sizes and still scale with viewer zoom.
-
-### std.gui.html.034 — Decode CSS escapes in generated text
-
-- Evidence: the Rust Book ownership chapter displays literal `\f104` and `\f105` strings in the
-  previous and next chapter links. Chromium resolves these Font Awesome escapes to code points.
-  The `content` declaration sends quoted CSS strings through `htmlDecodeText`, which handles
-  HTML character references but leaves CSS escapes intact.
-  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: use CSS string decoding for quoted `content`, including hexadecimal escapes, escaped
-  characters and line continuations.
-- Done when: generated text contains the decoded code points, quoted HTML references retain
-  their literal characters, and invalid escapes follow CSS Syntax recovery.
-- Related: std.gui.html.027

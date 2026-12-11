@@ -778,31 +778,14 @@ private func htmlStripCssComments(source: string)->String
 {
     var result: #returntype
     var index  = 0_u64
-    var quote  = 0_u8
     var copied = 0_u64
 
     while index < source.count
     {
         let character = source[index]
-        if quote
-        {
-            if character == '\\'
-            {
-                index += 1
-            }
-            else if character == quote
-            {
-                quote = 0
-            }
-
-            index += 1
-            continue
-        }
-
         if character == '"' or character == '\''
         {
-            quote = character
-            index += 1
+            index = htmlScanCssString(source, index).next
             continue
         }
 
@@ -898,25 +881,14 @@ impl HtmlStyleSheet
     {
         var index = from
         var depth = 0_u32
-        var quote = 0_u8
         while index < source.count
         {
             let character = source[index]
-            if quote
-            {
-                if character == quote
-                {
-                    quote = 0
-                }
-
-                index += 1
-                continue
-            }
-
             switch character
             {
             case '"', '\'':
-                quote = character
+                index = htmlScanCssString(source, index).next
+                continue
 
             case '(':
                 depth += 1
@@ -1046,7 +1018,7 @@ impl HtmlStyleSheet
             }
 
             var declaration: HtmlDeclaration
-            let bang = Utf8.indexOf(value, '!'_rune)
+            let bang = Utf8.lastIndexOf(value, '!'_rune)
             if bang != Swag.U64.Max and Utf8.compare(Latin1.trim(value[bang + 1 to]), "important", .Latin1NoCase) == 0
             {
                 declaration.important = true
@@ -1545,27 +1517,21 @@ private func htmlReadBalancedBrace(source: string, scan: *u64)->string
     let start = deref scan + 1
     var depth = 1_u32
     var index = start
-    var quote = 0_u8
 
     while index < source.count and depth
     {
         let character = source[index]
-        if quote
-        {
-            if character == quote
-            {
-                quote = 0
-            }
-
-            index += 1
-            continue
-        }
-
         switch character
         {
-        case '"', '\'': quote = character
-        case '{':       depth += 1
-        case '}':       depth -= 1
+        case '"', '\'':
+            index = htmlScanCssString(source, index).next
+            continue
+
+        case '{':
+            depth += 1
+
+        case '}':
+            depth -= 1
         }
 
         if depth

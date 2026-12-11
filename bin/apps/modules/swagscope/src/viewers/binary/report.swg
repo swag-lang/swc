@@ -23,14 +23,15 @@ enum RowKind
 // One row of an extracted report.
 struct Row
 {
-    kind:   RowKind
-    level:  u32        // Depth in the structure tree.
-    label:  String     // Field or structure name.
-    value:  String     // The value, in the spelling its type is read in.
-    detail: String     // What the value means: a machine name, a flag list, a target.
-    offset: u64 = Swag.U64.Max     // Absolute file offset the value was read at, when it has one.
-    length: u64        // Number of bytes the row covers.
-    open:   bool       // Whether a group starts expanded.
+    kind:       RowKind
+    level:      u32    // Depth in the structure tree.
+    label:      String // Field or structure name.
+    value:      String // The value, in the spelling its type is read in.
+    detail:     String // What the value means: a machine name, a flag list, a target.
+    storedName: String // Original spelling copied alongside a decoded name.
+    offset:     u64 = Swag.U64.Max // Absolute file offset the value was read at, when it has one.
+    length:     u64    // Number of bytes the row covers.
+    open:       bool   // Whether a group starts expanded.
 }
 
 // One section as the report page draws it: its name and the bytes it stores.
@@ -280,6 +281,11 @@ impl Report
             {
                 result += "  "
                 result += row.detail
+            }
+
+            if not row.storedName.isEmpty()
+            {
+                result += Format.toString("  [% %]", texts().rep_StoredName, row.storedName)
             }
 
             if row.offset != Swag.U64.Max

@@ -116,13 +116,17 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 - Evidence: Information presents PDF Info and selected UTF-8 XMP values in separate sections.
   On Adobe's PDF Reference 1.4, both Scope and Poppler report the XMP title, creator,
   description, and metadata date. Copying an XMP reading preserves its source value.
-  Scope accepts raw and single-Flate packets within its
-  inspection limit and reports when an optional packet cannot be read. Poppler can also show
-  the original packet.
+  **Export XMP Packet** writes the original decoded stream as `.xmp` without reformatting it.
+  Scope and PDF.js recover all 4,040 and 2,009 bytes of the packets in the two parts of Adobe's
+  XMP specification, respectively. Scope shows the packet size and accepts unfiltered or
+  single-Flate packets within its 1 MiB inspection limit. The viewer reports packet-reading
+  and export failures.
   [Adobe PDF Reference 1.4](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.4.pdf)
+  · [Adobe XMP Specification Part 1](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart1.pdf)
+  · [Adobe XMP Specification Part 2](https://raw.githubusercontent.com/adobe/XMP-Toolkit-SDK/7093513bd3caaad29da01db0f275d88a39d6bcc2/docs/XMPSpecificationPart2.pdf)
 - Next: use the shared typed XMP reading from std.gui.pdf.018 to align corresponding properties,
   decode the packet's character encoding, preserve language alternatives and sequences, and flag
-  disagreements. Offer inspection or export of the original packet when it is available within the bound.
+  disagreements. Offer direct inspection of the complete packet.
 - Done when: a reader can identify each value's source and any disagreement, inspect the
   original packet, and open a file whose optional metadata is absent or unreadable.
 - Related: std.gui.pdf.018

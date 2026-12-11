@@ -71,6 +71,7 @@ struct ViewerContent
     page:         Pdf.Page
     facts:        DocumentFacts
     xmp:          MediaInfoData
+    xmpPacket:    Array!{u8}
     outline:      Array!{Pdf.OutlineEntry}
     labels:       Array!{String}     // Page labels the document gives, or empty when it gives none.
     fileIdentity: String
@@ -152,6 +153,15 @@ func renderPageAtDpi(fileName: string, index: u64, dpi: u32)->Image fail
     return try page.render({scale: scale, maxDimension: 16_384, maxPixels: 64 * 1024 * 1024})
 }
 
+private func writePdfExport!{T}(target: string, bytes: *const T) fail
+{
+    let folder    = Path.directoryName(target) orelse "."
+    let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp", Guid128.random()))
+    defer discard catch File.delete(temporary)
+    try File.writeAllBytes(temporary, deref bytes)
+    try File.move(target, temporary)
+}
+
 private func writePageImage(image: *const Image, target: string, refuseExisting = false) fail
 {
     if refuseExisting and File.exists(target)
@@ -159,12 +169,8 @@ private func writePageImage(image: *const Image, target: string, refuseExisting 
         fail Errors.InvalidFormatError{texts().ui_ExportExists}
     }
 
-    let folder    = Path.directoryName(target) orelse "."
-    let temporary = Path.combine(folder, Format.toString(".swag-pdf-%.tmp.png", Guid128.random()))
-    defer discard catch File.delete(temporary)
     let encoded = try Png.encode(deref image)
-    try File.writeAllBytes(temporary, encoded)
-    try File.move(target, temporary)
+    try writePdfExport(target, ref encoded)
 }
 
 // Writes a rendered page through a temporary PNG and replaces the destination only on success.
@@ -335,14 +341,14 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     }
 
     var xmpOutcome: Swag.Error
-    let packet = catch result.reader.loadXmpPacket(maxBytes: XmpPacketLimit) into xmpOutcome orelse {}
+    result.xmpPacket = #move catch result.reader.loadXmpPacket(maxBytes: XmpPacketLimit) into xmpOutcome orelse {}
     if xmpOutcome.value()
     {
         result.xmp.add(.Unavailable, Format.toString(mediaInfoStrings().xmpPacketError, Viewer.failureText(xmpOutcome.value())))
     }
-    else if packet.count
+    else if not result.xmpPacket.isEmpty()
     {
-        result.xmp.addXmpPacket(packet.toSlice(), copyValues: true)
+        result.xmp.addXmpPacket(result.xmpPacket.toSlice(), copyValues: true)
     }
 
     return result
@@ -403,6 +409,7 @@ struct Panel
     details:          String
     facts:            DocumentFacts
     xmp:              MediaInfoData
+    xmpPacket:        Array!{u8}
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
@@ -526,6 +533,7 @@ private impl IWnd for Panel
         .fileIdentity = #move content.fileIdentity
         .facts        = #move content.facts
         .xmp          = #move content.xmp
+        .xmpPacket    = #move content.xmpPacket
         .details      = detailsText(ref .facts)
         .applyLayout()
         .refreshNavigation()
@@ -925,6 +933,11 @@ private impl Panel
         .steps.addPageJump(entries, "scope.pdf.goToPage")
         entries.add(strings.ui_ExportPage, .SaveAs, func|view = me|() { view.promptExportPage() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportPage")
         entries.add(strings.ui_ExportRange, .Export, func|view = me|() { view.promptExportRange() }, disabled: not .pdfView.pageCount() or .pageExporting, bindId: "scope.pdf.exportRange")
+        entries.add(strings.ui_ExportXmpPacket,
+                    .Export,
+                    func|view = me|() { view.promptExportXmpPacket() },
+                    disabled: .xmpPacket.isEmpty(),
+                    bindId: "scope.pdf.exportXmpPacket")
         entries.add(strings.ui_Back, .ChevronLeft, func|view = me|() { view.goBack() }, disabled: not .history.canGoBack(), defaultKey: {modifiers: .Alt, key: .Left}, bindId: "scope.pdf.back")
         entries.add(strings.ui_Forward, .ChevronRight, func|view = me|() { view.goForward() }, disabled: not .history.canGoForward(), defaultKey: {modifiers: .Alt, key: .Right}, bindId: "scope.pdf.forward")
 
@@ -1035,6 +1048,53 @@ private impl Panel
         let folder = String.from(folderDialog.selectedPath())
         let stem   = Path.fileNameWithoutExtension(.fileName) orelse .fileName.toString()
         .startPageRangeExport(range, folder.toString(), stem, dpi)
+    }
+
+    mtd promptExportXmpPacket()
+    {
+        let surface = .surface
+        if not surface or .xmpPacket.isEmpty()
+        {
+            return
+        }
+
+        let labels = texts()
+        let name   = Format.toString("%.xmp", Path.fileNameWithoutExtension(.fileName) orelse "metadata")
+        with var options: FileDlgOptions
+        {
+            .mode          = .CreateFile
+            .title         = labels.ui_ExportXmpPacket
+            .initialFolder = Path.directoryName(me.fileName) orelse ""
+            .initialName   = name.toString()
+            .filters.add({labels.ui_XmpFileType, ".xmp"})
+        }
+
+        let dialog = FileDlg.create(surface, options)
+        if dialog.doModal() == Dialog.BtnOk
+        {
+            let target = dialog.selectedPath()
+            var failure: Swag.Error
+            catch { try .exportXmpPacket(target) } into failure
+            if failure.value()
+            {
+                .showExportNotice(labels.ui_ExportXmpFailed, .Failure)
+                return
+            }
+
+            .showExportNotice(labels.ui_ExportXmpSaved, .Done)
+        }
+    }
+
+    // Saves the opaque packet from the open document independently of its descriptive readings.
+    internal mtd exportXmpPacket(target: string) fail
+    {
+        if .xmpPacket.isEmpty()
+        {
+            fail Errors.BadParameterError{texts().ui_ExportXmpFailed}
+        }
+
+        let bytes = .xmpPacket.toSlice()
+        try writePdfExport(target, ref bytes)
     }
 
     mtd chooseExportDpi()->u32
@@ -1448,6 +1508,10 @@ impl Panel
         {
             sheet.addSection(texts().ui_XmpProperties)
             .xmp.describe(sheet)
+            if not .xmpPacket.isEmpty()
+            {
+                sheet.addReading(texts().ui_XmpPacketSize, Format.toString(texts().ui_XmpPacketBytes, .xmpPacket.count))
+            }
         }
     }
 }

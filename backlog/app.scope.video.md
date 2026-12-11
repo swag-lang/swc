@@ -273,3 +273,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   captions continue when compatible, failed alternates explain their status and leave the prior
   picture available, and default tracks remain automatically selected.
 - Related: app.scope.video.010, app.scope.video.012, app.scope.video.015
+
+### app.scope.video.020 — Show embedded audio the video reader cannot play
+
+- Evidence: the published p5.js crosswalk MP4 carries H.264 video and mono 24 kHz Vorbis audio.
+  The `mp4a` sample entry identifies Vorbis with object type `0xdd` in `esds`. mpv selects and
+  decodes it at presentation frame 49 and 2.002 s. FFmpeg decodes a non-silent waveform from
+  the original stream. Scope displays the same picture and omits the sound track from its
+  Technical sheet. The MP4 reader collects only supported audio descriptions before the
+  application can describe the tracks.
+  [Published crosswalk video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/DiagonalCrosswalkYongeDundas.mp4)
+- Next: retain declared sound-track descriptors and an availability reason independently of
+  the playable index. Show the source codec and unavailable state during picture playback.
+  Evaluate mapping MP4 Vorbis headers and samples to the existing Vorbis decoder.
+- Done when: the original Vorbis track is identified in the Technical sheet, the availability
+  reason is visible when decoding is unsupported, and picture playback and playable sound
+  selection remain available on mixed-codec files.
+- Related: app.scope.video.010, app.scope.video.015, std.video.051

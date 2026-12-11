@@ -509,7 +509,11 @@ impl HtmlLayout
 
         if style.display == .Contents
         {
-            .buildInlineChildren(parentBox, node, pending)
+            if child.tag != .Svg
+            {
+                .buildInlineChildren(parentBox, node, pending)
+            }
+
             return
         }
 
@@ -566,7 +570,7 @@ impl HtmlLayout
 
         if style.isInlineLevel()
         {
-            if style.display == .Inline
+            if style.display == .Inline and child.tag != .Svg
             {
                 .buildInlineBox(parentBox, node, pending)
                 return
@@ -701,7 +705,8 @@ impl HtmlLayout
         let box     = .newBox(node, style, HtmlLayout.kindFor(display))
         .boxes[box].parent = parentBox
 
-        if .document.constNode(node).tag == .Img or .document.constNode(node).tag == .Embed
+        let tag = .document.constNode(node).tag
+        if tag == .Img or tag == .Embed or tag == .Svg
         {
             .boxes[box].kind = .Replaced
             return box
@@ -1546,14 +1551,11 @@ impl HtmlLayout
         let node  = .boxes[box].node
         let style = ref .styles[.boxes[box].style]
 
+        let entry   = .images and node != HtmlNoNode ? .images.fetchReplaced(.document, node, style.color) : null
         var natural = Math.Point{0, 0}
-        if .images and node != HtmlNoNode
+        if entry
         {
-            let entry = .images.fetch(.document.attribute(node, "src"))
-            if entry
-            {
-                natural = entry.naturalSize
-            }
+            natural = entry.naturalSize
         }
 
         if node != HtmlNoNode and not natural.x
@@ -1603,9 +1605,10 @@ impl HtmlLayout
             result.y = natural.y * result.x / natural.x
         }
 
-        if .images and node != HtmlNoNode
+        if entry and entry.isVector
         {
-            .images.requestSize(.document.attribute(node, "src"), result.x * .deviceScale, result.y * .deviceScale)
+            entry.rasterSize.x = Math.max(entry.rasterSize.x, result.x * .deviceScale)
+            entry.rasterSize.y = Math.max(entry.rasterSize.y, result.y * .deviceScale)
         }
 
         return result

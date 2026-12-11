@@ -424,7 +424,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
 | Plain text | `.txt` | full, streamed | non-resident ranges | [app.scope.text.005](app.scope.text.md) |
-| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text | sections, keys, dialect diagnostics | [app.scope.config.002](app.scope.config.md) |
+| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text, plus filtered section/key outline for explicit-section `.ini` | additional suffixes, dialects and richer section navigation | [app.scope.config.002](app.scope.config.md) |
 | Other encodings | UTF-16/32, Windows-1252 | full, detected and overridable | legacy encodings and diagnostics | [app.scope.text.004](app.scope.text.md) |
 | Source code | registered extensions, common build/config names, and shebang scripts | full, lexer coloring, explained detection, per-file persistent overrides | outline, folding, overview | [app.scope.code.001](app.scope.code.md), [app.scope.code.002](app.scope.code.md), [app.scope.code.003](app.scope.code.md) |
 | Markdown | `.md` `.markdown` | rendered and raw text with filterable heading outline | current-section tracking, synchronized source, resource diagnostics | [app.scope.markdown.001](app.scope.markdown.md) |

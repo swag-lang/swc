@@ -568,6 +568,11 @@ internal impl HtmlView
     private mtd appendStyleSheets(node: u32)
     {
         let current = .document.constNode(node)
+        if current.tag == .Svg
+        {
+            return
+        }
+
         if current.kind == .Element
         {
             if current.tag == .Style

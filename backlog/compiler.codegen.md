@@ -261,7 +261,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
   storage and indexes without a range proof keep the memory path.
 - Next: look for a measured consumer of the update and for profitable reads and writes at
-  other widths. Preserve separate rounding for explicit `Swag.mulAdd`.
+  other widths. An AV1 palette experiment selects adjacent word thresholds with one XMM
+  shuffle and removes 45,612 vector stack operations. With the selector folded into the
+  shuffle, whole-decode instructions still rise 0.60% and paired native timings overlap.
+  Preserve separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.
@@ -292,8 +295,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   attributes. Halving all those rows would save 60,448 bytes of row storage before any details,
   alignment or relocation changes. A synthetic 256-entry scan of compact rows took about
   1.33 times the baseline time. Measure typed runtime rows before selecting a layout.
-- Next: evaluate typed enum and function rows, keeping the attribute and name scan benchmarks.
-  Include folded constant indexes and constexpr receivers borrowed by the JIT.
+- Evidence: a 32-byte typed enum model with direct name and value pointers was measured over
+  1,593 values from 204 Capture descriptors. Relative to the 64-byte rows, median CPU time
+  on two pinned CPUs is 1.01–1.02 for name scans, 0.79–0.81 for selected-value scans and
+  0.83–0.86 for name, value and attribute enumeration. The rows use a separate pointer for
+  the optional attributes.
+- Next: compare parameter and enum layouts emitted by the compiler, including folded constant
+  indexes and constexpr receivers borrowed by the JIT.
 - Done when: the chosen rows are implemented across compiler, runtime and consumers and their
   image size, relocation count, serialization, and property-grid costs are measured.
 - Related: compiler.codegen.017.
@@ -316,8 +324,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   at fixed sizes of 65–95 bytes and offsets 0/1 reach 1.42–1.43× Core and 1.11× ISA-L v2.32.1
   dispatched throughput. Mixed sizes in the same interval reach 0.90–0.92× ISA-L. Mixed sizes
   of 65–256 bytes reach 1.00–1.03× Core. Adjacent 63- and 64-byte cases remain within 1.2%.
-- Next: find a production profile with fixed short lengths or improve the mixed-size path.
-  Keep the dedicated instruction path experimental until a relevant workload benefits.
+- Evidence: the 65–95-byte window occurs in five deliberately sized Snappy boundary cases,
+  with no matches among 295 stress chunks. The measured Scope settings, typed clipboard
+  and Capture SCC fixtures also have zero matches.
+- Next: require a production profile with fixed short lengths or a reproducible gain in the
+  mixed-size path before adding a dedicated instruction path.
 - Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
   tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
@@ -359,8 +370,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
   `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the
-  instruction-count gap function by function (`residualCoding` first). Measure instructions and
-  time with alternating passes after each change.
+  instruction-count gap function by function (`residualCoding` first). A direct DC-only
+  residual path covered 2.15–6.86% of coded blocks in the two short controls and saved less
+  than 0.09% of whole-decode instructions with no reproducible time gain. Measure instructions
+  and time with alternating passes after each change.
 - Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
   decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.
 

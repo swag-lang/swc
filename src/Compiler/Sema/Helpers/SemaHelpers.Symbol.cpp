@@ -562,17 +562,19 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 if (floatLanes && op == TokenId::SymSlash)
                     break;
 
-                if (leftSimd && rightSimd && laneType.isInt() && laneType.payloadIntBits() == 16 && rightView.hasConstant())
+                const bool packedDivision = laneType.isInt() && (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
+                if (leftSimd && rightSimd && packedDivision && rightView.hasConstant())
                 {
                     const auto bytes = rightView.cst()->getArray();
-                    SWC_ASSERT(bytes.size() == leftAliasType.payloadSimdLaneCount() * sizeof(uint16_t));
-                    for (size_t index = 0; index < bytes.size(); index += sizeof(uint16_t))
+                    const size_t laneBytes = laneType.payloadIntBits() / 8;
+                    SWC_ASSERT(bytes.size() == leftAliasType.payloadSimdLaneCount() * laneBytes);
+                    for (size_t index = 0; index < bytes.size(); index += laneBytes)
                     {
-                        if (bytes[index] != std::byte{} || bytes[index + 1] != std::byte{})
+                        if (std::ranges::any_of(bytes.subspan(index, laneBytes), [](std::byte byte) { return byte != std::byte{}; }))
                             continue;
 
                         auto diag = SemaError::reportFoldSafety(sema, Math::FoldStatus::DivisionByZero, nodeRef, SemaError::ReportLocation::Token);
-                        diag.addArgument(Diagnostic::ARG_INDEX, index / sizeof(uint16_t));
+                        diag.addArgument(Diagnostic::ARG_INDEX, index / laneBytes);
                         diag.last().addSpan(sema.node(rightRef).codeRangeWithChildren(sema.ctx(), sema.ast()), DiagnosticId::sema_note_zero_divisor_here, DiagnosticSeverity::Note);
                         diag.report(sema.ctx());
                         return Result::Error;
@@ -581,8 +583,7 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 }
 
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
-                legal = scalarInt && laneType.isInt() &&
-                        (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
+                legal = scalarInt && packedDivision;
                 if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
                     return SemaError::raiseDivZero(sema, nodeRef, rightRef);
                 break;

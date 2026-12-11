@@ -40,10 +40,14 @@ struct RecordedEntry
 // resources into those states, as a backend does. It keeps the bindless tables and checks that
 // every descriptor a draw or dispatch indexes through the slots of its pipeline is live, and it
 // keeps one timeline per queue whose completion the tests control.
+//
+// Its GPU clock advances by [[RecordingDevice.CommandNanoseconds]] for each command it records, a
+// run of barriers included, and a timestamp reads that clock. A query must be reset before it is
+// written again, and written before it is read: a real device would wait forever for it.
 struct RecordingDevice
 {
     kinds:          Array!{RecordedKind}          // Kind of the resource named by each id, at index id - 1.
-    commands:       Array!{Prism.Command}         // Commands of the last submission, without its barriers.
+    commands:       Array!{Prism.Command}         // Commands of the last submission, without its barriers and queries.
     uniforms:       Array!{u8}                    // Uniform data of the last submission.
     submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
     batches:        Array!{RecordedBatch}         // Every submission of several lists, in order.
@@ -53,6 +57,8 @@ struct RecordingDevice
     bufferDescs:    Array!{Prism.BufferDesc}      // Description of each buffer, at index id - 1.
     flushes:        u32                           // Upload ranges flushed.
     timestamps:     u32                           // Timestamps written.
+    gpuClock:       u64                           // Time the recorded work has taken, in nanoseconds.
+    queryValues:    Array!{Array!{u64}}           // Queries of each pool, at index id - 1; `QueryReset` once reset.
     queueValues:    [3] u64                       // Last value submitted on each queue.
     queueDone:      [3] u64                       // Last value complete on each queue.
     holdQueues:     bool                          // Whether submissions stay incomplete until waited for.
@@ -78,9 +84,10 @@ struct RecordingDevice
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
-    commands: Array!{Prism.Command}     // Recorded commands, without the barriers.
+    commands: Array!{Prism.Command}     // Recorded commands, without the barriers and queries.
     uniforms: Array!{u8}                // Uniform data the commands point into.
     barriers: Array!{RecordedBarrier}   // Recorded barriers, in order.
+    queries:  Array!{RecordedQuery}     // Recorded query commands, in order.
     explicit: bool                      // Whether the list stated its own barriers.
     queue:    Prism.QueueKind           // Queue the list ran on.
 }
@@ -90,6 +97,15 @@ struct RecordedBarrier
 {
     barrier: Prism.Barrier
     before:  u32                        // Index in `commands` of the command the barrier precedes.
+}
+
+// One query command of a [[RecordedSubmission]].
+struct RecordedQuery
+{
+    command:  Prism.Command             // The reset or the timestamp.
+    before:   u32                       // Index in `commands` of the command it precedes.
+    barriers: u32                       // Barriers recorded before it.
+    time:     u64                       // Value of a timestamp.
 }
 
 // One call of the submission of several lists.
@@ -139,6 +155,12 @@ struct RecordedTexture
 
 impl RecordingDevice
 {
+    // Time each recorded command takes on the simulated GPU.
+    const CommandNanoseconds = 1000_u64
+
+    // Value of a query reset and not written since.
+    const QueryReset = Swag.U64.Max
+
     // Returns the id of a new resource of `kind`, in its resting state.
     mtd add(kind: RecordedKind)->u32
     {
@@ -320,11 +342,13 @@ impl RecordingDevice
         .uniforms.add(list.data.toSlice())
         let explicit = list.isExplicit()
         var barriers: Array!{RecordedBarrier}
+        var recorded: Array!{RecordedQuery}
         var pass:     Prism.TargetHandle
         var pipeline: Prism.PipelineHandle
         var push, pushSize: u64
         for command in list.commands
         {
+            .gpuClock += CommandNanoseconds
             switch command.kind
             {
             case .Barrier:
@@ -411,17 +435,34 @@ impl RecordingDevice
                 .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
             case .WriteTimestamp, .ResetQueries:
                 Swag.require(.owns(command.pool.id, .QueryPool), "an unknown query pool is used")
+                let queries = ref .queryValues[command.pool.id - 1]
                 if command.kind == .WriteTimestamp
                 {
+                    Swag.require(command.first < queries.count, "a timestamp is written past its query pool")
+                    Swag.require(queries[command.first] == QueryReset, "a timestamp is written without a reset since it was last written")
+                    queries[command.first] = .gpuClock
                     .timestamps += 1
                 }
+                else
+                {
+                    Swag.require(command.first + command.count <= queries.count, "queries are reset past their pool")
+                    Swag.require(not pass.isValid(), "queries are reset inside a pass")
+                    for index in command.first until command.first + command.count
+                    {
+                        queries[index] = QueryReset
+                    }
+                }
+
+                // Queries are kept apart, as barriers are, so commands keep their indices.
+                recorded.add(RecordedQuery{command, cast(u32, .commands.count), cast(u32, barriers.count), .gpuClock})
+                continue
             }
 
             .commands.add(command)
         }
 
         Swag.require(not pass.isValid(), "a list ends inside a pass")
-        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, explicit: explicit, queue: queue})
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, queries: #move recorded, explicit: explicit, queue: queue})
     }
 
     // Reports whether the pipeline `pipeline` is a compute pipeline.
@@ -691,7 +732,16 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createQueryPool(count: u32)->Prism.QueryPoolHandle fail
     {
         Swag.require(count > 0, "an empty query pool is created")
-        return {.add(.QueryPool)}
+        let id = .add(.QueryPool)
+        .queryValues.resize(id)
+        let queries = ref .queryValues[id - 1]
+        queries.clear()
+        for count
+        {
+            queries.add(QueryReset)
+        }
+
+        return {id}
     }
 
     mtd impl destroyQueryPool(pool: Prism.QueryPoolHandle)
@@ -702,9 +752,12 @@ impl Prism.IDevice for RecordingDevice
     mtd impl readTimestamps(pool: Prism.QueryPoolHandle, first: u32, results: [..] u64) fail
     {
         Swag.require(.owns(pool.id, .QueryPool), "an unknown query pool is read")
+        let queries = .queryValues[pool.id - 1]
+        Swag.require(first + results.count <= queries.count, "the timestamps read leave the query pool")
         for ref result, index in results
         {
-            deref result = (first + index) * 1000
+            Swag.require(queries[first + index] != QueryReset, "a timestamp is read before it is written")
+            deref result = queries[first + index]
         }
     }
 

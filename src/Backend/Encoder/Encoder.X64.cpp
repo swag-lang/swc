@@ -4530,6 +4530,17 @@ void X64Encoder::encodeOpBinaryRegRegImm(MicroReg regDst, MicroReg regSrc, Micro
         return;
     }
 
+    // VPERMQ takes its four quadword selectors from an immediate.
+    if (op == MicroOp::VecPermQ64)
+    {
+        SWC_ASSERT(opBits == MicroOpBits::B256);
+        emitVex(store_, 0x66, VEX_MAP_0F3A, microRegToX64Reg(regDst), X64Reg::Rax, microRegToX64Reg(regSrc), true, false, true);
+        emitCpuOp(store_, 0x00);
+        emitModRm(store_, regDst, regSrc);
+        emitValue(store_, value, MicroOpBits::B8);
+        return;
+    }
+
     // vroundps/vroundpd xmm1, xmm2, imm8 (VEX.128.66.0F3A 08|09 /r ib): plain
     // destination-in-reg shape, vvvv unused.
     if (op == MicroOp::VecRoundF32 || op == MicroOp::VecRoundF64)

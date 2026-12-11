@@ -75,6 +75,14 @@ impl InspectorView
         return result + CardInset - LinePitch * 0.25
     }
 
+    // Keeps the complete scalar visible without changing the reading or the caption's position.
+    mtd const headlineScale(font: *Font, width: f32)->f32
+    {
+        let measured  = Painter.measureString(.headline, font).width
+        let available = Math.max(1.0, width - 2 * CardInset - 1)
+        return measured > available ? available / measured : 1.0
+    }
+
     // Draws `lines` from `top`, one per pitch, labels at the left and values at the right.
     private mtd paintLines(painter: *Painter, lines: *const Array!{InspectorLine}, top: f32)
     {
@@ -111,7 +119,7 @@ impl IWnd for InspectorView
         let headline = .theme().createDefaultFont(HeadlineSize)
         let caption  = .theme().createDefaultFontFs(CaptionSize)
         var y        = client.y + CardInset
-        painter.drawString(left, y, .headline, headline, colors.text)
+        painter.drawString(left, y, .headline, headline, colors.text, zoom: .headlineScale(headline, client.width))
         y += headline.height
         painter.drawString(left, y, .caption, caption, colors.faintText)
         y += caption.height + HeadlineGap - LinePitch * 0.25

@@ -12,9 +12,10 @@ base and bookmark origins), fitted or fixed row widths, and
 8/16/32/64-bit signed, unsigned, hexadecimal, binary, octal, and floating-point readings in either
 byte order. Streamed search
 accepts hexadecimal byte/nibble wildcards, exact UTF-8, and the active scalar, marks all visible
-occurrences. At the exact caret, the scrollable inspector also shows signed and unsigned
-64-bit integers and binary64 in the active byte order, independent of grid representation.
-The lens copies each available reading.
+occurrences. At the exact caret, the scrollable inspector shows signed and unsigned 8-, 16-,
+32- and 64-bit integers alongside floating-point readings in the active byte order, independent
+of grid representation. The full scalar fits the headline, and the Lens copies each available
+reading.
 
 ### app.scope.hexa.001 — Extend the hex inspector with timestamp and color readings
 
@@ -233,21 +234,6 @@ The lens copies each available reading.
   malformed or ambiguous input, stale file and interrupted analysis. It always displays the
   algorithm and exact range used and never opens a path from pasted text.
 - Related: app.scope.hexa.008, app.scope.hexa.011
-
-### app.scope.hexa.024 — Complete short signed readings and fit long scalar headlines
-
-- Evidence: at byte zero of the published Airflow 3.1.3 pin icon, GHex 3.18.4 displays
-  signed 8- and 16-bit values alongside unsigned readings. Scope's inspector omits the two
-  signed rows although the grid can use those interpretations. The 20-digit PNG signature
-  headline also runs past the edge of the wide inspector, while its individual u64 reading
-  fits in the value column.
-  [GHex](https://apps.gnome.org/GHex/) ·
-  [Airflow source PNG](https://raw.githubusercontent.com/apache/airflow/3.1.3/airflow-core/src/airflow/ui/public/pin_32.png)
-- Next: surface s8 and s16 at the exact byte under the caret and fit the scalar headline inside
-  the available card width.
-- Done when: s8 and s16 are individually copyable, s16 uses the active byte order and disappears
-  when fewer than two bytes remain, and a full-width 64-bit scalar headline stays legible at
-  the minimum width that shows the card.
 
 ---
 

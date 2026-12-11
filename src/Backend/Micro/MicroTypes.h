@@ -362,6 +362,7 @@ enum class MicroOp : uint8_t
     VecMulRoundQ15,
     VecDotAddPairsS16,
     VecShiftRightEach64,
+    VecPermQ64,
 };
 
 inline bool isScalarShiftOp(const MicroOp op)

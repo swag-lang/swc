@@ -1011,11 +1011,14 @@ impl Panel
     {
         let view  = .inspectorView
         let order = bigEndian ? "BE" : "LE"
-        view.readings.add({"u8", Viewer.groupThousands(cast(u64, bytes[0])), false})
+        let byte  = cast(u64, bytes[0])
+        view.readings.add({"u8", Viewer.groupThousands(byte), false})
+        view.readings.add({"s8", formatScalar(.Signed8, byte), false})
         if bytes.count >= 2
         {
             let value = readScalar(bytes[until 2], bigEndian)
             view.readings.add({Format.toString("u16 %", order), Viewer.groupThousands(value), false})
+            view.readings.add({Format.toString("s16 %", order), Viewer.groupThousands(formatScalar(.Signed16, value)), false})
             view.readings.add({Format.toString("% %", texts().ui_InspectorFloat16, order),
                                Format.toString("%{g4}", float16ToFloat(cast(u16, value))), false})
         }

@@ -24,6 +24,7 @@ enum FormatKind
     Scc            // A Swag Chunk Container.
     Icon           // A Windows icon containing one or more image resources.
     Png            // A PNG image, read as its chunk chain.
+    Dicom          // A DICOM Part 10 file, read as metadata and image properties.
 }
 
 // One opened file and everything that could be extracted from it.
@@ -75,6 +76,7 @@ impl Document
         case .Scc:        reportSccContainer(ref .image, ref .report, fileName)
         case .Icon:       reportIconContainer(ref .image, ref .report, ref .previews)
         case .Png:        reportPngImage(ref .image, ref .report)
+        case .Dicom:      reportDicom(ref .image, ref .report)
         case .Unknown:    reportUnknown(ref .image, ref .report)
         }
 
@@ -320,6 +322,11 @@ func detectFormat(image: *BinaryImage)->FormatKind
     if isPngImage(image)
     {
         return .Png
+    }
+
+    if isDicomPart10(image.bytes)
+    {
+        return .Dicom
     }
 
     // A ZIP is recognized by the record at its end as well as by the one at its start, so it is

@@ -360,8 +360,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
 Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
 Archive, which lists members without interpreting document or page order. Compound `.msg`,
-`.vsd` and `.mpp` reach the Binary OLE signature summary. DjVu, DICOM Part 10, DWG and binary DXF
-have generic Binary and Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
+`.vsd` and `.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
+including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
+Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
 Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
 plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
@@ -385,11 +386,12 @@ offsets, with decoding verified separately using DjVuLibre. Start with inspectio
 records. Keep external files and indirect bundles outside the first slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
-Explicit VR Little Endian and Deflated Explicit VR Little Endian. Scope exercises their file
-metadata, raw pixel offsets and a truncated payload through the generic byte readers. An
-independent decoder verified identical pixels in both inputs. Inspect tags, value representations
-and offsets, and identify unsupported transfer syntaxes. A later image slice can qualify
-the grayscale frame and its windowing.
+Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
+the transfer syntax and selected explicit little-endian image tags with byte offsets. It reports
+the declared location and length of raw pixel data and retains readable metadata after truncation.
+The deflated input keeps its file metadata and a notice about the data set. An independent decoder
+verified identical pixels in both inputs. A later image slice can qualify the grayscale frame and
+its windowing.
 Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member

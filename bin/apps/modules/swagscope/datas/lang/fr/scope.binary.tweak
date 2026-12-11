@@ -75,6 +75,15 @@ rep_EntropyLow    structuré ou textuel
 rep_NotListed     % entrées supplémentaires non listées
 rep_Unknown       Binaire non reconnu
 rep_UnknownDesc   aucun lecteur ne reconnaît ce fichier
+dicom_FileMeta Informations du fichier
+dicom_ImageProperties Propriétés de l’image
+dicom_InvalidMeta Les métadonnées du fichier s’arrêtent sur un élément invalide.
+dicom_MissingSyntax Les métadonnées du fichier n’indiquent aucune syntaxe de transfert.
+dicom_DataSetOutsideScope L’inspection du jeu de données accepte le VR explicite petit-boutiste.
+dicom_InspectionLimit L’inspection DICOM a atteint sa limite de taille.
+dicom_InspectionStopped L’inspection du jeu de données s’arrête à cet élément.
+dicom_UndefinedLength L’inspection du jeu de données s’arrête à un élément de longueur indéfinie.
+dicom_PixelPayload Données de pixels déclarées
 rep_Empty         fichier vide
 
 pe_DosHeader      En-tête DOS

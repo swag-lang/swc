@@ -86,6 +86,16 @@ struct Texts
     rep_NotListed:   string = "% more entries not listed"                        // Written where a long list was cut.
     rep_Unknown:     string = "Unrecognized binary"                              // Format name of a file nothing claims.
     rep_UnknownDesc: string = "no reader recognized this file"                   // Summary of a file nothing claims.
+
+    dicom_FileMeta:             string = "File Meta Information"                                  // DICOM group preceding the data set.
+    dicom_ImageProperties:      string = "Image properties"                                      // Group of DICOM pixel geometry and sample properties.
+    dicom_InvalidMeta:          string = "The file metadata stops at an invalid element."         // Warning after a malformed group 0002 element.
+    dicom_MissingSyntax:        string = "The file metadata gives no transfer syntax."             // Warning when data set encoding is unknown.
+    dicom_DataSetOutsideScope:  string = "Data set inspection is available for Explicit VR Little Endian." // Notice for other transfer syntaxes.
+    dicom_InspectionLimit:      string = "The DICOM inspection reached its size limit."            // Notice after a source or element count limit.
+    dicom_InspectionStopped:    string = "Data set inspection stops at this element."             // Notice for an element outside the supported layout.
+    dicom_UndefinedLength:      string = "Data set inspection stops at an element of undefined length." // Notice before nested content.
+    dicom_PixelPayload:         string = "Declared pixel payload"                                 // Detail naming the byte span, independent of image decoding.
     rep_Empty:       string = "empty file"                                       // Summary of a file with no bytes.
 
     pe_DosHeader:      string = "DOS header"                                             // Group of the leading DOS header.

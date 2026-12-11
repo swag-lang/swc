@@ -100,6 +100,12 @@ Every entry has a stable file-scoped identifier. Never renumber or reuse an iden
 identifier stays retired; a moved entry receives the next identifier in its destination file and
 all live links are updated.
 
+Keep the entry list in ascending order by numeric identifier. Append each new entry after the
+last entry in its destination file, before any closing reference section. Use the highest number
+ever issued for that file plus one, including retired numbers. Check Git history when allocating
+an identifier, especially after removing entries. This applies to design campaigns too. Keep the
+numbered campaign prompts in `repo.prompts.md` in ascending order and append new prompts at the end.
+
 ```markdown
 ### <scope>[.<subscope>...].NNN — Short unfinished outcome
 
@@ -117,5 +123,5 @@ sections.
 
 Search the whole backlog before adding an entry. Update an existing entry when the same work
 changes direction. Delete it when it is done, disproved, or dropped. The former repository
-backlog validator was retired with the Swag tool scripts; review identifiers, links, related
-entries, and this index against the contract above.
+backlog validator was retired with the Swag tool scripts; review numeric order, identifier
+uniqueness, links, related entries, and this index against the contract above.

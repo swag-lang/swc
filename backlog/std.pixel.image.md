@@ -141,9 +141,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.050 — Expose OpenEXR tiled levels and bounded region decoding
 
-- Evidence: `Exr.Part.parse` reads single-level tiled and multipart images and explicitly
-  rejects mipmap and ripmap modes. OpenEXR exposes separate horizontal and vertical levels
-  and direct reads of tile windows.
+- Evidence: Pixel decodes level zero of tiled single-level, mipmap and ripmap parts.
+  The published ILM images `Bonita.exr` (mipmap, round down) and `Kapaa.exr` (ripmap,
+  round up) match libOpenEXR's level-zero half-float RGB samples byte for byte.
+  OpenEXR also exposes separate horizontal and vertical levels and direct reads of tile windows.
+  [ILM reference images](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiResolution)
   [OpenEXR tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfTiledInputPart.h)
 - Next: index selected-level tile coordinates and size rounding, then expose native level,
   tile and region selection through `ImageReader` for one-level, mipmap and ripmap parts.

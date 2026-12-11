@@ -83,12 +83,14 @@ func exrZipFixture(width: u32, packed: [..] const u8, extraName = "", rowsPerBlo
     return result
 }
 
-func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: maybe *u64 = null)->ConcatBuffer
+struct ExrFixtureLevel
 {
-    let tilesX = (width + tileWidth - 1) / tileWidth
-    let tilesY = (height + tileHeight - 1) / tileHeight
-    let count  = tilesX * tilesY
+    width, height:  u32
+    levelX, levelY: u32
+}
 
+func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] const u16, xMin = 0_s32, yMin = 0_s32, mode = 0_u8, tableOffset: maybe *u64 = null, lowerLevels: [..] const ExrFixtureLevel = [])->ConcatBuffer
+{
     var channels: ConcatBuffer
     exrAddText(ref channels, "Y")
     exrAddU32(ref channels, 1)     // HALF channel.
@@ -125,55 +127,48 @@ func exrTiledFixture(width, height, tileWidth, tileHeight: u32, samples: [..] co
         deref table = result.count()
     }
 
-    var chunkOffset = result.count() + cast(u64, count) * 8
-    for tileY in tilesY
+    var levels: Array!{ExrFixtureLevel}
+    levels.add({width, height, 0, 0})
+    levels.add(lowerLevels)
+    var offsets: Array!{u64}
+    var chunks:  ConcatBuffer
+    for level in levels
     {
-        for tileX in tilesX
+        let tilesX = (level.width + tileWidth - 1) / tileWidth
+        let tilesY = (level.height + tileHeight - 1) / tileHeight
+        for tileY in tilesY
         {
-            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
-            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
-            var chunk: ConcatBuffer
-            for row in tileH
+            for tileX in tilesX
             {
-                let sourceY = height - tileY * tileHeight - row - 1
-                for column in tileW
+                let tileW = Math.min(tileWidth, level.width - tileX * tileWidth)
+                let tileH = Math.min(tileHeight, level.height - tileY * tileHeight)
+                offsets.add(chunks.count())
+                exrAddU32(ref chunks, tileX)
+                exrAddU32(ref chunks, tileY)
+                exrAddU32(ref chunks, level.levelX)
+                exrAddU32(ref chunks, level.levelY)
+                exrAddU32(ref chunks, tileW * tileH * 2)
+                for row in tileH
                 {
-                    let sourceX = tileX * tileWidth + column
-                    chunk.addNative(samples[sourceY * width + sourceX])
+                    let sourceY = level.height - tileY * tileHeight - row - 1
+                    for column in tileW
+                    {
+                        let sourceX = tileX * tileWidth + column
+                        let sample  = level.levelX or level.levelY ? 0_u16 : samples[sourceY * width + sourceX]
+                        chunks.addNative(sample)
+                    }
                 }
             }
-
-            exrAddU64(ref result, chunkOffset)
-            chunkOffset += 20 + chunk.count()
         }
     }
 
-    for tileY in tilesY
+    let chunksStart = result.count() + offsets.count * 8
+    for offset in offsets
     {
-        for tileX in tilesX
-        {
-            let tileW = Math.min(tileWidth, width - tileX * tileWidth)
-            let tileH = Math.min(tileHeight, height - tileY * tileHeight)
-            var chunk: ConcatBuffer
-            for row in tileH
-            {
-                let sourceY = height - tileY * tileHeight - row - 1
-                for column in tileW
-                {
-                    let sourceX = tileX * tileWidth + column
-                    chunk.addNative(samples[sourceY * width + sourceX])
-                }
-            }
-
-            exrAddU32(ref result, tileX)
-            exrAddU32(ref result, tileY)
-            exrAddU32(ref result, 0)     // Level X.
-            exrAddU32(ref result, 0)     // Level Y.
-            exrAddU32(ref result, cast(u32, chunk.count()))
-            result.addBytes(unwrap chunk.toSlice())
-        }
+        exrAddU64(ref result, chunksStart + offset)
     }
 
+    result.addBytes(unwrap chunks.toSlice())
     return result
 }
 
@@ -386,18 +381,48 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
     Swag.require(Memory.compare(ref Expected[0], image.pixels.storage(), Expected.count * 2) == 0)
 }
 
-// Mipmap and ripmap streams remain explicit unsupported features rather than being read as base-level tiles.
+// Both multiresolution layouts decode the level-zero tiles and account for every lower-level offset.
 #test
 {
     const Samples: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
                                0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
-    for mode in [1_u8, 2]
+    const MipDown: [2] ExrFixtureLevel = [{2, 1, 1, 1}, {1, 1, 2, 2}]
+    const MipUp:   [3] ExrFixtureLevel = [{3, 2, 1, 1}, {2, 1, 2, 2}, {1, 1, 3, 3}]
+    const RipUp:  [11] ExrFixtureLevel = [{3, 3, 1, 0}, {2, 3, 2, 0}, {1, 3, 3, 0},
+                                         {5, 2, 0, 1}, {3, 2, 1, 1}, {2, 2, 2, 1}, {1, 2, 3, 1},
+                                         {5, 1, 0, 2}, {3, 1, 1, 2}, {2, 1, 2, 2}, {1, 1, 3, 2}]
+    for mode, index in [0x01_u8, 0x11, 0x12]
     {
-        let bytes = exrTiledFixture(5, 3, 3, 2, Samples, mode: mode)
+        let levels: [..] const ExrFixtureLevel = index == 0 ? MipDown : (index == 1 ? MipUp : RipUp)
+        var tableOffset: u64
+        let fixture = exrTiledFixture(5, 3, 3, 2, Samples, mode: mode, tableOffset: ref tableOffset, lowerLevels: levels)
+        let bytes   = nnBytes(fixture.toSlice())
+        let image   = expect Image.decode("multilevel.exr", bytes)
+        assertImage(image, 5, 3, .GrayF16)
+        Swag.require(Memory.compare(ref Samples[0], image.pixels.storage(), Samples.count * 2) == 0)
+
+        // The first chunk starts just past this part's full offset table.
+        let chunksStart = Exr.readU64(bytes.buffer + tableOffset)
+        var nextHeader  = 8_u64
+        var part        = expect Exr.Part.parse(bytes, ref nextHeader, false, true, {})
+        Swag.require(expect part.readChunkTable(bytes.count, nextHeader) == chunksStart)
         var outcome: Swag.Error
-        discard catch Image.decode("unsupported-level.exr", nnBytes(bytes.toSlice())) into outcome
-        Swag.require(outcome.value() is Errors.UnsupportedFormatError)
+        discard catch part.readChunkTable(chunksStart - 1, nextHeader) into outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
+    }
+}
+
+// Invalid mode and rounding values are rejected independently of the tile payload.
+#test
+{
+    const Samples: [1] u16 = [0x3C00]
+    for mode in [0x03_u8, 0x20]
+    {
+        let bytes = exrTiledFixture(1, 1, 1, 1, Samples, mode: mode)
+        var outcome: Swag.Error
+        discard catch Image.decode("invalid-tiledesc.exr", nnBytes(bytes.toSlice())) into outcome
+        Swag.require(outcome.value() is Errors.InvalidFormatError)
     }
 }
 

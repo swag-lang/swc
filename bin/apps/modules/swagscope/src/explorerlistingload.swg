@@ -18,7 +18,7 @@ struct ExplorerListingLoad
 
 impl ExplorerListingLoad
 {
-    mtd start(path, folder: string, sortColumn: u32, descending: bool, owner: *Wnd)
+    mtd start(path, folder: string, sortColumn: u32, descending: bool, owner: *Wnd, pool: maybe *Viewers.Archive.PreviewPool = null)
     {
         let replaceWatch = .restartWatch or .path != path or not .watcher.isOpen()
         .path         = path
@@ -28,7 +28,7 @@ impl ExplorerListingLoad
         .restartWatch = false
         .error.clear()
         let operation = me
-        .submit(func|operation, replaceWatch|()
+        .submit(func|operation, replaceWatch, pool|()
         {
             // Subscribe before enumerating so changes during the scan can trigger another one.
             if replaceWatch
@@ -42,7 +42,7 @@ impl ExplorerListingLoad
 
             catch
             {
-                operation.result = try ExplorerListing.load(operation.path)
+                operation.result = try ExplorerListing.load(operation.path, pool)
                 if operation.result.isArchive
                 {
                     operation.result.entries = operation.result.children(operation.folder)
@@ -51,7 +51,7 @@ impl ExplorerListingLoad
                 operation.sortEntries()
             } as e
             {
-                operation.error = Viewer.failureText(e)
+                operation.error = Viewers.Archive.previewFailureText(e)
             }
         },
                 owner)

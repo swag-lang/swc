@@ -198,3 +198,30 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     discard catch Archive.Zip.load(fileName) into truncated
     Swag.require(truncated.value() is Errors.InvalidFormatError)
 }
+
+// Zero-length TAR.GZ members can be read directly and materialized from the decoded cache.
+#test
+{
+    var tar: Array!{u8}
+    appendTarMember(ref tar, "empty.txt", '0')
+    tar.resize(tar.count + 1024)
+    let source = Testing.tempFilePath("scope-targz-empty-", ".tar.gz")
+    let output = Testing.tempFilePath("scope-targz-empty-", ".txt")
+    let busy   = Testing.tempFilePath("scope-targz-busy-", "")
+    defer discard catch File.delete(source)
+    defer discard catch File.delete(output)
+    discard expect File.writeAllBytes(source, gzipTar(tar.toSlice()).toSlice())
+
+    var pool: Archive.PreviewPool
+    let listing = expect Archive.Zip.loadForPreview(source, ref pool)
+    let member  = unwrap listing.tryFindEntry("empty.txt")
+    let decoded = expect Archive.Zip.loadEntry(source, member)
+    Swag.require(decoded.isEmpty())
+
+    expect pool.reserve(busy, 0, Archive.PreviewPool.WorkLimit)
+    defer pool.finish(busy, written: false, needsCleanup: false)
+    var range = Archive.MemberRange{offset: 10, length: 10, known: true}
+    expect Archive.Zip.extractEntry(source, member, output, ref range, ref pool)
+    let materialized = expect File.readAllBytes(output)
+    Swag.require(materialized.isEmpty() and not range.known)
+}

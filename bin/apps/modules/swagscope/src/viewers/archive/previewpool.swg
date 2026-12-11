@@ -11,6 +11,14 @@ private struct PreviewReservation
     retired: bool
 }
 
+private struct CachedTar
+{
+    version: File.Version
+    bytes:   Array!{u8}
+    archive: Zip
+    storage: u64
+}
+
 // Shares temporary storage and decoding work among all archive previews in one window.
 // A child keeps its storage reservation for as long as a live viewer or history can open it.
 #[Swag.NoCopy]
@@ -18,50 +26,178 @@ struct PreviewPool
 {
     private
     {
-        mutex:        Swag.Mutex
-        reservations: Array!{PreviewReservation}
+        mutex:         Swag.Mutex
+        reservations:  Array!{PreviewReservation}
+        tar:           CachedTar
+        tarGeneration: u64
+        listingWork:   u64
     }
 }
 
 impl PreviewPool
 {
-    const FileLimit    = 32_u64
-    const StorageLimit = PreviewBudget.ByteLimit
-    const WorkLimit    = 1024 * 1024 * 1024_u64
+    const FileLimit     = 32_u64
+    const StorageLimit  = PreviewBudget.ByteLimit
+    const WorkLimit     = 1024 * 1024 * 1024_u64
+    const TarCacheLimit = 16 * 1024 * 1024_u64
 
     mtd reserve(file: string, bytes, work: u64) fail
     {
         .mutex.lock()
         defer .mutex.unlock()
+        discard try .reserveLocked(file, bytes, work)
+    }
+
+    private mtd reservedStorage()->u64
+    {
+        var result: #returntype = 0_u64
+        for ref reservation in .reservations
+        {
+            result += reservation.bytes
+        }
+
+        return result
+    }
+
+    private mtd reservedWork()->u64
+    {
+        var result = .listingWork
+        for ref reservation in .reservations
+        {
+            result += reservation.work
+        }
+
+        return result
+    }
+
+    private mtd reserveLocked(file: string, bytes, work: u64, requireTar = false)->bool fail
+    {
         for index in reversed(.reservations.count) where .reservations[index].retired
         {
             .deleteReservation(index)
         }
 
-        var reservedBytes = 0_u64
-        var reservedWork  = 0_u64
-        for ref reservation in .reservations
+        for ref reservation in .reservations where reservation.file == file
         {
-            if reservation.file == file
-            {
-                fail Errors.BadParameterError{}
-            }
-
-            reservedBytes += reservation.bytes
-            reservedWork  += reservation.work
+            fail Errors.BadParameterError{}
         }
 
-        if .reservations.count == FileLimit or bytes > StorageLimit - reservedBytes
+        let available = StorageLimit - .reservedStorage()
+        if .reservations.count == FileLimit or bytes > available
         {
             fail PreviewLimit.SharedStorage
         }
 
-        if work > WorkLimit - reservedWork
+        if work > WorkLimit - .reservedWork()
         {
             fail PreviewLimit.SharedWork
         }
 
+        if .tar.storage > available - bytes
+        {
+            if requireTar
+            {
+                return false
+            }
+
+            .tar = {}
+        }
+
         .reservations.add({file: String.from(file), bytes: bytes, work: work})
+        return true
+    }
+
+    // Archive listings reserve decode work and remember when the cache was last cleared.
+    mtd reserveListingWork(work: u64)->u64 fail
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if work > WorkLimit - .reservedWork()
+        {
+            fail PreviewLimit.SharedWork
+        }
+
+        .listingWork += work
+        return .tarGeneration
+    }
+
+    mtd releaseListingWork(work: u64)
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .listingWork -= work
+    }
+
+    mtd loadTarListing(version: File.Version, result: *Zip)->bool
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .tar.version.sameVersion(version)
+        {
+            return false
+        }
+
+        deref result = .tar.archive
+        return true
+    }
+
+    // Retains one small, validated TAR and its index. Child reservations can evict it.
+    mtd storeTar(generation: u64, version: File.Version, bytes: *Array!{u8}, archive: *const Zip)
+    {
+        if not version.sameFile(version) or bytes.capacity > TarCacheLimit or Swag.isCancelled()
+        {
+            return
+        }
+
+        var storage = bytes.capacity + archive.entries.capacity * #sizeof(ZipEntry)
+        for ref entry in archive.entries
+        {
+            storage += entry.path.capacity + entry.tarLinkTarget.capacity
+        }
+
+        .mutex.lock()
+        defer .mutex.unlock()
+        if generation == .tarGeneration and
+           not Swag.isCancelled() and
+           storage <= TarCacheLimit and
+           storage <= StorageLimit - .reservedStorage()
+        {
+            .tar = {version, bytes: #move deref bytes, archive: deref archive, storage}
+        }
+    }
+
+    // Reserves the output and copies a member while its decoded TAR remains in the pool.
+    mtd reserveTarMember(file: string, current: File.Version, entry: *const ZipEntry, result: *Array!{u8})->bool fail
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .tar.version.sameVersion(current) or not current.sameVersion(entry.gzipVersion)
+        {
+            return false
+        }
+
+        let size = entry.uncompressedSize
+        let at   = entry.dataOffset
+        if at > .tar.bytes.count or size > .tar.bytes.count - at
+        {
+            fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
+        }
+
+        if not try .reserveLocked(file, size, size * 2, requireTar: true)
+        {
+            return false
+        }
+
+        result.add(.tar.bytes.toSlice()[at until at + size])
+        return true
+    }
+
+    mtd clearTar()
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        .tarGeneration += 1
+        .tar = {}
     }
 
     mtd finish(file: string, written, needsCleanup: bool)

@@ -427,7 +427,8 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: at 71% page fit, the opening parenthesis in `Version 6.0 (December 2024)` on the
   Gnuplot 6 manual cover has a dark spur in Scope. Poppler and MuPDF show a clean opening
   parenthesis at the same 576 × 745 page footprint. The affected PDF `TJ` array uses embedded
-  FreeSerif through a Type0 CID-keyed CFF font. The spur is visible before any text selection.
+  FreeSerif through a Type0 CID-keyed CFF font. The spur is visible before any text selection
+  and disappears in Scope at 100% actual size.
   [Gnuplot 6.0.2 documentation package](https://deb.debian.org/debian/pool/main/g/gnuplot/gnuplot-doc_6.0.2+dfsg1-1_all.deb).
 - Next: isolate the glyph mapping, position and antialias coverage in `drawEmbeddedRun` and its
   font and paint paths. Compare page-fit tiles and the same glyph in a full-page raster.

@@ -35,6 +35,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Font)
         .create       = ref createViewer
         .probe        = ref pluginProbe
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "font-fixture-cjk.otf"
         .addSelectors(".ttf;.ttc;.otf")
     }

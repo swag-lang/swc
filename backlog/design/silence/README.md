@@ -221,8 +221,9 @@ duplicating screenshots.
   from its surroundings without competing with the work. Floating panels and sheets use the
   stronger shadow described in [Measures](#measures).
 - A document shows its position with a 1 px thread on the right edge and a short mark. Scrollable
-  controls reserve a narrow gutter outside their content for a quiet 6 px thumb. The thumb gains
-  contrast during movement and grows on hover; its 16 px target stays clear of window resize edges.
+  controls reserve a narrow gutter outside their content for a 4 px thumb in an 8 px cell.
+  The thumb gains contrast on hover and during a drag. Its 16 px target stays clear of window
+  resize edges.
   A parent of scrollable content leaves a full scrollbar gutter in its trailing and bottom
   padding. When a bar appears, the child grows into that padding on the trailing axis; its
   leading edge and the available content size stay unchanged.
@@ -540,7 +541,7 @@ its failure tone; the status words remain in body ink. Both follow the current p
   The opener has a quiet selected ground, without an extended border or independent shadow.
   Align text openers with the entries' wording when room permits; centre icon-only openers
   and option panels. Edge clearance takes priority. Glyphs keep 10 px before their wording.
-- **Notices**: a tinted ground of the tone, an 7 px dot in the tone, bold first phrase, no
+- **Notices**: a tinted ground of the tone, a 7 px dot in the tone, bold first phrase, no
   border, no icon tile.
 - **Tooltip**: surface (Papier: ink with paper text), corner 6, 12 px.
 - **Scrollbars**: a 4 px thumb in an 8 px cell and a 16 px pointer target. The track is a
@@ -613,7 +614,7 @@ Dialogs still size themselves from their content (no authored width/height beyon
   ("3 chosen · 23 KB") and the primary action says how many it opens ("Open the 3").
 - **New folder.** A form of one field, "Name", its proposed name selected, with a faint line
   saying where it goes ("In Documents / swag") and "Create" as the primary action.
-- **Replace.** The title names the file ("rapport.pdf" already exists.), the body says what is
+- **Replace.** The title names the file (rapport.pdf already exists.), the body says what is
   lost, a mono faint line gives its size and date, and the primary action is destructive.
 
 ## Applications
@@ -986,8 +987,7 @@ renders them from `golden/charter.swg` in `bin/apps/modules/swagscope/src/tests/
   close successfully; a partial failure keeps the resident owner available.
 - Session startup is a separate opt-in, available only in resident mode, and opens behind the
   icon. Protected startup mounts wait for the user's access in the main window. A missing tray
-  always leaves the window accessible. The options viewport clears the title strip and the hint
-  line and scrolls when longer translations or the window's minimum size require it.
+  always leaves the window accessible. The options viewport clears the title strip and scrolls when longer translations or the window's minimum size require it.
 
 ![List](imgs/vault.list.png) ![A locked vault under the pointer](imgs/vault.list.hover.paper.png)
 ![Home](imgs/vault.home.paper.png) ![Unlock](imgs/vault.unlock.paper.png)
@@ -1037,6 +1037,6 @@ and an object is drawn by its silhouette. The rules and their reasons are in
 
 ## Verifying a surface
 
-Every surface is judged against its picture here, in both themes, through its golden image. A
-golden that changed for a part not touched is a finding. See
+Judge surfaces against their reference pictures through fixed-palette golden scenarios. Cover
+Encre and Papier in different scenarios. An unrelated change in a golden is a finding. See
 [validate-swag-changes](../../../.agents/skills/validate-swag-changes/SKILL.md) for the commands.

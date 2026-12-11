@@ -1360,6 +1360,82 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_RebuildModulePreservesCurrentDependencies)
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Workspace_OptimizerStatsProfilesCurrentArtifacts)
+{
+    ApiPublicationTestDirectory directory("WorkspaceOptimizerStats");
+    const fs::path              workspace = directory.path();
+    const fs::path              modules   = workspace / "modules";
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "module.swg", R"(#run
+{
+    with let cfg = unwrap Swag.compiler().getBuildCfg()
+    {
+        .moduleNamespace = "Provider"
+        .backendKind     = .StaticLibrary
+        .backend.optimizer.iterations.preRaSweeps = 48
+    }
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "label.swg", R"(#global public
+
+func printLabel()
+{
+    Swag.print("profiled\n")
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "module.swg", "#import(\"provider\")\n"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "src" / "main.swg", "#main { Provider.printLabel() }\n"));
+
+    std::string                 output;
+    const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false};
+    std::vector<Utf8>           arguments = {"build", "--workspace", Utf8(workspace), "--workspace-module", "consumer", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "-bc", "release"};
+    const auto                  run       = [&]() -> Result {
+        output.clear();
+        uint32_t exitCode = UINT32_MAX;
+        if (Os::runProcess(exitCode, Os::getExeFullName(), arguments, workspace, &options) == Os::ProcessRunResult::Ok && exitCode == 0)
+            return Result::Continue;
+        std::println(stderr, "workspace {} failed:\n{}", arguments.front(), output);
+        return Result::Error;
+    };
+
+    SWC_RESULT(run());
+    SWC_RESULT(run());
+    if (!output.contains("module up-to-date: provider") || !output.contains("module up-to-date: consumer"))
+    {
+        std::println(stderr, "workspace build did not reuse its artifacts:\n{}", output);
+        return Result::Error;
+    }
+
+    // A provider-only budget distinguishes its passes from setup or test code.
+    const auto hasProviderProfile = [&]() {
+        constexpr std::string_view budget = "\npre-ra-optimization-loop,";
+        const size_t               start  = output.find(budget);
+        if (start == std::string::npos)
+            return false;
+        const size_t end = output.find_first_of("\r\n", start + budget.size());
+        return std::string_view{output}.substr(start, end - start).ends_with(",48");
+    };
+    arguments.emplace_back("--optimizer-stats");
+    SWC_RESULT(run());
+    if (!hasProviderProfile() || output.contains("module up-to-date: "))
+    {
+        std::println(stderr, "workspace profiling skipped its optimizer passes:\n{}", output);
+        return Result::Error;
+    }
+
+    // Capture the preparatory native build even though both test backends are disabled.
+    arguments.front() = "test";
+    arguments.emplace_back("--no-test-jit");
+    arguments.emplace_back("--no-test-native");
+    SWC_RESULT(run());
+    if (!hasProviderProfile())
+    {
+        std::println(stderr, "workspace test lost optimizer passes from its preparatory build:\n{}", output);
+        return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
 {
     ApiPublicationTestDirectory directory("GuardedTestCache");

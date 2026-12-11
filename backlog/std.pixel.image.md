@@ -12,19 +12,6 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.image.038 — Codecs require one complete contiguous input buffer
-
-- Evidence: `IImageDecoder.decode` takes `const [..] u8`; `Image.load` maps the whole file and
-  hands one contiguous slice to the decoder (`image/decode/decode.swg`); the incremental logic inside individual codecs is not exposed through the format-neutral API.
-  Skia distinguishes incremental and scanline decode, while libvips loaders accept abstract
-  sources and sequential access.
-- Next: define a seekable/sequential image source contract and decoder lifecycle without making
-  every codec pretend it can seek or resume.
-- Done when: a caller can probe and decode from file, memory, or a bounded sequential source;
-  incremental-capable codecs report incomplete input without losing state; codecs that require
-  random access state that requirement explicitly.
-- Related: std.pixel.image.039, std.pixel.019
-
 ### std.pixel.image.008 — Radial gradients lose their focus and elliptical space
 
 - Evidence: the parser reads `fx`, `fy`, and `fr`, but resolves radial paints with equal
@@ -36,100 +23,6 @@ ships; history lives in Git, not here.
   object-bounding-box radial is elliptical, and CPU/OpenGL parity covers inside, edge, and
   out-of-circle focal points.
 - Related: std.pixel.image.010, std.pixel.001
-
-### std.pixel.image.042 — Upload compressed mip chains and select Basis targets
-
-- Evidence: `readCompressedTexture` exposes one owned DDS or KTX2 subresource and OpenGL can
-  upload supported BC blocks. The reader and upload contract still need a mip-chain path.
-- Next: add mip-chain read and upload, then choose a Basis Universal transcoder against the target
-  matrix. Cover unsupported backend, color, alpha, and orientation combinations in the fallback.
-- Done when: supported native blocks or Basis data retain every supplied mip level without RGBA
-  expansion, select a supported format deterministically, and have an explicit CPU fallback.
-- Related: std.pixel.004, platform.portability.066
-
-### std.pixel.image.036 — Decoding has no cumulative resource budget
-
-- Evidence: `DecodeOptions` now bounds encoded bytes, frame count, pixels per image/canvas, and
-  bytes per pixel buffer. `image.imagereader.swg` protects these limits, including cyclic TIFF
-  indexes and oversized DDS arrays. Those ceilings do not account for the aggregate live storage
-  of encoded bytes, indexes, metadata, animation canvases, saved disposal frames, and decoder
-  scratch buffers; no shared budget follows that storage through a decode.
-- Next: define a cumulative allocation budget carried by the reader and its decoder, retaining the
-  existing per-image limits and accounting for temporary as well as retained storage.
-- Done when: every built-in decoder reserves against that budget before allocating, releases
-  its charge with the storage, and adversarial multi-image and metadata fixtures prove that several
-  individually legal buffers cannot exceed the caller's total limit.
-
-### std.pixel.image.039 — Extend native preview and region decoding
-
-- Evidence: sequential JPEG, still lossy WebP, eligible TIFF/BMP, and a bounded PNG subset have
-  reduced paths. PNG still inflates the whole stream; APNG, Adam7, palette, transparency keys,
-  and other sample depths use fallback. VP8L needs incremental reverse transforms before a
-  sampled result could save work or peak memory. TIFF currently returns no metadata.
-- Next: profile embedded JPEG decode separately from SVG parsing. Evaluate independently compressed
-  TIFF storage, tiled OpenEXR, and other preview paths. Define TIFF metadata ownership before
-  attaching it to previews.
-- Done when: new codec paths report native reduction versus fallback and preserve the defined
-  region/preview pixels within the resampling tolerance with bounded allocations.
-- Related: std.pixel.image.038, std.pixel.019
-
-### std.pixel.image.057 — Reduce remaining SVG CPU rasterization cost against resvg
-
-- Evidence: on Windows, the four FileSamples SVGs showed the largest gaps in CPU rasterization.
-  They contain no text, image, or filter elements. At 2048 × 1365, independent concurrent tiles
-  took 84 ms versus 135 ms coalesced, but 170 ms with drawing copies and 438 changed pixels.
-  Keep sample coordinates fixed and share prepared geometry before retrying independent jobs.
-- Next: rerun `Svg.Drawing.parse` and CPU `rasterize` separately against resvg 0.50.0 `--perf`
-  on `filesamples/samples/image/svg`, capping the longest side at 2048. Use one worker and the
-  runtime default. Profile gradients, strokes, clipping, and large full-size raster work.
-- Done when: matched-output parse and raster comparisons establish the remaining budgets and
-  any retained change preserves verified output and coordinate behavior.
-- Related: std.pixel.image.039, app.scope.image.010
-
-### std.pixel.image.027 — Extend JPEG XL beyond supported modular stills
-
-- Evidence: three small predictive modular photo derivatives take 2.94–3.20 ms CPU versus
-  2.28–2.36 ms with libjxl 0.11.1. The existing independent effort and sample-precision fixtures
-  provide a reference for modular changes.
-- Next: profile modular output, cover additional color and prediction modes, and implement
-  VarDCT, animation, and JPEG reconstruction in Swag.
-- Done when: lossy and lossless stills cover supported precision and alpha, color metadata reaches
-  std.pixel.001, and unsupported animation/layer features fail explicitly.
-- Related: std.pixel.001, std.pixel.image.036
-
-### std.pixel.image.047 — Improve lossy WebP mode choice and alpha file size
-
-- Evidence: at matched PSNR the odd 400 × 301 alpha photo remains 6.5%/15.1% larger than libwebp
-  at Q80/Q90, and the 75 × 100 alpha UI control remains about 55% larger. Preserve exact alpha.
-- Next: compare residual-SSE mode choice with a top-two rate-distortion estimate in `encodeVp8Plane`.
-  Reuse quantized levels to estimate `putBlock` and mode bits with active probabilities and contexts,
-  and retain the winner's levels for writing. Compare complete RIFF size, PSNR, and CPU on UI,
-  opaque photo, and odd-sized alpha fixtures before addressing remaining alpha size gaps.
-- Done when: quality and distortion/size regressions are measured, and the retained choices
-  improve representative matched-quality cases with explicit metadata behavior.
-- Related: std.pixel.001
-
-### std.pixel.image.050 — Tiled and multi-resolution OpenEXR images are rejected
-
-- Evidence: OpenEXR tiles provide random rectangular access and can carry mipmap or ripmap levels,
-  but Pixel accepts scanline images only. This blocks native region/scale decode even when the file
-  already contains the needed subdivision and resolution.
-- Next: extend `ImageReader`'s index to tiled RGB(A)/Y input and the region contract from
-  std.pixel.image.039, including one-level, mipmap, and ripmap indexing.
-- Done when: callers can inspect levels and decode a selected tile or bounded region without
-  materializing the base image, with reference fixtures for incomplete edge tiles and both level
-  rounding modes.
-- Related: std.pixel.image.039, std.pixel.019
-
-### std.pixel.image.044 — Normalize remaining image metadata across codecs
-
-- Evidence: `Exif.orientationOf` and `Exif.captureTimeOf` expose typed EXIF values. Pixel density,
-  textual fields, ICC identity and thumbnails still lack a shared codec-independent contract.
-- Next: define the missing normalized properties over preserved opaque records, starting with
-  density. Verify the load policy for encoded orientation across formats.
-- Done when: JPEG, PNG, WebP and TIFF fixtures share a normalized vocabulary, unknown metadata
-  round-trips where supported, and orientation is applied exactly once.
-- Related: std.pixel.001, std.pixel.image.019
 
 ### std.pixel.image.010 — Render SVG alpha and luminance masks
 
@@ -147,12 +40,95 @@ ships; history lives in Git, not here.
 
 - Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
   profiles. Sampled curves, general parametric curves, LUTs, other gray white points and output
-  targets beyond sRGB remain open.
+  targets beyond sRGB remain open. Little CMS exposes explicit input and output profiles, tone
+  curves and multistage pipelines. [Little CMS API](https://github.com/mm2/Little-CMS/blob/master/include/lcms2.h)
 - Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
   ICC data to the shared color-space contract and when conversion is requested.
 - Done when: embedded sRGB, Display P3, gray and LUT fixtures convert to a declared destination
   within reference tolerances, and unsupported profiles are reported with original bytes intact.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
+
+### std.pixel.image.027 — Decode and encode VarDCT JPEG XL still images
+
+- Evidence: the JXL decoder and encoder handle modular stills. libjxl also reads and writes
+  VarDCT photos with adaptive transform sizes and chroma coding.
+  [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
+- Next: start with independent VarDCT stills, comparing transforms and color conversion
+  against libjxl before adding a writer and evaluating its quality and size.
+- Done when: supported VarDCT stills cover RGB, grayscale, alpha and source color metadata in
+  reference tests, and files written by Pixel open in libjxl at the requested fidelity.
+- Related: std.pixel.001, std.pixel.image.036, std.pixel.image.063, std.pixel.image.064,
+  std.pixel.image.076
+
+### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
+
+- Evidence: `DecodeOptions.maxRetainedBytes` already caps encoded input, the public frame
+  index, the decoder value, and active animation storage. Decoder-private indexes and scratch
+  buffers remain uncharged, so individually legal allocations can exceed the aggregate budget.
+- Next: carry the existing budget through decoder-private allocations, with before-allocation
+  accounting and releases tied to index, canvas, metadata and scratch lifetimes.
+- Done when: built-in decoders observe the same aggregate cap before allocating and a
+  multi-image fixture cannot exceed it through several individually legal buffers.
+- Related: std.pixel.image.038
+
+### std.pixel.image.038 — Codecs require one complete contiguous input buffer
+
+- Evidence: `IImageDecoder.decode` takes `const [..] u8`; `Image.load` maps the whole file and
+  hands one contiguous slice to the decoder (`image/decode/decode.swg`); the incremental logic inside individual codecs is not exposed through the format-neutral API.
+  Skia distinguishes incremental and scanline decode, while libvips loaders accept abstract
+  sources and sequential access. [libvips format loaders](https://github.com/libvips/libvips/blob/master/libvips/foreign/foreign.c)
+- Next: define a seekable/sequential image source contract and decoder lifecycle without making
+  every codec pretend it can seek or resume.
+- Done when: a caller can probe and decode from file, memory, or a bounded sequential source;
+  incremental-capable codecs report incomplete input without losing state; codecs that require
+  random access state that requirement explicitly.
+- Related: std.pixel.image.039, std.pixel.019
+
+### std.pixel.image.039 — Extend native preview and region decoding
+
+- Evidence: sequential JPEG, still lossy WebP, eligible TIFF/BMP, and a bounded PNG subset have
+  reduced paths. PNG still inflates the whole stream; APNG, Adam7, palette, transparency keys,
+  and other sample depths use fallback. VP8L needs incremental reverse transforms before a
+  sampled result could save work or peak memory. TIFF currently returns no metadata.
+- Next: profile embedded JPEG decode separately from SVG parsing. Evaluate independently compressed
+  TIFF storage and native OpenEXR tile previews. Carry normalized TIFF metadata through
+  previews once std.pixel.image.044 defines it.
+- Done when: new codec paths report native reduction versus fallback and preserve the defined
+  region/preview pixels within the resampling tolerance with bounded allocations.
+- Related: std.pixel.image.038, std.pixel.019
+
+### std.pixel.image.042 — Upload compressed mip chains and select Basis targets
+
+- Evidence: `readCompressedTexture` exposes one owned DDS or KTX2 subresource and OpenGL can
+  upload supported BC blocks. The reader and upload contract still need a mip-chain path.
+- Next: add mip-chain read and upload, then choose a Basis Universal transcoder against the target
+  matrix. Compare Khronos transcode targets and cover format, color, alpha and orientation
+  in the fallback. [KTX-Software](https://github.com/KhronosGroup/KTX-Software/blob/main/README.md)
+- Done when: supported native blocks or Basis data retain every supplied mip level without RGBA
+  expansion, select a supported format deterministically, and have an explicit CPU fallback.
+- Related: std.pixel.004, platform.portability.066
+
+### std.pixel.image.044 — Normalize remaining image metadata across codecs
+
+- Evidence: `Exif.orientationOf` and `Exif.captureTimeOf` expose typed EXIF values. Pixel density,
+  textual fields, ICC identity and thumbnails still lack a shared codec-independent contract.
+- Next: define the missing normalized properties over preserved opaque records, starting with
+  density. Verify the load policy for encoded orientation across formats.
+- Done when: JPEG, PNG, WebP and TIFF fixtures share a normalized vocabulary, unknown metadata
+  round-trips where supported, and orientation is applied exactly once.
+- Related: std.pixel.001, std.pixel.image.019
+
+### std.pixel.image.047 — Improve lossy WebP mode choice and alpha file size
+
+- Evidence: at matched PSNR the odd 400 × 301 alpha photo remains 6.5%/15.1% larger than libwebp
+  at Q80/Q90, and the 75 × 100 alpha UI control remains about 55% larger. Preserve exact alpha.
+- Next: compare residual-SSE mode choice with a top-two rate-distortion estimate in `encodeVp8Plane`.
+  Reuse quantized levels to estimate `putBlock` and mode bits with active probabilities and contexts,
+  and retain the winner's levels for writing. Compare complete RIFF size, PSNR, and CPU on UI,
+  opaque photo, and odd-sized alpha fixtures before addressing remaining alpha size gaps.
+- Done when: quality and distortion/size regressions are measured, and the retained choices
+  improve representative matched-quality cases with explicit metadata behavior.
+- Related: std.pixel.001
 
 ### std.pixel.image.048 — Isolate progressive JPEG scan scheduling from entropy size
 
@@ -164,6 +140,18 @@ ships; history lives in Git, not here.
 - Done when: any targeted size gap is reproducible and the retained change preserves the
   encode-time advantage and verified coefficient/pixel output.
 
+### std.pixel.image.050 — Expose OpenEXR tiled levels and bounded region decoding
+
+- Evidence: `Exr.Part.parse` reads single-level tiled and multipart images and explicitly
+  rejects mipmap and ripmap modes. OpenEXR exposes separate horizontal and vertical levels
+  and direct reads of tile windows.
+  [OpenEXR tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfTiledInputPart.h)
+- Next: index selected-level tile coordinates and size rounding, then expose native level,
+  tile and region selection through `ImageReader` for one-level, mipmap and ripmap parts.
+- Done when: a caller reads only the needed level and tiles, including incomplete edges
+  and both rounding modes, with matched reference pixels and bounded allocations.
+- Related: std.pixel.image.039, std.pixel.image.019
+
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
 - Evidence: screen recordings have no representative comparison of weighted median-cut output
@@ -173,8 +161,6 @@ ships; history lives in Git, not here.
 - Done when: representative captures retain text quality and gradient detail at comparable size,
   with still frames preserving exact palettes.
 
----
-
 ### std.pixel.image.053 — Profile remaining PNG 16-bit and transparency-key paths
 
 - Next: profile current decoding by filter and bit depth, then compare the remaining packed
@@ -182,7 +168,7 @@ ships; history lives in Git, not here.
   independently of image conversion.
 - Done when: representative decodes justify each retained conversion kernel, odd and Adam7 tails
   remain exact and bounded, and malformed rows still fail safely.
-- Related: std.core.043, std.core.044, compiler.codegen.022.
+- Related: std.core.043, std.core.044, compiler.codegen.022
 
 ### std.pixel.image.054 — Measure remaining JPEG coefficient and temporary-buffer costs
 
@@ -192,7 +178,7 @@ ships; history lives in Git, not here.
 - Next: measure temporary storage and coefficient output on camera and desktop workloads.
 - Done when: interleaved comparisons reduce camera time at comparable PSNR and packet size,
   with unchanged uniform, saturated, and odd-sized output.
-- Related: std.core.042, compiler.codegen.022.
+- Related: std.core.042, compiler.codegen.022
 
 ### std.pixel.image.055 — Profile residual WebP decoding and decide chroma-upsample policy
 
@@ -203,7 +189,7 @@ ships; history lives in Git, not here.
   Decide whether to expose fancy chroma upsampling separately from the fast matching mode.
 - Done when: each hot stage has a measured decision and the covered VP8 and VP8L outputs retain
   predictor, filter, and image-boundary behavior.
-- Related: std.core.043, compiler.codegen.022.
+- Related: std.core.043, compiler.codegen.022
 
 ### std.pixel.image.056 — Remaining palette lookups need a profitable packed strategy
 
@@ -218,7 +204,20 @@ ships; history lives in Git, not here.
   existing small-image setup thresholds, and compare against current packed-word tables.
 - Done when: each remaining indexed path has a measured dispatch decision and covers palette
   size, transparency and tails without invalid reads or changes to decoded pixels.
-- Related: std.core.044.
+- Related: std.core.044
+
+### std.pixel.image.057 — Reduce remaining SVG CPU rasterization cost against resvg
+
+- Evidence: on Windows, the four FileSamples SVGs showed the largest gaps in CPU rasterization.
+  They contain no text, image, or filter elements. At 2048 × 1365, independent concurrent tiles
+  took 84 ms versus 135 ms coalesced, but 170 ms with drawing copies and 438 changed pixels.
+  Keep sample coordinates fixed and share prepared geometry before retrying independent jobs.
+- Next: rerun `Svg.Drawing.parse` and CPU `rasterize` separately against resvg 0.50.0 `--perf`
+  on `filesamples/samples/image/svg`, capping the longest side at 2048. Use one worker and the
+  runtime default. Profile gradients, strokes, clipping, and large full-size raster work.
+- Done when: matched-output parse and raster comparisons establish the remaining budgets and
+  any retained change preserves verified output and coordinate behavior.
+- Related: std.pixel.image.039, app.scope.image.010
 
 ### std.pixel.image.058 — EXR and GIF need a Windows FileSamples rerun
 
@@ -252,3 +251,165 @@ ships; history lives in Git, not here.
   transparent artwork, and long-duration captures.
 - Done when: measured rectangle choices account for CPU, file size, alpha,
   and pixel distortion across the frame corpus.
+
+### std.pixel.image.063 — Read and write JPEG XL animation
+
+- Evidence: Pixel reads modular still frames; `ImageReader` already exposes timed image sets
+  for other formats. libjxl publishes displayed frame duration and optional composition.
+  [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
+- Next: index modular animation frames, references, crops, blend modes and loop counts using
+  the existing timed image-set contract. Reuse this timing model for an encoder.
+- Done when: independently encoded animations reproduce frame times, loops and alpha across
+  sequential and random reads, and native output plays with the same timing in libjxl.
+- Related: std.pixel.image.027, std.pixel.image.036
+
+### std.pixel.image.064 — Reconstruct original JPEG bytes from JPEG XL
+
+- Evidence: the JXL container path reads codestream boxes and still-image metadata, and does
+  not publish reversible original JPEG data. libjxl has a separate JPEG reconstruction event
+  and byte output. [libjxl decoder API](https://github.com/libjxl/libjxl/blob/main/lib/include/jxl/decode.h)
+- Next: recognize reconstruction metadata and expose an explicit JPEG reconstruction operation
+  separate from raster decode and re-encode.
+- Done when: supported JPEG fixtures reconstruct byte for byte, including marker order and
+  payloads, and an ordinary JXL image reports that no original JPEG is present.
+- Related: std.pixel.image.027
+
+### std.pixel.image.065 — Decode BigTIFF and tiled or planar TIFF pages
+
+- Evidence: `Tiff.Decoder.decodePage` reads classic TIFF directories and chunky strips; its
+  addressable region path currently requires uncompressed upright strips. Libtiff handles
+  64-bit directories, separate planes and tile offsets.
+  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
+- Next: add 64-bit offset and count parsing without widening legacy file data incorrectly.
+  Read tiled and separate-plane samples one bounded tile at a time and expose region access.
+- Done when: independently generated classic and BigTIFF tiled fixtures expose the correct
+  dimensions and tile/plane pixels, including 64-bit offsets, short edge tiles and a cropped read.
+- Related: std.pixel.image.038, std.pixel.image.039
+
+### std.pixel.image.066 — Support TIFF sample depths and compression beyond baseline strips
+
+- Evidence: the TIFF decoder accepts 8-bit samples with raw, PackBits or LZW compression.
+  Libtiff accepts Deflate and JPEG compression and higher bit depths used by scanned
+  documents and scientific images.
+  [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
+- Next: reuse the existing Deflate and JPEG decoders for supported strip or tile layouts, and
+  add 16-bit Gray, RGB and alpha with the correct predictor and byte order. For bilevel fax
+  compression, share the portable CCITT decoder with PDF from a common lower-level module.
+- Done when: independent Deflate, JPEG, 16-bit predictor and bilevel fixtures decode within
+  codec tolerance and the reader reports the unsupported layouts explicitly.
+- Related: std.pixel.image.044, std.pixel.image.065
+
+### std.pixel.image.067 — Read PSB and ZIP-compressed Photoshop data
+
+- Evidence: the PSD reader exposes version-1 RGB or grayscale composites and raster layers
+  using raw or PackBits channels. ImageMagick reads PSB and ZIP-compressed layer data.
+  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
+- Next: add PSB field sizes and ZIP/ZIP-prediction channel reconstruction, keeping the
+  composite and layer payloads separately addressable.
+- Done when: independent PSB and ZIP PSD fixtures expose the reference composite and raster
+  layers, with 8- and 16-bit samples and correct bounds around partially clipped layers.
+- Related: std.pixel.image.036, std.pixel.image.038
+
+### std.pixel.image.068 — Preserve Photoshop layer masks and color-model information
+
+- Evidence: the layer selector exposes independent rasters. PSD layer masks, Photoshop color
+  modes beyond RGB/gray, layer blend state and effects are outside the current decoder
+  contract. ImageMagick reads opacity masks and CMYK layers.
+  [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
+- Next: expose layer visibility, masks and blend information as descriptors, then decode a
+  masked RGB layer and an ICC-tagged CMYK composite.
+- Done when: an inspector can select a layer or its mask and read original bounds and blend
+  state, a tagged CMYK preview matches the reference conversion within tolerance, and
+  unsupported effects remain visible as unsupported descriptors.
+- Related: std.pixel.image.019, std.pixel.image.067
+
+### std.pixel.image.069 — Select OpenEXR channel groups and preserve data-window metadata
+
+- Evidence: the OpenEXR reader accepts RGB, RGBA and Y with exact recognized channel names.
+  It cannot expose named groups such as normal or depth, UINT channels or subsampled data.
+  OpenEXR exposes channel lists and data/display windows separately.
+  [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
+- Next: publish the channel descriptors and windows independently of the display projection,
+  then read selected floating-point channel groups and UINT channels into typed buffers.
+- Done when: an EXR with AOV groups and offset data windows returns the requested original
+  samples without implicitly mixing groups or clamping values for display.
+- Related: std.pixel.001, std.pixel.image.050
+
+### std.pixel.image.070 — Decode remaining production OpenEXR compression methods
+
+- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts. PXR24, B44,
+  DWA and HTJ2K are unsupported.
+  [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
+- Next: survey production artwork to prioritize the missing encodings, starting with PXR24
+  and DWA fixtures that can isolate reconstruction from image layout.
+- Done when: the selected encodings match reference output within codec tolerance for
+  scanline and tiled parts, and unsupported encodings remain explicit.
+- Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
+
+### std.pixel.image.071 — Develop Fujifilm X-Trans RAF sensor data
+
+- Evidence: the native developed RAF preview reads Bayer data for supported cameras.
+  A 6×6 X-Trans CFA is outside that reconstruction. LibRaw separates camera discovery,
+  unpacking and preview development across its supported RAW models.
+  [LibRaw](https://github.com/LibRaw/LibRaw/blob/master/README.md)
+- Next: identify the CFA and sensor layout for one redistributable X-Trans RAF, expose
+  the original mosaic and its calibration, then produce a bounded developed preview.
+- Done when: the supported fixture's original dimensions, pattern and samples match LibRaw,
+  the preview reports its derivation, and embedded previews remain independently selectable.
+- Related: std.pixel.image.039, app.scope.image.017
+
+### std.pixel.image.072 — Shape SVG text on a referenced path
+
+- Evidence: `Svg.Drawing` supports ordinary text and styled runs, resolves font families to
+  broad generic classes and leaves path-relative text placement open. resvg resolves
+  `textPath` and uses glyph-level positioning.
+  [resvg text parser](https://github.com/linebender/resvg/blob/main/crates/usvg/src/parser/text.rs)
+- Next: resolve authored path references and measure relative glyph positions using the Pixel
+  path and font contracts. Carry the caller's permitted font selection into run shaping.
+- Done when: a reference fixture matches glyph placement and tangents across a curved path,
+  with multiple spans, start offsets and predictable behavior for unavailable fonts and paths.
+- Related: std.pixel.009, std.pixel.028, std.truetype.025
+
+### std.pixel.image.073 — Decode BC6H HDR blocks and signed BC4/BC5 textures
+
+- Evidence: DDS and KTX2 expose BC1–BC5 unsigned and BC7 views; BC6H and signed channels
+  are unsupported. DirectXTex decodes signed BC formats and BC6H floats.
+  [DirectXTex](https://github.com/microsoft/DirectXTex/blob/main/README.md)
+- Next: add CPU block reconstruction with signed or floating-point outputs and retain the
+  original GPU-ready payload when the renderer supports it.
+- Done when: independent normal-map and HDR texture fixtures match reference samples,
+  including odd edge blocks, and decoding preserves signed values and HDR precision.
+- Related: std.pixel.002, std.pixel.image.042
+
+### std.pixel.image.074 — Write indexed PNG with an explicit palette policy
+
+- Evidence: the PNG reader expands palette files, and the still encoder writes grayscale and
+  true color with optional alpha. Palette decisions are currently private to other encoders.
+  [PNG reference writer](https://github.com/pnggroup/libpng/blob/libpng18/pngwrite.c)
+- Next: accept a caller palette or select an exact palette when colors fit, then add a separate
+  opt-in quantization mode with explicit alpha handling.
+- Done when: low-color fixtures write compact indexed PNGs with exact decoded RGBA, palette
+  bit depths are selected correctly, and quantized output meets a declared distortion limit.
+
+### std.pixel.image.075 — Read deep OpenEXR data with bounded sample counts
+
+- Evidence: the OpenEXR parser rejects deep parts. OpenEXR exposes separate deep input with
+  per-pixel sample counts and channel samples.
+  [OpenEXR deep tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfDeepTiledInputPart.h)
+- Next: specify a typed sample result and optional projection for deep scanline and tiled
+  parts, bounding the aggregate count before allocating channel data.
+- Done when: a sparse deep fixture preserves the reference channel and depth samples and
+  its projection, and a declared count beyond the caller's budget is rejected before allocation.
+- Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069
+
+### std.pixel.image.076 — Complete JPEG XL modular prediction and sample precision
+
+- Evidence: the still decoder supports local prediction and single-group squeeze, with
+  multi-group squeeze, global predicted palettes and floating-point samples unavailable.
+  Three predictive modular photo derivatives take 2.94–3.20 ms CPU against libjxl 0.11.1's
+  2.28–2.36 ms. [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
+- Next: cover multi-group color and prediction with independent fixtures, checking current
+  modular output precision and costs before extending floating-point support.
+- Done when: the added modular transforms and sample variants match the reference and the
+  remaining measured time on predictive stills has an explained, isolated cost.
+- Related: std.pixel.image.027, std.pixel.image.036

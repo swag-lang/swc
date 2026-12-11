@@ -238,6 +238,9 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     let view   = assume cast(*PlainText.Panel, window.currentView)
     let second = view.lines.offsetOfLine(fileName, 2, view.encoding, view.contentStart)
     Swag.require(view.storeBookmark("Saved", 2, second))
+    let previousIdentity = legacyViewerFileIdentity(fileName)
+    Swag.require(not previousIdentity.isEmpty() and previousIdentity != view.bookmarkIdentity)
+    view.bookmarkIdentity = previousIdentity
 
     let saved = saveViewerState(window)
     Swag.require(window.textBookmarkFiles.count == 1)
@@ -252,6 +255,7 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     let restored = assume cast(*PlainText.Panel, reopened.currentView)
     Swag.require(restored.bookmarks.count == 1)
     Swag.require(restored.bookmarks[0].label == "Saved" and not restored.refreshBookmarkStaleness())
+    Swag.require(restored.bookmarkIdentity == restored.fileIdentity and restored.bookmarkIdentity != previousIdentity)
     Swag.require(restored.navigateToBookmark(0))
     completeTextReads(ref reopenedHost, restored)
     Swag.require(restored.currentLine() == 2)

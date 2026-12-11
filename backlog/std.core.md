@@ -55,11 +55,14 @@ acting on an entry that proposes a boundary change.
 
 ### std.core.023 — No TAR container support
 
+- Evidence: Scope owns a bounded ustar/PAX reader. Core has byte-source and compression APIs
+  but no reusable TAR entry iterator or writer. [Apache Commons Compress format model](https://commons.apache.org/proper/commons-compress/)
 - Next: add streaming TAR reading and writing, with the supported metadata and extension
-  variants stated.
+  variants stated. Keep filters such as gzip and zstd independent of TAR entry traversal.
 - Done when: a streaming TAR reader and writer round-trip regular files, directories, and the
   declared metadata and extension variants, while malformed sizes and unsafe paths fail under
   explicit limits.
+- Related: app.scope.archive.001, app.scope.archive.003, std.core.062
 
 ### std.core.024 — Time zones
 
@@ -351,3 +354,27 @@ acting on an entry that proposes a boundary change.
   boundaries inside strings and numbers survive chunking, and an invalid record has a precise
   position and a documented continuation rule.
 - Related: app.scope.json.001
+
+### std.core.062 — Stream gzip and Zstandard between bounded byte sources and sinks
+
+- Evidence: Core's gzip reader verifies concatenated members and Zstandard supports concatenated
+  and skippable frames. Both public paths take a complete input slice and accumulate output.
+  [Zstandard streaming API](https://github.com/facebook/zstd/blob/dev/lib/zstd.h)
+- Next: expose incremental input and output with member/frame boundaries, sizes, checksum
+  results, output/window ceilings and cancellation. Reuse the same decoder state in the slice APIs.
+- Done when: small chunks split headers, trailers and compressed blocks without changing
+  results. Multi-member streams reach a sink using bounded memory and report the first failed
+  member without retaining an unbounded allocation.
+- Related: app.scope.archive.001, app.scope.archive.003, std.core.023
+
+### std.core.063 — Resolve preset compression dictionaries explicitly
+
+- Evidence: `Zlib`, `Lz4` and `Zstd` reject frames that declare a required preset dictionary.
+  Zstandard's reference API can attach a dictionary to a decode context and states its
+  ownership rules. [Zstandard dictionary API](https://github.com/facebook/zstd/blob/dev/lib/zstd.h)
+- Next: define an optional caller-provided dictionary and its lifetime, then implement a tested
+  decode path for one format. Require positive identity checks where the frame identifies it.
+- Done when: the same fixture distinguishes an absent dictionary, an incorrect dictionary
+  and successful decoding, with fixed memory and decoded-output limits. Dictionary-free
+  decoding continues to work with no dictionary configuration.
+- Related: std.core.062

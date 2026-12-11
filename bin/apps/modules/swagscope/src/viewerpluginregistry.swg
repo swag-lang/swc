@@ -1,10 +1,22 @@
 using Core, Core.Errors, Gui
 
-// One plugin offered for the current file.
+// The evidence that made a viewer available for a file.
+enum ViewerChoiceSource
+{
+    Unknown
+    FileName
+    Extension
+    Content
+    Fallback
+}
+
+// One plugin offered for the current file and the basis on which it was offered.
 struct ViewerPluginChoice
 {
-    pluginIndex: u64        // Index in [[ViewerPluginRegistry.plugins]].
-    key:         String     // Stable identity copied from the plugin descriptor.
+    pluginIndex: u64                    // Index in [[ViewerPluginRegistry.plugins]].
+    key:         String                 // Stable identity copied from the plugin descriptor.
+    source:      ViewerChoiceSource
+    selector:    String                 // Registered extension or exact filename, if matched.
 }
 
 // Viewer plugins available to Swag Scope, in selection order.
@@ -30,9 +42,8 @@ private impl NameKey
 {
     func from(fileName: string)->NameKey => NameKey{String.toLower(Path.fileName(fileName)), String.toLower(Path.extension(fileName))}
 
-    // Reports whether `plugin` claims this name through an extension or an exact name, or, with
-    // `wildcard`, through its `*` fallback.
-    mtd const selectedBy(plugin: *const Viewer.Plugin, wildcard: bool)->bool
+    // Returns matching name evidence, or `*` for the wildcard pass, or empty for a miss.
+    mtd const matchingSelector(plugin: *const Viewer.Plugin, wildcard: bool)->string
     {
         for selector in plugin.selectors
         {
@@ -52,11 +63,11 @@ private impl NameKey
 
             if deref selector == wanted
             {
-                return true
+                return wanted
             }
         }
 
-        return false
+        return ""
     }
 }
 
@@ -206,13 +217,13 @@ impl ViewerPluginRegistry
     mtd const namePlugin(fileName: string, pluginIndex: *u64)->bool
     {
         let key = NameKey.from(fileName)
-        for plugin, index in .plugins where key.selectedBy(plugin, wildcard: false)
+        for plugin, index in .plugins where key.matchingSelector(plugin, wildcard: false).count
         {
             deref pluginIndex = index
             return true
         }
 
-        for plugin, index in .plugins where key.selectedBy(plugin, wildcard: true)
+        for plugin, index in .plugins where key.matchingSelector(plugin, wildcard: true).count
         {
             deref pluginIndex = index
             return true
@@ -236,9 +247,16 @@ impl ViewerPluginRegistry
         let head    = readProbeHead(fileName)
         var content = Viewer.ProbeContent{fileName: fileName, head: head.toSlice(), claimedText: true}
 
-        for plugin, index in .plugins where plugin.matchNames and key.selectedBy(plugin, wildcard: false)
+        for plugin, index in .plugins where plugin.matchNames
         {
-            result.add(ViewerPluginChoice{index, plugin.key})
+            let selector = key.matchingSelector(plugin, wildcard: false)
+            if not selector.count
+            {
+                continue
+            }
+
+            let source = selector[0] == '.'_u8 ? ViewerChoiceSource.Extension : ViewerChoiceSource.FileName
+            result.add(ViewerPluginChoice{index, plugin.key, source, selector})
             matched[index]      = true
             content.claimed     = true
             content.claimedText = content.claimedText and plugin.textual
@@ -246,15 +264,15 @@ impl ViewerPluginRegistry
 
         for plugin, index in .plugins where not matched[index] and plugin.probe and plugin.probe(content)
         {
-            result.add(ViewerPluginChoice{index, plugin.key})
+            result.add(ViewerPluginChoice{index, plugin.key, .Content})
             matched[index]      = true
             content.claimed     = true
             content.claimedText = content.claimedText and plugin.textual
         }
 
-        for plugin, index in .plugins where not matched[index] and key.selectedBy(plugin, wildcard: true)
+        for plugin, index in .plugins where not matched[index] and key.matchingSelector(plugin, wildcard: true).count
         {
-            result.add(ViewerPluginChoice{index, plugin.key})
+            result.add(ViewerPluginChoice{index, plugin.key, .Fallback})
         }
 
         return result
@@ -265,7 +283,8 @@ impl ViewerPluginRegistry
     {
         let plugin = ref .plugins[pluginIndex]
         let key    = NameKey.from(fileName)
-        if (plugin.matchNames and key.selectedBy(plugin, wildcard: false)) or key.selectedBy(plugin, wildcard: true)
+        let named  = plugin.matchNames and key.matchingSelector(plugin, wildcard: false).count
+        if named or key.matchingSelector(plugin, wildcard: true).count
         {
             return true
         }
@@ -288,7 +307,7 @@ impl ViewerPluginRegistry
     {
         var result: #returntype
         var key = NameKey.from(fileName)
-        for plugin, index in .plugins where plugin.matchNames and key.selectedBy(plugin, wildcard: false)
+        for plugin, index in .plugins where plugin.matchNames and key.matchingSelector(plugin, wildcard: false).count
         {
             result.plugins.add(index)
         }
@@ -305,7 +324,7 @@ impl ViewerPluginRegistry
         }
 
         let key = NameKey.from(fileName)
-        for index in kind.plugins where key.selectedBy(ref .plugins[index], wildcard: false)
+        for index in kind.plugins where key.matchingSelector(ref .plugins[index], wildcard: false).count
         {
             return true
         }
@@ -338,7 +357,7 @@ impl ViewerPluginRegistry
     mtd const explicitlySupports(fileName: string)->bool
     {
         let key = NameKey.from(fileName)
-        for plugin in .plugins where plugin.matchNames and key.selectedBy(plugin, wildcard: false)
+        for plugin in .plugins where plugin.matchNames and key.matchingSelector(plugin, wildcard: false).count
         {
             return true
         }

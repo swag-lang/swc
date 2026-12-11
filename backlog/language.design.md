@@ -465,10 +465,10 @@ propose language declarations where they can express facts that the compiler can
 - Next: summarize the parameter fields a function reads so a drop that omits an owning field
   can be diagnosed across allocator implementations. Track release/write order and owners behind
   pointers, and express the chain relationship of `insertAfter` results.
-- Next: for a temporary borrow stored through owned state such as `Deflate.state`, resolve
+  For a temporary borrow stored through owned state such as `Deflate.state`, resolve
   deferred bodies and prove the last slot write clears it on every exit. Check intervening calls
   for copies or external observation and test a deferred write that reinstalls the borrow.
-- Next: decide how explicit destroy-handler releases (`Theme.ownedImages`, viewer track/readers,
+  Decide how explicit destroy-handler releases (`Theme.ownedImages`, viewer track/readers,
   and SVG work buffers) qualify once a module's functions have release summaries. Settle marker
   spelling, allocator identity, cursor treatment, and moving fields between owners.
 - Done when: outstanding cases have focused release, double-release and escape coverage,

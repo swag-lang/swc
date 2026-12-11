@@ -1,70 +1,57 @@
 # Silence migration
 
 Every entry moves part of the GUI toolkit or a standard application to the charter in
-[README.md](README.md). Examples under `bin/examples/` keep conventional windows and are outside
-the Silence application migration. The order is the
-dependency order: themes and controls, window chrome and shared components, property grid and
-dialogs, then each application, then the written rules.
+[README.md](README.md). Examples under `bin/examples/` keep teaching navigation and use shared Swag-drawn
+chrome where specified in the charter.
 
 
 ## Entries
 
 ### design.silence.006 — Fit file-box rows and columns to the dialog
 
-- Evidence: the current box leaves a tall empty list for few rows. Narrow widths can show an
-  avoidable horizontal scrollbar. Folder mode still uses the generic filter/path placeholder,
-  and the recent-places glyph in the charter picture is undecided.
-- Next: fit list height within bounds, fit columns to the list width, give folder mode its own
-  placeholder, and decide the recent-places control.
-- Done when: the `dialogs.file.*` goldens match their pictures in both themes.
+- Evidence: `FileBrowserCtrl` measures the date column and hides the size column in folder mode.
+  The list still fills the central area for very few rows, and its normal columns can overflow at
+  narrow widths. All modes share `browser_FilterHint`. Recent places already have a History glyph.
+  KDE separates its name filter hint from its directory locator. [KDE file dialog](https://github.com/KDE/kio/blob/master/src/filewidgets/kfilewidget.cpp).
+- Next: fit list height within bounds, constrain columns to the available width, and give folder
+  mode its own hint.
+- Done when: distinct Encre and Papier dialog scenarios cover a short list, a narrow window and
+  folder selection. Dates remain readable at fractional display scales.
 
-### design.silence.007 — Close the remaining Scope charter golden differences
+### design.silence.007 — Verify the remaining viewer compositions against Silence
 
-- Next: persist film position and offer Resume / Start from Beginning. Align film time labels,
-  timeline chapters and mixed-board film dimensions with the pictures. Give music the compact
-  transport and handle embedded artwork. Draw waveform cells, use the font's own face for “Aa”,
-  and match the mixed-board title weight.
-- Next: match photo tooltip and taken-date metadata, the archive member preview/date/actions,
-  the PDF reading line and position thread, the text column menu, and the remaining framed
-  window snapshots. Rework the file panel to match the margin treatment.
-- Next: match table row pitch, HTML colored code cards/current section/address alignment, and
-  the font styles, glyph names, sample field and size labels. Tint the hex structure tag bytes
-  and align its reading line and inspector fields. Expose binary report parts in the reading
-  line and lens, check section colors, and extend the report page to ELF and Mach-O.
-- Done when: the corresponding Scope goldens match the whole-screen charter pictures.
+- Evidence: the charter's Explorer, Home and archive pictures are copied from real Scope goldens
+  by `tools/charter-images.py`. Film resume is covered by `playrecentvideo.swg`, chapter ticks have
+  a video paint path, and the font specimen already draws its own face. The remaining viewer
+  pictures still need explicit checks against current layout and metadata.
+- Next: compare the film time labels and mixed-board film, music artwork and waveform cells,
+  photo facts, PDF reading line and position thread, text column menu, and file panel with their
+  pictures. Check the table row pitch, HTML code cards/current section/address, font labels, hex
+  tag-byte tint and inspector, and binary report navigation and colors in their existing goldens.
+- Done when: every listed composition agrees with a current whole-window golden, and an
+  outstanding behavior needed by a picture has a concrete entry in its viewer's backlog.
+- Related: app.scope.audio.003, app.scope.binary.007, app.scope.pdf.004, app.scope.video.004
 
-### design.silence.017 — All examples use Swag-drawn windows
+### design.silence.017 — Use Swag-drawn caption and border chrome in examples
 
-- Decision: examples are teaching programs, not Silence applications. Every top-level example
-  window uses Swag-rendered title and border chrome, with Encre and Papier where applicable.
-  GUI examples with multiple pages or palettes keep navigation and theme selection visible.
-- Evidence: the GUI examples use `Gui.Surface` and draw their chrome through `SurfaceWnd`; Pixel
-  and OpenGL examples still call `Core.Env.createWindow`, which delegates the title and border to
-  the operating system.
-- Next: move the low-level rendering examples into a host that keeps their renderer-specific
-  content while drawing and handling window chrome through the GUI toolkit.
-- Done when: every example window has a Swag-drawn title and border, remains resizable and
-  closable, and its full-screen layout is reviewed in the applicable themes.
-- Out of scope: a Silence application strip, lens-only navigation, or Silence component showcase
-  in an example.
+- Evidence: GUI examples use `Gui.Surface` with `SurfaceWnd` chrome. Pixel and OpenGL examples
+  still call `Core.Env.createWindow` and rely on the operating system for the title and border.
+- Next: move the low-level rendering examples into a host that preserves their renderer-specific
+  content and uses the toolkit for caption, resize and close. Keep their teaching navigation and
+  theme selectors visible where present.
+- Done when: every desktop example window has a Swag-drawn title and border, remains resizable
+  and closable, and its complete layout has been reviewed in the applicable themes.
 
+### design.silence.018 — Reconcile remaining charter measures and remove unused band styles
 
-### design.silence.018 — The charter and the code disagree on measures and leftovers
-
-- Evidence, found while the skills were rewritten on the charter:
-  - Floating shadow: the charter says `0 30px 80px` at 45–60 % (Encre) and 12–16 % (Papier); the
-    code blurs 64 at offset 24, about 27 % and 10 % (`FloatingShadowDarkShare`, `LightShare`).
-  - Scroll bar: 6 px under Window chrome, 8 px under Controls; `scrollBar_Size` is 8.
-  - The lens foot does not list `Tab`.
-  - Section label: the charter says 10.5, `sectionLabel_FontSize` is 10.
-  - `dialog.swg` still documents a faint `Esc` hint at the bottom left it no longer paints.
-  - Band leftovers: `informationBar_Bk`, `commandBar_Bk`, `toolBar_Bk` (all the ground), the
-    window styles `.InformationBar`, `.InformationPanel`, `.CommandBar`, `.ToolBar`, the metrics
-    `menuBar_*`, `iconBar_*`, `panel_GutterSize`; `action_IconSize` 20 gives a 36 cell where the
-    charter says 32 with a 16 glyph.
-  - The documentation page deepens Voltage on paper (`--swag-active: #7e8000`), against the rule
-    that Voltage is never deepened.
-- Next: decide each line with the charter owner — fix the charter or the code — and delete the
-  band leftovers once nothing paints them.
-- Done when: every measure the charter states is the one the code uses, and no band style,
-  color or metric remains.
+- Evidence: the charter specifies a floating shadow of `0 30px 80px` at 45–60 % on Encre and
+  12–16 % on Papier. `ThemeMetrics` instead specifies a 64 px blur and 24 px offset, with palette
+  shadow scaling in `ThemeColors`. The charter calls for a 10.5 px section label and a 16 px
+  action glyph in a 32 px cell; `sectionLabel_FontSize` is 10 and `action_IconSize` is 20.
+  `DocPage.cpp` uses a deeper `--swag-active` on light documentation pages. Old information,
+  command and tool bar style names and metrics remain in the theme, with teaching-example callers
+  to inventory. The lens footer has no `Tab` hint for reachable inline controls.
+- Next: compare each visual rule with current consumers and both palettes. Decide the reference
+  values and documentation contrast policy, then retire only band styles with no callers.
+- Done when: measures, focus hints and contrast choices agree with documented rules and golden
+  scenarios, and remaining band styles have an identified consumer.

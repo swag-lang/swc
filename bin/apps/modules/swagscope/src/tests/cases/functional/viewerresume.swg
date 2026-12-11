@@ -235,6 +235,12 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
                                  captured.reading.fileIdentity,
                                  captured.reading.hasSavedScroll()))
 
+    var legacyReading = captured.reading
+    legacyReading.fileIdentity = legacyViewerFileIdentity(fileName)
+    Swag.require(not legacyReading.fileIdentity.isEmpty() and legacyReading.fileIdentity != identity)
+    let migrated = legacyReading.validateEpubIdentity(fileName)
+    Swag.require(migrated and legacyReading.fileIdentity == identity and legacyReading.epubChapter == 1)
+
     var staleReading = captured.reading
     staleReading.epubPositionVersion = 1
     staleReading.epubTextOffset      = 42

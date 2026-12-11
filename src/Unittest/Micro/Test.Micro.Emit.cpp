@@ -203,21 +203,41 @@ namespace
         uint32_t             header = 0;
     };
 
-    // `leadNops` nops, then the loop header and a loop of 5 nops closed by `cmp rax, rcx; jb
-    // header`, then ret. With `barrier`, the lead is followed by `cmp rax, rcx; jb join; ret`
-    // and two `cmp rax, rcx` at `join`, which falls into the header.
-    Result emitEntry(TaskContext& ctx, const uint32_t leadNops, const bool barrier, EmittedEntry& out)
+    enum class EntryBarrier : uint8_t
+    {
+        None,
+        Return,
+        JumpTable,
+    };
+
+    // A loop of 5 nops closed by `cmp rax, rcx; jb header`, then ret. A barrier
+    // branches to `join`, which compares twice before falling into the header.
+    Result emitEntry(TaskContext& ctx, const uint32_t leadNops, const EntryBarrier barrier, EmittedEntry& out)
     {
         MicroBuilder        builder(ctx);
         const MicroLabelRef header = builder.createLabel();
         const MicroLabelRef join   = builder.createLabel();
         for (uint32_t i = 0; i < leadNops; ++i)
             builder.emitNop();
-        if (barrier)
+        if (barrier == EntryBarrier::Return)
         {
             builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
             builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, join);
             builder.emitRet();
+        }
+        else if (barrier == EntryBarrier::JumpTable)
+        {
+            const MicroLabelRef tableLabel = builder.createLabel();
+            const MicroLabelRef targets[]  = {join, join};
+            builder.emitLoadLabelAddress(RCX, tableLabel);
+            builder.emitLoadSignedExtendRegMem(RAX, RCX, 0, MicroOpBits::B64, MicroOpBits::B32);
+            builder.emitOpBinaryRegReg(RAX, RCX, MicroOp::Add, MicroOpBits::B64);
+            builder.emitJumpReg(RAX, std::span(targets, 1));
+            builder.placeLabel(tableLabel);
+            builder.emitJumpTableData(targets);
+        }
+        if (barrier != EntryBarrier::None)
+        {
             builder.placeLabel(join);
             builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
             builder.emitCmpRegReg(RAX, RCX, MicroOpBits::B64);
@@ -498,7 +518,7 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(MicroEmit_LoopPaddingSitsBehindBarrier)
 {
     EmittedEntry entry;
-    SWC_RESULT(emitEntry(ctx, 1, true, entry));
+    SWC_RESULT(emitEntry(ctx, 1, EntryBarrier::Return, entry));
     // nop, cmp, jb, ret at 6, then the padding, then the join's two compares right before the header.
     if (entry.header != 16 || entry.code[6] != K_RET || !isNopStart(entry.code[7]))
         return Result::Error;
@@ -509,12 +529,39 @@ SWC_TEST_BEGIN(MicroEmit_LoopPaddingSitsBehindBarrier)
 }
 SWC_TEST_END()
 
+// Padding must follow the table's entries, leaving both table-relative targets intact.
+SWC_TEST_BEGIN(MicroEmit_LoopPaddingFollowsJumpTable)
+{
+    EmittedEntry entry;
+    SWC_RESULT(emitEntry(ctx, 1, EntryBarrier::JumpTable, entry));
+    if (entry.header != 32)
+        return Result::Error;
+
+    constexpr uint32_t leaEnd      = 8;
+    constexpr uint32_t tableOffset = 16;
+    constexpr uint32_t tableEnd    = tableOffset + 2 * sizeof(int32_t);
+    const uint32_t     join        = entry.header - 6;
+    int32_t            tableDisplacement;
+    std::memcpy(&tableDisplacement, entry.code.data() + leaEnd - sizeof(tableDisplacement), sizeof(tableDisplacement));
+    if (leaEnd + tableDisplacement != tableOffset || !isNopStart(entry.code[tableEnd]) || entry.code[join] != 0x48)
+        return Result::Error;
+    for (uint32_t offset = tableOffset; offset < tableEnd; offset += sizeof(int32_t))
+    {
+        int32_t targetDisplacement;
+        std::memcpy(&targetDisplacement, entry.code.data() + offset, sizeof(targetDisplacement));
+        if (tableOffset + targetDisplacement != join)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // With no barrier to pad behind, the header keeps its padding in place: jumping over it or
 // dropping the alignment both measured slower than running the nops.
 SWC_TEST_BEGIN(MicroEmit_LoopPaddingStaysWithoutBarrier)
 {
     EmittedEntry entry;
-    SWC_RESULT(emitEntry(ctx, 1, false, entry));
+    SWC_RESULT(emitEntry(ctx, 1, EntryBarrier::None, entry));
     for (uint32_t i = 1; i < entry.header; ++i)
         if (entry.code[i] == 0xEB || entry.code[i] == 0xC3)
             return Result::Error;

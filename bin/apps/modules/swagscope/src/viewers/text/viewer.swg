@@ -382,7 +382,12 @@ impl Panel
         }
 
         let currentIdentity = viewerFileIdentity(.fileName)
-        .bookmarksStale = currentIdentity.isEmpty() or currentIdentity != .bookmarkIdentity
+        .bookmarksStale = not viewerFileIdentityMatches(.fileName, .bookmarkIdentity, currentIdentity)
+        if not .bookmarksStale and currentIdentity != .bookmarkIdentity
+        {
+            .bookmarkIdentity = currentIdentity
+        }
+
         return .bookmarksStale
     }
 

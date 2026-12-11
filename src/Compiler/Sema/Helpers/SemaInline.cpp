@@ -1954,7 +1954,16 @@ namespace
         if (context.isOrdinaryInline && !isCaptured && paramType.isNullable() && binding.exprRef.isValid())
         {
             const TypeRef sourceTypeRef = sema.viewType(binding.exprRef).typeRef();
-            if (sourceTypeRef.isValid())
+            if (paramType.isValuePointer())
+            {
+                // A by-value nullable pointer is read at the call site. Only a direct
+                // immutable local of the declared type can replace that snapshot.
+                const Symbol* source = sema.viewSymbol(binding.exprRef).singleSymbol();
+                const bool stableLocal = sema.node(binding.exprRef).is(AstNodeId::Identifier) && source &&
+                                         source->isLetVariable() && source->cast<SymbolVariable>().hasExtraFlag(SymbolVariableFlagsE::FunctionLocal);
+                mat.forNullableType = sourceTypeRef != param.typeRef() || !stableLocal || use.mutableUse || sema.viewConstant(binding.exprRef).hasConstant();
+            }
+            else if (sourceTypeRef.isValid())
             {
                 const TypeInfo& sourceType       = sema.typeMgr().get(sourceTypeRef);
                 const bool      sourceIsNullable = sourceType.isNullable();
@@ -2818,15 +2827,16 @@ namespace
 
             const TypeInfo& paramType = param->type(sema.ctx());
 
-            // Block-pointer bindings already retain their declared parameter type,
-            // including nullable qualification. Volunteer a body with calls only at
-            // one repeated site; other nullable bindings keep their existing boundary.
+            // Nullable pointer bindings retain the declared type even when the argument
+            // widens from a non-null value. Only a single repeated site earns the
+            // nullable exception for a body with calls or an assertion.
+            const bool repeatedPointer = repeatedCall && paramType.isAnyPointer();
             // A non-null slice is a borrowed pointer/count descriptor. It does
             // not move or own the elements, and ordinary inline argument homes
             // already preserve its view conversion and single evaluation.
             const bool sliceView = paramType.isSlice() && !paramType.isNullable() &&
                                    !sema.ctx().typeMgr().get(paramType.payloadTypeRef()).isAggregate();
-            if (((bodyHasCalls || decl->autoInlineHasNotNull) && paramType.isNullable() && (!repeatedCall || !paramType.isBlockPointer())) ||
+            if (((bodyHasCalls || decl->autoInlineHasNotNull) && paramType.isNullable() && !repeatedPointer) ||
                 (isInlineAggregateType(paramType) && !sliceView && (bodyHasCalls || !isAutoInlineScalarStructType(sema, paramType))))
                 return false;
 

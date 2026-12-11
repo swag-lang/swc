@@ -1554,34 +1554,48 @@ Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
         return Result::Continue;
     }
 
-    if (canReadErrorFlagInline(codeGen))
+    const bool    readWindowsSlot = canReadErrorFlagInline(codeGen);
+    const bool    readLinuxSlot   = canReadContextThreadSlot(codeGen);
+    MicroLabelRef raisedLabel     = MicroLabelRef::invalid();
+    if (readWindowsSlot || readLinuxSlot)
     {
-        // The slot number plus one, as the runtime stores it: zero says no
-        // thread has asked for a context yet, so no error can be waiting.
-        const uint32_t tlsIdOffset   = codeGen.compiler().nativeRuntimeContextTlsIdOffset();
-        const MicroReg tlsStorageReg = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegDataSegmentReloc(tlsStorageReg, DataSegmentKind::GlobalZero, tlsIdOffset);
+        const MicroLabelRef slowPath   = builder.createLabel();
+        const MicroReg      contextReg = codeGen.nextVirtualIntRegister();
+        if (readWindowsSlot)
+        {
+            // The slot number plus one, as the runtime stores it: zero says no
+            // thread has asked for a context yet, so no error can be waiting.
+            const uint32_t tlsIdOffset   = codeGen.compiler().nativeRuntimeContextTlsIdOffset();
+            const MicroReg tlsStorageReg = codeGen.nextVirtualIntRegister();
+            builder.emitLoadRegDataSegmentReloc(tlsStorageReg, DataSegmentKind::GlobalZero, tlsIdOffset);
 
-        const MicroReg tlsIdPlusOneReg = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegMem(tlsIdPlusOneReg, tlsStorageReg, 0, MicroOpBits::B64);
-        builder.emitCmpRegImm(tlsIdPlusOneReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+            const MicroReg tlsIdPlusOneReg = codeGen.nextVirtualIntRegister();
+            builder.emitLoadRegMem(tlsIdPlusOneReg, tlsStorageReg, 0, MicroOpBits::B64);
+            builder.emitCmpRegImm(tlsIdPlusOneReg, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
 
-        // Windows keeps only the first 64 slots in the TEB's inline array.
-        // A host with more TLS users can give the runtime an expansion slot.
-        const MicroLabelRef slowPath = builder.createLabel();
-        builder.emitCmpRegImm(tlsIdPlusOneReg, ApInt(64, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, slowPath);
+            // Windows keeps only the first 64 slots in the TEB's inline array.
+            // A host with more TLS users can give the runtime an expansion slot.
+            builder.emitCmpRegImm(tlsIdPlusOneReg, ApInt(64, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Above, MicroOpBits::B32, slowPath);
 
-        // The slot itself. A thread the runtime has never seen holds nothing
-        // there, and has raised nothing either.
-        const MicroReg contextReg = codeGen.nextVirtualIntRegister();
-        builder.emitLoadRegTlsSlot(contextReg, tlsIdPlusOneReg);
+            // The slot itself. A thread the runtime has never seen holds nothing
+            // there, and has raised nothing either.
+            builder.emitLoadRegTlsSlot(contextReg, tlsIdPlusOneReg);
+        }
+        else
+        {
+            emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
+        }
+
+        // Both tests belong to one failure site and run the same cleanup.
         builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
         builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
 
         builder.emitCmpMemImm(contextReg, offsetof(Runtime::Context, hasError), ApInt(0, 32), MicroOpBits::B32);
         builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        raisedLabel = builder.createLabel();
+        builder.placeLabel(raisedLabel);
         SWC_RESULT(emitFallibleJump(codeGen));
         builder.placeLabel(slowPath);
     }
@@ -1591,36 +1605,18 @@ Result CodeGenCallHelpers::emitFallibleFailureJumpIfHasError(CodeGen& codeGen)
     if (!runtimeHasErr)
         return raiseInternalCodeGenError(codeGen, "missing runtime helper '__hasErr'");
 
-    if (canReadContextThreadSlot(codeGen))
-    {
-        // A thread without a context has raised nothing. Both tests share one
-        // failure exit, so the cleanup it runs is emitted once.
-        const MicroLabelRef slowPath    = builder.createLabel();
-        const MicroLabelRef raisedLabel = builder.createLabel();
-        const MicroReg      contextReg  = codeGen.nextVirtualIntRegister();
-        emitLoadContextFromThreadSlot(codeGen, contextReg, slowPath);
-        builder.emitCmpRegImm(contextReg, ApInt(0, 64), MicroOpBits::B64);
-        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
-        builder.emitCmpMemImm(contextReg, offsetof(Runtime::Context, hasError), ApInt(0, 32), MicroOpBits::B32);
-        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
-        builder.placeLabel(raisedLabel);
-        SWC_RESULT(emitFallibleJump(codeGen));
-
-        builder.placeLabel(slowPath);
-        const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
-        SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));
-        builder.emitCmpRegImm(hasErrReg, ApInt(0, 64), MicroOpBits::B8);
-        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, raisedLabel);
-        builder.placeLabel(continueLabel);
-        return Result::Continue;
-    }
-
     const MicroReg hasErrReg = codeGen.nextVirtualIntRegister();
     SWC_RESULT(emitRuntimeCallWithDirectArgsToReg(codeGen, *runtimeHasErr, std::span<const MicroReg>{}, hasErrReg));
-
     builder.emitCmpRegImm(hasErrReg, ApInt(0, 64), MicroOpBits::B8);
-    builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
-    SWC_RESULT(emitFallibleJump(codeGen));
+    if (raisedLabel.isValid())
+    {
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, raisedLabel);
+    }
+    else
+    {
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, continueLabel);
+        SWC_RESULT(emitFallibleJump(codeGen));
+    }
     builder.placeLabel(continueLabel);
     return Result::Continue;
 }

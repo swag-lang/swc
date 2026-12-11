@@ -87,12 +87,13 @@ are separate product capabilities.
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029
 
-### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
+### app.scope.viewers.005 — Add permission, append, and snapshot policies to automatic reload
 
-- Evidence: `ViewerFileWatch` distinguishes stable metadata changes and temporary path loss. Birth
-  time is only a hint for replacement, and an increase in file size does not establish an append.
-- Next: use stable file identity and distinguish permission loss from other observation errors.
-  Let viewers declare reload, append-following or labelled snapshot behavior.
+- Evidence: `ViewerFileWatch` uses native file identity to distinguish replacement when the
+  filesystem provides it. File metadata can remain readable after content access is lost, and
+  an increase in file size does not establish an append.
+- Next: distinguish loss of content access and verify that growth is an append. Let viewers
+  declare reload, append-following, or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -100,8 +101,8 @@ are separate product capabilities.
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
-- Evidence: canonical path, timestamps, file identity, hashes, detection evidence and warnings
-  lack a contract shared by all viewers.
+- Evidence: the information sheet can show how the active viewer was offered. Canonical path,
+  exact timestamps and size, file identity, hashes, and warnings lack a shared inspection contract.
 - Next: extend the existing information surface with host-owned facts, optional viewer
   properties and warnings, cancellable hashing and links to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
@@ -109,17 +110,32 @@ are separate product capabilities.
   to source content.
 - Related: app.scope.image.003
 
-### app.scope.viewers.007 — Custom-painted viewers cannot expose a professional accessibility model
+### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
 - Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
   meaning without semantic children. The toolkit itself still has no accessibility bridge, so
   keyboard focus alone cannot describe values, ranges, selection, or playback state.
-- Next: specify the semantic tree and keyboard contract for every custom viewer while platform.portability.048 builds
-  the toolkit bridge, beginning with roles, names, values, bounds, and change notifications.
+- Next: implement the model below through the toolkit bridge in platform.portability.048. Start
+  with hexadecimal navigation. Exercise focus, viewport movement, range selection, and copying
+  against a bounded test file.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
 - Related: platform.portability.048, app.scope.hexa.014
+
+| Viewer surface | Semantic children and values | Keyboard operations to expose |
+| --- | --- | --- |
+| Image canvas | Graphic with file name and dimensions, plus separately named zoom and transform controls. For a sequence, report the current frame or page and total. | Pan and zoom, fit or restore size, visit another frame, invoke named transforms. |
+| Audio waveform | Timeline with duration, playhead and selected interval. Give visible markers their names and times. | Seek, change the selected interval, move to a marker, play or pause, adjust volume. |
+| MIDI piano roll | Grid of time and pitch with virtual note children. Each note exposes its track, pitch or drum name, onset, duration, and velocity. | Move by time and pitch, reach notes in a track, select a note, play or pause. |
+| Font character map | Grid of glyph cells with Unicode code point, name, and selected state. Name the active face separately. | Move by cell, row, or page, find a code point, copy the selected character, switch face. |
+| Video surface | Graphic with title and frame dimensions, alongside a timeline, transport controls, and a named caption track when present. | Play or pause, seek or step a frame, adjust volume, select captions, enter or exit full screen. |
+| Hexadecimal grid | Virtual rows keyed by file offset. Each byte exposes its offset, value, and displayed character through one cell. Provide the caret and selected byte interval. | Move by byte, row or page, extend the selection, go to an address, copy in the chosen format. |
+
+Expose visible children and keep the focused item addressable when it scrolls out of view. Derive
+each child's identity from its logical address and its bounds from the current layout. Use the same
+state and applicability as the named commands. Report focus, selection, and playback-state changes
+immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
@@ -133,14 +149,15 @@ are separate product capabilities.
 
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
-- Evidence: the existing fixture matrix checks first-viewer selection and image decoding. The
+- Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
+  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
+  The FileSamples `.erf` contains raw RGB bytes. Use an authentic Epson R-D1 fixture for ERF.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
-  includes a mislabeled `.erf` with raw RGB bytes; use the authentic Epson R-D1 fixture for ERF.
 - Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
   themes/DPI and visual states. Start with the weakest document readers, then archive and media
   variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
   fields, safe and rejected links, malformed package parts, bounded loading and replacement.
-- Next: compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
+  Compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
   Measure cold/warm first content, cancellation, peak resident memory, and bytes read before
   first content. Keep decoder costs separate and establish absolute thresholds before gating.
 - Done when: both themes exercise every registered viewer, licences and unsupported variants
@@ -176,7 +193,7 @@ are separate product capabilities.
   per module, then add the missing probes.
 - Done when: a raster image, a video container, and a sound file are each offered their own viewer through a copy renamed to an extension
   nothing claims, and every viewer a probe offers can open the file it claimed.
-- Related: app.scope.image.001
+- Related: app.scope.image.001, std.video.047
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
@@ -193,19 +210,13 @@ are separate product capabilities.
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: Image, Video, Comic, PDF, Sound (the sleeve its tags embed, else its waveform), EPUB
-  (the cover its package names) and MIDI (its notes as a small piano roll, drums in a softer tone)
-  can supply content thumbnails; a plugin decoder answering an empty image keeps the shared
-  preview. Text, Code, Markdown and Subtitle still show a bounded source sample. Table draws a small
-  CSV/TSV grid from at most 16 KiB; HTML and RTF draw text from their parsed documents;
-  Archive, Binary, DOCX, ODT, ODS, ODP, EPUB without a cover, Font, Hex, PPTX and XLSX show neutral
-  file facts. The old fallback's byte map
-  was misleading for binary documents and is no longer used.
+- Evidence: DOCX, ODT, ODS, ODP, ODG, PPTX and XLSX show neutral file facts in Explorer.
+  A coverless EPUB can show text from its first spine document, but does not render the authored
+  page layout and images. PDF offers only a single page in the Explorer preview.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model: EPUB first spine page when no cover is named, Office first page/slide/sheet, and a font
-  specimen. Keep archive and hexadecimal previews
-  explicitly neutral when no single rendered page represents the file. Use the same page
-  provider for a bounded scrollable PDF/Office preview after first-page previews work.
+  model. Start with the first Office page, slide or sheet. Keep archive and hexadecimal previews
+  neutral when no single page represents the file. Use the same page provider for a bounded
+  scrollable PDF/Office preview after first-page previews work.
 - Done when: every registered viewer either supplies a representative content image through its
   own decoder or deliberately declares a neutral preview; first-visible-preview latency,
   cancellation, damaged-file fallback, and both themes have focused coverage. A multipage
@@ -302,19 +313,19 @@ are separate product capabilities.
 | YAML and TOML | `.yaml` `.yml` `.toml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | text | parsed files/hunks, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
 | Log | `.log` | streamed text, jump to end | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
-| Subtitles | `.srt` `.vtt` `.ass` `.ssa` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
+| Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
 | Tabular text | `.csv` `.tsv` `.tab` | table up to 32 MiB with stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
 | PDF | `.pdf` | page rendering, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export | partial pages, facing pages, region/table selection, embedded-asset inventory | [app.scope.pdf.001](app.scope.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md) |
-| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | authored pages, per-section layout, comment-range fidelity, complex tables/drawings and other external-link schemes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |
+| DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | authored section starts and page-number transitions, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |
 | XLSX | `.xlsx` | virtual sheets, authored geometry, row/column defaults, common styles, frozen panes, displayed-value search and worker-loaded package facts | styled blank regions, broader chart and worksheet fidelity | [app.scope.xlsx.001](app.scope.xlsx.md) |
-| PPTX | `.pptx`, `.ppsx`, `.pptm` | fitted slides, basic geometry, one-level uniform groups, simple solid connectors, static tables with horizontal and vertical merges, signed bar/column/line charts, positive single-series pies and masters, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table widths/styles/legacy `hMerge`, complex grouped geometry and connector arrowheads, area/scatter/combo/stacked charts and authored chart colors, advanced text fidelity, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md) |
-| ODT | `.odt` | styled prose, headings/outline, lists, simple tables and embedded pictures | authored pages, drawings and annotations | [app.scope.odt.001](app.scope.odt.md) |
+| PPTX | `.pptx`, `.ppsx`, `.pptm` | fitted slides, basic geometry, nested unrotated uniform groups, simple solid connectors, static tables with horizontal and vertical merges, signed bar/column/line/area charts, direct series RGB, positive single-series pies and masters, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, scatter/combo/stacked charts and remaining authored colors, advanced text fidelity, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md) |
+| ODT | `.odt` | styled prose, headings and outline, lists, simple tables, pictures and bounded note/comment text | authored pages, drawing anchors and annotations connected to source | [app.scope.odt.001](app.scope.odt.md), [app.scope.odt.002](app.scope.odt.md), [app.scope.odt.003](app.scope.odt.md) |
 | ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, nested translations, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | bounded, rotated or scaled groups and shapes, paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md) |
 | ODS | `.ods` | native sheets, saved formatted values, inherited cell paint, common geometry and displayed-value search | complete number styles, drawings and exact geometry | [app.scope.ods.001](app.scope.ods.md) |
 | ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, title list, text and notes modes | complete drawings, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md) |
-| Legacy Office | `.doc` `.xls` `.ppt` | signature | out of scope | — |
+| Legacy Office | `.doc` `.xls` `.ppt` | legacy signature, no document projection | container stream inventory and a separate reader decision | [app.scope.binary.016](app.scope.binary.md), [app.scope.viewers.022](app.scope.viewers.md) |
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
-| Comic book | `.cbz` | natural-order single image pages, page jump and optional right-to-left keys | spreads, continuous scroll and saved position | [app.scope.comic.001](app.scope.comic.md) |
+| Comic book | `.cbz` | natural-order single image pages, page jump and ComicInfo reading-direction default | spreads, continuous scroll and saved position | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, heading outline; active MIME content omitted | cell search, metadata and attachments | [app.scope.notebook.001](app.scope.notebook.md) |
@@ -324,8 +335,9 @@ are separate product capabilities.
 
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
-| Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.tiff` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
-| Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
+| Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
+| TIFF | `.tif` `.tiff` | classic strip-based images and supported page selection | BigTIFF, tiles, planar samples and additional compression | [std.pixel.image.065](std.pixel.image.md), [std.pixel.image.066](std.pixel.image.md) |
+| Vector | `.svg` | rendered paths, gradients and supported text | masks, radial focal points and text on paths | [std.pixel.image.008](std.pixel.image.md), [std.pixel.image.010](std.pixel.image.md), [std.pixel.image.072](std.pixel.image.md) |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, PCX monochrome and RGB or gray writing, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
@@ -340,27 +352,28 @@ are separate product capabilities.
 | Seattle FilmWorks | `.sfw` | SFW94A embedded JPEG pictures | SFW93A and PWP albums | [app.scope.viewers.009](app.scope.viewers.md) |
 | Kodak Photo CD | `.pcd` | Image Pac levels through 16Base, stored orientation and Photo CD Overview pages | 64Base | [app.scope.viewers.009](app.scope.viewers.md) |
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
-| HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [app.scope.viewers.009](app.scope.viewers.md) |
-| AVIF | `.avif` | Single-tile SDR palettes through Video and Scope. Gray8, Gray10 and Gray12 reading, Gray8, Gray10 and RGB8 writing, and full-range RGB8 identity color | General AV1 blocks, other sampling, alpha, HDR and sequences | std.video.045 |
-| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, float, multi-group squeeze, global predicted palettes and animation | std.pixel.image.027 |
+| HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [std.video.046](std.video.md), [std.video.055](std.video.md), [std.video.056](std.video.md) |
+| AVIF | `.avif` | Single-tile SDR palettes through Video and Scope. Gray8, Gray10 and Gray12 reading, Gray8, Gray10, Gray12 and RGB8 writing, and full-range RGB8 identity color | General AV1 blocks, other sampling, alpha, HDR and sequences | std.video.045 |
+| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, remaining modular variants, animation and JPEG reconstruction | [std.pixel.image.027](std.pixel.image.md), [std.pixel.image.063](std.pixel.image.md), [std.pixel.image.064](std.pixel.image.md), [std.pixel.image.076](std.pixel.image.md) |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
-| High dynamic range | `.exr` `.hdr` `.rgbe` | EXR images and indexed parts, Radiance RGBE in linear RGBF32 | Radiance XYZE | — |
+| High dynamic range | `.exr` `.hdr` `.rgbe` | scanline or single-level tiled EXR images and indexed parts, Radiance RGBE in linear RGBF32 | EXR level pyramids and production variants; Radiance XYZE | [Image codec backlog](std.pixel.image.md) |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
-| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
-| GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC7 decode and owned compressed payloads | mip-chain upload and Basis Universal | std.pixel.image.042 |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | PSB and ZIP compression, PSD mask fidelity, and unsupported XCF floating selections and effects | [std.pixel.image.067](std.pixel.image.md), [std.pixel.image.068](std.pixel.image.md), [app.scope.viewers.009](app.scope.viewers.md) |
+| GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 and BC7 decode and owned compressed payloads | BC6H, signed BC4/BC5, mip-chain upload and Basis Universal | [std.pixel.image.042](std.pixel.image.md), [std.pixel.image.073](std.pixel.image.md) |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.erf` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, companded Apple ProRAW LinearRaw development, and supported Sony, Nikon, Canon, Pentax, Epson, Olympus and Fujifilm sensor paths | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 
 #### Audio and video
 
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
-| WAV PCM and float | `.wav` | full, streamed | professional transport/analysis | [app.scope.audio.001](app.scope.audio.md) |
+| WAV PCM and float | `.wav` | full, streamed | professional transport/analysis and RF64/BW64 | [app.scope.audio.001](app.scope.audio.md), [std.audio.020](std.audio.md) |
 | Raw YUV4MPEG2 video | `.y4m` | full, silent, streamed by frame | the format carries no sound | — |
 | Motion JPEG video | `.avi` `.mp4` `.m4v` `.mov` | full with supported container audio and generic chroma sampling | professional transport/inspection | [app.scope.video.001](app.scope.video.md) |
-| Compressed audio | `.mp3` `.flac` `.aac` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport/analysis | [app.scope.audio.001](app.scope.audio.md) |
-| MP4 audio | `.m4a` | AAC elementary streams and AAC in video containers | standalone AAC-in-M4A playback and MP4 tags | [app.scope.viewers.009](app.scope.viewers.md), [app.scope.audio.008](app.scope.audio.md) |
+| Compressed audio | `.mp3` `.flac` `.aac` `.ac3` `.eac3` `.ec3` `.dts` `.ogg` `.oga` `.opus` | full, streamed | professional transport and advanced HE-AAC, E-AC-3 and DTS extensions | [app.scope.audio.001](app.scope.audio.md), [std.audio.022](std.audio.md), [std.audio.023](std.audio.md), [std.audio.024](std.audio.md) |
+| AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | generic routing | dedicated PCM and codec-qualified reading | [std.audio.021](std.audio.md) |
+| MP4 audio | `.m4a` | AAC elementary streams and AAC in video containers | standalone AAC-in-M4A playback and MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
-| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 and VP8 in supported container paths | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
+| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
 | MIDI | `.mid` `.midi` | piano roll and structure | playback, event lanes, scalable timeline, optional score | [app.scope.midi.001](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |
 
 #### Binaries, containers, and developer artifacts
@@ -377,11 +390,11 @@ are separate product capabilities.
 | TAR and gzip | `.tar` `.gz` `.tgz` `.tar.gz` | listed and previewable through Archive | incremental gzip members and repeated TAR.GZ member access | [app.scope.archive.003](app.scope.archive.md) |
 | Other archives | `.7z` `.rar` `.xz` `.zst` `.bz2` `.cab` `.msi` | binary identification for recognized signatures and names | archive listing and bounded member previews | [app.scope.archive.001](app.scope.archive.md), [app.scope.archive.005](app.scope.archive.md) |
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
-| CFF and web fonts | `.otf` `.woff` `.woff2` | CFF OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
+| CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
 | Databases | `.sqlite` `.db` | signature | schema and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |
 | Certificates and keys | `.pem` `.der` `.crt` `.p12` | printable PEM as text; binary inspection otherwise | ASN.1 and X.509 decode | [app.scope.binary.013](app.scope.binary.md) |
-| Managed code | `.class` `.dex` | signature | — | — |
+| Managed code | `.class` `.dex` | signature | bounded class and method inventory | [app.scope.binary.017](app.scope.binary.md) |
 | Crash dumps | `.dmp` | none | — | — |
 | Disk images | `.iso` `.vhd` | none | — | — |
 | Unknown | any | size and entropy; signature only when recognized | — | — |

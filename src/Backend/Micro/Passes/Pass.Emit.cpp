@@ -914,9 +914,9 @@ void MicroEmitPass::collectHeaderEntries(const MicroPassContext& context)
             case MicroInstrOpcode::SanityIntDivision:
                 break;
             case MicroInstrOpcode::JumpTableData:
-                // Padding would move the table away from the jump that reads it.
+                // Padding after the last entry keeps the table with its dispatch.
                 fallsThrough = false;
-                barrierRef   = MicroInstrRef::invalid();
+                barrierRef   = it.current;
                 break;
             default:
                 fallsThrough = !endsFallThrough(inst, ops);

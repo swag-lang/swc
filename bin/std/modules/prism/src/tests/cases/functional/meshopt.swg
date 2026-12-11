@@ -151,6 +151,44 @@ func isSameTriangle(decoded, expected: [..] const u8, indexSize, triangle: u64)-
     }
 }
 
+// Imported without a registered decoder, the meshopt cube reads its compressed views and matches
+// the same document read from its uncompressed fallback.
+#test
+{
+    var json = expect File.readAllText(testFixturePath("khronos/meshopt-cube-test.gltf"))
+    json.replace("\"MeshoptCubeTest.bin\"", Format.toString("\"data:application/octet-stream;base64,%\"", Base64.encode(readFixture("khronos/meshopt-cube-test.bin").toSlice())))
+    json.replace("\"MeshoptCubeTestFallback.bin\"", Format.toString("\"data:application/octet-stream;base64,%\"", Base64.encode(readFixture("khronos/meshopt-cube-test-fallback.bin").toSlice())))
+    let white: [4] u8 = [255, 255, 255, 255]
+    let png           = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("white.png")
+    let pngUri        = Format.toString("data:image/png;base64,%", Base64.encode(png.toSlice()))
+    for name in ["row0", "row1", "row2", "row3", "row4", "col0", "col1", "col2", "col3", "col4"]
+    {
+        json.replace(Format.toString("%.png", name), pngUri)
+    }
+
+    let compressed = expect Scene.decode(json, "")
+    Swag.require(compressed.ignoredExtensions.isEmpty())
+
+    // Under another name the extension is ignored, and every view comes from the fallback buffer.
+    json.replace("KHR_meshopt_compression", "EXT_unknown_compression")
+    let plain = expect Scene.decode(json, "")
+    Swag.require(compressed.meshes.count == plain.meshes.count)
+    for mesh, index in compressed.meshes
+    {
+        Swag.require(mesh.primitives.count == plain.meshes[index].primitives.count)
+        for primitive, at in mesh.primitives
+        {
+            let expected = plain.meshes[index].primitives[at]
+            Swag.require(primitive.indices.count == expected.indices.count)
+            Swag.require(primitive.positions.count == expected.positions.count)
+            for position, vertex in primitive.positions
+            {
+                Swag.require(deref position == expected.positions[vertex])
+            }
+        }
+    }
+}
+
 // Returns whether decoding `source` with `encoding` fails.
 func decodeFails(source: [..] const u8, encoding: Meshopt.Encoding)->bool
 {

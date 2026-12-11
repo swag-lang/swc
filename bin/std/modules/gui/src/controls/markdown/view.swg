@@ -258,6 +258,7 @@ struct View
         body:   *Wnd
     }
 
+    fenceHighlighter:             maybe FenceHighlighter
     stream:                       File.FileStream
     fileName:                     String
     fileSize:                     u64
@@ -728,6 +729,14 @@ private impl View
 
         let displayText = blockDisplayText(block.kind, block.text.toString())
         let inline      = InlineView.create(me, .body, displayText.toString(), block.kind)
+        if let highlighter = .fenceHighlighter
+        {
+            if block.kind == .Code and block.fenceInfo.length
+            {
+                inline.highlightFence(block.fenceInfo.toString(), highlighter)
+            }
+        }
+
         if .pendingImageIndex == .pendingIndex
         {
             inline.images = #move .pendingImages
@@ -1775,10 +1784,14 @@ impl View
     }
 
     // Creates a view and renders the complete Markdown source.
-    func createText(contentParent: *Wnd, source: string, documentStyle: Style = {})->*View
+    //
+    // `fenceHighlighter` can assign syntax colors to supported code fences. The view keeps
+    // the callback for its lifetime. Any context it borrows must live at least as long as the view.
+    func createText(contentParent: *Wnd, source: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
     {
         let result = View.create(contentParent, documentStyle)
-        result.sourceDone = true
+        result.fenceHighlighter = fenceHighlighter
+        result.sourceDone       = true
         let parsed = parseBlocks(source)
         for ref block in parsed
         {
@@ -1798,10 +1811,12 @@ impl View
     //
     // File-open and decoding failures remain visible in the document and are also exposed through
     // [[Gui.Markdown.View.failureReason]] and [[Gui.Markdown.View.sigLoadFailed]].
-    func createFile(contentParent: *Wnd, fileName: string, documentStyle: Style = {})->*View
+    // `fenceHighlighter` follows the same lifetime contract as [[Gui.Markdown.View.createText]].
+    func createFile(contentParent: *Wnd, fileName: string, documentStyle: Style = {}, fenceHighlighter: maybe FenceHighlighter = null)->*View
     {
         let result = View.create(contentParent, documentStyle)
-        result.fileName = fileName
+        result.fenceHighlighter = fenceHighlighter
+        result.fileName         = fileName
         var openErrorOutcome: Swag.Error
         catch { result.stream = try File.openReadLive(fileName) } into openErrorOutcome
         let openError = openErrorOutcome.value()

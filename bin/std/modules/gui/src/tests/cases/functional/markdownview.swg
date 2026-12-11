@@ -1533,3 +1533,75 @@ func markdownAtomRect(view: *Markdown.View, block: u64, word: string)->Math.Rect
     Swag.require(not reported.isEmpty())
     Swag.require(reported == view.failureReason)
 }
+
+// A fenced lexer receives the bare info word and decoded text. Its colors cannot change copy,
+// search or the position and size of the atoms used for selection and wrapping.
+#test
+{
+    const Source = "```Js example\nconst name = \"é <b>\"; const second = name;\n```\n\n```unknown\na < b\n```"
+    var calls: u32
+    let highlight = func|calls = ref calls|(language, source: string)->Array!{Markdown.FenceHighlight}
+    {
+        deref calls += 1
+        if language != "Js"
+        {
+            return {}
+        }
+
+        Swag.require(source == "const name = \"é <b>\"; const second = name;\n")
+        var result: #returntype
+        result.add({0, 5, Pixel.Color.fromArgb(0xFF569CD6)})
+        let literal = Utf8.indexOf(source, "\"é <b>\"")
+        result.add({literal, literal + "\"é <b>\"".count, Pixel.Color.fromArgb(0xFFCE9178)})
+        return result
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(160, 320)
+    let styled = Markdown.View.createText(ref host.root, Source, fenceHighlighter: highlight)
+    let plain  = Markdown.View.createText(ref host.root, Source)
+    styled.resize(160, 320)
+    plain.resize(160, 320)
+    styled.applyLayout()
+    plain.applyLayout()
+    Swag.require(calls == 2)
+    let colored = unwrap styled.blocks[0].inline
+    let control = unwrap plain.blocks[0].inline
+    Swag.require(colored.syntax.count == 2 and styled.blocks[1].inline!.syntax.isEmpty())
+    Swag.require(colored.text() == control.text() and colored.lines.count == control.lines.count)
+    Swag.require(colored.atoms.count == control.atoms.count)
+    for atom, index in colored.atoms
+    {
+        Swag.require(atom.position == control.atoms[index].position)
+    }
+
+    let first = Utf8.indexOf(colored.text(), "é <b>")
+    Swag.require(colored.textSlice(first, first + "é <b>".count) == "é <b>")
+    Swag.require(styled.findText("é <b>"))
+}
+
+
+struct FenceLexerWithExtraStyle {}
+
+impl IRichEditLexer for FenceLexerWithExtraStyle
+{
+    mtd impl setup(_: *RichEditCtrl) {}
+    mtd impl setupTheme(_: *RichEditCtrl) {}
+    mtd impl insertRune(_: *RichEditCtrl, _: rune)->bool => false
+
+    mtd impl compute(_: maybe *RichEditLine, line: *RichEditLine, _: maybe *RichEditLine)
+    {
+        line.setStyleAt(0, 1)
+        line.styles.add(1)
+    }
+}
+
+// A standalone adapter consumes styles only when they address actual source bytes.
+#test
+{
+    var lexer: FenceLexerWithExtraStyle
+    let colors = [Pixel.Color{}, Pixel.Color.fromArgb(0xFF569CD6)]
+    let spans  = Markdown.highlightWithLexer("é", ref lexer, colors)
+    Swag.require(spans.count == 1 and spans[0].start == 0 and spans[0].end == 2)
+    Swag.require(spans[0].color == colors[1])
+}

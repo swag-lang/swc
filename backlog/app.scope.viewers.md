@@ -46,12 +46,12 @@ are separate product capabilities.
 
 ### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
 
-- Evidence: the basic text and `Code` viewers use `RichEditCtrl`; Ctrl+A selects only their
-  resident 256 KiB window. The Markdown viewer likewise selects only materialized blocks. The
-  `Hexadecimal` viewer is the positive example because its bounded copy command names its 1 MiB
-  limit before copying.
-- Next: define one shared streamed-selection contract and apply it to basic text, Code, and
-  Markdown without making a multi-gigabyte copy resident.
+- Evidence: Basic Text and Code name a whole-window selection as loaded text, show its exact
+  inclusive source byte range, and repeat the range before copying. Manual selections and files
+  already loaded in full keep their ordinary commands. Markdown still selects materialized blocks
+  without an equivalent disclosure. Hexadecimal names its 1 MiB bounded-copy limit.
+- Next: extend the contract to Markdown. Evaluate whole-file logical selection without making a
+  multi-gigabyte clipboard copy resident.
 - Done when: select-all reaches the whole file or the copy command says exactly which bounded
   part will leave, before the user pastes it.
 

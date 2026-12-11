@@ -244,6 +244,7 @@ struct Panel
     contentStart:      u64
     bytesRead:         u64
     residentStart:     u64
+    residentEnd:       u64     // Exclusive end of the decoded source shown in the editor.
     residentText:      String
     residentOffsetY:   f32
     virtualHeight:     f32
@@ -408,7 +409,8 @@ impl Panel
         let positionError = positionErrorOutcome.value()
         if positionError == null
         {
-            .bytesRead = position
+            .bytesRead   = position
+            .residentEnd = position
         }
 
         .hasText = true
@@ -478,6 +480,7 @@ impl Panel
             .contentStart  = contentStart
             .residentStart = actual
             .bytesRead     = position
+            .residentEnd   = position
             .stream        = #move stream
             .hasText       = not chunk.isEmpty()
             .lexed         = false
@@ -969,6 +972,11 @@ impl Panel
             .marginLeft  = Viewer.ColumnInset
             .marginRight = Viewer.ColumnInset
             .style.setFont(me.theme().createDefaultFontFs(me.themeMetrics().defaultFixedFontSize), .Regular)
+            .querySelectionScope = func|view = me|()->RichEditSelectionScope
+            {
+                return Viewer.loadedTextSelection(view.residentStart, view.residentEnd, view.contentStart,
+                                                  view.fileSize, readFailed: not view.failureReason.isEmpty())
+            }
 
             // The column follows the width the editor really has: the panel is told of its own
             // resize before it places the editor, and would centre the text on the previous width.
@@ -1173,6 +1181,7 @@ impl Panel
         .encoding      = probe.encoding
         .contentStart  = probe.contentStart
         .residentStart = .contentStart
+        .residentEnd   = .contentStart
         .bytesRead     = .contentStart
         catch .stream.seek(.Begin, .contentStart) as e
         {

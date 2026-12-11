@@ -139,6 +139,12 @@ impl RichEditCtrl
     // Runs `cmd` on the editor.
     mtd executeCommand(cmd: RichEditCommand)
     {
+        let selectionScope = .selectionScopeFor(cmd)
+        .executeCommand(cmd, ref selectionScope)
+    }
+
+    internal mtd executeCommand(cmd: RichEditCommand, selectionScope: *const RichEditSelectionScope)
+    {
         defer .reportCaretMove()
         switch cmd
         {
@@ -268,6 +274,7 @@ impl RichEditCtrl
             .moveCursorStartFile(ref .selBeg)
             .moveCursorEndFile(ref .cursorPos)
             .setRectangularSelection(false)
+            .showSelectionScope(strings().edit_SelectedLoadedText, selectionScope)
 
         case .SelectWordLeft:
             .moveCursorWordLeft(ref .cursorPos)
@@ -408,6 +415,7 @@ impl RichEditCtrl
             .invalidate()
 
         case .ClipboardCopy:
+            .showSelectionScope(strings().edit_CopyingLoadedText, selectionScope)
             .copyToClipboard()
 
         case .ClipboardPaste:
@@ -432,6 +440,47 @@ impl RichEditCtrl
         }
     }
 
+    internal mtd selectionScopeFor(cmd: RichEditCommand)->RichEditSelectionScope
+    {
+        if .querySelectionScope and (cmd == .SelectAllFile or (cmd == .ClipboardCopy and .isWholeSelection()))
+        {
+            return .querySelectionScope()
+        }
+
+        return {}
+    }
+
+    private mtd showSelectionScope(message: string, selectionScope: *const RichEditSelectionScope)
+    {
+        if not selectionScope.limited or .isSelectionEmpty()
+        {
+            if let toast = .selectionToast where toast.isLocallyVisible()
+            {
+                toast.dismiss()
+            }
+            return
+        }
+
+        if not .selectionToast
+        {
+            .selectionToast = Toast.create(me, "RichEdit.SelectionScopeNotice")
+        }
+
+        .selectionToast.show(message, selectionScope.detail, .None)
+    }
+
+    // Returns the current menu label for Select All or Copy, and an empty string for other commands.
+    mtd selectionCommandLabel(cmd: RichEditCommand)->string
+    {
+        let selectionScope = .selectionScopeFor(cmd)
+        switch cmd
+        {
+        case .SelectAllFile:  return selectionScope.limited ? strings().edit_SelectLoadedText : strings().edit_SelectAll
+        case .ClipboardCopy: return selectionScope.limited ? strings().edit_CopyLoadedText : strings().edit_Copy
+        default:             return ""
+        }
+    }
+
     internal const CtxCut       = "RichEdit.CtxCut"
     internal const CtxCopy      = "RichEdit.CtxCopy"
     internal const CtxPaste     = "RichEdit.CtxPaste"
@@ -453,14 +502,14 @@ impl RichEditCtrl
             menu.addItem(strings().edit_Cut, CtxCut, rightName: "Ctrl X", disabled: not hasSel)
         }
 
-        menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not hasSel)
+        menu.addItem(.selectionCommandLabel(.ClipboardCopy), CtxCopy, rightName: "Ctrl C", disabled: not hasSel)
         if not readOnly
         {
             menu.addItem(strings().edit_Paste, CtxPaste, rightName: "Ctrl V", disabled: not Clipboard.hasString())
         }
 
         menu.addSeparator()
-        menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
+        menu.addItem(.selectionCommandLabel(.SelectAllFile), CtxSelectAll, rightName: "Ctrl A")
 
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked

@@ -137,6 +137,7 @@ struct Panel
     fileSize:                      u64
     bytesRead:                     u64
     residentStart:                 u64
+    residentEnd:                   u64     // Exclusive end of the decoded source shown in the editor.
     residentOffsetY:               f32
     virtualHeight:                 f32
     loadTimer:                     maybe *Timer
@@ -1273,6 +1274,7 @@ impl Panel
 
             .displayedEncoding = .read.encoding
             .bytesRead         = .read.end
+            .residentEnd       = .read.end
             .hasText           = .hasText or not .read.text.isEmpty()
             if .read.replace
             {
@@ -1865,6 +1867,11 @@ impl Panel
             .marginLeft  = Viewer.ColumnInset
             .marginRight = Viewer.ColumnInset
             .style.setFont(me.theme().createDefaultFont(Viewer.ProseFontSize), .Regular)
+            .querySelectionScope = func|view = me|()->RichEditSelectionScope
+            {
+                return Viewer.loadedTextSelection(view.residentStart, view.residentEnd, view.contentStart,
+                                                  view.fileSize, readFailed: view.readFailed)
+            }
             .sigScrollPositionChanged += func|view = me|(_, oldPosition, newPosition)
             {
                 view.followScroll(oldPosition, newPosition)
@@ -2009,6 +2016,7 @@ impl Panel
         // it and every offset the view reports stays a file offset.
         .bytesRead     = .contentStart
         .residentStart = .contentStart
+        .residentEnd   = .contentStart
         .loadNextChunk()
     }
 }

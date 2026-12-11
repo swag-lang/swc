@@ -17,7 +17,7 @@ in vec2 ndc;
 out vec4 fragment;
 
 // Lines narrower than this many pixels apart fade out, before they blur into a flat tone.
-const float MinSpacing = 6.0;
+const float MinSpacing = 3.0;
 
 // Coverage of a one-pixel line every `cell` units along both coordinates of `coord`.
 float lineCoverage(vec2 coord, float cell, vec2 footprint)

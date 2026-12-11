@@ -2,3 +2,9 @@
 
 ui_Name     Modèle 3D
 ui_Identity % triangles, % maillages, % nœuds
+ui_Grid           Grille
+ui_GridCellSize   Case de la grille
+ui_GridCellAuto   Auto (%)
+ui_GridMajorEvery Cases par grande case
+cmd_ShowGrid      Afficher la grille
+cmd_HideGrid      Masquer la grille

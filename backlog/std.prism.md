@@ -444,9 +444,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   at every zoom. It also fades with distance in camera heights and at grazing angles. The
   X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
   the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
-- Next: wire the grid through the overlay hook: implement `Prism.IRenderOverlay` with the grid
-  pipeline (`blend: .Alpha`, `depthWrite` as needed) and give it to `Prism.View.setOverlays`. Then add
-  the next debug views on the same overlay: bounds, normals, wireframe, light volumes.
+- Progress: `DebugDraw.GridOverlay` implements `Prism.IRenderOverlay` with a premultiplied
+  alpha pipeline that writes no depth. Its owner changes the settings under its own lock, and
+  Swag Scope hands it once to `Prism.View.setOverlays`. Swag Scope shots of CesiumMan, ToyCar,
+  Fox and Avocado show the grid hidden behind the models and fading to the horizon. Grid
+  colors skip the scene exposure but still pass through tone mapping, so they come out a little
+  lighter than given.
+- Next: an OpenGL test that renders the grid behind a model, and a viewer test for the toggle
+  and settings. Then add the next debug views as overlays in `src/debug/`: bounds, normals,
+  wireframe, light volumes.
 - Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
   OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, app.scope.model.008

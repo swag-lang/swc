@@ -6,12 +6,13 @@ using Core
 // The formatted, bounded body of one Rich Text Format document.
 struct Document
 {
-    html:             String
-    paragraphs:       u64
-    images:           u64
-    omittedObjects:   u64
-    simplifiedStyles: bool
-    paper:            bool
+    html:                    String
+    paragraphs:              u64
+    images:                  u64
+    omittedObjects:          u64
+    simplifiedStyles:        bool
+    unsupportedFontCodePage: u32
+    paper:                   bool
 }
 
 private enum Alignment
@@ -56,6 +57,8 @@ private struct Reader
     state:               State
     shown:               State
     fonts:               Array!{Font}
+    fontPages:           HashTable!{u32, u32}
+    ansiCodePage:        u32 = 1252
     colors:              Array!{String}
     defaultFont:         u32 = Swag.U32.Max
     shownSpan:           bool
@@ -87,6 +90,11 @@ impl Document
         if .simplifiedStyles
         {
             result += texts().ui_StylesSimplified
+        }
+
+        if .unsupportedFontCodePage
+        {
+            result += Format.toString(texts().ui_UnsupportedFontCodePage, .unsupportedFontCodePage)
         }
 
         return result
@@ -192,7 +200,7 @@ private impl Reader
 
                 if not .state.skip and not .state.hidden and not .state.ignorable
                 {
-                    .appendText(Text.decode(.bytes.toSlice()[start until .offset], .Windows1252))
+                    .appendCodePageText(.bytes.toSlice()[start until .offset])
                 }
             }
 
@@ -279,7 +287,11 @@ private impl Reader
                 }
 
                 .offset += 2
-                .appendRune(Text.windows1252Rune(cast(u8, first * 16 + second)))
+                if not .state.skip and not .state.hidden
+                {
+                    let bytes = [cast(u8, first * 16 + second)]
+                    .appendCodePageText(bytes)
+                }
             }
 
             return
@@ -322,11 +334,23 @@ private impl Reader
 
         if word == "ansicpg"
         {
-            if not hasNumber or number != 1252
+            if .state.skip or .groups.count != 1
+            {
+                return
+            }
+
+            if not hasNumber
             {
                 fail Errors.UnsupportedFormatError{texts().err_CodePage}
             }
 
+            if number < 0 or not supportedCodePage(cast(u32, number))
+            {
+                let message = Format.toString("% (%)", texts().err_CodePage, number)
+                fail Errors.UnsupportedFormatError{message.toString()}
+            }
+
+            .ansiCodePage = cast(u32, number)
             return
         }
 
@@ -361,12 +385,17 @@ private impl Reader
         switch word
         {
         case "fonttbl", "colortbl":
-            let table = try Catalog.parse(.bytes.toSlice(), .offset, .groups.count, word == "fonttbl")
+            let table = try Catalog.parse(.bytes.toSlice(), .offset, .groups.count, word == "fonttbl", .ansiCodePage)
             .offset = table.end
             .document.simplifiedStyles = .document.simplifiedStyles or table.limited
             if word == "fonttbl"
             {
-                .fonts = table.fonts
+                .fonts = #move table.fonts
+                .fontPages.clear()
+                for ref font in .fonts where not .fontPages.tryFind(font.id)
+                {
+                    .fontPages.add(font.id, font.codePage)
+                }
             }
             else
             {
@@ -688,6 +717,34 @@ private impl Reader
         var encoded: String
         encoded.append(value)
         .appendText(encoded)
+    }
+
+    mtd appendCodePageText(bytes: [..] const u8)
+    {
+        var page = .ansiCodePage
+        if let fontPage = .fontPages.tryFind(.state.font) where fontPage.value
+        {
+            page = fontPage.value
+        }
+
+        var text: String
+        if page == 1252
+        {
+            text = Text.decode(bytes, .Windows1252)
+        }
+        else
+        {
+            for byte in bytes
+            {
+                text.append(codePageRune(byte, page))
+                if byte >= 128 and not .document.unsupportedFontCodePage and not supportedCodePage(page)
+                {
+                    .document.unsupportedFontCodePage = page
+                }
+            }
+        }
+
+        .appendText(text)
     }
 
     mtd appendText(value: string)

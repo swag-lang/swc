@@ -156,6 +156,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   avoids 5,271 renames in a fresh Core build (92,959 to 87,688) and emits the same `.text`.
   CPU time across three pinned, interleaved Release-program rebuild pairs rose from
   31.52 to 32.60 s at the median. Find a cheaper refresh contract before retrying.
+- Evidence. A seedless constant-folder control avoids 5,018 SSA requests in a fresh Core
+  build, with identical `.text`. The profiled CPU runs varied by too much to attribute a
+  timing gain. Measure the seed scan with interleaved unprofiled builds before adoption.
 - Next: identify remaining rebuild callers at a measurement milestone. Any reuse contract must
   preserve reaching values, phi edges, duplicate uses, and visit order, with a safe fallback when a
   later instruction invalidates its assumptions.
@@ -180,8 +183,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   accesses in the latter loop. Both forms agree on checksum 2503168387. The forced
   four-round form grows the function, and paired timings did not establish a win over
   the pair, so the default grouping remains at two.
-- Next: explain or remove the `h0` reload after the retained pair and recheck the
-  four-round code-size and runtime trade with a controlled workload and a second use.
+- Evidence. The `h0` frame slot preserves the incoming chaining word while the round
+  register evolves. Both the pre-loop load and the post-loop feed-forward need that word.
+  A fixed-address SIMD carry removes about 393,000 data references at the same checksum,
+  adds the same number of padding instructions, and has a paired CPU ratio of 0.999.
+- Next. Recheck four-round grouping at fixed code placement with a second compression
+  loop. Account separately for the outer chaining homes and the inner register pressure.
 - Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
   retained two-round form no longer incurs the extra outer frame accesses.
 - Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.
@@ -418,6 +425,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the namespace guard in `shouldAutoInline` in `SemaInline.cpp` prevents automatic
   intermodule inlining. Its signature/body exclusions are correctness boundaries; deleting the guard
   or marking every export `Inline` does not implement general importing.
+- Evidence. On one Core archive, explicitly published equality bodies reduce paired
+  CPU to 0.48x for a `Guid128` lookup and 0.69x for a String comparison, with equal
+  checksums. The GUID caller already passed its receiver by address. Import removes
+  the call and boolean materialization. Explicit publication changes the API bytes
+  and points the inline debug rows at generated source.
 - Next: once std publishes leaf bodies under the unchanged public policy
   (compiler.optimization.106), widen the cross-module policy on measured cases: implicit-member
   methods the parser leaves unmeasured (`String.opEquals`, 37-48 sites a consumer), receivers
@@ -527,6 +539,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: compiler.optimization.022 owns a local aggregate-copy gap. Cross-module body/use
   information additionally permits changing internal calls instead of transporting the entire
   public ABI representation.
+- Evidence. A bounded System V indexed aggregate return control removes eight
+  instructions and eight explicit memory operations per particles loop iteration.
+  The 6,000 result lanes agree bit for bit. The Win64 control requires its indirect
+  return buffer for alias and failure semantics and retains byte-identical code.
 - Next: create an internal worker taking only needed scalar fields and returning consumed values;
   keep a canonical ABI entry for external/indirect/unrewritten calls. Apply argument promotion,
   unused-argument elimination, return decomposition, and caller return-storage reuse.
@@ -546,8 +562,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: borrowing, escape, release, and ownership analysis already exists; imported bodies can
   expose producer/consumer lifetimes hidden by module calls. Nonescape alone does not permit
   suppressing allocations with observable behavior.
-- Next: choose one temporary with bounded size/lifetime and matched cleanup; prove scalar replacement,
-  stack placement, or construction directly into consumer storage. Start with existing contracts.
+- Evidence. A borrowed 1 KiB buffer removes a temporary allocation from a Pixel KTX2
+  level and reduces CPU by 4.6% to 6.0% on the raw-level controls. A compressed check
+  has no repeatable gain. The local-stack control reserves 1,304 additional bytes.
+  An allocator refusing the original request observes a panic that borrowed storage
+  avoids, even though successful decoded pixels agree.
+- Next. Evaluate explicit caller-supplied scratch for repeated levels. Preserve the
+  default allocator contract and match cleanup and decoding diagnostics.
 - Proof: preserve allocator hooks, allocation failure behavior, finalization, address comparisons,
   alignment, provenance, and diagnostics required by the configuration. Custom allocators may
   observe every operation. If current semantics lack the necessary freedom, first decide a narrowly
@@ -569,6 +590,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   result bits. In a formed-row control the two descriptor-overlap checks are independent
   of declared `ReadOnly`; projecting the buffers removes both and preserves the real
   data-overlap check. A separate 64-bit row-plus-index form can block vectorization.
+- Evidence. A full-width affine index control preserves the descriptor and data
+  overlap checks and lowers the unchanged Core Array matrix to 0.157x paired CPU.
+  An inherited narrow-index case shows that a store can initialize a pointer before
+  a later read follows it. A vector path must respect that dependency when hoisting
+  descriptor loads to its preheader.
 - Next: propagate proven lengths, strides, alignment, disjoint regions, and return ranges through
   calls. Remove repeated enabled guards, hoist stable memory, simplify induction, and expose
   vectorizable work after specialization/inlining.
@@ -589,9 +615,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   inlining can still duplicate refill, allocation, and error paths. Current allocator comparisons
   are not attributable: Java drops tree references after checking them, while Swag visits and frees
   each node inside the timed region.
-- Next: match the timed work and object lifetimes first. Then compare caller-plus-callee Micro work
-  for the direct default `Allocator.alloc` fast path against the indirect interface call, preserving
-  custom allocator dispatch.
+- Evidence. A matched tree workload frees every node in both runs. A shared cold
+  continuation in a rebuilt Core reduces `.text` by 7,680 bytes and its imported
+  tree executable by 832 bytes, with identical hot allocation counts. At 674,478
+  nodes, the 53 cold calls add 795 instructions. Linux verifies custom dispatch,
+  failure locations, cleanup, and unwind through the helper.
+- Next. Validate the same narrow Core source change with a Windows producer and
+  imported consumer, including failure locations and stack walking.
 - Contracts: preserve live-in/live-out values, stack and borrow lifetimes, cleanup ownership, error
   edges, and source locations. Share continuations only when state, effects, and identity permit.
 - Done when: a package-local refill or checked-operation pattern gains an inlined fast path and one
@@ -600,6 +630,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.118 — Extend precise callee register contracts beyond leaves
 
+- Evidence. Tracking proven same-file expansion removes 48 bytes from `String.append`
+  and about 24M instructions across four million copies. Five pinned cold Core
+  pairs measure 1.009x CPU and 1.005x RSS. Opaque wrappers and move controls retain
+  their code, and 43 selected Core cases pass with the original and trial compilers.
 - Evidence: lowered callees containing a call still publish the full ABI clobber mask. A wider
   leaf rule reduced memory traffic but slowed a map probe through different register assignment.
   Joining all direct callees after lowering raised fresh Core peak RSS by 21.5%.
@@ -626,10 +660,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the COFF per-function cache now verifies that every relocation target belongs to
   its saved member. A warm Windows rebuild had reused offsets into discarded read-only data
   and returned `inf` for a finite sum. Old self-contained cache entries remain eligible.
-- Next: extend the emitted-reference reachability boundary to incremental objects and library
-  binding. Cached functions without an in-memory relocation stream still retain their semantic
-  dependency sets. Global initialization scans also root every recorded constant/function target,
-  even when its allocation is not emitted. Recover precise roots without dropping initializer
+- Evidence. The ELF cache now follows self-contained member relocations and preserves
+  only the final native roots of a warm executable. The regression fixture keeps 182
+  functions on both builds and reuses the unaffected caller immediately, with identical
+  output. The old warm build emitted an additional function that the caller had inlined.
+- Next: extend precise emitted-reference reachability to remaining library and data roots.
+  Global initialization scans root every recorded constant/function target even when its
+  allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when
@@ -688,6 +725,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a line-fitted function and its loop start on 64-byte boundaries in linked Linux
   executables on both a cold build and an unchanged-function cache hit, even when the addresses
   move between links. Grouping and hot/cold layout still need their own metadata.
+- Evidence. ELF function definitions and aliases now retain their exact code lengths
+  across objects and relinks. The 804-byte leaf and 24-byte caller keep the same final
+  bytes and unwind ranges on cold, warm, and provider-relinked builds. In a fixed-size
+  Atod layout control across four instruction-address phases, adding 64 KiB to the direct
+  call displacement leaves both simulated instruction-cache miss counts equal in every
+  near/far pair. Native CPU timings do not establish an ordering benefit.
 - Next: retain the metadata needed to order functions by measured call locality, with a
   deterministic fallback. Compare shifted builds on both sides to account for address-sensitive
   variance.
@@ -759,9 +802,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: global use/escape facts can expose internal data, but source availability alone does
   not allow changing Swag layout, reflection, addresses, or serialized representations. This is
   an exploratory outcome after the shared proof infrastructure.
-- Next: inventory representation-observing operations and select one workload with known producers/
-  consumers. Compare field elimination, hot/cold splitting, compact tags, or array-of-structures
-  to structure-of-arrays conversion; prototype one only after establishing legality and expected value.
+- Evidence. Pixel SVG contour nodes can shrink from 40 to 24 bytes while preserving
+  candidate order and original contour pointers. This saves 256 KiB at 65,536
+  contours, with no repeatable grouping CPU gain. A supplied allocator observes
+  the smaller allocation requests even though the node layout is private.
+- Next. Limit further automatic layout trials to regions whose representation and
+  allocation callbacks are both proven unobservable under the active contract.
 - Proof: account for offsets, size/alignment queries, pointer arithmetic/casts, whole-object copies/
   comparisons, reflection, serialization, FFI, debug inspection, concurrency, and identity. Preserve
   observed representation or establish a correct boundary conversion. Do not silently redefine
@@ -780,6 +826,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
+- Evidence. Every appended SLP plan instruction now counts against the cap, including
+  recursive unwind and stores. An exhausted seed releases its pending work. A 192-deep
+  fixture needs 194 instructions, stops at 193, and matches the default artifact at 194.
+  With the default cap, the four deep cases and 32 representative cases retain their
+  original code. The representative fixture reaches 52 instructions. Paired compile
+  timings did not establish a better default.
 - Next: use `--optimizer-remarks` to identify SLP rejection reasons and record sweep details
   to measure late useful rewrites. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence
@@ -826,17 +878,31 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   and blend for sufficiently long loops. In matched Release loops over 16,387 elements,
   the minimum alone gains 3.35x and the min/max pair gains 2.46x. The 31-element scalar
   control is flat. The paired function grows from 50 to 549 bytes.
-  The current Linux `bytes` kernel executes 99.1M instructions versus 144.4M for GCC 14.2
-  `-O2 -march=x86-64-v3` on the same input. Timing did not resolve the remaining gap.
-- Next: compare the byte kernel's alignment, window checks, and executed memory operations
-  with GCC and Clang. Use the same input and a scalar control before changing the cost model.
-  Extend unsigned min/max beyond 32-bit lanes where the target has a profitable
-  implementation and recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
-  separate arithmetic policy in compiler.optimization.145.
+  The Linux `bytes` kernel executes 99.1M instructions against 144.4M for GCC and
+  98.3M for Clang on the same input. All three execute about 61.7M data references.
+  Aligning Clang's arrays to 64 bytes makes the timing gap indeterminate. Bypassing
+  Swag's runtime alias window leaves paired CPU flat.
+- Evidence. AVX2 unsigned 64-bit min and max use sign-bit-biased comparisons, with the
+  original bits available to other reductions. At 16,387 elements the Linux min/max pair
+  is 2.89x faster and the single maximum 4.18x faster. The 31-element scalar timing is
+  flat. Under Wine the min/max pair is 1.47x faster and the one-element minimum rises
+  from 3.13 to 3.44 ns in the matched dynamic-call control.
+- Evidence. Floating-point reductions can use packed lanes when the module explicitly
+  enables `backend.math.unsafe`. Release leaves it disabled. The opted-in 1,048,579-element
+  f32 dot product gains 2.28x paired median speedup across 21 Release trials. A cancellation
+  fixture observes 1 in strict order and 64 with the opt-in on both Linux and Wine.
+- Evidence. AVX2 sign-extends 32-bit loads directly into the 64-bit wrapping sum lanes.
+  At 16,387 elements the loop gains 2.85x on Linux and 3.08x under Wine. Dispatch stays
+  scalar below 24 elements. At one and three elements the Linux dispatch adds about 0.6 ns.
+- Next. Measure the length and relative alignment threshold for a short scalar
+  prefix on dynamic rows. A 16 KiB control with all three bases at offset +1 reaches
+  0.703x paired CPU when the prefix aligns all three. Aligning only the destination
+  leaves the time flat. Preserve the runtime alias checks and compare scalar, aligned,
+  and mixed-phase inputs before enabling the prefix.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
   results across short lengths, tails, and overlap.
-- Related: compiler.optimization.145, std.core.043, std.core.048.
+- Related: std.core.043, std.core.048.
 
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 
@@ -912,25 +978,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
   entry is deleted as above.
 
-### compiler.optimization.145 — Decide whether a math flag may reassociate float reductions
-
-- Evidence: bench2 `dot` (`sum += a[i] * b[i]` in f32 over 1M elements, 200 passes) runs at
-  the latency of its single `addss` chain in every compiler: one dependent `addss` costs
-  0.54 ns on the campaign machine, 200M of them 108 ms. Swag emits gcc's loop (6 instructions
-  per element, 1.2G instructions under cachegrind; clang unrolls by four with folded loads,
-  0.75G), and interleaved runs give swag 114.0, clang 111.8, gcc 108.6 ms: instruction count
-  does not matter, and no contraction to FMA happens, which would lengthen the chain to 4
-  cycles. Only independent accumulators or vector lanes would beat the floor, and they change
-  rounding. Release sets `fma`, `noNaN`, `noInf` and `noSignedZero`; none permits
-  reassociation, and `math.unsafe` is reserved and read by no pass.
-- Next: decide whether `math.unsafe` (or a new `reassociate` flag) grants reassociation, and
-  stays off in release by default. With it, compiler.optimization.138's reduction
-  vectorization can split a float sum across lanes and accumulators.
-- Done when: the decision is recorded in the build configuration documentation, and, if
-  granted, an opted-in `dot` vectorizes its reduction with C++ tests on the split and the
-  epilogue.
-- Related: compiler.optimization.138.
-
 ### compiler.optimization.147 — Keep loop alignment padding off the fall-through path
 
 - Evidence: header padding sits behind the last return, jump or trap before a loop when one
@@ -950,9 +997,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   per row. Replacing them by a jump to the same loop address removes 2.32M instructions
   and keeps checksum 67441. In 90 interleaved pinned pairs the CPU medians were 19.20 and
   19.14 ms, with 41 wins for the jump. This did not establish a timing gain.
-- Next: reproduce the back-edge padding in the aoc2019 scan and compare block placement that
-  keeps the padding off the executed path. Check other targets for remaining fall-through entries
-  to `Atod.shortNumber` before measuring their cost with hardware counters.
+- Evidence. The historical AoC back-edge padding is absent in the current Release
+  scan. On an ELF shared library and a PE build, two `Atod.shortNumber` remainder
+  paths still execute preheader padding. A same-address bypass removes 1.125M Linux
+  instructions per 200,000 mixed tokens and slows the mixed workload by 2.52% on
+  Linux and 3.23% under Wine. WordFreq's matched preheader bypass is flat across
+  131 CPU pairs.
+- Next. Keep current placement on those paths. Reopen block movement for a live
+  back-edge case with the same-address CPU controls.
 - Done when: the affected hot paths skip padding or measurements show that the remaining padding
   costs no time, while preserving the gains of loops that benefit from alignment.
 
@@ -1037,8 +1089,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   27,082 per 4,096 iterations. On a 31-case branch tree with 11 live values, local allocation
   lowers instruction count but increases stack traffic. All allocator pairs agree on their
   checksum. The computed-jump limit and spill placement need separate controls.
-- Next: trace why the interval walk places the carried `rcx` value at a spill home at
-  the 11-value dispatch. Compare a resident value or an edge reload on the same 46-case
-  loop before extending interval allocation to computed jumps with moves.
-- Done when: the interval walk allocates a function whose computed jump needs edge moves, and
-  is no slower than the local allocator on such a loop.
+- Evidence. A bounded retry agrees on a spill home between accesses for sparse conflicts
+  in dense computed jumps on the measured Linux register bank. At 46 cases and 12 live
+  values it reduces executed instructions by 23% and stack references by 65%. Held-out
+  mixed schedules improve in 236 of 240 System V pairs and 120 of 120 Linux Swag pairs.
+  The 11-value and Windows x64 controls retain their original code.
+- Next. Measure the Windows x64 register bank and denser conflict sets at fixed entry
+  addresses before widening the retry. Existing wider attempts were placement-sensitive.
+- Done when. A broader case can pass the same correctness, code-size and CPU controls,
+  or measurements identify where the local fallback should remain the default.

@@ -1,11 +1,12 @@
 #global internal
 #global namespace Viewers.Pptx
 
-using Core, Pixel
+using Core, Gui, Pixel
 
-const ThumbnailPackageLimit = 16 * 1024 * 1024_u64
-const ThumbnailXmlLimit     = 1024 * 1024_u64
-private const TextByteLimit = 4096_u64
+const ThumbnailPackageLimit   = 16 * 1024 * 1024_u64
+const ThumbnailXmlLimit       = 1024 * 1024_u64
+private const TextByteLimit   = 4096_u64
+private const CanvasSideLimit = 320_u32
 
 func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
@@ -20,12 +21,61 @@ func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         return {}
     }
 
-    let page = catch loadPreviewSlide(fileName) { return {} }
+    var viewport: Math.Point
+    let page  = catch loadPreviewSlide(fileName, ref viewport) { return {} }
+    var image = catch renderAuthoredPreview(ref page, viewport, maxSide) orelse {}
+    if image.isValid()
+    {
+        return #move image
+    }
+
     return try renderPreviewSlide(ref page, "PPTX", maxSide)
 }
 
-// The Explorer worker has no GUI canvas. Use the slide reader's own text, in shape order,
-// until the authored canvas can be rasterized independently of a window.
+// The fixed HTML renderer uses the same authored slide geometry as the document view, with a
+// worker-owned CPU target. Missing layouts, images and unsupported objects leave the text sample.
+private func renderAuthoredPreview(page: *const SlidePage, viewport: Math.Point, maxSide: u32)->Image fail
+{
+    if viewport.x <= 0 or viewport.y <= 0 or page.simplified or page.omittedImages or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var drawable = false
+    for ref shape in page.shapes
+    {
+        let hasContent = not shape.html.isEmpty() or not shape.fill.isEmpty() or not shape.line.isEmpty()
+        if (hasContent and not shape.positioned) or (shape.picture and shape.html.isEmpty())
+        {
+            return {}
+        }
+
+        drawable = drawable or hasContent
+    }
+
+    if not drawable
+    {
+        return {}
+    }
+
+    let html = page.canvasHtml(viewport.x, viewport.y)
+    if html.count > RichThumbnailHtmlLimit or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let side  = cast(s32, Math.min(maxSide, CanvasSideLimit))
+    let scale = cast(f32, side) / Math.max(viewport.x, viewport.y)
+    var image = try HtmlView.renderFixedImage(html, viewport, {0, 0, viewport.x, viewport.y}, scale)
+    if image.width > side or image.height > side
+    {
+        image.resize(Math.min(image.width, side), Math.min(image.height, side), .Bilinear)
+    }
+
+    return Swag.isCancelled() ? Image{} : #move image
+}
+
+// Projects the slide reader's text in shape order when a bounded canvas is not available.
 func renderPreviewSlide(page: *const SlidePage, format: string, maxSide: u32)->Image fail
 {
     if not maxSide or Swag.isCancelled()

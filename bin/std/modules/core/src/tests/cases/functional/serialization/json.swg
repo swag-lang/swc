@@ -140,6 +140,10 @@ func assertJsonPayload(value: JsonPayload)->bool
     Swag.require(reader.objectHasOnlyProperties(["text/plain", "nested", "unused"]))
     Swag.require(not reader.objectHasOnlyProperties(["text/plain"]))
     Swag.require(not reader.objectHasOnlyProperties(["TEXT/PLAIN", "nested"]))
+    let position = reader.stream.position()
+    Swag.require((expect reader.objectPropertySource("text/plain")) == "\"16512\"")
+    Swag.require((expect reader.objectPropertySource("nested")) == """{"other":true}""")
+    Swag.require((expect reader.objectPropertySource("missing")) == null and reader.stream.position() == position)
     expect reader.endStruct()
     expect reader.endRoot()
 }

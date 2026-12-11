@@ -49,6 +49,84 @@ public func printPages(from: *Surface, pages: Print.IPageSource, name: string, s
     show(from, ref document, sourcePath)
 }
 
+// Reflows an in-memory HTML document at the selected printable size and opens the print dialog.
+//
+// Inline CSS and embedded data images are supported. External resources are ignored. Input is
+// limited to 32 MiB, 262,144 document nodes and 2,048 output pages. `name` proposes the job and
+// PDF file name. If `sourcePath` names the input document, PDF export excludes that path.
+public func printHtml(from: *Surface, html, name: string, sourcePath: string = "")
+{
+    var document: Print.Document
+    document.kind = .Html
+    document.name = name
+    document.text = html
+    show(from, ref document, sourcePath)
+}
+
+// Reads a local HTML file into an owned document and opens the paginated print workflow.
+//
+// `encoding` describes the source bytes. `readerMode` applies the normal HTML reading style.
+// The file and its decoded text are each limited to 32 MiB. Inline styles and data images are
+// supported, with pagination and file-output rules as in [[Gui.PrintDlg.printHtml]].
+public func printHtmlFile(from: *Surface, fileName: string, encoding: Text.Encoding, readerMode = false)
+{
+    var document: Print.Document
+    document.kind       = .Html
+    document.name       = Path.fileName(fileName) orelse ""
+    document.readerMode = readerMode
+    document.text       = #move catch runWork(from, strings().print_Preparing, func|fileName, encoding|()->String fail
+    {
+        return try readHtmlSource(fileName, encoding)
+    }) as e
+    {
+        reportError(from, e)
+        return
+    }
+
+    show(from, ref document, fileName)
+}
+
+internal func readHtmlSource(fileName: string, encoding: Text.Encoding)->String fail
+{
+    var input   = try File.openReadRegular(fileName)
+    let version = try input.version()
+    if version.size() > HtmlPrintLayout.MaxSourceBytes
+    {
+        fail Errors.OverflowError{}
+    }
+
+    var bytes: Array!{u8}
+    bytes.resize(version.size())
+    const Chunk = 256 * 1024_u64
+    var offset = 0_u64
+    while offset < bytes.count
+    {
+        try Print.checkCancelled()
+        let next = Math.min(offset + Chunk, bytes.count)
+        if not (try input.readExactAt(offset, bytes[offset until next]))
+        {
+            fail Print.PrintError{.InvalidPage}
+        }
+
+        offset = next
+    }
+
+    if not version.sameVersion(try input.version())
+    {
+        fail Print.PrintError{.InvalidPage}
+    }
+
+    try Print.checkCancelled()
+    let start  = Text.hasBom(bytes.toSlice(), encoding) ? Text.bomLength(encoding) : 0_u64
+    let result = Text.decode(bytes[start until bytes.count], encoding)
+    if result.count > HtmlPrintLayout.MaxSourceBytes
+    {
+        fail Errors.OverflowError{}
+    }
+
+    return result
+}
+
 // Opens the standard print workflow for a plain text file.
 //
 // `encoding` is the file's encoding. Output uses a fixed-pitch font, with `tabWidth` measured

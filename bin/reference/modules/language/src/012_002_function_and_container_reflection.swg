@@ -3,9 +3,9 @@
 /**
 # Function Reflection
 
-'#typeof' on a function yields 'Swag.TypeInfoFunc'. Its parameter entries are
-'TypeValue' records, and 'returnType' is 'null' for a function with no return
-value.
+'#typeof' on a function yields 'Swag.TypeInfoFunc'. Its 'TypeParameter' records expose
+parameter names, types and attributes. Use 'toValue()' to copy those fields into a
+'TypeValue'. 'returnType' is 'null' for a function with no return value.
 */
 
 func reflectedAdd(left: s32, right: s32)->s32

@@ -31,8 +31,19 @@ ui_PreviewPageLimit % premières pages sur %
 ui_Bookmarks Signets
 ui_Continuous Continu
 ui_SinglePage Page par page
+ui_Presentation Présentation PDF
+ui_LeavePresentation Quitter la présentation PDF
 ui_OnePage    1 page
 ui_Pages      % pages
+ui_PageGeometry Géométrie de la page
+ui_GeometryPage Page
+ui_DisplayedSize Dimensions affichées
+ui_Subject Sujet
+ui_Keywords Mots-clés
+ui_Creator Logiciel source
+ui_Producer Producteur PDF
+ui_Created Créé le
+ui_LastSaved Enregistré le
 
 err_NoPage le document PDF ne contient aucune page
 ui_NoTextLayer Les pages sont des images sans couche de texte : leurs mots ne peuvent pas être recherchés

@@ -15,6 +15,16 @@ struct MimeData
     textPlain: Array!{String}
     #[Serialization.NoSerialize]
     hasOmittedRepresentation: bool
+    #[Serialization.NoSerialize]
+    hasRasterRepresentation: bool
+    #[Serialization.NoSerialize]
+    hasHtmlRepresentation: bool
+    #[Serialization.NoSerialize]
+    png: String
+    #[Serialization.NoSerialize]
+    jpeg: String
+    #[Serialization.NoSerialize]
+    html: String
 }
 
 impl Serialization.ISerialize for MimeData
@@ -28,7 +38,24 @@ impl Serialization.ISerialize for MimeData
     {
         if decoder is NotebookDecoder as json
         {
-            .hasOmittedRepresentation = not json.serializer.objectHasOnlyProperties(["text/plain"])
+            .hasOmittedRepresentation = not json.serializer.objectHasOnlyProperties(["text/plain", "image/png", "image/jpeg", "text/html"])
+            if let source = try json.serializer.objectPropertySource("image/png")
+            {
+                .hasRasterRepresentation = true
+                .png = readStoredRaster(source)
+            }
+
+            if let source = try json.serializer.objectPropertySource("image/jpeg")
+            {
+                .hasRasterRepresentation = true
+                .jpeg = readStoredRaster(source)
+            }
+
+            if let source = try json.serializer.objectPropertySource("text/html")
+            {
+                .hasHtmlRepresentation = true
+                .html = readMimeText(source, CellTextLimit)
+            }
         }
     }
 }
@@ -54,6 +81,32 @@ struct Cell
     executionCount: String
     source:         Array!{String}
     outputs:        Array!{StoredOutput}
+    #[Serialization.NoSerialize]
+    attachments: String
+}
+
+impl Serialization.ISerialize for Cell
+{
+    mtd impl read(_: Serialization.IDecoder)->bool fail                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool fail                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
+
+    mtd impl postRead(_: maybe *void, decoder: Serialization.IDecoder) fail
+    {
+        if .cellType != "markdown"
+        {
+            return
+        }
+
+        if decoder is NotebookDecoder as json
+        {
+            if let source = try json.serializer.objectPropertySource("attachments")
+            {
+                .attachments = source
+            }
+        }
+    }
 }
 
 struct KernelMetadata
@@ -356,18 +409,19 @@ private func startsWithHeading(source: string)->bool
     return not headings.isEmpty() and headings[0].sourceOffset == 0
 }
 
-// Converts decoded notebook cells into a reader document. Rich output and all executable content
-// are deliberately represented as source notices; no kernel, widget, script, or resource runs.
+// Converts notebook cells to a reading document with bounded stored rasters and flat tables.
 func renderMarkdown(document: *const Document)->String
 {
-    let labels = texts()
-    var result: #returntype
+    let labels     = texts()
+    var result:  #returntype
+    var rasters: SavedRasterBudget
+    var tableBytes = 1024 * 1024_u64
     for cell, index in document.cells
     {
         let number = index + 1
         if cell.cellType == "markdown"
         {
-            let source = markdownSafe(boundedText(joinLines(cell.source).toString()).toString())
+            let source = markdownSafe(boundedText(joinLines(cell.source).toString()).toString(), cell.attachments, ref rasters)
             if not startsWithHeading(source.toString())
             {
                 result += Format.toString("## %\n\n", Format.toString(labels.ui_MarkdownCell, number))
@@ -388,6 +442,17 @@ func renderMarkdown(document: *const Document)->String
                                       fenced(source.toString()))
             for output in cell.outputs
             {
+                let mimeOutput = output.outputType == "display_data" or output.outputType == "execute_result"
+                var rich       = mimeOutput ? rasters.render(ref output.data, labels.ui_SavedRaster) : String{}
+                if mimeOutput and
+                   rich.isEmpty() and
+                   output.data.html.count and
+                   output.data.html.count <= tableBytes
+                {
+                    tableBytes -= output.data.html.count
+                    rich       = Markdown.tableFromHtml(output.data.html)
+                }
+
                 var plainText = joinLines(output.text)
                 if not plainText.count
                 {
@@ -396,7 +461,11 @@ func renderMarkdown(document: *const Document)->String
 
                 let plain = boundedText(plainText.toString())
                 let trace = boundedText(joinLines(output.traceback).toString())
-                if plain.count
+                if not rich.isEmpty()
+                {
+                    result += Format.toString("**%**\n\n%\n\n", labels.ui_Output, rich)
+                }
+                else if plain.count
                 {
                     result += Format.toString("**%**\n\n", labels.ui_Output)
                     result += fenced(plain.toString())
@@ -415,8 +484,8 @@ func renderMarkdown(document: *const Document)->String
                     result += Format.toString("**% · %**\n\n%\n\n", labels.ui_Error, output.errorName, fenced(error.toString()))
                 }
 
-                let mimeOutput = output.outputType == "display_data" or output.outputType == "execute_result"
                 if output.data.hasOmittedRepresentation or
+                   ((output.data.hasRasterRepresentation or output.data.hasHtmlRepresentation) and rich.isEmpty()) or
                    (not mimeOutput and
                     not plain.count and
                     not trace.count and

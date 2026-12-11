@@ -195,6 +195,8 @@ struct Strings
         edit_CopyingLoadedText:  string = "Copying only the loaded text."      // Notice before a partial selection reaches the clipboard.
         edit_LoadedByteRange:    string = "Bytes % – %"                         // First and last bytes of a loaded span, both included.
 
+        pdf_CopyLinkAddress: string = "Copy Link Address"     // Copy an authored PDF address without opening it.
+
         prop_Copy:             string = "Copy"                              // Copy the value of a property.
         prop_Paste:            string = "Paste"                             // Paste into a property.
         prop_NothingToPaste:   string = "Nothing to paste"                  // Why Paste cannot run: the clipboard holds no value for the field.

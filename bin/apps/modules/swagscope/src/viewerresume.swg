@@ -57,6 +57,19 @@ impl ViewerResumePoint
                 .progress = cast(f32, .page) / cast(f32, .pages - 1)
             }
 
+        case Viewers.Pptx.Panel as view:
+            if not view.presentation.fileVersion.size() or not view.view or view.slide >= view.presentation.slides.count
+            {
+                return false
+            }
+
+            .pages = view.presentation.slides.count
+            .page  = view.slide
+            if .pages > 1
+            {
+                .progress = cast(f32, .page) / cast(f32, .pages - 1)
+            }
+
         case Viewers.Comic.Panel as view:
             if view.book.fileIdentity.isEmpty() or
                view.activePage >= view.book.pages.count or

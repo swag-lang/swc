@@ -139,12 +139,12 @@ using Core, Gui, Viewers
 // First, even, default, and following-section page elements are selected independently.
 #test
 {
-    var entries: [10] ZipFixtureEntry
+    var entries: [11] ZipFixtureEntry
     entries[0].name = "word/document.xml"
-    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:pPr><w:sectPr><w:headerReference w:type="first" r:id="hFirst"/><w:headerReference w:type="even" r:id="hEven"/><w:headerReference w:type="default" r:id="hDefault"/><w:footerReference w:type="first" r:id="fFirst"/><w:footerReference w:type="even" r:id="fEven"/><w:footerReference w:type="default" r:id="fDefault"/><w:titlePg/></w:sectPr></w:pPr><w:r><w:t>First page</w:t><w:br w:type="page"/><w:t>Even page</w:t></w:r></w:p><w:p><w:r><w:t>Next section</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="hNext"/><w:footerReference w:type="default" r:id="fNext"/><w:pgNumType w:start="9"/></w:sectPr></w:body></w:document>""")
+    entries[0].plain.add("""<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body><w:p><w:pPr><w:sectPr><w:headerReference w:type="first" r:id="hFirst"/><w:headerReference w:type="even" r:id="hEven"/><w:headerReference w:type="default" r:id="hDefault"/><w:footerReference w:type="first" r:id="fFirst"/><w:footerReference w:type="even" r:id="fEven"/><w:footerReference w:type="default" r:id="fDefault"/><w:titlePg/></w:sectPr></w:pPr><w:r><w:t>First page</w:t><w:br w:type="page"/><w:t>Even page</w:t></w:r></w:p><w:p><w:r><w:t>Next section</w:t><w:br w:type="page"/><w:t>Next section second page</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="hNext"/><w:footerReference w:type="default" r:id="fNext"/><w:pgNumType w:start="9"/></w:sectPr></w:body></w:document>""")
     entries[0].packed = entries[0].plain
     entries[1].name   = "word/_rels/document.xml.rels"
-    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="hFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="hEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/><Relationship Id="hDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header3.xml"/><Relationship Id="fFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/><Relationship Id="fEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/><Relationship Id="fDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer3.xml"/><Relationship Id="hNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header4.xml"/><Relationship Id="fNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer4.xml"/></Relationships>""")
+    entries[1].plain.add("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="hFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header1.xml"/><Relationship Id="hEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header2.xml"/><Relationship Id="hDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header3.xml"/><Relationship Id="fFirst" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/><Relationship Id="fEven" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer2.xml"/><Relationship Id="fDefault" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer3.xml"/><Relationship Id="hNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="header4.xml"/><Relationship Id="fNext" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer4.xml"/><Relationship Id="settings" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="preferences.xml"/></Relationships>""")
     entries[1].packed = entries[1].plain
     let names: [8] string = ["word/header1.xml", "word/header2.xml", "word/header3.xml", "word/footer1.xml", "word/footer2.xml", "word/footer3.xml", "word/header4.xml", "word/footer4.xml"]
     let texts: [8] string = ["First header", "Even header", "Default header", "First page ", "Even page ", "Default page ", "Next section header", "Next section page "]
@@ -165,6 +165,10 @@ using Core, Gui, Viewers
         entries[index + 2].packed = entries[index + 2].plain
     }
 
+    entries[10].name = "word/preferences.xml"
+    entries[10].plain.add("""<w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:evenAndOddHeaders/></w:settings>""")
+    entries[10].packed = entries[10].plain
+
     let path = Gui.Testing.tempFilePath("scope-word-page-element-variants-", ".docx")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
@@ -179,6 +183,66 @@ using Core, Gui, Viewers
                  Utf8.contains(document.html, "<span style=\"text-align:center;\">Next section page </span><span style=\"text-align:right;\">9</span></p></footer>"),
                  document.html)
     Swag.require(not document.pageElementsSimplified)
+    Swag.require(Utf8.contains(document.html, "<span style=\"text-align:center;\">Even page </span><span style=\"text-align:right;\">10</span></p></footer>"), document.html)
+}
+
+// Missing section references inherit each preceding variant, including empty replacements.
+#test
+{
+    const Document  = """
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
+          <w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="header"/>
+            <w:footerReference w:type="default" r:id="old"/><w:footerReference w:type="first" r:id="first"/>
+            <w:footerReference w:type="even" r:id="even"/></w:sectPr></w:pPr>
+            <w:r><w:t>Opening</w:t><w:br w:type="page"/><w:t>Opening second page</w:t></w:r></w:p>
+          <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="new"/><w:titlePg/></w:sectPr></w:pPr>
+            <w:r><w:t>Linked cover</w:t><w:br w:type="page"/><w:t>Linked continuation</w:t></w:r></w:p>
+          <w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>Follow-on</w:t></w:r></w:p>
+          <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="empty"/></w:sectPr></w:pPr>
+            <w:r><w:t>Empty override</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Linked empty</w:t></w:r></w:p><w:sectPr/>
+        </w:body></w:document>"""
+    const Relations = """
+        <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+          <Relationship Id="header" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="heading.xml"/>
+          <Relationship Id="old" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="old.xml"/>
+          <Relationship Id="first" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="first.xml"/>
+          <Relationship Id="even" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="even.xml"/>
+          <Relationship Id="new" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="new.xml"/>
+          <Relationship Id="empty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="empty.xml"/>
+        </Relationships>"""
+    const Header    = """<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Running header</w:t></w:r></w:p></w:hdr>"""
+    const Empty     = """<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"""
+    let texts = ["Earlier default", "Inherited first", "Dormant even", "Nearest default"]
+    var footers: [4] String
+    for text, index in texts
+    {
+        footers[index] = Format.toString("""<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>%</w:t></w:r></w:p></w:ftr>""", text)
+    }
+
+    let entries: [8] StoredZipFile = [
+        {name: "word/document.xml",            bytes: cast([..] const u8, Document)},
+        {name: "word/_rels/document.xml.rels", bytes: cast([..] const u8, Relations)},
+        {name: "word/heading.xml",             bytes: cast([..] const u8, Header)},
+        {name: "word/empty.xml",               bytes: cast([..] const u8, Empty)},
+        {name: "word/old.xml",                 bytes: cast([..] const u8, footers[0].toString())},
+        {name: "word/first.xml",               bytes: cast([..] const u8, footers[1].toString())},
+        {name: "word/even.xml",                bytes: cast([..] const u8, footers[2].toString())},
+        {name: "word/new.xml",                 bytes: cast([..] const u8, footers[3].toString())}]
+
+    let path = Gui.Testing.tempFilePath("scope-word-linked-page-elements-", ".docx")
+    defer discard catch File.delete(path)
+    expect File.writeAllBytes(path, storedZipBytes(entries).toSlice())
+    let document = expect Docx.Document.load(path)
+    let html     = document.html.toString()
+    Swag.require(not document.pageElementsSimplified and not Utf8.contains(html, "Dormant even"), html)
+    Swag.require(Utf8.contains(html, "Opening second page</p></div><footer><p>Earlier default</p></footer>"), html)
+    Swag.require(Utf8.contains(html, "Linked cover</p></div><footer><p>Inherited first</p></footer>"), html)
+    Swag.require(Utf8.contains(html, "Linked continuation</p></div><footer><p>Nearest default</p></footer>"), html)
+    Swag.require(Utf8.contains(html, "Follow-on</p></div><footer><p>Nearest default</p></footer>"), html)
+    Swag.require(Utf8.contains(html, "<header><p>Running header</p></header><div class=\"docx-page-body\""), html)
+    let emptyAt = Utf8.indexOf(html, "Empty override")
+    Swag.require(emptyAt != Swag.U64.Max and not Utf8.contains(html[emptyAt to], "<footer>"), html)
 }
 
 // A damaged optional header does not prevent its body or valid footer from opening.

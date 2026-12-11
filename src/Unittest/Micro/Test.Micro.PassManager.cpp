@@ -20,6 +20,7 @@
 #include "Backend/Micro/Passes/Pass.PostRALoopHoist.h"
 #include "Backend/Micro/Passes/Pass.PostRALoopRotate.h"
 #include "Backend/Micro/Passes/Pass.VecLoopPromote.h"
+#include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Main/Stats.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
@@ -806,6 +807,23 @@ SWC_TEST_BEGIN(MicroVerify_AmcRegistersFollowTheirOperandRoles)
                     return Result::Error;
             }
         }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(MicroVerify_AcceptsSymbolicGlobalRelocations)
+{
+    auto* variable = Symbol::make<SymbolVariable>(ctx, nullptr, TokenRef::invalid(), ctx.idMgr().addIdentifier("global"), SymbolFlagsE::Typed);
+    for (const auto segment : {DataSegmentKind::GlobalZero, DataSegmentKind::GlobalInit})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegDataSegmentReloc(MicroReg::virtualIntReg(0), segment, 16, true, variable);
+        SWC_RESULT(verifyMicroFixture(builder));
+
+        builder.codeRelocations().front().kind = MicroRelocation::Kind::LocalFunctionAddress;
+        if (verifyMicroFixture(builder) != Result::Error)
+            return Result::Error;
+    }
     return Result::Continue;
 }
 SWC_TEST_END()

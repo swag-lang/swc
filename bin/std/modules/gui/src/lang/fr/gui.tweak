@@ -175,6 +175,8 @@ edit_SelectedLoadedText Seul le texte chargé est sélectionné.
 edit_CopyingLoadedText Copie du texte chargé uniquement.
 edit_LoadedByteRange Octets % – %
 
+pdf_CopyLinkAddress Copier l’adresse du lien
+
 prop_Copy             Copier
 prop_Paste            Coller
 prop_NothingToPaste   Rien à coller

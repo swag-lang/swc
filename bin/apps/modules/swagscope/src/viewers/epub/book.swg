@@ -254,6 +254,8 @@ struct BookMetadata
     date:      String     // The first date, as the package writes it.
 }
 
+alias ReportOpenProgress = func||(Viewer.LoadingProgress)
+
 // An EPUB package extracted to a bounded disposable folder for the HTML reader.
 struct Book
 {
@@ -263,6 +265,7 @@ struct Book
     footnotes:                FootnoteCatalog
     metadata:                 BookMetadata
     coverFallback:            CoverFallback
+    calibreRasterCover:       bool
     renditionLayout:          RenditionLayout          = .Reflowable
     pageProgressionDirection: PageProgressionDirection = .Default
     renditionSpread:          RenditionSpread          = .Auto
@@ -280,13 +283,24 @@ impl Book
     }
 
     // Reads the package's declared document order, then extracts its safe local resources.
-    func load(fileName: string)->Book fail
+    // The opening task can stop between resources. An empty book indicates cancellation.
+    func load(fileName: string, report: maybe ReportOpenProgress = null)->Book fail
     {
         var result: #returntype
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        if report
+        {
+            report({phase: .IndexingDocument})
+        }
+
         let archive = try Archive.Zip.load(fileName)
         if archive.uncompressedSize > 512 * 1024 * 1024_u64
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         var index = try readBookPackage(fileName, ref archive)
@@ -299,6 +313,11 @@ impl Book
         let spine = result.chapters.toSlice()
         for chapter, sourceChapter in spine
         {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
             let entry = archive.tryFindEntry(chapter.path)
             if not entry
             {
@@ -320,11 +339,14 @@ impl Book
             }
 
             let bytes = try Archive.Zip.loadEntry(fileName, sourceEntry)
-            if sourceChapter == 0 and
-               bytes.count <= CoverDocumentLimit and
-               isSvgCoverDocument(cast(string, bytes.toSlice()))
+            if sourceChapter == 0 and bytes.count <= CoverDocumentLimit
             {
-                result.coverFallback = loadCoverFallback(fileName, index.coverPath, result.metadata.title, ref archive)
+                let source = cast(string, bytes.toSlice())
+                result.calibreRasterCover = chapter.renditionLayout == .Reflowable and isCalibreRasterCover(source)
+                if not result.calibreRasterCover and isSvgCoverDocument(source)
+                {
+                    result.coverFallback = loadCoverFallback(fileName, index.coverPath, result.metadata.title, ref archive)
+                }
             }
 
             if hasViewport
@@ -345,7 +367,17 @@ impl Book
 
         for ref chapter in result.chapters where chapter.mediaOverlayPath.count
         {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
             chapter.mediaOverlay = try readMediaOverlay(fileName, ref archive, chapter.mediaOverlayPath.toString(), chapter.path.toString())
+        }
+
+        if Swag.isCancelled()
+        {
+            return {}
         }
 
         let navigationPath = index.navPath.isEmpty() ? index.ncxPath.toString() : index.navPath.toString()
@@ -361,10 +393,23 @@ impl Book
             result.navigation.bind(result.chapters.toSlice())
         }
 
-        result.root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
-        try Directory.create(result.root)
+        if report
+        {
+            report({phase: .ExtractingResources, percent: 0})
+        }
+
+        let root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swagscope-epub-%", Guid64.random()))
+        try Directory.create(root)
+        result.root = #move root
+        var completed = 0_u64
+        var percent   = 0_s32
         for ref entry in archive.entries where not entry.isDirectory
         {
+            if Swag.isCancelled()
+            {
+                return {}
+            }
+
             let safe = try requiredPath("", entry.path)
             if safe != entry.path
             {
@@ -375,6 +420,22 @@ impl Book
             let parent = unwrap Path.directoryName(output)
             try Directory.create(parent, recurse: true)
             try Archive.Zip.extractEntry(fileName, entry, output)
+            completed += entry.uncompressedSize
+            if report
+            {
+                // Every valid package contains a nonempty mimetype entry.
+                let current = cast(s32, completed * 100 / archive.uncompressedSize)
+                if current != percent
+                {
+                    percent = current
+                    report({phase: .ExtractingResources, percent})
+                }
+            }
+        }
+
+        if Swag.isCancelled()
+        {
+            return {}
         }
 
         return result
@@ -416,8 +477,10 @@ private func readBookPackage(fileName: string, archive: *const Archive.Zip)->Pac
 {
     const EpubMimeType = "application/epub+zip"
     let mimetype = try requiredEntry(archive, "mimetype")
-    if mimetype.isTar or mimetype.isGzip or
-       mimetype.uncompressedSize != EpubMimeType.count or mimetype.compressedSize > 256
+    if mimetype.isTar or
+       mimetype.isGzip or
+       mimetype.uncompressedSize != EpubMimeType.count or
+       mimetype.compressedSize > 256
     {
         fail Errors.InvalidFormatError{texts().err_Invalid}
     }

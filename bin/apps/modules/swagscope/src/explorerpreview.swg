@@ -69,6 +69,7 @@ struct ExplorerPreview
     mediaFile:       String     // First track for a folder that represents an album.
     archivePath:     String
     archiveBudget:   Viewers.Archive.PreviewBudget
+    archiveVersion:  File.Version
     archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
     linkTarget:      String
@@ -145,7 +146,7 @@ impl ExplorerPreview
 
         if not .archivePath.isEmpty() and .entry.isLink()
         {
-            .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange)
+            .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange, .archiveVersion)
             return
         }
 
@@ -218,7 +219,7 @@ impl ExplorerPreview
             }
 
             let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool)
+            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool, .archiveVersion)
             .temporary     = temporary
             file           = .temporary
         }

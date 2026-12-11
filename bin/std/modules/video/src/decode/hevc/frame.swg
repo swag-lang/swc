@@ -305,20 +305,19 @@ impl Frame
         }
     }
 
-    // Replicates the top and bottom edges of a plane into its padding.
+    // Replicates the bottom edge and, when it was not published earlier, the top edge.
     //
-    // The side padding of every row is written by [[extendRows]] as the rows complete; this
-    // finishes the picture by copying the first and last rows upward and downward.
-    mtd extendBorders()
+    // The side padding of every row is written by [[extendRows]] as the rows complete.
+    mtd extendBorders(includeTop = true)
     {
-        .extendPlaneBorders(.luma.storage(), .strideLuma, .height)
+        .extendPlaneBorders(.luma.storage(), .strideLuma, .height, includeTop)
         if not .chromaWidth
         {
             return
         }
 
-        .extendPlaneBorders(.chromaB.storage(), .strideChroma, .chromaHeight)
-        .extendPlaneBorders(.chromaR.storage(), .strideChroma, .chromaHeight)
+        .extendPlaneBorders(.chromaB.storage(), .strideChroma, .chromaHeight, includeTop)
+        .extendPlaneBorders(.chromaR.storage(), .strideChroma, .chromaHeight, includeTop)
     }
 
     private mtd const extendPlaneRows(plane: [*] u16, stride: u64, width, height, firstRow, lastRow: u32)
@@ -344,16 +343,15 @@ impl Frame
         }
     }
 
-    private mtd const extendPlaneBorders(plane: [*] u16, stride: u64, height: u32)
+    private mtd const extendPlaneBorders(plane: [*] u16, stride: u64, height: u32, includeTop: bool)
     {
-        let rowBytes = stride * #sizeof(u16)
-        let top      = plane + cast(u64, FramePadding) * stride
-        for offset in FramePadding
+        if includeTop
         {
-            Memory.copy(plane + cast(u64, offset) * stride, top, rowBytes)
+            .extendPlaneTop(plane, stride)
         }
 
-        let bottom = plane + cast(u64, (height + FramePadding - 1)) * stride
+        let rowBytes = stride * #sizeof(u16)
+        let bottom   = plane + cast(u64, (height + FramePadding - 1)) * stride
         for offset in FramePadding
         {
             Memory.copy(bottom + cast(u64, (offset + 1)) * stride, bottom, rowBytes)

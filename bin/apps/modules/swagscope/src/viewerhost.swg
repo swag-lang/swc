@@ -17,6 +17,7 @@ struct ViewerSession
     searchBounds:        maybe Viewer.SearchMatchBounds
     clearSearch:         maybe Viewer.ClearSearch
     collectMatches:      maybe Viewer.CollectSearchMatches
+    reportRegexSearch:   maybe Viewer.ReportRegexSearch
     filterSearch:        maybe Viewer.ApplySearchFilter
     describeSearch:      maybe Viewer.DescribeSearch
     prepareSearch:       maybe Viewer.PrepareSearch
@@ -480,6 +481,7 @@ impl Viewer.Host for ViewerPluginHost
         .session.searchBounds       = api.matchBounds
         .session.clearSearch        = api.clear
         .session.collectMatches     = api.collectMatches
+        .session.reportRegexSearch  = api.reportRegexSearch
         .session.filterSearch       = api.filter
         .session.describeSearch     = api.describe
         .session.prepareSearch      = api.prepare

@@ -708,6 +708,7 @@ impl ViewerWorkspace
 
     mtd suspendScene(capturePreview = true)
     {
+        discard .primary.endPdfPresentation()
         // Retiring viewers briefly report an empty document. Keep that state out of the caption.
         .sceneCaptionPending = .scene() != null
         .focusOnGrid         = false

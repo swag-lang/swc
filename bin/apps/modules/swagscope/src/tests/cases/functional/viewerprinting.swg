@@ -213,3 +213,110 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
     Swag.require(crop.pixelColor(0, 0) == full.pixelColor(38, 40))
     Swag.require(crop.pixelColor(0, 0) != crop.pixelColor(79, 31))
 }
+
+// Print the complete deck or drawing from its authored page model, regardless of the visible slide.
+#test
+{
+    for fixture in ["viewer.geometry.pptx", "viewer.shapes.odg"]
+    {
+        var host: Testing.HeadlessHost
+        let window = framedViewerWindow(ref host, scopeTestDataPath(fixture), false)
+        defer host.shutdown()
+        completeQueuedViewerFile(ref host, window)
+        let panel = expect cast(*Viewers.Pptx.Panel, window.currentView)
+        panel.showSlide(1)
+        Swag.require(panel.slide == 1)
+        requirePrintPreviewRange(ref host)
+        Swag.require(panel.slide == 1)
+    }
+}
+
+#test
+{
+    var deck = Viewers.Pptx.Presentation{width: 240, height: 120}
+    deck.slides.add({background: "263746"})
+    deck.slides.add({background: "81AC8E"})
+    deck.hiddenSlides.add({background: "A02160", hidden: true})
+    var source = Viewers.Pptx.PrintPages.capture(ref deck)
+    deck = {}
+
+    let pages: Gui.Print.IPageSource = ref source
+    Swag.require(pages.pageCount() == 2)
+    let size = expect pages.pageSize(1)
+    Swag.require(size.x == 180 and size.y == 90)
+    let first = expect pages.renderPage(0, 1, {0, 0, size.x, size.y})
+    let last  = expect pages.renderPage(1, 2, {5, 10, 40, 30})
+    Swag.require(first.width == 180 and first.height == 90 and last.width == 80 and last.height == 60)
+    Swag.require(first.pixelColor(90, 45) == Color.fromRgb(38, 55, 70))
+    Swag.require(last.pixelColor(40, 30) == Color.fromRgb(129, 172, 142))
+}
+
+// Print looks beyond the viewport in a real Word or Writer document.
+#test
+{
+    var word = String.from(#raw """
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+""")
+    var writer: String
+    for row in 100
+    {
+        word   += Format.toString("<w:p><w:r><w:t>Word paragraph %</w:t></w:r></w:p>", row + 1)
+        writer += Format.toString("<text:p>Writer paragraph %</text:p>", row + 1)
+    }
+
+    word += "</w:body></w:document>"
+    const Types = #raw """
+<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+</Types>
+"""
+    let bytes = storedZipBytes([{name: "[Content_Types].xml", bytes: cast([..] const u8, Types)},
+                                {name: "word/document.xml", bytes: word.toSlice()}])
+    let docx = Testing.tempFilePath("scope-print-word-", ".docx")
+    defer discard catch File.delete(docx)
+    discard expect File.writeAllBytes(docx, bytes.toSlice())
+    let odt = odtTestPackage(writer)
+    defer discard catch File.delete(odt)
+
+    for fixture, index in [docx.toString(), odt.toString()]
+    {
+        var host: Testing.HeadlessHost
+        let window = framedViewerWindow(ref host, fixture, false, width: 640, height: 480)
+        defer host.shutdown()
+        Swag.require(window.choices[window.activeChoiceIndex].key == (index == 0 ? "docx" : "odt"))
+        requirePrintPreviewRange(ref host)
+    }
+}
+
+// Print follows the local document the HTML reader is displaying.
+#test
+{
+    let initial = Testing.tempFilePath("scope-print-html-link-", ".html")
+    let target  = Testing.tempFilePath("scope-print-html-page-", ".html")
+    defer discard catch File.delete(initial)
+    defer discard catch File.delete(target)
+
+    let link = unwrap Path.fileName(target)
+    discard expect File.writeAllText(initial, Format.toString(#raw "<a href='%' >Read the article</a>", link))
+    var article = String.from("<article>")
+    for row in 100
+    {
+        article += Format.toString("<p>Article paragraph %</p>", row + 1)
+    }
+
+    article += "</article>"
+    discard expect File.writeAllText(target, article)
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, initial, false, width: 720, height: 540)
+    defer host.shutdown()
+    let panel = expect cast(*Viewers.Html.Panel, window.currentView)
+    Swag.require(panel.view.findText("Read the article"))
+    var bounds: Math.Rectangle
+    Swag.require(panel.view.searchMatchRect(ref bounds))
+    panel.view.clearSearch()
+    host.click(bounds.center())
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(Path.equals(panel.view.sourceFileName(), target))
+    requirePrintPreviewRange(ref host)
+}

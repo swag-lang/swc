@@ -5,6 +5,12 @@ ui_Cues    % sous-titres
 ui_GoToCue Aller au sous-titre
 ui_GoToCueNumber Aller au sous-titre %
 ui_CopyCue Copier le sous-titre
+ui_InspectCue Inspecter le sous-titre…
+ui_CueDetailsHeader Sous-titre % · %–%
+ui_CueReadingSpeed Vitesse de lecture · %{f2} caractères/s
+ui_CueReadingCount Points de code Unicode · % en %{f3} s, hors caractères de contrôle.
+ui_CueIdentifier Identifiant d’origine
+ui_CueSettings Réglages de minutage d’origine
 ui_CopySelectedCues Copier les sous-titres sélectionnés
 ui_SelectCuesHint Maj+clic ou Maj+↑/↓ sélectionne une plage; Ctrl+Maj+C la copie.
 ui_CopyDialogue Copier les dialogues

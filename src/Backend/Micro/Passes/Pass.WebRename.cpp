@@ -67,20 +67,46 @@ namespace
         }
     }
 
-    // The renaming only ever splits float webs, so a function without a virtual float register
-    // is left as it is.
-    bool hasVirtualFloatReg(const MicroPassContext& context)
+    bool endsForwardingRegion(MicroInstrOpcode op)
     {
-        const auto& operands = *context.operands;
+        const auto flags = MicroInstr::info(op).flags;
+        return op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction);
+    }
+
+    std::optional<MemoryLocation> doubleStoreLocation(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        if (inst.op != MicroInstrOpcode::LoadMemReg || ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isVirtualFloat())
+            return std::nullopt;
+        return MemoryLocation{ops[0].reg, ops[3].valueU64};
+    }
+
+    std::optional<MemoryLocation> doubleLoadLocation(const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        if ((inst.op != MicroInstrOpcode::LoadRegMem && inst.op != MicroInstrOpcode::OpBinaryRegMem) || ops[2].opBits != MicroOpBits::B64)
+            return std::nullopt;
+        return MemoryLocation{ops[1].reg, ops[inst.op == MicroInstrOpcode::LoadRegMem ? 3 : 4].valueU64};
+    }
+
+    // A syntactic match only makes the SSA lookup worthwhile. The pass still
+    // checks the reaching definitions before renaming a register.
+    bool mayForwardStoredDouble(const MicroPassContext& context)
+    {
+        std::unordered_set<MemoryLocation, MemoryLocationHash> stores;
         for (const MicroInstr& inst : context.instructions->view())
         {
-            const auto* ops = inst.ops(operands);
-            if (!ops)
-                continue;
-            const auto modes = MicroInstr::info(inst.op).resolvedRegModes(ops);
-            for (size_t i = 0; i < modes.size(); ++i)
+            if (endsForwardingRegion(inst.op))
             {
-                if (modes[i] != MicroInstrRegMode::None && ops[i].reg.isVirtualFloat())
+                stores.clear();
+                continue;
+            }
+
+            const auto* ops = inst.ops(*context.operands);
+            if (const auto store = doubleStoreLocation(inst, ops))
+                stores.insert(*store);
+            else if (!stores.empty())
+            {
+                const auto load = doubleLoadLocation(inst, ops);
+                if (load && stores.contains(*load))
                     return true;
             }
         }
@@ -95,9 +121,7 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
     if (context.instructions->count() == 0)
         return Result::Continue;
 
-    // A candidate is the stored source of a float store, so without a virtual float register
-    // there is none: the SSA state and the scan below would find nothing.
-    if (!hasVirtualFloatReg(context))
+    if (!mayForwardStoredDouble(context))
         return Result::Continue;
 
     std::optional<MicroSsaState> local;
@@ -119,23 +143,21 @@ Result MicroWebRenamePass::run(MicroPassContext& context)
     FlatKeySet candidates;
     for (auto it = context.instructions->view().begin(); it != context.instructions->view().end(); ++it)
     {
-        const auto flags = MicroInstr::info(it->op).flags;
-        if (it->op == MicroInstrOpcode::Label || flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
+        if (endsForwardingRegion(it->op))
         {
             storedValues.clear();
             continue;
         }
         const auto* ops = it->ops(*context.operands);
-        if (it->op == MicroInstrOpcode::LoadMemReg && ops[2].opBits == MicroOpBits::B64 && ops[1].reg.isVirtualFloat())
+        if (const auto store = doubleStoreLocation(*it, ops))
         {
             const uint32_t valueId = ssa->reachingValueId(ops[1].reg, it.current);
             if (valueId != MicroSsaState::K_INVALID_VALUE)
-                storedValues.insert_or_assign({ops[0].reg, ops[3].valueU64}, StoredValue{ops[1].reg, valueId});
+                storedValues.insert_or_assign(*store, StoredValue{ops[1].reg, valueId});
         }
-        else if ((it->op == MicroInstrOpcode::LoadRegMem || it->op == MicroInstrOpcode::OpBinaryRegMem) && ops[2].opBits == MicroOpBits::B64)
+        else if (const auto load = doubleLoadLocation(*it, ops))
         {
-            const uint64_t offset = ops[it->op == MicroInstrOpcode::LoadRegMem ? 3 : 4].valueU64;
-            const auto     stored = storedValues.find({ops[1].reg, offset});
+            const auto stored = storedValues.find(*load);
             if (stored != storedValues.end() && ssa->reachingValueId(stored->second.source, it.current) != stored->second.value)
                 candidates.insert(stored->second.source.packed);
         }

@@ -26,6 +26,15 @@ internal struct ViewerTextBookmarkFile
     bookmarks: Array!{Viewers.PlainText.Bookmark}
 }
 
+// Borrows the presenting view until the window exits presentation or retires the view.
+struct PdfPresentation
+{
+    view:          maybe *Viewers.PdfDocument.Panel
+    layout:        PdfPageLayout
+    reading:       PdfReadingPosition
+    wasFullScreen: bool
+}
+
 // Returns the application window that hosts `view`.
 func maybeViewerWindowFor(view: *Wnd)->maybe *ViewerWindow
 {
@@ -240,6 +249,7 @@ struct ViewerWindow
     fullScreenWasMaximized:    bool
     fullScreenRestorePosition: Math.Rectangle
     fullScreenRestoreFlags:    SurfaceFlags
+    pdfPresentation:          PdfPresentation
 
     // The viewer's commands float over the foot of the document while the pointer moves, and
     // leave once it rests; the search floats at the top while it is asked for.
@@ -585,10 +595,24 @@ impl IWnd for ViewerWindow
                 return
             }
 
-            switch .fileWatch.poll(.currentFile)
+            var text: maybe *Viewers.PlainText.Panel
+            if .currentView is Viewers.PlainText.Panel as view
             {
+                text = view
+            }
+
+            let log = text?.canFollowLog() orelse false
+            switch .fileWatch.poll(.currentFile, verifyAppend: log)
+            {
+            case .Appended:
+                let tail    = text?.followsLogTail() orelse false
+                let version = .fileWatch.candidate.version
+                .reloadCurrentFile()
+                .readingState.logAppendVersion = tail ? version : File.Version{}
+
             case .Modified, .Grew, .Shrank, .Replaced, .Restored:
                 .reloadCurrentFile()
+
             default:
                 break
             }
@@ -681,6 +705,7 @@ impl IWnd for ViewerWindow
         .showPointer()
         if .fullScreen and .isWorkspacePrimary()
         {
+            .pdfPresentation = {}
             .setFullScreen(false)
         }
 
@@ -1527,6 +1552,103 @@ impl ViewerWindow
         }
     }
 
+    mtd canPresentPdf(view: *Wnd)->bool
+    {
+        if .currentView != view
+        {
+            return false
+        }
+
+        let workspace = .workspace
+        if not workspace
+        {
+            return true
+        }
+
+        let scene = workspace.scene()
+        return workspace.activeDocument() == me and
+               (not scene or scene.maximized or (scene.views.count == 1 and not workspace.isTiled()))
+    }
+
+    mtd presentsPdf(view: *Wnd)->bool
+    {
+        let root = .workspace?.primary orelse me
+        return root.pdfPresentation.view == view
+    }
+
+    mtd togglePdfPresentation(view: *Viewers.PdfDocument.Panel)->bool
+    {
+        let root = .workspace?.primary orelse me
+        if root.pdfPresentation.view == view
+        {
+            return root.endPdfPresentation()
+        }
+
+        if root.pdfPresentation.view or not .canPresentPdf(view) or not view.pdfView.pageCount()
+        {
+            return false
+        }
+
+        let pdf  = view.pdfView
+        let page = pdf.pageIndex
+        root.pdfPresentation = {view, layout: pdf.pageLayout, reading: pdf.readingPosition(), wasFullScreen: root.fullScreen}
+        root.setFullScreen(true)
+        pdf.setPageLayout(.Single)
+        pdf.zoomToFit()
+        pdf.showPage(page)
+        pdf.setFocus()
+        return true
+    }
+
+    // Leaves the PDF's presentation, including when the window was already full-screen.
+    mtd endPdfPresentation()->bool
+    {
+        let root = .workspace?.primary orelse me
+        let saved = root.pdfPresentation
+        if not saved.view
+        {
+            return false
+        }
+
+        if saved.wasFullScreen
+        {
+            root.pdfPresentation = {}
+            restorePdfPresentation(saved)
+        }
+        else
+        {
+            root.setFullScreen(false)
+        }
+
+        return true
+    }
+
+    // Drops the borrowed pointer before a closing view starts to release its resources.
+    mtd retirePdfPresentation(view: *Wnd)
+    {
+        let root = .workspace?.primary orelse me
+        if root.pdfPresentation.view != view
+        {
+            return
+        }
+
+        let wasFullScreen = root.pdfPresentation.wasFullScreen
+        root.pdfPresentation = {}
+        if not wasFullScreen and not root.isPendingDestroy
+        {
+            root.setFullScreen(false)
+        }
+    }
+
+    private func restorePdfPresentation(saved: PdfPresentation)
+    {
+        if let view = saved.view
+        {
+            view.pdfView.setPageLayout(saved.layout)
+            discard view.pdfView.restoreReadingPosition(saved.reading)
+        }
+    }
+
     // Enters or leaves a borderless monitor-sized presentation without losing the reader's
     // previous window placement or maximized state.
     mtd setFullScreen(enabled: bool)
@@ -1541,6 +1663,12 @@ impl ViewerWindow
         if .fullScreen == enabled
         {
             return
+        }
+
+        let stoppedPdf = enabled ? PdfPresentation{} : .pdfPresentation
+        if not enabled
+        {
+            .pdfPresentation = {}
         }
 
         let surface = unwrap .surface
@@ -1595,6 +1723,8 @@ impl ViewerWindow
             .applyLayout()
             .layoutFloatingParts()
         }
+
+        restorePdfPresentation(stoppedPdf)
     }
 
     // Updates a document's chrome for the presentation of its shared window.

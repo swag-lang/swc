@@ -620,6 +620,22 @@ impl Theme
         .res.icons.restoreLostTextures()
     }
 
+    // Sets up document fonts and light paper defaults for a renderer with no window.
+    internal mtd setupDocumentFonts(renderer: IRenderer)
+    {
+        .setupDocumentFonts(renderer.fontCache())
+    }
+
+    // Sets up document fonts without creating a graphics surface to measure text.
+    internal mtd setupDocumentFonts(fonts: *FontCache)
+    {
+        .fonts = fonts
+        .setLight()
+        var resources: Resources.Bundle
+        registerDefaultThemeResources(ref resources)
+        .setupDefaultFonts(ref resources)
+    }
+
     // Loads the default typefaces and builds the default font families, resolving each
     // font resource through `resources` so a disk folder can override the embedded ones.
     //

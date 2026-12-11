@@ -19,14 +19,18 @@ using Core, Gui, Pixel
     completeExplorer(ref host, explorer)
     window.applyLayout()
 
-    let header = explorer.archiveHeader
+    let header  = explorer.archiveHeader
+    let archive = Viewers.Archive.texts()
     Swag.require(explorer.mode == .Details and header.isVisible())
+    Swag.require(header.items.count == 6)
     Swag.require(header.itemAt(0).name.text == appStrings().explore_Name)
-    Swag.require(header.itemAt(1).name.text == appStrings().explore_Compression and not header.itemAt(1).isClickable)
-    Swag.require(header.itemAt(2).name.text == appStrings().explore_Size)
+    Swag.require(header.itemAt(1).name.text == archive.ui_ColPackedBytes and not header.itemAt(1).isClickable)
+    Swag.require(header.itemAt(2).name.text == archive.ui_ColRawBytes and header.itemAt(2).isClickable)
     Swag.require(header.itemAt(3).name.text == appStrings().explore_Modified)
+    Swag.require(header.itemAt(4).name.text == archive.ui_ColMethod and not header.itemAt(4).isClickable)
+    Swag.require(header.itemAt(5).name.text == archive.ui_Permissions and not header.itemAt(5).isClickable)
     Swag.require(header.surfaceRect().x == explorer.grid.surfaceRect().x)
-    let lastColumnRight = header.itemPositionAt(3) + header.itemWidthAt(3)
+    let lastColumnRight = header.itemPositionAt(5) + header.itemWidthAt(5)
     Swag.require(lastColumnRight == explorer.grid.clientRect().width - ExplorerGrid.CellInset)
 
     header.sigColumnClicked.call(cast(*Wnd, header), 2_u32)

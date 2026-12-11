@@ -224,12 +224,31 @@ struct HtmlDocument
     nodes:         Array!{HtmlNode}
     attributePool: Array!{HtmlAttribute}
     classPool:     Array!{HtmlRange}
+    inlineSvgs:    HashTable!{u32, HtmlRange}
     sourceText:    String
     builtText:     String
 }
 
 impl HtmlDocument
 {
+    // Collect the raw text of one style element in document order.
+    mtd const appendInlineStyleSheet(node: u32, sheet: *HtmlStyleSheet, origin: HtmlStyleSource = {})->bool
+    {
+        var css: String
+        for child in .children(node) where .constNode(child).kind == .Text
+        {
+            css += .textOf(child)
+        }
+
+        if css.isEmpty()
+        {
+            return false
+        }
+
+        sheet.parse(css.toString(), origin: origin)
+        return true
+    }
+
     // Resolves an element name to its interned tag.
     //
     // The names are grouped by length first: a `switch` over strings tests its cases in order, so
@@ -557,6 +576,7 @@ impl HtmlDocument
         .nodes.clear()
         .attributePool.clear()
         .classPool.clear()
+        .inlineSvgs.clear()
         .sourceText.clear()
         .builtText.clear()
         var root: HtmlNode
@@ -581,6 +601,22 @@ impl HtmlDocument
     // Returns the run a stretch of source occupies, which is the common case: text the document
     // spells the way it is stored.
     func sourceRange(start, count: u64)->HtmlRange => HtmlRange{cast(u32, start), cast(u32, count)}
+
+    // Keeps a bounded, complete SVG token range for the vector parser without copying its bytes.
+    mtd recordInlineSvg(element: u32, end: u64)
+    {
+        let start = .nodes[element].sourceOffset
+        if end - start <= 128 * 1024
+        {
+            .inlineSvgs.add(element, HtmlDocument.sourceRange(start, end - start))
+        }
+    }
+
+    mtd const inlineSvg(element: u32)->string
+    {
+        let range = .inlineSvgs.tryFind(element)
+        return range ? .text(range.value) : ""
+    }
 
     // Copies text the source does not spell — a folded name, a decoded run — and returns where it
     // landed. A run built this way is addressed by offset, so a slice read back from it is

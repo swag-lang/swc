@@ -88,6 +88,9 @@ const BACKGROUND_MASK      = 0x00F0
 const FILE_SHARE_READ   = 0x00000001
 const FILE_SHARE_WRITE  = 0x00000002
 const FILE_SHARE_DELETE = 0x00000004
+const DELETE = 0x00010000_u32
+const FILE_RENAME_FLAG_REPLACE_IF_EXISTS = 0x00000001_u32
+const FILE_RENAME_FLAG_POSIX_SEMANTICS   = 0x00000002_u32
 
 const FILE_ATTRIBUTE_READONLY              = 0x00000001
 const FILE_ATTRIBUTE_HIDDEN                = 0x00000002
@@ -389,6 +392,18 @@ enum FILE_INFO_BY_HANDLE_CLASS
     FileBasicInfo    = 0
     FileStandardInfo = 1
     FileIdInfo       = 18
+    FileRenameInfoEx = 22
+}
+
+struct FILE_RENAME_INFO
+{
+    public
+    {
+        Flags:          DWORD
+        RootDirectory:  HANDLE
+        FileNameLength: DWORD
+        FileName:       [1] WCHAR
+    }
 }
 
 struct FILE_BASIC_INFO
@@ -806,6 +821,7 @@ internal namespace Win32Priv
         func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD
         func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD)->BOOL
         func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD)->BOOL
+        func SetFileInformationByHandle(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD)->BOOL
         func GetFileSize(hFile: HANDLE, lpFileSizeHigh: LPDWORD)->DWORD
         func GetFileSizeEx(hFile: HANDLE, lpFileSize: *LARGE_INTEGER)->BOOL
         func SetEndOfFile(hFile: HANDLE)->BOOL
@@ -1611,6 +1627,14 @@ internal namespace Win32Priv
     func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD) fail
     {
         if not Win32Priv.GetFileInformationByHandleEx(hFile, fileInformationClass, lpFileInformation, dwBufferSize)
+        {
+            try failWinError(GetLastError())
+        }
+    }
+
+    func SetFileInformationByHandle(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD) fail
+    {
+        if not Win32Priv.SetFileInformationByHandle(hFile, fileInformationClass, lpFileInformation, dwBufferSize)
         {
             try failWinError(GetLastError())
         }

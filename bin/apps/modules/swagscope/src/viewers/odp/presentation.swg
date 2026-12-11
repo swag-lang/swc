@@ -135,16 +135,18 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
 
 private struct Reader
 {
-    fileName:       string = ""
-    archive:        maybe *const Archive.Zip
-    late styles:    *const Styles
-    width:          f32    = 960
-    height:         f32    = 720
-    encodedBytes:   u64
-    textBytes:      u64
-    textPreview:    bool
-    backdrop:       Package.ImageBackdrop
-    backdropBounds: Math.Rectangle
+    fileName:         string = ""
+    archive:          maybe *const Archive.Zip
+    late styles:      *const Styles
+    width:            f32    = 960
+    height:           f32    = 720
+    encodedBytes:     u64
+    textBytes:        u64
+    textPreview:      bool
+    slideNumber:      u64
+    decimalNumbering: bool   = true
+    backdrop:         Package.ImageBackdrop
+    backdropBounds:   Math.Rectangle
 }
 
 private impl Reader
@@ -185,7 +187,7 @@ private impl Reader
         return luminance / 16 < 0.179 ? "FFFFFF" : "000000"
     }
 
-    mtd shape(source: string, group: GroupTransform)->Pptx.SlideShape fail
+    mtd shape(source: string, group: GroupTransform, masterPageNumber: bool)->Pptx.SlideShape fail
     {
         var result: Pptx.SlideShape
         var scan = Package.Scanner.create(source)
@@ -196,19 +198,15 @@ private impl Reader
         }
 
         let isPath = root.isElement("path")
-        result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
+        result.hidden = (not masterPageNumber and root.attribute("placeholder") == "true") or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
-        let x      = Odf.canvasPoints(root.attribute("x") orelse "0pt")
-        let y      = Odf.canvasPoints(root.attribute("y") orelse "0pt")
-        let width  = Odf.canvasPoints(root.attribute("width") orelse "")
-        let height = Odf.canvasPoints(root.attribute("height") orelse "")
-        result.positioned = x.valid and
-                            y.valid and
-                            width.valid and
-                            height.valid and
-                            width.value > 0 and
-                            height.value > 0
-        result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+        let x           = Odf.canvasPoints(root.attribute("x") orelse "0pt")
+        let y           = Odf.canvasPoints(root.attribute("y") orelse "0pt")
+        let width       = Odf.canvasPoints(root.attribute("width") orelse "")
+        let height      = Odf.canvasPoints(root.attribute("height") orelse "")
+        let validBounds = x.valid and y.valid and width.valid and height.valid
+        result.positioned = validBounds and width.value > 0 and height.value > 0
+        result.bounds     = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -272,16 +270,16 @@ private impl Reader
 
         let textStyle = .styles.typography.lookup(root.attribute("text-style-name") orelse "", .Paragraph)
         textStyle.applyRun(ref base)
-        result.fontSize    = base.size * 50
-        result.textColor   = base.color
-        result.fill        = paint.fillEnabled == .Off ? String{} : paint.fill
-        result.line        = paint.lineEnabled == .Off ? String{} : paint.line
-        result.lineWidth   = paint.lineWidth
-        result.inset       = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
-        result.centered    = paint.centered == .On
-        result.bottomed    = paint.bottomed == .On
-        result.textAlign   = paint.textAlign
-        result.unsupported = result.unsupported or paint.limited
+        result.fontSize  = base.size * 50
+        result.textColor = base.color
+        result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
+        result.line      = paint.lineEnabled == .Off ? String{} : paint.line
+        result.lineWidth = paint.lineWidth
+        result.inset     = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
+        result.centered  = paint.centered == .On
+        result.bottomed  = paint.bottomed == .On
+        result.textAlign = paint.textAlign
+        var presetLine = false
         if root.isElement("custom-shape")
         {
             var kind:  String
@@ -290,8 +288,22 @@ private impl Reader
             {
                 if token.kind == .Start and token.isElement("enhanced-geometry")
                 {
-                    kind = token.attribute("type") orelse ""
+                    kind       = token.attribute("type") orelse ""
+                    presetLine = kind == "mso-spt32" and
+                                 token.attribute("viewBox") == "0 0 21600 21600" and
+                                 token.attribute("enhanced-path") == "M 0 0 L 21600 21600 N" and
+                                 (token.attribute("mirror-horizontal") orelse "false") == "false" and
+                                 (token.attribute("mirror-vertical") orelse "false") == "false"
                 }
+            }
+
+            if presetLine and not result.unsupported
+            {
+                // Straight presets can have a zero extent along one axis.
+                result.positioned = validBounds and
+                                    width.value >= 0 and
+                                    height.value >= 0 and
+                                    (width.value > 0 or height.value > 0)
             }
 
             result.round            = kind == "round-rectangle" or kind == "round-rect"
@@ -390,7 +402,9 @@ private impl Reader
 
             if kind != "rectangle" and
                kind != "rect" and
+               kind != "ooxml-rect" and
                kind != "flowchart-process" and
+               not presetLine and
                not result.round and
                not result.roundFull and
                not result.ellipse and
@@ -474,18 +488,22 @@ private impl Reader
             result.unsupported = true
         }
 
+        // A single straight segment has no vertex where a rounded join could change the stroke.
+        result.unsupported = result.unsupported or paint.limited or (paint.roundedJoin == .On and not presetLine)
         let automatic = .automaticTextColor(ref result, group)
         if result.textColor == "auto"
         {
             result.textColor = automatic
         }
 
-        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic)
+        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering)
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
+        result.hidden      = result.hidden or (masterPageNumber and not text.hasPageNumber)
         var plainText = result.plainText
         plainText.trim()
+        result.unsupported = result.unsupported or (presetLine and not plainText.isEmpty())
         if result.unsupported and plainText.isEmpty()
         {
             result.html = texts().ui_ObjectOmitted
@@ -561,7 +579,7 @@ private impl Reader
                     inlineData.add(String{})
                     if paths.count > 8
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
 
@@ -606,7 +624,7 @@ private impl Reader
                     binaryData.append(byte)
                     if binaryData.count > 4 * 1024 * 1024
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
             }
@@ -628,29 +646,36 @@ private impl Reader
 
             if description.count > 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 
-        if isPath and not result.unsupported
+        if (isPath or (presetLine and result.line.count)) and not result.unsupported
         {
             if not .textPreview and result.positioned and plainText.isEmpty()
             {
                 let imageDescription = description.isEmpty() ? Pptx.texts().ui_ImageDescription : description.toString()
-                let rule  = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
-                let image = drawPathImage(root.attribute("svg:d") orelse "",
-                                          root.attribute("svg:viewBox") orelse "",
-                                          result.bounds,
-                                          result.fill.toString(),
-                                          result.line.toString(),
-                                          rule,
-                                          result.lineWidth,
-                                          imageDescription)
+                let rule             = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
+                let commands         = presetLine ? "M 0 0 L 1 1" : root.attribute("svg:d") orelse ""
+                let viewBox          = presetLine ? "0 0 1 1" : root.attribute("svg:viewBox") orelse ""
+                let image            = drawPathImage(commands,
+                                                     viewBox,
+                                                     result.bounds,
+                                                     presetLine ? "" : result.fill.toString(),
+                                                     result.line.toString(),
+                                                     rule,
+                                                     result.lineWidth,
+                                                     imageDescription)
                 if image.html.count
                 {
                     result.picture     = true
                     result.html        = image.html
                     result.pathPadding = image.padding
+                    if presetLine
+                    {
+                        result.html.replace("style=\"max-width", "style=\"display:block;max-width")
+                    }
+
                     result.fill.clear()
                     result.line.clear()
                 }
@@ -715,7 +740,7 @@ private impl Reader
         .textBytes += result.html.count
         if .textBytes > 32 * 1024 * 1024
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
 
         return result
@@ -788,7 +813,7 @@ private impl Reader
         page.fittedWithOmissions = true
     }
 
-    mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null)->Pptx.SlidePage fail
+    mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null, showPageNumber = false)->Pptx.SlidePage fail
     {
         var result: Pptx.SlidePage
         result.background = "FFFFFF"
@@ -797,14 +822,15 @@ private impl Reader
             try .applyBackground(ref result, paint)
         }
 
-        var scan       = Package.Scanner.create(source)
+        var scan             = Package.Scanner.create(source)
         var token:  Package.Token
-        var depth      = 0_u64
-        var skip       = Swag.U64.Max
-        var shapeAt    = Swag.U64.Max
-        var shapeDepth = Swag.U64.Max
+        var depth            = 0_u64
+        var skip             = Swag.U64.Max
+        var shapeAt          = Swag.U64.Max
+        var shapeDepth       = Swag.U64.Max
+        var masterPageNumber = false
         var groups: Array!{GroupTransform}
-        var notesAt    = Swag.U64.Max
+        var notesAt          = Swag.U64.Max
         while true
         {
             let at = scan.offset
@@ -888,7 +914,11 @@ private impl Reader
                                 token.isElement("line") or
                                 token.isElement("connector")
                         {
-                            if masterMode and (token.attribute("placeholder") == "true" or token.attribute("class") != null)
+                            let kind = token.attribute("class")
+                            masterPageNumber = masterMode and showPageNumber and kind == "page-number"
+                            if masterMode and
+                               not masterPageNumber and
+                               (token.attribute("placeholder") == "true" or kind != null)
                             {
                                 skip = depth
                             }
@@ -921,7 +951,7 @@ private impl Reader
                         .textBytes       += result.notesHtml.count
                         if .textBytes > 32 * 1024 * 1024
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
 
                         notesAt = Swag.U64.Max
@@ -932,7 +962,7 @@ private impl Reader
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
                     let group = groups.isEmpty() ? GroupTransform{supported: true} : groups[groups.count - 1]
-                    let shape = try .shape(source[shapeAt until scan.offset], group)
+                    let shape = try .shape(source[shapeAt until scan.offset], group, masterPageNumber)
                     if not groups.isEmpty()
                     {
                         if group.supported and shape.positioned
@@ -954,7 +984,7 @@ private impl Reader
                         result.omittedImages += shape.omittedImages
                         if result.shapes.count > 2048
                         {
-                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                            fail Errors.OverflowError{texts().err_TooLarge}
                         }
                     }
 
@@ -1065,12 +1095,12 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                     {
                         if result.slides.isEmpty()
                         {
-                            reader.width  = layout.value.x
-                            reader.height = layout.value.y
+                            reader.width  = layout.value.size.x
+                            reader.height = layout.value.size.y
                             result.width  = reader.width
                             result.height = reader.height
                         }
-                        else if Math.abs(layout.value.x - reader.width) > 0.01 or Math.abs(layout.value.y - reader.height) > 0.01
+                        else if Math.abs(layout.value.size.x - reader.width) > 0.01 or Math.abs(layout.value.size.y - reader.height) > 0.01
                         {
                             pageGeometryLimited = true
                         }
@@ -1111,6 +1141,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 page.simplified = page.simplified or
                                   pageGeometryLimited or
                                   paint.limited or
+                                  paint.roundedJoin == .On or
                                   (masterName.count > 0 and not master)
 
                 page.title = pageTitle.isEmpty() ? Format.toString(Pptx.texts().ui_Page, result.slides.count + 1) : pageTitle
@@ -1126,7 +1157,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 if page.shapes.count > 2048 or page.title.count > 4096
                 {
-                    fail Errors.UnsupportedFormatError{tooLarge}
+                    fail Errors.OverflowError{tooLarge}
                 }
 
                 result.omittedImages += page.omittedImages
@@ -1138,7 +1169,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
 
                 if result.slides.count > 200
                 {
-                    fail Errors.UnsupportedFormatError{tooLarge}
+                    fail Errors.OverflowError{tooLarge}
                 }
 
                 pageAt    = Swag.U64.Max
@@ -1213,7 +1244,7 @@ func loadFlatGraphics(fileName, invalid, tooLarge: string, textPreview = false)-
         let info = try File.info(fileName)
         if info.size > FlatLimit
         {
-            fail Errors.UnsupportedFormatError{tooLarge}
+            fail Errors.OverflowError{tooLarge}
         }
 
         content = try File.readAllText(fileName)
@@ -1313,14 +1344,16 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 hidden     = token.attribute("visibility") == "hidden"
                 masterName = token.attribute("master-page-name") orelse ""
                 pageStyle  = token.attribute("style-name") orelse ""
+                reader.decimalNumbering = true
                 if let master = styles.masters.tryFind(masterName)
                 {
                     if let layout = styles.layouts.tryFind(master.value.layout)
                     {
+                        reader.decimalNumbering = layout.value.decimalNumbering
                         if result.slides.isEmpty()
                         {
-                            reader.width  = layout.value.x
-                            reader.height = layout.value.y
+                            reader.width  = layout.value.size.x
+                            reader.height = layout.value.size.y
                             result.width  = reader.width
                             result.height = reader.height
                         }
@@ -1343,12 +1376,13 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 }
 
                 background.overlay(ref paint)
+                reader.slideNumber = result.slides.count + 1
                 var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
                 if master
                 {
                     if paint.showMaster != .Off
                     {
-                        let inherited = try reader.page(master.value.source, true)
+                        let inherited = try reader.page(master.value.source, true, showPageNumber: background.showPageNumber == .On)
                         page.shapes.insertAt(0, inherited.shapes.toSlice())
                         page.simplified    = page.simplified or inherited.simplified
                         page.omittedImages += inherited.omittedImages
@@ -1356,13 +1390,13 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                     if let layout = styles.layouts.tryFind(master.value.layout)
                     {
-                        knownPageSize   = Math.abs(layout.value.x - reader.width) <= 0.1 and Math.abs(layout.value.y - reader.height) <= 0.1
+                        knownPageSize   = Math.abs(layout.value.size.x - reader.width) <= 0.1 and Math.abs(layout.value.size.y - reader.height) <= 0.1
                         page.simplified = page.simplified or not knownPageSize
                     }
                 }
 
                 reader.preserveFittedCanvas(ref page, knownPageSize)
-                page.simplified = page.simplified or paint.limited
+                page.simplified = page.simplified or paint.limited or paint.roundedJoin == .On
                 if not masterName.isEmpty()
                 {
                     let master = styles.masters.tryFind(masterName)
@@ -1377,7 +1411,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 }
 
                 page.title = title
-                for shape in page.shapes where not shape.plainText.isEmpty()
+                for shape in page.shapes where not shape.plainText.isEmpty() and shape.placeholderKind != "page-number"
                 {
                     if shape.isTitle() or page.title.isEmpty()
                     {
@@ -1394,7 +1428,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                 if page.shapes.count > 2048 or page.title.count > 4096
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 result.omittedImages += page.omittedImages
@@ -1406,7 +1440,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                 if result.slides.count > 200
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 pageAt    = Swag.U64.Max

@@ -86,6 +86,56 @@ struct Texts
     rep_NotListed:   string = "% more entries not listed"                        // Written where a long list was cut.
     rep_Unknown:     string = "Unrecognized binary"                              // Format name of a file nothing claims.
     rep_UnknownDesc: string = "no reader recognized this file"                   // Summary of a file nothing claims.
+
+    sqlite_Header:           string = "Database header"
+    sqlite_PageSize:         string = "Page size"
+    sqlite_PageSizeInvalid:  string = "Invalid SQLite page size"
+    sqlite_WriteVersion:     string = "Write format version"
+    sqlite_ReadVersion:      string = "Read format version"
+    sqlite_Rollback:         string = "Rollback journal"
+    sqlite_Wal:              string = "Write-ahead log"
+    sqlite_UnknownCode:      string = "Unknown code"
+    sqlite_ReservedBytes:    string = "Reserved bytes per page"
+    sqlite_ChangeCounter:    string = "File change counter"
+    sqlite_DeclaredPages:    string = "Declared database pages"
+    sqlite_CountStale:       string = "The header page count is unset or stale."
+    sqlite_MissingPages:     string = "The declared database pages run past the end of the file."
+    sqlite_PhysicalPages:    string = "Whole pages in this file"
+    sqlite_PartialPage:      string = "The file does not contain a whole number of pages."
+    sqlite_FreelistHead:     string = "First freelist trunk"
+    sqlite_FreelistPages:    string = "Freelist pages"
+    sqlite_SchemaVersion:    string = "Schema version"
+    sqlite_SchemaFormat:     string = "Schema format"
+    sqlite_Encoding:         string = "Text encoding"
+    sqlite_UserVersion:      string = "User version"
+    sqlite_ApplicationId:    string = "Application ID"
+    sqlite_ValidFor:         string = "Version-valid-for"
+    sqlite_LibraryVersion:   string = "SQLite writer version"
+    sqlite_WalScope:         string = "Header reports WAL mode. Only the main database file is inspected."
+    sqlite_CatalogRoot:      string = "% · root page %"
+    sqlite_CatalogNoRoot:    string = "% · no root page"
+    sqlite_CatalogEncoding:  string = "Catalog inspection currently supports UTF-8."
+    sqlite_CatalogPartial:   string = "Partial catalog. Some pages or records could not be read within the supported bounds."
+
+    dicom_FileMeta:             string = "File Meta Information"                                  // DICOM group preceding the data set.
+    dicom_ImageProperties:      string = "Image properties"                                      // Group of DICOM pixel geometry and sample properties.
+    dicom_InvalidMeta:          string = "The file metadata stops at an invalid element."         // Warning after a malformed group 0002 element.
+    dicom_MissingSyntax:        string = "The file metadata gives no transfer syntax."             // Warning when data set encoding is unknown.
+    dicom_DataSetOutsideScope:  string = "Data set inspection is available for Explicit VR Little Endian." // Notice for other transfer syntaxes.
+    dicom_InspectionLimit:      string = "The DICOM inspection reached its size limit."            // Notice after a source or element count limit.
+    dicom_InspectionStopped:    string = "Data set inspection stops at this element."             // Notice for an element outside the supported layout.
+    dicom_UndefinedLength:      string = "Data set inspection stops at an element of undefined length." // Notice before nested content.
+    dicom_PixelPayload:         string = "Declared pixel payload"                                 // Detail naming the byte span, independent of image decoding.
+
+    xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
+    xps_PageNumber:            string = "Page %"     // One page's number in document order.
+    xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.
+    xps_InvalidPackage:        string = "The fixed-document package is damaged or uses unsupported markup."
+    xps_InvalidPage:           string = "This fixed page could not be read."
+    xps_InspectionLimit:       string = "Fixed-document inspection reached its size limit."
+    xps_OmittedPreview:        string = "This page uses drawing operations or resources outside the preview subset."
+    xps_PreviewLimit:          string = "Previews are limited to the first % pages."
+
     rep_Empty:       string = "empty file"                                       // Summary of a file with no bytes.
 
     pe_DosHeader:      string = "DOS header"                                             // Group of the leading DOS header.

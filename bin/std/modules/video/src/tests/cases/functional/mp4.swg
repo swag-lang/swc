@@ -226,6 +226,32 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     Swag.require(decoder.presentationEndTime == 300)
 }
 
+// Adjacent pictures have separate playback and media timestamps even when the file stores
+// their access units in a different order. A query also leaves the decoder where it was.
+#test
+{
+    var reader = expect Reader.open(videoFixturePath("ffmpeg-h264-pyramid.mp4"))
+    let first  = reader.frameDiagnostics(0)
+    let second = reader.frameDiagnostics(1)
+    let third  = reader.frameDiagnostics(2)
+    Swag.require(first.isValid() and second.isValid() and third.isValid())
+    Swag.require(first.playback.ticks == 0 and first.media.ticks == 1024 and first.syncSample == .Sync)
+    Swag.require(second.playback.ticks == 512 and second.media.ticks == 1536 and second.syncSample == .NonSync)
+    Swag.require(third.playback.ticks == 1024 and third.media.ticks == 2048 and third.syncSample == .NonSync)
+    Swag.require(second.playback.timescale == 12_800 and second.media.timescale == 12_800)
+    Swag.require(reader.frameTimestamp(1) == 0.04 and not reader.frameDiagnostics(reader.frameCount()).isValid())
+
+    var picture: Image
+    expect reader.decodeFrameInto(ref picture, 2)
+    let later = reader.frameDiagnostics(1)
+    Swag.require(later.playback.ticks == 512 and later.media.ticks == 1536 and later.syncSample == .NonSync)
+    Swag.require(picture.isValid())
+
+    var jpeg     = expect Reader.open(videoFixturePath("ffmpeg-mjpeg.mp4"))
+    let authored = jpeg.frameDiagnostics(0)
+    Swag.require(authored.isValid() and authored.syncSample == .Unavailable)
+}
+
 // A Motion JPEG MP4 written by the module reads back out of order and preserves the exact rate.
 #test
 {
@@ -287,11 +313,15 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     var defaults: Mp4.EncodeOptions
     let square = expect clip.encodeToBytes("square-pixels.mp4", defaults)
     Swag.require(mp4FindTag(square.toSlice(), "pasp") == square.count)
+    let squareReader = expect Reader.openMemory("square-pixels.mp4", square.toSlice())
+    let squareInfo   = squareReader.streamInfo()
+    Swag.require(squareInfo.sampleAspectWidth == 0 and squareInfo.sampleAspectHeight == 0)
+    Swag.require(squareReader.displayWidth() == 16 and squareReader.displayHeight() == 16)
 
     var options: Mp4.EncodeOptions
     options.pixelAspectWidth  = 16
     options.pixelAspectHeight = 15
-    let bytes = expect clip.encodeToBytes("anamorphic.mp4", options)
+    var bytes = expect clip.encodeToBytes("anamorphic.mp4", options)
     let raw   = bytes.toSlice()
     let tag   = mp4FindTag(raw, "pasp")
     Swag.require(tag < bytes.count and mp4ReadU32(raw, tag - 4) == 16)
@@ -300,7 +330,22 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     var reader = expect Reader.openMemory("anamorphic.mp4", raw)
     Swag.require(reader.width() == 16 and reader.height() == 16 and reader.frameCount() == 1)
     Swag.require(reader.displayWidth() == 17 and reader.displayHeight() == 16)
+    let info = reader.streamInfo()
+    Swag.require(info.sampleAspectWidth == 16 and info.sampleAspectHeight == 15)
     videoAssertGray((expect reader.decodeFrame(0)).pixelColor(8, 8), 96, tolerance: 8)
+    reader.close()
+
+    // When the declared spacing would overflow the supported display size, use the coded size.
+    for index in 4
+    {
+        bytes[tag + 4 + index] = 0xFF
+    }
+
+    bytes[tag + 11] = 1
+    let oversized     = expect Reader.openMemory("oversized-aspect.mp4", bytes.toSlice())
+    let oversizedInfo = oversized.streamInfo()
+    Swag.require(oversizedInfo.sampleAspectWidth == Swag.U32.Max and oversizedInfo.sampleAspectHeight == 1)
+    Swag.require(oversized.displayWidth() == 16 and oversized.displayHeight() == 16)
 
     var invalid = options
     invalid.pixelAspectHeight = 0

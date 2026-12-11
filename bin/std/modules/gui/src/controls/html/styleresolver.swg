@@ -351,7 +351,7 @@ impl HtmlStyleResolver
             style.display   = .TableCaption
             style.textAlign = .Center
 
-        case .Img, .Progress, .Embed, .Canvas, .Video, .Object, .IFrame:
+        case .Img, .Svg, .Progress, .Embed, .Canvas, .Video, .Object, .IFrame:
             style.display = .InlineBlock
 
         case .Button, .Select, .TextArea:
@@ -438,7 +438,7 @@ impl HtmlStyleResolver
              .Template, .Base, .Param, .Source, .Track:
             style.display = .None
 
-        case .Span, .Label, .Abbr, .Time, .Q, .Ruby, .Rt, .Rp, .NoScript, .Svg, .Br, .Wbr:
+        case .Span, .Label, .Abbr, .Time, .Q, .Ruby, .Rt, .Rp, .NoScript, .Br, .Wbr:
             style.display = .Inline
 
         default:

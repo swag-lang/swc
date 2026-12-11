@@ -35,6 +35,13 @@ struct Texts
     ui_FilterMarker:          string = "Cues ≥ %{f2} s"     // Marker shown in the reading header while filtering.
     ui_OverlapMarkerHint:     string = "Colored ruler bands group overlapping cues. Click the ruler to navigate."
     ui_Name:                  string = "Subtitles"
+
+    ui_InspectCue:       string = "Inspect Cue…"
+    ui_CueDetailsHeader: string = "Cue % · %–%"
+    ui_CueReadingSpeed:  string = "Reading speed · %{f2} characters/s"
+    ui_CueReadingCount:  string = "Unicode code points · % in %{f3} s, excluding controls."
+    ui_CueIdentifier:    string = "Authored identifier"
+    ui_CueSettings:      string = "Authored timing settings"
 }
 
 private const FrenchStringsName = "lang/fr/scope.subtitle.tweak"

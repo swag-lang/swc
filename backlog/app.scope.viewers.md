@@ -48,10 +48,13 @@ are separate product capabilities.
 
 - Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
   worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
-  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
-  still submit a raster of their visible viewport.
-- Next: use the application-defined page source for the remaining viewers and offer page ranges
-  with their own layout rules.
+  Workbook-authored print settings remain in app.scope.xlsx.028. PPTX and ODP slides and ODG pages
+  print at their authored size or fit to the selected paper, with ranges shared by preview and PDF
+  export. DOCX, ODT and the displayed HTML file reflow across the selected paper using inline
+  styles and embedded images. The shared PDF export stores raster pages. A local link followed in
+  HTML prints the file being viewed, with Reader View applied when enabled.
+- Next: paginate Markdown and the remaining reader formats. Qualify authored Word and Writer page
+  settings and bounded local resources and print styles for HTML.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086
@@ -64,6 +67,8 @@ are separate product capabilities.
   and Resume when the opened revision still matches. The HTML reader saves a logical text
   position for the original file across reflow. A local navigation target or a replacement
   with a different native version cannot inherit that position from the original file.
+  PPTX, ODP and ODG restore the current page across viewport changes and resume it for the same
+  file revision. A package changed during decoding cannot acquire a saved reading position.
   Other readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
@@ -76,7 +81,11 @@ are separate product capabilities.
   indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
   by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
   Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
-  image request cannot publish into the replacement viewer.
+  image request cannot publish into the replacement viewer. EPUB reports package indexing and
+  measures resource extraction in uncompressed bytes against the package total. Closing or
+  replacing the reader cancels between resources and retires its temporary folder. Comics
+  distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
+  turns after opening use the normal reader surface.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -88,9 +97,11 @@ are separate product capabilities.
 - Evidence: `ViewerFileWatch` uses native identity to detect replacement. A background probe
   distinguishes a regular file it cannot open for reading from a missing target. The current view
   remains usable through temporary loss of access, and polling reloads when the source returns.
-  An increase in size alone remains growth and does not establish an append.
-- Next: verify append-only growth from the previous source revision. Let viewers declare reload,
-  append-following, or labelled snapshot behavior.
+  For a local UTF-8 log up to 1 MiB, the watcher can verify growth against a SHA-256 of every
+  previous byte. Follow Log advances from the tail after a verified append. Scrolling away keeps
+  the reading position on reload. A rewrite with a larger size remains ordinary growth.
+- Next: let other viewers declare reload, append-following, or labelled snapshot behavior. Extend
+  following beyond the current log bound via a revision-aware streaming cursor.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -104,9 +115,10 @@ are separate product capabilities.
   length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
   regular file. It checks the opened revision before publishing the digest. Copy File Properties
   copies the exact byte size and available UTC timestamps for the opened file or the filesystem
-  item selected in Explorer's information sheet.
-- Next: make individual facts selectable in the sheet and link optional viewer properties and
-  warnings to the described content.
+  item selected in Explorer's information sheet. The size and last modification fields can also
+  be selected in the sheet with the pointer or arrow keys and copied as exact bytes or UTC time.
+- Next: extend individual selection to other facts and link viewer properties and warnings to
+  the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.
@@ -114,12 +126,13 @@ are separate product capabilities.
 
 ### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
-- Evidence: image, waveform, piano-roll, font-map, video-overlay, and hexadecimal surfaces paint
-  meaning without semantic children. The toolkit itself still has no accessibility bridge, so
-  keyboard focus alone cannot describe values, ranges, selection, or playback state.
-- Next: implement the model below through the toolkit bridge in platform.portability.048. Start
-  with hexadecimal navigation. Exercise focus, viewport movement, range selection, and copying
-  against a bounded test file.
+- Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
+  Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
+  values, characters, the caret and selection, and uses the grid's existing focus, selection and
+  copy operations. Native tests exercise those operations with a bounded file. Image, waveform,
+  piano-roll, font-map and video-overlay surfaces still need semantic models.
+- Next: expose the hexadecimal model through the platform bridge in platform.portability.048.
+  Add semantic models and corresponding keyboard fixtures for the other surfaces below.
 - Done when: each viewer has an accessibility fixture, all actions are keyboard reachable,
   focus order is stable, animation and playback state are announced without flooding, and the
   shipped platform bridge exposes the same model.
@@ -190,9 +203,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
   and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
   parser ran. The proof exercised bounded host reads, file and network denial, process creation
   denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
-  cancellation of one job while a sibling decoded. Scope has yet to use this worker path.
-- Next: implement the contract below for one raster decoder family in a disposable mode of the
-  same executable. Reuse it for desktop previews when the isolation tests pass.
+  cancellation of one job while a sibling decoded. Swag Scope Release for Linux x86-64 now has
+  a private QOI worker mode in the same executable. It accepts bounded byte-range replies and
+  publishes pixels only after checking the versioned result. Native integration tests exercise
+  that mode alongside the normal application startup.
+- Next: supervise this worker from Scope and opt a bounded QOI preview into the isolated route.
+  Verify cancellation and failure publication through the live reader.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and
@@ -247,7 +263,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
+- Evidence: coverless EPUB, DOCX, ODT and ODP can show decoded opening text in Explorer.
+  PPTX renders shapes and tables from the first visible slide at up to 320 pixels. It reads at
+  most eight candidate slide and optional XML parts after the manifest and keeps decoded opening
+  text as the fallback for pictures and unresolved theme or layout content.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
   package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
   drawing page when it contains text. These previews omit authored layout and images.
@@ -258,7 +277,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
   selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
   cancel old work, and a damaged PDF retains its opening actions and diagnostic.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render the authored first Office page, slide or sheet and reuse its page provider
+  model. Render more of the authored Office content and reuse its page provider
   for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
   page cannot represent the file.
 - Done when: every registered viewer either supplies a representative content image through its
@@ -274,10 +293,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
   with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
   occurrences on activation and cancels loading when the pane closes. The selected match
-  can expand up to 24 Unicode code points on each side on the same line and reports clipping.
+  can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add bounded configurable context, a whole-file overview, and an optional
-  matches-only projection over immutable source ranges.
+- Next: add a whole-file overview and an optional matches-only projection over immutable source
+  ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
@@ -291,9 +310,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
   Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
   1,025 filenames, with painting excluded. Text comparison shares the bounded matcher across
   the active side. It discards partial results at the work limit and maps accepted spans back
-  to their comparison row. Other viewer-owned searches still use separate paths.
+  to their comparison row. EPUB shares one bounded matcher across the requested book or chapter.
+  It accepts up to 512 pattern bytes and 16,384 expansion units, with 262,144 match steps,
+  8,192 stack entries, 8 MiB of source and 100,000 results. XHTML offsets remain stable and
+  a new query or cancellation discards unpublished results between chapter ticks.
 - Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
-  user's request through file I/O, engine shutdown, and status publication.
+  user's request through file I/O, engine shutdown, and status publication. Move EPUB chapter
+  acquisition and matching onto a worker.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
   cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
   and resource exhaustion has its own status.
@@ -307,10 +330,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
   GZIP have source ranges. A member of TAR.GZ has no independent packed range or checksum.
   A shared per-window pool covers archive siblings, nested previews and navigation history. It
   reserves at most 32 temporary files, 512 MiB of scratch and 1 GiB of estimated in-flight decode
-  work. Abandoned history branches release their reservations. RIFF, SCC and Binary report assets
-  use separate paths.
-- Next: expose the provenance through a virtual child-file contract with a parent identity.
-  Qualify the other container families and reuse TAR.GZ decoding across members.
+  work. Explorer reuses one indexed TAR.GZ revision of up to 16 MiB of expanded data within the
+  same scratch budget. Device identity and version guard reuse, and clearing caches invalidates
+  pending publication. Abandoned history branches release their reservations. Archive previews
+  carry the immediate parent's open-file revision, logical path, member metadata and route
+  budget into the information sheet and nested navigation. Preview extraction checks the listed
+  revision before using source ranges. RIFF, SCC and Binary report assets use separate paths.
+- Next: qualify the other container families and incremental TAR.GZ reads above the cache cap.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.
@@ -320,8 +346,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Evidence: the shared message distinguishes format errors, unsupported features and limits.
   The PDF loading worker now gives the foreground or embedded host a structured failure with its
-  category and decoder detail. The hexadecimal fallback remains available. Partial content in
-  PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
+  category and decoder detail. EPUB also reports structured failures, including its 512 MiB
+  unpacked package limit. Presentation and Draw readers distinguish legacy formats, damaged
+  content and explicit limits and retain the decoder detail. The failure surface keeps a direct
+  hexadecimal choice when several readers are available. Partial content in PDF, Office, RTF
+  and notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
@@ -346,8 +375,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
 Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
 Archive, which lists members without interpreting document or page order. Compound `.msg`,
-`.vsd` and `.mpp` reach the Binary OLE signature summary. DjVu, DICOM Part 10, DWG and binary DXF
-have generic Binary and Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
+`.vsd` and `.mpp` reach the Binary OLE signature summary. Binary recognizes DICOM Part 10,
+including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
+Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
 Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
 plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
@@ -358,18 +388,23 @@ preview. Leave message accounts, remote assets, active HTML and automatically op
 outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
-Qualify XPS and OpenXPS next with independently authored two-page packages whose ZIP order differs
-from their declared page order. Show page count, fit and navigation with authored page sizes,
-static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
-is available. Report missing local fonts, unsupported markup and external relationships at the
-affected page. Keep resources local and leave printing, signing and conversion outside the first
-reader. DjVu starts with inspection of single-page `DJVU` and bundled `DJVM` page order, dimension
-and chunk records. Generate original bitonal and continuous-tone pages for separate JB2 and IW44
-decoder qualification. Keep external files and indirect bundles outside the first slice.
+The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector
+fills. Their declared reading order reverses the physical ZIP member order. Archive opens by
+default. Binary shows authored page order and dimensions and previews supported filled polygons
+on the first two pages. It names omissions for individual pages and reports malformed or external
+relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
+when Unicode text is available. DjVu has a single-page JB2 fixture and a bundled DJVM fixture
+with that page followed by an IW44 color page. Native Hex tests cover dimensions, page order
+and chunk offsets, with decoding verified separately using DjVuLibre. Start with inspection of
+those records. Keep external files and indirect bundles outside the first slice.
 
-Use a synthetic DICOM Part 10 file with Explicit VR Little Endian, fictional UIDs and generated
-pixels. Inspect tags, value representations and offsets, and identify unsupported transfer
-syntaxes. A later image slice can qualify a single uncompressed grayscale frame and its windowing.
+Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
+Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
+the transfer syntax and selected explicit little-endian image tags with byte offsets. It reports
+the declared location and length of raw pixel data and retains readable metadata after truncation.
+The deflated input keeps its file metadata and a notice about the data set. An independent decoder
+verified identical pixels in both inputs. A later image slice can qualify the grayscale frame and
+its windowing.
 Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
@@ -377,17 +412,19 @@ For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place.
 for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
 `007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
 inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
-redistribution. Treat `.vsdx` as a separate OPC qualification with two named pages, authored
-order, simple labelled shapes and layers, and explicit omissions for unsupported shapes and linked
-resources. For Project, start with authored MSPDI XML containing saved tasks, hierarchy, dates,
-dependencies and a milestone. A read-only outline can expose those records without recalculating
-schedules. `.mpp` awaits a bounded compound reader and a redistributable specimen.
+redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
+and a layer. LibreOffice reads the labels in authored order and Scope exposes the package parts
+in Archive. A reader must report unsupported shapes and linked resources. The Project MSPDI XML
+fixture verifies searchable saved tasks, hierarchy, dates, dependencies and a milestone in Code.
+A read-only outline can expose those records without recalculating schedules. `.mpp` awaits a
+bounded compound reader and a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
-For CAD, qualify a generated ASCII R12 DXF with known extents and layers, `LINE`, `ARC`, `CIRCLE`
-and `TEXT` entities, and an unsupported entity. The first useful view would fit the model-space
-plan and expose layer and entity records, with a named omission for unsupported geometry. Leave
-binary DXF, DWG, external references, 3D and editing outside the initial slice.
+For CAD, the generated ASCII R12 DXF exposes 120 x 80 model-space bounds, layers, `LINE`, `ARC`,
+`CIRCLE`, `TEXT` and `SOLID` in Text. GDAL independently reports the five features and bounds.
+The first useful graphical view would fit the plan and expose layer and entity records, with a
+named omission for unsupported geometry. Leave binary DXF, DWG, external references, 3D and
+editing outside the initial slice.
 
 Record each fixture's exact variant, licence, source or generation method and checksum. Keep
 product parsing offline in Swag, and carry the byte limits and cancellation contract from
@@ -404,7 +441,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
 | Plain text | `.txt` | full, streamed | non-resident ranges | [app.scope.text.005](app.scope.text.md) |
-| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text | sections, keys, dialect diagnostics | [app.scope.config.002](app.scope.config.md) |
+| Key/value configuration | `.ini` `.cfg` `.conf` `.properties` `.env` | code and raw text, plus filtered section/key outline for explicit-section `.ini` | additional suffixes, dialects and richer section navigation | [app.scope.config.002](app.scope.config.md) |
 | Other encodings | UTF-16/32, Windows-1252 | full, detected and overridable | legacy encodings and diagnostics | [app.scope.text.004](app.scope.text.md) |
 | Source code | registered extensions, common build/config names, and shebang scripts | full, lexer coloring, explained detection, per-file persistent overrides | outline, folding, overview | [app.scope.code.001](app.scope.code.md), [app.scope.code.002](app.scope.code.md), [app.scope.code.003](app.scope.code.md) |
 | Markdown | `.md` `.markdown` | rendered and raw text with filterable heading outline | current-section tracking, synchronized source, resource diagnostics | [app.scope.markdown.001](app.scope.markdown.md) |
@@ -415,8 +452,8 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | YAML | `.yaml` `.yml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | TOML | `.toml` | Code with bounded table and key paths, typed values, exact source ranges and source fallback | collection expansion, arrays of tables, additional scalar forms, diagnostics and schemas | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
-| Log | `.log` | streamed text, jump to end | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
-| Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
+| Log | `.log` | streamed text, jump to end, recognized event and error jumps on bounded UTF-8 logs | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
+| Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts, authored WebVTT IDs and timing settings | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
 | Tabular text | `.csv` `.tsv` `.tab` | table up to 32 MiB with stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
 | PDF | `.pdf` | page rendering, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export | partial pages, facing pages, region/table selection, embedded-asset inventory | [app.scope.pdf.001](app.scope.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md) |
 | DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | authored section starts and page-number transitions, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |
@@ -431,7 +468,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
-| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, heading outline; active MIME content omitted | cell search, metadata and attachments | [app.scope.notebook.001](app.scope.notebook.md) |
+| Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, bounded PNG/JPEG outputs and direct Markdown attachments, flat saved tables, heading outline | cell search, metadata, complex saved tables and reference-style attachments | [app.scope.notebook.001](app.scope.notebook.md), [app.scope.notebook.003](app.scope.notebook.md) |
 | reStructuredText, AsciiDoc | `.rst` `.adoc` | text | — | — |
 
 #### Images
@@ -476,7 +513,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | AIFF and AIFF-C | `.aiff` `.aif` `.aifc` | generic routing | dedicated PCM and codec-qualified reading | [std.audio.021](std.audio.md) |
 | MP4 audio | `.m4a` | AAC elementary streams and AAC in video containers | standalone AAC-in-M4A playback and MP4 tags | [std.video.047](std.video.md), [std.audio.025](std.audio.md), [app.scope.audio.008](app.scope.audio.md) |
 | Video containers | `.mp4` `.mkv` `.webm` `.mov` `.avi` | AVI structure; others identified | ISO-BMFF and EBML trees | [app.scope.binary.011](app.scope.binary.md) |
-| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
+| Video playback | `.avi` `.mp4` `.m4v` `.mov` `.mkv` `.webm` | Motion JPEG, uncompressed AVI, H.264, H.265, MPEG-4 Part 2 plus VP8 and RV40 in supported Matroska/WebM paths; indexed MP4 frame rank, playback/raw PTS and authored sync status | professional transport/inspection; VP9 and AV1 | [app.scope.video.001](app.scope.video.md), [app.scope.video.002](app.scope.video.md), [std.video.010](std.video.md), [std.video.011](std.video.md) |
 | MIDI | `.mid` `.midi` | piano roll and structure | playback, event lanes, scalable timeline, optional score | [app.scope.midi.001](app.scope.midi.md), [app.scope.midi.014](app.scope.midi.md) |
 
 #### Binaries, containers, and developer artifacts
@@ -495,7 +532,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | TrueType fonts | `.ttf` `.ttc` | specimen, collection-face selector, and character map | glyph/metric/coverage inspection | [app.scope.font.002](app.scope.font.md), [app.scope.font.003](app.scope.font.md) |
 | CFF and web fonts | `.otf` `.woff` `.woff2` | CFF/CFF2 OpenType specimen; WOFF1 font engine | WOFF1 viewer routing; WOFF2 support | [std.truetype.002](std.truetype.md) |
 | Program databases | `.pdb` | signature | MSF streams and CodeView match | [app.scope.binary.014](app.scope.binary.md) |
-| Databases | `.sqlite` `.db` | signature | schema and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |
+| Databases | `.sqlite` `.db` | SQLite header facts and bounded schema object catalogue with source offsets | catalogue overflow/UTF-16, DDL and bounded table browse | [app.scope.binary.012](app.scope.binary.md) |
 | Certificates and keys | `.pem` `.der` `.crt` `.p12` | printable PEM as text; binary inspection otherwise | ASN.1 and X.509 decode | [app.scope.binary.013](app.scope.binary.md) |
 | Managed code | `.class` `.dex` | signature | bounded class and method inventory | [app.scope.binary.017](app.scope.binary.md) |
 | Crash dumps | `.dmp` | none | — | — |

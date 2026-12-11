@@ -178,6 +178,47 @@ interface ITimedDecoder
     mtd frameAtTime(seconds: f64)->u64
 }
 
+// A timestamp in a container clock. One tick is `1 / timescale` seconds.
+struct FrameTimestamp
+{
+    public
+    {
+        ticks:     s64     // Signed timestamp in the units of this clock.
+        timescale: u32     // Ticks per second, or zero when the clock is unavailable.
+    }
+}
+
+// The sync status recorded by a container for one picture.
+enum FrameSyncStatus
+{
+    Unavailable     // The reader has no source sync status for this picture.
+    NonSync         // The source sync-sample table omits this sample.
+    Sync            // The source sync-sample table includes this sample.
+}
+
+// Indexed timing for one presented picture, with its source clock and playback clock separate.
+struct FrameDiagnostics
+{
+    public
+    {
+        playback:   FrameTimestamp      // Presentation timestamp on the reader's playback timeline.
+        media:      FrameTimestamp      // Presentation timestamp on the original media track's clock.
+        syncSample: FrameSyncStatus     // Authored sync status for the picture.
+    }
+}
+
+impl FrameDiagnostics
+{
+    // Reports whether both presentation timestamps have known clocks.
+    mtd const isValid()->bool => .playback.timescale != 0 and .media.timescale != 0
+}
+
+// Optional read-only diagnostics for a decoder with immutable presentation and source indexes.
+internal interface IFrameDiagnostics
+{
+    mtd const frameDiagnostics(index: u64)->FrameDiagnostics
+}
+
 // Decodes the frames of a video stream without holding the stream in memory.
 //
 // A reader owns its source and its decoder instance. Frame `index` is zero-based; decoding
@@ -351,7 +392,7 @@ impl Reader
     func open(fileName: string, pictureOnly: bool = false)->Reader fail
     {
         var result: #returntype
-        result.source = try ByteSource.openFile(fileName, .ReadWrite)
+        result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
         try result.start(fileName, pictureOnly)
         return result
     }
@@ -519,6 +560,26 @@ impl Reader
 
         let rate = .frameRate()
         return cast(f64, index) * cast(f64, rate.denominator()) / cast(f64, rate.numerator())
+    }
+
+    // Returns indexed timing for one zero-based presentation rank, when the format preserves it.
+    //
+    // Outside the available index or with a format that has no diagnostics, [[Video.FrameDiagnostics.isValid]]
+    // returns false. Reading diagnostics uses the in-memory index and preserves the decoder position.
+    mtd const frameDiagnostics(index: u64)->FrameDiagnostics
+    {
+        if not .decoder or not .decoderType
+        {
+            return {}
+        }
+
+        let diagnostics = Swag.makeInterface((.decoder).buffer, .decoderType, IFrameDiagnostics)
+        if diagnostics
+        {
+            return diagnostics.frameDiagnostics(index)
+        }
+
+        return {}
     }
 
     // Returns the picture presented at `seconds`, or the frame count past the end.

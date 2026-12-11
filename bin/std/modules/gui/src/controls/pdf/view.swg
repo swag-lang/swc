@@ -53,6 +53,7 @@ struct PdfReadingPosition
         point:     Math.Point                     // Point of that page at the viewport's top-left corner, in displayed page points as [[Gui.Pdf.OutlineEntry.position]].
         zoomMode:  PdfZoomMode = .FitPage         // What the page was scaled to.
         zoom:      f32         = 1                // Scale in force when `zoomMode` is [[Gui.PdfZoomMode.Free]].
+        gapOffset: f32                            // Distance past the page's bottom in the gap before the next page, in logical units.
     }
 }
 
@@ -1171,10 +1172,10 @@ internal impl PdfView
     }
 
     // Uses the same displayed page geometry as text hit-testing, without indexing the text.
-    mtd localLinkAt(local: Math.Point)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
+    mtd linkAt(local: Math.Point, kind = Pdf.LinkTargetKind.Page)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
     {
         var result: #returntype
-        if .sigLocalLinkActivated.isEmpty() or not .canvas.clientRect().contains(local)
+        if (kind == .Page and .sigLocalLinkActivated.isEmpty()) or not .canvas.clientRect().contains(local)
         {
             return result
         }
@@ -1194,8 +1195,8 @@ internal impl PdfView
 
         // The Invisible, Hidden, and NoView flags also suppress the annotation's appearance.
         const HiddenFlags = 0x23_u32
-        for ref link, index in entry.page.links where link.kind == .Page and
-                                                      link.pageIndex < .pageSizes.count and
+        for ref link, index in entry.page.links where link.kind == kind and
+                                                      (kind != .Page or link.pageIndex < .pageSizes.count) and
                                                       not (link.flags & HiddenFlags) and
                                                       link.bounds.contains(hit.point)
         {
@@ -1552,7 +1553,7 @@ internal impl IWnd for PdfCanvas
             owner.scrollByWheel(evt.delta.y, evt.modifiers)
 
         case .DoubleClick where evt.button == .Left:
-            if evt.modifiers == .None and owner.localLinkAt(local).link
+            if evt.modifiers == .None and owner.linkAt(local).link
             {
                 return
             }
@@ -1579,7 +1580,7 @@ internal impl IWnd for PdfCanvas
             owner.linkPress = {}
             if evt.modifiers == .None
             {
-                let hit = owner.localLinkAt(local)
+                let hit = owner.linkAt(local)
                 if hit.link
                 {
                     owner.linkPress = {hit.pageIndex, hit.linkIndex, evt.surfacePos}
@@ -1635,7 +1636,7 @@ internal impl IWnd for PdfCanvas
 
             if not owner.isPanning
             {
-                if evt.modifiers == .None and owner.localLinkAt(local).link
+                if evt.modifiers == .None and owner.linkAt(local).link
                 {
                     .app().setFrameCursor(Cursor.from(.Hand))
                     return
@@ -1673,7 +1674,7 @@ internal impl IWnd for PdfCanvas
                evt.modifiers == .None and
                not .exceedsDragThreshold(press.point, evt.surfacePos)
             {
-                let hit = owner.localLinkAt(local)
+                let hit = owner.linkAt(local)
                 if hit.link and hit.pageIndex == press.pageIndex and hit.linkIndex == press.linkIndex
                 {
                     owner.clearSelection()
@@ -1871,6 +1872,20 @@ impl PdfView
     // Returns the dimensions of the page the viewport shows, in PDF points.
     mtd const pageSize()->Math.Point => .hasDocument ? .pageSizes[.pageIndex] : {}
 
+    // Returns the geometry of the page in view.
+    //
+    // As with [[Gui.Pdf.Reader.pageGeometry]], this reads page attributes without decoding page
+    // contents. With no open document, the query reports [[Core.Errors.BadParameterError]].
+    mtd currentPageGeometry()->Pdf.PageGeometry fail
+    {
+        if not .hasDocument
+        {
+            fail Errors.BadParameterError{"PDF view has no open document"}
+        }
+
+        return try .reader.pageGeometry(.pageIndex)
+    }
+
     // Selects how the document's pages are laid out, keeping the page the viewport shows.
     mtd setPageLayout(value: PdfPageLayout)
     {
@@ -1941,7 +1956,9 @@ impl PdfView
     //
     // Coordinates start at the page's top-left corner, after cropping and rotation, as in
     // [[Gui.Pdf.OutlineEntry.position]]. Out-of-range pages and non-finite coordinates are ignored.
-    mtd showPosition(index: u64, position: Math.Point)
+    mtd showPosition(index: u64, position: Math.Point) => .scrollToPagePoint(index, position, 0)
+
+    private mtd scrollToPagePoint(index: u64, position: Math.Point, gapOffset: f32)
     {
         if not .hasDocument or
            index >= .pageSizes.count or
@@ -1955,7 +1972,7 @@ impl PdfView
         let page  = .pageRect(index)
         let scale = .effectiveZoom()
         let point = Math.Point{Math.clamp(position.x, 0, .pageSizes[index].x), Math.clamp(position.y, 0, .pageSizes[index].y)}
-        .scroll.setScrollPos(page.x + point.x * scale - PageMargin, page.y + point.y * scale - PageMargin)
+        .scroll.setScrollPos(page.x + point.x * scale - PageMargin, page.y + point.y * scale + gapOffset - PageMargin)
         .updateCurrentPage()
         .invalidate()
     }
@@ -1964,7 +1981,8 @@ impl PdfView
     //
     // The place is a page and a point of it in displayed page points, so it stays the same place
     // whatever the window, the zoom, or the page layout become. The result is invalid while no
-    // document is open.
+    // document is open. A position between two continuous pages keeps the distance from the
+    // preceding page's bottom as well as the page point.
     mtd const readingPosition()->PdfReadingPosition
     {
         var result: #returntype
@@ -1981,6 +1999,11 @@ impl PdfView
         result.point     = {Math.clamp(corner.point.x, 0, size.x), Math.clamp(corner.point.y, 0, size.y)}
         result.zoomMode  = .zoomMode
         result.zoom      = .zoom
+        if .pageLayout == .Continuous and corner.pageIndex + 1 < .pageSizes.count
+        {
+            result.gapOffset = Math.clamp((corner.point.y - size.y) * .effectiveZoom(), 0, PageGap)
+        }
+
         return result
     }
 
@@ -2003,7 +2026,8 @@ impl PdfView
     //
     // Returns false without changing anything when the position is invalid, no document is
     // open, or the document has no such page. The page layout, selection, and search are kept.
-    // A successful restore cancels any pending scroll to a search hit.
+    // A successful restore cancels any pending scroll to a search hit. A position in a page
+    // gap returns to that gap in continuous layout and to the preceding page in single-page layout.
     //
     // ```swag
     // let place = view.readingPosition()
@@ -2016,6 +2040,7 @@ impl PdfView
            position.pageIndex >= .pageSizes.count or
            not Math.isFinite(position.point.x) or
            not Math.isFinite(position.point.y) or
+           not Math.isFinite(position.gapOffset) or
            position.zoomMode == .Free and
            not Math.isFinite(position.zoom)
         {
@@ -2032,7 +2057,11 @@ impl PdfView
             .applyZoom(position.zoom)
         }
 
-        .showPosition(position.pageIndex, position.point)
+        let inGap = .pageLayout == .Continuous and
+                    position.pageIndex + 1 < .pageSizes.count and
+                    position.point.y >= .pageSizes[position.pageIndex].y
+        let gap = inGap ? Math.clamp(position.gapOffset, 0, PageGap) : 0
+        .scrollToPagePoint(position.pageIndex, position.point, gap)
         return true
     }
 
@@ -2435,8 +2464,9 @@ impl PdfView
         return false
     }
 
-    internal const CtxCopy      = "Pdf.CtxCopy"
-    internal const CtxSelectAll = "Pdf.CtxSelectAll"
+    internal const CtxCopy        = "Pdf.CtxCopy"
+    internal const CtxSelectAll   = "Pdf.CtxSelectAll"
+    internal const CtxCopyAddress = "Pdf.CtxCopyAddress"
 
     // Starts extracting the document's text for search, once per document.
     internal mtd ensureDocumentText()
@@ -2471,10 +2501,27 @@ impl PdfView
         .invalidate()
     }
 
-    // Shows the reading context menu at `surfacePos`: copy and select all, with their keyboard shortcuts.
+    // Shows reading actions and offers the literal address when opened over a URI annotation.
     internal mtd showContextMenu(surfacePos: Math.Point)
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
+        var address: String
+        // The reader currently decodes page streams but may retain ciphertext in link strings.
+        if let link = .linkAt(.canvas.surfaceToLocal(surfacePos), .Uri).link where not .reader.parser.isEncrypted
+        {
+            let uri      = link.uri.toString()
+            let copyable = canCopyPdfUri(uri)
+            if copyable
+            {
+                // The modal menu can outlive the cached page from which the link came.
+                address = uri
+            }
+
+            menu.addNote(pdfUriPreview(uri))
+            menu.addItem(strings().pdf_CopyLinkAddress, CtxCopyAddress, disabled: not copyable)
+            menu.addSeparator()
+        }
+
         menu.addItem(strings().edit_Copy, CtxCopy, rightName: "Ctrl C", disabled: not .hasSelection())
         menu.addSeparator()
         menu.addItem(strings().edit_SelectAll, CtxSelectAll, rightName: "Ctrl A")
@@ -2482,8 +2529,53 @@ impl PdfView
         let picked = menu.doModal(surfacePos, .TopLeft, autoDestroy: true) orelse ""
         switch picked
         {
-        case CtxCopy:      discard .copySelection()
-        case CtxSelectAll: .selectAll()
+        case CtxCopy:        discard .copySelection()
+        case CtxSelectAll:   .selectAll()
+        case CtxCopyAddress: Clipboard.setString(address)
         }
     }
+}
+
+private func isPdfUriUnsafeByte(byte: u8)->bool => byte < '!' or byte > '~'
+
+private func canCopyPdfUri(uri: string)->bool
+{
+    if uri.count > 8192
+    {
+        return false
+    }
+
+    for byte in uri where isPdfUriUnsafeByte(byte)
+    {
+        return false
+    }
+
+    return true
+}
+
+private func pdfUriPreview(uri: string)->String
+{
+    const Limit = 88_u64
+    var result: #returntype
+    for byte in uri
+    {
+        let escaped = isPdfUriUnsafeByte(byte)
+        if result.count + (escaped ? 3 : 1) > Limit
+        {
+            result += "…"
+            return result
+        }
+
+        if escaped
+        {
+            result += '%'_u8
+            result += Format.toString("%{X02}", byte)
+        }
+        else
+        {
+            result += byte
+        }
+    }
+
+    return result
 }

@@ -2,6 +2,14 @@
 
 using Core, Pixel
 
+internal const HtmlReaderStyleSheet = """
+body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
+nav, aside, footer, form { display: none !important; }
+main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
+p, li, blockquote, pre { line-height: 1.6 !important; }
+img, video, table { max-width: 100% !important; }
+"""
+
 // Bytes read from disk per streaming step. One step consumes exactly one bounded chunk, so even a
 // fast machine presents a multi-megabyte document over several application frames.
 private const HtmlStreamChunkSize = 48 * 1024_u64
@@ -112,6 +120,7 @@ struct HtmlStyle
         codeFontSize:    u32  = 14        // Default size for monospaced text, in logical pixels.
         maxContentWidth: f32  = 0         // Reading measure imposed on a document that sets none; `0` follows the document.
         pageOwnsWidth:   bool = false     // Whether a document with its own stylesheet is left unconstrained by `maxContentWidth`.
+        fitPackagedSvg:  bool = false     // Fit a publication's inline SVG cover to the reading area and admit its bounded local raster.
         followTheme = true                // Whether default colors and the color scheme come from the GUI theme.
     }
 }
@@ -317,15 +326,42 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
     var target   = position.y
     switch evt.key
     {
-    case .Up where evt.modifiers == .None:                                target -= scroll.verticalScrollStep
-    case .Down where evt.modifiers == .None:                              target += scroll.verticalScrollStep
-    case .PageUp where evt.modifiers == .None:                            target -= page
-    case .PageDown where evt.modifiers == .None:                          target += page
-    case .Home where evt.modifiers == .None or evt.modifiers == .Control: target = 0
-    case .End where evt.modifiers == .None or evt.modifiers == .Control:  target = scroll.scrollableClientRect().height
-    case .Space where evt.modifiers == .None:                             target += page
-    case .Space where evt.modifiers == .Shift:                            target -= page
-    default: return false
+    case .Left, .Right where evt.modifiers == .None:
+        if scroll.flags.has(.DisableHorizontal) or scroll.scrollableClientRect().width <= viewport.width
+        {
+            return false
+        }
+
+        let delta = evt.key == .Left ? -scroll.horizontalScrollStep : scroll.horizontalScrollStep
+        scroll.setScrollPos(position.x + delta, position.y)
+        return true
+
+    case .Up where evt.modifiers == .None:
+        target -= scroll.verticalScrollStep
+
+    case .Down where evt.modifiers == .None:
+        target += scroll.verticalScrollStep
+
+    case .PageUp where evt.modifiers == .None:
+        target -= page
+
+    case .PageDown where evt.modifiers == .None:
+        target += page
+
+    case .Home where evt.modifiers == .None or evt.modifiers == .Control:
+        target = 0
+
+    case .End where evt.modifiers == .None or evt.modifiers == .Control:
+        target = scroll.scrollableClientRect().height
+
+    case .Space where evt.modifiers == .None:
+        target += page
+
+    case .Space where evt.modifiers == .Shift:
+        target -= page
+
+    default:
+        return false
     }
 
     scroll.setScrollPos(position.x, target)
@@ -334,34 +370,7 @@ internal func scrollDocumentWithKey(scroll: *ScrollWnd, evt: *KeyEvent)->bool
 
 internal impl HtmlView
 {
-    // Returns the colors a document inherits when it names none of its own.
-    mtd styleDefaults()->HtmlStyleDefaults
-    {
-        var result: #returntype
-        let colors = .themeColors()
-        result.text           = colors.label_Text
-        result.faintText      = colors.label_TextFaint
-        result.background     = colors.view_Bk
-        result.codeBackground = colors.edit_Bk
-        result.link           = colors.url_Text
-        result.border         = colors.edit_Border
-        result.selection      = colors.edit_SelectedBk
-        result.fontSize       = cast(f32, .documentStyle.bodyFontSize)
-        result.monoFontSize   = cast(f32, .documentStyle.codeFontSize)
-
-        // The `ch` unit is the advance of a zero in each face; the Cjk face keeps the half-em guess.
-        let theme = .theme()
-        for kind in 0 until 3
-        {
-            let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) :
-                       kind == cast(s32, HtmlFontFamilyKind.Serif) ? theme.createDefaultSerifFont(64) :
-                       theme.createDefaultFont(64)
-            let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
-            result.chRatios[kind] = zero / 64
-        }
-
-        return result
-    }
+    mtd styleDefaults()->HtmlStyleDefaults => htmlStyleDefaults(.theme(), .themeColors(), .documentStyle)
 
     // Reports whether the host palette reads as a dark one, which is the answer a document's
     // `prefers-color-scheme` query gets.
@@ -452,13 +461,11 @@ internal impl HtmlView
             return .Ready
         }
 
-        let viewport  = .viewportSize()
         let sourceTop = .layout.pages.isEmpty() ? 0 : .layout.pages[.pageIndex].top
         let previous  = .readingPosition()
         .horizontalPagination = false
         .paginationStatus     = .Ready
-        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
-        .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+        .placeFlowDocument()
         .scroll.setScrollPos(0, sourceTop)
         if previous.isValid()
         {
@@ -558,13 +565,7 @@ internal impl HtmlView
             // This reader sheet is appended after the page's sheets. It uses the same parsed DOM
             // and links, while giving semantic reading blocks a predictable measure and hiding
             // common page furniture. Scripts remain inert in both modes.
-            .sheet.parse("""
-body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
-nav, aside, footer, form { display: none !important; }
-main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
-p, li, blockquote, pre { line-height: 1.6 !important; }
-img, video, table { max-width: 100% !important; }
-""")
+            .sheet.parse(HtmlReaderStyleSheet)
             .readerStylesReady = true
         }
     }
@@ -593,6 +594,11 @@ img, video, table { max-width: 100% !important; }
     private mtd appendStyleSheets(node: u32)
     {
         let current = .document.constNode(node)
+        if current.tag == .Svg
+        {
+            return
+        }
+
         if current.kind == .Element
         {
             if current.tag == .Style
@@ -602,19 +608,11 @@ img, video, table { max-width: 100% !important; }
                     return
                 }
 
-                var css: String
-                for child in .document.children(node) where .document.constNode(child).kind == .Text
+                if .document.appendInlineStyleSheet(node, ref .sheet, .styleSource())
                 {
-                    css += .document.textOf(child)
+                    .parsedStyleNodes.add(node, true)
                 }
 
-                if css.isEmpty()
-                {
-                    return
-                }
-
-                .sheet.parse(css.toString(), origin: .styleSource())
-                .parsedStyleNodes.add(node, true)
                 return
             }
 
@@ -681,6 +679,13 @@ img, video, table { max-width: 100% !important; }
         .collectStyleSheets()
         .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement)
         .resolver.match.hoverNode = .hoverElement(.hovered)
+        let fitPackagedSvg = .documentStyle.fitPackagedSvg and not .localResourceRoot.isEmpty()
+        if .images.fitPackagedSvg != fitPackagedSvg
+        {
+            .images.clear()
+            .images.fitPackagedSvg = fitPackagedSvg
+        }
+
         .layout.build(ref .document, ref .resolver, .theme(), ref .images)
         .applyLayout()
         .placeDocument()
@@ -875,34 +880,48 @@ img, video, table { max-width: 100% !important; }
 
             .horizontalPagination = false
             .paginationStatus     = .Unsupported
-            if not .scroll.flags.has(.DisableHorizontal) or .scroll.flags.has(.HideBars)
-            {
-                .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
-            }
-
-            .scroll.setScrollSize(viewport.x, Math.max(.layout.documentHeight, viewport.y))
+            .placeFlowDocument()
             .scroll.setScrollPos(0, sourceTop)
             if previous.isValid()
             {
                 discard .restoreReadingPosition(previous)
             }
 
-            .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
-            .canvas.invalidate()
             return
         }
 
-        // The canvas is one viewport tall whatever the document measures, and the paint applies
-        // the scroll offset itself. A window as tall as the document would be a window of a
-        // quarter of a million pixels, which is not a shape the surface geometry is built for.
+        .placeFlowDocument()
+    }
+
+    private mtd placeFlowDocument()
+    {
+        if .scroll.flags.has(.DisableHorizontal) != .embedded or .scroll.flags.has(.HideBars)
+        {
+            if .embedded
+            {
+                .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+            }
+            else
+            {
+                .scroll.updateFlags(remove: .DisableHorizontal | .HideBars)
+            }
+        }
+
+        // Keep the canvas viewport-sized. The document's overflow changes the scroll extent,
+        // while line breaking and percentage lengths still use the viewport.
+        let viewport      = .viewportSize()
         let laidOutHeight = Math.max(.layout.documentHeight, viewport.y)
         let height        = .embedded ? viewport.y : (.virtualSource and .virtualHeight > 0 ? .virtualHeight : laidOutHeight)
-        .canvas.setPosition(Math.Rectangle{0, 0, viewport.x, viewport.y})
+        let width         = .embedded ? viewport.x : Math.max(.layout.documentWidth, viewport.x)
 
         // Updating the extent already clamps the viewport. Reapplying its position would
         // cancel an active glide every time streaming publishes another layout.
-        .scroll.setScrollSize(viewport.x, height)
-        .scroll.verticalScrollStep = Math.max(cast(f32, .documentStyle.bodyFontSize) * 3, 24)
+        .scroll.setScrollSize(width, height)
+        let display = .viewportSize()
+        .canvas.setPosition(Math.Rectangle{0, 0, display.x, display.y})
+        let step = Math.max(cast(f32, .documentStyle.bodyFontSize) * 3, 24)
+        .scroll.horizontalScrollStep = step
+        .scroll.verticalScrollStep   = step
         .canvas.invalidate()
     }
 
@@ -1066,7 +1085,7 @@ img, video, table { max-width: 100% !important; }
 
         // Rebuild already laid out this window. Only its virtual extent and origin changed;
         // neither needs a second text layout or a restart of the current scroll animation.
-        .scroll.setScrollSize(.viewportSize().x, .virtualHeight)
+        .scroll.setScrollSize(Math.max(.layout.documentWidth, .viewportSize().x), .virtualHeight)
         if requestedY < 0 or .scroll.scrollPosition().y != Math.round(targetY)
         {
             .scroll.setScrollPos(.scroll.scrollPosition().x, targetY)
@@ -1322,6 +1341,7 @@ img, video, table { max-width: 100% !important; }
         .searchStart = start
         .searchEnd   = start + text.count
         discard .scrollToNode(nodeIndex)
+        .revealSearchAcrossViewport()
         .canvas.invalidate()
         return true
     }
@@ -1442,12 +1462,15 @@ img, video, table { max-width: 100% !important; }
             return false
         }
 
-        // A node whose text lives in a line box is found more precisely through that line, so a
-        // match inside a long block scrolls to the line and not to the top of the block.
-        var top = .layout.constBox(box).rect.y
-        for item in .layout.constBox(box).items where item.node == node and item.visible
+        // Find the line a run or an inline fragment belongs to, rather than using the start of
+        // its containing block for navigation.
+        let rect = .layout.constBox(box).rect
+        var top  = rect.y
+        var left = rect.x
+        for item in .layout.constBox(box).items where item.node == node and (item.visible or item.kind == .OpenInline)
         {
-            top = item.y
+            top  = item.y
+            left = item.x
             break
         }
 
@@ -1498,7 +1521,14 @@ img, video, table { max-width: 100% !important; }
 
         let position = .scroll.scrollPosition()
         let origin   = .virtualSource ? .virtualOrigin : 0
-        .scroll.setScrollPos(position.x, Math.max(origin + top - clearance, 0))
+        let viewport = .viewportSize()
+        var x        = position.x
+        if useScrollMargin and (left < x or left >= x + viewport.x)
+        {
+            x = left
+        }
+
+        .scroll.setScrollPos(x, Math.max(origin + top - clearance, 0))
         .canvas.invalidate()
         return true
     }
@@ -1606,6 +1636,7 @@ img, video, table { max-width: 100% !important; }
                 .searchNode  = index
                 .searchStart = match
                 .searchEnd   = match + text.count
+                .revealSearchAcrossViewport()
                 .canvas.invalidate()
                 return true
             }
@@ -1684,12 +1715,41 @@ img, video, table { max-width: 100% !important; }
                 .searchNode  = cast(u32, index)
                 .searchStart = match
                 .searchEnd   = match + text.count
+                .revealSearchAcrossViewport()
                 .canvas.invalidate()
                 return true
             }
         }
 
         return false
+    }
+
+    private mtd revealSearchAcrossViewport()
+    {
+        let viewport = .viewportSize()
+        if .embedded or
+           .hasFixedViewport or
+           .horizontalPagination or
+           .layout.documentWidth <= viewport.x
+        {
+            return
+        }
+
+        var bounds: Math.Rectangle
+        if not .painter().searchMatchRect(ref bounds)
+        {
+            return
+        }
+
+        let position = .scroll.scrollPosition()
+        if bounds.x < 0 or bounds.width >= viewport.x
+        {
+            .scroll.setScrollPos(position.x + bounds.x, position.y)
+        }
+        else if bounds.right() > viewport.x
+        {
+            .scroll.setScrollPos(position.x + bounds.right() - viewport.x, position.y)
+        }
     }
 
     // Clears the current match when an embedding document starts another search.
@@ -1943,8 +2003,13 @@ img, video, table { max-width: 100% !important; }
         result.documentTransform    = .fixedViewportTransform()
         result.hasDocumentTransform = .hasFixedViewport
         result.scrollY              = .hasFixedViewport ? 0 : (.horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y - (.virtualSource ? .virtualOrigin : 0))
-        result.pageSlotX            = .horizontalPagination ? cast(f32, .pageIndex) * .viewportSize().x - .scroll.scrollPosition().x : 0
-        result.visible              = .scroll.view.paddedClientRect()
+        result.offsetX              = .hasFixedViewport ? 0 : -.scroll.scrollPosition().x
+        if .horizontalPagination
+        {
+            result.offsetX += cast(f32, .pageIndex) * .viewportSize().x
+        }
+
+        result.visible = .scroll.view.paddedClientRect()
         if .hasFixedViewport
         {
             result.visible = result.documentTransform.inverse().transformBounds(result.visible)
@@ -2148,7 +2213,7 @@ img, video, table { max-width: 100% !important; }
         .hasFixedViewport   = false
         .fixedViewportZoom  = 100
         .fixedResizePending = false
-        .scroll.updateFlags(.DisableHorizontal, remove: .HideBars)
+        .scroll.setScrollPos(0, .scroll.scrollPosition().y)
         .rebuild()
         .invalidate()
     }
@@ -2272,7 +2337,8 @@ img, video, table { max-width: 100% !important; }
                 return
             }
 
-            if target.virtualSource and
+            if newPosition.y != oldPosition.y and
+               target.virtualSource and
                target.virtualHeight > 0 and
                target.fileSize > target.virtualContentStart
             {

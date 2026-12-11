@@ -107,16 +107,24 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: the ISO-BMFF box tree, the Matroska EBML tree, and the track, codec, duration and
   resolution summaries are reported like any other structure.
 
-### app.scope.binary.012 — SQLite databases are only identified
+### app.scope.binary.012 — SQLite table records and remaining catalog layouts are not inspected
 
-- Evidence: `.db` and `.sqlite` match only the `SQLite format 3` signature; the schema and table
-  pages are not read. [DB Browser for SQLite](https://github.com/sqlitebrowser/sqlitebrowser#what-it-is)
-  exposes schema navigation and record browsing.
-- Next: report the database header, then walk the page-1 `sqlite_schema` b-tree under page and
-  cell budgets to list tables and indexes.
-- Done when: the schema and tables are listed, a table is browsable through a bounded window
-  over its pages, and counts distinguish complete scans from partial results. A live database
-  with an unapplied write-ahead log makes the snapshot scope explicit.
+- Evidence: Binary reads the database header and walks the page-1 `sqlite_schema` b-tree.
+  It lists UTF-8 objects whose schema records fit in a reachable page, with each object's
+  name byte range, owning table and root page. The published Dive Sites Open catalog has
+  14 objects and the Anime Mapping DB registry has 26 objects across two leaf pages.
+  Large schema records stored partly on overflow pages, non-UTF-8 schema encodings, and
+  table contents remain outside the current inspection.
+  [Dive Sites Open](https://raw.githubusercontent.com/AndreiC79/dive-sites-open/de2fe957ab022543997a697da97d25b4165a8283/data/divesites.sqlite) ·
+  [Anime Mapping DB registry](https://github.com/anime-db-project/anime-mapping-db/releases/download/v2026.12.08.70/mappings-registry.db.zst) ·
+  [SQLite file format](https://sqlite.org/fileformat.html) ·
+  [DB Browser for SQLite](https://github.com/sqlitebrowser/sqlitebrowser#what-it-is)
+- Next: support bounded overflow and UTF-16 schema records, expose schema definitions as
+  inert source text, and use the catalog root pages for bounded table record browsing.
+- Done when: schema definitions and records can be browsed under explicit page, cell and
+  overflow bounds. Counts distinguish complete scans from partial results, links identify
+  the source bytes, and browsing states whether it includes the write-ahead log. The current
+  inspection reads the main database file and labels WAL mode.
 
 ### app.scope.binary.013 — Certificates and keys are not decoded
 

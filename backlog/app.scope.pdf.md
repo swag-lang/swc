@@ -16,32 +16,38 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.003 — Restore historical selections and expose inert PDF link targets
+### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links
 
 - Evidence: successful search jumps across pages join the same history as bookmarks, resolved
   local links and typed page jumps. Back and Forward restore the page, point and zoom.
   The snapshots lack text selections, and same-page search reveals do not create history entries.
-  The link click path accepts resolved local destinations and gives no explanation for unresolved,
-  URI or unsupported annotations. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf)
-- Next: capture relevant selections in PDF history and add passive inspection of unresolved and
-  nonlocal annotation targets.
+  The PDF context menu displays URI references from unencrypted documents and copies printable
+  addresses as text. Unresolved and unsupported annotations still give no explanation, and
+  encrypted link strings are not inspectable. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf),
+  [Adobe PDF Reference 1.6](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.6.pdf).
+- Next: capture relevant selections in PDF history and describe unresolved and unsupported
+  annotations. Expose the authored base URI alongside relative references.
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 
-### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
+### app.scope.pdf.004 — Rotate PDF pages and inspect page geometry on the canvas
 
-- Evidence: the viewer has no clockwise/counter-clockwise rotation. The shared `PdfView` lays out
-  pages in a vector tile grid and reports page-space bounds for text selection and search; a
-  rotation must keep each of those coordinate paths aligned without slowing the unrotated view.
-  Crop/media/bleed box display, page-size readout, coordinate probe, and temporary crop-to-content
-  view are also absent. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-  exposes both directions of non-destructive rotation in its viewer.
+- Evidence: Information follows the current page and distinguishes its displayed size from the
+  resolved `MediaBox` and authored or inherited `CropBox`. On the first page of Adobe's PDF
+  Reference Manual, Scope and Poppler's `pdfinfo -box` report a 549 × 671 pt display,
+  `MediaBox [0 0 612 792]`, and `CropBox [39 46 588 717]`. Scope still lacks interactive
+  clockwise/counter-clockwise rotation, a coordinate probe, on-page box overlays, readouts for the
+  `BleedBox`, `TrimBox`, and `ArtBox`, and a temporary crop-to-content view. PDF.js exposes both
+  directions of non-destructive rotation.
+  [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
+  · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
 - Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
   page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print
   behavior; keep the page-geometry overlays as a later step.
 - Done when: rotation affects rendering, search bounds, selection, thumbnails, and print
-  consistently, the unrotated view retains its current performance, and no command rewrites the
-  PDF. A later geometry-overlay extension can expose page boxes and dimensions.
+  consistently, and the unrotated view retains its current performance. Inspection can identify the
+  effective page boxes, show their bounds and page-space coordinates on the canvas, and reset a
+  temporary crop. These operations leave the PDF bytes intact.
 
 ### app.scope.pdf.006 — PDF annotations, attachments, forms, layers, and signatures are hidden
 
@@ -76,15 +82,31 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   text and navigate its exact source bounds, and see when the table structure cannot be inferred.
 - Related: std.gui.pdf.039
 
-### app.scope.pdf.010 — Expose facing pages and page-fit presentation
+### app.scope.pdf.010 — Expose facing pages and present directly from a tiled workspace
 
-- Evidence: Scope's lens exposes continuous and single-page reading plus fit-to-page and
-  fit-to-width zoom. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-  also exposes facing spreads with odd/even first-page placement and a full-screen presentation
-  command.
-- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state, then
-  add an explicit full-screen, fitted page-turning command.
+- Evidence: the PDF Presentation command displays and turns one fitted page at a time in
+  full screen when a single pane is visible. Leaving restores the prior page, point, zoom,
+  and layout. Scope and Okular presented physical pages 3 and 4 of Julia Evans's PyCon 2015
+  slides. PDF.js also exposes facing spreads with odd/even first-page placement.
+  [PyCon 2015 slides](https://raw.githubusercontent.com/jvns/talks/master/2015-04-pycon/slides.pdf)
+  · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
+- Next: connect the facing-page layout from std.gui.pdf.038 to the lens and reading state.
+  Allow presentation to take temporary focus from a tiled workspace and restore the previous
+  pane arrangement on exit.
 - Done when: either spread alignment can be chosen and restored for a document, page labels,
-  bookmarks and search still address logical pages, and leaving presentation restores the
-  preceding layout and reading position.
+  bookmarks, and search still address logical pages, and presentation can return to a tiled
+  workspace at the preceding layout and reading position.
 - Related: std.gui.pdf.038, app.scope.viewers.003
+
+### app.scope.pdf.012 — Compare PDF Info and XMP document properties
+
+- Evidence: Information shows the document title, author, subject, keywords, creator, PDF
+  producer, and authored dates from the PDF Info dictionary when present. On the official
+  OWASP Top 10 2017 PDF, Poppler reports these properties and the file also has an XMP packet.
+  Scope does not expose that packet's fields or indicate when it disagrees with Info.
+  [OWASP Top 10 2017](https://raw.githubusercontent.com/OWASP/Top10/master/2017/OWASP%20Top%2010-2017%20%28en%29.pdf)
+- Next: use the shared XMP reader from std.gui.pdf.018 to show common document properties and
+  where each value comes from. Keep absent and malformed optional metadata distinguishable.
+- Done when: a reader can inspect corresponding Info and XMP values, identify their source
+  and any disagreement, and still open a file whose optional metadata is absent or unreadable.
+- Related: std.gui.pdf.018

@@ -24,6 +24,7 @@ enum ChangeKind
     Removed      // A path disappeared.
     Modified     // A watched property changed.
     Renamed      // One path was renamed; both `oldPath` and `path` are populated.
+    Writing      // Linux observed a write. With `writeTransitions`, its writable handle closing reports `Modified`.
 }
 
 // Outcome of one [[Core.Directory.Watcher.next]] call.
@@ -64,6 +65,7 @@ struct WatchOptions
         filter     = WatchFilter.Common     // Properties that produce notifications.
         recurse    = false                  // Whether descendants of the watched directory are included.
         bufferSize = 64 * 1024_u32          // Native notification buffer in bytes, from 4 KiB through 64 KiB.
+        writeTransitions = false           // Linux: distinguish writes from writable handles closing. Windows keeps its native notifications.
     }
 }
 

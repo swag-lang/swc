@@ -7,15 +7,16 @@ and per-file state have shared viewer entries `app.scope.viewers.016` and `app.s
 
 ### app.scope.docx.001 — Complete DOCX section transitions and nested-table pagination
 
-- Evidence: functional fixtures already preserve changing section page boxes and explicit first,
-  even and default header/footer selections. Simple row-boundary splits work after a break
-  within the row. A break at its start can leave it on the preceding page, and nested tables and
-  repeated breaks in a row lack a layout policy. Inherited header/footer links, odd/even section
-  starts and multi-column sections are still simplified.
-- Next: add fixtures for row-start and nested-table breaks, linked previous-section page elements,
-  and odd/even and column breaks. Model their authored order before running page layout.
-- Done when: the affected pages preserve section geometry, row boundaries, repeated table
-  headings and the inherited header/footer variant, with a specific notice for unsupported layout.
+- Evidence: Scope preserves changing section page boxes and linked first, even and default
+  headers and footers. The ESIC Working Group 1 landscape appendix retains its unnumbered funding
+  footer, matching Writer. Simple row-boundary splits work after a break within the row. A
+  break at its start can leave it on the preceding page, and nested tables and repeated breaks in
+  a row lack a layout policy. Odd/even section starts and multi-column sections are still
+  simplified. [Published report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx).
+- Next: add fixtures for row-start and nested-table breaks, odd/even section starts, and column
+  breaks. Model their authored order before running page layout.
+- Done when: the affected pages preserve section geometry, row boundaries and repeated table
+  headings, with a specific notice for unsupported layout.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.002 — Handle automatic DOCX footnote overflow and continuations
@@ -43,15 +44,19 @@ and per-file state have shared viewer entries `app.scope.viewers.016` and `app.s
 
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
 
-- Evidence: simple and nested tables, bounded inline raster images, horizontal spans, authored
-  widths, vertical cell alignment and vertical merges across column spans are supported. Unmatched or
-  malformed vertical merges stay visible with a simplification notice. Borders, floating drawings,
-  text boxes, shapes, charts and embedded objects are not represented faithfully.
-- Next: add Word-authored cases for table borders and floating drawings; identify text boxes, shapes,
-  charts and embedded objects at their location instead of silently omitting them.
-- Done when: supported tables retain row/cell order, spans, widths and alignment, supported inline
-  and anchored drawings remain at their authored text location, and unsupported structures have a
-  visible local notice.
+- Evidence: Scope preserves nested tables, horizontal and vertical spans, authored widths, vertical
+  alignment, plain cell fills and solid borders from direct properties or unconditional table styles.
+  The ESIC reports use an inherited `TableGrid` in WG1 and directly colored borders in WG2. Wide
+  table fitting, competing shared edges, conditional styles, patterned shading, floating drawings,
+  text boxes, shapes, charts and embedded objects still differ from Writer.
+  [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
+  [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx).
+- Next: match Word’s shared-border precedence and conditional styling, then compare fitted wide
+  tables and anchored drawings. Identify omitted text boxes, shapes, charts and embedded objects at
+  their authored locations.
+- Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Supported
+  inline and anchored drawings remain at their authored text locations, and unsupported structures
+  have a visible local notice.
 - Related: app.scope.viewers.009
 
 ### app.scope.docx.005 — Inspect tracked DOCX changes beside the reading projection

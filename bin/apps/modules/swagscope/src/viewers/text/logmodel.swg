@@ -20,6 +20,7 @@ struct LogEvent
 {
     startOffset: u64
     endOffset:   u64
+    line:        u64
     timestamp:   String
     severity:    LogSeverity
     recognized:  bool
@@ -28,8 +29,9 @@ struct LogEvent
 // A conservative event grouping over a text snapshot. Unrecognized lines remain source text.
 struct LogDocument
 {
-    source: String
-    events: Array!{LogEvent}
+    source:    String
+    events:    Array!{LogEvent}
+    truncated: bool
 }
 
 impl LogDocument
@@ -42,7 +44,7 @@ impl LogDocument
 
     // Groups only lines with a strong timestamp/severity prefix; indented and stack-trace lines
     // remain attached to the preceding event. Every stored range points into the exact source.
-    func parse(text: string)->LogDocument
+    func parse(text: string, eventLimit = Swag.U64.Max)->LogDocument
     {
         func digit(value: u8)->bool => value >= '0' and value <= '9'
 
@@ -54,28 +56,28 @@ impl LogDocument
                 at += 1
             }
 
-            // A severity may follow a timestamp, a bracket, or begin the line.
-            if at < line.count and line[at] == '['
+            // Skip a numeric timestamp and its separators without consuming a level such as TRACE.
+            if at < line.count and digit(line[at])
             {
-                at += 1
+                while at < line.count and
+                      (digit(line[at]) or
+                       line[at] == '-' or
+                       line[at] == ':' or
+                       line[at] == 'T' or
+                       line[at] == 'Z' or
+                       line[at] == '.' or
+                       line[at] == ',' or
+                       line[at] == '+' or
+                       line[at] == ' ' or
+                       line[at] == '/')
+                {
+                    at += 1
+                }
             }
 
             while at < line.count and
-                  (digit(line[at]) or
-                   line[at] == '-' or
-                   line[at] == ':' or
-                   line[at] == 'T' or
-                   line[at] == 'Z' or
-                   line[at] == '.' or
-                   line[at] == '+' or
-                   line[at] == ' ' or
-                   line[at] == '/')
-            {
-                at += 1
-            }
-
-            while at < line.count and
-                  (line[at] == ']' or
+                  (line[at] == '[' or
+                   line[at] == ']' or
                    line[at] == ' ' or
                    line[at] == '\t' or
                    line[at] == '-' or
@@ -153,7 +155,7 @@ impl LogDocument
                        digit(line[at + 7])
                     {
                         at += 8
-                        if at < line.count and line[at] == '.'
+                        if at + 1 < line.count and (line[at] == '.' or line[at] == ',') and digit(line[at + 1])
                         {
                             at += 1
                             while at < line.count and digit(line[at])
@@ -266,6 +268,7 @@ impl LogDocument
         var result: LogDocument
         result.source = text
         var lineStart = 0_u64
+        var lineIndex = 1_u64
         while lineStart < text.count
         {
             var lineEnd = lineStart
@@ -286,7 +289,16 @@ impl LogDocument
             let timestampLength = timestampEnd(line)
             let recognized      = severity != .Unknown or timestampLength > 0
 
-            if recognized
+            if not recognized and isContinuation(line) and not result.events.isEmpty()
+            {
+                result.events.backPtr().endOffset = contentEnd
+            }
+            else if result.events.count == eventLimit
+            {
+                result.truncated = true
+                break
+            }
+            else if recognized
             {
                 var timestamp: String
                 if timestampLength
@@ -294,20 +306,41 @@ impl LogDocument
                     timestamp = line[0 until timestampLength]
                 }
 
-                result.events.add({startOffset: lineStart, endOffset: contentEnd, timestamp: timestamp, severity: severity, recognized: true})
-            }
-            else if isContinuation(line) and not result.events.isEmpty()
-            {
-                result.events.back().endOffset = contentEnd
+                result.events.add({startOffset: lineStart, endOffset: contentEnd, line: lineIndex,
+                                   timestamp: timestamp, severity: severity, recognized: true})
             }
             else
             {
-                result.events.add({startOffset: lineStart, endOffset: contentEnd, timestamp: {}, severity: LogSeverity.Unknown, recognized: false})
+                result.events.add({startOffset: lineStart, endOffset: contentEnd, line: lineIndex})
             }
 
             lineStart = lineEnd + (lineEnd < text.count ? 1_u64 : 0_u64)
+            lineIndex += 1
         }
 
         return result
+    }
+
+    // Steps past the current event in source order. Error jumps include fatal records.
+    mtd const eventInDirection(offset: u64, forward, errorsOnly: bool)->maybe *const LogEvent
+    {
+        if forward
+        {
+            for ref event in .events where event.startOffset > offset and event.recognized and
+                                           (not errorsOnly or event.severity == .Error or event.severity == .Fatal)
+            {
+                return event
+            }
+        }
+        else
+        {
+            for ref event in .events.reversed() where event.endOffset < offset and event.recognized and
+                                                      (not errorsOnly or event.severity == .Error or event.severity == .Fatal)
+            {
+                return event
+            }
+        }
+
+        return null
     }
 }

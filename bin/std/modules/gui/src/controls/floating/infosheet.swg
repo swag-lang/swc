@@ -67,6 +67,7 @@ struct InfoSheet
     actionPage:       u32
     hotLink:          u64 = Swag.U64.Max
     hotTab:           u64 = Swag.U64.Max
+    copyIndex:        u64 = Swag.U64.Max
     headTop:          f32      // Top of the picture or the title, from the latest layout.
     actionTop:        f32      // Top of the action, from the latest layout.
     fillHeight:       bool     // The host requests stable viewport height instead of fitting the content.
@@ -98,6 +99,7 @@ internal struct InfoSheetBlock
     wrapped:   bool            // Whether the value of a reading runs on several lines, from the latest layout.
     id:        maybe WndId     // Command a link posts.
     commandId: String          // Owns a dynamically supplied link command for as long as the block exists.
+    copyValue: String          // Optional exact text to place on the clipboard.
     picture:   Texture         // Borrowed content image.
     left:      f32             // Indent of the block in the body, from the latest layout.
     top:       f32             // Top of the block in the body, from the latest layout.
@@ -248,6 +250,15 @@ impl IWnd for InfoSheet
         {
             let top     = shift + block.top
             let centerY = top + block.height * 0.5
+            if index == .copyIndex and .hasFocus()
+            {
+                let selected = .copyBounds(ref .blocks[index])
+                painter.fillRoundRect(Math.Rectangle{selected.x + body.x, selected.y + body.y, selected.width, selected.height},
+                                      metrics.corner_Control,
+                                      metrics.corner_Control,
+                                      colors.selection)
+            }
+
             switch block.kind
             {
             case .Fact:
@@ -309,7 +320,7 @@ impl IWnd for InfoSheet
 
             case .Picture:
                 painter.setParams(.Antialiased)
-                let rect          = Math.Rectangle{x + block.left, top, block.width, block.height}
+                let rect = Math.Rectangle{x + block.left, top, block.width, block.height}
                 let interpolation = painter.interpolationMode()
                 painter.setInterpolationMode(.Linear)
                 painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, Brush.createTexture(block.picture))
@@ -382,6 +393,17 @@ impl IWnd for InfoSheet
             if link != Swag.U64.Max
             {
                 .postCommandEvent(.blocks[link].id)
+                break
+            }
+
+            for block, index in .blocks where block.page == .pageIndex and not block.copyValue.isEmpty()
+            {
+                if .copyBounds(ref .blocks[index]).contains(pos)
+                {
+                    .setFocus()
+                    .selectCopy(index)
+                    break
+                }
             }
 
         case .Wheel:
@@ -394,7 +416,19 @@ impl IWnd for InfoSheet
 
     mtd impl onKeyEvent(evt: *KeyEvent)
     {
-        if evt.kind != .Pressed or evt.modifiers != .None or not .hasFocus()
+        if evt.kind != .Pressed or not .hasFocus()
+        {
+            evt.accepted = false
+            return
+        }
+
+        if evt.modifiers == .Control and evt.key == .C and .copyIndex < .blocks.count
+        {
+            Clipboard.setString(.blocks[.copyIndex].copyValue)
+            return
+        }
+
+        if evt.modifiers != .None
         {
             evt.accepted = false
             return
@@ -404,13 +438,32 @@ impl IWnd for InfoSheet
         let page = Math.max(.position.height - line, line)
         switch evt.key
         {
-        case .Up:       .scrollBy(-line)
-        case .Down:     .scrollBy(line)
-        case .PageUp:   .scrollBy(-page)
-        case .PageDown: .scrollBy(page)
-        case .Home:     .scrollBy(-.scrollOffset)
-        case .End:      .scrollBy(.contentHeight)
-        default:        evt.accepted = false
+        case .Up:
+            if not .stepCopy(-1)
+            {
+                .scrollBy(-line)
+            }
+
+        case .Down:
+            if not .stepCopy(1)
+            {
+                .scrollBy(line)
+            }
+
+        case .PageUp:
+            .scrollBy(-page)
+
+        case .PageDown:
+            .scrollBy(page)
+
+        case .Home:
+            .scrollBy(-.scrollOffset)
+
+        case .End:
+            .scrollBy(.contentHeight)
+
+        default:
+            evt.accepted = false
         }
     }
 
@@ -560,6 +613,8 @@ impl InfoSheet
 
         .pageIndex    = index
         .scrollOffset = 0
+        .copyIndex    = Swag.U64.Max
+        .updateCopyFocus()
         .relayout()
     }
 
@@ -578,18 +633,31 @@ impl InfoSheet
     // The figures of a page stand on one line under the title, in the order they were added,
     // wherever they were added among the other readings: a viewer adds what its file is about and
     // the window adds the size after it.
-    mtd addFact(value: string, unit: maybe string = null)
+    // A nonempty `copyValue` lets readers select this figure by click or arrow keys and copy it
+    // with Ctrl+C. The clipboard receives `copyValue` even when the figure displays rounded data.
+    mtd addFact(value: string, unit: maybe string = null, copyValue: string = "")
     {
-        .blocks.add(InfoSheetBlock{kind: .Fact, label: unit orelse "", value: value, page: .writingPage})
+        .blocks.add(InfoSheetBlock{kind: .Fact, label: unit orelse "", value: value, copyValue, page: .writingPage})
+        if copyValue.count and .writingPage == .pageIndex
+        {
+            .focusPolicy = .Tab
+        }
+
         .relayout()
     }
 
     // Appends a reading: a soft label and its value, in the fixed-width face when it is a measure.
     //
-    // A value wider than its column runs on the lines below it.
-    mtd addReading(label: string, value: string, mono = true)
+    // A value wider than its column runs on the lines below it. A nonempty `copyValue` makes
+    // the reading selectable and sets the exact clipboard text, as in [[Gui.InfoSheet.addFact]].
+    mtd addReading(label: string, value: string, mono = true, copyValue: string = "")
     {
-        .blocks.add(InfoSheetBlock{kind: .Reading, label: label, value: value, mono: mono, page: .writingPage})
+        .blocks.add(InfoSheetBlock{kind: .Reading, label: label, value: value, copyValue, mono: mono, page: .writingPage})
+        if copyValue.count and .writingPage == .pageIndex
+        {
+            .focusPolicy = .Tab
+        }
+
         .relayout()
     }
 
@@ -721,6 +789,8 @@ impl InfoSheet
 
         .hotLink      = Swag.U64.Max
         .hotTab       = Swag.U64.Max
+        .copyIndex    = Swag.U64.Max
+        .focusPolicy  = .None
         .scrollOffset = 0
         .relayout()
     }
@@ -1029,6 +1099,60 @@ impl InfoSheet
             .itf.onLayout()
             .invalidate()
         }
+    }
+
+    private mtd updateCopyFocus()
+    {
+        .focusPolicy = .None
+        for ref block in .blocks where block.page == .pageIndex and not block.copyValue.isEmpty()
+        {
+            .focusPolicy = .Tab
+            break
+        }
+    }
+
+    private mtd copyBounds(block: *const InfoSheetBlock)->Math.Rectangle
+    {
+        let body = .body()
+        let pad  = .themeMetrics().infoSheet_Padding
+        let x    = pad + block.left
+        let size = block.kind == .Fact ? Math.min(block.width, body.width - pad - x) : body.width - 2 * pad
+        return {x, block.top - .scrollOffset, Math.max(size, 0), block.height}
+    }
+
+    private mtd selectCopy(index: u64)
+    {
+        .copyIndex = index
+        let bounds = .copyBounds(ref .blocks[index])
+        if bounds.y < 0
+        {
+            .scrollBy(bounds.y)
+        }
+        else if bounds.bottom() > .position.height
+        {
+            .scrollBy(bounds.bottom() - .position.height)
+        }
+
+        .invalidate()
+    }
+
+    private mtd stepCopy(direction: s64)->bool
+    {
+        let count = cast(s64, .blocks.count)
+        var index = .copyIndex < .blocks.count ? cast(s64, .copyIndex) + direction : (direction > 0 ? 0 : count - 1)
+        while index >= 0 and index < count
+        {
+            let block = ref .blocks[cast(u64, index)]
+            if block.page == .pageIndex and not block.copyValue.isEmpty()
+            {
+                .selectCopy(cast(u64, index))
+                return true
+            }
+
+            index += direction
+        }
+
+        return false
     }
 
     // Returns the visible sheet: the window holds nothing else, its shadow falls outside it.

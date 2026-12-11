@@ -21,7 +21,7 @@ impl RichEditCtrl
     mtd cursorLogicalLineIndex()->u64
     {
         var result = 0_u64
-        for index in .cursorPos.lineIndex where not .lines[index]!.wordWrap
+        for index in 1 until .cursorPos.lineIndex + 1 where not .lines[index]!.wordWrap
         {
             result += 1
         }

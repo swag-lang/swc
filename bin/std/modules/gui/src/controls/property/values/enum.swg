@@ -179,8 +179,9 @@ internal impl Properties
         item.flags.add(.NoSeparator | .Expanded)
         var numChilds: u32
 
-        for v in typeEnum.values
+        for ref entry in typeEnum.values
         {
+            let v = entry.toValue(typeEnum)
             // The host can hide values (isEnumValueVisible): skip their row entirely
             if not .isEnumValueShown(item, v)
             {
@@ -328,8 +329,9 @@ internal impl Properties
         // An enum value can carry its own display name ('1...2...3...' for Number). The
         // host can hide values (isEnumValueVisible); each combo entry keeps its enum
         // value index in userData0 so refresh/validate stay index-agnostic.
-        for v, idx in typeEnum.values
+        for ref entry, idx in typeEnum.values
         {
+            let v = entry.toValue(typeEnum)
             if not .isEnumValueShown(item, v)
             {
                 continue

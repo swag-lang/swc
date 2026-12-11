@@ -1033,7 +1033,13 @@ private impl Panel
             data.add(.DisplaySize, Format.toString("% × % px", .video.displayWidth(), .video.displayHeight()))
         }
 
-        data.add(.AspectRatio, videoAspectRatio(.video.displayWidth(), .video.displayHeight()))
+        data.add(.AspectRatio, videoAspectRatio(ref .video))
+        let pixelAspect = videoPixelAspectRatio(ref .video)
+        if pixelAspect.count
+        {
+            data.add(.PixelAspectRatio, pixelAspect)
+        }
+
         let rate    = .video.frameRate()
         let average = videoRateIsAverage(ref .video)
         data.add(average ? .AverageFrameRate : .FrameRate, Format.toString(average ? "%{f3} fps" : "% fps", rate.framesPerSecond()))
@@ -1380,6 +1386,7 @@ private impl Panel
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
         entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .hasFrame or .frameExporting, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
         entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .hasPausedFrame() or .frameExporting, bindId: "scope.video.saveFrame")
+        entries.add(strings.cmd_InspectFrame, .Information, func|view = me|() { view.inspectDisplayedFrame() }, disabled: not .hasFrame, bindId: "scope.video.inspectFrame")
         entries.add(strings.cmd_LoopStart, .RepeatAll, func|view = me|() { view.setLoopStart() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem4}, bindId: "scope.video.loopStart")
         entries.add(strings.cmd_LoopEnd, .RepeatAll, func|view = me|() { view.setLoopEnd() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem6}, bindId: "scope.video.loopEnd")
         if .loopStart >= 0

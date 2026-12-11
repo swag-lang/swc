@@ -75,6 +75,53 @@ rep_EntropyLow    structuré ou textuel
 rep_NotListed     % entrées supplémentaires non listées
 rep_Unknown       Binaire non reconnu
 rep_UnknownDesc   aucun lecteur ne reconnaît ce fichier
+sqlite_Header En-tête de la base
+sqlite_PageSize Taille de page
+sqlite_PageSizeInvalid Taille de page SQLite invalide
+sqlite_WriteVersion Format en écriture
+sqlite_ReadVersion Format en lecture
+sqlite_Rollback Journal d’annulation
+sqlite_Wal Journal WAL
+sqlite_UnknownCode Code inconnu
+sqlite_ReservedBytes Octets réservés par page
+sqlite_ChangeCounter Compteur de modifications
+sqlite_DeclaredPages Pages déclarées
+sqlite_CountStale Le nombre de pages dans l’en-tête est absent ou obsolète.
+sqlite_MissingPages Les pages déclarées dépassent la fin du fichier.
+sqlite_PhysicalPages Pages dans le fichier
+sqlite_PartialPage Le fichier ne contient pas un nombre entier de pages.
+sqlite_FreelistHead Tête des pages libres
+sqlite_FreelistPages Pages libres
+sqlite_SchemaVersion Version du schéma
+sqlite_SchemaFormat Format du schéma
+sqlite_Encoding Encodage du texte
+sqlite_UserVersion Version utilisateur
+sqlite_ApplicationId Identifiant de l’application
+sqlite_ValidFor Compteur de validité
+sqlite_LibraryVersion Version SQLite d’écriture
+sqlite_WalScope L’en-tête indique le mode WAL. Seul le fichier principal de la base est inspecté.
+sqlite_CatalogRoot % · page racine %
+sqlite_CatalogNoRoot % · sans page racine
+sqlite_CatalogEncoding L’inspection du catalogue prend en charge l’UTF-8.
+sqlite_CatalogPartial Catalogue partiel. Certaines pages ou entrées dépassent les limites d’inspection.
+
+dicom_FileMeta Informations du fichier
+dicom_ImageProperties Propriétés de l’image
+dicom_InvalidMeta Les métadonnées du fichier s’arrêtent sur un élément invalide.
+dicom_MissingSyntax Les métadonnées du fichier n’indiquent aucune syntaxe de transfert.
+dicom_DataSetOutsideScope L’inspection du jeu de données accepte le VR explicite petit-boutiste.
+dicom_InspectionLimit L’inspection DICOM a atteint sa limite de taille.
+dicom_InspectionStopped L’inspection du jeu de données s’arrête à cet élément.
+dicom_UndefinedLength L’inspection du jeu de données s’arrête à un élément de longueur indéfinie.
+dicom_PixelPayload Données de pixels déclarées
+xps_Pages Pages du document à mise en page fixe
+xps_PageNumber Page %
+xps_PageUnits unités à raison de 96 par pouce
+xps_InvalidPackage Le paquet à mise en page fixe est endommagé ou contient des éléments non pris en charge.
+xps_InvalidPage Impossible de lire cette page à mise en page fixe.
+xps_InspectionLimit L’inspection du document à mise en page fixe a atteint sa limite de taille.
+xps_OmittedPreview Cette page contient des dessins ou des ressources que l’aperçu ne prend pas en charge.
+xps_PreviewLimit Les aperçus sont limités aux % premières pages.
 rep_Empty         fichier vide
 
 pe_DosHeader      En-tête DOS

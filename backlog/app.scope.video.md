@@ -20,16 +20,19 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   returns exactly to 1x.
 - Related: app.scope.audio.001
 
-### app.scope.video.002 — Frame timing and decode boundaries are not inspectable
+### app.scope.video.002 — Expose frame decode timing, picture type and preroll
 
 - Evidence: the clickable clock accepts source time, Ctrl+Left/Right step through pictures in
   presentation order, and Go to Frame accepts a one-based picture number when the reader knows
-  the frame count. The transport does not show the current PTS, DTS, picture type or keyframe
-  status. FFprobe identifies frame 319 at 13.250 s as a non-key P-frame in the
-  [published Big Buck Bunny excerpt](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4).
-- Next: expose the displayed picture's source timestamps, keyframe and preroll information where
-  the container provides them. Expose exact frame addressing for progressively indexed files
-  once their known presentation ranges can be distinguished from estimated positions.
+  the frame count. Inspect Displayed Frame gives the current picture's one-based rank. For MP4
+  movies it shows playback and raw media PTS with integer ticks and time bases, plus the sync status
+  from an authored classic MP4 sync-sample table. FFprobe identifies frame 3 of MDN's flower video
+  as a B-picture with playback PTS 2,002 and raw media PTS 4,004 on a 1/30,000 s clock.
+  [Published MDN video](https://raw.githubusercontent.com/mdn/shared-assets/bce59dcddb61940e27bb690b1298b1b311a4a7cf/videos/flower.mp4)
+- Next: retain and expose source DTS, coded picture type and preroll information where available.
+  Extend inspectable source timestamps and sync metadata across containers. Expose exact frame
+  addressing for progressively indexed files once known presentation ranges are distinguishable
+  from estimated positions.
 - Done when: the current PTS/DTS, picture type and keyframe state are inspectable wherever
   available, preroll is distinguishable from the displayed frame, and any frame addresses
   offered before complete indexing use verified presentation ranks.
@@ -76,11 +79,15 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 
 ### app.scope.video.006 — Video geometry has no explicit transform controls
 
-- Evidence: `ImageView.setDisplaySize` accounts for decoded display size and the information sheet
-  reports differing coded and display sizes and the aspect ratio. The viewer lacks overrides for
-  aspect, rotation, clean aperture, crop, mirror and stretch.
-- Next: separate coded size, clean aperture, display transform and temporary view transform.
-  Expose Fit, Fill, Actual Pixels and declared-aspect modes.
+- Evidence: `ImageView.setDisplaySize` uses the decoder's integer display dimensions. For MP4 with
+  declared pixel spacing, the technical sheet and thumbnail information preserve that ratio and
+  compute the exact display aspect ratio separately. On the published *Tears of Steel* clip, the
+  coded size is 800 × 332, the pixel ratio is 664:665, the integer display size is 799 × 332 and
+  the exact display aspect is 320:133. The viewer still lacks overrides for aspect, rotation,
+  clean aperture, crop, mirror and stretch.
+  [Published MP4](https://raw.githubusercontent.com/mdn/shared-assets/9c53b4017b49dc4fdadba1cdd764943ede9ce4a9/videos/tears-of-steel-battle-clip-medium.mp4)
+- Next: expose the source clean aperture and display transform when available. Add reversible
+  viewer overrides and Fit, Fill, Actual Pixels and declared-aspect modes.
 - Done when: source and effective geometry are visible, overrides are reversible, existing
   pan/zoom remains bounded, and subtitles and screenshots follow the chosen display transform.
 

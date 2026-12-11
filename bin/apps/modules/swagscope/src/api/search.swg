@@ -56,6 +56,27 @@ alias ClearSearch = func||()
 // appends every match and answers true at once.
 alias CollectSearchMatches = func||(string, SearchOptions, *u64, *Array!{SearchMatch})->bool
 
+// Reports how a viewer-owned regular expression search ended.
+struct RegexSearchReport
+{
+    public
+    {
+        error:          String     // User-facing error. A failed search publishes no matches.
+        invalidPattern: bool       // The shared field should mark the expression as invalid.
+        cancelled:      bool       // The search stopped before it could publish matches.
+        capped:         bool       // The result contains the first matches up to the shared limit.
+    }
+}
+
+// Reads the terminal report once the viewer's collector answers true.
+//
+// Registering this callback with [[Viewer.SearchApi.collectMatches]] makes that collector own
+// regular-expression parsing, validation, and work limits. The host leaves
+// [[Viewer.SearchOptions.expression]] empty. The collector appends matches only when it can
+// publish the finished result. The host calls [[Viewer.SearchApi.clear]] to discard an unfinished
+// result when the query changes or is cancelled.
+alias ReportRegexSearch = func||()->RegexSearchReport
+
 // Says what a complete search of a query could not read, when the viewer knows a reason the
 // reader cannot see on screen — a scanned page holds a picture of words, not words — or returns an
 // empty string to leave the plain count. The host gives it beside a count of nothing, as why, and
@@ -134,6 +155,7 @@ struct SearchApi
         useMatches:         maybe UseSearchMatches            // Borrows the active host result index.
         explainSearch:      maybe ExplainSearch               // Says what a complete search could not read, when the viewer knows.
         fileEncoding:       maybe func||()->Text.Encoding     // Active decoder when the host starts a text search; defaults to UTF-8.
+        reportRegexSearch:  maybe ReportRegexSearch           // Delegates regex compilation and reads the result status.
     }
 }
 

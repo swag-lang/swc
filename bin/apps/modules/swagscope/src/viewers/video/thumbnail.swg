@@ -256,7 +256,13 @@ func labelVideoInformation(image: *Image, reader: *Reader)
         addVideoInformation(image, VideoInfoDisplaySizeTag, Format.toString("% × % px", reader.displayWidth(), reader.displayHeight()))
     }
 
-    addVideoInformation(image, VideoInfoAspectRatioTag, videoAspectRatio(reader.displayWidth(), reader.displayHeight()))
+    addVideoInformation(image, VideoInfoAspectRatioTag, videoAspectRatio(reader))
+    let pixelAspect = videoPixelAspectRatio(reader)
+    if pixelAspect.count
+    {
+        addVideoInformation(image, VideoInfoPixelAspectRatioTag, pixelAspect)
+    }
+
     let rate    = reader.frameRate()
     let average = videoRateIsAverage(reader)
     let rateTag = average ? VideoInfoAverageRateTag : VideoInfoFrameRateTag

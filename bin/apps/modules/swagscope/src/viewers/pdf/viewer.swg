@@ -539,6 +539,8 @@ private impl IWnd for Panel
         case .D0 where evt.modifiers == .Control:                  .pdfView.actualSize()
         case .F where evt.modifiers == .None:                      .pdfView.zoomToFit()
         case .W where evt.modifiers == .None:                      .pdfView.zoomToFitWidth()
+        case .P where evt.modifiers == (.Control | .Shift):
+            evt.accepted = maybeViewerWindowFor(me)?.togglePdfPresentation(me) orelse false
         default: evt.accepted = false
         }
     }
@@ -548,6 +550,7 @@ private impl Panel
 {
     internal mtd retire()->bool
     {
+        maybeViewerWindowFor(me)?.retirePdfPresentation(me)
         if .pageExportTask.isPending()
         {
             .pageExportTask.cancel()
@@ -921,6 +924,15 @@ private impl Panel
         entries.add(strings.ui_FitWidth, .FitWidth, func|view = me|() { view.pdfView.zoomToFitWidth() }, checked: .pdfView.zoomMode == .FitWidth, defaultKey: {modifiers: .None, key: .W}, bindId: "scope.pdf.fitWidth")
         entries.add(strings.ui_Continuous, .Outline, func|view = me|() { view.pdfView.setPageLayout(.Continuous) }, checked: .pdfView.pageLayout == .Continuous, bindId: "scope.pdf.layoutContinuous")
         entries.add(strings.ui_SinglePage, .File, func|view = me|() { view.pdfView.setPageLayout(.Single) }, checked: .pdfView.pageLayout == .Single, bindId: "scope.pdf.layoutSingle")
+        if let window = maybeViewerWindowFor(me)
+        {
+            let presenting = window.presentsPdf(me)
+            entries.add(presenting ? strings.ui_LeavePresentation : strings.ui_Presentation,
+                        presenting ? .ExitFullScreen : .FullScreen,
+                        func|view = me|() { discard (maybeViewerWindowFor(view)?.togglePdfPresentation(view) orelse false) },
+                        disabled: not presenting and (not .pdfView.pageCount() or not window.canPresentPdf(me)),
+                        defaultKey: {modifiers: .Control | .Shift, key: .P}, bindId: "scope.pdf.presentation")
+        }
         entries.add(appStrings().cmd_ZoomMenu, .ZoomLevels, func|view = me|() { view.showZoomMenu() }, bindId: "scope.pdf.zoomMenu")
 
         // The commands of the page's context menu, so none of them needs a right click.
@@ -1292,6 +1304,7 @@ private impl Panel
             .sigPageChanged += func|view = me|(_)
             {
                 view.refreshNavigation()
+                view.services.informationChanged(view)
             }
 
             .sigLocalLinkActivated += func|view = me|(_, index, point)
@@ -1339,9 +1352,24 @@ impl Panel
         var data: MediaInfoData
         let pages = .facts.pageCount == 1 ? String.from(texts().ui_OnePage) : Format.toString(texts().ui_Pages, .facts.pageCount)
         data.addFigure(.Pages, pages)
-        if .facts.pageSize.x > 0 and .facts.pageSize.y > 0
+        let geometry    = catch .pdfView.currentPageGeometry() orelse {}
+        let hasGeometry = geometry.displaySize.x > 0 and geometry.displaySize.y > 0
+        let size        = hasGeometry ? geometry.displaySize : .facts.pageSize
+        if size.x > 0 and size.y > 0
         {
-            data.addFigure(.Dimensions, paperText(.facts.pageSize))
+            data.addFigure(.Dimensions, paperText(size))
+        }
+
+        if hasGeometry
+        {
+            sheet.addSection(texts().ui_PageGeometry)
+            sheet.addReading(texts().ui_GeometryPage, .pageReadout())
+            sheet.addReading(texts().ui_DisplayedSize, Format.toString("% × % pt", size.x, size.y))
+            sheet.addReading("MediaBox", pageBoxText(geometry.mediaBox))
+            if geometry.hasCropBox
+            {
+                sheet.addReading("CropBox", pageBoxText(geometry.cropBox))
+            }
         }
 
         data.add(.Document, group: true)
@@ -1353,6 +1381,26 @@ impl Panel
         if not .facts.author.isEmpty()
         {
             data.add(.Author, .facts.author)
+        }
+
+        let metadata = .pdfView.metadata()
+        let created  = pdfDateText(metadata.creationDate)
+        let saved    = pdfDateText(metadata.modificationDate)
+        let labels   = texts()
+        let readings = [
+            {label: labels.ui_Subject,     value: metadata.subject.toString()},
+            {label: labels.ui_Keywords,    value: metadata.keywords.toString()},
+            {label: labels.ui_Creator,     value: metadata.creator.toString()},
+            {label: labels.ui_Producer,    value: metadata.producer.toString()},
+            {label: labels.ui_Created,     value: created.toString()},
+            {label: labels.ui_LastSaved,   value: saved.toString()}]
+        for reading in readings
+        {
+            let value = Latin1.trim(reading.value)
+            if value.count
+            {
+                data.addText(reading.label, value)
+            }
         }
 
         if .bookmarks.count
@@ -1371,6 +1419,62 @@ impl Panel
 
         data.describe(sheet)
     }
+}
+
+// PDF boxes use lower-left and upper-right user-space coordinates.
+private func pageBoxText(box: Math.Rectangle)->String => Format.toString("[% % % %]", box.x, box.y, box.right(), box.bottom())
+
+// Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
+private func pdfDateText(value: string)->String
+{
+    let source = Latin1.trim(value)
+    let date   = Utf8.startsWith(source, "D:") ? source[2 until] : source
+    var digits = 0_u64
+    while digits < date.count and Latin1.isDigit(date[digits])
+    {
+        digits += 1
+    }
+    if digits < 4 or digits > 14 or digits % 2 != 0
+    {
+        return String.from(source)
+    }
+
+    const Separators = ["-", "-", " ", ":", ":"]
+    var result = String.from(date[0 until 4])
+    for component in (digits - 4) / 2
+    {
+        let start = 4 + component * 2
+        result += Separators[component]
+        result += date[start until start + 2]
+    }
+
+    let offset = date[digits until]
+    if not offset.count
+    {
+        return result
+    }
+    if offset == "Z"
+    {
+        result += " UTC"
+        return result
+    }
+    if offset.count < 3 or (offset[0] != '+' and offset[0] != '-') or
+       not Latin1.isDigit(offset[1]) or not Latin1.isDigit(offset[2])
+    {
+        return String.from(source)
+    }
+    if offset.count == 3
+    {
+        return Format.toString("% %", result, offset)
+    }
+    if (offset.count != 6 and offset.count != 7) or offset[3] != '\'' or
+       not Latin1.isDigit(offset[4]) or not Latin1.isDigit(offset[5]) or
+       (offset.count == 7 and offset[6] != '\'')
+    {
+        return String.from(source)
+    }
+
+    return Format.toString("% %:%", result, offset[0 until 3], offset[4 until 6])
 }
 
 func createViewer(host: Viewer.Host)

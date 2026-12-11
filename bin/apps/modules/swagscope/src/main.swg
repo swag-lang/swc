@@ -69,6 +69,11 @@ private func registerViewerFileTypes(registry: *const ViewerPluginRegistry)
 
 #main
 {
+    #static if #os == Swag.TargetOs.Linux
+    {
+        Viewers.Picture.Worker.dispatchLinuxWorkerArgument()
+    }
+
     var index = createViewerPluginRegistry()
 
     // Installers opt into registry work once. Normal viewing never pays for dozens of file-type

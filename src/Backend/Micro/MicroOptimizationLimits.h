@@ -699,6 +699,15 @@ namespace MicroOptimizationLimits
         // [convergence-guard-with-fallback] Give small interval graphs fixed splitting headroom before falling back to the local allocator.
         inline constexpr uint32_t K_WALK_STEP_SLACK = 256;
 
+        // [analysis-budget] Retry only one small function containing a dense loop dispatch.
+        inline constexpr uint32_t K_MAX_COMPUTED_JUMP_RETRY_INSTRUCTIONS = 768;
+        inline constexpr uint32_t K_MIN_COMPUTED_JUMP_TARGETS             = 32;
+        inline constexpr uint32_t K_MAX_COMPUTED_JUMP_TARGETS             = 64;
+
+        // [growth-policy] Keep the repair sparse across the case targets.
+        inline constexpr uint32_t K_MAX_COMPUTED_JUMP_VALUES        = 5;
+        inline constexpr uint32_t K_COMPUTED_JUMP_SPLITS_PER_TARGET = 2;
+
         // [profitability-policy] Saturate the loop-depth estimate used to compare spill-store placements.
         inline constexpr uint32_t K_MAX_STORE_COST_DEPTH = 8;
 

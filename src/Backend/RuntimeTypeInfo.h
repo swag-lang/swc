@@ -113,6 +113,26 @@ namespace Runtime
         uint32_t       padding;
     };
 
+    struct TypeParameter
+    {
+        String           name;
+        const TypeInfo*  pointedType;
+        Slice<Attribute> attributes;
+    };
+
+    static_assert(sizeof(TypeParameter) == 40);
+
+    struct TypeEnumValue
+    {
+        String           name;
+        const void*      value;
+        Slice<Attribute> attributes;
+        uint32_t         crc;
+        uint32_t         padding;
+    };
+
+    static_assert(sizeof(TypeEnumValue) == 48);
+
     struct TypeFieldDetails
     {
         const char*      name;
@@ -206,19 +226,19 @@ namespace Runtime
     {
         TypeInfo base;
 
-        Slice<TypeValue> generics;
-        Slice<TypeValue> parameters;
-        const TypeInfo*  returnType;
-        Slice<Attribute> attributes;
+        Slice<TypeValue>     generics;
+        Slice<TypeParameter> parameters;
+        const TypeInfo*      returnType;
+        Slice<Attribute>     attributes;
     };
 
     struct TypeInfoEnum
     {
         TypeInfo base;
 
-        Slice<TypeValue> values;
-        const TypeInfo*  rawType;
-        Slice<Attribute> attributes;
+        Slice<TypeEnumValue> values;
+        const TypeInfo*      rawType;
+        Slice<Attribute>     attributes;
     };
 
     struct TypeInfoArray

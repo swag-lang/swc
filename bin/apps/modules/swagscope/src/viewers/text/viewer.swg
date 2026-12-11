@@ -156,6 +156,8 @@ struct Panel
     statistics:                    TextStatistics
     statisticsEncoding:            Text.Encoding
     statisticsStart:               u64
+    logNavigation:                 LogNavigation
+    followLog:                     bool
     hasText:                       bool
     pauseStreaming:                bool
     pendingSeek:                   bool
@@ -1093,7 +1095,8 @@ impl Panel
 
         .statisticsTask.cancel()
         let lineCountStopped = .windowLineCount.retire()
-        if not lineCountStopped or .statisticsTask.isPending()
+        let logStopped       = .logNavigation.load.retire()
+        if not lineCountStopped or not logStopped or .statisticsTask.isPending()
         {
             return false
         }
@@ -1394,6 +1397,13 @@ impl Panel
         return true
     }
 
+    internal mtd seekFileEnd()
+    {
+        .pauseStreaming = true
+        discard .revealOffset(.fileSize, "")
+        .pendingNavigation = .End
+    }
+
     // Applies wrapping and line numbers to the editor and to the buttons that switch them.
     mtd updateWrap()
     {
@@ -1605,6 +1615,11 @@ impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .finishLogNavigation(evt)
+        {
+            return
+        }
+
         if .windowLineCount.handles(evt)
         {
             var line: u64
@@ -1780,6 +1795,7 @@ impl Panel
     // Gives the lens the layout of the text, its encodings and its zoom.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .describeLogLens(entries)
         let strings = texts()
         discard .refreshBookmarkStaleness()
         let canGoBack          = .lensHistoryIndex != Swag.U64.Max and .lensHistoryIndex > 0
@@ -1905,9 +1921,13 @@ impl Panel
             .style.setFont(me.theme().createDefaultFont(Viewer.ProseFontSize), .Regular)
             .querySelectionScope = func|view = me|()->RichEditSelectionScope
             {
-                return Viewer.loadedTextSelection(view.residentStart, view.residentEnd, view.contentStart,
-                                                  view.fileSize, readFailed: view.readFailed)
+                return Viewer.loadedTextSelection(view.residentStart,
+                                                  view.residentEnd,
+                                                  view.contentStart,
+                                                  view.fileSize,
+                                                  readFailed: view.readFailed)
             }
+
             .sigScrollPositionChanged += func|view = me|(_, oldPosition, newPosition)
             {
                 view.followScroll(oldPosition, newPosition)
@@ -1952,9 +1972,7 @@ impl Panel
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and
                                           keyEvt.key == .End and
                                           (keyEvt.modifiers == .None or keyEvt.modifiers == .Control):
-                view.pauseStreaming = true
-                discard view.revealOffset(view.fileSize, "")
-                view.pendingNavigation = .End
+                view.seekFileEnd()
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and

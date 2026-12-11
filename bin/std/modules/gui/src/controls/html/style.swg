@@ -224,6 +224,33 @@ impl HtmlStyleDefaults
     }
 }
 
+// Returns the colors a document inherits when it names none of its own.
+func htmlStyleDefaults(theme: *Theme, colors: *const ThemeColors, documentStyle: HtmlStyle)->HtmlStyleDefaults
+{
+    var result: #returntype
+    result.text           = colors.label_Text
+    result.faintText      = colors.label_TextFaint
+    result.background     = colors.view_Bk
+    result.codeBackground = colors.edit_Bk
+    result.link           = colors.url_Text
+    result.border         = colors.edit_Border
+    result.selection      = colors.edit_SelectedBk
+    result.fontSize       = cast(f32, documentStyle.bodyFontSize)
+    result.monoFontSize   = cast(f32, documentStyle.codeFontSize)
+
+    // The `ch` unit is the advance of a zero in each face; the Cjk face keeps the half-em guess.
+    for kind in 0 until 3
+    {
+        let font = kind == cast(s32, HtmlFontFamilyKind.Mono) ? theme.createDefaultFontFs(64) :
+                   kind == cast(s32, HtmlFontFamilyKind.Serif) ? theme.createDefaultSerifFont(64) :
+                   theme.createDefaultFont(64)
+        let zero = Painter.measureStringSnapped("0", font, Swag.U64.Max, DefaultTextTabSize, 0, 1.0)
+        result.chRatios[kind] = zero / 64
+    }
+
+    return result
+}
+
 // Every property the engine resolves for one element.
 //
 // The value is flat and copyable: a child starts from its parent's, which is what inheritance

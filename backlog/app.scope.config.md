@@ -18,18 +18,20 @@ INI, properties, and environment files.
   duplicate/conflicting keys and type damage are diagnosed, YAML alias expansion is cycle- and
   budget-safe, schemas are never fetched implicitly, and huge collections remain virtualized.
 
-### app.scope.config.002 — INI, properties, and environment files lack a key/value inspection mode
+### app.scope.config.002 — Extend key/value inspection to properties and environment files
 
-- Evidence: `.ini`, `.cfg`, `.conf`, `.properties`, and `.env` files are colored as generic code or
-  shown as text even though sections, keys, repeated assignments, comments, continuations, quoted
-  values, and interpolation spellings carry the useful structure. Secret-looking values can also
-  be copied or exposed during a presentation with no masking aid.
-- Next: add a conservative key/value reader whose dialect is declared or detected and whose values
-  remain exact source, with presentation-only masking disabled by default.
-- Done when: sections and keys form a filterable outline, duplicates and malformed records link
-  to source, dialect/encoding decisions are visible, masking never changes copy without an explicit
-  choice, interpolation is displayed but never evaluated, and no environment variable or external
-  file is read to resolve a value.
+- Evidence: Code offers a filterable outline for bounded UTF-8 `.ini` files with explicit
+  sections and case-sensitive keys. In Flask 3.1.0's tox configuration, the outline preserves
+  `{toxworkdir}/tmp/{envname}` and indented dependency lines as original source. Ambiguous,
+  duplicate, and default records retain the source view. `.cfg`, `.conf`, `.properties`, and
+  `.env` still open as code or text. [Flask tox configuration](https://github.com/pallets/flask/blob/3.1.0/tox.ini)
+- Next: add declared properties and environment-file dialects, support more INI variants, and
+  add presentation-only masking disabled by default. Make INI sections collapsible and identify
+  the section of a repeated key in filtered results.
+- Done when: the supported dialects have filterable key inspection, duplicates and malformed
+  records link to source, and dialect and encoding decisions are visible. Inspection reads only
+  the selected source and displays interpolation literally. Masking affects presentation, with
+  an explicit choice for copied values.
 
 ### app.scope.config.003 — Inspect configuration against explicit local schemas
 

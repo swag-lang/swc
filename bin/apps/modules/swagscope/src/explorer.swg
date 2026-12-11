@@ -145,13 +145,10 @@ func thumbnailDuration(image: *const Image)->u64
 
 struct ExplorerTemporary
 {
-    file:          String
-    title:         String
-    path:          String
-    archive:       String
-    archiveBudget: Viewers.Archive.PreviewBudget
-    archiveMember: Viewers.Archive.ZipEntry
-    archiveRange:  Viewers.Archive.MemberRange
+    file:    String
+    title:   String
+    archive: String
+    child:   Viewers.Archive.VirtualChild
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -210,6 +207,8 @@ struct Explorer
     requestedFolder:     String
     load:                ExplorerListingLoad
     watchTimer:          maybe *Timer
+    watchRefreshAt:      u64
+    watchReload:         bool
     refreshPending:      bool
     dragSource:          maybe *Wnd
     dragOrigin:          Math.Point
@@ -1376,6 +1375,7 @@ impl Explorer
         .previewSettings.clear()
         .setStatus(appStrings().explore_ClearingCaches)
         .retirePreviews()
+        .window.archivePreviews.clearTar()
         for ref entry in .entries
         {
             entry.duration  = 0
@@ -1402,7 +1402,9 @@ impl Explorer
 
     private mtd startListing()
     {
-        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me)
+        .watchRefreshAt = 0
+        .watchReload    = false
+        .load.start(.requested, .requestedFolder, .sortColumn, .descending, me, ref .window.archivePreviews)
     }
 
     private mtd visit(location: string)
@@ -1441,12 +1443,12 @@ impl Explorer
         return path
     }
 
-    // Returns the archive member that supplied an already materialized preview.
-    mtd const tryFindTemporary(path: string)->maybe *const ExplorerTemporary
+    // Returns the provenance of a retained preview by its materialized file.
+    mtd const tryFindArchiveChild(path: string)->maybe *const Viewers.Archive.VirtualChild
     {
         for file in .temporaryFiles where file.file == path
         {
-            return file
+            return ref file.child
         }
 
         return null
@@ -1454,7 +1456,7 @@ impl Explorer
 
     // Restores the budget for an already materialized archive, or starts a new route.
     mtd archiveBudgetFor(path: string)->Viewers.Archive.PreviewBudget =>
-        .tryFindTemporary(path)?.archiveBudget orelse {}
+        .tryFindArchiveChild(path)?.budget orelse {}
 
     // Goes to a location typed into the address: the folder or archive it names, a folder inside
     // the archive on show, or the file it names, which opens as any other file does.
@@ -1840,9 +1842,17 @@ impl Explorer
         .cached.clear()
     }
 
-    private mtd publish()
+    private mtd publish(keepPreviews = false)
     {
-        .clearTextures()
+        if keepPreviews
+        {
+            .reusePreviews(.listing.entries.toSlice())
+        }
+        else
+        {
+            .clearTextures()
+        }
+
         let entering = .listing.isArchive and not .grid.rows
         .entries = #move .listing.entries
         .sortOrder.clear()
@@ -1871,6 +1881,111 @@ impl Explorer
         }
 
         .window.privacy.refreshIndicator()
+    }
+
+    private mtd reusePreviews(entries: [..] ExplorerEntry)
+    {
+        var oldPaths: HashTable!{String, u64}
+        for ref entry, index in .entries
+        {
+            oldPaths.add(entry.path, index)
+        }
+
+        for ref entry in entries
+        {
+            let found = oldPaths.tryFind(entry.path)
+            if not found
+            {
+                continue
+            }
+
+            let old = ref .entries[found.value]
+            if entry.creationStamp != old.creationStamp or entry.modifiedStamp != old.modifiedStamp or
+               entry.size != old.size or entry.albumTrack != old.albumTrack or entry.children != old.children
+            {
+                continue
+            }
+
+            entry.texture       = #move old.texture
+            old.texture         = {}
+            entry.framing       = #move old.framing
+            entry.duration      = old.duration
+            entry.movie         = #move old.movie
+            entry.music         = #move old.music
+            entry.technical     = #move old.technical
+            entry.attempted     = old.attempted
+            entry.onlinePending = old.onlinePending
+        }
+
+        .clearTextures()
+        for ref entry, index in entries where entry.texture.isValid()
+        {
+            .cached.add(index)
+        }
+    }
+
+    private mtd const matchesWatchedListing(entries: [..] const ExplorerEntry)->bool
+    {
+        if entries.count != .entries.count
+        {
+            return false
+        }
+
+        for ref entry, index in entries
+        {
+            if not entry.sameListingState(ref .entries[index])
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    private mtd retainOpenWrites(listing: *ExplorerListing)
+    {
+        // A different file may finish while another is still being written. Publish the
+        // completed changes while retaining the last committed entry for each open writer.
+        var oldPaths: HashTable!{String, u64}
+        for ref entry, index in .entries
+        {
+            oldPaths.add(entry.path, index)
+        }
+
+        var held = false
+        for index in reversed(listing.entries.count)
+        {
+            let entry = ref listing.entries[index]
+            let old   = oldPaths.tryFind(entry.path)
+            if old and entry.sameListingState(ref .entries[old.value])
+            {
+                continue
+            }
+
+            if not .load.hasOpenWrite(entry.path) and not writeStillOpen(entry.path)
+            {
+                continue
+            }
+
+            .load.trackOpenWrite(entry.path)
+            held = true
+            if old
+            {
+                deref entry = .entries[old.value]
+                entry.texture = {}
+            }
+            else
+            {
+                listing.entries.removeAtOrdered(index)
+            }
+        }
+
+        if held
+        {
+            let column = .sortColumn
+            let descending = .descending
+            listing.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
+        }
     }
 
     // Chooses the preview shape from the files listed, before any image arrives. A folder of films
@@ -2606,7 +2721,7 @@ impl Explorer
     {
         for file in .temporaryFiles where file.file == path
         {
-            return file.path
+            return file.child.path
         }
 
         return path
@@ -3016,8 +3131,9 @@ impl Explorer
         preview.privacy     = .listing.isArchive ? .window.privacy.policy(.listing.path) : {}
         if .listing.isArchive
         {
-            preview.entry         = .listing.archive.entries[entry.archiveIndex]
-            preview.archiveBudget = .archiveBudgetFor(.listing.path)
+            preview.entry          = .listing.archive.entries[entry.archiveIndex]
+            preview.archiveBudget  = .archiveBudgetFor(.listing.path)
+            preview.archiveVersion = .listing.archive.sourceVersion
         }
 
         if not opening and
@@ -3064,9 +3180,21 @@ impl IWnd for Explorer
             return
         }
 
-        if not .load.started and .load.pollChanges()
+        if .load.started
         {
-            .reloadListing()
+            return
+        }
+
+        let now = Time.monotonicMicroseconds()
+        if .load.pollChanges() and not .watchRefreshAt
+        {
+            .watchRefreshAt = now + 400_000
+        }
+
+        if .watchRefreshAt and now >= .watchRefreshAt
+        {
+            .startListing()
+            .watchReload = true
         }
     }
 
@@ -3137,6 +3265,25 @@ impl IWnd for Explorer
                 return
             }
 
+            let keepPreviews = .watchReload and not listing.isArchive and Path.equals(.listing.path, listing.path)
+            .watchReload = false
+            if keepPreviews
+            {
+                if .load.pollChanges() and not .watchRefreshAt
+                {
+                    .watchRefreshAt = Time.monotonicMicroseconds() + 400_000
+                }
+
+                .retainOpenWrites(ref listing)
+                if .matchesWatchedListing(listing.entries.toSlice())
+                {
+                    .requestPreview()
+                    return
+                }
+
+                .leave()
+            }
+
             if not .restoringView and
                Path.equals(.listing.path, listing.path) and
                .folder == .requestedFolder
@@ -3149,7 +3296,7 @@ impl IWnd for Explorer
             .listing         = #move listing
             .listingRevision += 1
             .folder          = .requestedFolder
-            .publish()
+            .publish(keepPreviews)
             .releasePreviews()
         }
         else
@@ -3169,17 +3316,21 @@ impl IWnd for Explorer
                 if extracted
                 {
                     let title   = Format.toString("% / %", .displayPath(preview.archivePath), preview.path)
-                    let path    = Format.toString("%/%", .logicalPath(preview.archivePath), preview.path)
+                    let parent  = .logicalPath(preview.archivePath)
+                    let path    = Format.toString("%/%", parent, preview.entry.path)
                     let archive = String.from(.sourceArchivePath(preview.archivePath))
                     .window.privacy.inherit(preview.temporary, preview.archivePath)
                     .temporaryFiles.add({
                         file: #move preview.temporary,
                         title: title,
-                        path: path,
                         archive: archive,
-                        archiveBudget: preview.archiveBudget,
-                        archiveMember: preview.entry,
-                        archiveRange: preview.archiveRange})
+                        child: {
+                            path: path,
+                            parentPath: String.from(parent),
+                            parentVersion: preview.archiveVersion,
+                            member: preview.entry,
+                            packedRange: preview.archiveRange,
+                            budget: preview.archiveBudget}})
                 }
 
                 if current

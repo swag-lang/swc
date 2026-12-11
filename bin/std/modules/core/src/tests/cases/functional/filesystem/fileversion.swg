@@ -31,7 +31,7 @@
     Swag.require(failure.value() is Errors.FileNotFoundError)
 }
 
-// An open stream carries its own identity when the path is replaced, and rejects live streams.
+// Open streams and mappings keep their file identity across path replacement.
 #test
 {
     let fileName    = CoreTests.makeFilesystemTestPath("core_file_handle_version.tmp")
@@ -42,18 +42,24 @@
     discard expect File.writeAllText(replacement, "other")
 
     var file     = expect File.openReadRegular(fileName)
+    var mapped   = expect File.MappedFile.open(fileName)
     let original = expect file.version()
     Swag.require(original.sameVersion(expect File.version(fileName)))
+    Swag.require(original.sameVersion(expect mapped.version()))
     expect File.move(fileName, replacement)
     Swag.require(original.sameFile(expect file.version()))
+    Swag.require(original.sameFile(expect mapped.version()))
     Swag.require(not original.sameFile(expect File.version(fileName)))
     var bytes: [5] u8
     Swag.require(expect file.readExact(bytes))
     Swag.require(cast(string, bytes) == "first")
 
     file.close()
+    mapped.close()
     var failure: Swag.Error
     discard catch file.version() into failure
+    Swag.require(failure.value() is Errors.BadParameterError)
+    discard catch mapped.version() into failure
     Swag.require(failure.value() is Errors.BadParameterError)
     var live = expect File.openReadLive(fileName)
     discard catch live.version() into failure

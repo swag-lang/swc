@@ -28,6 +28,7 @@ using Core, Gui, Pixel
     main.loadExternalMedia(path)
     main.applyLayout()
     Swag.require(main.privacyIndicator!.isLocallyVisible())
+    Swag.require(main.taskStrip.saveButton.isEnabled() and main.taskStrip.copyButton.isEnabled())
 
     var point = main.editWnd.surfaceRect().center()
     host.surface.surfaceToScreen(ref point)

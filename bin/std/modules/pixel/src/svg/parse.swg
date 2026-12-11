@@ -48,6 +48,8 @@ struct ParseOptions
         // reduction still decode the full source before resizing.
         rasterPreviewMaxSide: s32 = 0
 
+        inheritedColor: Color = Color.fromArgb(Argb.Black)     // Initial currentColor before any SVG declaration.
+
         // Preserves the authored contours of eligible solid paths for scan conversion.
         //
         // Use this when preparing a drawing for bitmap output. The scan converter samples
@@ -568,12 +570,16 @@ private struct ClipPlacement
 
 private alias RasterLoader = func(*Parser, string)->u64 fail
 
+// Supplies an already decoded image for an authored href. The caller owns its resource policy.
+alias RasterResolver = func||(string)->Image fail
+
 private struct Parser
 {
-    rasterLoader: maybe RasterLoader
-    text:         string     // Whole document.
-    pos:          u64        // Read position.
-    drawing:      *Drawing
+    rasterLoader:   maybe RasterLoader
+    rasterResolver: maybe RasterResolver
+    text:           string     // Whole document.
+    pos:            u64        // Read position.
+    drawing:        *Drawing
 
     // Shapes defined inside `defs`, by id, instantiated by `use` elements. The
     // ranges index the drawing's shape array: defs shapes are parsed in place and
@@ -4492,6 +4498,22 @@ private impl Parser
         return index
     }
 
+    mtd loadResolvedRaster(href: string)->u64 fail
+    {
+        let key   = .sourceView(href)
+        let found = .embeddedImages.tryFind(key)
+        if found
+        {
+            return found.value - 1
+        }
+
+        let index = .drawing.rasterImages.count
+        let image = try .rasterResolver!(href)
+        .drawing.rasterImages.add(#move image)
+        .embeddedImages.add(key, index + 1)
+        return index
+    }
+
     mtd emitImage(state: *GroupState, geo: *AttributeMap) fail
     {
         if not state.isDisplayed or not state.isVisible
@@ -6651,14 +6673,19 @@ impl Drawing
     func parseVector(text: string, options: ParseOptions = {})->Drawing fail =>
         try parseDrawing(text, options, null)
 
-    private func parseDrawing(text: string, options: ParseOptions, rasterLoader: maybe RasterLoader)->Drawing fail
+    // Parses the drawing with raster references resolved exclusively by the given caller.
+    // Repeated references to the same authored href reuse its image.
+    func parseWithRasterResolver(text: string, resolver: RasterResolver, options: ParseOptions = {})->Drawing fail =>
+        try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadResolvedRaster(href), resolver)
+
+    private func parseDrawing(text: string, options: ParseOptions, rasterLoader: maybe RasterLoader, rasterResolver: maybe RasterResolver = null)->Drawing fail
     {
         var result: #returntype
         result.preferScanFills = options.preferScanFills
 
-        var parser = Parser{text: text, drawing: ref result, options: options, rasterLoader: rasterLoader}
+        var parser = Parser{text: text, drawing: ref result, options: options, rasterLoader: rasterLoader, rasterResolver: rasterResolver}
 
-        var root: GroupState
+        let root = GroupState{currentColor: options.inheritedColor}
         try parser.parseContent(root)
         parser.resolveGradientInheritance()
         parser.resolvePaints()

@@ -26,6 +26,12 @@ struct Texts
     ui_TipTime:                string = "Go to Time… (Ctrl G)"
     cmd_CopyFrame:             string = "Copy Frame"
     cmd_SaveFrame:             string = "Save Frame…"
+    cmd_InspectFrame:          string = "Inspect Displayed Frame…"
+    ui_FrameRank:              string = "Frame % in presentation order"
+    ui_FramePlaybackPts:       string = "Playback PTS · %{f6} s · % ticks at 1/% s"
+    ui_FrameMediaPts:          string = "Media PTS · %{f6} s · % ticks at 1/% s"
+    ui_FrameSyncSample:        string = "Container sync sample · %"
+    ui_FrameTimingUnavailable: string = "Indexed frame timing is unavailable."
     cmd_LoopStart:             string = "Start Loop Here"     // Lens command marking where the looped passage starts.
     cmd_LoopEnd:               string = "End Loop Here"       // Lens command marking where it ends, playback then repeating it.
     cmd_LoopClear:             string = "Stop Looping"        // Lens command removing the looped passage.

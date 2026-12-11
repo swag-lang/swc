@@ -74,3 +74,58 @@ using Core, Gui, Viewers
     Swag.require(nested.failureDiagnostic.kind == .InvalidContent)
     Swag.require(nested.failureDiagnostic.detail == "PDF catalog is missing")
 }
+
+private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind, detail: string)
+{
+    Swag.require(File.exists(path), path)
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, true)
+    defer host.shutdown()
+    window.openFile(path, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.activeChoiceIndex < window.choices.count,
+                 Format.toString("No active reader for % (Explorer %, % choices)", key, window.isExploring(), window.choices.count))
+    Swag.require(window.choices[window.activeChoiceIndex].key == key, key)
+    let session = ref window.instances[window.activeChoiceIndex]
+    let error   = expect cast(*ViewerErrorView, window.currentView)
+    Swag.require(session.failureDiagnostic.kind == kind, session.failureDiagnostic.detail)
+    Swag.require(session.failureDiagnostic.detail == detail, session.failureDiagnostic.detail)
+    Swag.require(error.reasonLabel.text() == session.failureDiagnostic.text())
+    for alternative in error.alternativeChoices where window.choices[alternative].key == "hex"
+    {
+        return
+    }
+
+    Swag.require(false, "The error should offer hexadecimal inspection.")
+}
+
+// The shared slide reader reports a named legacy format.
+#test
+{
+    let legacy = Testing.tempFilePath("scope-presentation-legacy-", ".ppt")
+    defer discard catch File.delete(legacy)
+    expect File.writeAllBytes(legacy, "Legacy presentation fixture")
+    requireSlideDiagnostic(legacy, "pptx", .Unsupported, Pptx.texts().err_LegacyFormat)
+}
+
+// A damaged presentation still offers direct inspection of its bytes.
+#test
+{
+    let damaged = odpTestPackage("<draw:page><draw:frame>")
+    defer discard catch File.delete(damaged)
+    requireSlideDiagnostic(damaged, "odp", .InvalidContent, Odp.texts().err_Invalid)
+}
+
+// The explicit Draw page budget is reported separately from malformed content.
+#test
+{
+    var pages: StrConv.StringBuilder
+    for 201
+    {
+        pages.appendString("<draw:page></draw:page>")
+    }
+
+    let oversized = odgTestPackage(pages.moveToString(), rawPages: true)
+    defer discard catch File.delete(oversized)
+    requireSlideDiagnostic(oversized, "odg", .Limit, Odg.texts().err_TooLarge)
+}

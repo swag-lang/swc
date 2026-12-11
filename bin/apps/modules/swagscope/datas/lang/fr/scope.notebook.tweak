@@ -13,9 +13,11 @@ ui_InlineRestart Redémarrer
 ui_CodeCell Cellule de code %
 ui_In Entrée [%]
 ui_Output Sortie
+ui_SavedRaster Image enregistrée
+ui_AttachmentOmitted Pièce jointe du notebook indisponible
 ui_Error Erreur
 ui_RichOmitted Sortie enrichie non affichée
-ui_RichOmittedDetail Les données HTML, SVG, les images, les widgets et les autres données MIME restent disponibles dans le fichier source du carnet. Elles ne sont ni affichées, ni exécutées, ni téléchargées.
+ui_RichOmittedDetail Ouvrez le fichier source du carnet pour consulter les représentations MIME indisponibles.
 ui_RawCell Cellule % % · source
 ui_Metadata Métadonnées du carnet
 ui_Kernel Noyau

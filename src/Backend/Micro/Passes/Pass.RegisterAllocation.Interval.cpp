@@ -418,6 +418,25 @@ namespace
 {
     constexpr uint32_t K_IV_INVALID = std::numeric_limits<uint32_t>::max();
 
+    const MicroRegisterAllocationPass::LiveInterval* assignedIntervalAt(const MicroRegisterAllocationPass::IntervalWalkResult& result, const uint32_t denseIndex, const uint32_t pos)
+    {
+        const uint32_t first = result.valueNodesBegin[denseIndex];
+        const uint32_t last  = result.valueNodesBegin[denseIndex + 1];
+        if (first == last)
+            return nullptr;
+        if (last == first + 1)
+            return result.nodes[first].covers(pos) ? &result.nodes[first] : nullptr;
+
+        // Split and parked nodes partition a value's ranges and are sorted by
+        // start, so only the last node beginning before pos can cover it.
+        auto node = std::upper_bound(result.nodes.begin() + first, result.nodes.begin() + last, pos,
+                                     [](const uint32_t value, const MicroRegisterAllocationPass::LiveInterval& interval) { return value < interval.start(); });
+        if (node == result.nodes.begin() + first)
+            return nullptr;
+        --node;
+        return node->covers(pos) ? &*node : nullptr;
+    }
+
     // A loop as the CFG back-edges draw it: the instruction range from the
     // header to the tail the back-edge leaves from.
     struct LoopRange
@@ -569,6 +588,60 @@ namespace
         nodes.push_back(std::move(child));
         ++walk.splitCount;
         return childIndex;
+    }
+
+    bool placeComputedJumpIntervalGapsInHome(WalkState& walk, uint32_t nodeIndex)
+    {
+        const auto& node = (*walk.nodes)[nodeIndex];
+        const MicroReg assignedReg = node.assignedReg;
+        SmallVector<uint32_t, 32> accesses;
+        accesses.append(node.usePositions.begin(), node.usePositions.size());
+        accesses.append(node.defPositions.begin(), node.defPositions.size());
+        std::ranges::sort(accesses);
+
+        // Keep the original register only on instructions that name it.
+        // Group adjacent accesses to avoid a round trip through the home.
+        SmallVector<MicroRegisterAllocationPass::IntervalRange, 16> required;
+        for (const uint32_t pos : accesses)
+        {
+            const uint32_t from = pos & ~1u;
+            const uint32_t to   = from + 2;
+            if (!required.empty() && from <= required.back().to)
+                required.back().to = to;
+            else
+                required.push_back({from, to});
+        }
+
+        const auto split = [&](const uint32_t pos) {
+            const uint32_t child = splitNodeAt(walk, nodeIndex, pos);
+            if (child != K_IV_INVALID)
+                (*walk.nodes)[child].assignedReg = assignedReg;
+            return child;
+        };
+        const auto placeInHome = [&](const uint32_t index) {
+            auto& gap       = (*walk.nodes)[index];
+            gap.spilled     = true;
+            gap.assignedReg = MicroReg::invalid();
+            ++walk.spillCount;
+        };
+        for (const auto& range : required)
+        {
+            if ((*walk.nodes)[nodeIndex].start() < range.from)
+            {
+                const uint32_t child = split(range.from);
+                if (child == K_IV_INVALID)
+                    return false;
+                placeInHome(nodeIndex);
+                nodeIndex = child;
+            }
+            if ((*walk.nodes)[nodeIndex].end() <= range.to)
+                return true;
+            nodeIndex = split(range.to);
+            if (nodeIndex == K_IV_INVALID)
+                return false;
+        }
+        placeInHome(nodeIndex);
+        return true;
     }
 
     // Cuts node `nodeIndex` at `pos`: the head keeps everything before, a new node takes
@@ -1370,7 +1443,107 @@ bool MicroRegisterAllocationPass::walkIntervals(std::vector<LiveInterval>&& inte
     return true;
 }
 
-bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& result)
+bool MicroRegisterAllocationPass::retryComputedJumpAllocation(IntervalWalkResult& result, const uint32_t dispatch)
+{
+    using namespace MicroOptimizationLimits::RegisterAllocationInterval;
+    // System V and Linux Swag share the tested nonvolatile integer bank.
+    const auto& systemV = CallConv::get(CallConvKind::SystemVAMD64);
+    if (!std::ranges::equal(conv_->intPersistentRegs, systemV.intPersistentRegs) ||
+        loopDepth_.empty() || loopDepth_[dispatch] != 1 || functionHasCalls() ||
+        instructionCount_ > K_MAX_COMPUTED_JUMP_RETRY_INSTRUCTIONS || dispatch + 2 >= instructionCount_)
+        return false;
+
+    const auto instructions = controlFlowGraph_->instructionRefs();
+    const MicroInstr* jump       = instructions_->ptr(instructions[dispatch]);
+    const MicroInstr* tableLabel = instructions_->ptr(instructions[dispatch + 1]);
+    const MicroInstr* table      = instructions_->ptr(instructions[dispatch + 2]);
+    SWC_ASSERT(jump && jump->op == MicroInstrOpcode::JumpReg);
+    const auto successors = controlFlowGraph_->successors(dispatch).span();
+    if (!tableLabel || tableLabel->op != MicroInstrOpcode::Label || !table || table->op != MicroInstrOpcode::JumpTableData ||
+        successors.empty() || successors.front() != dispatch + 1)
+        return false;
+    // The CFG puts the table's data label first and deduplicates code targets.
+    const auto targets     = successors.subspan(1);
+    const auto targetCount = static_cast<uint32_t>(targets.size());
+    if (targetCount < K_MIN_COMPUTED_JUMP_TARGETS || targetCount > K_MAX_COMPUTED_JUMP_TARGETS)
+        return false;
+    if (std::ranges::count_if(instructions, [&](const MicroInstrRef ref) {
+            const MicroInstr* inst = instructions_->ptr(ref);
+            return inst && inst->op == MicroInstrOpcode::JumpReg;
+        }) != 1)
+        return false;
+
+    const MicroInstrOperand* jumpOps = jump->ops(*operands_);
+    SWC_ASSERT(jumpOps);
+    SmallVector<uint32_t, K_MAX_COMPUTED_JUMP_VALUES> values;
+    for (const uint32_t target : targets)
+    {
+        const MicroInstr* label = instructions_->ptr(instructions[target]);
+        if (target <= dispatch || loopDepth_[target] != 1 || !label || label->op != MicroInstrOpcode::Label)
+            return false;
+        const auto live = liveInVirtualBits_.row(target);
+        for (size_t wordIndex = live.firstWord; wordIndex < live.endWord(); ++wordIndex)
+        {
+            uint64_t bits = live[wordIndex];
+            while (bits)
+            {
+                const auto denseIndex = static_cast<uint32_t>(wordIndex * 64ull + std::countr_zero(bits));
+                bits &= bits - 1ull;
+                const LiveInterval* atJump   = assignedIntervalAt(result, denseIndex, dispatch * 2);
+                const LiveInterval* atTarget = assignedIntervalAt(result, denseIndex, target * 2);
+                if (!atJump || !atTarget || atJump == atTarget)
+                    continue;
+                const MicroReg from = atJump->spilled ? MicroReg::invalid() : atJump->assignedReg;
+                const MicroReg to   = atTarget->spilled ? MicroReg::invalid() : atTarget->assignedReg;
+                if (from == to || std::ranges::contains(values, denseIndex))
+                    continue;
+                const MicroReg value = denseVirtualRegs_.regs()[denseIndex];
+                if (!value.isVirtualInt() || value == jumpOps[0].reg || value == context_->debugStackBaseVirtualReg || values.size() == K_MAX_COMPUTED_JUMP_VALUES)
+                    return false;
+                values.push_back(denseIndex);
+            }
+        }
+    }
+    if (values.empty())
+        return false;
+
+    // One home per affected value agrees on all dispatch edges. Only shorten
+    // the register ranges from the original walk, so no new register claim
+    // can overlap another value or an explicit operand. The ordinary connector
+    // planner still verifies every edge and every virtual operand.
+    IntervalWalkResult trimmed;
+    trimmed.poolRegs           = result.poolRegs;
+    trimmed.debugStackBasePhys = result.debugStackBasePhys;
+    trimmed.parkCount          = result.parkCount;
+    trimmed.nodes.reserve(result.nodes.size());
+    trimmed.valueNodesBegin.reserve(result.valueNodesBegin.size());
+    WalkState cuts;
+    cuts.nodes = &trimmed.nodes;
+    const uint32_t virtualCount = static_cast<uint32_t>(denseVirtualRegs_.regs().size());
+    for (uint32_t denseIndex = 0; denseIndex < virtualCount; ++denseIndex)
+    {
+        trimmed.valueNodesBegin.push_back(static_cast<uint32_t>(trimmed.nodes.size()));
+        const bool affected = std::ranges::contains(values, denseIndex);
+        for (uint32_t i = result.valueNodesBegin[denseIndex]; i < result.valueNodesBegin[denseIndex + 1]; ++i)
+        {
+            const LiveInterval& node = result.nodes[i];
+            const auto index = static_cast<uint32_t>(trimmed.nodes.size());
+            trimmed.nodes.push_back(node);
+            if (affected && !node.spilled &&
+                (!placeComputedJumpIntervalGapsInHome(cuts, index) || cuts.splitCount > targetCount * K_COMPUTED_JUMP_SPLITS_PER_TARGET))
+                return false;
+        }
+    }
+    trimmed.valueNodesBegin.push_back(static_cast<uint32_t>(trimmed.nodes.size()));
+    trimmed.splitCount = result.splitCount + cuts.splitCount;
+    trimmed.spillCount = result.spillCount + cuts.spillCount;
+    if (!applyIntervalAllocation(trimmed, false))
+        return false;
+    result = std::move(trimmed);
+    return true;
+}
+
+bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& result, const bool allowComputedJumpRetry)
 {
     // Commit the walk's assignment: rewrite every virtual operand to the
     // register of the node covering its position, and reconcile locations at
@@ -1382,23 +1555,8 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
     const uint32_t invalid      = std::numeric_limits<uint32_t>::max();
     SWC_ASSERT(predecessors_.size() == instructionCount_);
 
-    const auto locate = [&](const uint32_t denseIndex, const uint32_t pos) -> const LiveInterval* {
-        const uint32_t first = result.valueNodesBegin[denseIndex];
-        const uint32_t last  = result.valueNodesBegin[denseIndex + 1];
-        if (first == last)
-            return nullptr;
-        if (last == first + 1)
-            return result.nodes[first].covers(pos) ? &result.nodes[first] : nullptr;
-
-        // Split and parked nodes partition one value's ranges; the group table
-        // orders them by start, so only the last node starting before `pos`
-        // can cover it.
-        auto node = std::upper_bound(result.nodes.begin() + first, result.nodes.begin() + last, pos,
-                                     [](const uint32_t value, const LiveInterval& interval) { return value < interval.start(); });
-        if (node == result.nodes.begin() + first)
-            return nullptr;
-        --node;
-        return node->covers(pos) ? &*node : nullptr;
+    const auto locate = [&](const uint32_t denseIndex, const uint32_t pos) {
+        return assignedIntervalAt(result, denseIndex, pos);
     };
 
     // Stack depth per instruction, propagated over the CFG (mid-body rsp
@@ -1584,14 +1742,10 @@ bool MicroRegisterAllocationPass::applyIntervalAllocation(IntervalWalkResult& re
             if (edgeMoves.empty())
                 continue;
 
-            // A computed jump has one spot for the moves of all its edges, the
-            // spot before it, so every edge would run every other edge's moves,
-            // and a move could also overwrite the register the jump reads its
-            // target from: the instruction's recorded uses are still virtual,
-            // so the check below cannot see that register. Leave such a
-            // function to the local allocator.
+            // A computed jump cannot run per-edge connectors at its one
+            // insertion point. Try a common location on bounded dense loops.
             if (predInst->op == MicroInstrOpcode::JumpReg)
-                return false;
+                return allowComputedJumpRetry && retryComputedJumpAllocation(result, p);
 
             // Conditionality lives in the operand, not the opcode: an
             // unconditional jump is a JumpCond carrying Unconditional, and it
@@ -2935,7 +3089,7 @@ bool MicroRegisterAllocationPass::runIntervalAllocation()
 
     // Later legalization borrows a register only around its short staging
     // sequence, preserving the concrete occupant in a frame slot.
-    if (!applyIntervalAllocation(result))
+    if (!applyIntervalAllocation(result, true))
     {
         if (stats)
             ++stats->intervalFallbacks;

@@ -27,6 +27,10 @@ struct Cue
     textLength: u64
     firstVoice: u64
     voiceCount: u64
+
+    // The identifier and timing settings follow the cue text in the track's text storage.
+    identifierLength:     u64
+    timingSettingsLength: u64
 }
 
 private struct VoiceAnnotation
@@ -66,8 +70,7 @@ impl Presentation
 
 // Owns one ordered subtitle track.
 //
-// A track stores plain UTF-8 cue text and separate WebVTT voice annotations. Presentation text
-// can be used independently of authored voice annotations.
+// A track stores plain UTF-8 cue text separately from authored WebVTT metadata and annotations.
 struct Track
 {
     public readonly
@@ -322,7 +325,7 @@ private func inferFormat(fileName, source: string)->Format fail
     fail UnsupportedFormatError{"subtitle decoder does not recognize this text format"}
 }
 
-private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64} fail
+private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64, settings: string} fail
 {
     let arrow = Utf8.indexOf(line, "-->")
     if arrow == Swag.U64.Max
@@ -344,7 +347,7 @@ private func cueTimeLine(line: string)->{startSeconds, endSeconds: f64} fail
         fail InvalidFormatError{"subtitle cue end does not follow its start"}
     }
 
-    return {startSeconds: start, endSeconds: end}
+    return {startSeconds: start, endSeconds: end, settings: Latin1.trim(rest[endAt to])}
 }
 
 private func joinCueLines(result: *String, lines: [..] const string, first, last: u64, voices: maybe *Array!{String} = null)
@@ -488,7 +491,8 @@ private func decodeWebVtt(track: *Track, source: string) fail
         joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd, ref voices)
         if text.length
         {
-            track.appendCue(times.startSeconds, times.endSeconds, text.toString(), voices.toSlice())
+            let identifier = timeAt != blockFirst ? lines[blockFirst] : ""
+            track.appendCue(times.startSeconds, times.endSeconds, text.toString(), voices.toSlice(), identifier, times.settings)
         }
         else
         {
@@ -818,6 +822,39 @@ impl Track
         return .textStorage.toString()[cue.textOffset until cue.textOffset + cue.textLength]
     }
 
+    // Borrows the authored WebVTT identifier line of a cue, excluding the line break.
+    //
+    // Returns an empty view for a missing identifier or an index outside the track.
+    // The view remains valid until the track is modified or destroyed.
+    mtd const cueIdentifier(index: u64)->string
+    {
+        if index >= .cues.count
+        {
+            return ""
+        }
+
+        let cue   = .cues[index]
+        let start = cue.textOffset + cue.textLength
+        return .textStorage.toString()[start until start + cue.identifierLength]
+    }
+
+    // Borrows the authored WebVTT settings after the end timestamp of a cue.
+    //
+    // Surrounding whitespace is trimmed. Internal spacing, token order and unsupported tokens
+    // are preserved. Returns an empty view for missing settings or an index outside the track.
+    // The view remains valid until the track is modified or destroyed.
+    mtd const cueTimingSettings(index: u64)->string
+    {
+        if index >= .cues.count
+        {
+            return ""
+        }
+
+        let cue   = .cues[index]
+        let start = cue.textOffset + cue.textLength + cue.identifierLength
+        return .textStorage.toString()[start until start + cue.timingSettingsLength]
+    }
+
     // Returns the number of WebVTT voice annotations on one cue, in source order.
     //
     // Each non-empty voice start tag contributes an entry, including repeated names. Returns
@@ -1060,7 +1097,7 @@ impl Track
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
     }
 
-    private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String)
+    private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String, identifier: string = "", timingSettings: string = "")
     {
         if not text.count or
            not Math.isFinite(startSeconds) or
@@ -1073,13 +1110,17 @@ impl Track
         }
 
         let cue = .cues.emplaceInitAddress()
-        cue.startSeconds = startSeconds
-        cue.endSeconds   = endSeconds
-        cue.textOffset   = .textStorage.length
-        cue.textLength   = text.count
-        cue.firstVoice   = .voiceAnnotations.count
-        cue.voiceCount   = voices.count
-        .textStorage     += text
+        cue.startSeconds         = startSeconds
+        cue.endSeconds           = endSeconds
+        cue.textOffset           = .textStorage.length
+        cue.textLength           = text.count
+        cue.identifierLength     = identifier.count
+        cue.timingSettingsLength = timingSettings.count
+        cue.firstVoice           = .voiceAnnotations.count
+        cue.voiceCount           = voices.count
+        .textStorage             += text
+        .textStorage             += identifier
+        .textStorage             += timingSettings
         for ref voice in voices
         {
             .voiceAnnotations.add(VoiceAnnotation{.textStorage.length, voice.length})

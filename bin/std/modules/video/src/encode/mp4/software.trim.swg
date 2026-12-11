@@ -16,6 +16,11 @@ struct SoftwareTrimResult
     public copiedAudioPackets: u64     // Retained original AAC access units, including hidden decode preroll.
 }
 
+// The calling task was cancelled before a trimmed MP4 could be published.
+struct SoftwareTrimCancelledError
+{
+}
+
 // Selects source pictures whose pixels must be rendered during a trim.
 struct SoftwareRenderRange
 {
@@ -71,6 +76,7 @@ private struct SoftwareTrimPlan
 // groups, the reader's indexes and one encoded packet, not all retained media.
 // The destination is replaced atomically after completion; the original and a previous target
 // survive failure. The source and target may name the same file.
+// A cancelled calling task fails with [[Video.Mp4.SoftwareTrimCancelledError]].
 //
 // ## Example
 //
@@ -210,10 +216,21 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
         var bytes:   Array!{u8}
         var picture: Image
         var nv12:    Nv12Frame
-        var videoIndex = 0_u64
-        var encoding   = firstFrame < plan.firstCopiedFrame
-        while try source.nextPacket(ref packet)
+        var videoIndex   = 0_u64
+        var pendingAudio = 0_u64
+        for ref track in audioPlan where track.presentation.sampleCount
         {
+            pendingAudio += 1
+        }
+
+        var encoding = firstFrame < plan.firstCopiedFrame
+        while (videoIndex < afterLastFrame or pendingAudio) and try source.nextPacket(ref packet)
+        {
+            if Swag.isCancelled()
+            {
+                fail SoftwareTrimCancelledError{}
+            }
+
             if packet.isVideo
             {
                 let index = videoIndex
@@ -278,6 +295,11 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
                                            packet.info.duration, true},
                                           packet.trackIndex)
                 result.copiedAudioPackets += 1
+                if packet.info.duration >= track.afterCopy - time
+                {
+                    track.afterCopy = 0
+                    pendingAudio -= 1
+                }
             }
         }
 
@@ -293,6 +315,11 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
 
     reader.close()
     source.close()
+    if Swag.isCancelled()
+    {
+        fail SoftwareTrimCancelledError{}
+    }
+
     try File.move(targetPath, temporary)
     ownsTemporary = false
     return result
@@ -310,6 +337,11 @@ private impl SoftwareTrimPlan
         var index = 0_u64
         while try source.nextPacket(ref packet)
         {
+            if Swag.isCancelled()
+            {
+                fail SoftwareTrimCancelledError{}
+            }
+
             if packet.isVideo
             {
                 if packet.info.presentationTime < 0 or

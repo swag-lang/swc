@@ -6,6 +6,13 @@ using Core, Win32, Pixel
 
 private var g_PngFormat: UINT
 
+private func excludeFromClipboardHistory()->bool
+{
+    let format = catch registerFormat("ExcludeClipboardContentFromMonitorProcessing") { return false; }
+    let excluded = 1_u8
+    return addNativeData(cast(UINT, format), Swag.makeSlice(ref excluded, 1))
+}
+
 // Publishes a copy of `bytes` under `fmt` on the clipboard the caller opened.
 //
 // The clipboard takes ownership only when publication succeeds. A failed transfer keeps
@@ -204,8 +211,9 @@ func hasImage()->bool
 // Replaces the clipboard content with `image`, published as a device-independent bitmap and as PNG.
 //
 // Returns true when at least one image format reaches the clipboard. An invalid image clears it.
+// With `remember` false, the contents are excluded from Windows clipboard history and synchronization.
 #[Swag.Discardable]
-func addImage(image: Image)->bool
+func addImage(image: Image, remember = true)->bool
 {
     // Mirrors the OS path below: adding an image empties the clipboard first.
     if g_Fake.enabled
@@ -228,6 +236,11 @@ func addImage(image: Image)->bool
 
     defer discard CloseClipboard()
     if not EmptyClipboard() or not image.isValid()
+    {
+        return false
+    }
+
+    if not remember and not excludeFromClipboardHistory()
     {
         return false
     }
@@ -332,9 +345,10 @@ func hasString()->bool
 // Replaces the clipboard content with the files at `paths`, as the file explorer copies them.
 //
 // A paste in the file explorer copies the files; an application that accepts dropped files
-// receives them as if they were dropped. Nothing is published when the clipboard cannot be
-// opened.
-func setFiles(paths: [..] const String)
+// receives them as if they were dropped. Returns whether the paths were published.
+// With `remember` false, Windows clipboard history and synchronization exclude the paths.
+#[Swag.Discardable]
+func setFiles(paths: [..] const String, remember = true)->bool
 {
     if g_Fake.enabled
     {
@@ -344,25 +358,33 @@ func setFiles(paths: [..] const String)
             g_Fake.files.add(deref path)
         }
 
-        return
+        return true
     }
 
     if not OpenClipboard(GetDesktopWindow())
     {
-        return
+        return false
     }
 
     defer discard CloseClipboard()
-    if not EmptyClipboard()
+    if not EmptyClipboard() or (not remember and not excludeFromClipboardHistory())
     {
-        return
+        return false
     }
 
     let hglob = buildHDrop(paths)
-    if hglob and SetClipboardData(CF_HDROP, hglob) == null
+    if not hglob
+    {
+        return false
+    }
+
+    if SetClipboardData(CF_HDROP, hglob) == null
     {
         discard GlobalFree(hglob)
+        return false
     }
+
+    return true
 }
 
 // Returns the paths of the files the clipboard holds, empty when it holds none.

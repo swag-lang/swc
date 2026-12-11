@@ -32,6 +32,27 @@ using Core, Viewers
     Swag.require(Utf8.contains(page.readingHtml(), "Actual page text") and not Utf8.contains(page.readingHtml(), "Master placeholder"))
 }
 
+// Imported master banners and straight rules stay on the fitted slide, including flat strokes.
+#test
+{
+    let styles = """<styles><page-layout name="Wide"><page-layout-properties page-width="10in" page-height="5.625in"/></page-layout><style name="Banner" family="graphic"><graphic-properties fill="solid" fill-color="#33cccc" stroke="none"/></style><style name="Rule" family="graphic"><graphic-properties fill="none" stroke="solid" stroke-color="#33cccc" stroke-width="1pt" stroke-linejoin="round"/></style><master-page name="Master" page-layout-name="Wide"><custom-shape style-name="Banner" x="0in" y="0in" width="10in" height="0.3in"><enhanced-geometry type="ooxml-rect"/></custom-shape><custom-shape style-name="Rule" x="0in" y="5in" width="0.3in" height="0in"><enhanced-geometry type="mso-spt32" viewBox="0 0 21600 21600" enhanced-path="M 0 0 L 21600 21600 N"/></custom-shape></master-page></styles>"""
+    let path   = odpTestPackage("""<draw:page draw:name="Master design" draw:master-page-name="Master"><draw:frame svg:x="0.5in" svg:y="0.5in" svg:width="8in" svg:height="1in"><draw:text-box><text:p>Published slide title</text:p></draw:text-box></draw:frame></draw:page><draw:page draw:name="Other shape"><draw:custom-shape draw:style-name="Rule" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="mso-spt32" svg:viewBox="0 0 21600 21600" draw:enhanced-path="M 0 0 L 21600 21600 N" draw:mirror-horizontal="true"/></draw:custom-shape><draw:custom-shape draw:style-name="Rule" svg:x="2in" svg:y="1in" svg:width="1in" svg:height="1in"><draw:enhanced-geometry draw:type="rectangle"/></draw:custom-shape></draw:page>""", styles)
+    defer discard catch File.delete(path)
+    let presentation = expect Odp.load(path)
+    let page         = ref presentation.slides[0]
+    Swag.require(page.usesFittedCanvas() and page.shapes.count == 3)
+    Swag.require(page.shapes[0].fill == "33cccc" and Math.abs(page.shapes[0].bounds.width - 960) < 0.01)
+    let rule = ref page.shapes[1]
+    Swag.require(rule.positioned and rule.picture and rule.bounds.height == 0)
+    Swag.require(rule.pathPadding > 0 and Utf8.contains(rule.html, "data:image/svg+xml;base64,"))
+    let html = page.canvasHtml(960, 540)
+    Swag.require(Utf8.contains(html, "display:block;width:") and Utf8.contains(html, "Published slide title"))
+    let unsupported = ref presentation.slides[1]
+    Swag.require(unsupported.simplified and
+                 unsupported.shapes[0].unsupported and
+                 unsupported.shapes[1].unsupported)
+}
+
 // ODF presentation styles and paragraph/span resets compose into scalable authored type.
 #test
 {
@@ -43,6 +64,23 @@ using Core, Viewers
     Swag.require(Utf8.contains(html, "font-weight:normal;") and Utf8.contains(html, "<i>detail</i>"))
     Swag.require(Utf8.contains(html, "font-size:4.1667vw;") and Utf8.contains(html, "font-size:2.0833vw;"))
     Swag.require(Utf8.contains(html, "color:#216a56"))
+}
+
+// Decimal slide fields use presentation order and a master number respects slide visibility.
+#test
+{
+    let styles = """<styles><page-layout name="Wide"><page-layout-properties page-width="10in" page-height="5.625in"/></page-layout><style name="Numbered" family="drawing-page"><drawing-page-properties display-page-number="true"/></style><style name="Unnumbered" family="drawing-page" parent-style-name="Numbered"><drawing-page-properties display-page-number="false"/></style><page-layout name="Roman"><page-layout-properties page-width="10in" page-height="5.625in" num-format="i"/></page-layout><master-page name="RomanMaster" page-layout-name="Roman"/><master-page name="Master" page-layout-name="Wide" style-name="Numbered"><frame class="page-number" placeholder="true" x="8in" y="5in" width="1in" height="0.4in"><text-box><p><span><page-number>&lt;Number&gt;</page-number></span>/<page-count>4</page-count></p></text-box></frame><frame class="page-number" x="0in" y="0in" width="1in" height="1in"><text-box><p>Master sample</p></text-box></frame></master-page></styles>"""
+    let path   = odpTestPackage("""<draw:page draw:name="Start" draw:master-page-name="Master" draw:style-name="Unnumbered"><draw:frame presentation:class="page-number" svg:x="1in" svg:y="1in" svg:width="4in" svg:height="1in"><draw:text-box><text:p>Slide <text:page-number>99</text:page-number> fixed <text:page-number text:fixed="true">67</text:page-number> roman <text:page-number style:num-format="i">v</text:page-number> next <text:page-number text:select-page="next">8</text:page-number> adjusted <text:page-number text:page-adjust="2">3</text:page-number></text:p></draw:text-box></draw:frame></draw:page><draw:page draw:master-page-name="Master"><draw:frame svg:x="1in" svg:y="1in" svg:width="4in" svg:height="1in"><draw:text-box><text:p>Content <text:page-number text:fixed="0" style:num-format="1"/></text:p></draw:text-box></draw:frame><presentation:notes><draw:frame presentation:class="notes"><draw:text-box><text:p>Saved notes page <text:page-number>95</text:page-number></text:p></draw:text-box></draw:frame></presentation:notes></draw:page><draw:page draw:name="Hidden" presentation:visibility="hidden" draw:master-page-name="Master"/><draw:page draw:name="End" draw:master-page-name="Master"/><draw:page draw:name="Roman" draw:master-page-name="RomanMaster"><draw:frame svg:x="1in" svg:y="1in" svg:width="4in" svg:height="1in"><draw:text-box><text:p>folio <text:page-number>v</text:page-number> decimal <text:page-number style:num-format="1">88</text:page-number></text:p></draw:text-box></draw:frame></draw:page>""", styles)
+    defer discard catch File.delete(path)
+    let presentation = expect Odp.load(path)
+    Swag.require(presentation.slides.count == 5)
+    let first = ref presentation.slides[0]
+    Swag.require(first.shapes.count == 1 and Utf8.contains(first.shapes[0].plainText, "Slide 1 fixed 67 roman v next 8 adjusted 3"))
+    let agenda = ref presentation.slides[1]
+    Swag.require(agenda.usesFittedCanvas() and agenda.shapes.count == 2 and agenda.title == "Content 2")
+    Swag.require(Utf8.contains(agenda.shapes[0].plainText, "2/4") and Utf8.contains(agenda.notesHtml, "Saved notes page 95"))
+    Swag.require(Utf8.contains(presentation.slides[3].shapes[0].plainText, "4/4"))
+    Swag.require(Utf8.contains(presentation.slides[4].shapes[0].plainText, "folio v decimal 5"))
 }
 
 // Notes, comments and active content cannot enter a slide's reading text.

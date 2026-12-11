@@ -48,7 +48,8 @@ impl PreviewBudget
                            entry: *const ZipEntry,
                            destination: string,
                            sourceRange: maybe *MemberRange = null,
-                           pool: maybe *PreviewPool = null)->PreviewBudget fail
+                           pool: maybe *PreviewPool = null,
+                           expectedVersion: File.Version = {})->PreviewBudget fail
     {
         if .members >= MemberLimit
         {
@@ -60,7 +61,7 @@ impl PreviewBudget
             fail PreviewLimit.Bytes
         }
 
-        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool)
+        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool, expectedVersion)
         return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
     }
 }

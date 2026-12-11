@@ -12,15 +12,19 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ## Entries
 
-### std.gui.html.001 — Make horizontal overflow reachable in flow layouts
+### std.gui.html.001 — Add horizontal scrolling to bounded overflow regions
 
-- Evidence: a fixed CSS viewport can pan during visual zoom, as `htmlview.viewport.swg` verifies.
-  Ordinary flow still disables the outer horizontal bar; nested overflow boxes track only
-  vertical offset. A wide preformatted line or table can be clipped past its reachable edge.
-- Next: add horizontal scroll geometry and input for bounded overflow boxes and give the outer
-  flow a content-width extent without changing the authored viewport used for CSS layout.
-- Done when: both a wide document and an `overflow-x: auto` region expose their right edge via
-  keyboard, wheel or scrollbar, and selection and hit testing follow the scrolled content.
+- Evidence: Scope can pan to the right edge of the original PostgreSQL 17.12 `CREATE TABLE`
+  and `CREATE INDEX` pages, as Chromium does on the same HTML and stylesheet. The outer
+  viewport tracks unwrapped inline runs and visible overflowing boxes independently of CSS
+  layout width. Regression tests cover keys, hit testing, selection, search, fragment links
+  and viewport resize. Bounded CSS regions track their vertical offset only.
+  [PostgreSQL 17.12 documentation package](https://deb.debian.org/debian/pool/main/p/postgresql-17/postgresql-doc-17_17.12-0+deb13u1_all.deb).
+- Next: add horizontal content extents and per-region offsets for bounded overflow, including
+  a horizontal thumb and input that targets the region under the pointer or focus.
+- Done when: an `overflow-x: auto` region can expose the right edge of wide text and tables,
+  `overflow-x: hidden` stays clipped, selection and links follow the region's scroll position,
+  and its scroll gestures preserve the outer document offset.
 
 ### std.gui.html.002 — Keep table row spans within their row group
 
@@ -64,25 +68,25 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: browser-checked `html.flex-grid.html` fixtures cover explicit and implicit positions,
   line-based spans, named and negative lines, and width-dependent repetition alongside named areas.
 
-### std.gui.html.005 — Flex containers ignore half of their alignment surface
+### std.gui.html.005 — Complete flex ordering, alignment and column wrapping
 
 - Intent: four parsed properties never reach flex layout. `order` is stored and never sorted on.
   `align-content` never distributes the cross axis of a wrapped container. `align-items:
   baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
   and stretch. And a column container ignores `justify-content` entirely — `layoutFlexColumn`
   stacks from the top whatever the document asks — and cannot wrap.
-- Evidence: on the original Python 3.13 `pathlib` manual, the sidebar uses `margin-left: -100%`
-  and overlaps the article in Scope. `layoutFlexLine` omits non-auto margins from free-space
-  distribution and resolves the sidebar margin against the item's allocated width. Chromium uses
-  the flex container's inner width and places the sidebar at the left of the article.
+- Evidence: Scope and Chromium place the sidebar to the left of the article in the original Python
+  3.13 `pathlib` and What's New pages. Both use the flex container's width to resolve the authored
+  `margin-left: -100%`. The row flex regressions cover signed percentages, auto margins, flexible
+  sizing, and line wrapping.
   [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
 - Next: apply order, align-content, baseline alignment, and column justify-content in flex layout
-  and cover each in the flex fixture. Include non-auto margins in line sizing and placement, and
-  resolve percentage margins against the flex container.
+  and cover each in the flex fixture. Include margins on the row cross axis and column main axis,
+  and implement column wrapping.
 - Done when: items lay out in `order` order, a wrapped container distributes its lines per
   `align-content`, row items align on their first baselines, a column container distributes free
-  main-axis space per `justify-content`, and positive and negative percentage margins match
-  browser geometry, including the Python sidebar.
+  main-axis space per `justify-content`, and cross-axis margins and wrapped columns match browser
+  geometry.
 
 ### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
 
@@ -111,16 +115,23 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   follows direction, and the residual shaping limit is recorded against the text stack rather
   than silently absorbed here.
 
-### std.gui.html.009 — Render inline SVG through the document image path
+### std.gui.html.009 — Extend inline SVG sizing and document integration
 
-- Evidence: `HtmlImageCache.fetch` decodes local SVG and percent-encoded or base64
-  `data:image/svg+xml`. Its paint path bounds raster sizes and draws visible vector tiles.
-  Inline `<svg>` remains on `HtmlDocument.isSkippedTag` and never gets an image box.
-  [litehtml inline-SVG coverage](https://github.com/litehtml/litehtml#building-litehtml).
-- Next: pass inline SVG subtrees to the existing SVG engine with their namespace, viewport and
-  supported style inherited from the HTML document. Apply the same offline resource policy.
-- Done when: inline icons and standalone SVG figures honor document sizing, unsupported content
-  gives a visible fallback, and local and data-URI SVG remain covered.
+- Evidence: bounded, complete inline SVG vectors use the existing SVG raster and tile path.
+  Scope and Chromium render the menu, home and sign-in icons from the same original Octicons
+  HTML, including authored dimensions and inherited `currentColor`. The vector parser
+  applies SVG styles separately from the HTML cascade. Ordinary inline SVG files use the
+  missing-image path for raster references. A marked first-spine Calibre cover can resolve
+  a bounded local raster through an explicit publication resource policy.
+  [Primer Octicons](https://github.com/primer/octicons).
+- Next: support HTML-to-SVG descendant cascade and viewport sizing. Normalize names and
+  attributes in SVG embedded in HTML and resolve raster references within the document's
+  local resource root. Preserve meaningful titles or an explicit fallback for unsupported
+  figures. Keep scripts and remote resources passive.
+- Done when: a percentage-sized figure and a responsive SVG icon with unquoted attributes
+  match Chromium, the Pro Git cover displays its authored viewport and local raster, and
+  unsupported figures with meaningful labels retain legible fallbacks.
+- Related: app.scope.epub.008.
 
 ### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 

@@ -45,6 +45,9 @@ impl CodedPictures
     mtd const syncRankAt(rank: u64)->u64 =>
         .isHevc ? .hevc.syncRankAt(rank) : .avc.syncRankAt(rank)
 
+    mtd const sampleIndexAtRank(rank: u64)->u32 =>
+        .isHevc ? .hevc.sampleAtRank[rank] : .avc.sampleAtRank[rank]
+
     mtd seekTo(rank: u64)
     {
         if .isHevc

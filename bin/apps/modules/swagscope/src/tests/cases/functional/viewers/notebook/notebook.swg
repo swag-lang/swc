@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Gui, Viewers
+using Core, Gui, Pixel, Viewers
 
 #test
 {
@@ -31,7 +31,7 @@ using Core, Gui, Viewers
                  Utf8.contains(rendered, "ValueError"),
                  rendered)
     Swag.require(Utf8.contains(rendered, "Rich output omitted") and
-                 Utf8.contains(rendered, "not rendered, executed or fetched"))
+                 Utf8.contains(rendered, "inspect unavailable MIME representations"))
     Swag.require(not Utf8.contains(rendered, "<img") and
                  not Utf8.contains(rendered, "![map]") and
                  not Utf8.contains(rendered, "[external]"))
@@ -114,7 +114,7 @@ using Core, Gui, Viewers
     let rendered = reading.toString()
     Swag.require(Utf8.contains(rendered, "north    3         6.9") and
                  Utf8.contains(rendered, "Rich output omitted") and
-                 Utf8.contains(rendered, "not rendered, executed or fetched"))
+                 Utf8.contains(rendered, "inspect unavailable MIME representations"))
     Swag.require(not Utf8.contains(rendered, "<table>") and
                  not Utf8.contains(rendered, "<svg>") and
                  not Utf8.contains(rendered, "active content"))
@@ -147,6 +147,89 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(rendered, "16512") and not Utf8.contains(rendered, "nested"))
     Swag.require(notice < rendered.count and
                  not Utf8.contains(rendered[notice + 1 to], "Rich output omitted"))
+}
+
+// Saved images retain their original bytes, and malformed MIME falls back to readable text.
+#test
+{
+    let red       = Image.create(1, 1, .RGBA8, [0xFF_u8, 0, 0, 0xFF])
+    let bytes     = expect Png.encodeToBytes(red)
+    let png       = Base64.encode(bytes.toSlice())
+    let jpegBytes = (expect ImageCodecs.jpgEncoder().encode(ref red)).toArray()
+    let jpeg      = Base64.encode(jpegBytes.toSlice())
+    let half      = png.count / 2
+    let input     = Format.toString(#raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+            {"output_type":"display_data","data":{"image/png":"%","text/plain":"first alternative"}},
+            {"output_type":"execute_result","data":{"image/png":["%","%"],"text/plain":"second alternative"}},
+            {"output_type":"display_data","data":{"image/png":"unusable","image/jpeg":"%","text/plain":"JPEG alternative"}},
+            {"output_type":"display_data","data":{"image/png":{"invalid":[true]},"text/plain":"readable fallback"}}
+        ]}],"nbformat":4}
+        """, png, png.toString()[until half], png.toString()[half to], jpeg)
+    let document  = expect Notebook.parseNotebook(input)
+    let rendered  = Notebook.renderMarkdown(ref document)
+    let markup    = Format.toString("![Saved image](data:image/png;base64,%)", png)
+    let first     = Utf8.indexOf(rendered, markup)
+    Swag.require(first < rendered.count)
+    let second = Utf8.indexOf(rendered.toString()[first + markup.count to], markup)
+    let notice = Utf8.indexOf(rendered, "Rich output omitted")
+    Swag.require(second < rendered.count and first + markup.count + second < notice)
+    let jpegMarkup = Format.toString("![Saved image](data:image/jpeg;base64,%)", jpeg)
+    Swag.require(Utf8.contains(rendered.toString(), jpegMarkup.toString()))
+    Swag.require(Utf8.contains(rendered, "readable fallback"))
+    Swag.require(not Utf8.contains(rendered, "first alternative") and not Utf8.contains(rendered, "second alternative"))
+}
+
+// Markdown images use the named bundle in their own cell while fenced examples and external URLs remain inert.
+#test
+{
+    let red       = Image.create(1, 1, .RGBA8, [0xFF_u8, 0, 0, 0xFF])
+    let pngBytes  = expect Png.encodeToBytes(red)
+    let png       = Base64.encode(pngBytes.toSlice())
+    let jpegBytes = (expect ImageCodecs.jpgEncoder().encode(ref red)).toArray()
+    let jpeg      = Base64.encode(jpegBytes.toSlice())
+    let input     = Format.toString(#raw """
+        {"cells":[
+          {"cell_type":"markdown","source":["Before ![Figure](attachment:plot.png) after.\n",
+              "`![Literal](attachment:plot.png)`\n", "![Outside](https://example.org/image.png)\n",
+              "![Active](attachment:plot.svg)\n"],"attachments":{
+              "plot.png":{"image/png":"%"},"plot.svg":{"image/svg+xml":"<svg/>"}}},
+          {"cell_type":"markdown","source":"![Missing](attachment:plot.png)"},
+          {"cell_type":"markdown","source":"![Second](attachment:plot.png)",
+              "attachments":{"plot.png":{"image/png":"invalid","image/jpeg":"%"}}}
+        ],"nbformat":4}
+        """, png, jpeg)
+    let document  = expect Notebook.parseNotebook(input)
+    let rendered  = Notebook.renderMarkdown(ref document)
+    let markup    = Format.toString("Before ![Figure](data:image/png;base64,%) after.", png)
+    let next      = Format.toString("![Second](data:image/jpeg;base64,%)", jpeg)
+    Swag.require(Utf8.contains(rendered.toString(), markup.toString()))
+    Swag.require(Utf8.contains(rendered.toString(), next.toString()))
+    Swag.require(Utf8.contains(rendered, "](attachment:plot.png)"))
+    Swag.require(Utf8.contains(rendered, "Notebook attachment unavailable"))
+    Swag.require(not Utf8.contains(rendered, "![Missing](data:") and
+                 not Utf8.contains(rendered, "![Literal](data:") and
+                 not Utf8.contains(rendered, "![Outside](https:") and
+                 not Utf8.contains(rendered, "data:image/svg+xml"))
+}
+
+// A flat saved table becomes readable Markdown, while an unsupported HTML alternative uses text.
+#test
+{
+    const Input = #raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+          {"output_type":"execute_result","data":{"text/html":["<div><style scoped>td { color: red; }</style>",
+            "<table><thead><tr><th></th><th>A</th><th>B</th></tr></thead>",
+            "<tbody><tr><th>1</th><td>A1</td><td>B1</td></tr></tbody></table></div>"],"text/plain":"flat alternative"}},
+          {"output_type":"display_data","data":{"text/html":"<table><tr><th colspan='2'>Merged</th></tr></table>",
+            "text/plain":"merged fallback"}}
+        ]}],"nbformat":4}
+        """
+    let document = expect Notebook.parseNotebook(Input)
+    let reading  = Notebook.renderMarkdown(ref document)
+    Swag.require(Utf8.contains(reading, "|  | A | B |\n| --- | --- | --- |\n| 1 | A1 | B1 |"))
+    Swag.require(Utf8.contains(reading, "merged fallback") and Utf8.contains(reading, "Rich output omitted"))
+    Swag.require(not Utf8.contains(reading, "flat alternative") and not Utf8.contains(reading, "<style"))
 }
 
 #test

@@ -40,11 +40,26 @@ enum ReflectedEnum: u8
 
 #[ReflectionTypeAttr(7, "hello"), ReflectionMarker, DefaultedAttr(5), VariadicAttr(3, 5, 8)]
 func reflectedFunction(#[ParamReflectionAttr("payload")]
-    _: s32) {}
+    first: s32, second: bool)
+{
+    discard first
+    discard second
+}
 
 const REFLECTED_FUNCTION_INFO = cast(*const Swag.TypeInfoFunc, #typeof(reflectedFunction))
 const REFLECTED_STRUCT_INFO   = cast(*const Swag.TypeInfoStruct, #typeof(ReflectedStruct))
 const REFLECTED_ENUM_INFO     = cast(*const Swag.TypeInfoEnum, #typeof(ReflectedEnum))
+
+#[Swag.ConstExpr]
+func secondParameterType(function: *const Swag.TypeInfoFunc)->maybe *const Swag.TypeInfo
+{
+    return function.parameters![1].pointedType
+}
+
+#assert(#sizeof(Swag.TypeParameter) == 40)
+#assert(#sizeof(Swag.TypeEnumValue) == 48)
+#assert(REFLECTED_ENUM_INFO.values![1].name == "Second")
+#assert(secondParameterType(REFLECTED_FUNCTION_INFO) == bool)
 
 #test
 {
@@ -110,10 +125,16 @@ const REFLECTED_ENUM_INFO     = cast(*const Swag.TypeInfoEnum, #typeof(Reflected
 
 #test
 {
-    Swag.require(REFLECTED_FUNCTION_INFO.parameters.count == 1)
+    Swag.require(REFLECTED_FUNCTION_INFO.parameters.count == 2)
 
     var foundParamAttribute = false
     let parameters = unwrap REFLECTED_FUNCTION_INFO.parameters
+    let first = parameters[0].toValue()
+    let second = parameters[1].toValue()
+    Swag.require(first.name == "first")
+    Swag.require(first.pointedType == s32)
+    Swag.require(first.attributes.count == parameters[0].attributes.count)
+    Swag.require(second.name == "second" and second.pointedType == bool and second.attributes.count == parameters[1].attributes.count)
     for attribute in parameters[0].attributes
     {
         if attribute.type != #typeof(ParamReflectionAttr)
@@ -187,6 +208,10 @@ const REFLECTED_ENUM_INFO     = cast(*const Swag.TypeInfoEnum, #typeof(Reflected
     var foundSecondValueAttribute = false
     for enumValue in REFLECTED_ENUM_INFO.values
     {
+        let reflected = enumValue.toValue(REFLECTED_ENUM_INFO)
+        Swag.require(reflected.pointedType == #typeof(ReflectedEnum))
+        Swag.require(reflected.name == enumValue.name and reflected.value == enumValue.value and reflected.crc == enumValue.crc)
+
         for enumValueAttribute in enumValue.attributes
         {
             if enumValueAttribute.type != #typeof(EnumValueReflectionAttr)

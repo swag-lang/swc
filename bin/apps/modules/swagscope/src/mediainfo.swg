@@ -26,6 +26,7 @@ enum MediaInfoField
     Dimensions
     DisplaySize
     AspectRatio
+    PixelAspectRatio
     PixelFormat
     Depth
     Frames
@@ -125,6 +126,7 @@ struct MediaInfoStrings
     dimensions:        string = "Dimensions"
     displaySize:       string = "Display size"
     aspectRatio:       string = "Aspect ratio"
+    pixelAspectRatio:  string = "Pixel aspect ratio"
     pixelFormat:       string = "Pixel format"
     depth:             string = "Bits per pixel"
     frames:            string = "Frames"
@@ -229,17 +231,18 @@ private var g_MediaInfoStrings: MediaInfoStrings
 
 func mediaInfoStrings()->*MediaInfoStrings => ref g_MediaInfoStrings
 
-const VideoInfoFormatTag      = "ScopeVideoFormat"
-const VideoInfoCodecTag       = "ScopeVideoCodec"
-const VideoInfoDimensionsTag  = "ScopeVideoDimensions"
-const VideoInfoDisplaySizeTag = "ScopeVideoDisplaySize"
-const VideoInfoAspectRatioTag = "ScopeVideoAspectRatio"
-const VideoInfoFrameRateTag   = "ScopeVideoFrameRate"
-const VideoInfoAverageRateTag = "ScopeVideoAverageRate"
-const VideoInfoRateRatioTag   = "ScopeVideoExactRate"     // The existing thumbnail cache key.
-const VideoInfoCadenceTag     = "ScopeVideoCadence"
-const VideoInfoFramesTag      = "ScopeVideoFrames"
-const VideoInfoBitrateTag     = "ScopeVideoBitrate"
+const VideoInfoFormatTag           = "ScopeVideoFormat"
+const VideoInfoCodecTag            = "ScopeVideoCodec"
+const VideoInfoDimensionsTag       = "ScopeVideoDimensions"
+const VideoInfoDisplaySizeTag      = "ScopeVideoDisplaySize"
+const VideoInfoAspectRatioTag      = "ScopeVideoAspectRatio"
+const VideoInfoPixelAspectRatioTag = "ScopeVideoPixelAspectRatio"
+const VideoInfoFrameRateTag        = "ScopeVideoFrameRate"
+const VideoInfoAverageRateTag      = "ScopeVideoAverageRate"
+const VideoInfoRateRatioTag        = "ScopeVideoExactRate"     // The existing thumbnail cache key.
+const VideoInfoCadenceTag          = "ScopeVideoCadence"
+const VideoInfoFramesTag           = "ScopeVideoFrames"
+const VideoInfoBitrateTag          = "ScopeVideoBitrate"
 
 // Registers the media information string table and its embedded translation.
 //
@@ -296,6 +299,7 @@ impl MediaInfoRow
         case .Dimensions:        return s.dimensions
         case .DisplaySize:       return s.displaySize
         case .AspectRatio:       return s.aspectRatio
+        case .PixelAspectRatio:  return s.pixelAspectRatio
         case .PixelFormat:       return s.pixelFormat
         case .Depth:             return s.depth
         case .Frames:            return s.frames
@@ -377,8 +381,8 @@ impl MediaInfoRow
     {
         switch .field
         {
-        case .Dimensions, .DisplaySize, .AspectRatio, .Depth, .Frames, .Pages, .Lines,
-             .ByteCount, .CountExtent, .Sections, .Members, .Duration, .FrameRate,
+        case .Dimensions, .DisplaySize, .AspectRatio, .PixelAspectRatio, .Depth, .Frames, .Pages,
+             .Lines, .ByteCount, .CountExtent, .Sections, .Members, .Duration, .FrameRate,
              .AverageFrameRate, .FrameRateRatio, .Cadence, .Bitrate, .SampleRate, .Channels,
              .SampleSize, .SamplePeak, .RmsLevel, .FullScale, .Bookmarks, .UnitsPerEm,
              .Faces, .Meter, .LineEnds, .LongestLine, .ControlCharacters, .Replacements:
@@ -1076,6 +1080,10 @@ impl MediaInfoData
             {
                 result.add(.AspectRatio, value)
             }
+            else if record.isTag(cast([..] const u8, VideoInfoPixelAspectRatioTag))
+            {
+                result.add(.PixelAspectRatio, value)
+            }
             else if record.isTag(cast([..] const u8, VideoInfoFrameRateTag))
             {
                 result.add(.FrameRate, value)
@@ -1387,22 +1395,26 @@ impl MediaInfoData
 
 // Adds `value` to the figures of `sheet`, its trailing unit apart: "1920 × 1080 px" stands as
 // "1920 × 1080" with the faint unit "px".
-func addFigure(sheet: *InfoSheet, value: string)
+func addFigure(sheet: *InfoSheet, value: string, copyValue: string = "")
 {
     let space = Utf8.lastIndexOf(value, " ")
     if space != Swag.U64.Max and space + 1 < value.count and Latin1.isLetter(value[space + 1])
     {
-        sheet.addFact(value[0 until space], value[space + 1 to])
+        sheet.addFact(value[0 until space], value[space + 1 to], copyValue)
     }
     else
     {
-        sheet.addFact(value)
+        sheet.addFact(value, copyValue: copyValue)
     }
 }
 
-// Returns the displayed picture shape as a reduced width-to-height ratio.
-func videoAspectRatio(width, height: s32)->String
+// Returns the display aspect ratio, calculated exactly when the stream exposes its sample aspect.
+func videoAspectRatio(reader: *const Video.Reader)->String
 {
+    let info   = reader.streamInfo()
+    let exact  = info.sampleAspectWidth and info.sampleAspectHeight
+    let width  = exact ? cast(s64, info.width) * cast(s64, info.sampleAspectWidth) : cast(s64, reader.displayWidth())
+    let height = exact ? cast(s64, info.height) * cast(s64, info.sampleAspectHeight) : cast(s64, reader.displayHeight())
     if width <= 0 or height <= 0
     {
         return ""
@@ -1410,6 +1422,18 @@ func videoAspectRatio(width, height: s32)->String
 
     let divisor = expect Math.gcd(width, height)
     return Format.toString("%:%", width / divisor, height / divisor)
+}
+
+// Returns the pixel spacing declared by the media, when the reader exposes it.
+func videoPixelAspectRatio(reader: *const Video.Reader)->String
+{
+    let info = reader.streamInfo()
+    if not info.sampleAspectWidth or not info.sampleAspectHeight
+    {
+        return ""
+    }
+
+    return Format.toString("%:%", info.sampleAspectWidth, info.sampleAspectHeight)
 }
 
 // Approximates the overall file rate, including sound, subtitles, and container overhead.

@@ -468,7 +468,7 @@ impl SlideText
 
             if result.html.count + paragraph.count + run.count > 32 * 1024 * 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 

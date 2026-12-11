@@ -1,6 +1,6 @@
 using Core, Core.Errors, Gui, Pixel, Audio, Video
 
-private func videoExportTemporaryPath(target: string)->String
+func captureExportTemporaryPath(target: string)->String
 {
     let name = Format.toString(".swag-export-%.tmp", Guid128.random())
     return Path.combine(Path.directoryName(target), name)
@@ -16,7 +16,7 @@ internal func exportOriginalVideo(source: string, path: string) fail
         fail BadParameterError{"choose another file for the exported video"}
     }
 
-    let temporary = videoExportTemporaryPath(targetPath)
+    let temporary = captureExportTemporaryPath(targetPath)
     defer #fail discard catch File.delete(temporary)
     try File.duplicate(temporary, source)
     try File.move(path, temporary)
@@ -24,6 +24,12 @@ internal func exportOriginalVideo(source: string, path: string) fail
 
 impl Capture
 {
+    mtd const hasOriginalVideoPixels()->bool => .frames and .forms.isEmpty() and
+                                                .width == .frames.width and .height == .frames.height and .backImagePos == {}
+
+    mtd const canExportCutOnWorker()->bool => .media == .Video and not .mediaMissing and
+                                             .isTrimmed() and not .isPrivate() and .hasOriginalVideoPixels()
+
     mtd const canCopyOriginalVideo()->bool
     {
         if .media != .Video or .mediaMissing or not .frames
@@ -31,11 +37,7 @@ impl Capture
             return false
         }
 
-        let frames = .frames
-        return .forms.isEmpty() and
-               not .isTrimmed() and
-               .width == frames.width and
-               .height == frames.height
+        return not .isTrimmed() and .hasOriginalVideoPixels()
     }
 
     // Places a standalone MP4 on the clipboard with the kept span and annotations.
@@ -88,7 +90,7 @@ impl Capture
         }
 
         // Publish only a complete MP4. A failed export leaves an earlier destination intact.
-        let temporary = videoExportTemporaryPath(targetPath)
+        let temporary = captureExportTemporaryPath(targetPath)
         defer #fail discard catch File.delete(temporary)
 
         // Precise trims and timed annotations keep every unaffected compressed passage.
@@ -193,6 +195,11 @@ impl Capture
         var outputTime:  u64
         for frame in frames.frameAt(start) until frames.frameCount()
         {
+            if Swag.isCancelled()
+            {
+                fail Mp4.SoftwareTrimCancelledError{}
+            }
+
             let shown = Math.max(frames.timeOf(frame), start)
             if shown >= finish
             {
@@ -212,14 +219,20 @@ impl Capture
             }
 
             try .showFrame(frame)
-            var image = .toImage()
-            if not image.isValid()
+            var edited: Image
+            var picture = ref .backImg
+            if not .hasOriginalVideoPixels()
+            {
+                edited  = .toImage()
+                picture = ref edited
+            }
+
+            if not picture.isValid()
             {
                 fail InvalidFormatError{"the video frame could not be rendered"}
             }
 
-            var picture = ref image
-            if image.width != width or image.height != height
+            if picture.width != width or picture.height != height
             {
                 if not padded.isValid()
                 {
@@ -227,11 +240,11 @@ impl Capture
                     padded.fill(Argb.White)
                 }
 
-                for row in cast(u64, image.height)
+                for row in cast(u64, picture.height)
                 {
                     Memory.copy(padded.pixels.storage() + row * cast(u64, padded.rowStride),
-                                image.pixels.storage() + row * cast(u64, image.rowStride),
-                                cast(u64, image.width) * 4)
+                                picture.pixels.storage() + row * cast(u64, picture.rowStride),
+                                cast(u64, picture.width) * 4)
                 }
 
                 picture = ref padded
@@ -260,6 +273,11 @@ impl Capture
         }
 
         try recording.end()
+        if Swag.isCancelled()
+        {
+            fail Mp4.SoftwareTrimCancelledError{}
+        }
+
         try File.move(path, temporary)
     }
 }
@@ -283,6 +301,11 @@ private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: *const S
         var remaining = count
         while remaining
         {
+            if Swag.isCancelled()
+            {
+                fail Mp4.SoftwareTrimCancelledError{}
+            }
+
             let frames = Math.min(remaining, 1_024_u64)
             try recording.addAudioFrames(Swag.makeSlice(ref zeros[0], frames * channels), track)
             remaining -= frames
@@ -296,6 +319,11 @@ private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: *const S
         let append = func|recording, trackIndex, channels, written = ref written,
             failure = ref failure|(part: [..] const s16)->bool
         {
+            if Swag.isCancelled()
+            {
+                return false
+            }
+
             catch recording.addAudioFrames(part, trackIndex) as e
             {
                 failure.capture(e)
@@ -310,6 +338,11 @@ private func exportVideoSound(recording: *Mp4.SoftwareRecording, sound: *const S
         if failure.value()
         {
             try failure.raise()
+        }
+
+        if Swag.isCancelled()
+        {
+            fail Mp4.SoftwareTrimCancelledError{}
         }
     }
 

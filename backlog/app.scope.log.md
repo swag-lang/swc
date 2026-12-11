@@ -1,31 +1,29 @@
 # Swag Scope Log Viewer Backlog
 
-This backlog covers the planned log viewer: event navigation, live following, queries,
+This backlog covers log event navigation, live following, queries,
 structured fields, and timelines across local logs.
 
-### app.scope.log.001 — Log files have no dedicated view
+### app.scope.log.001 — Expand log event navigation into a dedicated view
 
-- Evidence: a log opens as Basic text at the beginning. End and Ctrl+End already seek to the file
-  tail. `LogDocument.parse` already groups recognized levels/timestamps and common stack-trace
-  continuations, but no viewer calls it or exposes event navigation. [lnav](https://github.com/tstack/lnav#readme)
-  supports recognized formats and previous/next error navigation. The public BlueGene/L log
-  has timestamp, node, facility and severity fields. Scope displays the same events as wrapped
-  text and lnav can navigate their severity after loading a local BlueGene/L format definition.
-  [Dataset](https://github.com/logpai/loghub/tree/master/BGL)
-- Next: wire the existing detector into a bounded log viewer, preserving file byte coordinates
-  as events cross windows, and add an option to open at the tail.
-- Done when: common severity and timestamp spellings are recognized with confidence, the
-  reader can start at the tail, entries rather than wrapped screen lines are navigable, multiline
-  stack traces remain attached to their event, and uncertain parsing falls back to exact text.
+- Evidence: Basic Text offers Lens jumps between recognized events and ERROR/FATAL records in
+  bounded UTF-8 `.log` snapshots. In the public Hadoop capture, Scope and lnav locate the same
+  first error at source line 668. Event jumps preserve source offsets and skip wrapped display
+  lines. End and Ctrl+End seek to the tail. BlueGene/L facility/severity records still need a
+  format adapter. [lnav](https://github.com/tstack/lnav#readme) · [Hadoop dataset](https://github.com/logpai/loghub/tree/master/Hadoop)
+- Next: offer a dedicated event list for recognized formats, separate warning navigation,
+  incremental indexing beyond the current snapshot limit, and an explicit open-at-tail option.
+- Done when: recognizable large and multiline logs have navigable events and severity groups,
+  the reader can start at the tail, and uncertain formats retain exact searchable source.
 
 ### app.scope.log.002 — Live logs cannot follow append, truncation, or rotation
 
-- Evidence: opening a log snapshots its current size. Services can append, truncate in place,
-  atomically replace, or rotate and recreate a path. Treating those events alike can lose records
-  or join unrelated files.
+- Evidence: Follow Log in the Lens seeks to the tail of a local UTF-8 log up to 1 MiB. It advances
+  after a verified append when the reader is still at the tail. Prefix verification compares every
+  prior byte from the same file identity. In-place rewrites, replacement and permission loss keep
+  the normal file-watch behavior. Scrolling away keeps the current reading position.
   [lnav](https://github.com/tstack/lnav#readme) follows both new lines and renamed sources.
-- Next: specialize the host replacement contract with a log cursor carrying file identity, byte
-  offset, decoder state, and whether the reader has scrolled away from the tail.
+- Next: extend following using a log cursor with file identity, byte offset and decoder state.
+  Label truncation and rotation in the reader and qualify the transition between sources.
 - Done when: append resumes on an encoding boundary, manual scrolling pauses auto-follow,
   truncation and replacement are labelled, rotated predecessors can remain available by explicit
   policy, duplicate/omitted byte ranges are reported, and an idle or hot log stays within fixed CPU
@@ -70,7 +68,8 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.006 — Show the distribution of events over time
 
-- Evidence: Basic text and the unwired `LogDocument` provide no volume or severity summary.
+- Evidence: Basic Text can jump through recognized events and errors. Event volume and severity
+  summaries remain open.
   [lnav](https://github.com/tstack/lnav#readme), with a local format definition for the public
   BlueGene/L log, renders five-minute buckets and separate normal, error, and warning counts.
   [Dataset](https://github.com/logpai/loghub/tree/master/BGL)

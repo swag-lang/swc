@@ -6585,7 +6585,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Reflection_enumUnderlyingType">Reflection.enumUnderlyingType</a></td><td><p>Returns an enum's underlying native type, or the input type when it is not an enum.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Reflection_enumValue">Reflection.enumValue</a></td><td><p>Returns reflected information for a named enum value, or null.</p>
+<tr><td class="code-type"><a href="#Core_Reflection_enumValue">Reflection.enumValue</a></td><td><p>Borrows the named value from an enum descriptor. Returns null when the type or name has no match.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Reflection_fieldCrc">Reflection.fieldCrc</a></td><td><p>Returns the CRC of the field <span class="code-inline">name</span> of a struct type, or 0 when the field does not exist.</p>
 </td></tr>
@@ -10215,7 +10215,7 @@ encoder.serializer.options.saveBlanks = <span class="SKwd">true</span>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Reflection_enumUnderlyingType">Reflection.enumUnderlyingType</a></td><td><p>Returns an enum's underlying native type, or the input type when it is not an enum.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Core_Reflection_enumValue">Reflection.enumValue</a></td><td><p>Returns reflected information for a named enum value, or null.</p>
+<tr><td class="code-type"><a href="#Core_Reflection_enumValue">Reflection.enumValue</a></td><td><p>Borrows the named value from an enum descriptor. Returns null when the type or name has no match.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Core_Reflection_fieldCrc">Reflection.fieldCrc</a></td><td><p>Returns the CRC of the field <span class="code-inline">name</span> of a struct type, or 0 when the field does not exist.</p>
 </td></tr>
@@ -28675,9 +28675,9 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Reflection_enumValue" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reflection.enumValue</span> <a class="api-item-permalink" href="#Core_Reflection_enumValue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/reflection/enum.swg#L21">src</a></div>
-<p>Returns reflected information for a named enum value, or null.</p>
+<p>Borrows the named value from an enum descriptor. Returns null when the type or name has no match.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[<a href="swag.runtime.html#Swag_ConstExpr">ConstExpr</a>]</span>
-<span class="SKwd">func</span> <span class="SFct">enumValue</span>(type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>, name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="swag.runtime.html#Swag_TypeValue">TypeValue</a></span></span></div>
+<span class="SKwd">func</span> <span class="SFct">enumValue</span>(type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>, name: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="swag.runtime.html#Swag_TypeEnumValue">TypeEnumValue</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Reflection_fieldCrc" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reflection.fieldCrc</span> <a class="api-item-permalink" href="#Core_Reflection_fieldCrc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/reflection/struct.swg#L74">src</a></div>
@@ -36691,7 +36691,7 @@ bundle.<span class="SFct">addFolder</span>(<span class="SStr">"datas"</span>)
 "f|Core.Reflection.dynamicArrayElementType|Core_Reflection_dynamicArrayElementType|Returns the element type of a Core.Array type, or null when t is not one.",
 "f|Core.Reflection.enumName|Core_Reflection_enumName|Returns the name of the case of enum type whose value is stored at valueAddress.",
 "f|Core.Reflection.enumUnderlyingType|Core_Reflection_enumUnderlyingType|Returns an enum's underlying native type, or the input type when it is not an enum.",
-"f|Core.Reflection.enumValue|Core_Reflection_enumValue|Returns reflected information for a named enum value, or null.",
+"f|Core.Reflection.enumValue|Core_Reflection_enumValue|Borrows the named value from an enum descriptor. Returns null when the type or name has no match.",
 "f|Core.Reflection.fieldCrc|Core_Reflection_fieldCrc|Returns the CRC of the field name of a struct type, or 0 when the field does not exist.",
 "f|Core.Reflection.findField|Core_Reflection_findField|Returns the reflected field name of a struct type, or null when it does not exist.",
 "f|Core.Reflection.findMethod|Core_Reflection_findMethod|Returns the reflected method name of a struct type, or null when it does not exist.",

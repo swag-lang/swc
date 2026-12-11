@@ -368,14 +368,46 @@ namespace
         SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(Lane) == 0);
         std::memcpy(values.data(), bytes.data(), bytes.size());
 
-        const int64_t divisorValue = divisor.cst()->getIntLike().asI64();
-        SWC_ASSERT(divisorValue != 0);
-        const std::span lanes{values.data(), bytes.size() / sizeof(Lane)};
-        for (auto& lane : lanes)
+        const size_t         laneCount       = bytes.size() / sizeof(Lane);
+        decltype(values)     divisors{};
+        const ConstantValue& constantDivisor = *divisor.cst();
+        if (constantDivisor.isArray())
         {
-            // Widen first so Min / -1 can wrap when written back to the lane.
-            const int64_t value = signedLanes ? static_cast<int64_t>(static_cast<std::make_signed_t<Lane>>(lane)) : lane;
-            lane = static_cast<Lane>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
+            const auto divisorBytes = constantDivisor.getArray();
+            SWC_ASSERT(divisorBytes.size() == bytes.size());
+            std::memcpy(divisors.data(), divisorBytes.data(), divisorBytes.size());
+        }
+        else
+        {
+            std::fill_n(divisors.data(), laneCount, static_cast<Lane>(constantDivisor.getIntLike().as64()));
+        }
+
+        const std::span lanes{values.data(), laneCount};
+        const bool remainder = op == TokenId::SymPercent;
+        for (size_t index = 0; index < laneCount; ++index)
+        {
+            SWC_ASSERT(divisors[index] != 0);
+            if (!signedLanes)
+            {
+                lanes[index] = static_cast<Lane>(remainder ? lanes[index] % divisors[index] : lanes[index] / divisors[index]);
+                continue;
+            }
+
+            // Widen narrow signed lanes. In a full qword the minimum divided by
+            // -1 wraps to the input and must not reach the host division.
+            using SignedLane = std::make_signed_t<Lane>;
+            const int64_t value        = std::bit_cast<SignedLane>(lanes[index]);
+            const int64_t divisorValue = std::bit_cast<SignedLane>(divisors[index]);
+            if constexpr (sizeof(Lane) == sizeof(int64_t))
+            {
+                if (value == std::numeric_limits<int64_t>::min() && divisorValue == -1)
+                {
+                    if (remainder)
+                        lanes[index] = 0;
+                    continue;
+                }
+            }
+            lanes[index] = static_cast<Lane>(remainder ? value % divisorValue : value / divisorValue);
         }
 
         const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(sema, dividend.typeRef(), std::as_bytes(lanes));
@@ -480,8 +512,10 @@ namespace
                 {
                     if (lane.payloadIntBits() == 16)
                         foldPackedIntegerDivision<uint16_t>(sema, op, nodeLeftView, nodeRightView, lane.isIntSigned());
-                    else
+                    else if (lane.payloadIntBits() == 32)
                         foldPackedIntegerDivision<uint32_t>(sema, op, nodeLeftView, nodeRightView, lane.isIntSigned());
+                    else
+                        foldPackedIntegerDivision<uint64_t>(sema, op, nodeLeftView, nodeRightView, lane.isIntSigned());
                     return Result::Continue;
                 }
             }

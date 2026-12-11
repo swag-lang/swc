@@ -17,13 +17,14 @@ struct HtmlPainter
     loadingWnd:   maybe *Wnd
     hoverStyle:   maybe *const HtmlStyleResolver
 
-    visible:              Math.Rectangle
-    canvasVisible:        Math.Rectangle
-    documentTransform:    Math.Transform2
-    hasDocumentTransform: bool
-    scrollY:              f32
-    pageSlotX:            f32
-    pageBottom:           f32
+    visible:                Math.Rectangle
+    canvasVisible:          Math.Rectangle
+    documentTransform:      Math.Transform2
+    hasDocumentTransform:   bool
+    transformOverflowClips: bool
+    scrollY:                f32
+    offsetX:                f32
+    pageBottom:             f32
 
     // The link under the pointer and the theme colour it takes when painted.
     hoverLink = HtmlNoNode
@@ -1113,7 +1114,7 @@ impl HtmlPainter
 
                 let padTop    = item.ascent * 0.28
                 let padBottom = item.descent * 0.4
-                let rect      = Math.Rectangle{span.left + .pageSlotX, item.y - .scrollY - padTop, span.width,
+                let rect      = Math.Rectangle{span.left + .offsetX, item.y - .scrollY - padTop, span.width,
                                                item.ascent + item.descent + padTop + padBottom}
                 if not found
                 {
@@ -1435,7 +1436,15 @@ impl HtmlPainter
             clip.y      += style.borderTop.width
             clip.width  -= style.borderLeft.width + style.borderRight.width
             clip.height -= style.borderTop.width + style.borderBottom.width
-            .painter.pushClippingRect(clip)
+            if .transformOverflowClips
+            {
+                .painter.pushClippingSurfaceRect(.painter.transform().transformBounds(clip))
+            }
+            else
+            {
+                .painter.pushClippingRect(clip)
+            }
+
             defer .painter.popClippingRect()
             inner.y -= .layout.constBox(box).scrollTop
             .paintContents(box, inner, combined)
@@ -1460,25 +1469,32 @@ impl HtmlPainter
         frame.width  = inner.width
         frame.height = inner.height
 
+        let style = .layout.constStyle(.layout.constBox(box).style)
         if .images and .renderer and node != HtmlNoNode
         {
-            let source = .layout.document.attribute(node, "src")
-            if .images.paintImage(.painter, source, frame, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
+            .images.finishParsing()
+            if let entry = .images.fetchReplaced(.layout.document, node, style.color)
             {
-                return
+                if .images.paintEntry(.painter, entry, frame, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
+                {
+                    return
+                }
+
+                if .images.asynchronous and .loadingWnd
+                {
+                    .images.paintLoading(.loadingWnd, .painter, frame)
+                    return
+                }
             }
-            else if .images.asynchronous and
-                    .loadingWnd and
-                    .images.fetch(source) != null
+
+            if .layout.document.constNode(node).tag == .Svg and .layout.document.attribute(node, "aria-hidden") == "true"
             {
-                .images.paintLoading(.loadingWnd, .painter, frame)
                 return
             }
         }
 
         // A picture the engine has no bytes for still shows the room it takes, so a broken
         // reference reads as a missing image instead of as a hole in the page.
-        let style = .layout.constStyle(.layout.constBox(box).style)
         .painter.drawRect(frame, HtmlPainter.withAlpha(style.color, alpha * 0.35), 1)
     }
 
@@ -1577,7 +1593,7 @@ impl HtmlPainter
             }
         }
 
-        .paintBox(.layout.root, Math.Point{.pageSlotX, -.scrollY}, 1)
+        .paintBox(.layout.root, Math.Point{.offsetX, -.scrollY}, 1)
     }
 }
 
@@ -1592,7 +1608,7 @@ impl HtmlPainter
             return {}
         }
 
-        return .scrollBarAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .scrollBarAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     private mtd const scrollBarAtStackedChildren(box: u32, point: Math.Point, offset: Math.Point, positive: bool)->HtmlRegionScrollBar
@@ -1717,7 +1733,7 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        return .nodeAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .nodeAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     // Hit-tests one sign of positioned stacking levels from front to back.
@@ -1913,7 +1929,7 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        return .scrollableAtBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY})
+        return .scrollableAtBox(.layout.root, point, Math.Point{.offsetX, -.scrollY})
     }
 
     // Finds a scrollable box through one sign of positioned stacking levels, frontmost first.
@@ -2040,7 +2056,7 @@ impl HtmlPainter
         result.distance = Swag.F32.Max
         if .layout.root != HtmlNoNode and (.pageBottom <= .scrollY or .visible.contains(point))
         {
-            .textHitBox(.layout.root, point, Math.Point{.pageSlotX, -.scrollY}, ref result)
+            .textHitBox(.layout.root, point, Math.Point{.offsetX, -.scrollY}, ref result)
         }
 
         return result

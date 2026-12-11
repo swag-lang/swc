@@ -263,6 +263,31 @@ public impl Json
         return true
     }
 
+    // Returns the exact source spelling of a property of the current object.
+    //
+    // The returned range borrows the input supplied to this reader, including any string quotes
+    // or container delimiters. A missing property or a scope other than an object returns null.
+    // The current read position is preserved.
+    mtd objectPropertySource(name: string)->maybe string fail
+    {
+        if not .containerDepth or .containerKinds[.containerDepth - 1] != 1
+        {
+            return null
+        }
+
+        let property = .objects.backPtr().properties.tryFind(name)
+        if not property
+        {
+            return null
+        }
+
+        let position = .stream.position()
+        defer .stream.setPosition(position)
+        .stream.setPosition(property.value)
+        try .skipValue(cast(u32, .containerDepth))
+        return cast(string, .stream.data()[property.value until .stream.position()])
+    }
+
     internal mtd getError(message: string)->SyntaxError
     {
         var result: #returntype

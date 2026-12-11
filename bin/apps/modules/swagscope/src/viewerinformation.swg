@@ -129,7 +129,9 @@ impl ViewerInformation
     private mtd select(selection: *const ExplorerEntry, localFile = true)
     {
         var subject = deref selection
-        if not localFile or selection.directory or not .hasSubject or
+        if not localFile or
+           selection.directory or
+           not .hasSubject or
            not Path.equals(selection.path, .entry.path)
         {
             .selectedFileFacts = {}
@@ -266,17 +268,18 @@ impl ViewerInformation
                not .extractionAttempted and
                .entry.archiveIndex < .archive.entries.count
             {
-                .extractionAttempted   = true
-                .preview.path          = .entry.path
-                .preview.archivePath   = .archivePath
-                .preview.generation    = .archiveRevision
-                .preview.index         = .entry.archiveIndex
-                .preview.entry         = .archive.entries[.entry.archiveIndex]
-                .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
-                .preview.opening       = true
-                .preview.online        = false
-                .preview.durationHint  = 0
-                .preview.privacy       = .window.privacy.policy(.archivePath)
+                .extractionAttempted    = true
+                .preview.path           = .entry.path
+                .preview.archivePath    = .archivePath
+                .preview.generation     = .archiveRevision
+                .preview.index          = .entry.archiveIndex
+                .preview.entry          = .archive.entries[.entry.archiveIndex]
+                .preview.archiveBudget  = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
+                .preview.archiveVersion = .archive.sourceVersion
+                .preview.opening        = true
+                .preview.online         = false
+                .preview.durationHint   = 0
+                .preview.privacy        = .window.privacy.policy(.archivePath)
                 .preview.start(me)
             }
 
@@ -822,8 +825,28 @@ impl ViewerInformation
             sheet.addReading(strings.explore_Name, entry.name)
         }
 
-        addSheetReading(sheet, strings.explore_Modified, entry.modified, mono: true)
+        if not entry.modified.isEmpty()
+        {
+            let facts = .displayedFileFacts()
+            sheet.addReading(strings.explore_Modified, safeMediaText(entry.modified), copyValue: ViewerFileFacts.timeText(facts.modified))
+        }
+
         .describeDigest(sheet)
+    }
+
+    private mtd displayedFileFacts()->ViewerFileFacts
+    {
+        if .isArchive or .entry.directory
+        {
+            return {}
+        }
+
+        if .matchesCurrentFile()
+        {
+            return ViewerFileFacts.fromOpened(ref .window.fileWatch.current)
+        }
+
+        return .selectedFileFacts
     }
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
@@ -882,14 +905,14 @@ impl ViewerInformation
         }
         else if not entry.directory
         {
-            addFigure(sheet, StrConv.toDisplaySize(entry.size))
+            addFigure(sheet, StrConv.toDisplaySize(entry.size), .displayedFileFacts().sizeText())
         }
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            let preview = .matchesCurrentFile() ? .window.explorer?.tryFindTemporary(.window.currentFile) : null
-            let member  = preview ? ref preview.archiveMember : ref .archive.entries[entry.archiveIndex]
-            let range   = preview ? preview.archiveRange : .extractedRange
+            let child  = .matchesCurrentFile() ? .window.explorer?.tryFindArchiveChild(.window.currentFile) : null
+            let member = child ? ref child.member : ref .archive.entries[entry.archiveIndex]
+            let range  = child ? child.packedRange : .extractedRange
             Viewers.Archive.describeMember(sheet, member, range, .linkTarget)
         }
 

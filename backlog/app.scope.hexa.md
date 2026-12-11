@@ -12,7 +12,9 @@ base and bookmark origins), fitted or fixed row widths, and
 8/16/32/64-bit signed, unsigned, hexadecimal, binary, octal, and floating-point readings in either
 byte order. Streamed search
 accepts hexadecimal byte/nibble wildcards, exact UTF-8, and the active scalar, marks all visible
-occurrences, and the information band inspects common scalar readings at the exact caret.
+occurrences. At the exact caret, the scrollable inspector also shows signed and unsigned
+64-bit integers and binary64 in the active byte order, independent of grid representation.
+The lens copies each available reading.
 
 ### app.scope.hexa.001 — Extend the hex inspector with timestamp and color readings
 
@@ -106,10 +108,11 @@ occurrences, and the information band inspects common scalar readings at the exa
 
 - Evidence: copy materializes at most the first 1 MiB and emits spaced hex, printable ASCII with
   dots, or the visible dump. There is no raw-byte clipboard form, streamed save-selection path,
-  source literal, encoded export, or direct copy of offset, length, and inspected value.
+  source literal, encoded export, or direct copy of the selection length. The lens already
+  copies the caret offset, active interpreted value and individual readings.
 - Next: split small clipboard representations from a streamed selection-export operation.
-- Done when: the viewer can copy offset, range length, inspected value, raw bytes where the
-  platform clipboard supports them, C/C++/Swag arrays, escaped strings, Base64, Intel HEX, and
+- Done when: the viewer can copy range length, raw bytes where the platform clipboard supports
+  them, C/C++/Swag arrays, escaped strings, Base64, Intel HEX, and
   Motorola S-record text; a selection of any size can be exported to a file without becoming
   resident; and every bounded clipboard command names its exact limit before execution.
 
@@ -230,6 +233,21 @@ occurrences, and the information band inspects common scalar readings at the exa
   malformed or ambiguous input, stale file and interrupted analysis. It always displays the
   algorithm and exact range used and never opens a path from pasted text.
 - Related: app.scope.hexa.008, app.scope.hexa.011
+
+### app.scope.hexa.024 — Complete short signed readings and fit long scalar headlines
+
+- Evidence: at byte zero of the published Airflow 3.1.3 pin icon, GHex 3.18.4 displays
+  signed 8- and 16-bit values alongside unsigned readings. Scope's inspector omits the two
+  signed rows although the grid can use those interpretations. The 20-digit PNG signature
+  headline also runs past the edge of the wide inspector, while its individual u64 reading
+  fits in the value column.
+  [GHex](https://apps.gnome.org/GHex/) ·
+  [Airflow source PNG](https://raw.githubusercontent.com/apache/airflow/3.1.3/airflow-core/src/airflow/ui/public/pin_32.png)
+- Next: surface s8 and s16 at the exact byte under the caret and fit the scalar headline inside
+  the available card width.
+- Done when: s8 and s16 are individually copyable, s16 uses the active byte order and disappears
+  when fewer than two bytes remain, and a full-width 64-bit scalar headline stays legible at
+  the minimum width that shows the card.
 
 ---
 

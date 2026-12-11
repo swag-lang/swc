@@ -6,9 +6,13 @@ presentation live in [app.scope.video.md](app.scope.video.md).
 
 ### app.scope.subtitle.002 — Subtitle syntax, styling, and diagnostics disappear in transcript mode
 
-- Evidence: cue identifiers, WebVTT settings, voice-to-text ranges, ASS styles, positioning and
-  comments cannot be inspected or traced back to source. The normalized SubRip export reports
-  the format and discarded-cue count before writing. Reuse that accounting for source diagnostics.
+- Evidence: Inspect Cue shows the selected cue's times and plain text alongside its authored
+  WebVTT identifier and literal timing-line settings when present. In WAI-Tools video 1 it retains
+  `align:middle line:79% position:50% size:58%` on cue 1, where Chromium exposes effective
+  alignment `center`, a 79% line, 50% position and 58% size. Voice-to-text ranges, ASS styles,
+  and comments still need source inspection. Normalized SubRip export retains the cue times
+  and plain text and reports the format and discarded-cue count before writing.
+  [Published WAI-Tools captions](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/content-images/about/wai-tools/video1.vtt)
 - Next: add Normalized, Styled Preview, and Source modes sharing exact cue/source ranges.
 - Done when: switching modes preserves the cue, each authored voice span can be traced to its
   text range, warnings point to the source, supported styling and placement can be previewed
@@ -32,8 +36,12 @@ presentation live in [app.scope.video.md](app.scope.video.md).
 ### app.scope.subtitle.005 — Report cue timing and reading-load findings with explicit thresholds
 
 - Evidence: the transcript shows overlap groups, minimum duration filtering and aggregate counts.
-  `Subtitle.Track` sorts cues by start time, so cue order in the file is lost in the view. Readers
-  cannot jump through gaps, duration outliers, long lines or likely reading-speed problems.
+  Inspect Cue shows the reading speed from transcript Unicode code points, with controls excluded.
+  Cue 12 in the French W3C WAI conformance-evaluation track counts 88 code points over 3.780 s
+  (23.28 characters/s). `Subtitle.Track` sorts cues by start time, so cue order in the file is
+  lost in the view. Readers cannot jump through gaps, duration outliers, long lines or cues above
+  a chosen reading-speed threshold.
+  [Published WebVTT](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/evaluating/conformance-evaluation.fr.vtt)
   [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/fix-common-errors.md)
   checks overlaps and offers line and timing checks.
 - Next: preserve the original cue order and build a read-only findings list over source and

@@ -14,6 +14,7 @@ const FD_CLOEXEC          = 1_s32
 
 const O_RDONLY    = 0_s32
 const O_WRONLY    = 1_s32
+const O_ACCMODE   = 3_s32
 const O_CREAT     = 0x40_s32
 const O_EXCL      = 0x80_s32
 const O_NOCTTY    = 0x100_s32

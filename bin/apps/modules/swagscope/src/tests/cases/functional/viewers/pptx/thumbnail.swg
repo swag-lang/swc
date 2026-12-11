@@ -74,7 +74,7 @@ func presentationPart(name, source: string)->StoredZipFile => {name, cast([..] c
 
     var error: Swag.Error
     discard catch Odp.load(file) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
+    Swag.require(error.value() is Errors.OverflowError)
 
     let one = expect Odp.loadPresentation(file, textPreview: true)
     Swag.require(one.slides.count == 1 and Utf8.contains(one.slides[0].readingHtml(), "Impress cover"))

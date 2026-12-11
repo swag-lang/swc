@@ -8,20 +8,39 @@ struct ViewerFileWatch
 {
     enum Availability
     {
-        Present, Missing, Unavailable
+        Present
+        Missing
+        Unavailable
     }
 
     enum Change
     {
-        None, Modified, Grew, Shrank, Replaced, Missing, Unavailable, Restored
+        None
+        Modified
+        Grew
+        Appended
+        Shrank
+        Replaced
+        Missing
+        Unavailable
+        Restored
     }
 
     struct Observation
     {
-        availability = Availability.Present
-        version:       File.Version
-        hasVersion:    bool
-        info:          File.FileInfo
+        availability      = Availability.Present
+        version:      File.Version
+        hasVersion:   bool
+        info:         File.FileInfo
+        prefixDigest: Hash.Sha256.Digest
+        prefixSize:   u64 = Swag.U64.Max
+    }
+
+    struct AppendProbe
+    {
+        baseline:  File.Version
+        hasDigest: bool
+        enabled:   bool
     }
 
     load:          Viewer.BackgroundLoad!{Observation}
@@ -30,10 +49,13 @@ struct ViewerFileWatch
     candidate:     Observation
     hasCandidate:  bool
     ignorePending: bool
+    appendProbe:   AppendProbe     // Changes only between worker operations.
 }
 
 impl ViewerFileWatch
 {
+    const AppendVerificationLimit = 1024 * 1024_u64
+
     func observedSize(observed: *const Observation)->u64 =>
         observed.hasVersion ? observed.version.size() : observed.info.size
 
@@ -78,8 +100,8 @@ impl ViewerFileWatch
         return {version, hasVersion: true}
     }
 
-    // Check access without consuming bytes, then sample the revision of the object we opened.
-    private func observeReadable(fileName: string)->Observation
+    // Samples access and the opened revision. An optional proof covers a bounded log prefix.
+    private func observeReadable(fileName: string, probe: *const AppendProbe)->Observation
     {
         var stream = catch File.openReadRegular(fileName) as error
         {
@@ -99,7 +121,49 @@ impl ViewerFileWatch
             return observe(fileName)
         }
 
-        return {version, hasVersion: true}
+        var result   = Observation{version, hasVersion: true}
+        let baseline = probe.baseline
+        if probe.enabled and baseline.size() <= AppendVerificationLimit and baseline.sameFile(version)
+        {
+            let size = baseline.size()
+            let baselineNeedsDigest = not probe.hasDigest and baseline.sameVersion(version)
+            let grew = probe.hasDigest and version.size() > size
+            if baselineNeedsDigest or grew
+            {
+                catch readPrefix(ref result, ref stream, fileName, size)
+            }
+        }
+
+        return result
+    }
+
+    // A proof covers every old byte, through the same handle as the file version. Keep it only
+    // when neither that object's metadata nor the path's target changed during the read.
+    private func readPrefix(observed: *Observation, stream: *File.FileStream, fileName: string, size: u64) fail
+    {
+        var digest: Hash.Sha256
+        var buffer: [64 * 1024] u8
+        var offset = 0_u64
+        while offset < size
+        {
+            let bytes = buffer[until Math.min(buffer.count, size - offset)]
+            if Swag.isCancelled() or not (try stream.readExact(bytes))
+            {
+                return
+            }
+
+            digest.update(bytes)
+            offset += bytes.count
+        }
+
+        let version = observed.version
+        if not Swag.isCancelled() and
+           version.sameVersion(try stream.version()) and
+           version.sameVersion(try File.version(fileName))
+        {
+            observed.prefixDigest = digest.finalize()
+            observed.prefixSize   = size
+        }
     }
 
     func classify(previous, next: Observation)->Change
@@ -116,7 +180,9 @@ impl ViewerFileWatch
                 return .Replaced
             }
         }
-        else if previous.info.creationTime.year and next.info.creationTime.year and previous.info.creationTime != next.info.creationTime
+        else if previous.info.creationTime.year and
+                next.info.creationTime.year and
+                previous.info.creationTime != next.info.creationTime
         {
             return .Replaced
         }
@@ -126,7 +192,12 @@ impl ViewerFileWatch
         let nextSize     = observedSize(ref next)
         if nextSize > previousSize
         {
-            return .Grew
+            let verified = previous.hasVersion and
+                           next.hasVersion and
+                           previous.prefixSize == previousSize and
+                           next.prefixSize == previousSize and
+                           Memory.compare(previous.prefixDigest.buffer, next.prefixDigest.buffer, #sizeof(Hash.Sha256.Digest)) == 0
+            return verified ? .Appended : .Grew
         }
 
         return nextSize < previousSize ? .Shrank : .Modified
@@ -142,11 +213,14 @@ impl ViewerFileWatch
 
     // Reports a change once two consecutive asynchronous observations agree. Use the metadata
     // of the document actually opened as the baseline until the host publishes its replacement.
-    mtd poll(fileName: string)->Change
+    mtd poll(fileName: string, verifyAppend = false)->Change
     {
         if not .load.started
         {
-            .load.start(fileName, ref observeReadable)
+            let watch = me
+            .appendProbe   = {baseline: .current.version, hasDigest: .current.prefixSize == .current.version.size(), enabled: verifyAppend}
+            .load.fileName = fileName
+            .load.start(func|watch|()->Observation => observeReadable(watch.load.fileName, ref watch.appendProbe))
             return .None
         }
 
@@ -163,6 +237,14 @@ impl ViewerFileWatch
         {
             .hasCandidate = false
             return .None
+        }
+
+        if observed.hasVersion and
+           observed.prefixSize == observed.version.size() and
+           agrees(ref observed, ref .current)
+        {
+            .current.prefixDigest = observed.prefixDigest
+            .current.prefixSize   = observed.prefixSize
         }
 
         if not .hasCandidate or not agrees(ref observed, ref .candidate)

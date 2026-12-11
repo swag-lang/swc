@@ -44,13 +44,25 @@ using Core, Gui, Pixel, Video
     }
 
     let target = Path.combine(Env.sandboxRoot(), "twohours-trim.mp4")
-    expect capture.exportVideo(target)
+    main.doSaveAsImage(target)
+    Swag.require(main.videoTrimJob != null)
+    workspace.waitFor("two-hour cut exported", func|main|()->bool => main.videoTrimJob == null)
     var cut = expect Reader.open(target)
     Swag.require(cut.frameCount() == 215_938 and cut.audioTrackCount() == 1)
     Swag.require(cut.audioTrack(0)!.sampleFrameCount() == 215_938_u64 * 1_600)
     for index in [0_u64, 29, 60_000, 215_937]
     {
         discard expect cut.decodeFrame(index)
+    }
+
+    scope
+    {
+        var sourcePackets = expect Mp4.FragmentedPacketReader.open(source)
+        var exportPackets = expect Mp4.FragmentedPacketReader.open(target)
+        var sourceBytes, exportBytes: Array!{u8}
+        let original = expect sourcePackets.readPacket(60_000, ref sourceBytes)
+        let exported = expect exportPackets.readPacket(59_969, ref exportBytes)
+        Swag.require(Slice.equals(original.bytes, exported.bytes))
     }
 
     workspace.showFrame(900)

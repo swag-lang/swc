@@ -6,6 +6,37 @@ using Swag, Core, Pixel
 var InfoSheetTestLinkId: String
 var ToolDockDynamicId:   String
 
+// Select individual readings with the pointer or the arrow keys and copy their exact values.
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 480, 400, false)
+    let sheet = InfoSheet.create(ref host.root)
+    sheet.beginPage("File")
+    sheet.addFact("1.5", "KB", copyValue: "1537 B")
+    sheet.addReading("Modified", "1975-08-09 05:06", copyValue: "1975-08-09T05:06:07.008Z")
+    sheet.beginPage("Other")
+    sheet.addReading("Plain", "Text")
+    sheet.show()
+    host.root.applyLayout()
+
+    let block = ref sheet.blocks[0]
+    let fact  = sheet.localToSurface(Math.Point{sheet.themeMetrics().infoSheet_Padding + block.left + block.width * 0.5,
+                                                block.top + block.height * 0.5})
+    host.click(fact)
+    Swag.require(sheet.hasFocus())
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "1537 B")
+    host.keyPress(.Down)
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "1975-08-09T05:06:07.008Z")
+
+    sheet.selectPage(1)
+    Clipboard.setString("unchanged")
+    host.keyPress(.C, .Control)
+    Swag.require(Clipboard.getString() == "unchanged")
+}
+
 // The dock stands at the leading edge, vertically centred, and keeps exactly one tool active.
 #test
 {

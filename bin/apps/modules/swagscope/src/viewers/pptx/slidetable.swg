@@ -296,7 +296,7 @@ impl SlideTable
             {
                 if rowHeights.count == TableRowLimit
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 let rowHeight = catch StrConv.toU64(heightToken.attribute("h") orelse "") orelse 0
@@ -315,7 +315,7 @@ impl SlideTable
             {
                 if authoredColumnWidths.count == TableColumnLimit
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    fail Errors.OverflowError{texts().err_TooLarge}
                 }
 
                 let width = catch StrConv.toU64(heightToken.attribute("w") orelse "") orelse 0
@@ -488,7 +488,7 @@ impl SlideTable
                 {
                     if rowCount == TableRowLimit
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
 
                     rowStart   = scan.offset
@@ -507,7 +507,7 @@ impl SlideTable
                 {
                     if columnWidths.count == TableColumnLimit
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
 
                     let width = catch StrConv.toU64(token.attribute("w") orelse "") orelse 0
@@ -525,7 +525,7 @@ impl SlideTable
                     rowCells += 1
                     if rowCells > TableColumnLimit or rowCount * TableColumnLimit + rowCells > TableCellLimit
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
 
                     cellColumnSpan           = 1
@@ -712,7 +712,7 @@ impl SlideTable
                     nextColumn      = cellStartColumn + cellColumnSpan
                     if nextColumn > TableColumnLimit
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
 
                     if nextColumn > rowColumns
@@ -824,7 +824,7 @@ impl SlideTable
 
             if scan.offset > TableOutputLimit or result.html.count > TableOutputLimit
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 

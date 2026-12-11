@@ -229,6 +229,7 @@ impl SlideShape
         var inParagraphDefaults   = false
         var inBulletColor         = false
         var paragraphStyleLevel   = Swag.U32.Max
+        var customGeometry        = false
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -560,7 +561,7 @@ impl SlideShape
                 }
                 else if inProperties and token.isElement("custGeom")
                 {
-                    result.unsupported = true
+                    customGeometry = true
                 }
                 else if inProperties and token.isElement("ln")
                 {
@@ -675,6 +676,16 @@ impl SlideShape
                     else if amount <= 100_000
                     {
                         result.fill = theme.transformColor(result.fill, amount, token.isElement("tint") or token.isElement("alpha"))
+                    }
+                }
+                else if inFillColor and (token.isElement("lumMod") or token.isElement("lumOff"))
+                {
+                    let additive = token.isElement("lumOff")
+                    let amount   = catch StrConv.toS32(token.attribute("val") orelse "") orelse Swag.S32.Max
+                    if amount >= (additive ? -100_000 : 0) and amount <= (additive ? 100_000 : 1_000_000)
+                    {
+                        let color = inLine ? ref result.line : ref result.fill
+                        deref color = theme.transformLightness(deref color, cast(f32, amount) / 100_000, additive)
                     }
                 }
             }
@@ -801,6 +812,16 @@ impl SlideShape
         if not result.listTextStyles.isEmpty() and not result.listTextStyles[0].color.isEmpty()
         {
             result.textColor = result.listTextStyles[0].color
+        }
+
+        if customGeometry
+        {
+            if not result.fill.isEmpty() and result.line.isEmpty() and result.plainText.isEmpty()
+            {
+                result.clipPolygon = readLinearCustomPath(source)
+            }
+
+            result.unsupported = result.unsupported or result.clipPolygon.isEmpty()
         }
 
         return result

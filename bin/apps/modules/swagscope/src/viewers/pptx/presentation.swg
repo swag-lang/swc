@@ -18,6 +18,7 @@ struct Presentation
     width:         f32 = 960
     height:        f32 = 720
     properties:    Package.DocumentProperties     // What the package says of the presentation.
+    fileVersion:   File.Version
 }
 
 private func readSlides(source, relationships: string)->Array!{SlideReference} fail
@@ -101,7 +102,7 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
 
         if result.count > 200
         {
-            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+            fail Errors.OverflowError{texts().err_TooLarge}
         }
     }
 
@@ -113,10 +114,69 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
     return result
 }
 
-// Resolves the first displayed slide from the real presentation order without opening its assets
-// or decoding later slides. Hidden slides preceding it count against the preview's input budget.
-func loadPreviewSlide(fileName: string)->SlidePage fail
+// Only authored viewport dimensions can position objects for the thumbnail. When they are
+// absent or out of bounds, the reader still extracts text at its default width.
+private func previewSlideSize(presentation: string)->Math.Point
 {
+    var scan = Package.Scanner.create(presentation)
+    var token: Package.Token
+    while scan.next(ref token)
+    {
+        if token.kind == .Start and token.isElement("sldSz")
+        {
+            let cx = catch StrConv.toU64(token.attribute("cx") orelse "") orelse 0
+            let cy = catch StrConv.toU64(token.attribute("cy") orelse "") orelse 0
+            if cx >= 9525 and cy >= 9525 and cx <= 100_000_000 and cy <= 100_000_000
+            {
+                return {cast(f32, cx) / 9525, cast(f32, cy) / 9525}
+            }
+
+            break
+        }
+    }
+
+    return {}
+}
+
+// The bounded reader does not resolve layout or master themes, or paint unsupported backgrounds.
+private func previewHasUnresolvedStyle(source: string)->bool
+{
+    var scan = Package.Scanner.create(source)
+    var token: Package.Token
+    var inBackground = false
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            if token.isElement("bgPr")
+            {
+                inBackground = not token.empty
+            }
+            else if token.isElement("schemeClr") or
+                    token.isElement("bgRef") or
+                    (inBackground and (token.isElement("blipFill") or token.isElement("gradFill") or token.isElement("pattFill")))
+            {
+                return true
+            }
+        }
+        else if token.kind == .End and token.isElement("bgPr")
+        {
+            inBackground = false
+        }
+    }
+
+    return false
+}
+
+// Resolves the first displayed slide without opening its assets or decoding later slides.
+// Hidden slides count against the input budget. A zero viewport requests a text preview.
+func loadPreviewSlide(fileName: string, viewport: maybe *Math.Point = null)->SlidePage fail
+{
+    if viewport
+    {
+        deref viewport = {}
+    }
+
     if Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
     {
         return {}
@@ -133,21 +193,92 @@ func loadPreviewSlide(fileName: string)->SlidePage fail
     let relationships = try parts.text("ppt/_rels/presentation.xml.rels", limit: ThumbnailXmlLimit)
     let order         = try readSlides(presentation, relationships)
     let theme         = SlideTheme.defaults()
+    let size          = previewSlideSize(presentation)
+    let width         = size.x > 0 ? size.x : 960.0_f32
 
     // The shape decoder extracts text with a catalog. An empty catalog cannot read assets.
     var images: Package.ImageCatalog
-    for ref slide in order.toSlice()[until Math.min(order.count, 8)]
+    const SlidePartLimit = 8_u64
+    for ref slide, index in order.toSlice()[until Math.min(order.count, SlidePartLimit)]
     {
         if Swag.isCancelled()
         {
             return {}
         }
 
-        let page = try SlidePage.parse(try parts.text(slide.path, limit: ThumbnailXmlLimit), ref theme, ref images)
-        if not page.hidden
+        let source = try parts.text(slide.path, limit: ThumbnailXmlLimit)
+        var page   = try SlidePage.parse(source, ref theme, ref images, pageWidth: width)
+        if page.hidden
         {
-            return page
+            continue
         }
+
+        if viewport and size.x > 0 and not Swag.isCancelled() and not previewHasUnresolvedStyle(source)
+        {
+            // Optional parts use the same XML allowance as the skipped slide candidates.
+            var remainingParts = SlidePartLimit - index - 1
+            if page.background.isEmpty()
+            {
+                if not remainingParts
+                {
+                    return page
+                }
+
+                remainingParts -= 1
+                let slideLinks = catch parts.relationships(slide.path) { return page }
+                if not Package.relationshipPath(slideLinks.toSlice(), "/slideLayout").isEmpty()
+                {
+                    return page     // The slide's backdrop can come from its layout or master.
+                }
+            }
+
+            var hasTable = false
+            for ref shape in page.shapes where Utf8.startsWith(shape.html, "<table")
+            {
+                hasTable = true
+                break
+            }
+
+            if hasTable
+            {
+                if not remainingParts
+                {
+                    return page
+                }
+
+                let styles = catch parts.text("ppt/tableStyles.xml", required: false, limit: ThumbnailXmlLimit) { return page }
+                if previewHasUnresolvedStyle(styles)
+                {
+                    return page
+                }
+
+                if styles.count
+                {
+                    page = catch SlidePage.parse(source, ref theme, ref images, pageWidth: width, tableStyles: styles) { return page }
+                }
+            }
+
+            deref viewport = size
+            if page.background.isEmpty()
+            {
+                page.background = theme.color("bg1")
+            }
+
+            for ref shape in page.shapes
+            {
+                if not shape.fontSize
+                {
+                    shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
+                }
+
+                if shape.textColor.isEmpty()
+                {
+                    shape.textColor = theme.color("tx1")
+                }
+            }
+        }
+
+        return page
     }
 
     return {}
@@ -204,7 +335,7 @@ impl Presentation
 
             if textBytes > 32 * 1024 * 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
 

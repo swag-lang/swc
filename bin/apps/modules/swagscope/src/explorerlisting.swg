@@ -2,6 +2,14 @@
 
 using Core, Pixel, Gui, Audio
 
+// Swag writes these temporary peers before atomically publishing a finished file.
+func explorerTemporaryPeer(path: string)->bool
+{
+    let name = Path.fileName(path) orelse ""
+    return (Utf8.startsWith(name, ".swag-export-") or Utf8.startsWith(name, ".swag-trim-")) and Path.hasExtension(name, ".tmp") or
+           Utf8.startsWith(name, ".swag-clipboard-")
+}
+
 // One immediate child of a filesystem or archive location.
 struct ExplorerEntry
 {
@@ -47,6 +55,11 @@ struct ExplorerEntry
 
 impl ExplorerEntry
 {
+    mtd const sameListingState(other: *const ExplorerEntry)->bool =>
+        .path == other.path and .size == other.size and .modifiedStamp == other.modifiedStamp and
+        .creationStamp == other.creationStamp and .attributes == other.attributes and
+        .children == other.children and .albumTrack == other.albumTrack
+
     // Writes the attributes the file system reports as the letters of a file manager: read-only,
     // hidden, system, archive, compressed, encrypted and link.
     mtd const attributesText()->String
@@ -309,7 +322,7 @@ struct ExplorerListing
 
 impl ExplorerListing
 {
-    func load(path: string)->ExplorerListing fail
+    func load(path: string, pool: maybe *Viewers.Archive.PreviewPool = null)->ExplorerListing fail
     {
         var result: #returntype
         result.path = try Path.absolute(path)
@@ -317,7 +330,7 @@ impl ExplorerListing
         if Directory.exists(path)
         {
             let files = try Directory.enumerate(path, {})
-            for ref file in files
+            for ref file in files where not explorerTemporaryPeer(file.fullName)
             {
                 with var entry: ExplorerEntry
                 {
@@ -387,7 +400,7 @@ impl ExplorerListing
         }
         else
         {
-            result.archive   = try Viewers.Archive.Zip.load(path)
+            result.archive   = try Viewers.Archive.Zip.loadForPreview(path, pool)
             result.isArchive = true
         }
 

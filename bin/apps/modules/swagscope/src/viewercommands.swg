@@ -1550,9 +1550,11 @@ impl ViewerWindow
             }
 
         case ViewerCommands.ReturnToExplorer:
+            discard .endPdfPresentation()
             .closeFile()
 
         case ViewerCommands.Close:
+            discard .endPdfPresentation()
             if .workspace and .workspace.scene()
             {
                 .workspace.closeView()
@@ -1574,6 +1576,10 @@ impl ViewerWindow
             else if .searchShown and not .isExploring()
             {
                 .hideSearch()
+            }
+            else if .endPdfPresentation()
+            {
+                return true
             }
             else if .workspace?.scene()?.maximized orelse false
             {
@@ -1652,7 +1658,10 @@ impl ViewerWindow
             .setSearchOption(id)
 
         case ViewerCommands.FullScreen:
-            .setFullScreen(not .fullScreen)
+            if not .endPdfPresentation()
+            {
+                .setFullScreen(not .fullScreen)
+            }
 
         case ViewerCommands.Outline:
             if not .currentSidePanelButton or .currentSidePanelButton.id != OutlineToggleId

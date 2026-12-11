@@ -49,7 +49,7 @@ func readSpeakerNotes(source: string, theme: *const SlideTheme)->String fail
             shapes += 1
             if shapes > 2048 or result.count > 1024 * 1024
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
     }

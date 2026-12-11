@@ -1,7 +1,7 @@
 //! Format: Tagged Image File Format (TIFF) decoder component.
-//! Supported: 8-bit chunky grayscale, grayscale-alpha, palette, RGB, and RGBA strips using no compression, PackBits, or LZW with predictors.
-//! Not supported: Planar samples, tiled images, JPEG/Deflate compression, and sample depths other than 8-bit.
-//! Role: This file owns IFD and strip parsing, sample expansion, and top-level decoding.
+//! Supported: 8-bit chunky grayscale, grayscale-alpha, palette, RGB, and RGBA strips and tiles using no compression, PackBits, or LZW with predictors.
+//! Not supported: Planar samples, regional tile reads, JPEG/Deflate compression, and sample depths other than 8-bit.
+//! Role: This file owns IFD and block parsing, sample expansion, and top-level decoding.
 //
 #global namespace Tiff
 
@@ -21,6 +21,10 @@ const TAG_STRIP_BYTE_COUNTS = 279
 const TAG_PLANAR_CONFIG     = 284
 const TAG_PREDICTOR         = 317
 const TAG_COLOR_MAP         = 320
+const TAG_TILE_WIDTH        = 322
+const TAG_TILE_LENGTH       = 323
+const TAG_TILE_OFFSETS      = 324
+const TAG_TILE_BYTE_COUNTS  = 325
 const TAG_EXTRA_SAMPLES     = 338
 const TAG_ICC_PROFILE       = 34675
 
@@ -40,7 +44,7 @@ const PHOTO_BLACK_IS_ZERO = 1
 const PHOTO_RGB           = 2
 const PHOTO_PALETTE       = 3
 
-// Decodes baseline TIFF images with uncompressed, PackBits, or LZW strips.
+// Decodes supported classic TIFF images with uncompressed, PackBits, or LZW blocks.
 internal struct Decoder
 {
     bytes:       maybe [..] const u8
@@ -396,8 +400,8 @@ private func expandPaletteRow(source: [*] const u8, destination: [*] u8, count: 
     tail[2] = cast(u8, (last >> 16))
 }
 
-// Each strip has its own compression state and maps to a disjoint row range.
-private struct StripReader
+// Each strip or tile has its own compression state and maps to a disjoint image area.
+private struct BlockReader
 {
     base, last:   [*] const u8
     destination:  [*] u8
@@ -414,7 +418,7 @@ private struct StripReader
     photometric:  u32
 }
 
-private impl StripReader
+private impl BlockReader
 {
     mtd const decodeRegion(region: ImageRegion) fail
     {
@@ -497,12 +501,109 @@ private impl StripReader
         }
     }
 
+    #[Swag.Inline]
+    mtd const unpackBlock(source: [*] const u8, count: u32, expected: u64, decoded: *Array!{u8}, lzwDictionary: *Array!{u64})->[*] const u8 fail
+    {
+        if .compression == COMPRESSION_NONE
+        {
+            if count < expected
+            {
+                fail InvalidFormatError{"invalid source buffer"}
+            }
+
+            // Only the predictor for palette and grayscale-alpha rows needs writable input.
+            if .predictor == 1 or (.photometric != PHOTO_PALETTE and .samples != 2)
+            {
+                return source
+            }
+        }
+
+        decoded.reserve(expected)
+        let target = decoded.storage()
+        switch .compression
+        {
+        case COMPRESSION_LZW:      try unpackLzw(target, expected, source, count, lzwDictionary)
+        case COMPRESSION_PACKBITS: try unpackBits(target, expected, source, source + count)
+        default: Memory.copy(target, source, expected)
+        }
+
+        return target
+    }
+
+    #[Swag.Inline]
+    mtd const writeRow(source: [*] const u8, target: [*] u8, pixels, offset: u64, decoded: *Array!{u8}) fail
+    {
+        let rowBytes = pixels * .samples
+        let palette  = .photometric == PHOTO_PALETTE
+        let grayMask = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
+        var samplesAt = source
+        if .predictor == 2 and (palette or .samples == 2)
+        {
+            let row = decoded.storage() + offset
+            PackedPixel.restoreHorizontalDeltas(row, row, rowBytes, .samples)
+            samplesAt = row
+        }
+
+        if .samples == 2
+        {
+            expandGrayAlphaRow(samplesAt, target, pixels, grayMask)
+        }
+        else if .samples != 1
+        {
+            if .predictor == 2
+            {
+                PackedPixel.restoreHorizontalDeltas(samplesAt, target, rowBytes, .samples)
+            }
+            else
+            {
+                Memory.copy(target, samplesAt, rowBytes)
+            }
+        }
+        else if palette
+        {
+            try expandPaletteRow(samplesAt, target, pixels, .palette)
+        }
+        else
+        {
+            expandGrayRow(samplesAt, target, pixels, grayMask, .predictor == 2)
+        }
+    }
+
+    mtd const decodeTiles(tileWidth, tileHeight, columns, rows: u64) fail
+    {
+        let rowBytes   = tileWidth * .samples
+        let tileBytes  = rowBytes * tileHeight
+        let pixelBytes = .rowStride / .width
+        var decoded:       Array!{u8}
+        var lzwDictionary: Array!{u64}
+        for tileY in rows
+        {
+            let top     = tileY * tileHeight
+            let visible = Math.min(tileHeight, .height - top)
+            for tileX in columns
+            {
+                let left    = tileX * tileWidth
+                let pixels  = Math.min(tileWidth, .width - left)
+                let index   = tileY * columns + tileX
+                let count   = .counts.read(index)
+                let encoded = .base + .offsets.read(index)
+                try checkBuffer(encoded, .last, count)
+                let tile = try .unpackBlock(encoded, count, tileBytes, ref decoded, ref lzwDictionary)
+                for row in visible
+                {
+                    let offset = row * rowBytes
+                    let dstY   = .height - top - row - 1
+                    let target = .destination + dstY * .rowStride + left * pixelBytes
+                    try .writeRow(tile + offset, target, pixels, offset, ref decoded)
+                }
+            }
+        }
+    }
+
     mtd const decodeRange(first, end: u64) fail
     {
         let rowBytes = cast(u64, .width) * .samples
         let samples  = .samples
-        let grayMask = .photometric == PHOTO_WHITE_IS_ZERO ? 255_u8 : 0_u8
-        let palette  = .photometric == PHOTO_PALETTE
 
         // Borrow raw strips directly. Only compression or the predictor needs writable scratch.
         var decoded:       Array!{u8}
@@ -515,10 +616,6 @@ private impl StripReader
             let srcCount    = .counts.read(s)
             let srcPtr      = .base + .offsets.read(s)
             try checkBuffer(srcPtr, .last, srcCount)
-            if .compression == COMPRESSION_NONE and srcCount < stripBytes
-            {
-                fail InvalidFormatError{"invalid source buffer"}
-            }
 
             // True-color PackBits can write directly to the bottom-up output rows.
             if .compression == COMPRESSION_PACKBITS and
@@ -532,65 +629,16 @@ private impl StripReader
                 continue
             }
 
-            var strip = srcPtr
-            if .compression != COMPRESSION_NONE or (.predictor == 2 and (palette or samples == 2))
-            {
-                decoded.reserve(stripBytes)
-                let scratch = decoded.storage()
-                switch .compression
-                {
-                case COMPRESSION_LZW:      try unpackLzw(scratch, stripBytes, srcPtr, srcCount, ref lzwDictionary)
-                case COMPRESSION_PACKBITS: try unpackBits(scratch, stripBytes, srcPtr, srcPtr + srcCount)
-                default: Memory.copy(scratch, srcPtr, stripBytes)
-                }
-
-                strip = scratch
-            }
+            let strip = try .unpackBlock(srcPtr, srcCount, stripBytes, ref decoded, ref lzwDictionary)
 
             // Convert file order to the bottom-up image layout while the strip is current.
             for y in rowsInStrip
             {
                 let offset = cast(u64, y) * rowBytes
-                if .predictor == 2 and palette
-                {
-                    let row = decoded.storage() + offset
-                    PackedPixel.restoreHorizontalDeltas(row, row, rowBytes, 1)
-                }
-
                 let source = strip + offset
                 let dstY   = .height - rowStart - y - 1
-                var dst    = .destination + cast(u64, dstY) * .rowStride
-                if samples == 2
-                {
-                    var decodedSource = source
-                    if .predictor == 2
-                    {
-                        let row = decoded.storage() + offset
-                        PackedPixel.restoreHorizontalDeltas(row, row, rowBytes, cast(u64, samples))
-                        decodedSource = row
-                    }
-
-                    expandGrayAlphaRow(decodedSource, dst, cast(u64, .width), grayMask)
-                }
-                else if samples != 1
-                {
-                    if .predictor == 2
-                    {
-                        PackedPixel.restoreHorizontalDeltas(source, dst, rowBytes, samples)
-                    }
-                    else
-                    {
-                        Memory.copy(dst, source, rowBytes)
-                    }
-                }
-                else if palette
-                {
-                    try expandPaletteRow(source, dst, rowBytes, .palette)
-                }
-                else
-                {
-                    expandGrayRow(source, dst, rowBytes, grayMask, .predictor == 2)
-                }
+                let target = .destination + cast(u64, dstY) * .rowStride
+                try .writeRow(source, target, .width, offset, ref decoded)
             }
 
             rowStart += rowsInStrip
@@ -697,6 +745,11 @@ impl Decoder
         let planar       = try readScalar(base, last, le, ref ifd, TAG_PLANAR_CONFIG, 1)
         let predictor    = try readScalar(base, last, le, ref ifd, TAG_PREDICTOR, 1)
         var rowsPerStrip = try readScalar(base, last, le, ref ifd, TAG_ROWS_PER_STRIP, height)
+        let tileOffEntry = ifd.find(TAG_TILE_OFFSETS)
+        let tileCntEntry = ifd.find(TAG_TILE_BYTE_COUNTS)
+        let tiled = ifd.find(TAG_TILE_WIDTH) or ifd.find(TAG_TILE_LENGTH) or tileOffEntry or tileCntEntry
+        let tileWidth  = try readScalar(base, last, le, ref ifd, TAG_TILE_WIDTH, 0)
+        let tileHeight = try readScalar(base, last, le, ref ifd, TAG_TILE_LENGTH, 0)
 
         if compression != COMPRESSION_NONE and
            compression != COMPRESSION_LZW and
@@ -813,7 +866,23 @@ impl Decoder
             fail UnsupportedFormatError{"TIFF image row exceeds the image limits"}
         }
 
-        let regional = compression == COMPRESSION_NONE and predictor == 1 and orientation == 1
+        if tiled
+        {
+            if not tileWidth or not tileHeight
+            {
+                fail InvalidFormatError{"TIFF tile dimensions are missing or invalid"}
+            }
+
+            if tileWidth > cast(u32, Swag.S32.Max) / bytesPerPixel or tileHeight > Swag.S32.Max
+            {
+                fail UnsupportedFormatError{"TIFF tile dimensions exceed the image limits"}
+            }
+
+            // Edge tiles include padding, so their decoded block can exceed the visible image.
+            try options.checkImage(cast(s32, tileWidth), cast(s32, tileHeight), pf)
+        }
+
+        let regional = not tiled and compression == COMPRESSION_NONE and predictor == 1 and orientation == 1
         if supportsRegion
         {
             deref supportsRegion = regional
@@ -877,30 +946,34 @@ impl Decoder
             }
         }
 
-        // Strips
-        let stripOffEntry = ifd.find(TAG_STRIP_OFFSETS)
-        let stripCntEntry = ifd.find(TAG_STRIP_BYTE_COUNTS)
-        if not stripOffEntry or not stripCntEntry
+        // Early tiled TIFFs carry both tile dimensions and the older strip offset tag pair.
+        // Use that pair only if neither of the standard tile offset tags is present.
+        let standardTiles = tileOffEntry or tileCntEntry
+        let offsetEntry   = standardTiles ? tileOffEntry : ifd.find(TAG_STRIP_OFFSETS)
+        let countEntry    = standardTiles ? tileCntEntry : ifd.find(TAG_STRIP_BYTE_COUNTS)
+        if not offsetEntry or not countEntry
         {
-            fail InvalidFormatError{"missing strip data"}
+            fail InvalidFormatError{tiled ? "missing TIFF tile data" : "missing strip data"}
         }
 
-        let stripOffsets = try readValues(base, last, stripOffEntry, le)
-        let stripCounts  = try readValues(base, last, stripCntEntry, le)
-        let stripCount   = cast(u64, (height - 1) / rowsPerStrip + 1)
-        if stripOffsets.count != stripCounts.count or stripOffsets.count < stripCount
+        let offsets = try readValues(base, last, offsetEntry, le)
+        let counts  = try readValues(base, last, countEntry, le)
+        let columns = tiled ? cast(u64, (width - 1) / tileWidth + 1) : 1
+        let rows    = cast(u64, (height - 1) / (tiled ? tileHeight : rowsPerStrip) + 1)
+        let blocks  = columns * rows
+        if offsets.count != counts.count or offsets.count < blocks or (tiled and offsets.count != blocks)
         {
-            fail InvalidFormatError{"invalid strip data"}
+            fail InvalidFormatError{tiled ? "invalid TIFF tile data" : "invalid strip data"}
         }
 
         result.allocPixels()
-        with var strips: StripReader
+        with var reader: BlockReader
         {
             .base         = base
             .last         = last
             .destination  = result.pixels.storage()
-            .offsets      = stripOffsets
-            .counts       = stripCounts
+            .offsets      = offsets
+            .counts       = counts
             .palette      = palette.toSlice()
             .width        = width
             .height       = height
@@ -914,39 +987,46 @@ impl Decoder
 
         if region
         {
-            try strips.decodeRegion(deref region)
+            try reader.decodeRegion(deref region)
             return result
         }
 
-        // Multi-sample LZW images need enough output to amortize worker dispatch.
-        const MinParallelLzwBytes = 256 * 1024
-        const MaxLzwLanes         = 4
-        var lanes = 1_u64
-        if compression == COMPRESSION_LZW and
-           samples != 1 and
-           stripCount >= MaxLzwLanes and
-           result.byteCount >= MinParallelLzwBytes
+        if tiled
         {
-            lanes = Math.min(cast(u64, Swag.workerCount()), cast(u64, MaxLzwLanes))
-        }
-
-        if lanes > 1
-        {
-            var group: Swag.TaskGroup
-            let reader = ref strips
-            for lane in 1 until lanes
-            {
-                let first = stripCount * lane / lanes
-                let end   = stripCount * (lane + 1) / lanes
-                group.spawn(func|reader, first, end|() fail { try reader.decodeRange(first, end) })
-            }
-
-            try strips.decodeRange(0, stripCount / lanes)
-            try group.join()
+            try reader.decodeTiles(tileWidth, tileHeight, columns, rows)
         }
         else
         {
-            try strips.decodeRange(0, stripCount)
+            // Multi-sample LZW images need enough output to amortize worker dispatch.
+            const MinParallelLzwBytes = 256 * 1024
+            const MaxLzwLanes         = 4
+            var lanes = 1_u64
+            if compression == COMPRESSION_LZW and
+               samples != 1 and
+               blocks >= MaxLzwLanes and
+               result.byteCount >= MinParallelLzwBytes
+            {
+                lanes = Math.min(cast(u64, Swag.workerCount()), cast(u64, MaxLzwLanes))
+            }
+
+            if lanes > 1
+            {
+                var group: Swag.TaskGroup
+                let blocksReader = ref reader
+                for lane in 1 until lanes
+                {
+                    let first = blocks * lane / lanes
+                    let end   = blocks * (lane + 1) / lanes
+                    group.spawn(func|blocksReader, first, end|() fail { try blocksReader.decodeRange(first, end) })
+                }
+
+                try reader.decodeRange(0, blocks / lanes)
+                try group.join()
+            }
+            else
+            {
+                try reader.decodeRange(0, blocks)
+            }
         }
 
         if applyOrientation

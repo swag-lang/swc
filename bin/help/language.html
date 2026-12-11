@@ -4137,7 +4137,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, <span class="SNsp">Swag</span>.<span class="SFct">vecHalfLo</span>(whole))[<span class="SNum">2</span>] == <span class="SNum">3</span>)
 }</span></div>
 <h3 id="_004_009_simd_swg_Element-Wise_Operators">Element-Wise Operators</h3>
-<p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. Signed and unsigned 16-bit lanes support <span class="code-inline">/</span> and <span class="code-inline">%</span> with a nonzero integer scalar of the lane type. The scalar can be computed at runtime. Division truncates toward zero and a nonzero signed remainder has the dividend's sign. For <span class="code-inline">s16</span>, 'Min / -1' wraps to <span class="code-inline">Min</span> and 'Min % -1' gives zero. The same divisor rule applies to <span class="code-inline">/=</span> and <span class="code-inline">%=</span>. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
+<p>The arithmetic, bitwise and shift operators compute per lane, and a scalar operand broadcasts over the other side's lanes. Lane arithmetic always wraps: a vector is machine data, and no overflow guard applies. Signed and unsigned 16- and 32-bit lanes support <span class="code-inline">/</span> and <span class="code-inline">%</span> with a nonzero integer scalar that fits the lane type, or with a matching constant vector of nonzero divisors. The scalar for 16- and 32-bit lanes can be computed at runtime. With 64-bit lanes, the divisor must be a constant scalar that fits the lane type and whose magnitude is a power of two. Division truncates toward zero, and a nonzero signed remainder has the dividend's sign. For signed lanes, 'Min / -1' wraps to <span class="code-inline">Min</span> and 'Min % -1' gives zero. The same divisor rules apply to <span class="code-inline">/=</span> and <span class="code-inline">%=</span>. Integer multiply and shifts without a direct packed instruction use register-only portable lowerings. Unary <span class="code-inline">+</span> is the identity for every vector shape.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> v = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">4</span>])
@@ -4174,6 +4174,22 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SKwd">let</span> signedQuotient  = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">s16</span>, signedWords / -<span class="SNum">255_</span><span class="STpe">s16</span>)
     <span class="SKwd">let</span> signedRemainder = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">s16</span>, signedWords % -<span class="SNum">255_</span><span class="STpe">s16</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(signedQuotient[<span class="SNum">0</span>] == <span class="SNum">2</span> <span class="SLgc">and</span> signedRemainder[<span class="SNum">7</span>] == -<span class="SNum">1</span>)
+
+    <span class="SKwd">const</span> divisors     = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">u16</span>, [<span class="SNum">1</span>, <span class="SNum">2</span>, <span class="SNum">3</span>, <span class="SNum">5</span>, <span class="SNum">7</span>, <span class="SNum">15</span>, <span class="SNum">255</span>, <span class="SNum">511</span>])
+    <span class="SKwd">let</span> laneQuotients  = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words / divisors)
+    <span class="SKwd">let</span> laneRemainders = <span class="SKwd">cast</span>([<span class="SNum">8</span>] <span class="STpe">u16</span>, words % divisors)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(laneQuotients == [<span class="SNum">511</span>, <span class="SNum">255</span>, <span class="SNum">170</span>, <span class="SNum">102</span>, <span class="SNum">73</span>, <span class="SNum">34</span>, <span class="SNum">2</span>, <span class="SNum">1</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(laneRemainders == [<span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">1</span>, <span class="SNum">1</span>, <span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">1</span>, <span class="SNum">0</span>])
+
+    <span class="SKwd">const</span> dwordDivisors = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s32</span>, [<span class="SNum">1</span>, -<span class="SNum">3</span>, <span class="SNum">7</span>, -<span class="SNum">9</span>])
+    <span class="SKwd">let</span> dwordQuotients  = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, (w / dwordDivisors))
+    <span class="SKwd">let</span> dwordRemainders = <span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">s32</span>, (w % dwordDivisors))
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(dwordQuotients == [<span class="SNum">10</span>, -<span class="SNum">6</span>, <span class="SNum">4</span>, -<span class="SNum">4</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(dwordRemainders == [<span class="SNum">0</span>, <span class="SNum">2</span>, <span class="SNum">2</span>, <span class="SNum">4</span>])
+
+    <span class="SKwd">let</span> dwords = <span class="SKwd">cast</span>(<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u32</span>, [<span class="SNum">0</span>, <span class="SNum">7</span>, <span class="SNum">8</span>, <span class="SNum">0xFFFF_FFFF</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">u32</span>, dwords / <span class="SNum">7_</span><span class="STpe">u32</span>) == [<span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">1</span>, <span class="SNum">613_566_756</span>])
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SKwd">cast</span>([<span class="SNum">4</span>] <span class="STpe">u32</span>, dwords % <span class="SNum">7_</span><span class="STpe">u32</span>) == [<span class="SNum">0</span>, <span class="SNum">0</span>, <span class="SNum">1</span>, <span class="SNum">3</span>])
 
     <span class="SCmt">// Lanes wrap by definition.</span>
     <span class="SKwd">let</span> big  = <span class="SNsp">Swag</span>.<span class="SFct">vecSplat</span>(<span class="SNum">2_147_483_647_</span><span class="STpe">s32</span>)
@@ -10026,7 +10042,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(methods[<span class="SNum">0</span>].name == <span class="SStr">"sum"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(methods[<span class="SNum">0</span>].pointedType!.kind == .<span class="SCst">Func</span>)
 }</span></div>
-<p>An enum descriptor reports the storage type and one <span class="code-inline">TypeValue</span> per named value. <span class="code-inline">TypeValue.value</span> is an untyped pointer to the exported constant; use a typed reflection helper before reading it in general-purpose code.</p>
+<p>An enum descriptor reports the storage type and one <span class="code-inline">TypeEnumValue</span> per named value. The <span class="code-inline">value</span> field is an untyped pointer to the exported constant. Use a typed reflection helper before reading it in general-purpose code.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">let</span> base = <span class="SItr">#typeof</span>(<span class="SCst">ReflectedState</span>)
@@ -10040,7 +10056,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].name == <span class="SStr">"Idle"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">1</span>].name == <span class="SStr">"Running"</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">2</span>].name == <span class="SStr">"Done"</span>)
-    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].pointedType == <span class="SCst">ReflectedState</span>)
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(values[<span class="SNum">0</span>].<span class="SFct">toValue</span>(type).pointedType == <span class="SCst">ReflectedState</span>)
 }</span></div>
 <p>Reflection describes declarations; it does not bypass visibility, constness, or ownership. When writing a generic serializer or editor, check the descriptor with an <span class="code-inline">is</span> pattern, check nullable descriptor slices, and derive field addresses from a live instance plus <span class="code-inline">TypeField.offset</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reflectedFieldCount</span>(type: <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">u64</span>
@@ -10060,7 +10076,7 @@ swc test -w path/to/workspace -m messages</span></div>
 }</span></div>
 <h3 id="_012_002_function_and_container_reflection_swg">Function and Container Reflection</h3>
 <h3 id="_012_002_function_and_container_reflection_swg_Function_Reflection">Function Reflection</h3>
-<p><span class="code-inline">#typeof</span> on a function yields <span class="code-inline">Swag.TypeInfoFunc</span>. Its parameter entries are <span class="code-inline">TypeValue</span> records, and <span class="code-inline">returnType</span> is <span class="code-inline">null</span> for a function with no return value.</p>
+<p><span class="code-inline">#typeof</span> on a function yields <span class="code-inline">Swag.TypeInfoFunc</span>. Its <span class="code-inline">TypeParameter</span> records expose parameter names, types and attributes. Use <span class="code-inline">toValue()</span> to copy those fields into a <span class="code-inline">TypeValue</span>. <span class="code-inline">returnType</span> is <span class="code-inline">null</span> for a function with no return value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">reflectedAdd</span>(left: <span class="STpe">s32</span>, right: <span class="STpe">s32</span>)-&gt;<span class="STpe">s32</span>
 {
     <span class="SLgc">return</span> left + right

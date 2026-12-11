@@ -110,7 +110,7 @@ private const SearchChapterLimit = 32 * 1024 * 1024_u64
 
 private struct SearchQuery
 {
-    text:        String
+    text:        string
     chapterOnly: bool
 }
 
@@ -118,31 +118,26 @@ private struct SearchQuery
 // `chapter:`/`book:` or their French aliases.
 private func parseSearchQuery(query: string)->SearchQuery
 {
-    var result: #returntype
     let typed = Latin1.trim(query)
     let colon = Utf8.indexOf(typed, ':'_rune)
     if colon == Swag.U64.Max
     {
-        result.text = String.from(query)
-        return result
+        return {text: query}
     }
 
-    let scopeName = Latin1.trim(typed[0 until colon])
+    let scopeName = Latin1.trim(typed[until colon])
+    let scoped    = Latin1.trim(typed[colon + 1 to])
     if Utf8.compare(scopeName, "chapter", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "chapitre", .Latin1NoCase) == 0
     {
-        result.chapterOnly = true
-        result.text        = String.from(Latin1.trim(typed[colon + 1 to]))
-    }
-    else if Utf8.compare(scopeName, "book", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "livre", .Latin1NoCase) == 0
-    {
-        result.text = String.from(Latin1.trim(typed[colon + 1 to]))
-    }
-    else
-    {
-        result.text = String.from(query)
+        return {text: scoped, chapterOnly: true}
     }
 
-    return result
+    if Utf8.compare(scopeName, "book", .Latin1NoCase) == 0 or Utf8.compare(scopeName, "livre", .Latin1NoCase) == 0
+    {
+        return {text: scoped}
+    }
+
+    return {text: query}
 }
 
 impl Panel
@@ -197,6 +192,8 @@ struct Panel
 
     book:                  Book
     load:                  Viewer.BackgroundLoad!{Book}
+    loadProgress:          u64     // One atomic publication pairs the phase and its percentage.
+    failure:               Viewer.FailureDiagnostic
     services:              Viewer.HostServices
     fileName:              String
     fileIdentity:          String
@@ -224,6 +221,8 @@ struct Panel
     resumePositionPending: bool
     canvasColor:           Color
     searchSkipped:         bool
+    regexSearch:           RegexSearch
+    readingTimer:          maybe *Timer
 
     overlayReader:         Video.Reader
     overlaySoundFile:      SoundFile
@@ -261,13 +260,19 @@ private impl IWnd for Panel
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
-        if evt.timer != .overlayTimer
+        if evt.timer == .readingTimer
+        {
+            .stopTimer(ref .readingTimer)
+            .followReading(markOutline: false)
+        }
+        else if evt.timer == .overlayTimer
+        {
+            .advanceOverlay()
+        }
+        else
         {
             evt.accepted = false
-            return
         }
-
-        .advanceOverlay()
     }
 
     mtd impl onTaskEvent(evt: *TaskEvent)
@@ -278,10 +283,16 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(ref .book)
-        if not failure.isEmpty()
+        .failure = .load.finishDiagnostic(ref .book)
+        if .failure.kind != .None
         {
-            .services.failed(me, failure)
+            .services.failed(me, ref .failure)
+            return
+        }
+
+        if .book.chapters.isEmpty()
+        {
+            .services.loadingChanged(me)
             return
         }
 
@@ -322,6 +333,7 @@ private impl IWnd for Panel
         if evt.kind == .LanguageChanged
         {
             .refreshNavigation()
+            .followReading(markOutline: false)
         }
 
         .wnd.IWnd.onNotifyEvent(evt)
@@ -330,6 +342,23 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    internal mtd publishLoadingProgress(progress: Viewer.LoadingProgress)
+    {
+        Atomic.set(ref .loadProgress, Math.make64(cast(u32, progress.phase), cast #bit(u32, progress.percent)))
+    }
+
+    mtd readLoadingProgress()->Viewer.LoadingProgress
+    {
+        let snapshot = Atomic.get(ref .loadProgress)
+        let percent  = cast #bit(s32, cast(u32, snapshot))
+        switch cast(u32, snapshot >> 32)
+        {
+        case cast(u32, Viewer.LoadingPhase.IndexingDocument):    return {phase: .IndexingDocument, percent}
+        case cast(u32, Viewer.LoadingPhase.ExtractingResources): return {phase: .ExtractingResources, percent}
+        default: return {}
+        }
+    }
+
     internal mtd prepareResume(chapter, sourceOffset: u64, identity: string, paged: bool, positionVersion: u32, textOffset: u64, lineFraction: f32, atStart: bool)
     {
         .resumeChapter         = chapter
@@ -649,9 +678,8 @@ private impl Panel
             .status.show()
         }
 
-        let hasChapter = .chapter < .book.chapters.count
-        var index      = .chapter
-        var count      = .book.chapters.count
+        var index = .chapter
+        var count = .book.chapters.count
         if paged
         {
             let view = unwrap .view
@@ -662,11 +690,6 @@ private impl Panel
         if .steps.updateSteps(index, count)
         {
             .services.chromeChanged(me)
-        }
-
-        if hasChapter
-        {
-            .services.showDetails(me, .book.metadata.title.isEmpty() ? texts().ui_Name : .book.metadata.title.toString())
         }
     }
 
@@ -803,77 +826,53 @@ private impl Panel
             return false
         }
 
-        if not deref progress
+        let first = not deref progress
+        if first
         {
             .searchSkipped = false
+            .regexSearch.clear()
         }
 
         let parsed = parseSearchQuery(query)
-        if not parsed.text.count
+        let count  = .book.chapters.count
+        let index  = parsed.chapterOnly ? .chapter : deref progress
+        if not parsed.text.count or index >= count
         {
-            deref progress = .book.chapters.count
+            deref progress = count
             return true
         }
 
-        var matchOptions = options
-
-        // The host compiles a regexp for the complete field value. Scope syntax has been removed
-        // from `parsed.text`, so let the shared collector compile the resulting search term.
-        if parsed.text.toString() != query
+        if options.regularExpression and first and not .regexSearch.start(parsed.text, options)
         {
-            matchOptions.expression = null
+            deref progress = count
+            return true
         }
 
-        if parsed.chapterOnly
+        deref progress = parsed.chapterOnly ? count : index + 1
+        let path     = Path.combine(.book.root, .book.chapters[index].path)
+        let complete = deref progress >= count
+        if options.regularExpression
         {
-            deref progress = .book.chapters.count
-            if .chapter >= .book.chapters.count
+            let canContinue = .regexSearch.collectChapter(path, index)
+            if complete or not canContinue
             {
+                .regexSearch.finish(matches)
+                deref progress = count
                 return true
             }
-
-            .collectChapterMatches(.chapter, parsed.text, matchOptions, matches)
-            return true
         }
-
-        if deref progress >= .book.chapters.count
+        else
         {
-            return true
+            .collectChapterMatches(path, index, parsed.text, options, matches)
         }
 
-        let index = deref progress
-        deref progress += 1
-        .collectChapterMatches(index, parsed.text, matchOptions, matches)
-        return deref progress >= .book.chapters.count
+        return complete
     }
 
-    mtd collectChapterMatches(index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
+    mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
     {
-        if index >= .book.chapters.count
-        {
-            return
-        }
-
-        let path   = Path.combine(.book.root, .book.chapters[index].path)
-        var stream = catch File.openReadLive(path)
-        {
-            .searchSkipped = true
-            return
-        }
-
-        let size = catch stream.size()
-        {
-            .searchSkipped = true
-            return
-        }
-
-        if size > SearchChapterLimit
-        {
-            .searchSkipped = true
-            return
-        }
-
-        let source = catch File.readAllText(path) { .searchSkipped = true; return; }
+        let bytes  = catch File.readAllBytes(path, SearchChapterLimit) { .searchSkipped = true; return; }
+        let source = catch chapterSearchText(bytes.toSlice()) { .searchSkipped = true; return; }
         Viewer.collectTextMatches(source, query, options, index, 0, 0, matches)
     }
 
@@ -892,7 +891,8 @@ private impl Panel
         let sameChapter = match.major == .chapter and .resource.isEmpty()
         let previous    = sameChapter ? .currentVisit() : ReadingVisit{}
         let path        = Path.combine(.book.root, .book.chapters[match.major].path)
-        let source      = catch File.readAllText(path) { return false; }
+        let bytes       = catch File.readAllBytes(path, SearchChapterLimit) { return false }
+        let source      = catch chapterSearchText(bytes.toSlice()) { return false }
         if not Viewer.isByteRangeInBounds(source.count, match.offset, match.length)
         {
             return false
@@ -928,9 +928,9 @@ private impl Panel
         result.bodyFontSize = cast(u32, Math.max(Math.round(18.0 * cast(f32, zoom) / 100), 1))
         result.codeFontSize = cast(u32, Math.max(Math.round(14.0 * cast(f32, zoom) / 100), 1))
 
-        // Fixed-layout XHTML owns its authored page coordinates; only reflowable chapters get
-        // the reader's text measure injected as a body max-width.
-        result.maxContentWidth = fixed ? 0 : .columnWidth()
+        // Fixed-layout pages and viewport-sized covers keep the full authored measure.
+        result.fitPackagedSvg  = .chapter == 0 and .resource.isEmpty() and .book.calibreRasterCover
+        result.maxContentWidth = fixed or result.fitPackagedSvg ? 0 : .columnWidth()
         return result
     }
 
@@ -1032,6 +1032,7 @@ private impl Panel
             .history.visit(.currentVisit())
         }
 
+        .stopTimer(ref .readingTimer)
         .pendingPosition = {}
         .fragment        = fragment
         .resource        = resourcePath
@@ -1090,7 +1091,7 @@ private impl Panel
                 }
             }
 
-            // Only an open outline follows the reading as it moves; a closed one catches up as it opens.
+            // A closed outline catches up when opened. Resolve the status title once scrolling settles.
             .sigScrolled += func|panel = me|(_)
             {
                 if panel.paged and
@@ -1108,7 +1109,21 @@ private impl Panel
                     panel.refreshNavigation()
                 }
 
-                panel.outline.followOpenReading()
+                if panel.outline.toggle.isChecked
+                {
+                    panel.outline.followReading()
+                }
+                else if panel.resource.isEmpty() and not panel.book.navigation.entries.isEmpty()
+                {
+                    if let timer = panel.readingTimer
+                    {
+                        timer.restart()
+                    }
+                    else
+                    {
+                        panel.readingTimer = panel.addTimer(120_ms)
+                    }
+                }
             }
 
             .sigLoadFailed += func|panel = me|(_, reason)
@@ -1174,25 +1189,53 @@ private impl Panel
         .followReading()
     }
 
-    // Marks in the outline the contents entry being read: the last one in an earlier chapter, at
-    // the start of this one, or at a fragment of this one standing at or before the text at the
-    // top of the view. A fragment not read yet does not count.
-    //
-    // At the end of a chapter a passage cannot rise to the top, so the one the reader went to
-    // counts as read there.
-    mtd followReading()
+    mtd followReading(markOutline = true)
     {
-        if not .view or not .resource.isEmpty() or .chapter >= .book.chapters.count
+        let view = .view
+        if not view or .chapter >= .book.chapters.count
         {
             return
         }
 
-        let reading      = .view.readingOffset()
-        let atEnd        = .view.readingProgress() >= 1
+        let bookTitle = .book.metadata.title.isEmpty() ? texts().ui_Name : .book.metadata.title.toString()
+        if not .resource.isEmpty()
+        {
+            .services.showDetails(me, bookTitle)
+            return
+        }
+
+        let reading = view.readingOffset()
+        let atEnd   = view.readingProgress() >= 1
+        if markOutline
+        {
+            let entry = .readingEntry(view, .contents.toSlice(), reading, atEnd, includeEarlier: true)
+            if entry != Swag.U64.Max
+            {
+                .outline.markReading(entry, atEnd: atEnd)
+            }
+        }
+
+        let authored = .book.navigation.entries.toSlice()
+        let entry    = .readingEntry(view, authored, reading, atEnd, includeEarlier: false)
+        let title    = entry < authored.count ? authored[entry].title.toString() : ""
+        if title.count and title != bookTitle
+        {
+            .services.showDetails(me, Format.toString("% · %", bookTitle, title))
+        }
+        else
+        {
+            .services.showDetails(me, bookTitle)
+        }
+    }
+
+    // The start of the chapter and fragments at or above the text in view have been reached.
+    // At the end, the selected fragment may stay below the first visible line.
+    mtd readingEntry(view: *HtmlView, entries: [..] const NavigationEntry, reading: u64, atEnd, includeEarlier: bool)->u64
+    {
         var entry        = Swag.U64.Max
         var entryChapter = Swag.U64.Max
         var entryOffset  = 0_u64
-        for content, index in .contents
+        for content, index in entries
         {
             if content.chapter > .chapter
             {
@@ -1201,7 +1244,7 @@ private impl Panel
 
             if content.chapter < .chapter
             {
-                if entry == Swag.U64.Max or content.chapter >= entryChapter
+                if includeEarlier and (entry == Swag.U64.Max or content.chapter >= entryChapter)
                 {
                     entry        = index
                     entryChapter = content.chapter
@@ -1231,7 +1274,7 @@ private impl Panel
                 continue
             }
 
-            let offset = reading != Swag.U64.Max ? .view.fragmentOffset(content.fragment) : Swag.U64.Max
+            let offset = reading != Swag.U64.Max ? view.fragmentOffset(content.fragment) : Swag.U64.Max
             if offset != Swag.U64.Max and
                offset <= reading and
                (entry == Swag.U64.Max or entryChapter < .chapter or offset >= entryOffset)
@@ -1242,10 +1285,7 @@ private impl Panel
             }
         }
 
-        if entry != Swag.U64.Max
-        {
-            .outline.markReading(entry, atEnd: atEnd)
-        }
+        return entry
     }
 
     // A book link stays inside its spine. External URLs and escaping paths never reach the OS.
@@ -1531,6 +1571,7 @@ private impl Panel
 
     internal mtd retire()->bool
     {
+        .stopTimer(ref .readingTimer)
         .stopTimer(ref .overlayTimer)
         .destroyOverlayVoice()
         .overlayReader.close()
@@ -1623,7 +1664,11 @@ func createViewer(host: Viewer.Host)
     view.outline             = DocumentOutline.create(host)
     view.outline.sigSelected += func|view|(_, target) { view.selectContents(target) }
     view.outline.follow      = func|view|() { view.followReading() }
-    view.load.start(host.fileName(), ref Book.load, view)
+    view.load.start(func|view|()->Book fail
+    {
+        return try Book.load(view.fileName, func|view|(progress) { view.publishLoadingProgress(progress) })
+    },
+                    view)
     with var search: Viewer.SearchApi
     {
         .collectMatches = func|view|(query, options, progress, matches)->bool
@@ -1648,10 +1693,16 @@ func createViewer(host: Viewer.Host)
 
         .clear = func|view|()
         {
+            view.regexSearch.clear()
             if view.view
             {
                 view.view.clearSearch()
             }
+        }
+
+        .reportRegexSearch = func|view|()->Viewer.RegexSearchReport
+        {
+            return view.regexSearch.report
         }
 
         .describe      = func|view|(presentation) => view.describeSearch(presentation)
@@ -1666,9 +1717,10 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     with var lifecycle: Viewer.LifecycleApi
     {
-        .isLoading = func|view|()->bool => view.load.isPending() or (view.view?.isLoading() orelse false)
+        .isLoading           = func|view|()->bool => view.load.isPending() or (view.view?.isLoading() orelse false)
         .needsLoadingOverlay = func|view|()->bool => view.load.isPending()
-        .retire    = func|view|()->bool => view.retire()
+        .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.readLoadingProgress()
+        .retire              = func|view|()->bool => view.retire()
     }
 
     host.setLifecycle(lifecycle)

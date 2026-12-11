@@ -32,8 +32,10 @@ Shared provenance and resource budgets for nested previews live in
 
 ### app.scope.archive.003 — Read GZIP members incrementally and preserve their boundaries
 
-- Evidence: `Zip.decodeGzip` treats the last eight bytes as the sole trailer. Member previews of
-  TAR.GZ call `decodeGzipFile` again, rebuilding the complete expanded stream for each selection.
+- Evidence: `Zip.decodeGzip` treats the last eight bytes as the sole trailer. Explorer retains
+  one expanded and indexed TAR.GZ revision up to 16 MiB under the shared preview budget and
+  reuses it across sibling selections. Bigger archives and the embedded Archive panel can decode
+  again as required.
   [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.2) defines a GZIP file as a series
   of members, each carrying its own trailer.
 - Next: replace the private gzip decoding with Core's shared member-aware reader, then back

@@ -141,9 +141,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.050 — Expose OpenEXR tiled levels and bounded region decoding
 
-- Evidence: `Exr.Part.parse` reads single-level tiled and multipart images and explicitly
-  rejects mipmap and ripmap modes. OpenEXR exposes separate horizontal and vertical levels
-  and direct reads of tile windows.
+- Evidence: Pixel decodes level zero of tiled single-level, mipmap and ripmap parts.
+  The published ILM images `Bonita.exr` (mipmap, round down) and `Kapaa.exr` (ripmap,
+  round up) match libOpenEXR's level-zero half-float RGB samples byte for byte.
+  OpenEXR also exposes separate horizontal and vertical levels and direct reads of tile windows.
+  [ILM reference images](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiResolution)
   [OpenEXR tiled input API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfTiledInputPart.h)
 - Next: index selected-level tile coordinates and size rounding, then expose native level,
   tile and region selection through `ImageReader` for one-level, mipmap and ripmap parts.
@@ -273,14 +275,16 @@ ships; history lives in Git, not here.
   payloads, and an ordinary JXL image reports that no original JPEG is present.
 - Related: std.pixel.image.027
 
-### std.pixel.image.065 — Decode BigTIFF and tiled or planar TIFF pages
+### std.pixel.image.065 — Read BigTIFF, separate planes and tiled regions
 
-- Evidence: `Tiff.Decoder.decodePage` reads classic TIFF directories and chunky strips; its
-  addressable region path currently requires uncompressed upright strips. Libtiff handles
-  64-bit directories, separate planes and tile offsets.
+- Evidence: `Tiff.Decoder.decodePage` reads 8-bit chunky strips and tiles in classic TIFF,
+  including the older strip-offset aliases in the published `cramps-tile.tif`. Its pixels
+  match libtiff. Regional reads still require uncompressed upright strips. Libtiff also
+  handles 64-bit directories and separate planes.
+  [Published tiled artwork](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/libtiffpic/cramps-tile.tif)
   [Libtiff directory reader](https://github.com/vadz/libtiff/blob/master/libtiff/tif_dirread.c)
-- Next: add 64-bit offset and count parsing without widening legacy file data incorrectly.
-  Read tiled and separate-plane samples one bounded tile at a time and expose region access.
+- Next: add 64-bit offset and count parsing, decode separate planes, and extend the
+  region reader to request only the intersecting tiles.
 - Done when: independently generated classic and BigTIFF tiled fixtures expose the correct
   dimensions and tile/plane pixels, including 64-bit offsets, short edge tiles and a cropped read.
 - Related: std.pixel.image.038, std.pixel.image.039
@@ -322,25 +326,37 @@ ships; history lives in Git, not here.
   unsupported effects remain visible as unsupported descriptors.
 - Related: std.pixel.image.019, std.pixel.image.067
 
-### std.pixel.image.069 — Select OpenEXR channel groups and preserve data-window metadata
+### std.pixel.image.069 — Expose and select OpenEXR channel groups and samples
 
-- Evidence: the OpenEXR reader accepts RGB, RGBA and Y with exact recognized channel names.
-  It cannot expose named groups such as normal or depth, UINT channels or subsampled data.
-  OpenEXR exposes channel lists and data/display windows separately.
+- Evidence: Pixel reads the unqualified RGB, RGBA or Y channels of the default view in
+  single-part multiview files. On the published photos `LosPadres.exr` and `Fog.exr`, every default-view
+  half-float sample matches libOpenEXR. `Pixel.Exr.readWindows` exposes both original windows,
+  and the opt-in display projection matches libOpenEXR on Weta Digital's `composited.exr`.
+  The default color projection accepts a standard `Z` plane alongside color, as in
+  `Spirals.exr`. Named view and AOV selection, typed depth reads, UINT and subsampled
+  channels remain unavailable.
+  [OpenEXR multiview originals](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/MultiView)
+  [Weta Digital flattened sample](https://github.com/AcademySoftwareFoundation/openexr-images/tree/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/v2/LowResLeftView)
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: publish the channel descriptors and windows independently of the display projection,
-  then read selected floating-point channel groups and UINT channels into typed buffers.
+- Next: publish channel descriptors, including view/layer membership and sampling, then
+  read selected floating-point and UINT channels into typed buffers.
 - Done when: an EXR with AOV groups and offset data windows returns the requested original
   samples without implicitly mixing groups or clamping values for display.
 - Related: std.pixel.001, std.pixel.image.050
 
 ### std.pixel.image.070 — Decode remaining production OpenEXR compression methods
 
-- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts. PXR24, B44,
-  DWA and HTJ2K are unsupported.
+- Evidence: the OpenEXR decoder accepts raw, RLE, ZIP and PIZ for flat parts, PXR24 for
+  unit-sampled HALF/FLOAT, and B44/B44A for unit-sampled HALF without `pLinear` and
+  stored FLOAT planes. ILM's published `Cannon.exr` (B44) and `Spirals.exr` (PXR24)
+  match libOpenEXR's decoded color samples. `Spirals.exr` includes edge tiles, a FLOAT
+  depth plane, and different data and display windows. B44/B44A with `pLinear` HALF
+  channels, DWA and HTJ2K remain unsupported.
+  [ILM B44 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/ScanLines/Cannon.exr)
+  [ILM PXR24 original](https://raw.githubusercontent.com/AcademySoftwareFoundation/openexr-images/e38ffb0790f62f05a6f083a6fa4cac150b3b7452/Tiles/Spirals.exr)
   [OpenEXR header API](https://github.com/AcademySoftwareFoundation/openexr/blob/main/src/lib/OpenEXR/ImfHeader.h)
-- Next: survey production artwork to prioritize the missing encodings, starting with PXR24
-  and DWA fixtures that can isolate reconstruction from image layout.
+- Next: cover the B44 linear lookup and survey production artwork for DWA files
+  that can isolate reconstruction from image layout.
 - Done when: the selected encodings match reference output within codec tolerance for
   scanline and tiled parts, and unsupported encodings remain explicit.
 - Related: std.pixel.image.036, std.pixel.image.050, std.pixel.image.069

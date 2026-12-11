@@ -30,6 +30,7 @@
 #include "Compiler/Sema/Type/TypeGen.h"
 #include "Compiler/Sema/Type/TypeManager.h"
 #include "Main/CompilerInstance.h"
+#include "Support/Math/Fold.h"
 #include "Support/Math/Hash.h"
 #include "Support/Report/Assert.h"
 
@@ -561,11 +562,41 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 if (floatLanes && op == TokenId::SymSlash)
                     break;
 
+                const bool packedDivision = laneType.isInt() && (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
+                if (leftSimd && rightSimd && packedDivision && rightView.hasConstant())
+                {
+                    const auto bytes = rightView.cst()->getArray();
+                    const size_t laneBytes = laneType.payloadIntBits() / 8;
+                    SWC_ASSERT(bytes.size() == leftAliasType.payloadSimdLaneCount() * laneBytes);
+                    for (size_t index = 0; index < bytes.size(); index += laneBytes)
+                    {
+                        if (std::ranges::any_of(bytes.subspan(index, laneBytes), [](std::byte byte) { return byte != std::byte{}; }))
+                            continue;
+
+                        auto diag = SemaError::reportFoldSafety(sema, Math::FoldStatus::DivisionByZero, nodeRef, SemaError::ReportLocation::Token);
+                        diag.addArgument(Diagnostic::ARG_INDEX, index / laneBytes);
+                        diag.last().addSpan(sema.node(rightRef).codeRangeWithChildren(sema.ctx(), sema.ast()), DiagnosticId::sema_note_zero_divisor_here, DiagnosticSeverity::Note);
+                        diag.report(sema.ctx());
+                        return Result::Error;
+                    }
+                    break;
+                }
+
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
-                legal = scalarInt && laneType.isInt() &&
-                        (laneType.payloadIntBits() == 16 || laneType.payloadIntBits() == 32);
-                if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
-                    return SemaError::raiseDivZero(sema, nodeRef, rightRef);
+                const bool constantQwordDivision = scalarInt && laneType.isInt() && laneType.payloadIntBits() == 64 && rightView.hasConstant();
+                legal = (scalarInt && packedDivision) || constantQwordDivision;
+                if (legal && rightView.hasConstant())
+                {
+                    const ApsInt divisor = rightView.cst()->getIntLike();
+                    if (divisor.isZero())
+                        return SemaError::raiseDivZero(sema, nodeRef, rightRef);
+                    if (constantQwordDivision)
+                    {
+                        const bool negative = !divisor.isUnsigned() && divisor.isNegative();
+                        legal = negative ? divisor.fits64() && std::has_single_bit(uint64_t{0} - static_cast<uint64_t>(divisor.asI64()))
+                                         : divisor.fit64() && std::has_single_bit(divisor.as64());
+                    }
+                }
                 break;
             }
             case TokenId::SymAsterisk:

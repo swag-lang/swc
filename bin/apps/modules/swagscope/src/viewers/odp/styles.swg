@@ -133,10 +133,12 @@ struct Paint
     textAlign:      String
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
+    showPageNumber: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
     fillBitmap:     bool
     bitmap:         BitmapFill
     lineEnabled:    Docx.FormatSwitch
+    roundedJoin:    Docx.FormatSwitch
     pathRule:       String
     limited:        bool
 }
@@ -190,6 +192,11 @@ private impl Paint
             .showBackground = other.showBackground
         }
 
+        if other.showPageNumber != .Inherit
+        {
+            .showPageNumber = other.showPageNumber
+        }
+
         if other.fillEnabled != .Inherit
         {
             .fillEnabled = other.fillEnabled
@@ -200,6 +207,11 @@ private impl Paint
         if other.lineEnabled != .Inherit
         {
             .lineEnabled = other.lineEnabled
+        }
+
+        if other.roundedJoin != .Inherit
+        {
+            .roundedJoin = other.roundedJoin
         }
 
         if other.pathRule.count
@@ -234,9 +246,11 @@ private impl Paint
 
         if let value = token.attribute("stroke-linejoin")
         {
-            if value != "miter"
+            switch value
             {
-                .limited = true
+            case "miter": .roundedJoin = .Off
+            case "round": .roundedJoin = .On
+            default:      .limited = true
             }
         }
 
@@ -361,6 +375,14 @@ private impl Paint
         if let value = token.attribute("background-visible")
         {
             .showBackground = value == "false" ? .Off : .On
+        }
+
+        if drawingPage
+        {
+            if let value = token.attribute("display-page-number")
+            {
+                .showPageNumber = value == "true" or value == "1" ? .On : .Off
+            }
         }
 
         if let value = token.attribute("fill")
@@ -509,13 +531,19 @@ struct Layer
     limited: bool
 }
 
+struct PageLayout
+{
+    size: Math.Point
+    decimalNumbering: bool
+}
+
 struct Styles
 {
     typography: Odf.StyleCatalog
     paints:     Array!{Named}
     index:      HashTable!{String, u64}
     defaults:   HashTable!{String, Paint}
-    layouts:    HashTable!{String, Math.Point}
+    layouts:    HashTable!{String, PageLayout}
     masters:    HashTable!{String, Master}
     layers:     HashTable!{String, Layer}
     bitmaps:    HashTable!{String, String}
@@ -559,7 +587,7 @@ impl Styles
                     isDefault = token.isElement("default-style")
                     if current.name.count > 256 or current.parent.count > 256
                     {
-                        fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        fail Errors.OverflowError{texts().err_TooLarge}
                     }
                 }
                 else if token.isElement("fill-image")
@@ -641,14 +669,15 @@ impl Styles
                         fail Errors.InvalidFormatError{texts().err_Invalid}
                     }
 
-                    let size = Math.Point{cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+                    let size     = Math.Point{cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+                    let geometry = PageLayout{size, (token.attribute("num-format") orelse "1") == "1"}
                     if let entry = .layouts.tryFind(layout)
                     {
-                        entry.value = size
+                        entry.value = geometry
                     }
                     else
                     {
-                        .layouts.add(layout, size)
+                        .layouts.add(layout, geometry)
                     }
                 }
 
@@ -720,7 +749,7 @@ impl Styles
                .masters.count > 200 or
                .layouts.count > 200
             {
-                fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                fail Errors.OverflowError{texts().err_TooLarge}
             }
         }
     }

@@ -3,6 +3,29 @@
 
 using Core, Pixel, Gui, Gui.Testing, Viewers
 
+// A damaged CBZ keeps its parser category and detail when the worker reports failure to the host.
+#test
+{
+    let fileName = Gui.Testing.tempFilePath("scope-comic-damaged-", ".cbz")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllText(fileName, "not a ZIP archive")
+
+    var host: HeadlessHost
+    host.setup(640, 360)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+
+    let index = window.activeChoiceIndex
+    Swag.require(window.choices[index].key == "comic")
+    let failed = ref window.instances[index]
+    Swag.require(failed.failureDiagnostic.kind == .InvalidContent)
+    Swag.require(not failed.failureDiagnostic.detail.isEmpty(), failed.failureDiagnostic.detail)
+    let error = expect cast(*ViewerErrorView, window.currentView)
+    Swag.require(error.reasonLabel.text() == failed.failureDiagnostic.text())
+}
+
 // Listing and opening the first page report different phases. A later turn keeps the reader open.
 #test
 {

@@ -448,3 +448,18 @@ ships; history lives in Git, not here.
 - Done when: the added modular transforms and sample variants match the reference and the
   remaining measured time on predictive stills has an explained, isolated cost.
 - Related: std.pixel.image.027, std.pixel.image.036
+
+### std.pixel.image.077 — Resolve portable fonts for SVG text
+
+- Evidence: the original Rust Book `trpl04-01.svg` diagram uses `Times,serif`. Chromium
+  renders it with installed Liberation Serif. Scope Linux opens the SVG, then aborts while
+  looking for `times.ttf` and `segoeui.ttf`. Giving the same binary an isolated working
+  directory with `times.ttf` referring to Liberation Serif restores the complete diagram.
+  [The Rust Programming Language, figure 4-1](https://raw.githubusercontent.com/rust-lang/book/1fedfc4b96c2017f64ecfcf41a0a07e2e815f24f/src/img/trpl04-01.svg)
+- Next: keep explicit `Svg.ParseOptions` font files authoritative. When a default file is
+  unavailable, resolve an installed generic family through `Pixel.FontFamily` and reuse the
+  selected face for the document. Keep ordinary text, geometry, and font failures independent.
+- Done when: the original Rust diagram shows its serif labels and vector geometry on Linux
+  without Windows font files. A caller-provided face still wins and a fontless environment
+  preserves drawable geometry with a diagnostic identifying the font limitation.
+- Related: std.pixel.image.072, platform.portability.016

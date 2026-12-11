@@ -1823,8 +1823,8 @@ impl Panel
 
         entries.add(.playing ? texts.cmd_Pause : texts.cmd_Play, .playing ? .Pause : .Play, func|view = me|() { view.requestPlaybackToggle() }, disabled: not ready, defaultKey: {modifiers: .None, key: .Space}, bindId: "scope.sound.playPause")
         entries.add(texts.cmd_Stop, .Stop, func|view = me|() { view.requestPlaybackStop() }, disabled: not .stopButton.isEnabled(), bindId: "scope.sound.stop")
-        entries.add(texts.cmd_SeekBackward, .SeekBackward, func|view = me|() { view.seekRelative(-SeekSeconds) }, defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.sound.seekBackward")
-        entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
+        entries.add(texts.cmd_SeekBackward, .SeekBackward, func|view = me|() { view.seekRelative(-SeekSeconds) }, disabled: not .backwardButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.sound.seekBackward")
+        entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, disabled: not .forwardButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
         entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
         entries.add(Sound.texts().cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.sound.goToTime")
         entries.add(strings.cmd_GoToSampleFrame, .GoTo, func|view = me|() { view.promptGoToSampleFrame() }, disabled: not .canGoToSampleFrame(), bindId: "scope.sound.goToSampleFrame")
@@ -2599,7 +2599,7 @@ impl Panel
         result.openTask.submit(func|view|()->SoundOpenResult fail
         {
             var opened: SoundOpenResult
-            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave)
+            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave | .FlacComments)
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
@@ -2693,20 +2693,34 @@ impl Panel
             sheet.addReading(strings.ui_BroadcastVersion, version, copyValue: version)
         }
 
-        if .openFinished and (.tags.oggComments.count or .tags.skippedOggComments)
+        if .openFinished
         {
             let strings = texts()
-            sheet.addSection(strings.ui_OggSourceComments)
-            for ref comment in .tags.oggComments
-            {
-                sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
-            }
-
-            if .tags.skippedOggComments
-            {
-                sheet.addNote(Format.toString(strings.ui_OggCommentsOmitted, .tags.skippedOggComments))
-            }
+            describeSoundComments(sheet, .tags.oggComments.toSlice(), .tags.skippedOggComments,
+                                  strings.ui_OggSourceComments, strings.ui_OggCommentsOmitted)
+            describeSoundComments(sheet, .tags.flacComments.toSlice(), .tags.skippedFlacComments,
+                                  strings.ui_FlacSourceComments, strings.ui_FlacCommentsOmitted)
         }
+    }
+}
+
+private func describeSoundComments(sheet: *InfoSheet, comments: [..] const SoundTagComment,
+                                   skipped: u32, title, omittedText: string)
+{
+    if not comments.count and not skipped
+    {
+        return
+    }
+
+    sheet.addSection(title)
+    for ref comment in comments
+    {
+        sheet.addReading(comment.name, comment.value, mono: false, copyValue: comment.value)
+    }
+
+    if skipped
+    {
+        sheet.addNote(Format.toString(omittedText, skipped))
     }
 }
 

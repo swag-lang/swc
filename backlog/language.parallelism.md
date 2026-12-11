@@ -321,32 +321,26 @@ of simplicity when every useful helper needs an unchecked contract.
   with both acquisition sites, across direct calls.
 - Related: language.parallelism.001, language.design.071.
 
-### language.parallelism.017 — No dependency graph to schedule a frame of work
+### language.parallelism.017 — A frame of fine-grained jobs stops scaling past one worker
 
-- Evidence: `bin/runtime` offers `Swag.Task`, `Swag.TaskGroup`, `parallel for` and dedicated
-  `Swag.Executor` threads, but no node can start when other nodes finish. A real-time frame, such
-  as the one `std/prism` renders and the simulation a game engine would run beside it, is a large
-  directed acyclic graph of short CPU jobs (animation, culling, command recording, physics,
-  streaming) whose edges are data dependencies, rebuilt or replayed every frame within a few
-  milliseconds. Expressing it with tasks and joins blocks workers on waits and allocates per node.
-  The table above already lists the dependency graph as an unanswered workload.
-- Proposed contract: a graph owns typed nodes and explicit edges. Each node keeps an atomic count
-  of unfinished predecessors and is submitted to the pool by the predecessor that brings it to
-  zero, so no worker waits on an edge. A built graph can be run again without allocation, with
-  per-run inputs, so a frame replays the same shape. A node can be a `parallel for` over a range,
-  can add nodes and edges to the running graph before its successors are released, can be pinned
-  to a dedicated executor (a GPU submission or an audio thread), and has a priority so work on the
-  critical path of the frame runs first. Cycles are rejected when an edge is added. Several runs
-  of one graph, or of graphs for consecutive frames, may overlap when their inputs allow.
-- Constraint: `std/prism` and later engine modules build on this graph and the existing
-  `parallel for`, tasks and executors; none of them keeps a scheduler of its own.
-- Next: prototype the graph in `bin/runtime` over the current pool, measure the cost of a node
-  and of an edge against `TaskGroup` on a synthetic frame of a few thousand jobs, and decide with
-  language.parallelism.006 whether the sharded ready list or per-worker deques with stealing are
-  needed first, since a frame graph is the fine-grained case that the locked ready stack handles
-  worst.
-- Done when: a frame of several thousand dependent jobs replays with no allocation, no worker
-  blocked on an edge, and a scheduling overhead small enough to fit a 2 ms budget on every worker
-  count, and `std/prism` schedules its frame through it (std.prism.009).
+- Evidence: `Core.Threading.TaskGraph` (`bin/std/modules/core/src/thread/taskgraph.swg`) now runs
+  each job as a `Swag.Work`, the light unit of `bin/runtime/work.swg` (a closure and a priority,
+  no outcome, notification, cancellation scope or error owner), and waits with
+  `Swag.helpUntil`, which runs ready pool work instead of sleeping. On a 4-core Linux sandbox
+  (release, trivial bodies, best of ten; before the change in parentheses, when jobs were
+  `Swag.Task` and the waiter slept) 1 000 independent jobs take 0.75 ms on one worker (1.4),
+  0.68 ms on two (0.6) and 1.06 ms on three (2.0); 4 000 take 3.7 (5.1), 4.4 (2.9) and 4.8 ms
+  (8.2); a chain of 4 000 takes 2.9 (2.6), 6.9 (3.4) and 7.7 ms (4.1). The light unit pays off
+  where one thread dominates, but every submission and claim still takes the one scheduler mutex
+  of language.parallelism.006, and while a helper is parked every completion broadcasts under that
+  mutex, which is why chains get slower with more workers.
+- Constraint: the graph stays in `std/core` above the runtime; `std/prism` and later engine
+  modules build on it, and none keeps a scheduler of its own. The runtime gains only primitives.
+- Next: do language.parallelism.006 with this graph as its fine-grained workload: per-worker ready
+  lists with stealing, so a job released by a worker is pushed and popped by that worker without a
+  shared lock, and a parked helper that is woken by a submission like a worker instead of by every
+  completion. Measure again with the same benchmark (kept outside the repository).
+- Done when: 4 000 trivial jobs run in less than 1 ms on four workers, wide graphs and chains get
+  faster or stay level as workers are added, and a thread waiting for a graph helps run it.
 - Related: language.parallelism.001, language.parallelism.003, language.parallelism.006,
-  std.prism.009
+  std.core.064, std.prism.009

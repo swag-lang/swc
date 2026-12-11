@@ -41,6 +41,7 @@ enum class CastFlagsE : uint32_t
     Fallible             = 1 << 14,
     NonNullChecked       = 1 << 15, // an explicit cast owns the check or the caller's assumption
     ErasedArgument       = 1 << 16, // argument of an erased generic call: deduction proved its 'T'
+    FreshTemporary       = 1 << 17, // call argument nobody else owns: binds a '#move' parameter without a copy
 };
 
 using CastFlags = EnumFlags<CastFlagsE>;

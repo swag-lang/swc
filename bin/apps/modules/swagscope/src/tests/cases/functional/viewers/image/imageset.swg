@@ -15,8 +15,8 @@ using Core, Pixel, Gui, Viewers
         let view    = assume cast(*Picture.Panel, session.view)
         completeViewerBackgroundLoad(ref host, ref view.load)
         let movie = ref view.imageView.movie
-        Swag.require(view.failureReason.isEmpty() and movie.isValid() and movie.frameCount > 1,
-                     Format.toString("%: %", name, view.failureReason).toString())
+        Swag.require(view.failure.kind == .None and movie.isValid() and movie.frameCount > 1,
+                     Format.toString("%: %", name, view.failure.detail).toString())
         Swag.require(view.frameLabel.isLocallyVisible())
         Swag.require(view.timeline.isLocallyVisible() == movie.isAnimated())
         Swag.require(view.itemSelector.isLocallyVisible() != movie.isAnimated())

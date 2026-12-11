@@ -83,7 +83,7 @@ func viewerPlugin()->Viewer.Plugin
         .showReadingLine = false
         .probe           = ref pluginProbe
         .smokeFixture    = "viewer.archive.zip"
-        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
+        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.deb;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
     }
 
     return result
@@ -429,6 +429,16 @@ private impl Panel
         .entryName.setText(.archive.entries[index].path)
         .returnBar.show()
         .applyLayout()
+        let entry = ref .archive.entries[index]
+        if entry.isDebian
+        {
+            let labels = texts()
+            .showPreviewStatus(Format.toString("%  %\n%  [%, %)\n%", labels.ui_DebianVersion,
+                                               .archive.debianVersion, labels.ui_SourceRange, entry.dataOffset,
+                                               entry.dataOffset + entry.uncompressedSize, labels.ui_DebianReadOnly))
+            return
+        }
+
         if not .returningToEntries and (index == .pendingPreview or index == .activePreview)
         {
             return

@@ -179,17 +179,21 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: double sides retain both lines where thickness permits them, patterned sides join
   consistently around corners, and fixtures protect the existing dashed and dotted cases.
 
-### std.gui.html.013 — `transform` does not exist
+### std.gui.html.013 — Apply CSS transforms to boxes and hit targets
 
-- Intent: no transform property is parsed and the painter applies none, so a rotated badge, a
-  scaled thumbnail or a translated decoration renders untransformed in place. Unlike the entries
-  above this rarely destroys a document's meaning, but
-  pages that build shapes out of transformed pseudo-elements show their raw boxes.
-- Next: parse translate, scale, rotate, and transform-origin and apply their shared affine matrix to
-  painting and hit testing.
-- Done when: `translate`, `scale` and `rotate` transforms apply to a box's painting and hit
-  testing as one affine matrix, `transform-origin` is honoured, and layout remains untransformed
-  as the specification says.
+- Evidence: the French Debian Administrator’s Handbook puts its download link above the
+  fixed banner with `top: -37px`, rotates it by 45 degrees around the upper-left corner,
+  and clips it to a 149-pixel square on wide viewports. Chromium shows the diagonal ribbon.
+  Scope shows the same empty corner as Chromium when only the rotation is disabled. Both
+  viewers show the unrotated horizontal banner below the authored 1000-pixel breakpoint.
+  [Debian Administrator’s Handbook 11, `fr-FR/sect.why-debian.html`](https://deb.debian.org/debian/pool/main/d/debian-handbook/debian-handbook_11.20220922_all.deb)
+- Next: parse `translate`, `scale`, `rotate`, and `transform-origin`. Apply the shared affine
+  transform to painting, clipping, and inverse hit testing, including positioned and fixed
+  ancestors and generated boxes.
+- Done when: the original ribbon appears and its link is clickable within the clip, the
+  narrow layout keeps its horizontal banner, and translate and scale cases preserve their
+  authored origin, flow dimensions, and transformed hit geometry.
+- Related: std.gui.html.006, std.gui.html.023
 
 ### std.gui.html.014 — Legacy presentational HTML support is incomplete
 
@@ -417,3 +421,34 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   browser behavior for focus, pointer and keyboard activation. Expanding embedded details
   reveals the full content and preserves the outer reader's scroll anchor.
 - Related: std.gui.html.036
+
+### std.gui.html.039 — Place inline floats on the active line
+
+- Evidence: the original Sphinx 8.1.3 Logging and Project API pages use
+  `.viewcode-link { float: right }` for their `[source]` links. Chromium puts the link on
+  the same line as `getLogger`, `SphinxLoggerAdapter`, `warning`, and `doc2path`. Scope
+  puts those links one line below. Chromium already drops the link for the longer
+  `Project` signature when the two cannot share the line.
+  [Sphinx 8.1.3 manual, `extdev/logging.html` and `extdev/projectapi.html`](https://deb.debian.org/debian/pool/main/s/sphinx/sphinx-doc_8.1.3-5_all.deb)
+- Next: preserve an inline float's position in the sequence of runs. Place it beside the
+  active line when the laid-out text, float margins, and existing exclusions leave room.
+  Keep the existing block-float behavior and preserve `clear`, source order, and link hit
+  targets.
+  [CSS 2.2 float placement](https://www.w3.org/TR/CSS22/visuren.html#float-position)
+- Done when: the original short signatures match Chromium's single-line placement and the
+  longer signatures and narrow viewports move the float to a later line without overlap.
+
+### std.gui.html.040 — Render CSS list marker images
+
+- Evidence: the French Debian Administrator’s Handbook imports `Common_Content/css/common.css`
+  through `default.css`. Its first list uses `list-style-image: url("../images/dot.png")`
+  with `circle` as the marker fallback. Chromium paints all five original 5×6 PNG markers.
+  Scope and a Chromium diagnostic that disables only `list-style-image` show hollow circles.
+  [Debian Administrator’s Handbook 11, `fr-FR/sect.why-debian.html`](https://deb.debian.org/debian/pool/main/d/debian-handbook/debian-handbook_11.20220922_all.deb)
+- Next: carry the winning image and stylesheet resource base through inheritance, resolve it
+  through the local image cache, and paint it at its intrinsic size on the first list line.
+  Apply the same margin and baseline rules to inside and outside markers. Use the declared
+  text marker when the image is disabled or unavailable.
+- Done when: the original five markers match Chromium, a nested list can select its own image,
+  and a missing or disallowed URL uses the authored text fallback without changing item order.
+- Related: std.gui.html.010, std.gui.html.028

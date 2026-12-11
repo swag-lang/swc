@@ -11,6 +11,30 @@ const TinyWav: [48] u8 = [
     0x01, 0x00, 0x08, 0x00, 0x64, 0x61, 0x74, 0x61,
     0x04, 0x00, 0x00, 0x00, 0x00, 0x80, 0xFF, 0x80]
 
+func requireSoundSeekLensMatchesButtons(view: *Sound.Panel, theme: *Theme)
+{
+    var results = Testing.lensResults("Sound")
+    var entries = Viewer.LensEntries.create(ref results, "Sound", theme)
+    view.describeLens(ref entries)
+    var foundBackward = false
+    var foundForward  = false
+    for ref entry in results.sections[0]!.entries
+    {
+        if entry.title == appStrings().cmd_SeekBackward
+        {
+            Swag.require(entry.disabled == not view.backwardButton.isEnabled())
+            foundBackward = true
+        }
+        else if entry.title == appStrings().cmd_SeekForward
+        {
+            Swag.require(entry.disabled == not view.forwardButton.isEnabled())
+            foundForward = true
+        }
+    }
+
+    Swag.require(foundBackward and foundForward)
+}
+
 // Builds a 16-bit mono WAV whose loudness moves the way real material does, so the picture the
 // plot is judged on shows what the plot is for: bursts that decay, a transient above the body of
 // each one, and silences between them.
@@ -153,10 +177,12 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     Swag.require(result.commands != null and result.isLoading != null and result.needsLoadingOverlay != null)
     let view = assume cast(*Sound.Panel, result.view)
     Swag.require(result.isLoading() and result.needsLoadingOverlay())
+    requireSoundSeekLensMatchesButtons(view, host.theme)
     waitForSoundOpen(ref host, view)
     Swag.require(not result.needsLoadingOverlay())
     Swag.require(view.engineReady and view.playButton.isEnabled())
     Swag.require(view.backwardButton.icon.isValid() and view.forwardButton.icon.isValid())
+    requireSoundSeekLensMatchesButtons(view, host.theme)
     Swag.require(view.muteButton.icon.isValid() and view.muteButton.flags.has(.Toggle))
     Swag.require(not view.sound.isDataPreloaded())
     Swag.require(view.waveform.samples.count == 4)
@@ -191,6 +217,9 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     view.tags.oggComments.add({name: "DESCRIPTION", value: "A recording description"})
     view.tags.oggComments.add({name: "Comment", value: "Another authored value"})
     view.tags.skippedOggComments = 2
+    view.tags.flacComments.add({name: "Software", value: "Edison"})
+    view.tags.flacComments.add({name: "COMMENTS", value: "Recorded on 11/25/2014 in Edison."})
+    view.tags.skippedFlacComments = 1
     view.tags.broadcastWave = {
         present:         true,
         originator:      "ZOOM F4",
@@ -205,6 +234,7 @@ func markSoundOpenFailure(wnd: *Wnd, _: string)
     Swag.require(Utf8.contains(information, "Tags\nAlbum artist\nVarious Artists\nYear\n1999\nTrack\n4/12\nGenre\nAmbient"), information)
     Swag.require(Utf8.contains(information, "Broadcast Wave\nOriginator\nZOOM F4\nOrigination Date\n2018-09-22\nOrigination Time\n13-31-09\nTime Reference (Frames)\n2018019\nBWF Version\n1"), information)
     Swag.require(Utf8.contains(information, "Ogg Source Comments\nDESCRIPTION\nA recording description\nComment\nAnother authored value\nOgg comments omitted · 2"), information)
+    Swag.require(Utf8.contains(information, "FLAC Source Comments\nSoftware\nEdison\nCOMMENTS\nRecorded on 11/25/2014 in Edison.\nFLAC comments omitted · 1"), information)
     view.tags = {}
     view.refreshDetails()
     Swag.require(view.credits().isEmpty())

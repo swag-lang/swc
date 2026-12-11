@@ -441,7 +441,7 @@ struct Panel
     sampleDefault:     String
     load:              Viewer.BackgroundLoad!{ViewerContent}
     services:          Viewer.HostServices
-    failureReason:     String
+    failure:           Viewer.FailureDiagnostic
     history:           Viewer.History!{FontMapPosition}
 }
 
@@ -962,10 +962,10 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(ref content)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref content)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

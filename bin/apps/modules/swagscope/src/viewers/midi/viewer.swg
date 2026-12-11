@@ -487,7 +487,8 @@ func createViewer(host: Viewer.Host)
     {
         .isLoading = func|view|()->bool => view.isLoading()
         .needsLoadingOverlay = func|view|()->bool => view.isLoading()
-        .retire    = func|view|()->bool => view.retire()
+        .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.isLoading() ? {phase: .IndexingDocument} : {}
+        .retire               = func|view|()->bool => view.retire()
     }
 
     host.setLifecycle(lifecycle)

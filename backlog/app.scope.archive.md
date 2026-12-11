@@ -110,19 +110,36 @@ Shared provenance and resource budgets for nested previews live in
   selected member dates and file content agree with an independent reader.
 - Related: app.scope.archive.004, app.scope.archive.006
 
-### app.scope.archive.008 — Browse Debian packages as archives
+### app.scope.archive.008 — Browse nested Debian package contents in place
 
-- Evidence: Scope Binary shows the Debian `hello` 2.10-3 amd64 package as a static library
-  with three AR members. The same package lists in GNU ar as `debian-binary` (4 bytes),
-  `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian format marker
-  reads `2.0` and `dpkg-deb --info` identifies the package. Archive has no `.deb` selector or
-  Debian package reader.
+- Evidence: Archive lists the outer members of Debian 2.x packages in read-only Details.
+  On the Debian `hello` 2.10-3 amd64 package, GNU ar lists `debian-binary` (4 bytes),
+  `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian marker
+  reads `2.0`, and the member information shows the package version and source byte range.
+  Inner TAR navigation still requires decoding from those bounded AR ranges.
   [Debian hello 2.10-3 amd64](https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-3_amd64.deb) ·
   [Debian package format](https://manpages.debian.org/bookworm/dpkg-dev/deb.5.en.html)
-- Next: recognize a modern Debian package from its AR members, expose the outer member list
-  in Archive, and allow bounded direct reads by member range. Use the existing archive
-  navigation for nested member formats it supports. Track XZ expansion in app.scope.archive.001.
-- Done when: a Debian package opens in Archive with the recorded member names, exact lengths,
-  and the correct package version. A member can be inspected through its source range, and
-  an unavailable inner codec is identified without running package scripts or installing it.
+- Next: give the existing bounded TAR readers a source view of the selected AR member,
+  supporting uncompressed and already available codecs first. Track XZ expansion in
+  app.scope.archive.001.
+- Done when: the control and data collections can be browsed in place with truthful
+  provenance, exact member lengths and an explicit status for unavailable inner codecs.
+  Compare the same package against `dpkg-deb --info` and `dpkg-deb --contents`.
 - Related: app.scope.archive.001, app.scope.archive.005
+
+### app.scope.archive.009 — Use recorded UTC modification times in ZIP listings
+
+- Evidence: the official curl 8.15.0 source ZIP records a DOS modification time of
+  `2025-07-15 23:21:06` and an extended UTC modification time of `2025-07-16 06:21:07Z` in
+  its central directory. For `.gitattributes` and the root directory, Info-ZIP shows
+  `2025-07-16 08:21:07` in Europe/Paris. Scope reads the DOS fields and lists both entries
+  under July 15. All 4,159 central-directory records contain the extended time.
+  [curl 8.15.0 source ZIP](https://codeload.github.com/curl/curl/zip/refs/tags/curl-8_15_0) ·
+  [Info-ZIP zipinfo](https://manpages.debian.org/bookworm/unzip/zipinfo.1.en.html)
+- Next: read a valid modification value from the central-directory `0x5455` UTC
+  field, apply the local time zone for display, and keep DOS as the fallback when
+  that value is unavailable. Preserve stored seconds in member information.
+- Done when: the listing date, modification sort and exact member information
+  agree with the extended time in the selected zone. An absent or malformed
+  extra field leaves the DOS date usable.
+- Related: app.scope.archive.004, app.scope.archive.007

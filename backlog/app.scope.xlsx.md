@@ -181,3 +181,18 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Done when: opening the active sheet can complete before unrelated sheets are decoded; search,
   saved links, filters and chart references can load needed sheets within cancellable budgets.
 - Related: app.scope.viewers.004, app.scope.viewers.009
+
+### app.scope.xlsx.030 — Retain both series in shared-axis column and line charts
+
+- Evidence: the Sales US dashboard's chart at H3:R13 contains a Sales column series and a Profit
+  line series with markers. Both groups reference the same category and value axes and store
+  twelve monthly points. Calc shows both series and legend entries. Scope shows the Sales bars and
+  legend entry and omits the Profit line, its markers and its legend entry.
+  [Published Sales US workbook](https://github.com/ihablallo/Sales-US.Xlsx/blob/f253396373633d33ddc0939a719fce4702efeb70/Sales%20US.xlsx).
+- Next: retain the plot group and axis IDs for each series. Start with a clustered column group
+  and a line group on the same axis pair. Use a shared plot scale and category coordinates so
+  the line points align with the matching saved bars.
+- Done when: Sales US shows twelve bars, twelve Profit markers joined by a line and both legend
+  entries in the saved January–December order. The projection uses saved chart values, and an
+  unsupported additional group has a local notice.
+- Related: app.scope.xlsx.001, app.scope.xlsx.015

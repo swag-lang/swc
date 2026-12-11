@@ -13,8 +13,14 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     let fileName = scopeTestDataPath("viewer.synthetic-field.mp4")
     var result   = openTestViewer(Film.viewerPlugin(), ref host.root, fileName)
     let view     = assume cast(*Film.Panel, result.view)
+    let progress = unwrap result.readLoadingProgress
+    let loading  = unwrap result.isLoading
     view.autoPlayPending = false
+    Swag.require(progress().phase == .Opening)
+    waitForVideoOpen(view)
+    Swag.require(progress().phase == .ReadingFirstPage)
     waitForVideoFrame(view)
+    Swag.require(view.hasFrame and not loading())
 
     Swag.require(view.video.width() == 320 and view.video.height() == 180)
     Swag.require(view.video.frameCount() == 150)
@@ -360,6 +366,20 @@ func playVideoThrough(view: *Film.Panel)
     // No sound owns this clock, so pushing it past the end is exactly what real time would do.
     view.elapsed = view.video.durationInSeconds() + 1
     view.updatePlayback()
+}
+
+// Opens the reader and stops after the GUI publishes it, before the first picture is published.
+internal func waitForVideoOpen(view: *Film.Panel)
+{
+    var attempts: u32
+    while not view.openFinished and attempts < 5_000
+    {
+        Threading.Thread.sleep(1_ms)
+        view.updatePlayback()
+        attempts += 1
+    }
+
+    Swag.require(view.openFinished, Format.toString("open % · state % · failure %", view.openFinished, Atomic.get(ref view.openState), view.openFailure.text()))
 }
 
 internal func waitForVideoFrame(view: *Film.Panel)

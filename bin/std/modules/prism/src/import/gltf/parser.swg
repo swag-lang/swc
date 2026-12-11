@@ -138,8 +138,21 @@ impl Parser
                 fail unsupportedError("glTF % has a data URI that is not base64", element)
             }
 
-            bytes = catch Base64.decode(uri[comma + 1 until uri.count], remaining) as e
+            // Base64 reads a zero bound as no bound, and reports going past a bound as an
+            // unsupported format.
+            let payload = uri[comma + 1 until uri.count]
+            if remaining == 0 and payload.count != 0
             {
+                fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+            }
+
+            bytes = catch Base64.decode(payload, remaining) as e
+            {
+                if e is Errors.UnsupportedFormatError
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
                 fail invalidError("glTF % has malformed base64 data: %", element, Errors.message(e))
             }
         }
@@ -159,6 +172,11 @@ impl Parser
             let fullName = Path.combine(.baseDirectory, path)
             bytes = catch File.readAllBytes(fullName, remaining) as e
             {
+                if e is Errors.OverflowError
+                {
+                    fail limitError("glTF input exceeds the limit of % bytes", .options.maxInputBytes)
+                }
+
                 fail invalidError("glTF % cannot read \"%\": %", element, uri, Errors.message(e))
             }
         }

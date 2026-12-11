@@ -1,0 +1,168 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Swag
+
+struct JobFailure
+{
+    code: u32
+}
+
+// Jobs on a chain run one after the other, in the order of the edges.
+#test
+{
+    var order:  [3] u32
+    var clock:  AtomicValue!{u32}
+    var graph:  Threading.TaskGraph
+    let first  = graph.add(func|ref order, ref clock|(_) { order[0] = clock.add(1) })
+    let second = graph.add(func|ref order, ref clock|(_) { order[1] = clock.add(1) })
+    let third  = graph.add(func|ref order, ref clock|(_) { order[2] = clock.add(1) })
+    graph.precede(second, third)
+    graph.precede(first, second)
+    expect graph.run()
+    Swag.require(order[0] == 0 and order[1] == 1 and order[2] == 2)
+    Swag.require(graph.isDone() and graph.count() == 3)
+}
+
+// A job that joins many independent jobs starts after every one of them.
+#test
+{
+    const Width = 200
+    var done:  [Width] bool
+    var seen:  u32
+    var graph: Threading.TaskGraph
+    let join = graph.add(func|ref done, ref seen|(_)
+    {
+        for i in Width where done[i]
+        {
+            seen += 1
+        }
+    })
+
+    for i in Width
+    {
+        let node = graph.add(func|ref done, i|(_) { done[i] = true })
+        graph.precede(node, join)
+    }
+
+    expect graph.run()
+    Swag.require(seen == Width)
+}
+
+// A job spawns as many jobs as its load asks for, and its successors see all of them done,
+// including the jobs spawned by the spawned jobs.
+#test
+{
+    var sum:   AtomicValue!{u64}
+    var total: u64
+    var graph: Threading.TaskGraph
+    let split = graph.add(func|ref sum|(job)
+    {
+        let load = 37
+        for i in load
+        {
+            discard job.spawn(func|ref sum, i|(child)
+            {
+                discard sum.add(cast(u64, i))
+                discard child.spawn(func|ref sum|(_) { discard sum.add(1000) })
+            })
+        }
+    })
+    let read = graph.add(func|ref sum, ref total|(_) { total = sum.load() })
+    graph.precede(split, read)
+    expect graph.run()
+    Swag.require(total == 36 * 37 / 2 + 37 * 1000)
+    Swag.require(graph.count() == 2 + 37 * 2)
+}
+
+// Jobs spawned by one job can be ordered among themselves.
+#test
+{
+    var order: [2] u32
+    var clock: AtomicValue!{u32}
+    var graph: Threading.TaskGraph
+    discard graph.add(func|ref order, ref clock|(job)
+    {
+        let later = job.spawn(func|ref order, ref clock|(_) { order[1] = clock.add(1) })
+        let early = job.spawn(func|ref order, ref clock|(_) { order[0] = clock.add(1) })
+        job.graph().precede(early, later)
+    })
+    expect graph.run()
+    Swag.require(order[0] == 0 and order[1] == 1)
+}
+
+// The first failure is raised by run, and jobs that have not started are skipped.
+#test
+{
+    var ranAfter = false
+    var graph:   Threading.TaskGraph
+    let failing  = graph.add(func(_) fail { fail JobFailure{7} })
+    let after    = graph.add(func|ref ranAfter|(_) { ranAfter = true })
+    graph.precede(failing, after)
+
+    var code = 0_u32
+    catch graph.run() as e
+    {
+        if e is JobFailure as failure
+        {
+            code = failure.code
+        }
+    }
+
+    Swag.require(code == 7 and not ranAfter)
+}
+
+// A graph rebuilt after a reset reuses its storage.
+#test
+{
+    var graph: Threading.TaskGraph
+    var runs:  AtomicValue!{u32}
+    for 3
+    {
+        graph.reset()
+        var previous: Threading.TaskNode
+        for 100
+        {
+            let node = graph.add(func|ref runs|(_) { discard runs.add(1) })
+            if previous.isValid()
+            {
+                graph.precede(previous, node)
+            }
+
+            previous = node
+        }
+
+        expect graph.run()
+    }
+
+    Swag.require(runs.load() == 300 and graph.blocks.count == 2)
+}
+
+// A background graph runs beside the caller, which only checks whether it is done.
+#test
+{
+    var loaded = false
+    var graph:  Threading.TaskGraph
+    let load = graph.add(func|ref loaded|(_) { loaded = true })
+    graph.setPriority(load, .Background)
+    graph.start()
+    graph.wait()
+    Swag.require(graph.isDone() and loaded)
+}
+
+// A job pinned to an executor runs on that executor's thread, in order with its other work.
+#test
+{
+    var ran: AtomicValue!{u32}
+    var executor: Swag.Executor
+    executor.start()
+    defer executor.close()
+
+    var graph: Threading.TaskGraph
+    let before = graph.add(func|ref ran|(_) { discard ran.add(1) })
+    let device = graph.add(func|ref ran|(_) { discard ran.add(10) })
+    graph.pin(device, ref executor)
+    graph.precede(before, device)
+    expect graph.run()
+    Swag.require(ran.load() == 11)
+}

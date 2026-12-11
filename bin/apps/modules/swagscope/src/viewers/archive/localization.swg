@@ -39,6 +39,10 @@ struct Texts
     ui_LinkTarget:          string = "Recorded target"
     ui_EmptyLinkTarget:     string = "(empty)"
     ui_LinkCapabilities:    string = "Scope shows the recorded target without opening or extracting the link."
+    ui_DebianVersion:       string = "Debian Package Version"
+    ui_DebianReadOnly:      string = "Debian package members are inspected in place."
+    ui_DebianNested:        string = "Inspection covers the outer archive members."
+    ui_DebianXz:            string = "Nested XZ TAR browsing is unavailable."
     ui_SkippedOneLink:      string = "% · 1 link skipped"
     ui_SkippedLinks:        string = "% · % links skipped"
     err_ShortField16:       string = "ZIP record ends before a 16-bit field"     // Diagnostics of an archive the reader cannot open.
@@ -94,6 +98,13 @@ struct Texts
     err_GzipSize:           string = "GZIP payload size does not match its trailer"
     err_ZstdTarExpected:    string = "The decoded Zstandard stream has no supported TAR header"
     err_ZstdTarTooLarge:    string = "The Zstandard TAR stream exceeds the 64 MiB input limit"
+    err_DebianHeader:       string = "the Debian AR header is invalid or truncated"
+    err_DebianVersion:      string = "this Debian package version is unsupported"
+    err_DebianMembers:      string = "the required Debian package members are missing or out of order"
+    err_DebianPayload:      string = "the Debian package member lies outside the file"
+    err_DebianLimit:        string = "the Debian package has more than 64 archive members"
+    err_DebianPreviewTooLarge: string = "the Debian package member is too large to inspect"
+    err_DebianReadOnly:     string = "Debian package member extraction is unavailable"
     err_TempWrite:          string = "temporary preview file was not written completely"
 }
 

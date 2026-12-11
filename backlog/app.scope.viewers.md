@@ -100,6 +100,9 @@ are separate product capabilities.
   turns after opening use the normal reader surface. PPTX, ODP, ODG and FODG report package
   indexing while the opening worker runs and check cancellation before scanning and between
   pages. Replacing the reader retires the old opening work without publishing a deck or error.
+  MIDI reports document indexing during its background read and clears progress after publication.
+  Video reports container opening then first-frame decoding, and clears progress after the picture
+  reaches the view.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -177,15 +180,18 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
   First and last destinations in presentations, drawings and comic books share availability with
-  their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
-  rebinding. MIDI exposes vertical zoom in the Piano Roll with the same bounds as the
-  keyboard and wheel. The commands are unavailable in Tracks view. Video Save Frame now shares
+  their navigation keys. Sound exposes volume and restart, and its seek actions share button
+  availability. HTML exposes Reader View for rebinding. MIDI exposes vertical zoom in the Piano
+  Roll with the same bounds as the keyboard and wheel. The commands are unavailable in Tracks view.
+  Video Save Frame now shares
   one paused-frame predicate across its named action, popup and save guard; a functional test
   checks the popup row enabled while paused and disabled during playback. Other compact-menu
   and pointer actions still need common applicability. Hex Copy Bytes, Copy Text and Copy Dump
   publish the same no-selection disabled state to their named actions as the lens and toolbar.
   Video Copy Frame shares its availability across the named action, popup and export guard, including
   missing frames and an export already in progress.
+  Video Inspect Frame shares its no-frame disabled state across the named action and popup.
+  Image Previous and Next actions follow the same host-navigation availability state as their buttons.
 - Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
@@ -379,8 +385,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
   category and decoder detail from the worker into the host; a malformed Y4M test checks the
   `InvalidContent` category and original parser reason. The table reader uses the same structured
   handoff for invalid UTF-8 in a CSV file. Archive also reports malformed ZIP open failures with
-  their category and parser detail. MIDI preserves the category and parser detail for a malformed
-  score. Partial content in PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
+  their category and parser detail. XLSX reports a malformed workbook's category and parser detail
+  to its host. Comic reports the category and parser detail for a malformed CBZ to its host.
+  Model reports the category and parser detail for a malformed scene to its host.
+  MIDI preserves the category and parser detail for a malformed
+  score. Font preserves the category and parser detail for a damaged CFF table. Image preserves
+  the category and parser detail for an invalid PNG. Partial content in PDF, Office, RTF and
+  notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,

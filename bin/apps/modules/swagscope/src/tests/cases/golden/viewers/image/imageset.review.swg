@@ -13,7 +13,7 @@ using Core, Pixel, Gui, Viewers
     let view    = assume cast(*Picture.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
     let movie = ref view.imageView.movie
-    Swag.require(view.failureReason.isEmpty() and movie.isValid())
+    Swag.require(view.failure.kind == .None and movie.isValid())
     Swag.require(movie.frameCount == 33 and movie.frame.width == 512 and movie.frame.height == 512)
     Swag.require(movie.currentFrameDuration() == 0.062)
     let first = movie.frame

@@ -6,8 +6,9 @@ Reading and inspecting OpenDocument spreadsheets.
 
 - Evidence: saved display strings win, and the number-style fixture already reconstructs common
   missing display strings. Unsupported styles retain raw values with a limitation notice.
-  Repeated ranges stay sparse, and inherited rows, columns and merges survive. The shared grid
-  uses saved per-sheet cursors and unsplit origins within its scroll bounds. On Bahrain's
+  Repeated empty rows without paint stay sparse, and inherited rows, columns and merges survive.
+  The shared grid uses saved per-sheet cursors and unsplit origins within its scroll bounds.
+  On Bahrain's
   FY1999–2000 budget, General Expenditure now opens with D248 active and row 1 still at the top,
   as in Calc. In FY1997–1998 Revenue, Calc starts at row 21 with D33 in the blank tail after the
   last populated row. Resolving inherited Liberation Sans makes the FY2013–2014 and FY2015–2016
@@ -19,12 +20,28 @@ Reading and inspecting OpenDocument spreadsheets.
   [FY2013–2014 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2013-2014/state-budget-FY2013-2014.ods) ·
   [FY2015–2016 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2015-2016/state-budget-FY2015-2016.ods).
   [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG75/CG75-CalcGuide.pdf).
+- Evidence: the 86,782-byte contribution organizer opens in Calc on TITULAR at E15. Scope
+  rejects the workbook as too large. TITULAR stores just 21 row elements, including a run of
+  1,048,551 empty rows from row 25. Column A inherits its black fill from the column’s default
+  cell style. Scope charges each repeated painted blank as a materialized cell and exceeds
+  its reading budget. INFORMES and NOTAS have the same inherited fill on their own blank runs.
+  [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
+- Evidence: merged A12 in the IARU message form stores six paragraphs with a leading
+  carriage return on paragraphs two through six. Calc displays all six within the saved
+  41.59 mm row. Scope inserts extra blank lines at the paragraph boundaries and clips the
+  final paragraph at the same row height.
+  [Published IARU message form](https://github.com/pedjas/iaru-emergency-message-form/blob/299e4e03d500b718d29843e14f6ae2b40166d3e1/IARU-EmergencyMessageForm.ods).
 - Next: resolve font sizes for cells without an explicit size, starting with the FY2015–2016
   deficit cells, and isolate locale-dependent formats, condition-dependent styles and missing
-  cached labels. Extend the shared workbook view to saved blank-tail positions, freeze/split and
-  zoom settings.
-- Done when: supported number formats and viewport settings agree with the producer, raw
-  stored values and logical addresses stay reachable, and unhandled styles are named.
+  cached labels. Treat a duplicate carriage return at a saved paragraph boundary as one
+  line break. Keep explicit empty paragraphs and line breaks. Represent blank repeated ranges
+  with inherited fill or borders sparsely.
+  Extend the shared workbook view to saved blank-tail positions, freeze/split and zoom settings.
+- Done when: supported number formats and viewport settings agree with the producer, raw stored
+  values and logical addresses stay reachable, and unhandled styles are named. The contribution
+  organizer opens at its saved cell, and its blank range retains its inherited fill without a
+  stored cell for each row. Populated repeats remain subject to the existing resource budget.
+  The message form displays all six paragraphs at the saved row height.
 - Related: app.scope.xlsx.001, app.scope.viewers.009
 
 ### app.scope.ods.002 — Inspect saved Calc ranges, filters and criteria
@@ -46,10 +63,18 @@ Reading and inspecting OpenDocument spreadsheets.
   Calc’s two frames are about 30 px taller at 96 dpi and include subtitles, manually placed
   legends and callouts. Scope still skips annotations, other drawing objects and the SVM preview
   parts. The ODS fixture keeps annotations out of the stored cell display value.
-  [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods).
+  On the Employee Attrition Analysis dashboard, Calc renders two clustered column charts
+  anchored at A4 and F4, with eight and five visible bars respectively. Scope retains the
+  three dashboard totals and omits both charts. Their `chart:bar` objects have saved local
+  category and series caches. The overtime chart keeps a missing Yes value under Unknown.
+  [QGIS download statistics](https://github.com/qgis/QGIS/blob/12b5a43ac32e71cb4f34a543da7097d489d87f4d/doc/qgis-download-stats.ods)
+  [Employee Attrition Analysis](https://github.com/shark090604/Employee-Attrition-Analysis/blob/4f65584ffd0a5222c1f2e57fb206837597180e58/Employee_Attrition_Analysis.ods).
 - Next: apply end-cell anchors and preserve authored subtitles, marker direction, callouts,
   plot layout and legend placement. Retain annotation bodies and authors separately from cell
-  values. Check preview handling for chart types outside the supported cache projection.
+  values. Extend the cache projection to clustered column charts and resolve their saved
+  categories, series names, colors and missing values. Check previews for unsupported types.
 - Done when: annotations can be opened from their cells or explicitly included in search, style
   and view transforms place supported drawings and charts, and omissions do not alter cell text.
+  The two dashboard charts keep their anchors, labels, separate No and Yes series, and the gap at
+  Unknown without recalculating the workbook.
 - Related: app.scope.odg.001, app.scope.xlsx.008, app.scope.viewers.009

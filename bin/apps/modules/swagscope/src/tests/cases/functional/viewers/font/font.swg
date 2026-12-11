@@ -173,6 +173,19 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     Swag.require(view.sampleEdit.text().count != 0 and view.sampleEdit.text() != Typeface.texts().ui_DefaultSample)
 }
 
+private struct FontFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*FontFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 // A damaged CFF table reports a loading error while Binary and Hex remain available.
 #test
 {
@@ -192,10 +205,16 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, path, commandParent: ref host.root)
+    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, path, commandParent: ref host.root,
+                                services: {reportFailureDiagnostic: ref captureFontFailureDiagnostic})
     let view   = assume cast(*Typeface.Panel, result.view)
+    var failure: FontFailureCapture
+    view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(not view.failureReason.isEmpty())
+    Swag.require(view.failure.kind == .InvalidContent)
+    Swag.require(not view.failure.detail.isEmpty(), view.failure.detail)
+    Swag.require(failure.kind == view.failure.kind)
+    Swag.require(failure.detail == view.failure.detail and not failure.detail.isEmpty())
 }
 
 #test
@@ -245,7 +264,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*Typeface.Panel, result.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(not view.failureReason.isEmpty())
+    Swag.require(view.failure.kind != .None and not view.failure.detail.isEmpty())
 
     // A file that is no font has no specimen to redraw when the sample or the language changes.
     view.sampleEdit.setText("Sample")

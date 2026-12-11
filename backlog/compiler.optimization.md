@@ -196,13 +196,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`.output/...` or `/tmp/swag-0/dep/...` today). Optional imported bodies never emit diagnostics.
   The JIT keeps calling canonical symbols, and importing a body never replays module setup or
   compile-time side effects.
-- Next: record a joint publication identity for the API body and its static artifact. The
-  current API capture and native mirror have independent freshness stamps. Confirm that the
-  linker consumes the artifact whose identity authorized the body, even if a rebuild replaces
-  a path without changing its size or timestamp. Publish eligible leaf bodies with symbols the
-  consumer can resolve, then let the std provider select them for inlining. Small imported leaf
-  methods already support on-demand analysis in the callee's declaration context. Prove the
-  full path with a workspace consumer that inlines `ByteStream.position` without an annotation.
+- Next: when std exports a module, publish the body of every `Foreign` function that passes the
+  public `shouldAutoInline` policy, marked "body available" rather than `Inline`, and skip without
+  error a body that references a symbol the API does not expose. Delay its semantic analysis in the
+  consumer (`canDelayImportedOrRuntimeFunctionBody`, extended to methods as compiler.build.120
+  requires), lift the namespace guard only for such bodies bound through the std provider, and call
+  the canonical symbol otherwise. Prove it with a workspace test where a consumer inlines
+  `ByteStream.position` unannotated.
 - Then: widen the cross-module policy (compiler.optimization.111) and retire hand-written std
   `Inline` marks one by one where the heuristic matches them, since forced expansion costs about
   1.5G instructions of cloning at each import. Extend publication to workspace modules with the
@@ -261,10 +261,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.109 — Cache bodies and the assumptions used by callers
 
-- Evidence: the output-local object cache in [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp)
-  excludes functions with relocations. The shared [MachineCodeCache](../src/Backend/Micro/MachineCodeCache.cpp)
-  separately rebinds supported function, constant and global targets. Imported implementations
-  still create dependencies that public API fingerprints alone cannot describe.
+- Evidence: [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp) fingerprints
+  Micro for its native function cache and currently excludes bodies with relocations. Importing
+  implementations creates dependencies that public API fingerprints alone cannot describe.
 - Next: define separate immutable caches for typed bodies/summaries and native variants. Key variants
   by body, referenced types/constants, compiler/IR schema, target/CPU, semantic configuration,
   optimization policy, and relevant profile identity.

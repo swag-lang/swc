@@ -38,7 +38,8 @@ struct ZipEntry
     isTar:            bool              // Payload is a TAR member addressed by its decoded dataOffset.
     isGzip:           bool              // Payload must first be decoded from a GZIP stream.
     isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
-    tarVersion:       File.Version      // Observed source revision for offsets in a compressed TAR.
+    isDebian:         bool              // Stored member of a read-only Debian package.
+    sourceVersion:    File.Version      // Source revision for compressed TAR and Debian member offsets.
     modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }
 
@@ -56,6 +57,7 @@ struct Zip
     compressedSize:   u64     // Sum over the file entries; directories do not count
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
+    debianVersion:    String            // Version found in a Debian package marker.
 }
 
 private func sameAsciiName(left, right: string)->bool
@@ -79,6 +81,8 @@ private func sameAsciiName(left, right: string)->bool
 
 impl Zip
 {
+    mtd const isDebian()->bool => not .debianVersion.isEmpty()
+
     // Returns the first entry stored at `path`, or null when the archive has none.
     //
     // Readers of packaged documents look up many parts, so the search halves the entries in their
@@ -283,6 +287,11 @@ impl Zip
     // Reuses a decoded TAR when its open source revision is already in the window pool.
     func loadForPreview(fileName: string, pool: maybe *PreviewPool)->Zip fail
     {
+        if sameAsciiName(Path.extension(fileName) orelse "", ".deb")
+        {
+            return try loadDebianPackage(fileName)
+        }
+
         var result: #returntype
         var file     = try File.MappedFile.open(fileName)
         let version  = catch file.version() orelse {}
@@ -458,11 +467,21 @@ impl Zip
                                 sourceRange: maybe *MemberRange,
                                 expectedVersion: File.Version = {})->Array!{u8} fail
     {
+        if entry.isDebian
+        {
+            if entry.uncompressedSize > PreviewLimit
+            {
+                fail Errors.UnsupportedFormatError{texts().err_DebianPreviewTooLarge}
+            }
+
+            return try loadDebianMember(archiveFileName, entry, sourceRange, expectedVersion)
+        }
+
         if entry.isZstdTar
         {
             var file    = try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
             let version = try file.version()
-            try checkArchiveVersion(entry.tarVersion, version)
+            try checkArchiveVersion(entry.sourceVersion, version)
             try checkArchiveVersion(expectedVersion, version)
             let decoded = try decodeZstdTarFile(ref file, version)
             return try loadDecodedTarEntry(decoded.toSlice(), entry, sourceRange)
@@ -474,7 +493,7 @@ impl Zip
             let version = catch file.version() orelse {}
             if entry.isTar
             {
-                try checkGzipVersion(entry.tarVersion, version)
+                try checkGzipVersion(entry.sourceVersion, version)
             }
 
             try checkArchiveVersion(expectedVersion, version)
@@ -670,6 +689,11 @@ impl Zip
                       pool: maybe *PreviewPool = null,
                       expectedVersion: File.Version = {}) fail
     {
+        if entry.isDebian
+        {
+            fail Errors.UnsupportedFormatError{texts().err_DebianReadOnly}
+        }
+
         if entry.isLink()
         {
             fail Errors.UnsupportedFormatError{texts().err_LinkContent}
@@ -693,11 +717,11 @@ impl Zip
                 {
                     if entry.isGzip
                     {
-                        try checkGzipVersion(entry.tarVersion, version)
+                        try checkGzipVersion(entry.sourceVersion, version)
                     }
                     else
                     {
-                        try checkArchiveVersion(entry.tarVersion, version)
+                        try checkArchiveVersion(entry.sourceVersion, version)
                     }
 
                     try checkArchiveVersion(expectedVersion, version)
@@ -1249,7 +1273,7 @@ private impl Zip
         {
             entry.isGzip    = not zstd
             entry.isZstdTar = zstd
-            entry.tarVersion = version
+            entry.sourceVersion = version
         }
 
         result.compressedSize = size

@@ -189,7 +189,7 @@ impl ViewerInformation
             .app().renderer.removeTexture(ref .picture)
             .entry      = deref entry
             .hasSubject = true
-            if entry.archiveLink
+            if entry.archiveLink or (.isArchive and .archive.isDebian())
             {
                 .selectedChoice = {}
             }
@@ -246,7 +246,8 @@ impl ViewerInformation
         }
 
         .retiredExtractions.clear()
-        if not .window.infoSheet.isLocallyVisible() or not .hasSubject or .entry.directory
+        if not .window.infoSheet.isLocallyVisible() or not .hasSubject or .entry.directory or
+           (.isArchive and .archive.isDebian())
         {
             return
         }
@@ -633,7 +634,7 @@ impl ViewerInformation
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            if includeAction and not entry.archiveLink
+            if includeAction and not entry.archiveLink and not .archive.isDebian()
             {
                 sheet.setAction(strings.cmd_OpenChosen, ViewerCommands.OpenChosen)
                 sheet.setSecondaryAction(strings.cmd_Extract, ViewerCommands.ExtractChosen)
@@ -650,7 +651,7 @@ impl ViewerInformation
         if includeAction
         {
             sheet.setAction(.openActionName(), ViewerCommands.OpenChosen)
-            if .isArchive
+            if .isArchive and not .archive.isDebian()
             {
                 sheet.setSecondaryAction(strings.cmd_Extract, ViewerCommands.ExtractChosen)
             }
@@ -913,7 +914,7 @@ impl ViewerInformation
             let child  = .matchesCurrentFile() ? .window.explorer?.tryFindArchiveChild(.window.currentFile) : null
             let member = child ? ref child.member : ref .archive.entries[entry.archiveIndex]
             let range  = child ? child.packedRange : .extractedRange
-            Viewers.Archive.describeMember(sheet, member, range, .linkTarget)
+            Viewers.Archive.describeMember(sheet, member, range, .linkTarget, debianVersion: .archive.debianVersion)
         }
 
         sheet.addSection(appStrings().explore_FileProperties)

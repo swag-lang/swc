@@ -33,6 +33,10 @@ ui_HardLink           Lien physique
 ui_LinkTarget         Cible enregistrée
 ui_EmptyLinkTarget    (vide)
 ui_LinkCapabilities   Scope affiche la cible enregistrée sans ouvrir ni extraire le lien.
+ui_DebianVersion      Version du paquet Debian
+ui_DebianReadOnly     Les membres du paquet Debian sont inspectés sur place.
+ui_DebianNested       L’inspection couvre les membres de l’archive externe.
+ui_DebianXz           La navigation dans les archives TAR XZ imbriquées est indisponible.
 ui_SkippedOneLink     % · 1 lien ignoré
 ui_SkippedLinks       % · % liens ignorés
 
@@ -81,6 +85,13 @@ err_TarPayloadOutside  les données d'une entrée TAR se trouvent hors du fichie
 err_TarEnd             l'archive TAR n'a pas de marqueur de fin valide
 err_TarLinkLimit       les métadonnées des liens TAR dépassent la taille prise en charge
 err_TarLinkPayload     un lien TAR déclare un contenu de fichier
+err_DebianHeader      l’en-tête AR du paquet Debian est invalide ou tronqué
+err_DebianVersion     cette version de paquet Debian n’est pas prise en charge
+err_DebianMembers     les membres requis du paquet Debian sont manquants ou mal ordonnés
+err_DebianPayload     le membre du paquet Debian déborde du fichier
+err_DebianLimit       le paquet Debian contient plus de 64 membres
+err_DebianPreviewTooLarge Le membre du paquet Debian est trop volumineux pour être inspecté
+err_DebianReadOnly    l’extraction des membres du paquet Debian est indisponible
 err_TempWrite          le fichier d'aperçu temporaire n'a pas été écrit entièrement
 err_GzipHeader L'en-tête GZIP est invalide ou tronqué
 err_GzipTooLarge Le flux GZIP est trop volumineux pour être ouvert sans risque

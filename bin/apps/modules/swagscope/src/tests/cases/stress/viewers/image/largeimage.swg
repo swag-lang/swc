@@ -27,7 +27,7 @@ using Core, Pixel, Gui, Viewers
         var session = openTestViewer(Picture.viewerPlugin(), ref host.root, file, commandParent: ref host.root, actionParent: ref host.root)
         let view    = assume cast(*Picture.Panel, unwrap session.view)
         completeViewerBackgroundLoad(ref host, ref view.load)
-        Swag.require(view.failureReason.isEmpty() and view.imageView.hasPicture() and not view.imageView.picture())
+        Swag.require(view.failure.kind == .None and view.imageView.hasPicture() and not view.imageView.picture())
         Swag.require(view.imageView.pictureHasAlpha() == alpha)
         let overview = view.imageView.presentationTexture()
         Swag.require(overview.isValid() and overview.width < Width and overview.height < Height)

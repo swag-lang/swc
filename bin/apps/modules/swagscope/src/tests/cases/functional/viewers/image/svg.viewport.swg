@@ -49,7 +49,7 @@ using Core, Gui, Viewers
     Swag.require(window.activeChoiceIndex < window.instances.count and window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(view.failureReason.isEmpty() and view.facts.vector)
+    Swag.require(view.failure.kind == .None and view.facts.vector)
     let texture = view.imageView.presentationTexture()
     Swag.require(texture.isValid() and texture.width <= 640 and texture.height <= 420)
     let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg", Format.toString("fit-%×%", texture.width, texture.height), "svg-overview-v4")

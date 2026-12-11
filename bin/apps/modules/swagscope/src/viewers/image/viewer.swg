@@ -724,7 +724,7 @@ struct Panel
     load:                        Viewer.BackgroundLoad!{ViewerContent}
     loadPhase:                   u32      // Updated atomically by the opening worker.
     waitingForPicture:           bool     // A new picture has not replaced the one retained while loading.
-    failureReason:               String
+    failure:                     Viewer.FailureDiagnostic
     shownItem:                   String                   // What the summary last said of the item in view.
     selectorStart:               s32                      // First movie index represented by the bounded item selector.
     thumbnailPixels:             Image                    // Fixed 128-cell RGBA8 atlas (384 KiB CPU and GPU).
@@ -1351,8 +1351,8 @@ impl Panel
     {
         let texts = texts()
         let lens  = appStrings()
-        entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
-        entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
+        entries.add(texts.ui_TipPrevious, .ChevronLeft, func|view = me|() { view.navigate(-1) }, disabled: not .previousButton.isEnabled(), defaultKey: {modifiers: .None, key: .Left}, bindId: "scope.image.tipPrevious")
+        entries.add(texts.ui_TipNext, .ChevronRight, func|view = me|() { view.navigate(1) }, disabled: not .nextButton.isEnabled(), defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.image.tipNext")
         entries.add(texts.ui_RotateCounterClockwise, .Undo, func|view = me|() { view.rotateCounterClockwise() }, defaultKey: {modifiers: .Shift, key: .R}, bindId: "scope.image.rotateCounterClockwise")
         entries.add(texts.ui_RotateClockwise, .Redo, func|view = me|() { view.rotateClockwise() }, defaultKey: {modifiers: .None, key: .R}, bindId: "scope.image.rotateClockwise")
         entries.add(texts.ui_MirrorHorizontal, .MirrorHorizontal, func|view = me|() { view.mirrorHorizontally() }, defaultKey: {modifiers: .None, key: .H}, bindId: "scope.image.mirrorHorizontal")
@@ -1518,11 +1518,11 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason     = .load.finish(ref content)
+        .failure           = .load.finishDiagnostic(ref content)
         .waitingForPicture = false
-        if not .failureReason.isEmpty()
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

@@ -548,6 +548,20 @@ impl Panel
     // Reports whether the file is still opening or a requested picture has not reached the screen.
     mtd isLoading()->bool => not .openFinished or .awaitingFrame
 
+    // Reports the opening phase until the first decoded picture reaches the screen.
+    mtd readLoadingProgress()->Viewer.LoadingProgress
+    {
+        if not .openFinished
+        {
+            return {phase: .Opening}
+        }
+        if .awaitingFrame and not .hasFrame
+        {
+            return {phase: .ReadingFirstPage}
+        }
+        return {}
+    }
+
     // Reports whether the host should cover the view: no picture has been shown yet, or a requested one is still decoding.
     mtd needsLoadingOverlay()->bool => not .hasFrame or .awaitingFrame
 
@@ -1833,6 +1847,7 @@ func createViewer(host: Viewer.Host)
             .retire    = func|view|()->bool => view.retire()
             .isLoading = func|view|()->bool => view.isLoading()
             .needsLoadingOverlay = func|view|()->bool => view.needsLoadingOverlay()
+            .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.readLoadingProgress()
         }
 
         host.setLifecycle(lifecycle)

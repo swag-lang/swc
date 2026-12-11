@@ -75,7 +75,7 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     Swag.require(window.choices[window.activeChoiceIndex].key == "image")
     let view = assume cast(*Picture.Panel, window.instances[window.activeChoiceIndex].view)
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(view.failureReason.isEmpty() and view.facts.frames == 1)
+    Swag.require(view.failure.kind == .None and view.facts.frames == 1)
     Swag.require(view.facts.width == "60" and view.facts.height == "120")
     let shown = unwrap view.imageView.picture()
     Swag.require(shown.pixelColor(10, 10).b > 240)

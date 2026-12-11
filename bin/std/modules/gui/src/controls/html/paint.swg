@@ -252,8 +252,8 @@ impl HtmlPainter
         discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(style.background, alpha))
     }
 
-    // Draws a single local CSS background image, centered and contained in its box.
-    private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
+    // Draws one local CSS background image. Explicit raster repetition uses the intrinsic size.
+    private mtd paintBackgroundImage(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, canvas = false)
     {
         if style.backgroundImage == HtmlNoNode or not .images or not .renderer
         {
@@ -267,13 +267,32 @@ impl HtmlPainter
             return
         }
 
+        let tint = HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha)
+        if style.backgroundRepeat != .None and not entry.isVector
+        {
+            let origin = canvas ? Math.Point{.offsetX, -.scrollY} :
+                         Math.Point{rect.x + style.borderLeft.width, rect.y + style.borderTop.width}
+            var area = rect
+            if style.backgroundRepeat == .Horizontal
+            {
+                area.intersect({rect.x, origin.y, rect.width, entry.naturalSize.y})
+            }
+            else if style.backgroundRepeat == .Vertical
+            {
+                area.intersect({origin.x, rect.y, entry.naturalSize.x, rect.height})
+            }
+
+            .images.paintRepeatedRaster(.painter, entry, area, origin, tint)
+            return
+        }
+
         let scale  = Math.min(rect.width / entry.naturalSize.x, rect.height / entry.naturalSize.y)
         var fitted = rect
         fitted.width  = entry.naturalSize.x * scale
         fitted.height = entry.naturalSize.y * scale
         fitted.x      = rect.x + (rect.width - fitted.width) * 0.5
         fitted.y      = rect.y + (rect.height - fitted.height) * 0.5
-        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
+        discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, tint)
     }
 
     // Draws only the shadow ink outside the caster, including when its background is transparent.
@@ -1649,7 +1668,7 @@ impl HtmlPainter
             if canvas.image != HtmlNoNode
             {
                 let style = .layout.constStyle(.layout.constBox(canvas.box).style)
-                .paintBackgroundImage(.canvasVisible, style, 1)
+                .paintBackgroundImage(.canvasVisible, style, 1, canvas: true)
             }
         }
 

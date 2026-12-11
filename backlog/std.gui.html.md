@@ -137,14 +137,21 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   unsupported figures with meaningful labels retain legible fallbacks.
 - Related: app.scope.epub.008.
 
-### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
+### std.gui.html.010 — Complete CSS background positioning, sizing and layers
 
-- Evidence: image backgrounds use a single centered contain fit. Position, repeat, other sizing,
-  layer order, radial gradients and the stylesheet's own base for image URLs remain open.
-- Next: retain each linked stylesheet's base with bounded local-resource resolution. Add CSS
-  background size, position, repeat and layers, then paint radial gradients with the existing brushes.
-- Done when: test boxes cover local images with cover/contain, positioning, repetition and linked
-  stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
+- Evidence: an explicit `background-repeat` longhand repeats one raster at its intrinsic size on
+  one or both axes. Scope and Chromium spread the original 1×12 Doxygen header texture across
+  the “Markdown support” chapter at the texture's original height.
+  [Doxygen 1.9.8 manual, `markdown.html`](https://deb.debian.org/debian/pool/main/d/doxygen/doxygen-doc_1.9.8+ds-2.1_all.deb)
+- Evidence: single-image fitting uses a centered contain path for unconfigured repetition and
+  SVG backgrounds. Authored size and position, default and shorthand repetition, `space` and
+  `round`, per-stylesheet image bases, multiple layers and radial gradients need coverage.
+- Next: resolve background layers with their stylesheets' bounded local origins. Apply authored
+  sizing, positioning and tiling to raster and vector sources, then paint radial gradients with
+  the existing brushes.
+- Done when: reference fixtures cover local image origins, cover and contain, positioning,
+  raster and vector repetition and layer order. Radial gradients honor color stops and the
+  canvas color stays visible when a resource cannot be displayed.
 - Related: std.gui.html.028, std.gui.html.029
 
 ### std.gui.html.011 — Complete CSS shadow painting

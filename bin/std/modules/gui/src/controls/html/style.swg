@@ -76,6 +76,14 @@ enum HtmlOverflow
     Auto
 }
 
+enum HtmlBackgroundRepeat
+{
+    None
+    Both
+    Horizontal
+    Vertical
+}
+
 enum HtmlBorderStyle
 {
     None
@@ -358,6 +366,7 @@ struct HtmlComputedStyle
     // Not inherited.
     background:           Color
     backgroundImage:      u32 = HtmlNoNode
+    backgroundRepeat:     HtmlBackgroundRepeat
     margin:               HtmlEdges
     padding:              HtmlEdges
     borderTop:            HtmlBorderEdge
@@ -562,6 +571,7 @@ enum HtmlProperty
     BackgroundColor
     BoxShadow
     BackgroundImage
+    BackgroundRepeat
     Opacity
     Mask
     MaskImage
@@ -707,6 +717,7 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "background-color":           return .BackgroundColor
     case "box-shadow":                 return .BoxShadow
     case "background-image":           return .BackgroundImage
+    case "background-repeat":          return .BackgroundRepeat
     case "opacity":                    return .Opacity
     case "mask":                       return .Mask
     case "mask-image":                 return .MaskImage
@@ -1112,6 +1123,38 @@ impl HtmlComputedStyle
         if parsed.matched and parsed.length.kind == .Pixels
         {
             edge.width = parsed.length.value
+        }
+    }
+
+    private mtd setBackgroundRepeat(value: string)
+    {
+        let lower = String.from(value).toLower()
+        let parts = htmlSplitValue(lower.toString())
+        if parts.count == 1
+        {
+            switch parts[0].toString()
+            {
+            case "repeat":    .backgroundRepeat = .Both
+            case "repeat-x":  .backgroundRepeat = .Horizontal
+            case "repeat-y":  .backgroundRepeat = .Vertical
+            case "no-repeat": .backgroundRepeat = .None
+            }
+        }
+        else if parts.count == 2
+        {
+            let x = parts[0].toString()
+            let y = parts[1].toString()
+            if (x == "repeat" or x == "no-repeat") and (y == "repeat" or y == "no-repeat")
+            {
+                if x == "repeat"
+                {
+                    .backgroundRepeat = y == "repeat" ? .Both : .Horizontal
+                }
+                else
+                {
+                    .backgroundRepeat = y == "repeat" ? .Vertical : .None
+                }
+            }
         }
     }
 
@@ -1617,6 +1660,9 @@ impl HtmlComputedStyle
         case .TextAlign:
             .textAlign = from.textAlign
 
+        case .BackgroundRepeat:
+            .backgroundRepeat = value == "inherit" ? from.backgroundRepeat : HtmlBackgroundRepeat.None
+
         case .BoxShadow:
             .boxShadow = value == "inherit" ? from.boxShadow : HtmlNoNode
 
@@ -1689,9 +1735,13 @@ impl HtmlComputedStyle
             let url = htmlCssUrl(value)
             .backgroundImage = url.count ? context.pool.addString(url) : HtmlNoNode
 
+        case .BackgroundRepeat:
+            .setBackgroundRepeat(value)
+
         case .Background, .BackgroundColor:
             if property == .Background
             {
+                .backgroundRepeat = .None
                 let text = htmlGradientText(value)
                 .gradient = text.count ? context.pool.addString(text) : HtmlNoNode
                 let url = htmlCssUrl(value)

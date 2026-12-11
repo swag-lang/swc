@@ -170,15 +170,26 @@ immediately, and coalesce elapsed-time updates independently of painting.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
   offline prevent intentional document actions, but they do not contain a parser defect.
-- Next: define a brokered open/render/report contract over host-owned read-only ranges, then move one
-  high-risk decoder family into a disposable mode of the same executable with CPU, memory, time,
-  file, network, process, and write limits before generalizing the boundary.
+- Next: implement the contract below for one raster decoder family in a disposable mode of the
+  same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and
   failure leaves the file available through bounded hexadecimal inspection.
 - Related: app.scope.viewers.004, app.scope.viewers.009, platform.portability.040,
   platform.portability.072
+
+The host opens the source and grants reads by offset and length against that open file. It passes
+the format hint, source length, and resource limits to the worker. Requests carry a protocol version
+and a job ID. A render request names the page or frame, region, and maximum output dimensions.
+The worker reports metadata, a bounded raster, or a typed outcome tied to that job ID.
+
+Validate ranges, message sizes, dimensions, and pixel stride before allocating or publishing data.
+Retire the job on cancellation, timeout, or process exit, and discard late messages. The worker
+gets no window, clipboard, history, writable path, or ambient file authority. Require operating
+system enforcement for file, network, subprocess, CPU, and memory limits before starting the
+decoder. Exercise crash, timeout, cancellation, and invalid response handling with a test worker
+and open one ordinary file through the real decoder before enabling it in the application.
 
 ### app.scope.viewers.013 — Three decoder families cannot claim files independently of their extension
 

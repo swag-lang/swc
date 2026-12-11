@@ -249,3 +249,45 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
     defer face.destroy()
     Swag.require(face.familyName == "Unknown" and face.styleName == "Regular")
 }
+
+// Optional records stay tied to their collection member and own their text.
+#test
+{
+    var bytes = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    let regular = expect Face.identityAt(bytes.toSlice(), 0)
+    let bold    = expect Face.identityAt(bytes.toSlice(), 1)
+    bytes.fill(0)
+    bytes.free()
+    Swag.require(regular.fullName == "Arial" and bold.fullName == "Arial Bold")
+    Swag.require(regular.postScriptName == "ArialMT" and bold.postScriptName == "Arial-BoldMT")
+    Swag.require(regular.uniqueIdentifier == "Monotype:Arial Regular (Microsoft)")
+    Swag.require(regular.manufacturer == "The Monotype Corporation" and regular.vendorId == "TMC ")
+    Swag.require(regular.description.isEmpty() and regular.licenseUrl.isEmpty())
+    Swag.require(regular.license.contains("Microsoft supplied font"))
+}
+
+// A damaged optional name does not hide the rest of the identity or invalidate the face.
+#test
+{
+    var bytes  = loadFontBytes("arial.ttf")
+    let record = metadataTableRecord(ref bytes, TAG_NAME)
+    let table  = cast(u64, readBigU32(ref bytes, record + 8))
+    for index in readBigU16(ref bytes, table + 2)
+    {
+        let base = table + 6 + cast(u64, index) * 12
+        if readBigU16(ref bytes, base + 6) == NAME_ID_POSTSCRIPT
+        {
+            writeMetadataU16(ref bytes, base + 8, 0xFFFF)
+        }
+    }
+
+    let os2Record = metadataTableRecord(ref bytes, TAG_OS2)
+    let os2       = cast(u64, readBigU32(ref bytes, os2Record + 8))
+    bytes[os2 + 58] = 0
+    let identity = expect Face.identityAt(bytes.toSlice(), 0)
+    Swag.require(identity.postScriptName.isEmpty() and identity.vendorId.isEmpty())
+    Swag.require(identity.fullName == "Arial" and not identity.license.isEmpty())
+    let face = expect Face.load(bytes.toSlice())
+    defer face.destroy()
+    Swag.require(face.familyName == "Arial")
+}

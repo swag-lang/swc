@@ -57,15 +57,15 @@ func blockNames()->[5] string
     return [strings.ui_BasicLatin, strings.ui_Latin1, strings.ui_Greek, strings.ui_Cyrillic, strings.ui_Symbols]
 }
 
-// What the panel reads about a face beyond its own fields: how much of each block of
-// [[BlockFirst]] it maps, and what its OS/2 table declares. They are gathered once, on the loading
-// worker, rather than whenever the lens, the range menu or the information sheet asks.
+// Holds coverage and optional metadata for the displayed face. The viewer reads them when it
+// loads or selects the face, so refreshing the lens, range menu or sheet can reuse them.
 struct FaceFacts
 {
     coverage:    [BlockFirst.count] u32     // Characters of each block the face maps.
     hasMetadata: bool     // Whether the face's metadata could be read.
     weight:      u16      // Weight class, when `hasMetadata`.
     embedding:   u16      // Embedding permission bits, when `hasMetadata`.
+    identity:    FaceIdentity
 }
 
 private func countBlockCoverage(face: *Face)->[BlockFirst.count] u32
@@ -321,6 +321,7 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
     buildCharacterIndex(face, ref result.pageStarts, ref result.glyphCharacters)
 
     result.facts.coverage = countBlockCoverage(face)
+    result.facts.identity = catch result.source.identityAt(selectedMember) orelse {}
 
     return result
 }
@@ -688,6 +689,7 @@ private impl Panel
 
         var facts: FaceFacts
         facts.coverage = countBlockCoverage(face)
+        facts.identity = catch .document.fontSource.identityAt(memberIndex) orelse {}
 
         catch
         {
@@ -702,7 +704,7 @@ private impl Panel
         .updateSample()
         ownsFace   = false
         .faceIndex = index
-        .facts     = facts
+        .facts     = #move facts
         .faceButton.setText(.faceNames[index])
         try saveFaceSelection(.fileName, .selectionIdentity, memberIndex)
         .refreshPageCommands()
@@ -921,7 +923,7 @@ private impl IWnd for Panel
         .document.sigMarked += func|view = me|(_) { view.services.informationChanged(view) }
         content.face        = null
         .collectionCount    = content.collectionCount
-        .facts              = content.facts
+        .facts              = #move content.facts
         .faceCount          = content.faceCount
         .faceNames          = #move content.faceNames
         .faceIndices        = #move content.faceIndices
@@ -1084,6 +1086,26 @@ impl Panel
         {
             data.add(.Weight, weightText(.facts.weight))
             data.add(.Embedding, embeddingText(.facts.embedding))
+        }
+
+        data.describe(sheet)
+        data.rows.clear()
+
+        let identity = ref .facts.identity
+        let strings  = texts()
+        let readings: [8] {label, value: string} = [
+            {strings.ui_FullName, identity.fullName.toString()},
+            {strings.ui_PostScriptName, identity.postScriptName.toString()},
+            {strings.ui_UniqueIdentifier, identity.uniqueIdentifier.toString()},
+            {strings.ui_Manufacturer, identity.manufacturer.toString()},
+            {strings.ui_VendorId, identity.vendorId.toString()},
+            {strings.ui_Description, identity.description.toString()},
+            {strings.ui_License, identity.license.toString()},
+            {strings.ui_LicenseUrl, identity.licenseUrl.toString()}]
+        for reading in readings where reading.value.count
+        {
+            sheet.addSection(reading.label)
+            sheet.addText(reading.value)
         }
 
         // How much of each block the character map jumps to the face maps.

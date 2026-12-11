@@ -13,6 +13,12 @@ ui_OneEntry          1 entrée
 ui_Entries           % entrées
 ui_Details           % · % décompressés · % compressés
 ui_SearchPlaceholder Filtrer les entrées de l'archive
+ui_Unpacked           Décompressé
+ui_OneByte            1 octet
+ui_ByteCount          % octets
+ui_SourceRange        Plage d’octets
+ui_GzipContainer      Conteneur GZIP
+ui_ZipMethod          Méthode ZIP %
 
 err_ShortField16       un enregistrement ZIP s'arrête avant un champ de 16 bits
 err_ShortField32       un enregistrement ZIP s'arrête avant un champ de 32 bits
@@ -60,4 +66,5 @@ err_TempWrite          le fichier d'aperçu temporaire n'a pas été écrit enti
 err_GzipHeader L'en-tête GZIP est invalide ou tronqué
 err_GzipTooLarge Le flux GZIP est trop volumineux pour être ouvert sans risque
 err_GzipChecksum La somme de contrôle GZIP ne correspond pas au contenu
+err_GzipEntryChanged    l'entrée GZIP a changé depuis la lecture de la liste
 err_GzipSize La taille du contenu GZIP ne correspond pas à celle annoncée en fin de flux

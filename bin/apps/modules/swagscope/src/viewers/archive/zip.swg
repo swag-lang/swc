@@ -3,6 +3,14 @@
 
 using Core
 
+// An encoded payload's half-open range in its immediate archive file.
+struct MemberRange
+{
+    offset: u64
+    length: u64
+    known:  bool
+}
+
 // One browseable file or directory in an archive.
 struct ZipEntry
 {
@@ -348,7 +356,9 @@ impl Zip
 
     // Reads and validates one bounded archive entry in memory, enforcing its size, compression,
     // and CRC before anything is written for a preview.
-    func loadEntry(archiveFileName: string, entry: *const ZipEntry)->Array!{u8} fail
+    func loadEntry(archiveFileName: string,
+                   entry: *const ZipEntry,
+                   sourceRange: maybe *MemberRange = null)->Array!{u8} fail
     {
         if entry.isDirectory
         {
@@ -367,12 +377,28 @@ impl Zip
 
                 var result: #returntype
                 result.add(decoded.bytes[entry.dataOffset until entry.dataOffset + entry.uncompressedSize])
+                if sourceRange
+                {
+                    // A TAR member has no independent compressed range inside the GZIP stream.
+                    deref sourceRange = {}
+                }
+
                 return result
             }
 
             if decoded.bytes.count != entry.uncompressedSize
             {
                 fail Errors.InvalidFormatError{texts().err_GzipSize}
+            }
+
+            if decoded.crc32 != entry.crc32 or decoded.sourceRange.length != entry.compressedSize
+            {
+                fail Errors.InvalidFormatError{texts().err_GzipEntryChanged}
+            }
+
+            if sourceRange
+            {
+                deref sourceRange = decoded.sourceRange
             }
 
             return #move decoded.bytes
@@ -395,6 +421,11 @@ impl Zip
             let region = try file.map(entry.dataOffset, entry.uncompressedSize)
             var result: #returntype
             result.add(region.bytes())
+            if sourceRange
+            {
+                deref sourceRange = {offset: entry.dataOffset, length: entry.uncompressedSize, known: true}
+            }
+
             return result
         }
 
@@ -479,13 +510,22 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_Checksum}
         }
 
+        if sourceRange
+        {
+            deref sourceRange = {offset: dataOffset, length: entry.compressedSize, known: true}
+        }
+
         return plain
     }
 
     // Writes one validated archive entry to `destination`, where an embedded file viewer opens it.
-    func extractEntry(archiveFileName: string, entry: *const ZipEntry, destination: string) fail
+    func extractEntry(archiveFileName: string,
+                      entry: *const ZipEntry,
+                      destination: string,
+                      sourceRange: maybe *MemberRange = null) fail
     {
-        let plain = try loadEntry(archiveFileName, entry)
+        var checkedRange: MemberRange = {}
+        let plain = try loadEntry(archiveFileName, entry, ref checkedRange)
         var ownsDestination = false
         defer
         {
@@ -500,6 +540,10 @@ impl Zip
         try output.writeAll(plain.toSlice())
         output.close()
         ownsDestination = false
+        if sourceRange
+        {
+            deref sourceRange = checkedRange
+        }
     }
 }
 
@@ -513,8 +557,10 @@ private impl Zip
 
     struct GzipDocument
     {
-        bytes: Array!{u8}
-        name:  String
+        bytes:       Array!{u8}
+        name:        String
+        sourceRange: MemberRange
+        crc32:       u32
     }
 
     struct TarOverrides
@@ -796,7 +842,8 @@ private impl Zip
 
         var inflater: Compress.Inflate
         try inflater.decompress(ref result.bytes, packed, maxOutputSize: PreviewLimit)
-        if Hash.Crc32.compute(result.bytes.toSlice()) != (try readU32(bytes, trailerAt))
+        let crc = try readU32(bytes, trailerAt)
+        if Hash.Crc32.compute(result.bytes.toSlice()) != crc
         {
             fail Errors.InvalidFormatError{texts().err_GzipChecksum}
         }
@@ -806,6 +853,8 @@ private impl Zip
             fail Errors.InvalidFormatError{texts().err_GzipSize}
         }
 
+        result.sourceRange = {offset: at, length: packed.count, known: true}
+        result.crc32       = crc
         return result
     }
 
@@ -863,8 +912,9 @@ private impl Zip
 
         var entry: ZipEntry
         entry.path             = #move path
-        entry.compressedSize   = fileSize
+        entry.compressedSize   = decoded.sourceRange.length
         entry.uncompressedSize = decoded.bytes.count
+        entry.crc32            = decoded.crc32
         entry.isGzip           = true
         var result: #returntype
         result.compressedSize   = fileSize

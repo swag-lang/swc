@@ -15,7 +15,9 @@ struct ViewerInformation
     location:            String
     subjectLocation:     String
     archivePath:         String
+    archiveRevision:     u64
     extracted:           String
+    extractedRange:      Viewers.Archive.MemberRange
     extractedBudget:     Viewers.Archive.PreviewBudget
     retiredExtractions:  Array!{String}
     onlinePending:       bool
@@ -63,7 +65,8 @@ impl ViewerInformation
 
     mtd selectExplorer(explorer: *Explorer)
     {
-        if explorer.listing.isArchive and .archivePath != explorer.listing.path
+        if explorer.listing.isArchive and
+           (.archivePath != explorer.listing.path or .archiveRevision != explorer.listingRevision)
         {
             .hasSubject = false
         }
@@ -84,6 +87,7 @@ impl ViewerInformation
         Path.normalize(ref .location)
         .subjectLocation = explorer.locationText()
         .archivePath     = explorer.listing.path
+        .archiveRevision = explorer.listingRevision
         .locationName    = explorer.locationName()
         .status          = explorer.status.text()
         .isArchive       = explorer.listing.isArchive
@@ -142,6 +146,7 @@ impl ViewerInformation
             .onlinePending       = false
             .extractionAttempted = false
             .extractionFailure.clear()
+            .extractedRange = {}
             if not .extracted.isEmpty()
             {
                 .retiredExtractions.add(.extracted)
@@ -220,6 +225,7 @@ impl ViewerInformation
                 .extractionAttempted   = true
                 .preview.path          = .entry.path
                 .preview.archivePath   = .archivePath
+                .preview.generation    = .archiveRevision
                 .preview.entry         = .archive.entries[.entry.archiveIndex]
                 .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
                 .preview.opening       = true
@@ -814,15 +820,10 @@ impl ViewerInformation
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            let strings = appStrings()
-            let member  = ref .archive.entries[entry.archiveIndex]
-            sheet.addSection(strings.explore_Archive)
-            sheet.addReading(strings.explore_Compressed, StrConv.toDisplaySize(member.compressedSize))
-            sheet.addReading(strings.explore_Compression,
-                             member.method == 0 ? strings.explore_Stored : strings.explore_Deflated,
-                             mono: false)
-            let crc = Format.toString("%{X08}", member.crc32)
-            sheet.addReading("CRC-32", Format.toString("% %", crc.toString()[0 until 4], crc.toString()[4 to]))
+            let preview = .matchesCurrentFile() ? .window.explorer?.tryFindTemporary(.window.currentFile) : null
+            let member  = preview ? ref preview.archiveMember : ref .archive.entries[entry.archiveIndex]
+            let range   = preview ? preview.archiveRange : .extractedRange
+            Viewers.Archive.describeMember(sheet, member, range)
         }
 
         sheet.addSection(appStrings().explore_FileProperties)
@@ -863,15 +864,19 @@ impl IWnd for ViewerInformation
         if .preview.claim(evt)
         {
             .preview.wait()
-            if not .preview.task.isCancelled() and
-               .preview.path == .entry.path and
-               (.preview.opening ? .preview.archivePath == .archivePath : .preview.settings == .settings)
+            let sameSubject = .preview.opening ?
+                              .isArchive and
+                              .preview.archivePath == .archivePath and
+                              .preview.generation == .archiveRevision :
+                              .preview.settings == .settings
+            if not .preview.task.isCancelled() and .preview.path == .entry.path and sameSubject
             {
                 if .preview.opening
                 {
                     .extractionFailure = .preview.error
                     .extracted         = .preview.temporary
                     .extractedBudget   = .preview.archiveBudget
+                    .extractedRange    = .preview.archiveRange
                     .preview.temporary.clear()
                     if not .extracted.isEmpty()
                     {

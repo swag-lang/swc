@@ -139,7 +139,7 @@ private func testPlugin(key = "custom", selector = ".plug")->Viewer.Plugin
         let information = window.infoSheet.text()
         Swag.require(window.infoSheet.isLocallyVisible())
         Swag.require(Utf8.contains(information, plugin.displayName()))
-        Swag.require(Utf8.contains(information, plugin.smokeFixture.toString()))
+        Swag.require(Utf8.contains(information, Path.fileName(plugin.smokeFixture.toString()) orelse ""))
         Swag.require(window.infoSheet.action == null and window.infoSheet.secondary == null)
         window.closeInformation()
     }

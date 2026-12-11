@@ -16,7 +16,7 @@ func projectGroup(report: *const Binary.Report, name: string)->maybe *const Bina
 // Scope shows the authored hierarchy, saved dates and predecessor without recalculating dates.
 #test
 {
-    let path = scopeTestFixturePath("qualification/xml/north-basin-project.xml")
+    let path = scopeTestFixturePath("xml/north-basin-project.xml")
     var doc: Binary.Document
     Swag.require(doc.open(path) and doc.report.formatName == "Microsoft Project XML")
     let field   = unwrap projectGroup(ref doc.report, "Field survey")

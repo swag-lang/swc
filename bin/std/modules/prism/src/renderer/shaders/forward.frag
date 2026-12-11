@@ -44,6 +44,14 @@ Surface interpolatedSurface()
     Surface s;
     s.position     = worldPosition;
     s.normal       = worldNormal;
+#ifdef FLAT_NORMALS
+    // A primitive without normals is shaded flat, as glTF requires: the normal of the triangle,
+    // on the side of its front face, which faces the camera when the front face is seen.
+    vec3 face = normalize(cross(dFdx(worldPosition), dFdy(worldPosition)));
+    if ((dot(face, cameraPosition.xyz - worldPosition) < 0.0) == gl_FrontFacing)
+        face = -face;
+    s.normal = face;
+#endif
     s.tangent      = worldTangent;
     s.texCoords[0] = texCoord0;
     s.texCoords[1] = texCoord0;

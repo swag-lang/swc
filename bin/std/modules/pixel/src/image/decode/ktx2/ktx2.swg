@@ -4,7 +4,8 @@
 //!            and BasisLZ (ETC1S) textures, decoded to RGBA8; and optional per-level Zstandard or ZLIB
 //!            supercompression.
 //!            Block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
-//!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ images transcode to BC7.
+//!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ and UASTC images transcode
+//!            to BC7, ASTC 4x4, or ETC2 as `DecodeOptions.transcodeTarget` selects.
 //! Not supported: ETC2 punch-through alpha, EAC R11/RG11, other ASTC footprints, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
@@ -271,14 +272,9 @@ impl Decoder
         }
 
         // BasisLZ carries ETC1S codebooks in the global data, so its images decode apart.
-        // Its compressed form is a BC7 transcode.
+        // Its compressed form is a transcode to the blocks the options select.
         if compression == 1
         {
-            if compressedTarget and options.transcodeTarget != .BC7
-            {
-                fail UnsupportedFormatError{"KTX2 BasisLZ textures transcode only to BC7"}
-            }
-
             let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame)
             if compressedTarget and compressedReady
             {

@@ -183,7 +183,7 @@ private func hasSignatureProbe(type: *const TypeInfoStruct)->bool
     return false
 }
 
-// Selects the block format that universal textures, such as KTX2 UASTC, transcode to.
+// Selects the block format that universal textures, KTX2 BasisLZ and UASTC, transcode to.
 public enum CompressedTextureTarget
 {
     BC7         // BC7 blocks, for desktop GPUs.
@@ -216,8 +216,8 @@ public struct DecodeOptions
         useExrDisplayWindow = false     // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
         useFitsDisplayRange = false     // Map finite GrayF32 FITS samples linearly to [0, 1] for display. By default, return physical values.
 
-        // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes UASTC textures to.
-        // BasisLZ (ETC1S) textures transcode only to BC7; other targets fail for them.
+        // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes BasisLZ (ETC1S)
+        // and UASTC textures to.
         transcodeTarget = CompressedTextureTarget.BC7
     }
 }

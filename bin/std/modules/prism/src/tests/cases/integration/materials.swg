@@ -221,3 +221,73 @@ func whiteFurnace()->Pixel.Image
     let color = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(32, 32)
     Swag.require(color.r < 8 and color.g > 240 and color.b < 8)
 }
+
+// Builds a square folded along its vertical middle, the left half facing up and to the left and
+// the right half up and to the right. `flat` gives each half its own vertices and the normal of
+// its face; otherwise the halves share the fold and have no normals.
+func fold(flat: bool)->Prism.Scene
+{
+    var result: #returntype
+    var primitive: Prism.Primitive
+    let left:  [4] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}]
+    let right: [4] Vector3 = [{0, -1, 0.5}, {1, -1, -0.5}, {1, 1, -0.5}, {0, 1, 0.5}]
+    if flat
+    {
+        primitive.positions.add(left)
+        primitive.positions.add(right)
+        for 4
+        {
+            primitive.normals.add(Vector3{-1, 0, 1}.normalized())
+        }
+
+        for 4
+        {
+            primitive.normals.add(Vector3{1, 0, 1}.normalized())
+        }
+
+        let indices: [12] u32 = [0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]
+        primitive.indices.add(indices)
+    }
+    else
+    {
+        let shared: [6] Vector3 = [{-1, -1, -0.5}, {0, -1, 0.5}, {0, 1, 0.5}, {-1, 1, -0.5}, {1, -1, -0.5}, {1, 1, -0.5}]
+        primitive.positions.add(shared)
+        let indices: [12] u32 = [0, 1, 2, 0, 2, 3, 1, 4, 5, 1, 5, 2]
+        primitive.indices.add(indices)
+    }
+
+    primitive.material = 0
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(Prism.Material{metallic: 0, roughness: 0.6})
+    result.nodes.add(Prism.Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// A primitive without normals is shaded flat, as glTF requires: the folded square without
+// normals shows what its two halves show with the normal of each face, and not the normal that
+// shared vertices would blend across the fold.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+
+    var renderer = expect Prism.Renderer.create(gpu)
+    renderer.settings.headlight = 0.5
+
+    var faces    = fold(true)
+    var computed = fold(false)
+    let expected = expect drawn(gpu, ref renderer, ref faces)
+    let shaded   = expect drawn(gpu, ref renderer, ref computed)
+    let samples: [4] s32 = [20, 26, 38, 44]
+    for x in samples
+    {
+        Swag.require(channelDistance(shaded.pixelColor(x, 32), expected.pixelColor(x, 32)) <= 2)
+    }
+
+    Swag.require(channelDistance(expected.pixelColor(20, 32), expected.pixelColor(44, 32)) > 8)
+}

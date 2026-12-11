@@ -522,24 +522,38 @@ impl Zip
     func extractEntry(archiveFileName: string,
                       entry: *const ZipEntry,
                       destination: string,
-                      sourceRange: maybe *MemberRange = null) fail
+                      sourceRange: maybe *MemberRange = null,
+                      pool: maybe *PreviewPool = null) fail
     {
-        var checkedRange: MemberRange = {}
-        let plain = try loadEntry(archiveFileName, entry, ref checkedRange)
+        if pool
+        {
+            // A GZIP preview reads and decodes the whole stream, including when it contains TAR.
+            let work = entry.isGzip ? GzipInputLimit + PreviewLimit :
+                       Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
+            try pool.reserve(destination, entry.uncompressedSize, work)
+        }
+
         var ownsDestination = false
+        var written = false
         defer
         {
-            if ownsDestination
+            if pool
+            {
+                pool.finish(destination, written, needsCleanup: ownsDestination and not written)
+            }
+            else if ownsDestination and not written
             {
                 discard catch File.delete(destination)
             }
         }
 
+        var checkedRange: MemberRange = {}
+        let plain = try loadEntry(archiveFileName, entry, ref checkedRange)
         var output = try File.open(destination, .CreateNew, .Write, .Delete)
         ownsDestination = true
         try output.writeAll(plain.toSlice())
         output.close()
-        ownsDestination = false
+        written = true
         if sourceRange
         {
             deref sourceRange = checkedRange

@@ -97,6 +97,7 @@ struct ZipEntryExtract
     entry:           ZipEntry
     destination:     String
     budget:          PreviewBudget
+    pool:            maybe *PreviewPool
     error:           String
 }
 
@@ -108,13 +109,15 @@ impl ZipEntryExtract
               entry: *const ZipEntry,
               destination: string,
               owner: maybe *Wnd = null,
-              budget: PreviewBudget = {})
+              budget: PreviewBudget = {},
+              pool: maybe *PreviewPool = null)
     {
         Swag.assert(not .started)
         .archiveFileName = archiveFileName
         .entry           = deref entry
         .destination     = destination
         .budget          = budget
+        .pool            = pool
         .error.clear()
 
         let operation = me
@@ -122,7 +125,8 @@ impl ZipEntryExtract
         {
             operation.budget = catch operation.budget.extractEntry(operation.archiveFileName,
                                                                    ref operation.entry,
-                                                                   operation.destination) as e
+                                                                   operation.destination,
+                                                                   pool: operation.pool) as e
             {
                 operation.error = previewFailureText(e)
                 return
@@ -178,6 +182,7 @@ struct Panel
         entryName:     *Label
         facts:         *Label
         previewStatus: *Label
+        previewPool:   *PreviewPool
     }
 
     late embedded:      Viewer.Embedded
@@ -202,6 +207,13 @@ struct Panel
 
 private impl IWnd for Panel
 {
+    mtd impl onDestroyEvent(_: *DestroyEvent)
+    {
+        .extract.task.cancel()
+        .extract.wait()
+        .clearPreviewFile()
+    }
+
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
         if .extract.claim(evt)
@@ -437,7 +449,7 @@ private impl Panel
             return
         }
 
-        catch File.delete(.previewFile)
+        .previewPool.remove(.previewFile)
         .previewFile.clear()
         .activePreview = Swag.U64.Max
     }
@@ -535,7 +547,7 @@ private impl Panel
         var tempName = Format.toString("swagscope-archive-%", Guid64.random())
         tempName     += extension
         .previewFile = Path.combine(Env.getSpecialDirectory(.Temp), tempName)
-        .extract.start(.sourceFile, entry, .previewFile, me, budget: .budget)
+        .extract.start(.sourceFile, entry, .previewFile, me, budget: .budget, pool: .previewPool)
     }
 
     mtd showPreviewStatus(text: string)
@@ -655,11 +667,13 @@ private impl Panel
     func create(host: Viewer.Host)->*Panel
     {
         let parent      = host.contentParent()
+        let window      = viewerWindowFor(parent)
         with let result = Wnd.create!{Panel}(parent, "scope.archive")
         {
             .backgroundStyle = .View
             .sourceFile      = host.fileName()
             .services        = host.services()
+            .previewPool     = ref window.archivePreviews
         }
 
         if let archive = parent.ancestorByType!{Panel}()
@@ -669,6 +683,10 @@ private impl Panel
         else if let embedded = parent.ancestorByType!{EmbeddedViewer}()
         {
             result.budget = embedded.archiveBudget
+        }
+        else
+        {
+            result.budget = window.explorer?.archiveBudgetFor(host.fileName()) orelse {}
         }
 
         with result.facts = Label.create(result, "", {0, 0, 0, ViewerReadingLine.Height}, null, .Ellipsis | .SecondaryText)

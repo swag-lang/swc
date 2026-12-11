@@ -516,7 +516,7 @@ private func sourceColorCodeText(code: u16, name: string)->String
 
 private func describeSourceColorCodes(sheet: *InfoSheet, primaries, transfer, matrix: u16)
 {
-    let strings = texts()
+    let strings       = texts()
     let primariesName = primaries == 1 ? "BT.709" : (primaries == 6 ? "SMPTE 170M" : (primaries == 9 ? "BT.2020" : ""))
     let transferName  = transfer == 1 ? "BT.709" : (transfer == 11 ? "IEC 61966-2-4" : "")
     let matrixName    = matrix == 1 ? "BT.709" : (matrix == 6 ? "SMPTE 170M" : (matrix == 9 ? "BT.2020 NCL" : ""))
@@ -578,10 +578,12 @@ impl Panel
         {
             return {phase: .Opening}
         }
+
         if .awaitingFrame and not .hasFrame
         {
             return {phase: .ReadingFirstPage}
         }
+
         return {}
     }
 
@@ -1867,8 +1869,8 @@ func createViewer(host: Viewer.Host)
 
         with var lifecycle: Viewer.LifecycleApi
         {
-            .retire    = func|view|()->bool => view.retire()
-            .isLoading = func|view|()->bool => view.isLoading()
+            .retire              = func|view|()->bool => view.retire()
+            .isLoading           = func|view|()->bool => view.isLoading()
             .needsLoadingOverlay = func|view|()->bool => view.needsLoadingOverlay()
             .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.readLoadingProgress()
         }

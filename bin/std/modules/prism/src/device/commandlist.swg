@@ -18,7 +18,16 @@ enum CommandKind
     DrawIndexed
     BeginTexturePass
     GenerateMipmaps
-    SetBuffer
+    Barrier
+    SetPushConstants
+    Dispatch
+    DispatchIndirect
+    DrawIndirect
+    DrawIndexedIndirect
+    CopyBuffer
+    CopyBufferToTexture
+    WriteTimestamp
+    ResetQueries
     BeginDepthPass
 }
 
@@ -46,19 +55,35 @@ struct Command
     level:       u32
     face:        u32
     keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
+    destination: BufferHandle
+    size:        u64
+    groups:      [3] u32
+    pool:        QueryPoolHandle
     region:      PassRegion
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
 //
+// A list is plain data that names resources by handle and never calls the device, so any thread
+// records one: a frame records its passes into separate lists from parallel jobs, and the device
+// thread submits them in order. A backend translates a list when it is submitted: OpenGL runs it
+// command by command, while Vulkan and Direct3D 12 encode it into one native command buffer, and
+// can encode several lists of one submission in parallel.
+//
 // Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
-// and [[Prism.CommandList.endPass]]. Uniform
-// data is copied when recorded, so the source may change afterwards. A list can be submitted
-// several times and recorded again after [[Prism.CommandList.clear]].
+// and [[Prism.CommandList.endPass]]; dispatches and copies happen outside passes. Uniform data and
+// push constants are copied when recorded, so the source may change afterwards. A list can be
+// submitted several times and recorded again after [[Prism.CommandList.clear]].
+//
+// A list is tracked unless [[Prism.CommandList.declareExplicit]] was called: the device then moves
+// the resources the commands use into the states they need. An explicit list moves them itself
+// with [[Prism.CommandList.barrier]], and the device inserts nothing; see [[Prism.ResourceState]].
 struct CommandList
 {
-    commands: Array!{Command}
-    data:     Array!{u8}
+    commands:    Array!{Command}
+    data:        Array!{u8}
+    barrierData: Array!{Barrier}     // Barriers of the `Barrier` commands, which give their range.
+    explicit:    bool                // Whether the recorder states every barrier.
 }
 
 impl CommandList
@@ -71,7 +96,22 @@ impl CommandList
     {
         .commands.clear()
         .data.clear()
+        .barrierData.clear()
+        .explicit = false
     }
+
+    // Declares that the list states every barrier its commands need, so the device adds none.
+    mtd declareExplicit()
+    {
+        .explicit = true
+    }
+
+    // Reports whether the list states its own barriers.
+    mtd const isExplicit()->bool => .explicit
+
+    // Returns the barriers of a `Barrier` command.
+    #[Swag.NoDoc]
+    mtd const barriersOf(command: Command)->[..] const Barrier => .barrierData.toSlice()[command.first until command.first + command.count]
 
     // Starts drawing into `target` after clearing its color and depth.
     mtd beginPass(target: TargetHandle, clearColor: Vector4, clearDepth: f32 = 1)
@@ -92,7 +132,8 @@ impl CommandList
         .commands.add(Command{kind: .EndPass})
     }
 
-    // Selects the pipeline state of following draws.
+    // Selects the graphics pipeline of following draws, or the compute pipeline of following
+    // dispatches.
     mtd setPipeline(pipeline: PipelineHandle)
     {
         .commands.add(Command{kind: .SetPipeline, pipeline: pipeline})
@@ -115,10 +156,18 @@ impl CommandList
     // `T` must follow the std140 layout of the shader block.
     mtd setUniforms!{T}(binding: u32, value: T)
     {
-        let dataOffset = (.data.count + UniformAlignment - 1) & ~(UniformAlignment - 1)
-        .data.resize(dataOffset + #sizeof(T))
-        Memory.copy(.data.storage() + dataOffset, cast(*const u8, ref value), #sizeof(T))
+        let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
         .commands.add(Command{kind: .SetUniforms, slot: binding, dataOffset: dataOffset, dataSize: #sizeof(T)})
+    }
+
+    // Copies `value` into the push constants of following draws and dispatches.
+    //
+    // `T` is at most the `pushConstantBytes` of the pipeline, and follows the std430 layout of the
+    // shader's push constant block. Descriptor indices among them are `u32` values.
+    mtd setPushConstants!{T}(value: T)
+    {
+        let dataOffset = .copyData(cast(*const u8, ref value), #sizeof(T))
+        .commands.add(Command{kind: .SetPushConstants, dataOffset: dataOffset, dataSize: #sizeof(T)})
     }
 
     // Binds `texture` to texture unit `unit` of following draws, read through `sampler`.
@@ -137,15 +186,6 @@ impl CommandList
     mtd setTexture(unit: u32, target: TargetHandle)
     {
         .commands.add(Command{kind: .SetTargetTexture, slot: unit, target: target})
-    }
-
-    // Binds the `Texels` buffer `buffer` to texture unit `unit` of following draws.
-    //
-    // The pipeline lists the shader's buffer at that unit among its samplers. GLSL 3.30 reads it
-    // as a `usamplerBuffer` with `texelFetch`, one texel of four 32-bit words per index.
-    mtd setBuffer(unit: u32, buffer: BufferHandle)
-    {
-        .commands.add(Command{kind: .SetBuffer, slot: unit, buffer: buffer})
     }
 
     // Draws `vertexCount` vertices as triangles, starting at vertex `first`.
@@ -178,8 +218,9 @@ impl CommandList
     // Starts drawing depth only into `region` of one level of a renderable `Depth32Float`
     // texture, after clearing that region to `clearDepth`.
     //
-    // Draws of the pass write no color and are clipped to the region, which shadow atlases use to
-    // draw several views into one texture.
+    // The pass has no color image. Draws are clipped to the region, which a shadow atlas uses to
+    // draw several views into one texture; their pipelines state an attachment layout without
+    // color.
     mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1)
     {
         .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, region: region, clearDepth: clearDepth})
@@ -191,5 +232,117 @@ impl CommandList
     mtd generateMipmaps(texture: TextureHandle)
     {
         .commands.add(Command{kind: .GenerateMipmaps, texture: texture})
+    }
+}
+
+impl CommandList
+{
+    // Moves a resource between states, as [[Prism.Barrier]] describes.
+    //
+    // Recorded outside a pass. Consecutive barriers are kept together, so that a backend issues
+    // them as one batch.
+    mtd barrier(barrier: Barrier)
+    {
+        if .commands.count and .commands.back().kind == .Barrier
+        {
+            .commands.backPtr().count += 1
+        }
+        else
+        {
+            .commands.add(Command{kind: .Barrier, first: cast(u32, .barrierData.count), count: 1})
+        }
+
+        .barrierData.add(barrier)
+    }
+
+    // Records every barrier of `barriers`, in order.
+    mtd barriers(barriers: [..] const Barrier)
+    {
+        for barrier in barriers
+        {
+            .barrier(barrier)
+        }
+    }
+
+    // Runs the compute pipeline bound by [[Prism.CommandList.setPipeline]] on a grid of
+    // `groupsX` by `groupsY` by `groupsZ` work groups.
+    //
+    // Recorded outside a pass.
+    mtd dispatch(groupsX: u32, groupsY: u32 = 1, groupsZ: u32 = 1)
+    {
+        .commands.add(Command{kind: .Dispatch, groups: [groupsX, groupsY, groupsZ]})
+    }
+
+    // Runs the bound compute pipeline on the grid whose three `u32` sizes are at byte `offset` of
+    // `buffer`, in the `IndirectArgument` state.
+    mtd dispatchIndirect(buffer: BufferHandle, offset: u64 = 0)
+    {
+        .commands.add(Command{kind: .DispatchIndirect, buffer: buffer, offset: offset})
+    }
+
+    // Draws `drawCount` times from the arguments at byte `offset` of `buffer`, `stride` bytes apart.
+    //
+    // Each argument record holds four `u32`: vertex count, instance count, first vertex and first
+    // instance, the layout of Vulkan, Direct3D 12 and OpenGL. The buffer is in the
+    // `IndirectArgument` state.
+    mtd drawIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 16)
+    {
+        .commands.add(Command{kind: .DrawIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
+    }
+
+    // Draws indexed triangles `drawCount` times from the arguments at byte `offset` of `buffer`.
+    //
+    // Each argument record holds five 32-bit values: index count, instance count, first index,
+    // vertex offset as `s32`, and first instance.
+    mtd drawIndexedIndirect(buffer: BufferHandle, offset: u64, drawCount: u32, stride: u32 = 20)
+    {
+        .commands.add(Command{kind: .DrawIndexedIndirect, buffer: buffer, offset: offset, count: drawCount, stride: stride})
+    }
+
+    // Copies `size` bytes from byte `sourceOffset` of `source` to byte `destinationOffset` of
+    // `destination`.
+    //
+    // Recorded outside a pass. The ranges must not overlap when both buffers are the same.
+    mtd copyBuffer(source: BufferHandle, sourceOffset: u64, destination: BufferHandle, destinationOffset, size: u64)
+    {
+        .commands.add(Command{kind: .CopyBuffer, buffer: source, offset: sourceOffset, destination: destination, dataOffset: destinationOffset, size: size})
+    }
+
+    // Copies tightly packed rows from byte `sourceOffset` of `source` into one level of one face of
+    // a texture, first row at the top.
+    //
+    // Recorded outside a pass. The bytes follow the texel layout of the texture's format, as
+    // [[Prism.IDevice.writeTexture]] takes them, and `sourceOffset` is a multiple of 16.
+    mtd copyBufferToTexture(source: BufferHandle, sourceOffset: u64, view: TextureView)
+    {
+        .commands.add(Command{kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture, level: view.level, face: view.face})
+    }
+
+    // Writes the GPU time into query `index` of `pool` once every earlier command has run.
+    //
+    // Read it with [[Prism.IDevice.readTimestamps]] after the submission is complete.
+    mtd writeTimestamp(pool: QueryPoolHandle, index: u32)
+    {
+        .commands.add(Command{kind: .WriteTimestamp, pool: pool, first: index})
+    }
+
+    // Clears `count` queries of `pool` from `first` before they are written again.
+    //
+    // Vulkan needs a query reset before each reuse; other devices do nothing.
+    mtd resetQueries(pool: QueryPoolHandle, first, count: u32)
+    {
+        .commands.add(Command{kind: .ResetQueries, pool: pool, first: first, count: count})
+    }
+}
+
+private impl CommandList
+{
+    // Copies `size` bytes into `data` at the next uniform alignment, and returns their offset.
+    mtd copyData(source: *const u8, size: u64)->u64
+    {
+        let dataOffset = (.data.count + UniformAlignment - 1) & ~(UniformAlignment - 1)
+        .data.resize(dataOffset + size)
+        Memory.copy(.data.storage() + dataOffset, source, size)
+        return dataOffset
     }
 }

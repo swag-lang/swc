@@ -85,9 +85,9 @@ const BACKGROUND_RED       = 0x0040
 const BACKGROUND_INTENSITY = 0x0080
 const BACKGROUND_MASK      = 0x00F0
 
-const FILE_SHARE_READ   = 0x00000001
-const FILE_SHARE_WRITE  = 0x00000002
-const FILE_SHARE_DELETE = 0x00000004
+const FILE_SHARE_READ                    = 0x00000001
+const FILE_SHARE_WRITE                   = 0x00000002
+const FILE_SHARE_DELETE                  = 0x00000004
 const DELETE = 0x00010000_u32
 const FILE_RENAME_FLAG_REPLACE_IF_EXISTS = 0x00000001_u32
 const FILE_RENAME_FLAG_POSIX_SEMANTICS   = 0x00000002_u32
@@ -440,7 +440,7 @@ struct FILE_ID_INFO
     public
     {
         VolumeSerialNumber: u64
-        FileId:             FILE_ID_128
+        FileId: FILE_ID_128
     }
 }
 

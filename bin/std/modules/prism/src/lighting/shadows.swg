@@ -118,6 +118,7 @@ internal struct ShadowView
     planes:         CullPlanes
     tile:           AtlasTile
     items:          Array!{DrawItem}  // Casters kept by culling, kept between frames.
+    keys:           Array!{u64}       // Draw keys of the casters the renderer draws, sorted by pipeline and material.
 }
 
 // One point or spot light asking for shadow views.
@@ -187,8 +188,8 @@ internal impl ShadowMaps
     {
         .viewCount = 0
         .allocator.reset(.atlasSize)
-        grid.shadowAtlas          = .atlas
-        grid.uniforms.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, 0}
+        grid.shadowAtlas        = .atlas
+        grid.header.shadowAtlas = {1.0 / .atlasSize, cast(f32, .atlasSize), settings.filterRadius, 0}
 
         for light, slot in grid.directional
         {
@@ -343,7 +344,7 @@ private impl ShadowMaps
 
             let projection = Matrix4x4.createOrthographic(-radius, radius, -radius, radius, toward, radius)
             .addView(grid, settings, view.multiplied(projection), tile, texel, false)
-            grid.uniforms.cascadeSplits[slot * 4 + cascade] = split
+            grid.header.cascadeSplits[slot * 4 + cascade] = split
             count += 1
             start = split
         }
@@ -352,8 +353,8 @@ private impl ShadowMaps
         {
             grid.gpuLights[light].words[11] = first
             grid.gpuLights[light].words[14] = count
-            grid.uniforms.directional[slot * 4 + 1] = first
-            grid.uniforms.directional[slot * 4 + 2] = count
+            grid.header.directional[slot * 4 + 1] = first
+            grid.header.directional[slot * 4 + 2] = count
         }
     }
 

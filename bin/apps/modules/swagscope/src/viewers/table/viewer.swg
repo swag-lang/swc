@@ -791,16 +791,16 @@ struct Panel
     profiles: Array!{ColumnProfile}     // What each column holds, counted the first time the sheet asks.
     built:    bool     // Whether the parts exist: a resize reaches the panel while it is built.
 
-    document:      Document
-    numeric:       Array!{bool}
-    order:         Array!{u32}     // Document row shown at each line, in the sorted order.
-    rowLines:      Array!{u32}     // Line each document row is shown at.
-    sortColumn:    u32 = Swag.U32.Max
-    descending:    bool
-    searchRow:     u64 = Swag.U64.Max
-    searchColumn:  u64
-    searchOffset:  u64
-    searchLength:  u64
+    document:     Document
+    numeric:      Array!{bool}
+    order:        Array!{u32}     // Document row shown at each line, in the sorted order.
+    rowLines:     Array!{u32}     // Line each document row is shown at.
+    sortColumn:   u32 = Swag.U32.Max
+    descending:   bool
+    searchRow:    u64 = Swag.U64.Max
+    searchColumn: u64
+    searchOffset: u64
+    searchLength: u64
     load:         Viewer.BackgroundLoad!{Document}
     services:     Viewer.HostServices
     failure:      Viewer.FailureDiagnostic
@@ -1484,11 +1484,14 @@ impl Panel
     {
         if entries.results.prefix != .Line
         {
-            let empty = not .document.rows.count
+            let empty   = not .document.rows.count
             let heading = not .document.firstRecordIsHeader
             let command = heading ? texts().ui_FirstRecordAsHeader : texts().ui_FirstRecordAsData
-            entries.add(command, .Settings, func|view = me, heading|() { view.setFirstRecordAsHeader(heading) },
-                        disabled: .document.columns.isEmpty(), bindId: "scope.table.firstRecord")
+            entries.add(command,
+                        .Settings,
+                        func|view = me, heading|() { view.setFirstRecordAsHeader(heading) },
+                        disabled: .document.columns.isEmpty(),
+                        bindId: "scope.table.firstRecord")
             entries.add(texts().ui_ColumnFrequencies, .Information, func|view = me|() { view.showFrequencySheet() }, disabled: empty, bindId: "scope.table.columnFrequencies")
             entries.add(texts().ui_CopyRows, .Copy, func|view = me|() { Clipboard.setString(view.selectionText()) }, disabled: empty, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.table.copyRows")
             entries.add(texts().ui_CopyRowsNames, .Copy, func|view = me|() { Clipboard.setString(view.selectionText(withNames: true)) }, disabled: empty, bindId: "scope.table.copyRowsNames")

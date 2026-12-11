@@ -6,10 +6,10 @@ using Core, Core.Math
 // Returns a scene of one triangle facing the default camera, filling the middle of a frame.
 func triangleScene()->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
-    let corners: [3] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}]
-    let triangle: [3] u32    = [0, 1, 2]
+    let corners:   [3] Vector3 = [{-1, -1, 0}, {1, -1, 0}, {0, 1, 0}]
+    let triangle:  [3] u32     = [0, 1, 2]
     primitive.positions.add(corners)
     primitive.indices.add(triangle)
     var mesh: Prism.Mesh
@@ -91,4 +91,44 @@ func triangleScene()->Prism.Scene
 
     let frame = expect view.render(camera, 40, 30, {0, 0, 0, 1})
     Swag.require(frame.width == 40 and frame.pixelColor(20, 15).argb != Pixel.Argb.Black)
+}
+
+// Counts the pixels whose colors differ between two frames of the same size.
+func differentPixels(a, b: Pixel.Image)->u32
+{
+    var result = 0_u32
+    for y in a.height
+    {
+        for x in a.width where a.pixelColor(x, y).argb != b.pixelColor(x, y).argb
+        {
+            result += 1
+        }
+    }
+
+    return result
+}
+
+// Players set on a view pose the scene of the following frames, and an empty list brings back
+// the rest pose.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let view = expect Prism.View.open()
+    defer Prism.View.close(view)
+
+    var scene = expect Prism.Scene.load(testFixturePath("khronos/fox.glb"))
+    var camera: Prism.OrbitCamera
+    camera.yaw = Angle.fromDegrees(90)
+    camera.fit(scene.bounds())
+    view.setScene(#move scene)
+    let rest = expect view.render(camera, 64, 64, {0, 0, 0, 1})
+
+    let players: [1] Prism.AnimationPlayer = [{clip: 2, time: 0.4}]
+    view.setAnimation(players)
+    let posed = expect view.render(camera, 64, 64, {0, 0, 0, 1})
+    Swag.require(differentPixels(rest, posed) > 50)
+
+    view.setAnimation([])
+    let back = expect view.render(camera, 64, 64, {0, 0, 0, 1})
+    Swag.require(differentPixels(rest, back) == 0)
 }

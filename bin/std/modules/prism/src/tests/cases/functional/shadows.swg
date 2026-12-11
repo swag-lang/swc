@@ -76,13 +76,13 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     var view = gridView()
     cascadesOf(ref maps, ref grid, ref world, view)
     Swag.require(maps.viewCount == 4 and grid.gpuLights[0].words[11] == 0 and grid.gpuLights[0].words[14] == 4)
-    Swag.require(grid.uniforms.directional[1] == 0 and grid.uniforms.directional[2] == 4)
+    Swag.require(grid.header.directional[1] == 0 and grid.header.directional[2] == 4)
     for cascade in 3
     {
-        Swag.require(grid.uniforms.cascadeSplits[cascade] < grid.uniforms.cascadeSplits[cascade + 1])
+        Swag.require(grid.header.cascadeSplits[cascade] < grid.header.cascadeSplits[cascade + 1])
     }
 
-    Swag.require(Math.abs(grid.uniforms.cascadeSplits[3] - 40) < 1e-3)
+    Swag.require(Math.abs(grid.header.cascadeSplits[3] - 40) < 1e-3)
 
     var sizes: [4] f32
     var texels: [4] Vector2
@@ -152,4 +152,122 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 
     Swag.require(shadowed == 4)
+}
+
+// A frame with a sun draws one depth pass per cascade into a tile of the shadow atlas, before the
+// scene: both faces of the opaque casters culled against the cascade, without color, through the
+// forward pipelines of the shadow pass. Transparent surfaces cast nothing. The shading passes then
+// read the light data and the atlas, and the headlight is off.
+#test
+{
+    func addTriangle(scene: *Scene, corners: [3] Vector3, material: u32)
+    {
+        var primitive: Primitive
+        let indices: [3] u32 = [0, 1, 2]
+        primitive.positions.add(corners)
+        primitive.indices.add(indices)
+        primitive.material = material
+
+        var mesh: Mesh
+        mesh.primitives.add(#move primitive)
+        scene.nodes.add(Node{mesh: cast(u32, scene.meshes.count)})
+        scene.roots.add(cast(u32, scene.nodes.count - 1))
+        scene.meshes.add(#move mesh)
+    }
+
+    // A floor, an opaque caster above it, and a transparent one beside it, under a sun shining
+    // down.
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{alphaMode: .Blend, baseColor: {1, 1, 1, 0.5}})
+    addTriangle(ref scene, [{-4, 0, 4}, {4, 0, 4}, {0, 0, -4}], 0)
+    addTriangle(ref scene, [{-1, 1, 1}, {1, 1, 1}, {0, 1, -1}], 0)
+    addTriangle(ref scene, [{-1, 1.5, 1}, {1, 1.5, 1}, {0, 1.5, -1}], 1)
+    scene.lights.add(Light{kind: .Directional, intensity: 3})
+    scene.nodes.add(Node{light: 0, rotation: Quaternion.fromAxisAngle({1, 0, 0}, -Math.ConstF32.Pi / 2)})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: 32, height: 24})
+    defer gpu.destroyTarget(target)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+
+    var atlas:     u32
+    var views:     u32
+    var casters:   u32
+    var forwardAt: u64 = Swag.U64.Max
+    for submission, index in device.submissions
+    {
+        let commands = submission.commands
+        if commands[0].kind == .BeginPass and forwardAt == Swag.U64.Max and commands[0].keep
+        {
+            forwardAt = index
+        }
+
+        if commands[0].kind != .BeginDepthPass
+        {
+            continue
+        }
+
+        // Shadow views come before the scene, each in its own tile of the one atlas.
+        Swag.require(forwardAt == Swag.U64.Max, "a shadow view is drawn after the scene")
+        Swag.require(atlas == 0 or atlas == commands[0].texture.id)
+        atlas = commands[0].texture.id
+        let region = commands[0].region
+        Swag.require(region.width == region.height and region.width > 0)
+        views += 1
+
+        var frame = false
+        for command in commands
+        {
+            switch command.kind
+            {
+            case .SetUniforms:
+                frame = frame or command.slot == ForwardPass.FrameBinding
+            case .SetPipeline:
+                let pipeline = device.pipeline(command.pipeline.id)
+                Swag.require(pipeline.cullMode == .None and not pipeline.colorWrite and pipeline.depthWrite)
+                Swag.require(pipeline.fragment.contains("#define PASS_SHADOW\n") and not pipeline.fragment.contains("#define PRISM_LIGHTS"))
+            case .DrawIndexed:
+                Swag.require(frame and command.count == 3)
+                casters += 1
+            default:
+                break
+            }
+        }
+
+        Swag.require(commands[commands.count - 1].kind == .EndPass)
+    }
+
+    // Four cascades, each holding at most the two opaque triangles.
+    Swag.require(views == 4 and casters > 0 and casters <= views * 2)
+    Swag.require(forwardAt != Swag.U64.Max)
+
+    // The shading pass reads the lights and the atlas through its comparison sampler.
+    var lit = false
+    for command in device.submissions[forwardAt].commands
+    {
+        switch command.kind
+        {
+        case .SetTexture:
+            if command.slot == ForwardPass.ShadowAtlasUnit
+            {
+                Swag.require(command.texture.id == atlas and device.sampler(command.sampler.id).compare)
+                lit = true
+            }
+        case .SetPipeline:
+            Swag.require(device.pipeline(command.pipeline.id).fragment.contains("#define PRISM_LIGHTS\n"))
+        default:
+            break
+        }
+    }
+
+    Swag.require(lit)
 }

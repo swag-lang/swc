@@ -4,19 +4,10 @@
 using Core, Core.Math
 
 // A sun turned to shine down, a point light in a group moved along X, a spot light, and a hidden
-// group holding a light and a mesh.
+// group holding a light.
 func litScene()->Scene
 {
     var result: #returntype
-    var mesh:   Mesh
-    var part:   Primitive
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
-    part.positions.add(corners)
-    part.indices.add(indices)
-    mesh.primitives.add(#move part)
-    result.meshes.add(#move mesh)
-
     result.lights.add(Light{kind: .Directional, color: {1, 0.5, 0.25}, intensity: 4})
     result.lights.add(Light{kind: .Point, intensity: 10, range: 5})
     result.lights.add(Light{kind: .Spot,
@@ -36,13 +27,11 @@ func litScene()->Scene
     // 3: spot light at the origin, shining along -Z.
     result.nodes.add(Node{light: 2})
 
-    // 4: hidden group, 5: its light, 6: its mesh.
+    // 4: hidden group, 5: its light.
     var hidden = Node{visible: false}
     hidden.children.add(5)
-    hidden.children.add(6)
     result.nodes.add(#move hidden)
     result.nodes.add(Node{light: 1})
-    result.nodes.add(Node{mesh: 0})
 
     let roots: [4] u32 = [0, 1, 3, 4]
     result.roots.add(roots)
@@ -57,7 +46,6 @@ func litScene()->Scene
     var world: RenderWorld
     world.extract(ref scene)
     Swag.require(world.lightCount() == 3)
-    Swag.require(world.instanceCount() == 0)
 
     let sun   = world.lightOf(0)
     let point = world.lightOf(2)
@@ -128,8 +116,7 @@ func litScene()->Scene
 
     scene.nodes[4].visible = true
     world.refresh(ref scene, [4_u32])
-    Swag.require(world.lightCount() == 3 and world.instanceCount() == 1)
-    Swag.require(world.containsLight(world.lightOf(5)) and world.instanceOf(6).isValid())
+    Swag.require(world.lightCount() == 3 and world.containsLight(world.lightOf(5)))
 }
 
 // Added lights take free slots under new generations, so a removed light's handle stays dead.

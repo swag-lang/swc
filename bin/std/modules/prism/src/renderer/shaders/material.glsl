@@ -1,0 +1,729 @@
+// Evaluation of a glTF material, after the Khronos glTF Sample Viewer (source/shaders/pbr.frag,
+// material_info.glsl, ibl.glsl, punctual.glsl and iridescence.glsl).
+//
+// These functions take the interpolated attributes of a surface and return the radiance it sends
+// toward the viewer. They read the material record and maps, the frame constants and the
+// environment, and nothing of the pass that calls them, so the opaque pass, the transparent pass
+// and a future visibility-buffer resolve shade with the same code. Inserted after the prelude,
+// the BRDF terms and the image-based lighting chunk. Features and maps are selected by the
+// `MATERIAL_*` and `HAS_*_MAP` defines of the permutation.
+
+// One material record of the material table, as Prism.MaterialRecord packs it.
+BLOCK(1, 0) uniform Material
+{
+    vec4 matBaseColor;              // Linear base color and opacity.
+    vec4 matEmissive;               // Emitted radiance, strength applied.
+    vec4 matSurface;                // Metallic, roughness, normal scale, occlusion strength.
+    vec4 matDielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
+    vec4 matSpecularColor;          // Specular color at normal incidence.
+    vec4 matClearcoat;              // Clearcoat factor, roughness, normal scale.
+    vec4 matSheen;                  // Sheen color, sheen roughness.
+    vec4 matVolume;                 // Thickness, attenuation distance (zero for none), dispersion.
+    vec4 matAttenuationColor;       // Color white light takes after the attenuation distance.
+    vec4 matIridescence;            // Factor, film index of refraction, thickness range in nanometers.
+    vec4 matAnisotropy;             // Strength, cosine and sine of the rotation.
+    vec4 matDiffuseTransmission;    // Diffuse transmission color, factor.
+    vec4 matTextures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+};
+
+#ifdef HAS_BASE_COLOR_MAP
+SAMPLER(1, 1) uniform sampler2D baseColorMap;
+#endif
+#ifdef HAS_METALLIC_ROUGHNESS_MAP
+SAMPLER(1, 2) uniform sampler2D metallicRoughnessMap;
+#endif
+#ifdef HAS_NORMAL_MAP
+SAMPLER(1, 3) uniform sampler2D normalMap;
+#endif
+#ifdef HAS_OCCLUSION_MAP
+SAMPLER(1, 4) uniform sampler2D occlusionMap;
+#endif
+#ifdef HAS_EMISSIVE_MAP
+SAMPLER(1, 5) uniform sampler2D emissiveMap;
+#endif
+#ifdef HAS_CLEARCOAT_MAP
+SAMPLER(1, 6) uniform sampler2D clearcoatMap;
+#endif
+#ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
+SAMPLER(1, 7) uniform sampler2D clearcoatRoughnessMap;
+#endif
+#ifdef HAS_CLEARCOAT_NORMAL_MAP
+SAMPLER(1, 8) uniform sampler2D clearcoatNormalMap;
+#endif
+#ifdef HAS_SHEEN_COLOR_MAP
+SAMPLER(1, 9) uniform sampler2D sheenColorMap;
+#endif
+#ifdef HAS_SHEEN_ROUGHNESS_MAP
+SAMPLER(1, 10) uniform sampler2D sheenRoughnessMap;
+#endif
+#ifdef HAS_TRANSMISSION_MAP
+SAMPLER(1, 11) uniform sampler2D transmissionMap;
+#endif
+#ifdef HAS_THICKNESS_MAP
+SAMPLER(1, 12) uniform sampler2D thicknessMap;
+#endif
+#ifdef HAS_SPECULAR_MAP
+SAMPLER(1, 13) uniform sampler2D specularMap;
+#endif
+#ifdef HAS_SPECULAR_COLOR_MAP
+SAMPLER(1, 14) uniform sampler2D specularColorMap;
+#endif
+#ifdef HAS_IRIDESCENCE_MAP
+SAMPLER(1, 15) uniform sampler2D iridescenceMap;
+#endif
+#ifdef HAS_IRIDESCENCE_THICKNESS_MAP
+SAMPLER(1, 16) uniform sampler2D iridescenceThicknessMap;
+#endif
+#ifdef HAS_ANISOTROPY_MAP
+SAMPLER(1, 17) uniform sampler2D anisotropyMap;
+#endif
+#ifdef HAS_DIFFUSE_TRANSMISSION_MAP
+SAMPLER(1, 18) uniform sampler2D diffuseTransmissionMap;
+#endif
+#ifdef HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
+SAMPLER(1, 19) uniform sampler2D diffuseTransmissionColorMap;
+#endif
+#ifdef MATERIAL_TRANSMISSION
+SAMPLER(0, 6) uniform sampler2D transmissionSource;     // Opaque scene color, mip-chained.
+#endif
+
+// Texture slots, as Prism.TextureSlot numbers them.
+const int SlotBaseColor                = 0;
+const int SlotMetallicRoughness        = 1;
+const int SlotNormal                   = 2;
+const int SlotOcclusion                = 3;
+const int SlotEmissive                 = 4;
+const int SlotClearcoat                = 5;
+const int SlotClearcoatRoughness       = 6;
+const int SlotClearcoatNormal          = 7;
+const int SlotSheenColor               = 8;
+const int SlotSheenRoughness           = 9;
+const int SlotTransmission             = 10;
+const int SlotThickness                = 11;
+const int SlotSpecular                 = 12;
+const int SlotSpecularColor            = 13;
+const int SlotIridescence              = 14;
+const int SlotIridescenceThickness     = 15;
+const int SlotAnisotropy               = 16;
+const int SlotDiffuseTransmission      = 17;
+const int SlotDiffuseTransmissionColor = 18;
+
+// The attributes of a surface point, interpolated by the rasterizer or rebuilt from a visibility buffer.
+struct Surface
+{
+    vec3 position;        // World position.
+    vec3 normal;          // World normal, not normalized.
+    vec4 tangent;         // World tangent and bitangent sign; zero without a tangent frame.
+    vec2 texCoords[4];    // Texture coordinate sets.
+    vec4 color;           // Vertex color, white without one.
+    bool frontFacing;     // Whether the front of the triangle faces the viewer.
+};
+
+// What the material is at one surface point, its textures read.
+struct MaterialInfo
+{
+    vec4  baseColor;
+    vec3  n;                        // Shading normal, toward the viewer's side.
+    vec3  ng;                       // Interpolated normal, on the same side.
+    vec3  t;                        // Tangent frame of the normal map.
+    vec3  b;
+    float metallic;
+    float perceptualRoughness;
+    float alphaRoughness;
+    float ior;
+    vec3  f0Dielectric;
+    vec3  f90Dielectric;
+    float specularWeight;
+    float occlusion;
+    vec3  emissive;
+    float clearcoatFactor;
+    float clearcoatRoughness;
+    vec3  clearcoatNormal;
+    float clearcoatF0;
+    vec3  sheenColor;
+    float sheenRoughness;
+    float transmissionFactor;
+    float thickness;
+    vec3  attenuationColor;
+    float attenuationDistance;
+    float dispersion;
+    float iridescenceFactor;
+    float iridescenceIor;
+    float iridescenceThickness;
+    float anisotropyStrength;
+    vec3  anisotropicT;
+    vec3  anisotropicB;
+    float diffuseTransmissionFactor;
+    vec3  diffuseTransmissionColor;
+};
+
+float maxComponent(vec3 value)
+{
+    return max(max(value.r, value.g), value.b);
+}
+
+// Returns the coordinates texture slot `slot` reads at `s`: its set, then its transform.
+vec2 materialTexCoord(Surface s, int slot)
+{
+    vec4 row0 = matTextures[slot * 2];
+    vec2 uv   = s.texCoords[clamp(int(row0.w), 0, 3)];
+#ifdef MATERIAL_TEXTURE_TRANSFORM
+    vec4 row1 = matTextures[slot * 2 + 1];
+    uv = vec2(dot(row0.xy, uv) + row0.z, dot(row1.xy, uv) + row1.z);
+#endif
+    return uv;
+}
+
+// Returns the base color and opacity at `s`: factor, map and vertex color.
+vec4 evaluateBaseColor(Surface s)
+{
+    vec4 color = matBaseColor;
+#ifdef HAS_BASE_COLOR_MAP
+    color *= texture(baseColorMap, materialTexCoord(s, SlotBaseColor));
+#endif
+#ifdef HAS_VERTEX_COLOR
+    color *= s.color;
+#endif
+    return color;
+}
+
+// Returns the alpha cutoff of a masked material.
+float materialAlphaCutoff()
+{
+    return matDielectric.z;
+}
+
+// Returns the normal a tangent-space map tilts the frame `t`, `b`, `ng` to.
+vec3 tiltNormal(vec3 mapped, float scale, vec3 t, vec3 b, vec3 ng)
+{
+    vec3 tilted = mapped * 2.0 - 1.0;
+    return normalize(mat3(t, b, ng) * vec3(tilted.xy * scale, tilted.z));
+}
+
+// Reads every input of the material at `s`.
+MaterialInfo evaluateMaterial(Surface s)
+{
+    MaterialInfo m;
+    m.baseColor = evaluateBaseColor(s);
+
+    // The tangent frame. Without texture coordinates the tangent is zero and any frame around
+    // the normal serves the features that need one.
+    m.ng = normalize(s.normal);
+    vec3 t = s.tangent.xyz - m.ng * dot(m.ng, s.tangent.xyz);
+    bool hasFrame = dot(t, t) > 1e-12;
+    if (hasFrame)
+    {
+        m.t = normalize(t);
+        m.b = cross(m.ng, m.t) * (s.tangent.w < 0.0 ? -1.0 : 1.0);
+    }
+    else
+    {
+        vec3 axis = abs(m.ng.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+        m.t = normalize(cross(axis, m.ng));
+        m.b = cross(m.ng, m.t);
+    }
+
+    // A back face is seen from the other side of the surface.
+    if (!s.frontFacing)
+    {
+        m.ng = -m.ng;
+        m.t  = -m.t;
+        m.b  = -m.b;
+    }
+
+    m.n = m.ng;
+#ifdef HAS_NORMAL_MAP
+    if (hasFrame)
+        m.n = tiltNormal(texture(normalMap, materialTexCoord(s, SlotNormal)).rgb, matSurface.z, m.t, m.b, m.ng);
+#endif
+
+    // Metallic-roughness core and the dielectric layer.
+    m.metallic            = matSurface.x;
+    m.perceptualRoughness = matSurface.y;
+#ifdef HAS_METALLIC_ROUGHNESS_MAP
+    vec4 metallicRoughness = texture(metallicRoughnessMap, materialTexCoord(s, SlotMetallicRoughness));
+    m.perceptualRoughness *= metallicRoughness.g;
+    m.metallic            *= metallicRoughness.b;
+#endif
+    m.metallic            = clamp(m.metallic, 0.0, 1.0);
+    m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
+    m.alphaRoughness      = m.perceptualRoughness * m.perceptualRoughness;
+
+    m.ior            = matDielectric.x;
+    float f0         = (m.ior - 1.0) / (m.ior + 1.0);
+    m.f0Dielectric   = vec3(f0 * f0);
+    m.specularWeight = 1.0;
+#ifdef MATERIAL_SPECULAR
+    vec4 specular = vec4(matSpecularColor.rgb, matDielectric.y);
+#ifdef HAS_SPECULAR_MAP
+    specular.a *= texture(specularMap, materialTexCoord(s, SlotSpecular)).a;
+#endif
+#ifdef HAS_SPECULAR_COLOR_MAP
+    specular.rgb *= texture(specularColorMap, materialTexCoord(s, SlotSpecularColor)).rgb;
+#endif
+    m.f0Dielectric   = min(m.f0Dielectric * specular.rgb, vec3(1.0));
+    m.specularWeight = specular.a;
+#endif
+    m.f90Dielectric = vec3(m.specularWeight);
+
+    m.occlusion = 1.0;
+#ifdef HAS_OCCLUSION_MAP
+    float ao    = texture(occlusionMap, materialTexCoord(s, SlotOcclusion)).r;
+    m.occlusion = 1.0 + matSurface.w * (ao - 1.0);
+#endif
+
+    m.emissive = matEmissive.rgb;
+#ifdef HAS_EMISSIVE_MAP
+    m.emissive *= texture(emissiveMap, materialTexCoord(s, SlotEmissive)).rgb;
+#endif
+
+    m.clearcoatFactor    = 0.0;
+    m.clearcoatRoughness = 0.0;
+    m.clearcoatNormal    = m.ng;
+    m.clearcoatF0        = f0 * f0;
+#ifdef MATERIAL_CLEARCOAT
+    m.clearcoatFactor    = matClearcoat.x;
+    m.clearcoatRoughness = matClearcoat.y;
+#ifdef HAS_CLEARCOAT_MAP
+    m.clearcoatFactor *= texture(clearcoatMap, materialTexCoord(s, SlotClearcoat)).r;
+#endif
+#ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
+    m.clearcoatRoughness *= texture(clearcoatRoughnessMap, materialTexCoord(s, SlotClearcoatRoughness)).g;
+#endif
+#ifdef HAS_CLEARCOAT_NORMAL_MAP
+    if (hasFrame)
+        m.clearcoatNormal = tiltNormal(texture(clearcoatNormalMap, materialTexCoord(s, SlotClearcoatNormal)).rgb, matClearcoat.z, m.t, m.b, m.ng);
+#endif
+    m.clearcoatRoughness = clamp(m.clearcoatRoughness, 0.0, 1.0);
+#endif
+
+    m.sheenColor     = vec3(0.0);
+    m.sheenRoughness = 0.0;
+#ifdef MATERIAL_SHEEN
+    m.sheenColor     = matSheen.rgb;
+    m.sheenRoughness = matSheen.a;
+#ifdef HAS_SHEEN_COLOR_MAP
+    m.sheenColor *= texture(sheenColorMap, materialTexCoord(s, SlotSheenColor)).rgb;
+#endif
+#ifdef HAS_SHEEN_ROUGHNESS_MAP
+    m.sheenRoughness *= texture(sheenRoughnessMap, materialTexCoord(s, SlotSheenRoughness)).a;
+#endif
+    m.sheenRoughness = clamp(m.sheenRoughness, 0.0, 1.0);
+#endif
+
+    m.transmissionFactor = 0.0;
+#ifdef MATERIAL_TRANSMISSION
+    m.transmissionFactor = matDielectric.w;
+#ifdef HAS_TRANSMISSION_MAP
+    m.transmissionFactor *= texture(transmissionMap, materialTexCoord(s, SlotTransmission)).r;
+#endif
+#endif
+
+    m.thickness           = 0.0;
+    m.attenuationColor    = vec3(1.0);
+    m.attenuationDistance = 0.0;
+    m.dispersion          = 0.0;
+#ifdef MATERIAL_VOLUME
+    m.thickness           = matVolume.x;
+    m.attenuationDistance = matVolume.y;
+    m.attenuationColor    = matAttenuationColor.rgb;
+    m.dispersion          = matVolume.z;
+#ifdef HAS_THICKNESS_MAP
+    m.thickness *= texture(thicknessMap, materialTexCoord(s, SlotThickness)).g;
+#endif
+#endif
+
+    m.iridescenceFactor    = 0.0;
+    m.iridescenceIor       = 1.3;
+    m.iridescenceThickness = 0.0;
+#ifdef MATERIAL_IRIDESCENCE
+    m.iridescenceFactor    = matIridescence.x;
+    m.iridescenceIor       = matIridescence.y;
+    m.iridescenceThickness = matIridescence.w;
+#ifdef HAS_IRIDESCENCE_MAP
+    m.iridescenceFactor *= texture(iridescenceMap, materialTexCoord(s, SlotIridescence)).r;
+#endif
+#ifdef HAS_IRIDESCENCE_THICKNESS_MAP
+    float film = texture(iridescenceThicknessMap, materialTexCoord(s, SlotIridescenceThickness)).g;
+    m.iridescenceThickness = mix(matIridescence.z, matIridescence.w, film);
+#endif
+    if (m.iridescenceThickness == 0.0)
+        m.iridescenceFactor = 0.0;
+#endif
+
+    m.anisotropyStrength = 0.0;
+    m.anisotropicT       = m.t;
+    m.anisotropicB       = m.b;
+#ifdef MATERIAL_ANISOTROPY
+    vec2  direction = vec2(1.0, 0.0);
+    float strength  = 1.0;
+#ifdef HAS_ANISOTROPY_MAP
+    vec3 anisotropy = texture(anisotropyMap, materialTexCoord(s, SlotAnisotropy)).rgb;
+    direction = anisotropy.xy * 2.0 - 1.0;
+    strength  = anisotropy.z;
+#endif
+    direction            = mat2(matAnisotropy.y, matAnisotropy.z, -matAnisotropy.z, matAnisotropy.y) * direction;
+    m.anisotropicT       = mat3(m.t, m.b, m.n) * normalize(vec3(direction, 0.0));
+    m.anisotropicB       = cross(m.ng, m.anisotropicT);
+    m.anisotropyStrength = clamp(matAnisotropy.x * strength, 0.0, 1.0);
+#endif
+
+    m.diffuseTransmissionFactor = 0.0;
+    m.diffuseTransmissionColor  = vec3(1.0);
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    m.diffuseTransmissionFactor = matDiffuseTransmission.a;
+    m.diffuseTransmissionColor  = matDiffuseTransmission.rgb;
+#ifdef HAS_DIFFUSE_TRANSMISSION_MAP
+    m.diffuseTransmissionFactor *= texture(diffuseTransmissionMap, materialTexCoord(s, SlotDiffuseTransmission)).a;
+#endif
+#ifdef HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
+    m.diffuseTransmissionColor *= texture(diffuseTransmissionColorMap, materialTexCoord(s, SlotDiffuseTransmissionColor)).rgb;
+#endif
+#endif
+    return m;
+}
+
+// Mixes `base` and `layer` by a colored weight, as the Sample Viewer's `rgb_mix`.
+vec3 rgbMix(vec3 base, vec3 layer, vec3 weight)
+{
+    return (1.0 - maxComponent(weight)) * base + weight * layer;
+}
+
+// Thin-film interference of Belcour and Barla, the Sample Viewer's `evalIridescence`.
+const mat3 XyzToRec709 = mat3(3.2404542, -0.9692660, 0.0556434,
+                              -1.5371385, 1.8760108, -0.2040259,
+                              -0.4985314, 0.0415560, 1.0572252);
+
+vec3 fresnel0ToIor(vec3 f0)
+{
+    vec3 root = sqrt(f0);
+    return (vec3(1.0) + root) / (vec3(1.0) - root);
+}
+
+vec3 iorToFresnel0(vec3 transmitted, float incident)
+{
+    vec3 ratio = (transmitted - vec3(incident)) / (transmitted + vec3(incident));
+    return ratio * ratio;
+}
+
+float iorToFresnel0(float transmitted, float incident)
+{
+    float ratio = (transmitted - incident) / (transmitted + incident);
+    return ratio * ratio;
+}
+
+vec3 iridescenceSensitivity(float opd, vec3 shift)
+{
+    float phase = 2.0 * Pi * opd * 1.0e-9;
+    vec3  val   = vec3(5.4856e-13, 4.4201e-13, 5.2481e-13);
+    vec3  pos   = vec3(1.6810e+06, 1.7953e+06, 2.2084e+06);
+    vec3  var   = vec3(4.3278e+09, 9.3046e+09, 6.6121e+09);
+    vec3  xyz   = val * sqrt(2.0 * Pi * var) * cos(pos * phase + shift) * exp(-phase * phase * var);
+    xyz.x += 9.7470e-14 * sqrt(2.0 * Pi * 4.5282e+09) * cos(2.2399e+06 * phase + shift[0]) * exp(-4.5282e+09 * phase * phase);
+    xyz /= 1.0685e-7;
+    return XyzToRec709 * xyz;
+}
+
+vec3 evalIridescence(float outsideIor, float filmIor, float cosTheta1, float thickness, vec3 baseF0)
+{
+    // The film vanishes as it gets thinner.
+    float iridescenceIor = mix(outsideIor, filmIor, smoothstep(0.0, 0.03, thickness));
+    float sinTheta2Sq    = (outsideIor / iridescenceIor) * (outsideIor / iridescenceIor) * (1.0 - cosTheta1 * cosTheta1);
+    float cosTheta2Sq    = 1.0 - sinTheta2Sq;
+    if (cosTheta2Sq < 0.0)
+        return vec3(1.0);
+    float cosTheta2 = sqrt(cosTheta2Sq);
+
+    // First interface.
+    float r0    = iorToFresnel0(iridescenceIor, outsideIor);
+    float r12   = fresnelSchlick(r0, 1.0, cosTheta1);
+    float t121  = 1.0 - r12;
+    float phi12 = iridescenceIor < outsideIor ? Pi : 0.0;
+    float phi21 = Pi - phi12;
+
+    // Second interface.
+    vec3 baseIor = fresnel0ToIor(clamp(baseF0, 0.0, 0.9999));
+    vec3 r1      = iorToFresnel0(baseIor, iridescenceIor);
+    vec3 r23     = fresnelSchlick(r1, vec3(1.0), cosTheta2);
+    vec3 phi23   = vec3(baseIor.r < iridescenceIor ? Pi : 0.0, baseIor.g < iridescenceIor ? Pi : 0.0, baseIor.b < iridescenceIor ? Pi : 0.0);
+
+    // Phase shift and compound terms.
+    float opd  = 2.0 * iridescenceIor * thickness * cosTheta2;
+    vec3  phi  = vec3(phi21) + phi23;
+    vec3  r123 = clamp(r12 * r23, 1e-5, 0.9999);
+    vec3  root = sqrt(r123);
+    vec3  rs   = t121 * t121 * r23 / (vec3(1.0) - r123);
+
+    vec3 result = r12 + rs;
+    vec3 cm     = rs - t121;
+    for (int m = 1; m <= 2; ++m)
+    {
+        cm *= root;
+        result += cm * 2.0 * iridescenceSensitivity(float(m) * opd, float(m) * phi);
+    }
+
+    // Out-of-gamut colors can come out negative.
+    return max(result, vec3(0.0));
+}
+
+// Roughness of the refracted lobe, as the Sample Viewer's `applyIorToRoughness`.
+float applyIorToRoughness(float roughness, float ior)
+{
+    return roughness * clamp(ior * 2.0 - 2.0, 0.0, 1.0);
+}
+
+// Scale of the draw's model transform along each of its axes.
+vec3 modelScale()
+{
+    return vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
+}
+
+// The path refracted light takes through the volume, from the entry point to the exit point.
+vec3 volumeTransmissionRay(vec3 n, vec3 v, float thickness, float ior)
+{
+    vec3 refracted = refract(-v, normalize(n), 1.0 / ior);
+    return normalize(refracted) * thickness * modelScale();
+}
+
+// Light that travels `distance` through the volume, after Beer's law.
+vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor, float attenuationDistance)
+{
+    if (attenuationDistance == 0.0)
+        return radiance;
+    return pow(attenuationColor, vec3(distance / attenuationDistance)) * radiance;
+}
+
+#ifdef MATERIAL_TRANSMISSION
+// The opaque scene seen through the surface at screen coordinates `uv`, blurred by roughness.
+vec3 transmissionSample(vec2 uv, float roughness, float ior)
+{
+    float lod = viewport.z * applyIorToRoughness(roughness, ior);
+    return textureLod(transmissionSource, uv, lod).rgb;
+}
+
+// Screen coordinates where the ray leaving `position` along `ray` meets the opaque scene.
+vec2 refractedCoordinates(vec3 position, vec3 ray)
+{
+    vec4 clip = viewProjection * vec4(position + ray, 1.0);
+    return clip.xy / clip.w * 0.5 + 0.5;
+}
+
+// Light refracted through the surface and its volume, the Sample Viewer's
+// `getIBLVolumeRefraction`, before the Fresnel mix.
+vec3 iblVolumeRefraction(MaterialInfo m, vec3 position, vec3 v)
+{
+#ifdef MATERIAL_DISPERSION
+    // Each channel refracts with its own index around the material's.
+    float halfSpread = (m.ior - 1.0) * 0.025 * m.dispersion;
+    vec3  iors       = vec3(m.ior - halfSpread, m.ior, m.ior + halfSpread);
+    vec3  transmitted;
+    float rayLength = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        vec3 ray = volumeTransmissionRay(m.n, v, m.thickness, iors[i]);
+        rayLength      = length(ray);
+        transmitted[i] = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, iors[i])[i];
+    }
+#else
+    vec3  ray         = volumeTransmissionRay(m.n, v, m.thickness, m.ior);
+    float rayLength   = length(ray);
+    vec3  transmitted = transmissionSample(refractedCoordinates(position, ray), m.perceptualRoughness, m.ior);
+#endif
+    return applyVolumeAttenuation(transmitted, rayLength, m.attenuationColor, m.attenuationDistance) * m.baseColor.rgb;
+}
+#endif
+
+// Thickness a diffuse transmission crosses, in world units.
+float diffuseTransmissionThickness(MaterialInfo m)
+{
+    vec3 scale = modelScale();
+    return m.thickness * (scale.x + scale.y + scale.z) / 3.0;
+}
+
+// Prefiltered radiance reflected around a normal bent toward the anisotropy direction, the
+// Sample Viewer's `getIBLRadianceAnisotropy`.
+vec3 iblAnisotropicLight(vec3 n, vec3 v, float roughness, float anisotropy, vec3 direction)
+{
+    vec3  tangent    = cross(direction, v);
+    vec3  normal     = cross(tangent, direction);
+    float bend       = 1.0 - anisotropy * (1.0 - roughness);
+    float bend4      = bend * bend * bend * bend;
+    vec3  bentNormal = normalize(mix(normal, n, bend4));
+    return iblSpecularLight(bentNormal, v, roughness);
+}
+
+// Light the environment sends toward `v` from the surface, occlusion applied.
+vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
+{
+    vec3  n         = m.n;
+    float nv        = clamp(dot(n, v), 0.0, 1.0);
+    vec3  baseColor = m.baseColor.rgb;
+
+    vec3 diffuse = iblDiffuseLight(n) * baseColor;
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    vec3 scattered = iblDiffuseLight(-n) * m.diffuseTransmissionColor;
+#ifdef MATERIAL_VOLUME
+    scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
+#endif
+    diffuse = mix(diffuse, scattered, m.diffuseTransmissionFactor);
+#endif
+#ifdef MATERIAL_TRANSMISSION
+    diffuse = mix(diffuse, iblVolumeRefraction(m, position, v), m.transmissionFactor);
+#endif
+
+#ifdef MATERIAL_ANISOTROPY
+    vec3 specular = iblAnisotropicLight(n, v, m.perceptualRoughness, m.anisotropyStrength, m.anisotropicB);
+#else
+    vec3 specular = iblSpecularLight(n, v, m.perceptualRoughness);
+#endif
+
+    vec3 metal      = iblGgxFresnel(n, v, m.perceptualRoughness, baseColor, 1.0) * specular;
+    vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, m.perceptualRoughness, m.f0Dielectric, m.specularWeight));
+#ifdef MATERIAL_IRIDESCENCE
+    vec3 filmMetal      = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, baseColor);
+    vec3 filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
+    metal      = mix(metal, specular * filmMetal, m.iridescenceFactor);
+    dielectric = mix(dielectric, rgbMix(diffuse, specular, filmDielectric), m.iridescenceFactor);
+#endif
+
+    vec3 color = mix(dielectric, metal, m.metallic);
+#ifdef MATERIAL_SHEEN
+    color = iblSheenLight(n, v, m.sheenRoughness) * m.sheenColor + color * (1.0 - maxComponent(m.sheenColor) * iblSheenAlbedo(nv, m.sheenRoughness));
+#endif
+#ifdef MATERIAL_CLEARCOAT
+    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
+    vec3  coat        = iblSpecularLight(m.clearcoatNormal, v, m.clearcoatRoughness);
+    color = mix(color, coat, m.clearcoatFactor * coatFresnel);
+#endif
+    return color * m.occlusion;
+}
+
+// Light a punctual light sends toward `v` from the surface: `pointToLight` points from the
+// surface to the light (a unit direction for a directional light), and `intensity` is the
+// radiance it brings to the surface.
+vec3 shadeLight(MaterialInfo m, vec3 v, vec3 pointToLight, vec3 intensity)
+{
+    vec3  n         = m.n;
+    vec3  baseColor = m.baseColor.rgb;
+    vec3  l         = normalize(pointToLight);
+    vec3  h         = normalize(l + v);
+    float nl        = clamp(dot(n, l), 0.0, 1.0);
+    float nv        = clamp(dot(n, v), 0.0, 1.0);
+    float nh        = clamp(dot(n, h), 0.0, 1.0);
+    float vh        = clamp(dot(v, h), 0.0, 1.0);
+
+    vec3 dielectricFresnel = fresnelSchlick(m.f0Dielectric * m.specularWeight, m.f90Dielectric, vh);
+    vec3 metalFresnel      = fresnelSchlick(baseColor, vec3(1.0), vh);
+    vec3 diffuse           = intensity * nl * baseColor / Pi;
+
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    diffuse *= 1.0 - m.diffuseTransmissionFactor;
+    if (dot(n, l) < 0.0)
+    {
+        // Light from behind scatters through, seen as if mirrored on the surface.
+        float behind    = clamp(dot(-n, l), 0.0, 1.0);
+        vec3  scattered = intensity * behind * m.diffuseTransmissionColor / Pi;
+        vec3  mirrored  = normalize(l + 2.0 * n * dot(-l, n));
+        dielectricFresnel = fresnelSchlick(m.f0Dielectric * m.specularWeight, m.f90Dielectric, clamp(dot(v, normalize(mirrored + v)), 0.0, 1.0));
+#ifdef MATERIAL_VOLUME
+        scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
+#endif
+        diffuse += scattered * m.diffuseTransmissionFactor;
+    }
+#endif
+
+#ifdef MATERIAL_TRANSMISSION
+    {
+        // Light that crosses the volume reaches the viewer through the refracted lobe.
+        vec3  ray       = volumeTransmissionRay(n, v, m.thickness, m.ior);
+        vec3  through   = normalize(pointToLight - ray);
+        vec3  mirrored  = normalize(through + 2.0 * n * dot(-through, n));
+        vec3  hm        = normalize(mirrored + v);
+        float roughness = applyIorToRoughness(m.alphaRoughness, m.ior);
+        float lobe      = distributionGgx(clamp(dot(n, hm), 0.0, 1.0), roughness) * visibilityGgx(clamp(dot(n, mirrored), 0.0, 1.0), nv, roughness);
+        vec3  refracted = intensity * baseColor * lobe;
+#ifdef MATERIAL_VOLUME
+        refracted = applyVolumeAttenuation(refracted, length(ray), m.attenuationColor, m.attenuationDistance);
+#endif
+        diffuse = mix(diffuse, refracted, m.transmissionFactor);
+    }
+#endif
+
+#ifdef MATERIAL_ANISOTROPY
+    float alphaT   = mix(m.alphaRoughness, 1.0, m.anisotropyStrength * m.anisotropyStrength);
+    float alphaB   = clamp(m.alphaRoughness, 0.001, 1.0);
+    vec3  tA       = m.anisotropicT;
+    vec3  bA       = m.anisotropicB;
+    float lobe     = visibilityGgxAnisotropic(nl, nv, dot(bA, v), dot(tA, v), dot(tA, l), dot(bA, l), alphaT, alphaB)
+                   * distributionGgxAnisotropic(nh, dot(tA, h), dot(bA, h), alphaT, alphaB);
+    vec3  specular = intensity * nl * lobe;
+#else
+    vec3 specular = intensity * nl * visibilityGgx(nl, nv, m.alphaRoughness) * distributionGgx(nh, m.alphaRoughness);
+#endif
+
+    vec3 metal      = metalFresnel * specular;
+    vec3 dielectric = mix(diffuse, specular, dielectricFresnel);
+#ifdef MATERIAL_IRIDESCENCE
+    vec3 filmMetal      = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, baseColor);
+    vec3 filmDielectric = evalIridescence(1.0, m.iridescenceIor, nv, m.iridescenceThickness, m.f0Dielectric);
+    metal      = mix(metal, specular * filmMetal, m.iridescenceFactor);
+    dielectric = mix(dielectric, rgbMix(diffuse, specular, filmDielectric), m.iridescenceFactor);
+#endif
+
+    vec3 color = mix(dielectric, metal, m.metallic);
+#ifdef MATERIAL_SHEEN
+    vec3  sheen      = intensity * nl * m.sheenColor * distributionCharlie(m.sheenRoughness, nh) * visibilitySheen(nl, nv, m.sheenRoughness);
+    float sheenTaken = maxComponent(m.sheenColor) * max(iblSheenAlbedo(nv, m.sheenRoughness), iblSheenAlbedo(nl, m.sheenRoughness));
+    color = sheen + color * (1.0 - sheenTaken);
+#endif
+#ifdef MATERIAL_CLEARCOAT
+    vec3  cn          = m.clearcoatNormal;
+    float cnl         = clamp(dot(cn, l), 0.0, 1.0);
+    float cnv         = clamp(dot(cn, v), 0.0, 1.0);
+    float cnh         = clamp(dot(cn, h), 0.0, 1.0);
+    float coatAlpha   = m.clearcoatRoughness * m.clearcoatRoughness;
+    vec3  coat        = intensity * cnl * vec3(visibilityGgx(cnl, cnv, coatAlpha) * distributionGgx(cnh, coatAlpha));
+    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, cnv);
+    color = mix(color, coat, m.clearcoatFactor * coatFresnel);
+#endif
+    return color;
+}
+
+// Light the surface emits toward `v`, under its clear coat.
+vec3 shadeEmission(MaterialInfo m, vec3 v)
+{
+#ifdef MATERIAL_CLEARCOAT
+    float coatFresnel = fresnelSchlick(m.clearcoatF0, 1.0, clamp(dot(m.clearcoatNormal, v), 0.0, 1.0));
+    return m.emissive * (1.0 - m.clearcoatFactor * coatFresnel);
+#else
+    return m.emissive;
+#endif
+}
+
+// Returns the radiance the surface sends toward the viewer at `s`, and its opacity in alpha.
+vec4 shadeSurface(Surface s)
+{
+    MaterialInfo m = evaluateMaterial(s);
+#ifdef MATERIAL_UNLIT
+    return m.baseColor;
+#else
+    vec3 v     = normalize(cameraPosition.xyz - s.position);
+    vec3 color = shadeEnvironment(m, s.position, v);
+    if (maxComponent(lightColor.rgb) > 0.0)
+        color += shadeLight(m, v, lightDirection.xyz, lightColor.rgb);
+#ifdef PRISM_LIGHTS
+    // The scene's punctual lights that reach the point, with their shadows (lights.glsl).
+    LightList lights = lightList(s.position, gl_FragCoord.xy);
+    for (uint i = 0u; i < lightListCount(lights); i++)
+    {
+        PunctualLight light   = lightListLight(lights, i);
+        vec3          toLight = lightPointToLight(light, s.position);
+        vec3          arrives = lightIntensity(light, toLight);
+        if (maxComponent(arrives) > 0.0)
+            color += shadeLight(m, v, toLight, arrives * lightShadow(light, s.position, m.ng, lights.viewDepth));
+    }
+#endif
+    color += shadeEmission(m, v);
+    return vec4(color, m.baseColor.a);
+#endif
+}

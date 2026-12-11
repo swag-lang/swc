@@ -53,7 +53,7 @@ using Core, Gui, Viewers
 // Attributes use their own namespace, raw source span, and qualified path in the Code outline.
 #test
 {
-    const Source = "<root xmlns='urn:elements' xmlns:p='urn:attrs' id='plain'>\r\n<child p:k \t= 'left&amp;right'/><child xmlns:p='urn:rebound' p:k='second'/></root>"
+    const Source    = "<root xmlns='urn:elements' xmlns:p='urn:attrs' id='plain'>\r\n<child p:k \t= 'left&amp;right'/><child xmlns:p='urn:rebound' p:k='second'/></root>"
     const Attribute = "p:k \t= 'left&amp;right'"
     let path = Testing.tempFilePath("scope-xml-attributes-", ".xml")
     defer discard catch File.delete(path)

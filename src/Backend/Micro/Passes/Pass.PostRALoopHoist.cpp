@@ -1482,14 +1482,14 @@ namespace
     // the register after their last call or potentially aliasing store.
     bool findLatchReloadRestore(const FrameRangeNormalizer& ranges, uint32_t& restoreBefore, const NaturalLoop& loop, const MicroPhysLiveness& liveness, const uint32_t loadIndex)
     {
-        const auto& cfg      = ranges.cfg;
-        const auto  refs     = cfg.instructionRefs();
-        const auto& storage  = *ranges.context.instructions;
-        const auto& operands = *ranges.context.operands;
-        const auto& conv     = ranges.conv;
-        const auto* load     = storage.ptr(refs[loadIndex])->ops(operands);
-        const auto  dst      = load[0].reg;
-        const auto  stack    = conv.stackPointer;
+        const auto&    cfg      = ranges.cfg;
+        const auto     refs     = cfg.instructionRefs();
+        const auto&    storage  = *ranges.context.instructions;
+        const auto&    operands = *ranges.context.operands;
+        const auto&    conv     = ranges.conv;
+        const auto*    load     = storage.ptr(refs[loadIndex])->ops(operands);
+        const auto     dst      = load[0].reg;
+        const auto     stack    = conv.stackPointer;
         const FrameRef slot{stack, load[3].valueU64, load[3].valueU64 + sizeof(uint64_t)};
         if (!ranges.isPrivateSpill(slot, loadIndex))
             return false;
@@ -1530,8 +1530,8 @@ namespace
             if (useDef.definesReg(dst) != useDef.isCall)
                 return false;
 
-            const auto& info = MicroInstr::info(inst->op);
-            bool needsRestore = useDef.isCall;
+            const auto& info         = MicroInstr::info(inst->op);
+            bool        needsRestore = useDef.isCall;
             if (!needsRestore && info.flags.has(MicroInstrFlagsE::WritesMemory))
             {
                 FrameRef written;
@@ -1556,8 +1556,8 @@ namespace
                 {
                     // Only defer a guarded call's restore past an aliasing store.
                     // The call must be on every path leading to that store.
-                    const uint32_t budget = MicroOptimizationLimits::PostRALoopHoist::K_MAX_LATCH_RELOAD_VISITS;
-                    const uint32_t first  = index - std::min(index - loop.bodyBegin, budget);
+                    const uint32_t budget      = MicroOptimizationLimits::PostRALoopHoist::K_MAX_LATCH_RELOAD_VISITS;
+                    const uint32_t first       = index - std::min(index - loop.bodyBegin, budget);
                     bool           guardedCall = false;
                     for (uint32_t before = index; before > first;)
                     {
@@ -1638,11 +1638,11 @@ namespace
     // register definition, call, or possibly overlapping write breaks it.
     bool frameHomeAgreesAtReturnTest(const FrameRangeNormalizer& ranges, const MicroPhysLiveness& liveness, const FrameRef& slot, const MicroReg reg, const uint32_t loadIndex, const uint32_t testIndex)
     {
-        const auto& cfg      = ranges.cfg;
-        const auto  refs     = cfg.instructionRefs();
-        const auto& operands = *ranges.context.operands;
-        const auto& storage  = *ranges.context.instructions;
-        const auto  depth    = ranges.entryStackOffset(loadIndex);
+        const auto&               cfg      = ranges.cfg;
+        const auto                refs     = cfg.instructionRefs();
+        const auto&               operands = *ranges.context.operands;
+        const auto&               storage  = *ranges.context.instructions;
+        const auto                depth    = ranges.entryStackOffset(loadIndex);
         FlatKeySet                seen;
         SmallVector<uint32_t, 16> pending;
         pending.push_back(testIndex);
@@ -1684,14 +1684,14 @@ namespace
     bool sinkReloadToReturnEdge(const NaturalLoop& loop, const FrameRangeNormalizer& ranges, const MicroPhysLiveness& liveness)
     {
         namespace Limits = MicroOptimizationLimits::PostRALoopHoist;
-        const auto& cfg = ranges.cfg;
+        const auto& cfg  = ranges.cfg;
         if (!cfg.addressTakenLabelIndices().empty() || ranges.context.spillFrameEntryLo >= ranges.context.spillFrameEntryHi)
             return false;
 
-        auto&       storage  = *ranges.context.instructions;
-        auto&       operands = *ranges.context.operands;
-        const auto  refs     = cfg.instructionRefs();
-        const auto  stack    = ranges.conv.stackPointer;
+        auto&      storage  = *ranges.context.instructions;
+        auto&      operands = *ranges.context.operands;
+        const auto refs     = cfg.instructionRefs();
+        const auto stack    = ranges.conv.stackPointer;
         for (uint32_t index = loop.bodyBegin; index + 1 < loop.bodyEnd; ++index)
         {
             if (!loop.inBody[index] || !loop.inBody[index + 1])
@@ -2290,8 +2290,8 @@ namespace
         if (!context.builder->hasLabelReferences())
             return false;
 
-        auto& storage  = *context.instructions;
-        auto& operands = *context.operands;
+        auto&      storage         = *context.instructions;
+        auto&      operands        = *context.operands;
         const auto isFrameSubtract = [&](const MicroInstr& inst) {
             if (inst.op != MicroInstrOpcode::OpBinaryRegMem)
                 return false;
@@ -2304,7 +2304,7 @@ namespace
         const auto& cfg = context.builder->controlFlowGraph();
         if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness() || !cfg.addressTakenLabelIndices().empty())
             return false;
-        const auto refs = cfg.instructionRefs();
+        const auto refs              = cfg.instructionRefs();
         const auto comesFromPrevious = [&](uint32_t index) {
             const auto& preds = cfg.predecessors(index);
             return preds.size() == 1 && preds.front() == index - 1;
@@ -2329,7 +2329,7 @@ namespace
             const auto* second = storage.ptr(refs[join + 1]);
             if (!isFrameSubtract(*second))
                 continue;
-            const auto* finalOps = second->ops(operands);
+            const auto*    finalOps = second->ops(operands);
             const MicroReg position = finalOps[0].reg;
             const auto*    load     = storage.ptr(refs[index - 2]);
             const auto*    compare  = storage.ptr(refs[index - 1]);
@@ -2393,18 +2393,18 @@ namespace
             // Both reads see the same slot along the taken edge because the
             // only intervening operations are the compare and the branch.
 
-            const std::array finalRead{finalOps[0], finalOps[1], finalOps[2], finalOps[3], finalOps[4]};
+            const std::array  finalRead{finalOps[0], finalOps[1], finalOps[2], finalOps[3], finalOps[4]};
             MicroInstrOperand subtract[4] = {cmpOps[0], cmpOps[1], cmpOps[2], {}};
             subtract[3].microOp           = MicroOp::Subtract;
             // The preceding dword subtraction zero-extended position, so
             // the dword LEA also restores the same full register on refill.
-            MicroInstrOperand recover[8]  = {};
-            recover[0].reg                = position;
-            recover[1].reg                = position;
-            recover[2].reg                = start;
-            recover[3].opBits             = MicroOpBits::B32;
-            recover[4].opBits             = MicroOpBits::B64;
-            recover[5].valueU64           = 1;
+            MicroInstrOperand recover[8] = {};
+            recover[0].reg               = position;
+            recover[1].reg               = position;
+            recover[2].reg               = start;
+            recover[3].opBits            = MicroOpBits::B32;
+            recover[4].opBits            = MicroOpBits::B64;
+            recover[5].valueU64          = 1;
             MicroInstr recovery;
             recovery.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
             recovery.numOperands = 8;

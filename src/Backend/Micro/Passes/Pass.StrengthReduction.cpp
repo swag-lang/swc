@@ -7,8 +7,8 @@
 #include "Backend/Micro/MicroPassHelpers.h"
 #include "Backend/Micro/MicroSsaState.h"
 #include "Support/Math/ApInt.h"
-#include "Support/Math/Helpers.h"
 #include "Support/Math/DivisionMagic.h"
+#include "Support/Math/Helpers.h"
 #include "Support/Report/Assert.h"
 
 // Pre-RA strength reduction on virtual registers.

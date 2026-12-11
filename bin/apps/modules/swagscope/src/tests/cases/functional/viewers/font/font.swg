@@ -205,9 +205,12 @@ private func captureFontFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Typeface.viewerPlugin(), ref host.root, path, commandParent: ref host.root,
+    var result = openTestViewer(Typeface.viewerPlugin(),
+                                ref host.root,
+                                path,
+                                commandParent: ref host.root,
                                 services: {reportFailureDiagnostic: ref captureFontFailureDiagnostic})
-    let view   = assume cast(*Typeface.Panel, result.view)
+    let view = assume cast(*Typeface.Panel, result.view)
     var failure: FontFailureCapture
     view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)

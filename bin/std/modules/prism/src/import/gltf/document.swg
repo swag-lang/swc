@@ -11,6 +11,10 @@ const TrianglesMode = 4_u32
 // a fixed attribute budget, and no published sample uses more than two sets.
 const MaxTexCoordSets = 4_u32
 
+// Joint influence sets the importer reads, `JOINTS_0` and `WEIGHTS_0` to `JOINTS_3` and
+// `WEIGHTS_3`: sixteen joints per vertex.
+const MaxInfluenceSets = 4_u32
+
 // Marks an extension object that has no property of its own, such as `KHR_materials_unlit`:
 // the decoder reads it field by field and then records that it was present.
 struct PresenceEntry
@@ -20,10 +24,11 @@ struct PresenceEntry
 
 impl Serialization.ISerialize for PresenceEntry
 {
-    mtd impl read(_: Serialization.IDecoder)->bool => false
-    mtd impl write(_: Serialization.IEncoder)->bool => false
-    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool => false
+    mtd impl read(_: Serialization.IDecoder)->bool                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool        => false
     mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool => false
+
     mtd impl postRead(_: maybe *void, _: Serialization.IDecoder)
     {
         .present = true
@@ -80,6 +85,8 @@ struct NodeEntry
     children:    Array!{u32}
     mesh:        u32 = Missing
     camera:      u32 = Missing
+    skin:        u32 = Missing
+    weights:     Array!{f32}
     translation: Array!{f32}
     rotation:    Array!{f32}
     scale:       Array!{f32}
@@ -106,6 +113,22 @@ struct Attributes
     texCoord3: u32 = Missing
     #[Serialization.Key("COLOR_0")]
     color0: u32 = Missing
+    #[Serialization.Key("JOINTS_0")]
+    joints0: u32 = Missing
+    #[Serialization.Key("JOINTS_1")]
+    joints1: u32 = Missing
+    #[Serialization.Key("JOINTS_2")]
+    joints2: u32 = Missing
+    #[Serialization.Key("JOINTS_3")]
+    joints3: u32 = Missing
+    #[Serialization.Key("WEIGHTS_0")]
+    weights0: u32 = Missing
+    #[Serialization.Key("WEIGHTS_1")]
+    weights1: u32 = Missing
+    #[Serialization.Key("WEIGHTS_2")]
+    weights2: u32 = Missing
+    #[Serialization.Key("WEIGHTS_3")]
+    weights3: u32 = Missing
 }
 
 impl Attributes
@@ -121,6 +144,29 @@ impl Attributes
         default: return .texCoord3
         }
     }
+
+    // Returns the accessors of joint influence set `set`, below `MaxInfluenceSets`.
+    mtd const influences(set: u32)->{joints: u32, weights: u32}
+    {
+        switch set
+        {
+        case 0:  return {.joints0, .weights0}
+        case 1:  return {.joints1, .weights1}
+        case 2:  return {.joints2, .weights2}
+        default: return {.joints3, .weights3}
+        }
+    }
+}
+
+// The attributes one morph target offsets.
+struct TargetAttributes
+{
+    #[Serialization.Key("POSITION")]
+    position: u32 = Missing
+    #[Serialization.Key("NORMAL")]
+    normal: u32 = Missing
+    #[Serialization.Key("TANGENT")]
+    tangent: u32 = Missing
 }
 
 struct VariantMappingEntry
@@ -152,6 +198,7 @@ struct PrimitiveEntry
     indices:    u32 = Missing
     material:   u32 = Missing
     mode:       u32 = TrianglesMode
+    targets:    Array!{TargetAttributes}
     extensions: PrimitiveExtensions
 }
 
@@ -159,6 +206,41 @@ struct MeshEntry
 {
     name:       String
     primitives: Array!{PrimitiveEntry}
+    weights:    Array!{f32}
+}
+
+struct SkinEntry
+{
+    name:                String
+    joints:              Array!{u32}
+    inverseBindMatrices: u32 = Missing
+    skeleton:            u32 = Missing
+}
+
+struct ChannelTargetEntry
+{
+    node: u32 = Missing
+    path: String
+}
+
+struct ChannelEntry
+{
+    sampler: u32 = Missing
+    target:  ChannelTargetEntry
+}
+
+struct AnimationSamplerEntry
+{
+    input:         u32 = Missing
+    output:        u32 = Missing
+    interpolation: String
+}
+
+struct AnimationEntry
+{
+    name:     String
+    channels: Array!{ChannelEntry}
+    samplers: Array!{AnimationSamplerEntry}
 }
 
 struct SparseIndices
@@ -498,5 +580,7 @@ struct Document
     images:             Array!{ImageEntry}
     samplers:           Array!{SamplerEntry}
     cameras:            Array!{CameraEntry}
+    skins:              Array!{SkinEntry}
+    animations:         Array!{AnimationEntry}
     extensions:         DocumentExtensions
 }

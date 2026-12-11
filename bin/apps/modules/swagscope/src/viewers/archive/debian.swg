@@ -88,7 +88,7 @@ private func readDebianVersion(file: *File.FileStream, offset, length: u64)->Str
 // Reads only AR metadata and the short version marker. Member payloads stay in the source.
 func loadDebianPackage(fileName: string)->Zip fail
 {
-    var file = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+    var file     = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
     let revision = try file.version()
     let fileSize = try file.size()
     var magic: [8] u8
@@ -98,9 +98,9 @@ func loadDebianPackage(fileName: string)->Zip fail
     }
 
     var result: #returntype
-    result.sourceVersion = revision
+    result.sourceVersion  = revision
     result.compressedSize = fileSize
-    var at = cast(u64, magic.count)
+    var at       = cast(u64, magic.count)
     var required = 0_u32
     while at < fileSize
     {
@@ -115,15 +115,17 @@ func loadDebianPackage(fileName: string)->Zip fail
         }
 
         var header: [DebianHeaderSize] u8
-        if DebianHeaderSize > fileSize - at or not try file.readExactAt(at, header) or
-           header[58] != '`' or header[59] != '\n'
+        if DebianHeaderSize > fileSize - at or
+           not try file.readExactAt(at, header) or
+           header[58] != '`' or
+           header[59] != '\n'
         {
             fail Errors.InvalidFormatError{texts().err_DebianHeader}
         }
 
-        let name = try debianMemberName(header[until 16])
-        let size = try debianNumber(header[48 until 58], 10)
-        let dataAt = at + DebianHeaderSize
+        let name    = try debianMemberName(header[until 16])
+        let size    = try debianNumber(header[48 until 58], 10)
+        let dataAt  = at + DebianHeaderSize
         let padding = size & 1
         if size + padding > fileSize - dataAt
         {
@@ -141,12 +143,16 @@ func loadDebianPackage(fileName: string)->Zip fail
         {
             required += 1
         }
-        else if name == "debian-binary" or control or data or required == 0 or (required < 3 and name[0] != '_')
+        else if name == "debian-binary" or
+                control or
+                data or
+                required == 0 or
+                (required < 3 and name[0] != '_')
         {
             fail Errors.InvalidFormatError{texts().err_DebianMembers}
         }
 
-        let mode = catch debianNumber(header[40 until 48], 8) orelse Swag.U64.Max
+        let mode    = catch debianNumber(header[40 until 48], 8) orelse Swag.U64.Max
         let seconds = catch debianNumber(header[16 until 28], 10) orelse Swag.U64.Max
         var entry: ZipEntry
         entry.path             = name
@@ -190,15 +196,14 @@ func loadDebianPackage(fileName: string)->Zip fail
 }
 
 // Copies one member's stored bytes into memory after checking the same source revision.
-func loadDebianMember(fileName: string, entry: *const ZipEntry, range: maybe *MemberRange,
-                      expected: File.Version)->Array!{u8} fail
+func loadDebianMember(fileName: string, entry: *const ZipEntry, range: maybe *MemberRange, expected: File.Version)->Array!{u8} fail
 {
     if range
     {
         deref range = {}
     }
 
-    var file = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
+    var file     = try File.open(fileName, .Open, .Read, .ReadWrite | .Delete)
     let revision = try file.version()
     if not entry.sourceVersion.sameVersion(revision) or (expected.sameFile(expected) and not expected.sameVersion(revision))
     {

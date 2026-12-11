@@ -28,9 +28,9 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     graph.begin()
@@ -40,7 +40,7 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
     var draw    = LoggedPass{color}
     var orphan  = LoggedPass{unused}
     var present = LoggedPass{output}
-    let first = graph.addPass("draw")
+    let first   = graph.addPass("draw")
     graph.write(first, color)
     let second = graph.addPass("orphan")
     graph.write(second, unused)
@@ -58,10 +58,10 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
 
     // Reading before any write fails without running anything.
     graph.begin()
-    let early = graph.createTarget("early", transient())
-    let shown = graph.importTarget("display", display)
+    let early  = graph.createTarget("early", transient())
+    let shown  = graph.importTarget("display", display)
     var reader = LoggedPass{shown}
-    let pass = graph.addPass("reader")
+    let pass   = graph.addPass("reader")
     graph.read(pass, early)
     graph.write(pass, shown)
     let alone: [1] IRenderPass = [ref reader]
@@ -125,20 +125,20 @@ impl IRenderPass for NotedPass
 #test
 {
     var device: RecordingDevice
-    let gpu: IDevice = ref device
-    let display = expect gpu.createTarget({width: 4, height: 4})
-    var graph: RenderGraph
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var graph:  RenderGraph
     defer graph.release(gpu)
 
     // A chain of four passes through three transient targets of `width`.
     func chain(graph: *RenderGraph, gpu: IDevice, display: TargetHandle, width: u32)
     {
         graph.begin()
-        let a = graph.createTarget("a", transient(width))
-        let b = graph.createTarget("b", transient(width))
-        let c = graph.createTarget("c", transient(width))
-        let d = graph.importTarget("display", display)
-        var passes: [4] LoggedPass = [{a}, {b}, {c}, {d}]
+        let a                            = graph.createTarget("a", transient(width))
+        let b                            = graph.createTarget("b", transient(width))
+        let c                            = graph.createTarget("c", transient(width))
+        let d                            = graph.importTarget("display", display)
+        var passes:    [4] LoggedPass    = [{a}, {b}, {c}, {d}]
         let resources: [4] GraphResource = [a, b, c, d]
         for index in 4
         {

@@ -426,10 +426,11 @@ impl ImageReader
         let sourceByte = (source >> Shift) & 255_u32
         let behindByte = (behind >> Shift) & 255_u32
         let numerator  = sourceByte * sourceWeight + behindByte * behindWeight + bias
+
         // The rounded numerator is below 2^24 and at most 255.5 times
         // the divisor, so its product with the Q24 reciprocal fits in a dword.
-        let estimate   = (numerator * reciprocal) >> 24
-        let residual   = numerator - estimate * divisor
+        let estimate = (numerator * reciprocal) >> 24
+        let residual = numerator - estimate * divisor
         return (estimate - (residual >= divisor)) << Shift
     }
 
@@ -448,6 +449,7 @@ impl ImageReader
         let reciprocal = cast(U32x4, [ReciprocalScale / lanes[0], ReciprocalScale / lanes[1],
                                       ReciprocalScale / lanes[2], ReciprocalScale / lanes[3]])
         let bias = alpha >> 1
+
         // The input to the multiply is at most 65,152, within the exact range of division by 255.
         let roundedAlpha = ((alpha + 127_u32) * 0x8081_u32) >> 23
         return blendRgba8Divide!{0}(source, behind, sourceWeight, behindWeight, divisor, reciprocal, bias) |
@@ -937,7 +939,7 @@ public impl ImageReader
     // BC4U/ATI1 and BC5U/ATI2, and DXGI 71/72 (BC1), 74/75 (BC2), 77/78 (BC3), 80 (BC4),
     // 83 (BC5), and 98/99 (BC7) are exposed; 72, 75, 78, and 99 are sRGB variants. KTX2 exposes
     // BC1 through BC5 and BC7 levels, including Zstandard/ZLIB supercompression and available sRGB
-    // variants. Other formats, unsupported KTX2 supercompression, or ordinary image containers
+    // variants, and transcodes BasisLZ (ETC1S) images to BC7. Other formats, unsupported KTX2 supercompression, or ordinary image containers
     // fail with [[Core.Errors.UnsupportedFormatError]].
     // KTX2 BC1 RGB/RGBA variants and DDS DXT1 alpha declarations are retained, along with alpha
     // association metadata. The payload allocation is checked against [[Pixel.DecodeOptions.maxRetainedBytes]].

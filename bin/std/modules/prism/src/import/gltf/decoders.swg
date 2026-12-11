@@ -18,8 +18,10 @@ decoder only turns those bytes into plain data. Three families exist, one interf
 [[Prism.Gltf.registerDecoder]] registers a type under every family it implements. A file that
 requires an extension then imports when a decoder for it is registered, and fails otherwise. An
 optional extension without a decoder is listed in [[Prism.Scene.ignoredExtensions]] and its
-fallback data is read. `EXT_texture_webp` and `MSFT_texture_dds` are decoded by
-[[Pixel.Image.decode]] when no decoder is registered for them.
+fallback data is read. Some extensions are read without a registered decoder: both meshopt
+extensions by [[Prism.Meshopt.decode]], `KHR_draco_mesh_compression` by
+[[Prism.Draco.GltfDecoder]], and `KHR_texture_basisu`, `EXT_texture_webp` and
+`MSFT_texture_dds` by [[Pixel.Image.decode]]. A registered decoder replaces the built-in one.
 
 Decoders are called with no instance behind them, from the thread that imports, so they must not
 read their own state. Registration updates a shared registry and is not synchronized with a
@@ -132,11 +134,29 @@ func unregisterDecoder(type: *const Swag.TypeInfoStruct)
 
 // The extensions whose JSON the importer reads for each decoder family.
 internal const BufferViewExtensionNames: [2] string = ["EXT_meshopt_compression", "KHR_meshopt_compression"]
-internal const ImageExtensionNames: [4] string      = ["KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif", "MSFT_texture_dds"]
-internal const PrimitiveExtensionNames: [1] string  = ["KHR_draco_mesh_compression"]
+internal const ImageExtensionNames:      [4] string = ["KHR_texture_basisu", "EXT_texture_webp", "EXT_texture_avif", "MSFT_texture_dds"]
+internal const PrimitiveExtensionNames:  [1] string = ["KHR_draco_mesh_compression"]
 
 // Image source extensions that [[Pixel.Image.decode]] reads without a registered decoder.
-internal const BuiltinImageExtensionNames: [2] string = ["EXT_texture_webp", "MSFT_texture_dds"]
+internal const BuiltinImageExtensionNames: [3] string = ["KHR_texture_basisu", "EXT_texture_webp", "MSFT_texture_dds"]
+
+// Decodes both meshopt extensions with [[Prism.Meshopt.decode]] when no decoder is registered;
+// the EXT bitstream is the version 0 subset of the KHR one.
+internal struct MeshoptViewDecoder {}
+
+internal impl IBufferViewDecoder for MeshoptViewDecoder
+{
+    mtd impl extension()->string => "KHR_meshopt_compression"
+
+    mtd impl decodeView(source: [..] const u8, view: CompressedView)->Array!{u8} fail
+    {
+        let encoding = Meshopt.Encoding{mode: try Meshopt.parseMode(view.mode),
+                                        filter: try Meshopt.parseFilter(view.filter),
+                                        count: view.count,
+                                        byteStride: view.byteStride}
+        return try Meshopt.decode(source, encoding)
+    }
+}
 
 internal struct DecoderEntry
 {
@@ -222,6 +242,11 @@ internal impl DecoderRegistry
             return Swag.makeInterface(null, type, IBufferViewDecoder)
         }
 
+        if Slice.contains(BufferViewExtensionNames, extension)
+        {
+            return Swag.makeInterface(null, #typeof(MeshoptViewDecoder), IBufferViewDecoder)
+        }
+
         return null
     }
 
@@ -242,6 +267,11 @@ internal impl DecoderRegistry
             return Swag.makeInterface(null, type, IPrimitiveDecoder)
         }
 
+        if Slice.contains(PrimitiveExtensionNames, extension)
+        {
+            return Swag.makeInterface(null, #typeof(Draco.GltfDecoder), IPrimitiveDecoder)
+        }
+
         return null
     }
 
@@ -251,6 +281,8 @@ internal impl DecoderRegistry
         return find(bufferViews, extension) != null or
                find(images, extension) != null or
                find(primitives, extension) != null or
+               Slice.contains(BufferViewExtensionNames, extension) or
+               Slice.contains(PrimitiveExtensionNames, extension) or
                Slice.contains(BuiltinImageExtensionNames, extension)
     }
 }

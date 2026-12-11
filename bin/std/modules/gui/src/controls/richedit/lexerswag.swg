@@ -159,7 +159,8 @@ impl IRichEditLexer for RichEditLexerSwag
             "Swag.require", "Swag.check", "Swag.panic", "Swag.safetyPanic", "Swag.init", "Swag.drop",
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
             "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
-            "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules", "Swag.globalsToDrop"])
+            "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules", "Swag.globalsToDrop",
+            "Swag.vecDotAddPairs"])
 
         .addWords(.Builtin, [
             "Swag.byteSwap", "Swag.countOnes", "Swag.trailingZeros", "Swag.leadingZeros", "Swag.rol",

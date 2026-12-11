@@ -21,20 +21,26 @@ struct LightView
     }
 }
 
-// Constants of the `Lights` uniform block of [[Prism.LightGrid.glslSource]], in std140 layout.
-struct LightUniforms
+// The first texels of the light data: what the shaders need before any light.
+internal struct LightHeader
 {
-    public
-    {
-        viewDepth:     Vector4          // Dotted with a world point and one, gives its distance along the view axis.
-        clusterScale:  Vector4          // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
-        clusterCounts: [4] u32          // Tiles across, tiles down, slices, directional lights.
-        sections:      [4] u32          // First texel of the shadow views, the clusters and the light indices, then the light count.
-        directional:   [16] u32         // Per directional light: light index, first shadow view, cascade count, unused.
-        cascadeSplits: [16] f32         // Per directional light, four by four: the far view depth of each cascade.
-        shadowAtlas:   Vector4          // One over the atlas size, the atlas size, the PCF radius in texels, unused.
-    }
+    viewDepth:     Vector4          // Dotted with a world point and one, gives its distance along the view axis.
+    clusterScale:  Vector4          // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
+    clusterCounts: [4] u32          // Tiles across, tiles down, slices, directional lights.
+    sections:      [4] u32          // First texel of the lights, the shadow views, the clusters and the light indices.
+    directional:   [16] u32         // Per directional light: light index, first shadow view, cascade count, unused.
+    cascadeSplits: [16] f32         // Per directional light, four by four: the far view depth of each cascade.
+    shadowAtlas:   Vector4          // One over the atlas size, the atlas size, the PCF radius in texels, unused.
 }
+
+// Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.
+internal struct LightConstants
+{
+    lightData: u32      // Index of the light data in the buffer table.
+    unused:    [3] u32
+}
+
+#assert(#sizeof(LightConstants) == LightGrid.PushConstantBytes)
 
 // One light as the shaders read it: four texels of four words.
 internal struct GpuLight
@@ -88,14 +94,14 @@ internal struct LightSlice
 // for them: bounding in chunks of lights, then one job per slice, each writing only its own
 // lists, then a join into the upload order. The result does not depend on the scheduling.
 //
-// [[Prism.LightGrid.upload]] copies the lights, the shadow views, the cluster table and the index
-// list into one `Texels` buffer of the device; shaders read it through
-// [[Prism.LightGrid.glslSource]]. On OpenGL 3.3 the buffer is a buffer texture; a backend with
-// storage buffers and compute shaders builds the same lists on the GPU, and the CPU build stays
-// as its fallback and its reference.
+// [[Prism.LightGrid.upload]] copies a header, the lights, the shadow views, the cluster table and
+// the index list into one storage buffer of the device, an array of texels of four 32-bit words
+// that shaders index through [[Prism.LightGrid.glslSource]]. A compute pass can build the same
+// lists on the GPU into the same layout; the CPU build stays as its fallback and its reference.
+// The shadow atlas is a depth texture read through a comparison sampler.
 //
-// The grid owns a buffer and a texture of the device it uploads to; release them with
-// [[Prism.LightGrid.release]] before the device goes.
+// The grid owns a buffer, its descriptor, a texture and a sampler of the device it uploads to;
+// release them with [[Prism.LightGrid.release]] before the device goes.
 #[Swag.NoCopy]
 struct LightGrid
 {
@@ -116,12 +122,13 @@ struct LightGrid
     clusters:    Array!{u32}             // Per cluster: first index and count.
     indices:     Array!{u32}             // Light indices of every cluster, in cluster order.
     shadowViews: Array!{GpuShadowView}
-    uniforms:    LightUniforms
+    header:      LightHeader
     jobs:        Threading.TaskGraph
     parallelAt:  u64 = ParallelLights    // Local lights from which the build runs as jobs.
 
     // Device copy.
-    buffer:      BufferHandle
+    buffer:      BufferHandle            // Upload memory the shaders read as a storage buffer.
+    descriptor:  Descriptor              // Entry of `buffer` in the buffer table.
     capacity:    u64                     // Bytes of `buffer`.
     staging:     Array!{u32}             // Words uploaded to `buffer`.
     emptyAtlas:  TextureHandle           // One texel at the far depth, bound when no atlas is given.
@@ -150,35 +157,39 @@ impl LightGrid
     const BoundChunk     = 2048_u64
     const ParallelLights = 2048_u64
 
-    // Name of the uniform block [[Prism.LightGrid.glslSource]] declares, filled with [[Prism.LightUniforms]].
-    const UniformBlockName = "Lights"
+    // Texels of the header that starts the light data.
+    internal const HeaderTexels = cast(u32, #sizeof(LightHeader) / 16)
 
-    // Names of the samplers [[Prism.LightGrid.glslSource]] declares, in the unit order of [[Prism.LightGrid.bind]]:
-    // the light buffer, then the shadow atlas.
-    const SamplerNames: [2] string = ["lightData", "lightShadowAtlas"]
+    // Bytes of the push constants [[Prism.LightGrid.bind]] sets: the index of the light data,
+    // padded to a texel.
+    const PushConstantBytes = 16_u32
+
+    // Descriptor slot of the light data, for a pipeline that reads it on a device without
+    // bindless tables.
+    const DescriptorSlots: [1] DescriptorSlot = [{name: "LightData", kind: .Buffer, offset: 0}]
+
+    // Name of the shadow atlas sampler [[Prism.LightGrid.glslSource]] declares.
+    const SamplerName = "lightShadowAtlas"
 
     private const LightsSource = #include("shaders/lights.glsl")
 
-    // Returns the GLSL functions that light a surface with the lights of the grid.
+    // Returns the GLSL functions that read the lights of the grid at a surface point.
     //
-    // The source declares the uniform block [[Prism.LightGrid.UniformBlockName]] and the samplers
-    // [[Prism.LightGrid.SamplerNames]]. It does not depend on the pass that includes it: a forward
-    // pass, a transparent pass, or a compute pass resolving a visibility buffer gives each
-    // function the world position, the pixel and the surface. It follows the punctual lights of
-    // the Khronos glTF Sample Viewer:
-    // - `lightCluster(pixel, worldPosition)` is the cluster of a point seen at `pixel`;
-    // - `lightRecord(index)` reads one light, and `lightIntensity(light, pointToLight)` its
-    //   illuminance with the KHR_lights_punctual range and cone falloff;
+    // The source does not depend on the pass that includes it: a forward pass, a transparent
+    // pass, or a compute pass resolving a visibility buffer gives each function the world
+    // position and the pixel. It follows the punctual lights of the Khronos glTF Sample Viewer:
+    // - `lightList(worldPosition, pixel)` lists the lights reaching a point: the directional
+    //   lights, then the lights of its cluster; `lightListLight(list, i)` reads one;
+    // - `lightPointToLight(light, worldPosition)` and `lightIntensity(light, pointToLight)` give
+    //   the direction and the illuminance, with the KHR_lights_punctual range and cone falloff;
     // - `lightShadow(light, worldPosition, normal, viewDepth)` is the fraction of the light that
-    //   reaches the point, from the shadow atlas, one without a shadow;
-    // - `lightsMetallicRoughness(worldPosition, pixel, n, v, baseColor, metallic, roughness,
-    //   f0Dielectric, specularWeight)` sums the radiance every light of the cluster and every
-    //   directional light reflects toward `v` from the glTF metallic-roughness material.
+    //   reaches the point, from the shadow atlas, one without a shadow.
     //
-    // Insert it after the `#version` line of a GLSL 3.30 or later stage. It reads the light data
-    // through `lightTexel(index)`: a `usamplerBuffer` by default, a storage buffer when the stage
-    // defines `PRISM_STORAGE_BUFFERS`. Define `PRISM_LAYOUT(set, binding)` to give the blocks
-    // explicit bindings.
+    // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
+    // from the storage buffer [[Prism.LightGrid.DescriptorSlots]] names, indexed by the push
+    // constants of [[Prism.LightGrid.bind]], and the atlas through the sampler
+    // [[Prism.LightGrid.SamplerName]]. GLSL 4.50 indexes the bindless buffer table instead; an
+    // OpenGL stage below 4.30 needs `GL_ARB_shader_storage_buffer_object`.
     func glslSource()->string => cast(string, LightsSource)
 
     mtd opDrop()
@@ -224,7 +235,7 @@ impl LightGrid
         }
 
         .joinSlices()
-        .fillUniforms()
+        .fillHeader()
     }
 
     // Returns the number of lights of the last build, directional lights included.
@@ -250,19 +261,17 @@ impl LightGrid
     }
 
     // Copies the result of the last build to `device`, growing the buffer when it is too small.
+    //
+    // The buffer lives in upload memory and is written in place: a device that keeps frames in
+    // flight must not still be reading the previous frame's copy.
     mtd upload(device: IDevice) fail
     {
-        if not .emptyAtlas.isValid()
-        {
-            let far: [1] f32 = [1]
-            .emptyAtlas = try device.createTexture({width: 1, height: 1, format: .Depth32Float, mipmaps: false},
-                                                  Swag.makeSlice(cast([*] const u8, far.buffer), 4))
-            .compare    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None, compare: .LessEqual})
-        }
+        try .prepare(device)
 
-        // Sections, each a whole number of texels: lights, shadow views, clusters, indices.
+        // Sections, each a whole number of texels: header, lights, shadow views, clusters, indices.
         .fillSections()
         .staging.clear()
+        .staging.add(Swag.makeSlice(cast([*] const u32, ref .header), cast(u64, HeaderTexels) * 4))
         for light in .gpuLights
         {
             .staging.add(light.words)
@@ -275,7 +284,7 @@ impl LightGrid
 
         .staging.add(.clusters.toSlice())
         .staging.add(.indices.toSlice())
-        while .staging.count % 4 != 0 or .staging.isEmpty()
+        while .staging.count % 4 != 0
         {
             .staging.add(0)
         }
@@ -283,40 +292,69 @@ impl LightGrid
         let bytes = .staging.count * 4
         if bytes > .capacity
         {
-            device.destroyBuffer(.buffer)
-            .buffer   = {}
-            .capacity = (bytes + bytes / 2 + 15) & ~15_u64
-            let used  = .staging.count
-            .staging.resize(.capacity / 4)
-            .buffer = try device.createBuffer(.Texels, Swag.makeSlice(cast([*] const u8, .staging.buffer), .capacity))
-            .staging.resize(used)
+            .releaseBuffer(device)
+            let capacity = (bytes + bytes / 2 + 15) & ~15_u64
+            .buffer     = try device.createBuffer(BufferDesc{size: capacity, usage: .Storage, memory: .Upload}, [])
+            .capacity   = capacity
+            .descriptor = try device.createBufferDescriptor(.buffer, 0, capacity)
+        }
+
+        var mapped = try device.mapBuffer(.buffer)
+        Memory.copy(mapped.buffer, .staging.toSlice().buffer, bytes)
+        try device.flushBuffer(.buffer, 0, bytes)
+    }
+
+    // Creates on `device` what the grid binds besides its data: the comparison sampler of the
+    // shadow atlas, and the atlas bound when there is none. [[Prism.LightGrid.upload]] does it
+    // first when it was not done.
+    mtd prepare(device: IDevice) fail
+    {
+        if .emptyAtlas.isValid()
+        {
             return
         }
 
-        try device.writeBuffer(.buffer, 0, Swag.makeSlice(cast([*] const u8, .staging.buffer), bytes))
+        let far: [1] f32 = [1]
+        .emptyAtlas = try device.createTexture({width: 1, height: 1, format: .Depth32Float, mipmaps: false},
+                                              Swag.makeSlice(cast([*] const u8, far.buffer), 4))
+        .compare    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None, compare: true})
     }
 
-    // Binds the uploaded grid to following draws: the light buffer and the shadow atlas to texture
-    // units `firstUnit` and `firstUnit + 1`, and the uniforms to block `binding`.
+    // Binds the uploaded grid to the following draws: the light data through the push constants,
+    // and the shadow atlas to texture unit `atlasUnit` with its comparison sampler.
     //
-    // The pipeline lists [[Prism.LightGrid.SamplerNames]] at those units and
-    // [[Prism.LightGrid.UniformBlockName]] at that binding.
-    mtd const bind(commands: *CommandList, firstUnit, binding: u32)
+    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants,
+    // the slots [[Prism.LightGrid.DescriptorSlots]], and [[Prism.LightGrid.SamplerName]] at unit
+    // `atlasUnit`.
+    mtd const bind(commands: *CommandList, atlasUnit: u32)
     {
-        commands.setBuffer(firstUnit, .buffer)
-        commands.setTexture(firstUnit + 1, .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas, .compare)
-        commands.setUniforms(binding, .uniforms)
+        commands.setPushConstants(LightConstants{lightData: .descriptor.index})
+        commands.setTexture(atlasUnit, .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas, .compare)
     }
 
     // Releases the copy the grid uploaded to `device`.
     mtd release(device: IDevice)
     {
-        device.destroyBuffer(.buffer)
+        .releaseBuffer(device)
         device.destroyTexture(.emptyAtlas)
         device.destroySampler(.compare)
-        .buffer     = {}
         .emptyAtlas = {}
         .compare    = {}
+    }
+}
+
+private impl LightGrid
+{
+    mtd releaseBuffer(device: IDevice)
+    {
+        if .descriptor.isValid()
+        {
+            device.destroyDescriptor(.descriptor)
+        }
+
+        device.destroyBuffer(.buffer)
+        .descriptor = {}
+        .buffer     = {}
         .capacity   = 0
     }
 }
@@ -605,18 +643,18 @@ internal impl LightGrid
     // build move the clusters and the indices.
     mtd fillSections()
     {
-        let shadowFirst  = cast(u32, .gpuLights.count * 4)
+        let shadowFirst  = HeaderTexels + cast(u32, .gpuLights.count * 4)
         let clusterFirst = shadowFirst + cast(u32, .shadowViews.count * 6)
         let indexFirst   = clusterFirst + (cast(u32, .clusters.count) + 3) / 4
-        .uniforms.sections = [shadowFirst, clusterFirst, indexFirst, cast(u32, .gpuLights.count)]
+        .header.sections = [HeaderTexels, shadowFirst, clusterFirst, indexFirst]
     }
 
-    // Fills the uniforms of the grid.
-    mtd fillUniforms()
+    // Fills the header of the light data.
+    mtd fillHeader()
     {
         let m     = .view.view.m
         let range = Math.log(.view.farPlane / .view.nearPlane)
-        with ref .uniforms
+        with ref .header
         {
             .viewDepth     = {-m[0, 2], -m[1, 2], -m[2, 2], -m[3, 2]}
             .clusterScale  = {cast(f32, TilesX) / me.view.width,
@@ -629,7 +667,7 @@ internal impl LightGrid
         .fillSections()
         for light, index in .directional
         {
-            .uniforms.directional[index * 4] = light
+            .header.directional[index * 4] = light
             .gpuLights[light].words[15]      = cast(u32, index)
         }
     }

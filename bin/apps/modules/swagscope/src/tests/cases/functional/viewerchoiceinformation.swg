@@ -20,7 +20,8 @@ using Core, Gui, Gui.Testing
     window.toggleInformation()
     let detected = window.infoSheet.text()
     Swag.require(Utf8.contains(detected, "Viewer\nPDF") and
-                 Utf8.contains(detected, "Detection\nFile contents"), detected)
+                 Utf8.contains(detected, "Detection\nFile contents"),
+                 detected)
 
     for choice, index in window.choices where choice.key == "hex"
     {
@@ -34,7 +35,8 @@ using Core, Gui, Gui.Testing
     assertContentFits(window.infoSheet)
     let fallback = window.infoSheet.text()
     Swag.require(Utf8.contains(fallback, "Viewer\nHexadecimal") and
-                 Utf8.contains(fallback, "Detection\nAvailable for any file"), fallback)
+                 Utf8.contains(fallback, "Detection\nAvailable for any file"),
+                 fallback)
 
     expect host.app.setLanguage("fr")
     defer discard catch host.app.setLanguage(ReferenceLanguage)

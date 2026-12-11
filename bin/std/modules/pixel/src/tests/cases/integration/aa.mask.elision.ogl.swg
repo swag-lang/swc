@@ -117,7 +117,7 @@ private func hashAaImage(image: *const Image)->u64 => Hash.Crc64.compute(image.p
 #[Swag.TestTag("integration.renderer.opengl")]
 #test
 {
-    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     var ogl: RenderOgl
     ogl.setOffscreen()
     let gpu: IRenderer = ref ogl

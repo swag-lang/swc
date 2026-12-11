@@ -45,7 +45,7 @@ func textViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory()
         host.setup(800, 520)
         defer host.shutdown()
         let result = openTestViewer(PlainText.viewerPlugin(), ref host.root, fileName)
-        let view = assume cast(*PlainText.Panel, result.view)
+        let view   = assume cast(*PlainText.Panel, result.view)
         completeTextReads(ref host, view)
         let wasMarked = view.blanks
         if wasMarked
@@ -63,7 +63,7 @@ func textViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory()
         host.keyPress(.A, .Control)
         host.keyPress(.C, .Control)
         let selected = String.from(view.editor.selectedText())
-        let copied = String.from(Clipboard.getString())
+        let copied   = String.from(Clipboard.getString())
         Swag.require(selected == "first\n\nlast" and copied == selected)
 
         view.toggleBlanks()

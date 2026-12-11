@@ -7,7 +7,7 @@ func exactlyUpdated(left, right: WideWords, index, value: u32, expected: WideWor
 {
     var computed = left + right
     computed[index & 7] = value
-    return Swag.vecReduceAnd(computed == expected) == 0xffffffff
+    return Swag.vecReduceAnd(computed == expected) == 0xFFFFFFFF
 }
 
 #[Swag.NoInline]
@@ -20,7 +20,7 @@ func exactlyGuarded(left, right: WideWords, index, value: u32, expected: WideWor
 
     var computed = left + right
     computed[index] = value
-    return Swag.vecReduceAnd(computed == expected) == 0xffffffff
+    return Swag.vecReduceAnd(computed == expected) == 0xFFFFFFFF
 }
 
 #[Swag.NoInline]
@@ -29,7 +29,7 @@ func overlappingUpdate(left, right: WideWords, index, value: u32, expected: Wide
     var computed = left + right
     computed[index & 7] = value
     let observed = computed[3]
-    return Swag.vecReduceAnd(computed == expected) == 0xffffffff and observed == expected[3]
+    return Swag.vecReduceAnd(computed == expected) == 0xFFFFFFFF and observed == expected[3]
 }
 
 #[Swag.NoInline]
@@ -44,7 +44,7 @@ func escapedUpdate(left, right: WideWords, index, value: u32, expected: WideWord
     var computed = left + right
     computed[index & 7] = value
     replaceFirst(ref computed, 314)
-    return Swag.vecReduceAnd(computed == expected) == 0xffffffff
+    return Swag.vecReduceAnd(computed == expected) == 0xFFFFFFFF
 }
 
 #test
@@ -65,5 +65,5 @@ func escapedUpdate(left, right: WideWords, index, value: u32, expected: WideWord
         Swag.require(escapedUpdate(left, right, index, Value, expected))
     }
     Swag.require(not exactlyGuarded(left, right, 8, Value, left))
-    Swag.require(not exactlyGuarded(left, right, 0xffffffff, Value, left))
+    Swag.require(not exactlyGuarded(left, right, 0xFFFFFFFF, Value, left))
 }

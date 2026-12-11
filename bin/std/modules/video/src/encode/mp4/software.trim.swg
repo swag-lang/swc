@@ -17,9 +17,7 @@ struct SoftwareTrimResult
 }
 
 // The calling task was cancelled before a trimmed MP4 could be published.
-struct SoftwareTrimCancelledError
-{
-}
+struct SoftwareTrimCancelledError {}
 
 // Selects source pictures whose pixels must be rendered during a trim.
 struct SoftwareRenderRange
@@ -109,6 +107,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
     {
         progress(0, frames * 2)
     }
+
     var plan   = try SoftwareTrimPlan.create(sourceFileName, firstFrame, afterLastFrame, progress)
     var reader = try openReader(sourceFileName)
     defer reader.close()
@@ -313,7 +312,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
                 if packet.info.duration >= track.afterCopy - time
                 {
                     track.afterCopy = 0
-                    pendingAudio -= 1
+                    pendingAudio    -= 1
                 }
             }
         }
@@ -334,6 +333,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
     {
         progress(frames * 2, frames * 2)
     }
+
     if Swag.isCancelled()
     {
         fail SoftwareTrimCancelledError{}

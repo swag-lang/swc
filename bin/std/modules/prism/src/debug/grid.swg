@@ -16,14 +16,14 @@ struct GridSettings
 {
     public
     {
-        visible:    bool                           // Whether the grid is drawn.
-        cellSize:   f32 = 1                        // Distance between minor lines, in scene units.
-        majorEvery: u32 = 10                       // Minor cells along the side of a major cell.
-        height:     f32 = 0                        // Height of the plane.
-        minorColor: Vector4 = {0.5, 0.5, 0.5, 0.35}  // Display color of the minor lines, opacity in W.
-        majorColor: Vector4 = {0.6, 0.6, 0.6, 0.7}   // Display color of the major lines, opacity in W.
-        axisXColor: Vector4 = {0.85, 0.3, 0.3, 0.9}  // Display color of the line along X.
-        axisZColor: Vector4 = {0.3, 0.45, 0.9, 0.9}  // Display color of the line along Z.
+        visible:    bool                                // Whether the grid is drawn.
+        cellSize:   f32     = 1                         // Distance between minor lines, in scene units.
+        majorEvery: u32     = 10                        // Minor cells along the side of a major cell.
+        height:     f32     = 0                         // Height of the plane.
+        minorColor: Vector4 = {0.5, 0.5, 0.5, 0.35}     // Display color of the minor lines, opacity in W.
+        majorColor: Vector4 = {0.6, 0.6, 0.6, 0.7}      // Display color of the major lines, opacity in W.
+        axisXColor: Vector4 = {0.85, 0.3, 0.3, 0.9}     // Display color of the line along X.
+        axisZColor: Vector4 = {0.3, 0.45, 0.9, 0.9}     // Display color of the line along Z.
     }
 }
 

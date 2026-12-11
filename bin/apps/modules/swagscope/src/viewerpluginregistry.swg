@@ -13,10 +13,10 @@ enum ViewerChoiceSource
 // One plugin offered for the current file and the basis on which it was offered.
 struct ViewerPluginChoice
 {
-    pluginIndex: u64                    // Index in [[ViewerPluginRegistry.plugins]].
-    key:         String                 // Stable identity copied from the plugin descriptor.
+    pluginIndex: u64        // Index in [[ViewerPluginRegistry.plugins]].
+    key:         String     // Stable identity copied from the plugin descriptor.
     source:      ViewerChoiceSource
-    selector:    String                 // Registered extension or exact filename, if matched.
+    selector:    String     // Registered extension or exact filename, if matched.
 }
 
 // Viewer plugins available to Swag Scope, in selection order.
@@ -55,8 +55,10 @@ private impl NameKey
             else if (deref selector)[0] == '.'
             {
                 let suffix = (deref selector).toString()
-                if suffix.count > .extension.count and .name.count > suffix.count and
-                   Utf8.contains(suffix[1 to], ".") and Utf8.endsWith(.name, suffix)
+                if suffix.count > .extension.count and
+                   .name.count > suffix.count and
+                   Utf8.contains(suffix[1 to], ".") and
+                   Utf8.endsWith(.name, suffix)
                 {
                     return suffix
                 }

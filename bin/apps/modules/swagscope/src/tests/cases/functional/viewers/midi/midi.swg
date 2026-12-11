@@ -197,7 +197,7 @@ private func requireMidiFormatFailure(fileName: string)
     var result   = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: foot.commands, infoParent: foot.readings)
     Swag.require(result.view != null and result.commands == null and result.info != null)
 
-    let viewer = assume cast(*Midi.Panel, result.view)
+    let viewer   = assume cast(*Midi.Panel, result.view)
     let progress = unwrap result.readLoadingProgress
 
     // While the score loads there is no roll yet: the information sheet says nothing of it, and
@@ -370,7 +370,10 @@ func captureMidiFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDi
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Midi.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root,
+    var result = openTestViewer(Midi.viewerPlugin(),
+                                ref host.root,
+                                fileName,
+                                commandParent: ref host.root,
                                 services: {reportFailureDiagnostic: ref captureMidiFailureDiagnostic})
     Swag.require(result.view != null and result.commands == null and result.info != null)
     let viewer = assume cast(*Midi.Panel, result.view)

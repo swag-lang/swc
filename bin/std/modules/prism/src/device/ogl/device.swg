@@ -8,22 +8,66 @@ private const ContextSize = 16
 // Vertex buffer slots a command list may bind.
 private const MaxVertexSlots = 8_u32
 
+// Emulation of the bindless model: the uniform block binding of the push constants, and the first
+// texture unit and storage block binding of descriptor slots, past those pipelines bind by name.
+private const PushConstantBlock   = "PrismPushConstants"
+private const PushConstantBinding = 30_u32
+private const SlotTextureUnit     = 16_u32
+private const SlotStorageBinding  = 0_u32
+
+// Descriptor slots of each kind a pipeline may declare: units 16 to 31 stay below the 48 combined
+// units OpenGL 3.3 guarantees.
+private const MaxDescriptorSlots = 16_u32
+
+// Largest push constant block, the guarantee of Vulkan, so that what runs here runs everywhere.
+private const MaxPushConstantBytes = 128_u32
+
+// Entries of each emulated bindless table; the tables live on the CPU.
+private const MaxTableEntries = 65536_u32
+
 private struct OglBuffer
 {
-    name:    GLuint
-    target:  GLenum
-    size:    u64        // Bytes held.
-    texture: GLuint     // Buffer texture viewing a `Texels` buffer as RGBA32UI texels.
+    name:   GLuint
+    target: GLenum
+    size:   u64
+    memory: MemoryKind
+    usage:  BufferUsage
+    shadow: Array!{u8}     // CPU copy of upload and readback memory, which OpenGL 3.3 cannot keep mapped.
+}
+
+// One entry of an emulated bindless table; a zero id is a free entry.
+private struct OglTableEntry
+{
+    id:     u32            // Texture, target, sampler or buffer named.
+    target: bool           // Whether a texture entry names the color image of a target.
+    offset: u64            // Start of a buffer range.
+    size:   u64            // Bytes of a buffer range.
+}
+
+// Where a pipeline reads one descriptor index, and the binding it gets.
+private struct OglSlot
+{
+    kind:          DescriptorKind
+    offset:        u32
+    samplerOffset: u32
+    binding:       u32     // Texture unit or storage block binding.
+}
+
+// One submission of the single OpenGL timeline, and the fence it completes with.
+private struct OglFence
+{
+    value: u64
+    sync:  GLsync
 }
 
 private struct OglTarget
 {
-    framebuffer: GLuint         // Framebuffer drawn into, multisampled when `samples` exceeds one.
-    color:       GLuint         // Color renderbuffer, unless a single-sample target draws into `texture`.
+    framebuffer: GLuint     // Framebuffer drawn into, multisampled when `samples` exceeds one.
+    color:       GLuint     // Color renderbuffer, unless a single-sample target draws into `texture`.
     depth:       GLuint
-    resolve:     GLuint         // Single-sample framebuffer a multisampled color image resolves into.
-    resolved:    GLuint         // Color renderbuffer of `resolve`, unless it holds `texture`.
-    texture:     GLuint         // Single-sample color texture of a sampled target.
+    resolve:     GLuint     // Single-sample framebuffer a multisampled color image resolves into.
+    resolved:    GLuint     // Color renderbuffer of `resolve`, unless it holds `texture`.
+    texture:     GLuint     // Single-sample color texture of a sampled target.
     width:       s32
     height:      s32
     samples:     s32
@@ -32,15 +76,20 @@ private struct OglTarget
 
 private struct OglPipeline
 {
-    program:    GLuint
-    attributes: Array!{VertexAttribute}
-    cullMode:   CullMode
-    frontFace:  FrontFace
-    depthTest:  bool
-    depthWrite: bool
-    blend:      BlendMode
-    depthBias:  f32
-    slopeBias:  f32
+    program:         GLuint
+    attributes:      Array!{VertexAttribute}
+    cullMode:        CullMode
+    frontFace:       FrontFace
+    depthTest:       bool
+    depthWrite:      bool
+    depthCompare:    CompareOp
+    colorWrite:      bool
+    alphaToCoverage: bool
+    blend:           BlendMode
+    depthBias:       f32
+    slopeBias:       f32
+    compute:         bool
+    slots:           Array!{OglSlot}
 }
 
 // One texture and the shape it was created with.
@@ -62,11 +111,21 @@ private struct OglVertexBinding
     offset: u64
 }
 
-// Implements [[Prism.IDevice]] with OpenGL 3.3 in a private offscreen context.
+// Implements [[Prism.IDevice]] with OpenGL 3.3 in a private offscreen context, as the fallback of
+// the explicit backends.
 //
 // [[Prism.OglDevice.open]] creates the context and makes it current on the calling thread. Use
 // the device only on that thread, and close it there. The context draws nothing on screen:
 // rendering goes to targets created with [[Prism.IDevice.createTarget]].
+//
+// OpenGL has one queue and tracks resource states itself: every queue runs on its single queue
+// in submission order, barriers only order storage writes through `glMemoryBarrier`, and a
+// ticket is a fence sync object. Bindless tables are emulated ([[Prism.BindlessModel.Emulated]]):
+// the push constants live in the uniform block `PrismPushConstants` at binding 30, and the entries
+// a draw indexes through its descriptor slots are bound before it, texture slots from unit 16 and
+// buffer slots from storage binding 0. When the driver offers OpenGL 4.3, as Mesa and every
+// desktop driver of the last decade do, the device adds compute pipelines, storage buffers and
+// indirect draws and dispatches; it never needs more than 3.3 for the rest.
 #[Swag.Opaque, Swag.NoCopy]
 struct OglDevice
 {
@@ -84,7 +143,14 @@ struct OglDevice
     texturePass:   GLuint     // Framebuffer of texture passes, attached to one view per pass.
     depthPass:     GLuint     // Framebuffer of depth passes, attached to one depth view per pass.
     maxAnisotropy: f32        // Largest anisotropy the driver filters, one without the extension.
-    maxTexels:     s32        // Largest number of texels of a buffer texture.
+    caps:          DeviceFeatures
+    version:       s32        // OpenGL version as major * 10 + minor.
+    name:          String     // Name reported in the features.
+    tables:        [3] Array!{OglTableEntry}     // Emulated bindless tables, by descriptor kind.
+    queryPools:    Array!{Array!{GLuint}}        // Query objects of each pool; an empty pool is free.
+    fences:        Array!{OglFence}              // Submissions not known to be complete, oldest first.
+    submitted:     u64        // Value of the last submission.
+    completed:     u64        // Value of the last submission known to be complete.
 }
 
 impl OglDevice
@@ -116,13 +182,13 @@ impl OglDevice
         glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS)
         glGenFramebuffers(1, ref result.texturePass)
         glGenFramebuffers(1, ref result.depthPass)
-        glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE, ref result.maxTexels)
         result.maxAnisotropy = 1
         if hasExtension("GL_ARB_texture_filter_anisotropic") or hasExtension("GL_EXT_texture_filter_anisotropic")
         {
             glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, ref result.maxAnisotropy)
         }
 
+        result.describe()
         return result
     }
 
@@ -167,6 +233,16 @@ impl OglDevice
             device.destroySampler({cast(u32, index + 1)})
         }
 
+        for index in .queryPools.count
+        {
+            device.destroyQueryPool({cast(u32, index + 1)})
+        }
+
+        for fence in .fences
+        {
+            glDeleteSync(fence.sync)
+        }
+
         glDeleteFramebuffers(1, ref .texturePass)
         glDeleteFramebuffers(1, ref .depthPass)
         glDeleteBuffers(1, ref .uniforms)
@@ -177,6 +253,53 @@ impl OglDevice
 
 private impl OglDevice
 {
+    // Reads the version of the context and fills the features it offers.
+    mtd describe()
+    {
+        var major, minor: GLint
+        glGetIntegerv(GL_MAJOR_VERSION, ref major)
+        glGetIntegerv(GL_MINOR_VERSION, ref minor)
+        .version = major * 10 + minor
+
+        let renderer = glGetString(GL_RENDERER)
+        .name = Format.toString("OpenGL %.% (%)", major, minor, renderer ? cast(string, cast(const cstring, renderer)) : "unknown")
+
+        // Each table starts with its null entry.
+        for ref table in .tables
+        {
+            table.clear()
+            table.add(OglTableEntry{})
+        }
+
+        let modern = .version >= 43
+        var storageBindings: GLint
+        if modern
+        {
+            glGetIntegerv(GL_MAX_SHADER_STORAGE_BUFFER_BINDINGS, ref storageBindings)
+        }
+
+        with ref .caps
+        {
+            .name                 = me.name
+            .shaderLanguage       = .Glsl
+            .bindless             = .Emulated
+            .compute              = modern
+            .storageBuffers       = modern
+            .indirect             = modern
+            .timestamps           = true
+            .maxPushConstantBytes = MaxPushConstantBytes
+            .maxBindlessTextures  = MaxTableEntries
+            .maxBindlessSamplers  = MaxTableEntries
+            .maxBindlessBuffers   = modern ? MaxTableEntries : 0
+            .maxDescriptorSlots   = MaxDescriptorSlots
+        }
+
+        if modern
+        {
+            .caps.maxDescriptorSlots = Math.min(MaxDescriptorSlots, cast(u32, storageBindings))
+        }
+    }
+
     // Returns a free slot of `table`, growing it, and the handle id naming that slot.
     func allocate!{T}(table: *Array!{T}, isFree: func(*const T)->bool)->u32
     {
@@ -284,6 +407,17 @@ private impl OglDevice
         }
     }
 
+    func compareOp(op: CompareOp)->GLenum
+    {
+        switch op
+        {
+        case .Less:      return GL_LESS
+        case .LessEqual: return GL_LEQUAL
+        case .Equal:     return GL_EQUAL
+        case .Always:    return GL_ALWAYS
+        }
+    }
+
     func minFilter(filter: FilterMode, mipFilter: MipFilterMode)->GLint
     {
         let linear = filter == .Linear
@@ -363,6 +497,537 @@ private impl OglDevice
         fail Swag.SystemError{Errors.mkString(Format.toString("cannot link the GLSL program: %", log))}
     }
 
+    mtd queryPool(handle: QueryPoolHandle)->*Array!{GLuint} fail
+    {
+        if not handle.id or handle.id > .queryPools.count or .queryPools[handle.id - 1].isEmpty()
+        {
+            fail Errors.BadParameterError{"the command list names a query pool this device does not own"}
+        }
+
+        return ref .queryPools[handle.id - 1]
+    }
+
+    // Returns the live entry of an emulated table that `descriptor` names.
+    mtd entry(descriptor: Descriptor)->*OglTableEntry fail
+    {
+        let table = ref .tables[cast(u32, descriptor.kind)]
+        if not descriptor.index or descriptor.index >= table.count or not table[descriptor.index].id
+        {
+            fail Errors.BadParameterError{"a descriptor names an entry its table does not hold"}
+        }
+
+        return ref table[descriptor.index]
+    }
+
+    // Writes an entry into the table of `kind` and returns its descriptor.
+    mtd addEntry(kind: DescriptorKind, entry: OglTableEntry)->Descriptor fail
+    {
+        let table = ref .tables[cast(u32, kind)]
+        for index in 1 until table.count where not table[index].id
+        {
+            table[index] = entry
+            return {kind, cast(u32, index)}
+        }
+
+        if table.count >= MaxTableEntries
+        {
+            fail Swag.SystemError{"the bindless table is full"}
+        }
+
+        table.add(entry)
+        return {kind, cast(u32, table.count - 1)}
+    }
+
+    // Gives the descriptor slots of `program` their units and bindings, and records them.
+    func bindSlots(program: GLuint, slots: [..] const DescriptorSlot, pushConstantBytes: u32, result: *Array!{OglSlot}) fail
+    {
+        if pushConstantBytes > MaxPushConstantBytes
+        {
+            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
+        }
+
+        let blockName = String.from(PushConstantBlock)
+        let pushBlock = glGetUniformBlockIndex(program, blockName.buffer)
+        if pushBlock != GL_INVALID_INDEX
+        {
+            glUniformBlockBinding(program, pushBlock, PushConstantBinding)
+        }
+
+        var textures, buffers: u32
+        for slot in slots
+        {
+            let terminated = String.from(slot.name)
+            if slot.offset + 4 > pushConstantBytes or (slot.samplerOffset != Swag.U32.Max and slot.samplerOffset + 4 > pushConstantBytes)
+            {
+                fail Errors.BadParameterError{"a descriptor slot reads past the push constants of the pipeline"}
+            }
+
+            switch slot.kind
+            {
+            case .Texture:
+                if textures >= MaxDescriptorSlots
+                {
+                    fail Errors.BadParameterError{"the pipeline declares more texture slots than the device binds"}
+                }
+
+                let unit = SlotTextureUnit + textures
+                glUniform1i(glGetUniformLocation(program, terminated.buffer), cast(GLint, unit))
+                result.add(OglSlot{.Texture, slot.offset, slot.samplerOffset, unit})
+                textures += 1
+
+            case .Buffer:
+                if buffers >= MaxDescriptorSlots
+                {
+                    fail Errors.BadParameterError{"the pipeline declares more buffer slots than the device binds"}
+                }
+
+                let binding = SlotStorageBinding + buffers
+                let index   = glGetProgramResourceIndex(program, GL_SHADER_STORAGE_BLOCK, terminated.buffer)
+                if index != GL_INVALID_INDEX
+                {
+                    glShaderStorageBlockBinding(program, index, binding)
+                }
+
+                result.add(OglSlot{.Buffer, slot.offset, Swag.U32.Max, binding})
+                buffers += 1
+
+            case .Sampler:
+                fail Errors.BadParameterError{"a descriptor slot indexes the sampler table; samplers go with a texture slot"}
+            }
+        }
+    }
+
+    // Binds the table entries the slots of `pipeline` index, read from the push constants at
+    // `push` in `data`.
+    mtd applySlots(pipeline: *const OglPipeline, data: [..] const u8, push: u64, pushSize: u64) fail
+    {
+        func index(data: [..] const u8, push, pushSize: u64, offset: u32)->u32
+        {
+            if offset + 4 > pushSize
+            {
+                return 0
+            }
+
+            var result: u32
+            Memory.copy(ref result, data.buffer + push + offset, 4)
+            return result
+        }
+
+        for slot in pipeline.slots
+        {
+            let value = index(data, push, pushSize, slot.offset)
+            switch slot.kind
+            {
+            case .Texture:
+                glActiveTexture(GL_TEXTURE0 + slot.binding)
+                if not value
+                {
+                    glBindTexture(GL_TEXTURE_2D, 0)
+                    glBindSampler(slot.binding, 0)
+                    continue
+                }
+
+                let entry = try .entry({.Texture, value})
+                if entry.target
+                {
+                    let target = try .target({entry.id})
+                    glBindTexture(GL_TEXTURE_2D, target.texture)
+                }
+                else
+                {
+                    let texture = try .texture({entry.id})
+                    glBindTexture(texture.target, texture.name)
+                }
+
+                var sampler: GLuint
+                if slot.samplerOffset != Swag.U32.Max
+                {
+                    let samplerIndex = index(data, push, pushSize, slot.samplerOffset)
+                    if samplerIndex
+                    {
+                        sampler = try .sampler({(try .entry({.Sampler, samplerIndex})).id})
+                    }
+                }
+
+                glBindSampler(slot.binding, sampler)
+
+            case .Buffer:
+                if not value
+                {
+                    glBindBufferBase(GL_SHADER_STORAGE_BUFFER, slot.binding, 0)
+                    continue
+                }
+
+                let entry  = try .entry({.Buffer, value})
+                let buffer = try .buffer({entry.id})
+                let size   = entry.size ? entry.size : buffer.size - entry.offset
+                glBindBufferRange(GL_SHADER_STORAGE_BUFFER, slot.binding, buffer.name, cast(GLintptr, entry.offset), cast(GLsizeiptr, size))
+
+            default:
+                break
+            }
+        }
+    }
+
+    // Returns the memory barrier bits that make storage writes visible to the accesses of `state`.
+    func barrierBits(state: ResourceState)->GLbitfield
+    {
+        switch state
+        {
+        case .VertexInput:      return GL_VERTEX_ATTRIB_ARRAY_BARRIER_BIT | GL_ELEMENT_ARRAY_BARRIER_BIT
+        case .UniformRead:      return GL_UNIFORM_BARRIER_BIT
+        case .IndirectArgument: return GL_COMMAND_BARRIER_BIT
+        case .ShaderRead:       return GL_TEXTURE_FETCH_BARRIER_BIT | GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+        case .ShaderWrite:      return GL_SHADER_STORAGE_BARRIER_BIT | GL_SHADER_IMAGE_ACCESS_BARRIER_BIT
+        case .ColorTarget, .DepthWrite, .DepthRead:
+            return GL_FRAMEBUFFER_BARRIER_BIT
+        case .CopySource, .CopyDest:
+            return GL_BUFFER_UPDATE_BARRIER_BIT | GL_PIXEL_BUFFER_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT
+        case .AnyRead, .Undefined:
+            return GL_ALL_BARRIER_BITS
+        }
+    }
+
+    // Forgets the fences of submissions that are complete, oldest first, without waiting.
+    mtd retire()
+    {
+        var done = 0_u64
+        for fence in .fences
+        {
+            let status = glClientWaitSync(fence.sync, 0, 0)
+            if status != GL_ALREADY_SIGNALED and status != GL_CONDITION_SATISFIED
+            {
+                break
+            }
+
+            glDeleteSync(fence.sync)
+            .completed = fence.value
+            done += 1
+        }
+
+        .fences.removeAtOrdered(0, done)
+    }
+
+    // Runs the commands of one list, in order.
+    mtd run(commands: *const CommandList) fail
+    {
+        // Every uniform block of the list goes to the GPU at once, then draws bind their range.
+        glBindBuffer(GL_UNIFORM_BUFFER, .uniforms)
+        glBufferData(GL_UNIFORM_BUFFER, cast(GLsizeiptr, commands.data.count), commands.data.buffer, GL_STREAM_DRAW)
+
+        var bindings:   [MaxVertexSlots] OglVertexBinding
+        var pipeline:   maybe *OglPipeline
+        var pass:       maybe *OglTarget
+        var enabled:    u32
+        var indexWidth: u64 = 2
+        var indexType:  GLenum = GL_UNSIGNED_SHORT
+        var indexBase:  u64
+        var pushOffset: u64           // Push constants of following draws and dispatches in `data`.
+        var pushSize:   u64
+
+        for command in commands.commands
+        {
+            switch command.kind
+            {
+            case .BeginPass:
+                let target = try .target(command.target)
+                pass = target
+                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer)
+                glViewport(0, 0, target.width, target.height)
+                if not command.keep
+                {
+                    glDepthMask(GL_TRUE)
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+                    glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
+                    glClearDepth(command.clearDepth)
+                    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
+                }
+
+            case .EndPass:
+                // A sampled multisampled image is resolved once, for every pass that reads it.
+                if pass and pass.texture and pass.resolve
+                {
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER, pass.framebuffer)
+                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pass.resolve)
+                    glBlitFramebuffer(0, 0, pass.width, pass.height, 0, 0, pass.width, pass.height, GL_COLOR_BUFFER_BIT, GL_NEAREST)
+                }
+
+                pass = null
+                glDisable(GL_SCISSOR_TEST)
+                glBindFramebuffer(GL_FRAMEBUFFER, 0)
+
+            case .SetPipeline:
+                pipeline = try .pipeline(command.pipeline)
+                glUseProgram(pipeline.program)
+                if pipeline.depthTest
+                {
+                    glEnable(GL_DEPTH_TEST)
+                }
+                else
+                {
+                    glDisable(GL_DEPTH_TEST)
+                }
+
+                if pipeline.cullMode == .Back
+                {
+                    glEnable(GL_CULL_FACE)
+                }
+                else
+                {
+                    glDisable(GL_CULL_FACE)
+                }
+
+                glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
+                glDepthMask(pipeline.depthWrite ? GL_TRUE : GL_FALSE)
+                glDepthFunc(compareOp(pipeline.depthCompare))
+                let colorMask: GLboolean = pipeline.colorWrite ? GL_TRUE : GL_FALSE
+                glColorMask(colorMask, colorMask, colorMask, colorMask)
+                if pipeline.alphaToCoverage
+                {
+                    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE)
+                }
+                else
+                {
+                    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE)
+                }
+
+                if pipeline.blend == .Alpha
+                {
+                    glEnable(GL_BLEND)
+                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
+                }
+                else
+                {
+                    glDisable(GL_BLEND)
+                }
+
+                if pipeline.depthBias != 0 or pipeline.slopeBias != 0
+                {
+                    glEnable(GL_POLYGON_OFFSET_FILL)
+                    glPolygonOffset(pipeline.slopeBias, pipeline.depthBias)
+                }
+                else
+                {
+                    glDisable(GL_POLYGON_OFFSET_FILL)
+                }
+
+            case .SetVertexBuffer:
+                if command.slot >= MaxVertexSlots
+                {
+                    fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
+                }
+
+                bindings[command.slot] = {buffer: (try .buffer(command.buffer)).name, stride: command.stride, offset: command.offset}
+
+            case .SetIndexBuffer:
+                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (try .buffer(command.buffer)).name)
+                indexWidth = command.indexFormat == .U16 ? 2 : 4
+                indexType  = command.indexFormat == .U16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT
+                indexBase  = command.offset
+
+            case .SetUniforms:
+                glBindBufferRange(GL_UNIFORM_BUFFER, command.slot, .uniforms, cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.dataSize))
+
+            case .SetTexture:
+                let texture = try .texture(command.texture)
+                glActiveTexture(GL_TEXTURE0 + command.slot)
+                glBindTexture(texture.target, texture.name)
+                glBindSampler(command.slot, try .sampler(command.sampler))
+
+            case .SetTargetTexture:
+                let target = try .target(command.target)
+                if not target.texture
+                {
+                    fail Errors.BadParameterError{"the command list samples a target that was not created sampled"}
+                }
+
+                glActiveTexture(GL_TEXTURE0 + command.slot)
+                glBindTexture(GL_TEXTURE_2D, target.texture)
+                glBindSampler(command.slot, 0)
+
+            case .Draw:
+                try .prepareDraw(pipeline, bindings, ref enabled, commands, pushOffset, pushSize)
+                glDrawArrays(GL_TRIANGLES, cast(GLint, command.first), cast(GLsizei, command.count))
+
+            case .DrawIndexed:
+                try .prepareDraw(pipeline, bindings, ref enabled, commands, pushOffset, pushSize)
+                let offset = indexBase + command.first * indexWidth
+                glDrawElementsBaseVertex(GL_TRIANGLES, cast(GLsizei, command.count), indexType, cast(maybe *const void, offset), command.baseVertex)
+
+            case .DrawIndirect, .DrawIndexedIndirect:
+                if not .caps.indirect
+                {
+                    fail Swag.SystemError{"the OpenGL context has no indirect draws: they need OpenGL 4.3"}
+                }
+
+                try .prepareDraw(pipeline, bindings, ref enabled, commands, pushOffset, pushSize)
+                glBindBuffer(GL_DRAW_INDIRECT_BUFFER, (try .buffer(command.buffer)).name)
+                let arguments = cast(maybe *const void, command.offset)
+                if command.kind == .DrawIndirect
+                {
+                    glMultiDrawArraysIndirect(GL_TRIANGLES, arguments, cast(GLsizei, command.count), cast(GLsizei, command.stride))
+                }
+                else
+                {
+                    // Indirect arguments count their first index from the start of the index buffer.
+                    if indexBase
+                    {
+                        fail Errors.BadParameterError{"an indexed indirect draw binds its index buffer at an offset"}
+                    }
+
+                    glMultiDrawElementsIndirect(GL_TRIANGLES, indexType, arguments, cast(GLsizei, command.count), cast(GLsizei, command.stride))
+                }
+
+                glBindBuffer(GL_DRAW_INDIRECT_BUFFER, 0)
+
+            case .Dispatch, .DispatchIndirect:
+                if not pipeline or not pipeline.compute
+                {
+                    fail Errors.BadParameterError{"a dispatch has no compute pipeline"}
+                }
+
+                try .applySlots(pipeline, commands.data.toSlice(), pushOffset, pushSize)
+                if command.kind == .Dispatch
+                {
+                    glDispatchCompute(command.groups[0], command.groups[1], command.groups[2])
+                }
+                else
+                {
+                    glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, (try .buffer(command.buffer)).name)
+                    glDispatchComputeIndirect(cast(GLintptr, command.offset))
+                    glBindBuffer(GL_DISPATCH_INDIRECT_BUFFER, 0)
+                }
+
+            case .SetPushConstants:
+                pushOffset = command.dataOffset
+                pushSize   = command.dataSize
+                glBindBufferRange(GL_UNIFORM_BUFFER, PushConstantBinding, .uniforms, cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.dataSize))
+
+            case .Barrier:
+                // OpenGL orders every access but those of shaders to storage, which only a memory
+                // barrier makes visible; layouts and queues do not exist.
+                var bits: GLbitfield
+                for barrier in commands.barriersOf(command) where barrier.before == .ShaderWrite
+                {
+                    bits |= barrierBits(barrier.after)
+                }
+
+                if bits and .caps.storageBuffers
+                {
+                    glMemoryBarrier(bits)
+                }
+
+            case .CopyBuffer:
+                glBindBuffer(GL_COPY_READ_BUFFER, (try .buffer(command.buffer)).name)
+                glBindBuffer(GL_COPY_WRITE_BUFFER, (try .buffer(command.destination)).name)
+                glCopyBufferSubData(GL_COPY_READ_BUFFER, GL_COPY_WRITE_BUFFER, cast(GLintptr, command.offset), cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.size))
+                glBindBuffer(GL_COPY_READ_BUFFER, 0)
+                glBindBuffer(GL_COPY_WRITE_BUFFER, 0)
+
+            case .CopyBufferToTexture:
+                let source = try .buffer(command.buffer)
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                let bytes = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+                if command.offset + bytes > source.size
+                {
+                    fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
+                }
+
+                let (_, pixelFormat, pixelType) = textureFormat(texture.format)
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, source.name)
+                glBindTexture(texture.target, texture.name)
+                glTexSubImage2D(faceTarget(texture, command.face), cast(GLint, command.level), 0, 0, width, height, pixelFormat, pixelType, cast(maybe *const void, command.offset))
+                glBindBuffer(GL_PIXEL_UNPACK_BUFFER, 0)
+
+            case .WriteTimestamp:
+                let queries = try .queryPool(command.pool)
+                if command.first >= queries.count
+                {
+                    fail Errors.BadParameterError{"a timestamp is written past its query pool"}
+                }
+
+                glQueryCounter(queries[command.first], GL_TIMESTAMP)
+
+            case .ResetQueries:
+                discard try .queryPool(command.pool)
+
+            case .BeginTexturePass:
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                if not texture.renderable
+                {
+                    fail Errors.BadParameterError{"a texture pass draws into a texture that is not renderable"}
+                }
+
+                glBindFramebuffer(GL_FRAMEBUFFER, .texturePass)
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
+                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
+                {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                    fail Swag.SystemError{"the OpenGL driver cannot render to this texture format"}
+                }
+
+                glViewport(0, 0, width, height)
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
+                glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
+                glClear(GL_COLOR_BUFFER_BIT)
+
+            case .GenerateMipmaps:
+                let texture = try .texture(command.texture)
+                glBindTexture(texture.target, texture.name)
+                glGenerateMipmap(texture.target)
+
+            case .BeginDepthPass:
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                if not texture.renderable or texture.format != .Depth32Float
+                {
+                    fail Errors.BadParameterError{"a depth pass draws into a texture that is not a renderable depth texture"}
+                }
+
+                let region = command.region
+                let right  = region.width ? region.x + region.width : cast(u32, width)
+                let top    = region.height ? region.y + region.height : cast(u32, height)
+                if right > cast(u32, width) or top > cast(u32, height)
+                {
+                    fail Errors.BadParameterError{"a depth pass region passes the edge of its level"}
+                }
+
+                glBindFramebuffer(GL_FRAMEBUFFER, .depthPass)
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
+                glDrawBuffer(GL_NONE)
+                glReadBuffer(GL_NONE)
+                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
+                {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                    fail Swag.SystemError{"the OpenGL driver cannot render to this depth texture"}
+                }
+
+                // Rows of a level go up from the first one, so the region maps directly.
+                let x = cast(GLint, region.x)
+                let y = cast(GLint, region.y)
+                let w = cast(GLsizei, right - region.x)
+                let h = cast(GLsizei, top - region.y)
+                glViewport(x, y, w, h)
+                glScissor(x, y, w, h)
+                glEnable(GL_SCISSOR_TEST)
+                glDepthMask(GL_TRUE)
+                glClearDepth(command.clearDepth)
+                glClear(GL_DEPTH_BUFFER_BIT)
+            }
+        }
+    }
+
+    // Binds what a draw of `pipeline` reads: its vertex buffers and its descriptor slots.
+    mtd prepareDraw(pipeline: maybe *OglPipeline, bindings: [..] const OglVertexBinding, enabled: *u32, commands: *const CommandList, pushOffset, pushSize: u64) fail
+    {
+        if not pipeline or pipeline.compute
+        {
+            fail Errors.BadParameterError{"a draw has no graphics pipeline"}
+        }
+
+        applyAttributes(pipeline, bindings, enabled)
+        try .applySlots(pipeline, commands.data.toSlice(), pushOffset, pushSize)
+    }
+
     // Binds the vertex buffers of `bindings` to the attributes of `pipeline`.
     func applyAttributes(pipeline: *const OglPipeline, bindings: [..] const OglVertexBinding, enabled: *u32)
     {
@@ -395,37 +1060,72 @@ private impl OglDevice
 
 impl IDevice for OglDevice
 {
+    mtd impl features()->DeviceFeatures => .caps
+
     mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
     {
-        // OpenGL 3.3 reads shader records through a buffer texture; a later backend binds the
-        // same buffer as a storage or structured buffer.
-        let texels = usage == .Texels
-        if texels and (data.count % 16 != 0 or data.count / 16 > cast(u64, Math.max(.maxTexels, 0)))
-        {
-            fail Errors.BadParameterError{"a texel buffer holds whole 16-byte texels, within the driver's buffer texture size"}
-        }
-
         let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
         let buffer = ref .buffers[id - 1]
-        switch usage
-        {
-        case .Vertex: buffer.target = GL_ARRAY_BUFFER
-        case .Index:  buffer.target = GL_ELEMENT_ARRAY_BUFFER
-        case .Texels: buffer.target = GL_TEXTURE_BUFFER
-        }
-
-        buffer.size = data.count
+        buffer.target = usage.has(.Index) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
+        buffer.size   = data.count
+        buffer.usage  = usage
+        buffer.memory = .Device
         glGenBuffers(1, ref buffer.name)
         glBindBuffer(buffer.target, buffer.name)
-        glBufferData(buffer.target, cast(GLsizeiptr, data.count), data.buffer, texels ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW)
-        if texels
+        glBufferData(buffer.target, cast(GLsizeiptr, data.count), data.buffer, GL_STATIC_DRAW)
+        return {id}
+    }
+
+    mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
+    {
+        if not desc.size or data.count > desc.size
         {
-            glGenTextures(1, ref buffer.texture)
-            glBindTexture(GL_TEXTURE_BUFFER, buffer.texture)
-            glTexBuffer(GL_TEXTURE_BUFFER, GL_RGBA32UI, buffer.name)
-            glBindTexture(GL_TEXTURE_BUFFER, 0)
+            fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
         }
 
+        if desc.usage.has(.Storage) and not .caps.storageBuffers
+        {
+            fail Swag.SystemError{"the OpenGL context has no storage buffers: they need OpenGL 4.3"}
+        }
+
+        if desc.usage.has(.Indirect) and not .caps.indirect
+        {
+            fail Swag.SystemError{"the OpenGL context has no indirect commands: they need OpenGL 4.3"}
+        }
+
+        // Every buffer is created through the copy target, which no vertex array state follows.
+        let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
+        let buffer = ref .buffers[id - 1]
+        buffer.target = desc.usage.has(.Index) ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
+        buffer.size   = desc.size
+        buffer.usage  = desc.usage
+        buffer.memory = desc.memory
+        var hint = GL_STATIC_DRAW
+        switch desc.memory
+        {
+        case .Device:   hint = desc.usage.has(.Storage) ? GL_DYNAMIC_DRAW : GL_STATIC_DRAW
+        case .Upload:   hint = GL_STREAM_DRAW
+        case .Readback: hint = GL_STREAM_READ
+        }
+
+        glGenBuffers(1, ref buffer.name)
+        glBindBuffer(GL_COPY_WRITE_BUFFER, buffer.name)
+        glBufferData(GL_COPY_WRITE_BUFFER, cast(GLsizeiptr, desc.size), null, hint)
+        if data.count
+        {
+            glBufferSubData(GL_COPY_WRITE_BUFFER, 0, cast(GLsizeiptr, data.count), data.buffer)
+        }
+
+        if desc.memory != .Device
+        {
+            buffer.shadow.resize(desc.size)
+            if data.count
+            {
+                Memory.copy(buffer.shadow.storage(), data.buffer, data.count)
+            }
+        }
+
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0)
         return {id}
     }
 
@@ -433,27 +1133,51 @@ impl IDevice for OglDevice
     {
         let owned = catch .buffer(buffer) { return; }
         glDeleteBuffers(1, ref owned.name)
-        if owned.texture
-        {
-            glDeleteTextures(1, ref owned.texture)
-        }
-
         deref owned = {}
     }
 
-    mtd impl writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
+    mtd impl mapBuffer(buffer: BufferHandle)->[..] u8 fail
     {
         let owned = try .buffer(buffer)
-        if offset > owned.size or data.count > owned.size - offset
+        if owned.memory == .Device
         {
-            fail Errors.BadParameterError{"the written range passes the end of the buffer"}
+            fail Errors.BadParameterError{"a buffer of device memory cannot be mapped"}
         }
 
-        if data.count
+        return owned.shadow.toSlice()
+    }
+
+    mtd impl flushBuffer(buffer: BufferHandle, offset, size: u64) fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.memory != .Upload or offset + size > owned.size
         {
-            glBindBuffer(owned.target, owned.name)
-            glBufferSubData(owned.target, cast(GLintptr, offset), cast(GLsizeiptr, data.count), data.buffer)
+            fail Errors.BadParameterError{"the flushed range is not in a buffer of upload memory"}
         }
+
+        // OpenGL 3.3 keeps no buffer mapped: the written range of the CPU copy is uploaded now.
+        glBindBuffer(GL_COPY_WRITE_BUFFER, owned.name)
+        glBufferSubData(GL_COPY_WRITE_BUFFER, cast(GLintptr, offset), cast(GLsizeiptr, size), owned.shadow.buffer + offset)
+        glBindBuffer(GL_COPY_WRITE_BUFFER, 0)
+    }
+
+    mtd impl invalidateBuffer(buffer: BufferHandle, offset, size: u64) fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.memory != .Readback or offset + size > owned.size
+        {
+            fail Errors.BadParameterError{"the invalidated range is not in a buffer of readback memory"}
+        }
+
+        glBindBuffer(GL_COPY_READ_BUFFER, owned.name)
+        glGetBufferSubData(GL_COPY_READ_BUFFER, cast(GLintptr, offset), cast(GLsizeiptr, size), owned.shadow.buffer + offset)
+        glBindBuffer(GL_COPY_READ_BUFFER, 0)
+    }
+
+    mtd impl bufferAddress(buffer: BufferHandle)->u64
+    {
+        discard buffer
+        return 0
     }
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
@@ -585,7 +1309,7 @@ impl IDevice for OglDevice
             glSamplerParameterf(deref name, GL_TEXTURE_MAX_ANISOTROPY, Math.clamp(desc.maxAnisotropy, 1, .maxAnisotropy))
         }
 
-        if desc.compare == .LessEqual
+        if desc.compare
         {
             glSamplerParameteri(deref name, GL_TEXTURE_COMPARE_MODE, cast(GLint, GL_COMPARE_REF_TO_TEXTURE))
             glSamplerParameteri(deref name, GL_TEXTURE_COMPARE_FUNC, cast(GLint, GL_LEQUAL))
@@ -759,22 +1483,147 @@ impl IDevice for OglDevice
             fail Errors.BadParameterError{"vertex attribute locations must be below 32"}
         }
 
+        var slots: Array!{OglSlot}
+        try bindSlots(program, desc.descriptorSlots, desc.pushConstantBytes, ref slots)
+
         let id = allocate(ref .pipelines, func(p: *const OglPipeline)->bool => p.program == 0)
         with let pipeline = ref .pipelines[id - 1]
         {
-            .program   = program
-            .cullMode  = desc.cullMode
-            .frontFace = desc.frontFace
-            .depthTest  = desc.depthTest
-            .depthWrite = desc.depthWrite
-            .blend      = desc.blend
-            .depthBias  = desc.depthBias
-            .slopeBias  = desc.slopeBias
+            .program         = program
+            .cullMode        = desc.cullMode
+            .frontFace       = desc.frontFace
+            .depthTest       = desc.depthTest
+            .depthWrite      = desc.depthWrite
+            .depthCompare    = desc.depthCompare
+            .colorWrite      = desc.colorWrite
+            .alphaToCoverage = desc.alphaToCoverage
+            .blend           = desc.blend
+            .depthBias       = desc.depthBias
+            .slopeBias       = desc.slopeBias
+            .compute         = false
+            .slots           = #move slots
             .attributes.clear()
             .attributes.add(desc.attributes)
         }
 
         return {id}
+    }
+
+    mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
+    {
+        if not .caps.compute
+        {
+            fail Swag.SystemError{"the OpenGL context has no compute pipelines: they need OpenGL 4.3"}
+        }
+
+        let shader = try compileShader(GL_COMPUTE_SHADER, desc.shaders.glslCompute, "compute")
+        defer glDeleteShader(shader)
+        let program = glCreateProgram()
+        defer #fail glDeleteProgram(program)
+        glAttachShader(program, shader)
+        glLinkProgram(program)
+        glDetachShader(program, shader)
+        try checkLinked(program)
+
+        glUseProgram(program)
+        var slots: Array!{OglSlot}
+        try bindSlots(program, desc.descriptorSlots, desc.pushConstantBytes, ref slots)
+
+        let id = allocate(ref .pipelines, func(p: *const OglPipeline)->bool => p.program == 0)
+        with let pipeline = ref .pipelines[id - 1]
+        {
+            .program = program
+            .compute = true
+            .slots   = #move slots
+            .attributes.clear()
+        }
+
+        return {id}
+    }
+
+    mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
+    {
+        discard try .texture(texture)
+        return try .addEntry(.Texture, {id: texture.id})
+    }
+
+    mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
+    {
+        if not (try .target(target)).texture
+        {
+            fail Errors.BadParameterError{"a descriptor names a target that was not created sampled"}
+        }
+
+        return try .addEntry(.Texture, {id: target.id, target: true})
+    }
+
+    mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
+    {
+        if not sampler.isValid()
+        {
+            fail Errors.BadParameterError{"a sampler descriptor names no sampler"}
+        }
+
+        discard try .sampler(sampler)
+        return try .addEntry(.Sampler, {id: sampler.id})
+    }
+
+    mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
+    {
+        if not .caps.storageBuffers
+        {
+            fail Swag.SystemError{"the OpenGL context has no storage buffers: they need OpenGL 4.3"}
+        }
+
+        let owned = try .buffer(buffer)
+        if offset + size > owned.size or offset >= owned.size
+        {
+            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
+        }
+
+        return try .addEntry(.Buffer, {id: buffer.id, offset: offset, size: size})
+    }
+
+    mtd impl destroyDescriptor(descriptor: Descriptor)
+    {
+        let entry = catch .entry(descriptor) { return; }
+        deref entry = {}
+    }
+
+    mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
+    {
+        if not count
+        {
+            fail Errors.BadParameterError{"a query pool holds at least one query"}
+        }
+
+        let id = allocate(ref .queryPools, func(p: *const Array!{GLuint})->bool => p.isEmpty())
+        let queries = ref .queryPools[id - 1]
+        queries.resize(count)
+        glGenQueries(cast(GLsizei, count), queries.buffer)
+        return {id}
+    }
+
+    mtd impl destroyQueryPool(pool: QueryPoolHandle)
+    {
+        let queries = catch .queryPool(pool) { return; }
+        glDeleteQueries(cast(GLsizei, queries.count), queries.buffer)
+        queries.clear()
+    }
+
+    mtd impl readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
+    {
+        let queries = try .queryPool(pool)
+        if first + results.count > queries.count
+        {
+            fail Errors.BadParameterError{"the timestamps read leave the query pool"}
+        }
+
+        // OpenGL timestamps are nanoseconds already; reading one waits for it.
+        for ref result, index in results
+        {
+            glGetQueryObjectui64v(queries[first + index], GL_QUERY_RESULT, result)
+        }
     }
 
     mtd impl destroyPipeline(pipeline: PipelineHandle)
@@ -786,222 +1635,53 @@ impl IDevice for OglDevice
 
     mtd impl submit(commands: *const CommandList) fail
     {
-        // Every uniform block of the list goes to the GPU at once, then draws bind their range.
-        glBindBuffer(GL_UNIFORM_BUFFER, .uniforms)
-        glBufferData(GL_UNIFORM_BUFFER, cast(GLsizeiptr, commands.data.count), commands.data.buffer, GL_STREAM_DRAW)
-
-        var bindings:   [MaxVertexSlots] OglVertexBinding
-        var pipeline:   maybe *OglPipeline
-        var pass:       maybe *OglTarget
-        var enabled:    u32
-        var indexWidth: u64 = 2
-        var indexType:  GLenum = GL_UNSIGNED_SHORT
-        var indexBase:  u64
-
-        for command in commands.commands
-        {
-            switch command.kind
-            {
-            case .BeginPass:
-                let target = try .target(command.target)
-                pass = target
-                glBindFramebuffer(GL_FRAMEBUFFER, target.framebuffer)
-                glViewport(0, 0, target.width, target.height)
-                if not command.keep
-                {
-                    glDepthMask(GL_TRUE)
-                    glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
-                    glClearDepth(command.clearDepth)
-                    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
-                }
-
-            case .EndPass:
-                // A sampled multisampled image is resolved once, for every pass that reads it.
-                if pass and pass.texture and pass.resolve
-                {
-                    glBindFramebuffer(GL_READ_FRAMEBUFFER, pass.framebuffer)
-                    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, pass.resolve)
-                    glBlitFramebuffer(0, 0, pass.width, pass.height, 0, 0, pass.width, pass.height, GL_COLOR_BUFFER_BIT, GL_NEAREST)
-                }
-
-                pass = null
-                glDisable(GL_SCISSOR_TEST)
-                glBindFramebuffer(GL_FRAMEBUFFER, 0)
-
-            case .SetPipeline:
-                pipeline = try .pipeline(command.pipeline)
-                glUseProgram(pipeline.program)
-                if pipeline.depthTest
-                {
-                    glEnable(GL_DEPTH_TEST)
-                }
-                else
-                {
-                    glDisable(GL_DEPTH_TEST)
-                }
-
-                if pipeline.cullMode == .Back
-                {
-                    glEnable(GL_CULL_FACE)
-                }
-                else
-                {
-                    glDisable(GL_CULL_FACE)
-                }
-
-                glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
-                glDepthMask(pipeline.depthWrite ? GL_TRUE : GL_FALSE)
-                if pipeline.depthBias != 0 or pipeline.slopeBias != 0
-                {
-                    glEnable(GL_POLYGON_OFFSET_FILL)
-                    glPolygonOffset(pipeline.slopeBias, pipeline.depthBias)
-                }
-                else
-                {
-                    glDisable(GL_POLYGON_OFFSET_FILL)
-                }
-
-                if pipeline.blend == .Alpha
-                {
-                    glEnable(GL_BLEND)
-                    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA)
-                }
-                else
-                {
-                    glDisable(GL_BLEND)
-                }
-
-            case .SetVertexBuffer:
-                if command.slot >= MaxVertexSlots
-                {
-                    fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
-                }
-
-                bindings[command.slot] = {buffer: (try .buffer(command.buffer)).name, stride: command.stride, offset: command.offset}
-
-            case .SetIndexBuffer:
-                glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, (try .buffer(command.buffer)).name)
-                indexWidth = command.indexFormat == .U16 ? 2 : 4
-                indexType  = command.indexFormat == .U16 ? GL_UNSIGNED_SHORT : GL_UNSIGNED_INT
-                indexBase  = command.offset
-
-            case .SetUniforms:
-                glBindBufferRange(GL_UNIFORM_BUFFER, command.slot, .uniforms, cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.dataSize))
-
-            case .SetTexture:
-                let texture = try .texture(command.texture)
-                glActiveTexture(GL_TEXTURE0 + command.slot)
-                glBindTexture(texture.target, texture.name)
-                glBindSampler(command.slot, try .sampler(command.sampler))
-
-            case .SetTargetTexture:
-                let target = try .target(command.target)
-                if not target.texture
-                {
-                    fail Errors.BadParameterError{"the command list samples a target that was not created sampled"}
-                }
-
-                glActiveTexture(GL_TEXTURE0 + command.slot)
-                glBindTexture(GL_TEXTURE_2D, target.texture)
-                glBindSampler(command.slot, 0)
-
-            case .Draw:
-                if not pipeline
-                {
-                    fail Errors.BadParameterError{"a draw has no pipeline"}
-                }
-
-                applyAttributes(pipeline, bindings, ref enabled)
-                glDrawArrays(GL_TRIANGLES, cast(GLint, command.first), cast(GLsizei, command.count))
-
-            case .DrawIndexed:
-                if not pipeline
-                {
-                    fail Errors.BadParameterError{"a draw has no pipeline"}
-                }
-
-                applyAttributes(pipeline, bindings, ref enabled)
-                let offset = indexBase + command.first * indexWidth
-                glDrawElementsBaseVertex(GL_TRIANGLES, cast(GLsizei, command.count), indexType, cast(maybe *const void, offset), command.baseVertex)
-
-            case .BeginTexturePass:
-                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
-                if not texture.renderable
-                {
-                    fail Errors.BadParameterError{"a texture pass draws into a texture that is not renderable"}
-                }
-
-                glBindFramebuffer(GL_FRAMEBUFFER, .texturePass)
-                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
-                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
-                {
-                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
-                    fail Swag.SystemError{"the OpenGL driver cannot render to this texture format"}
-                }
-
-                glViewport(0, 0, width, height)
-                glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
-                glClear(GL_COLOR_BUFFER_BIT)
-
-            case .SetBuffer:
-                let buffer = try .buffer(command.buffer)
-                if not buffer.texture
-                {
-                    fail Errors.BadParameterError{"the command list binds a buffer that is not a texel buffer"}
-                }
-
-                glActiveTexture(GL_TEXTURE0 + command.slot)
-                glBindTexture(GL_TEXTURE_BUFFER, buffer.texture)
-                glBindSampler(command.slot, 0)
-
-            case .BeginDepthPass:
-                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
-                if not texture.renderable or texture.format != .Depth32Float
-                {
-                    fail Errors.BadParameterError{"a depth pass draws into a texture that is not a renderable depth texture"}
-                }
-
-                let region = command.region
-                let right  = region.width ? region.x + region.width : cast(u32, width)
-                let top    = region.height ? region.y + region.height : cast(u32, height)
-                if right > cast(u32, width) or top > cast(u32, height)
-                {
-                    fail Errors.BadParameterError{"a depth pass region passes the edge of its level"}
-                }
-
-                glBindFramebuffer(GL_FRAMEBUFFER, .depthPass)
-                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
-                glDrawBuffer(GL_NONE)
-                glReadBuffer(GL_NONE)
-                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
-                {
-                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
-                    fail Swag.SystemError{"the OpenGL driver cannot render to this depth texture"}
-                }
-
-                // Rows of a level go up from the first one, so the region maps directly.
-                let x = cast(GLint, region.x)
-                let y = cast(GLint, region.y)
-                let w = cast(GLsizei, right - region.x)
-                let h = cast(GLsizei, top - region.y)
-                glViewport(x, y, w, h)
-                glScissor(x, y, w, h)
-                glEnable(GL_SCISSOR_TEST)
-                glDepthMask(GL_TRUE)
-                glClearDepth(command.clearDepth)
-                glClear(GL_DEPTH_BUFFER_BIT)
-
-            case .GenerateMipmaps:
-                let texture = try .texture(command.texture)
-                glBindTexture(texture.target, texture.name)
-                glGenerateMipmap(texture.target)
-            }
-        }
+        try .run(commands)
     }
 
+    mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
+    {
+        // Every queue is the one OpenGL queue, so waits are met by submission order.
+        for list in desc.lists
+        {
+            try .run(list)
+        }
+
+        .submitted += 1
+        .fences.add(OglFence{.submitted, glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE, 0)})
+        glFlush()
+        .retire()
+        return {desc.queue, .submitted}
+    }
+
+    mtd impl isComplete(ticket: SubmitTicket)->bool
+    {
+        if ticket.value > .completed
+        {
+            .retire()
+        }
+
+        return ticket.value <= .completed
+    }
+
+    mtd impl wait(ticket: SubmitTicket) fail
+    {
+        while ticket.value > .completed
+        {
+            let fence  = .fences[0]
+            let status = glClientWaitSync(fence.sync, GL_SYNC_FLUSH_COMMANDS_BIT, GL_TIMEOUT_IGNORED)
+            if status == GL_WAIT_FAILED
+            {
+                fail Swag.SystemError{"the OpenGL driver failed to wait for a submission"}
+            }
+
+            glDeleteSync(fence.sync)
+            .completed = fence.value
+            .fences.removeAtOrdered(0)
+        }
+    }
     mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
     {
-        let owned = try .target(target)
+        let owned  = try .target(target)
         var source = owned.framebuffer
         if owned.resolve
         {

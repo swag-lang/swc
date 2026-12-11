@@ -22,12 +22,12 @@ struct Light
 {
     public
     {
-        name:           String                                              // Name given by the source file, possibly empty.
-        kind:           LightKind = .Point                                  // Shape of the emitted light.
-        color:          Vector3 = {1, 1, 1}                                 // Linear color.
-        intensity:      f32 = 1                                             // Brightness in lux or candela, by `kind`.
-        range:          f32                                                 // Distance where a point or spot light ends, 0 for no end.
-        innerConeAngle: Angle                                               // Angle from the spot axis where the falloff starts.
-        outerConeAngle: Angle = Angle.fromRadians(Math.ConstF32.Pi / 4)     // Angle from the spot axis where the light ends.
+        name:           String                    // Name given by the source file, possibly empty.
+        kind:           LightKind = .Point        // Shape of the emitted light.
+        color:          Vector3   = {1, 1, 1}     // Linear color.
+        intensity:      f32       = 1             // Brightness in lux or candela, by `kind`.
+        range:          f32                       // Distance where a point or spot light ends, 0 for no end.
+        innerConeAngle: Angle                     // Angle from the spot axis where the falloff starts.
+        outerConeAngle: Angle     = Angle.fromRadians(Math.ConstF32.Pi / 4)     // Angle from the spot axis where the light ends.
     }
 }

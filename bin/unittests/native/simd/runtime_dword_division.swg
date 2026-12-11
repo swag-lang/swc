@@ -17,8 +17,8 @@ func checkUnsigned(values: [8] u32, divisor: u32)
     var scalar = values[7]
     packed, scalar /= divisor
     Swag.require(cast([8] u32, packed) == wideDiv and scalar == wideDiv[7])
-    packed = wide
-    scalar = values[7]
+    packed         = wide
+    scalar         = values[7]
     packed, scalar %= divisor
     Swag.require(cast([8] u32, packed) == wideRem and scalar == wideRem[7])
 
@@ -82,9 +82,9 @@ func checkSigned(values: [8] s32, divisor: s32)
 func nextBits(state: *u32)->u32
 {
     var bits = deref state
-    bits ^= bits << 13
-    bits ^= bits >> 17
-    bits ^= bits << 5
+    bits        ^= bits << 13
+    bits        ^= bits >> 17
+    bits        ^= bits << 5
     deref state = bits
     return bits
 }

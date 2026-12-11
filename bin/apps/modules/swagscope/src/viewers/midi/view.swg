@@ -263,7 +263,7 @@ impl RollView
     // Shows the piece as lanes of tracks or as rows of keys.
     mtd setMode(mode: RollMode)
     {
-        .mode = mode
+        .mode         = mode
         .selectedNote = Swag.U64.Max
         .refreshLayout()
         .scroll.setScrollPos(0, 0)
@@ -967,12 +967,24 @@ impl IWnd for RollView
 
         switch evt.key
         {
-        case .Add, .OemPlus where evt.modifiers == .Control:       .zoomIn()
-        case .Subtract, .OemMinus where evt.modifiers == .Control: .zoomOut()
-        case .D0 where evt.modifiers == .Control:                  .applyZoom(1)
-        case .PageUp:                                              .scroll.setScrollPos(.scrollPos.x, .scrollPos.y - .clientRect().height)
-        case .PageDown:                                            .scroll.setScrollPos(.scrollPos.x, .scrollPos.y + .clientRect().height)
-        case .F:                                                   .zoomToFit()
+        case .Add, .OemPlus where evt.modifiers == .Control:
+            .zoomIn()
+
+        case .Subtract, .OemMinus where evt.modifiers == .Control:
+            .zoomOut()
+
+        case .D0 where evt.modifiers == .Control:
+            .applyZoom(1)
+
+        case .PageUp:
+            .scroll.setScrollPos(.scrollPos.x, .scrollPos.y - .clientRect().height)
+
+        case .PageDown:
+            .scroll.setScrollPos(.scrollPos.x, .scrollPos.y + .clientRect().height)
+
+        case .F:
+            .zoomToFit()
+
         case .Enter, .Return where evt.modifiers == .None and not .showsTrackLanes():
             evt.accepted = .selectNote(.noteInViewport())
 
@@ -980,15 +992,32 @@ impl IWnd for RollView
             .selectedNote = Swag.U64.Max
             .invalidate()
 
-        case .Left where evt.modifiers == .None and .selectedNote != Swag.U64.Max:  .selectTimeNeighbour(-1)
-        case .Right where evt.modifiers == .None and .selectedNote != Swag.U64.Max: .selectTimeNeighbour(1)
-        case .Up where evt.modifiers == .None and .selectedNote != Swag.U64.Max:    .selectPitchNeighbour(1)
-        case .Down where evt.modifiers == .None and .selectedNote != Swag.U64.Max:  .selectPitchNeighbour(-1)
-        case .Left:  .scroll.setScrollPos(.scrollPos.x - 96, .scrollPos.y)
-        case .Right: .scroll.setScrollPos(.scrollPos.x + 96, .scrollPos.y)
-        case .Home:                                                .scroll.setScrollPos(0, .scrollPos.y)
-        case .End:                                                 .scroll.setScrollPos(.timelineWidth, .scrollPos.y)
-        default:                                                   evt.accepted = false
+        case .Left where evt.modifiers == .None and .selectedNote != Swag.U64.Max:
+            .selectTimeNeighbour(-1)
+
+        case .Right where evt.modifiers == .None and .selectedNote != Swag.U64.Max:
+            .selectTimeNeighbour(1)
+
+        case .Up where evt.modifiers == .None and .selectedNote != Swag.U64.Max:
+            .selectPitchNeighbour(1)
+
+        case .Down where evt.modifiers == .None and .selectedNote != Swag.U64.Max:
+            .selectPitchNeighbour(-1)
+
+        case .Left:
+            .scroll.setScrollPos(.scrollPos.x - 96, .scrollPos.y)
+
+        case .Right:
+            .scroll.setScrollPos(.scrollPos.x + 96, .scrollPos.y)
+
+        case .Home:
+            .scroll.setScrollPos(0, .scrollPos.y)
+
+        case .End:
+            .scroll.setScrollPos(.timelineWidth, .scrollPos.y)
+
+        default:
+            evt.accepted = false
         }
     }
 

@@ -19,18 +19,20 @@ struct Node
 {
     public
     {
-        name:        String                           // Name given by the source file, possibly empty.
-        translation: Vector3                          // Offset from the parent origin.
-        rotation:    Quaternion = Quaternion.Identity // Unit rotation relative to the parent.
-        scale:       Vector3 = {1, 1, 1}              // Scale along the local axes.
-        matrix:      Matrix4x4                        // Full local transform when `hasMatrix` is set.
-        hasMatrix:   bool                             // Whether `matrix` replaces translation, rotation and scale.
-        mesh:        u32 = NoMesh                     // Index in [[Prism.Scene.meshes]], or `NoMesh`.
-        light:       u32 = NoLight                    // Index in [[Prism.Scene.lights]], or `NoLight`.
-        camera:      u32 = NoCamera                   // Index in [[Prism.Scene.cameras]], or `NoCamera`.
-        visible:     bool = true                      // Whether the node and its subtree are shown.
-        children:    Array!{u32}                      // Child node indices.
-        instances:   Array!{Transform3}               // Placements of the mesh relative to the node, or empty for one at the node.
+        name:        String                     // Name given by the source file, possibly empty.
+        translation: Vector3                    // Offset from the parent origin.
+        rotation:    Quaternion = Quaternion.Identity     // Unit rotation relative to the parent.
+        scale:       Vector3    = {1, 1, 1}     // Scale along the local axes.
+        matrix:      Matrix4x4                  // Full local transform when `hasMatrix` is set.
+        hasMatrix:   bool                       // Whether `matrix` replaces translation, rotation and scale.
+        mesh:        u32        = NoMesh        // Index in [[Prism.Scene.meshes]], or `NoMesh`.
+        light:       u32        = NoLight       // Index in [[Prism.Scene.lights]], or `NoLight`.
+        camera:      u32        = NoCamera      // Index in [[Prism.Scene.cameras]], or `NoCamera`.
+        skin:        u32        = NoSkin        // Index in [[Prism.Scene.skins]] deforming the mesh, or `NoSkin`.
+        weights:     Array!{f32}                // Morph target weights of the mesh, or empty for [[Prism.Mesh.weights]].
+        visible:     bool       = true          // Whether the node and its subtree are shown.
+        children:    Array!{u32}                // Child node indices.
+        instances:   Array!{Transform3}         // Placements of the mesh relative to the node, or empty for one at the node.
     }
 }
 

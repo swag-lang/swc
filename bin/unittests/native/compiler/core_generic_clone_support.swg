@@ -80,7 +80,7 @@ namespace GenericCloneCodegenSupport
     {
         mtd addNew(value: T)
         {
-            let ptr = cast(*T, unwrap test-alloc(#sizeof(T)))
+            let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
             deref ptr = value
             .values.add(ptr)
         }
@@ -122,7 +122,7 @@ namespace GenericCloneCodegenSupport
 
         mtd addNew(value: T)
         {
-            let ptr = cast(*T, unwrap test-alloc(#sizeof(T)))
+            let ptr = cast(*T, unwrap testAlloc(#sizeof(T)))
             deref ptr = value
             if .count == 0
             {

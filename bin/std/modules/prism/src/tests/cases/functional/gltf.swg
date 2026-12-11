@@ -90,7 +90,7 @@ func requireCube(scene: Scene)
     Swag.require(primitive.tangents[3].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
 
     // A material without maps keeps the neutral defaults.
-    let plain = expect Scene.load(testFixturePath("cube.gltf"))
+    let plain         = expect Scene.load(testFixturePath("cube.gltf"))
     with let defaults = ref plain.materials[0]
     {
         Swag.require(.textureMask() == 0 and .features() == .None)
@@ -139,8 +139,8 @@ func requireCube(scene: Scene)
 
 #test
 {
-    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "extensionsRequired": ["KHR_draco_mesh_compression"]}""") ==
-                 "glTF required extension KHR_draco_mesh_compression is not supported")
+    Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "extensionsRequired": ["EXT_texture_avif"]}""") ==
+                 "glTF required extension EXT_texture_avif is not supported")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "1.0"}}""") == "glTF version 1.0 is not supported")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "buffers": [{"uri": "../outside.bin", "byteLength": 4}]}""") ==
                  "glTF buffer 0 refers to \"../outside.bin\", which is not a file next to the document")

@@ -112,12 +112,12 @@ struct EditBox
     timerCaret:         maybe *Timer          // Timer driving the caret blink.
     clearBtn:           maybe *IconButton     // Clear button, while shown.
     fileDropHighlight:  maybe *FileDropHighlight
-    clearBtnTextMargin: f32                   // Text margin reserved for the clear button.
-    visibleCaret:       bool                  // Whether the blinking caret is currently drawn.
-    posSelBeg:          f32                   // X position of the selection anchor, in pixels.
-    posSelEnd:          f32                   // X position of the caret, in pixels.
-    scrollPosX:         f32                   // Horizontal scroll offset.
-    countRunes:         s32                   // Number of runes in the text.
+    clearBtnTextMargin: f32      // Text margin reserved for the clear button.
+    visibleCaret:       bool     // Whether the blinking caret is currently drawn.
+    posSelBeg:          f32      // X position of the selection anchor, in pixels.
+    posSelEnd:          f32      // X position of the caret, in pixels.
+    scrollPosX:         f32      // Horizontal scroll offset.
+    countRunes:         s32      // Number of runes in the text.
 }
 
 impl IWnd for EditBox

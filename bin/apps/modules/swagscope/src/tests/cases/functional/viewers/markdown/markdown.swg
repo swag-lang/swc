@@ -316,12 +316,12 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
 {
     let palette = Code.genericSyntaxColors()
     const Samples: [6] {language, source, token: string, style: Code.GenericLexer.Style} = [
-        {"js", "import MarkdownIt from 'markdown-it'", "import", .Keyword},
-        {"JavaScript", "const décor = 'été';", "'été'", .String},
-        {"css", ".wrapper {\n  display: grid;\n}", "display", .Type},
-        {"html", "<div class=\"wrapper\">One</div>", "\"wrapper\"", .String},
-        {"html", "<div class=\"wrapper\">One</div>", "<div class=", .Keyword},
-        {"js", "/* α\ncontinued */ const value = 12", "continued */", .Comment}]
+        {"js",         "import MarkdownIt from 'markdown-it'", "import",       .Keyword},
+        {"JavaScript", "const décor = 'été';",                 "'été'",        .String},
+        {"css",        ".wrapper {\n  display: grid;\n}",      "display",      .Type},
+        {"html",       "<div class=\"wrapper\">One</div>",     "\"wrapper\"",  .String},
+        {"html",       "<div class=\"wrapper\">One</div>",     "<div class=",  .Keyword},
+        {"js",         "/* α\ncontinued */ const value = 12",  "continued */", .Comment}]
 
     for sample in Samples
     {

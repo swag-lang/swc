@@ -2099,7 +2099,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Video_Mp4_SoftwareFrameRenderer" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Mp4.SoftwareFrameRenderer</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareFrameRenderer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L34">src</a></div>
+<div class="api-item api-item-alias"><span id="Video_Mp4_SoftwareFrameRenderer" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Mp4.SoftwareFrameRenderer</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareFrameRenderer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L32">src</a></div>
 <p>Replaces one decoded picture with its edited pixels; the image and index are borrowed.</p>
 <p>The callback runs synchronously on the calling thread and may fail. Keep the original geometry.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">SoftwareFrameRenderer</span> = <span class="SKwd">func</span>||(frameIndex: <span class="STpe">u64</span>, image: *<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>) <span class="SKwd">fail</span></span></div>
@@ -2157,7 +2157,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Video_Mp4_SoftwareRenderRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Mp4.SoftwareRenderRange</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareRenderRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L25">src</a></div>
+<div class="api-item api-item-struct"><span id="Video_Mp4_SoftwareRenderRange" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Mp4.SoftwareRenderRange</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareRenderRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L23">src</a></div>
 <p>Selects source pictures whose pixels must be rendered during a trim.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SoftwareRenderRange</span></span></div>
 </section>
@@ -2177,7 +2177,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SoftwareTrimCancelledError</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Video_Mp4_SoftwareTrimEdits" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Mp4.SoftwareTrimEdits</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareTrimEdits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L41">src</a></div>
+<div class="api-item api-item-struct"><span id="Video_Mp4_SoftwareTrimEdits" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Mp4.SoftwareTrimEdits</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareTrimEdits" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L39">src</a></div>
 <p>Supplies timed pixel edits without forcing a full-recording transcode.</p>
 <p>Ranges may overlap and need not be ordered. They and the callback are borrowed for the call to <a href="#Video_Mp4_trimSoftwareRecording">Video.Mp4.trimSoftwareRecording</a>. Each edited span starts an independently encoded passage; copying resumes at the next original IDR after the span ends.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SoftwareTrimEdits</span></span></div>
@@ -2193,7 +2193,7 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Video_Mp4_SoftwareTrimProgress" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Mp4.SoftwareTrimProgress</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareTrimProgress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L48">src</a></div>
+<div class="api-item api-item-alias"><span id="Video_Mp4_SoftwareTrimProgress" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Mp4.SoftwareTrimProgress</span> <a class="api-item-permalink" href="#Video_Mp4_SoftwareTrimProgress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L46">src</a></div>
 <p>Reports retained pictures processed while <a href="#Video_Mp4_trimSoftwareRecording">Video.Mp4.trimSoftwareRecording</a> scans and writes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">SoftwareTrimProgress</span> = <span class="SKwd">func</span>||(<span class="STpe">u64</span>, <span class="STpe">u64</span>)</span></div>
 </section>
@@ -3848,7 +3848,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copyVideoRanges</span>(sourceFileName, targetFileName: <span class="STpe">string</span>, ranges: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Video_Mp4_VideoPacketRange">VideoPacketRange</a></span>, options: <span class="SCst"><a href="#Video_Mp4_FragmentedOptions">FragmentedOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_Mp4_openReader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.openReader</span> <a class="api-item-permalink" href="#Video_Mp4_openReader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/mp4/mp4.swg#L2062">src</a></div>
+<div class="api-item api-item-func"><span id="Video_Mp4_openReader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.openReader</span> <a class="api-item-permalink" href="#Video_Mp4_openReader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/mp4/mp4.swg#L2063">src</a></div>
 <p>Opens an ISO Base Media File Format stream directly, independent of the filename extension.</p>
 <p>The returned <a href="#Video_Reader">Video.Reader</a> owns the file. File access, malformed data, and unsupported codecs report <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openReader</span>(fileName: <span class="STpe">string</span>, pictureOnly = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Video_Reader">Reader</a></span> <span class="SKwd">fail</span></span></div>
@@ -3872,7 +3872,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">summarizeFragmentedRecording</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Video_Mp4_FragmentedRecordingSummary">FragmentedRecordingSummary</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_Mp4_trimSoftwareRecording" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.trimSoftwareRecording</span> <a class="api-item-permalink" href="#Video_Mp4_trimSoftwareRecording" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L92">src</a></div>
+<div class="api-item api-item-func"><span id="Video_Mp4_trimSoftwareRecording" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.trimSoftwareRecording</span> <a class="api-item-permalink" href="#Video_Mp4_trimSoftwareRecording" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/encode/mp4/software.trim.swg#L90">src</a></div>
 <p>Trims a software H.264 recording precisely, copying its unchanged compressed interior.</p>
 <p>Keeps zero-based pictures in <span class="code-inline">[firstFrame, afterLastFrame)</span>. Their original durations and every available AAC track are retained. At most the dependent first GOP is decoded/encoded; copying resumes at its next IDR. <span class="code-inline">edits</span> also re-encodes only passages affected by pixel changes and their dependent tails. Audio packets include transform history, hidden by exact presentation edits. Players must honor those edits for sample-accurate sound boundaries.</p>
 <p>The AVC configuration must match <a href="#Video_H264_Encoder">Video.H264.Encoder</a> and pictures must have equal decode and presentation times. Unsupported sources fail with <a href="std.core.html#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>; no approximate key-frame snapping is performed. Memory holds one GOP picture, bounded mux groups, the reader's indexes and one encoded packet, not all retained media. The destination is replaced atomically after completion; the original and a previous target survive failure. The source and target may name the same file. A cancelled calling task fails with <a href="#Video_Mp4_SoftwareTrimCancelledError">Video.Mp4.SoftwareTrimCancelledError</a>. <span class="code-inline">progress</span>, when supplied, reports the retained picture count through the plan scan and packet write. Its callback runs on the calling thread and must not block.</p>
@@ -4554,7 +4554,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1191</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
 </footer>
 </section>
 </main>

@@ -49,7 +49,7 @@ impl Document
                 break
             }
 
-            remaining           -= text.count
+            remaining -= text.count
             result.analyzedRows += 1
             if let entry = lookup.tryFind(text)
             {
@@ -89,10 +89,12 @@ impl Panel
         // The modal keeps the selection local until it has left the screen, then returns the
         // chosen source row through the mapping used by sorting and Find.
         var chosen = Swag.U64.Max
-        let sheet = OptionSheet.View.create(me, func|view = me, chosen = ref chosen|(page)
-        {
-            view.describeFrequencyColumns(page, chosen)
-        }, owner: me)
+        let sheet  = OptionSheet.View.create(me,
+                                             func|view = me, chosen = ref chosen|(page)
+                                            {
+                                                view.describeFrequencyColumns(page, chosen)
+                                            },
+                                             owner: me)
         sheet.afterChoice = .Close
         let rect = .surfaceRect()
         sheet.doModal(Math.Point{rect.horzCenter(), rect.y}, autoDestroy: true)
@@ -152,7 +154,7 @@ impl Panel
 // Makes a multiline cell visible on a single chooser row, without changing its counted value.
 private func frequencyLabel(value: string)->String
 {
-    let range = cellPreviewRange(value)
+    let range  = cellPreviewRange(value)
     var result = String.from(value[range.start until range.end])
     result.replace("\n", "↵")
     if range.end < value.count

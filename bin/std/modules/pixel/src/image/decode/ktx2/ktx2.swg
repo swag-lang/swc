@@ -1,10 +1,10 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC7 blocks; Basis Universal UASTC LDR blocks, decoded to RGBA8; and optional
-//!            per-level Zstandard or ZLIB supercompression.
+//!            BC1 through BC7 blocks; Basis Universal UASTC LDR blocks and BasisLZ (ETC1S) textures, decoded
+//!            to RGBA8; and optional per-level Zstandard or ZLIB supercompression.
 //!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
-//!            variants, sRGB format labels, and DFD alpha association metadata.
-//! Not supported: BasisLZ (ETC1S) supercompression, ETC/ASTC, or signed/depth pixel formats.
+//!            variants, sRGB format labels, and DFD alpha association metadata; BasisLZ images transcode to BC7.
+//! Not supported: ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
 #global namespace Ktx2
@@ -185,12 +185,7 @@ impl Decoder
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
 
-        if compression == 1
-        {
-            fail UnsupportedFormatError{"KTX2 BasisLZ (ETC1S) supercompression is not supported"}
-        }
-
-        if compression != 0 and compression != 2 and compression != 3
+        if compression > 3
         {
             fail UnsupportedFormatError{"unsupported KTX2 supercompression scheme"}
         }
@@ -263,6 +258,19 @@ impl Decoder
             {
                 fail InvalidFormatError{"KTX2 key/value padding exceeds its section"}
             }
+        }
+
+        // BasisLZ carries ETC1S codebooks in the global data, so its images decode apart.
+        // Its compressed form is a BC7 transcode.
+        if compression == 1
+        {
+            let result = try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown, compressedTarget, compressedFrame)
+            if compressedTarget and compressedReady
+            {
+                deref compressedReady = true
+            }
+
+            return result
         }
 
         var format = PixelFormat.RGBA8
@@ -379,12 +387,12 @@ impl Decoder
                 switch #complete blocks
                 {
                 case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
-                case .BC1:  compressedFormat = .BC1
-                case .BC2:  compressedFormat = .BC2
-                case .BC3:  compressedFormat = .BC3
-                case .BC4:  compressedFormat = .BC4
-                case .BC5:  compressedFormat = .BC5
-                case .BC7:  compressedFormat = .BC7
+                case .BC1: compressedFormat = .BC1
+                case .BC2: compressedFormat = .BC2
+                case .BC3: compressedFormat = .BC3
+                case .BC4: compressedFormat = .BC4
+                case .BC5: compressedFormat = .BC5
+                case .BC7: compressedFormat = .BC7
                 }
 
                 let isSrgb = vkFormat == 132 or

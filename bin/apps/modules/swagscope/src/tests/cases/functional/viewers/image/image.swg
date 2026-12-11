@@ -123,9 +123,9 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     var source = Image.create(2, 2, .RGBAF16)
     source.fill(Argb.Red)
     var encoded = expect source.encode("image.exr")
-    var bytes  = encoded.moveToArray()
-    let tag    = "displayWindow"
-    let offset = Utf8.indexOf(cast(string, bytes.toSlice()), tag)
+    var bytes   = encoded.moveToArray()
+    let tag     = "displayWindow"
+    let offset  = Utf8.indexOf(cast(string, bytes.toSlice()), tag)
     Swag.require(offset + tag.count + 1 + "box2i".count + 1 + 4 + 16 <= bytes.count)
     let bounds = bytes.storage() + offset + tag.count + 1 + "box2i".count + 1 + 4
     let corner: [2] u32 = [Math.nativeToLittleEndian(2_u32), Math.nativeToLittleEndian(2_u32)]
@@ -163,7 +163,7 @@ func completeImageViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWindo
     host.setup(640, 420)
     defer host.shutdown()
     var session = openTestViewer(Picture.viewerPlugin(), ref host.root, path)
-    let view = assume cast(*Picture.Panel, session.view)
+    let view    = assume cast(*Picture.Panel, session.view)
     completeViewerBackgroundLoad(ref host, ref view.load)
     Swag.require(view.failure.kind == .None)
     let picture   = unwrap view.imageView.picture()
@@ -543,8 +543,12 @@ private func captureImageFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     var host: Gui.Testing.HeadlessHost
     host.setup(640, 420)
 
-    var result = openTestViewer(Picture.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root,
-                                actionParent: ref host.root, infoParent: ref host.root,
+    var result = openTestViewer(Picture.viewerPlugin(),
+                                ref host.root,
+                                fileName,
+                                commandParent: ref host.root,
+                                actionParent: ref host.root,
+                                infoParent: ref host.root,
                                 services: {reportFailureDiagnostic: ref captureImageFailureDiagnostic})
     Swag.require(result.view != null and
                  result.actions == null and

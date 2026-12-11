@@ -397,10 +397,9 @@ func recordPdfFailure(view: *Wnd, reason: string)
     expect File.writeAllBytes(fileName, "broken")
 
     var message: String
-    var host: HeadlessHost
+    var host:    HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName,
-                                commandParent: ref host.root, services: {reportFailure: ref recordPdfFailure})
+    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: {reportFailure: ref recordPdfFailure})
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*PdfDocument.Panel, result.view)
     view.userData = ref message
@@ -698,6 +697,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
         .creationDate     = "D:20240803101540+05'30'"
         .modificationDate = "D:202410"
     }
+
     document.addPage(Pdf.Page.create(320, 220))
     expect document.save(fileName)
 
@@ -743,7 +743,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
         let exportName = Gui.Testing.tempFilePath("scope-pdf-xmp-export-", ".xmp")
         defer discard catch File.delete(exportName)
         let sourceBytes = Format.toString("%\r\n  ", markup)
-        var document = Pdf.Document.create()
+        var document    = Pdf.Document.create()
         document.metadata.title = "Info title"
         document.xmpPacket.add(cast([..] const u8, sourceBytes.toString()))
         document.addPage(Pdf.Page.create(320, 220))
@@ -766,6 +766,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
         {
             Swag.require(Utf8.contains(information, "XMP descr:title\nPacket title"), information)
             Swag.require(Utf8.contains(information, "XMP meta:MetadataDate\n2024-08-03 10:15:40 +05:30"), information)
+
             // Wait for the background text-layer reading to refresh the sheet before selecting.
             for 500 where not view.pdfView.textCoverage().complete
             {
@@ -812,7 +813,7 @@ func recordPdfFailure(view: *Wnd, reason: string)
     pdf.setZoom(1.5)
     pdf.showPosition(1, {0, 80})
     let reading = pdf.readingPosition()
-    let page = pdf.pageIndex
+    let page    = pdf.pageIndex
 
     host.keyPress(.P, .Control | .Shift)
     Swag.require(window.fullScreen and window.presentsPdf(view))

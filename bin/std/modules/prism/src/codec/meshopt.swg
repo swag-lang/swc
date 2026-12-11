@@ -36,8 +36,8 @@ struct Encoding
 {
     mode:       Mode   = .Attributes
     filter:     Filter = .None
-    count:      u64      // Number of decoded elements.
-    byteStride: u64      // Size of one decoded element in bytes.
+    count:      u64     // Number of decoded elements.
+    byteStride: u64     // Size of one decoded element in bytes.
 }
 
 impl Encoding
@@ -81,6 +81,7 @@ impl Encoding
         {
         case .None, .Exponential:
             break
+
         case .Octahedral, .Color:
             if .byteStride != 4 and .byteStride != 8
             {
@@ -177,8 +178,10 @@ func decodeInto(destination: [..] u8, source: [..] const u8, encoding: Encoding)
     case .Attributes:
         try decodeVertexBuffer(destination, encoding.count, encoding.byteStride, source)
         try decodeFilter(destination, encoding.count, encoding.byteStride, encoding.filter)
+
     case .Triangles:
         try decodeIndexBuffer(destination, encoding.count, encoding.byteStride, source)
+
     case .Indices:
         try decodeIndexSequence(destination, encoding.count, encoding.byteStride, source)
     }
@@ -216,7 +219,11 @@ private func overlaps(destination: [..] u8, source: [..] const u8)->bool
 #[Swag.Safety(.Overflow, false)]
 func decodeVertexBuffer(destination: [..] u8, count, byteStride: u64, source: [..] const u8) fail
 {
-    if byteStride < 4 or byteStride > 256 or byteStride % 4 or destination.count / byteStride != count or destination.count % byteStride
+    if byteStride < 4 or
+       byteStride > 256 or
+       byteStride % 4 or
+       destination.count / byteStride != count or
+       destination.count % byteStride
     {
         fail BadParameterError{"meshopt vertex destination does not match the element count and stride"}
     }
@@ -247,10 +254,10 @@ func decodeVertexBuffer(destination: [..] u8, count, byteStride: u64, source: [.
         fail InvalidFormatError{"meshopt vertex stream is shorter than its tail"}
     }
 
-    let data      = source.buffer
-    let dataEnd   = source.count
-    let tail      = dataEnd - tailSize
-    let channels  = data + tail + byteStride
+    let data     = source.buffer
+    let dataEnd  = source.count
+    let tail     = dataEnd - tailSize
+    let channels = data + tail + byteStride
     var lastValue: [256] u8
     Memory.copy(lastValue, data + tail, byteStride)
 
@@ -274,7 +281,7 @@ func decodeVertexBuffer(destination: [..] u8, count, byteStride: u64, source: [.
     while element < count
     {
         let blockCount = Math.min(blockElements, count - element)
-        offset = try decodeVertexBlock(data, dataEnd, offset, destination.buffer + element * byteStride, blockCount, byteStride, lastValue, version == 0 ? null : channels, version, scratch)
+        offset  = try decodeVertexBlock(data, dataEnd, offset, destination.buffer + element * byteStride, blockCount, byteStride, lastValue, version == 0 ? null : channels, version, scratch)
         element += blockCount
     }
 
@@ -317,8 +324,10 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
 
                 Memory.copy(bytes, data + offset, count)
                 offset += count
+
             case 2:
                 Memory.clear(bytes, count)
+
             default:
                 offset = try decodeBytes(data, dataEnd, offset, bytes, alignedCount, version, mode)
             }
@@ -339,9 +348,9 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
                 for i in count
                 {
                     let delta = bytes[i]
-                    value += (0 - (delta & 1)) ^ (delta >> 1)
+                    value    += (0 - (delta & 1)) ^ (delta >> 1)
                     write[0] = value
-                    write += byteStride
+                    write    += byteStride
                 }
 
                 last[plane] = value
@@ -357,10 +366,10 @@ private func decodeVertexBlock(data: [*] const u8, dataEnd, start: u64, target: 
                 for i in count
                 {
                     let delta = cast(u16, low[i]) | (cast(u16, high[i]) << 8)
-                    value += (0 - (delta & 1)) ^ (delta >> 1)
+                    value    += (0 - (delta & 1)) ^ (delta >> 1)
                     write[0] = cast(u8, value)
                     write[1] = cast(u8, value >> 8)
-                    write += byteStride
+                    write    += byteStride
                 }
 
                 last[half * 2]     = cast(u8, value)
@@ -416,12 +425,16 @@ private func decodeBytes(data: [*] const u8, dataEnd, start: u64, target: [*] u8
         {
         case 0:
             Memory.clear(output, GroupSize)
+
         case 1:
             offset += decodeGroup!{1}(source, output)
+
         case 2:
             offset += decodeGroup!{2}(source, output)
+
         case 4:
             offset += decodeGroup!{4}(source, output)
+
         default:
             Memory.copy(output, source, GroupSize)
             offset += GroupSize
@@ -441,7 +454,7 @@ private func decodeGroup!{Bits: u64}(source: [*] const u8, output: [*] u8)->u64
 {
     const Mask      = cast(u8, (1 << Bits) - 1)
     const CodeBytes = Bits * 2
-    var escaped     = CodeBytes
+    var escaped = CodeBytes
     for i in GroupSize
     {
         var code: u8
@@ -456,7 +469,7 @@ private func decodeGroup!{Bits: u64}(source: [*] const u8, output: [*] u8)->u64
 
         let isSentinel = code == Mask
         output[i] = isSentinel ? source[escaped] : code
-        escaped += isSentinel ? 1 : 0
+        escaped   += isSentinel ? 1 : 0
     }
 
     return escaped
@@ -470,7 +483,10 @@ private func decodeGroup!{Bits: u64}(source: [*] const u8, output: [*] u8)->u64
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func decodeIndexBuffer(destination: [..] u8, count, indexSize: u64, source: [..] const u8) fail
 {
-    if (indexSize != 2 and indexSize != 4) or count % 3 or destination.count / indexSize != count or destination.count % indexSize
+    if (indexSize != 2 and indexSize != 4) or
+       count % 3 or
+       destination.count / indexSize != count or
+       destination.count % indexSize
     {
         fail BadParameterError{"meshopt index destination does not match the index count and size"}
     }
@@ -505,7 +521,7 @@ func decodeIndexBuffer(destination: [..] u8, count, indexSize: u64, source: [..]
     var last     = 0_u32
     var edgeHead = 0_u32
     var vertHead = 0_u32
-    var edges: [32] u32
+    var edges:    [32] u32
     var vertices: [16] u32
     Memory.set(edges, 0xFF, #sizeof(edges))
     Memory.set(vertices, 0xFF, #sizeof(vertices))
@@ -591,13 +607,13 @@ func decodeIndexBuffer(destination: [..] u8, count, indexSize: u64, source: [..]
             a = 0
             if not freeA
             {
-                a = next
+                a    = next
                 next += 1
             }
 
-            b = codeB == 0 ? next : (codeB == 15 ? 0 : vertices[(vertHead - codeB) & 15])
+            b    = codeB == 0 ? next : (codeB == 15 ? 0 : vertices[(vertHead - codeB) & 15])
             next += codeB == 0 ? 1 : 0
-            c = codeC == 0 ? next : (codeC == 15 ? 0 : vertices[(vertHead - codeC) & 15])
+            c    = codeC == 0 ? next : (codeC == 15 ? 0 : vertices[(vertHead - codeC) & 15])
             next += codeC == 0 ? 1 : 0
 
             if freeA
@@ -665,7 +681,9 @@ func decodeIndexBuffer(destination: [..] u8, count, indexSize: u64, source: [..]
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func decodeIndexSequence(destination: [..] u8, count, indexSize: u64, source: [..] const u8) fail
 {
-    if (indexSize != 2 and indexSize != 4) or destination.count / indexSize != count or destination.count % indexSize
+    if (indexSize != 2 and indexSize != 4) or
+       destination.count / indexSize != count or
+       destination.count % indexSize
     {
         fail BadParameterError{"meshopt index destination does not match the index count and size"}
     }
@@ -742,8 +760,8 @@ private func decodeVarint(data: [*] const u8, offset: *u64)->u32
     {
         let group = data[position]
         position += 1
-        result |= cast(u32, group & 127) << shift
-        shift += 7
+        result   |= cast(u32, group & 127) << shift
+        shift    += 7
         if group < 128
         {
             break
@@ -789,6 +807,7 @@ func decodeFilter(elements: [..] u8, count, byteStride: u64, filter: Filter) fai
     {
     case .None:
         break
+
     case .Octahedral:
         if byteStride == 4
         {
@@ -801,8 +820,10 @@ func decodeFilter(elements: [..] u8, count, byteStride: u64, filter: Filter) fai
 
     case .Quaternion:
         decodeQuaternion(cast([*] s16, elements.buffer), count)
+
     case .Exponential:
         decodeExponential(cast([*] u32, elements.buffer), count * (byteStride / 4))
+
     case .Color:
         if byteStride == 4
         {
@@ -872,7 +893,7 @@ private func decodeQuaternion(data: [*] s16, count: u64)
         element[(largest + 1) & 3] = cast(s16, rx)
         element[(largest + 2) & 3] = cast(s16, ry)
         element[(largest + 3) & 3] = cast(s16, rz)
-        element[largest]           = cast(s16, rw)
+        element[largest] = cast(s16, rw)
     }
 }
 

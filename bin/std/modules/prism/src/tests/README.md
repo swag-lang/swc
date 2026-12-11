@@ -61,6 +61,10 @@ feature; the extensions a model uses are named in its row.
 | `khronos/point-light-intensity-test.glb` | `KHR_lights_punctual` point lights, `KHR_materials_unlit` | Ed Mackey | CC0 1.0 | `025ea8e44840a88ded75fe0665f693a14558d345c2955b054aec4edbaa23a341` |
 | `khronos/simple-instancing.glb` | `EXT_mesh_gpu_instancing` | Marco Hutter | CC0 1.0 | `1c9425627481346a8c226118f7000db7cd7f80198e9f54331f8b664d16726f3f` |
 | `khronos/vertex-color-test.glb` | `COLOR_0` vertex colors | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `58006bdcff8084339da0f6e24400160890638c16dbcb83c362ccaf150e8c6e10` |
+| `khronos/animated-morph-cube.glb` | Morph targets with position, normal and tangent offsets; a weights animation | Microsoft | CC0 1.0 | `214ee56160a50dbf22543a1d66dbf860986e87f0efac3d89feac1359d0e6aeab` |
+| `khronos/interpolation-test.glb` | `STEP`, `LINEAR` and `CUBICSPLINE` samplers of translation, rotation and scale | Khronos | CC0 1.0 | `a86eb331b4a083715e75fe19a1f747eac5692d5b9ff120f1eaa457c23ba72bca` |
+| `khronos/rigged-figure.glb` | A skin of 19 joints with inverse bind matrices, `JOINTS_0` and `WEIGHTS_0` | Cesium | CC BY 4.0 | `d6be85417d3e256861ee733eea6916093a7af7c79c16366181fd8abcaeb38cf5` |
+| `khronos/fox.glb` | Three named clips over one 24-joint skin | Model PixelMannen (CC0 1.0); rigging and animation tomkranis; glTF conversion @AsoboStudio and @scurest | CC0 1.0 and CC BY 4.0 | `d97044e701822bac5a62696459b27d7b375aada5de8574ed4362edbba94771f7` |
 
 Licenses: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
 and [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each model's
@@ -82,3 +86,34 @@ versions, the triangle and index codecs at both index sizes, and every filter.
 | `gltf/khronos/meshopt-cube-test.gltf` | Arseny Kapoulkine | CC0 1.0 | `8721150e3409425acf83aa21986e55880360ab084c17e96409c25fac53477f72` |
 | `bin/khronos/meshopt-cube-test.bin` | Arseny Kapoulkine | CC0 1.0 | `6578c1d82c5cc2b228e9513e37f348ca89cdb24b5985aa0567efef8d3c014360` |
 | `bin/khronos/meshopt-cube-test-fallback.bin` | Arseny Kapoulkine | CC0 1.0 | `8d3d779653780e85a75eda988110ab235ea85cd3d174361ffb318c6b657dee07` |
+
+## Draco streams from Khronos sample models
+
+`drc/draco-<name>.drc` are the `KHR_draco_mesh_compression` buffer views of one primitive of a
+`glTF-Draco` sample model, copied byte for byte out of its buffer. `bin/draco-<name>.bin` is the
+uncompressed reference of the same primitive, taken from the plain `glTF` variant of the model:
+`u32` vertex count, `u32` index count, `u32` attribute mask (1 normals, 2 texture coordinates),
+then `f32` positions, normals and texture coordinates when present, then `u32` indices, all
+little-endian. A Python 3 script kept outside the repository extracts both with the standard
+`json` and `struct` modules. `cases/functional/draco.swg` decodes each stream and requires the
+reference triangles within quantization.
+
+- Source: `Models/<model>/glTF-Draco/` and `Models/<model>/glTF/` at commit
+  [`e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models).
+- Retrieved: 2026-12-11.
+
+| File | Model, primitive | Covers | Author, owner | License | SHA-256 |
+| --- | --- | --- | --- | --- | --- |
+| `drc/draco-box.drc` | `Box`, mesh 0 | Edgebreaker, standard traversal | Cesium | CC BY 4.0 | `1d5e57c8179d5768bcfcf3fc53da7c1833386b071146236d59eec568a99a9831` |
+| `bin/draco-box.bin` | `Box`, mesh 0 | Reference | Cesium | CC BY 4.0 | `ff906ed3615e97c2e98e50d61f3c932591c6797a1afbe3297e318530e8420546` |
+| `drc/draco-avocado.drc` | `Avocado`, mesh 0 | Normals, texture coordinates and their seams | Microsoft | CC0 1.0 | `21dfb8f305c178834bc4d860388bfffe6bc26fc66847a476306e4127c38179f5` |
+| `bin/draco-avocado.bin` | `Avocado`, mesh 0 | Reference | Microsoft | CC0 1.0 | `1127a4c93b57d84929c6c7c0cee24d487bc53836917d249dcd002f5b55da3180` |
+| `drc/draco-morph-primitives.drc` | `MorphPrimitivesTest`, mesh 0 | Sequential connectivity | ft-lab; Draco compression by Frank Galligan | CC BY 4.0 | `06426ccdeba6ce7f9e19ec149020f8b965a98817115d4bab943ed87191ae359b` |
+| `bin/draco-morph-primitives.bin` | `MorphPrimitivesTest`, mesh 0 | Reference | ft-lab | CC BY 4.0 | `a0a5a129ff68f37c13fe4ed9a979c1122b5abf39a189a2d17be8a0af622db83d` |
+| `drc/draco-rigged-simple.drc` | `RiggedSimple`, mesh 0 | Skinning attributes | Cesium | CC BY 4.0 | `3dad7c143c796f9085c9a78c92cb90fe925e02b0cce17602dd86b9768e2f0964` |
+| `bin/draco-rigged-simple.bin` | `RiggedSimple`, mesh 0 | Reference | Cesium | CC BY 4.0 | `3f4f33419be327d35f7df42957d9cc86b6b36e38391b6fabc5b689a0d71f7906` |
+| `drc/draco-sunglasses-khronos.drc` | `SunglassesKhronos`, mesh 6 (`LensesInterior`) | Valence traversal, constrained multi-parallelogram | Eric Chadwick, Darmstadt Graphics Group GmbH | CC BY 4.0 | `7f9087b1487158ad91ec0a863af171c6a096aee61126a5e24f3befd48c6f4450` |
+| `bin/draco-sunglasses-khronos.bin` | `SunglassesKhronos`, mesh 6 (`LensesInterior`) | Reference | Eric Chadwick, Darmstadt Graphics Group GmbH | CC BY 4.0 | `1ddd42c651b9a85e3a4d4f93a088e7bbafd979bb4f037f636a0a532a064d799f` |
+
+The SunglassesKhronos mesh carries no logo; the Khronos marks of that model are in its textures,
+which are not included.

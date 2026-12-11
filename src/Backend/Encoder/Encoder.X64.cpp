@@ -4589,8 +4589,8 @@ void X64Encoder::encodeOpTernaryRegRegRegImm(MicroReg regDst, MicroReg regSrc1, 
     // inserts (vpinsrb/w/d/q) name the lane in the immediate and read their
     // second source from an integer register, which rides in r/m like any
     // other.
-    const bool insert = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
-    const bool wideOnly = op == MicroOp::VecPermute128;
+    const bool insert     = op == MicroOp::VecInsert8 || op == MicroOp::VecInsert16 || op == MicroOp::VecInsert32 || op == MicroOp::VecInsert64;
+    const bool wideOnly   = op == MicroOp::VecPermute128;
     const bool bothWidths = op == MicroOp::VecCmpF32 || op == MicroOp::VecCmpF64 || op == MicroOp::VecShufF32 || op == MicroOp::VecAlignR || op == MicroOp::VecBlend32 || op == MicroOp::VecClmul;
     SWC_ASSERT(wideOnly || insert || bothWidths);
     SWC_ASSERT(bothWidths ? opBits == MicroOpBits::B128 || opBits == MicroOpBits::B256 : opBits == (wideOnly ? MicroOpBits::B256 : MicroOpBits::B128));
@@ -4638,7 +4638,8 @@ void X64Encoder::encodeOpTernaryRegRegReg(MicroReg reg0, MicroReg reg1, MicroReg
         const auto length  = opBits == MicroOpBits::B256 ? EvexVectorLength::Ymm : EvexVectorLength::Xmm;
         const bool wordDot = op == MicroOp::VecDotAddPairsS16;
         emitEvex(store_, 0x66, VEX_MAP_0F38, microRegToX64Reg(reg0), microRegToX64Reg(reg1), microRegToX64Reg(reg2), length, !wordDot);
-        emitCpuOp(store_, wordDot ? 0x52 : op == MicroOp::VecMultiplyAdd52Low ? 0xB4 : 0xB5);
+        emitCpuOp(store_, wordDot ? 0x52 : op == MicroOp::VecMultiplyAdd52Low ? 0xB4
+                                                                              : 0xB5);
         emitModRm(store_, reg0, reg2);
         return;
     }

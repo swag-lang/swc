@@ -1,36 +1,56 @@
 // Punctual lights and their shadows from a Prism.LightGrid, after the Khronos glTF Sample Viewer
-// (source/shaders/punctual.glsl, brdf.glsl and pbr.frag). Insert after the #version line of a
-// GLSL 3.30 or later stage, list the `Lights` block and the two samplers in the pipeline, and
-// bind them with Prism.LightGrid.bind.
+// (source/shaders/punctual.glsl). Inserted after the prelude of a stage that defines
+// PRISM_LIGHTS; Prism.LightGrid.bind supplies the data.
 //
 // Nothing here depends on the pass: the forward pass, the transparent pass and a compute resolve
-// of a visibility buffer give each function the world position, the pixel and the surface.
+// of a visibility buffer give each function the world position and the pixel, and light the
+// surface with what they read:
 //
-// The light data is a flat array of texels of four 32-bit words, read through lightTexel. OpenGL
-// 3.3 binds it as a buffer texture; a stage that defines PRISM_STORAGE_BUFFERS reads a storage
-// buffer instead. PRISM_LAYOUT(set, binding) and PRISM_SAMPLER_LAYOUT(set, binding) give the
-// blocks and the samplers explicit bindings on backends that need them.
+//     LightList lights = lightList(position, pixel);
+//     for (uint i = 0u; i < lightListCount(lights); i++)
+//     {
+//         PunctualLight light   = lightListLight(lights, i);
+//         vec3          toLight = lightPointToLight(light, position);
+//         vec3          arrives = lightIntensity(light, toLight) * lightShadow(light, position, normal, lights.viewDepth);
+//     }
+//
+// The light data is one storage buffer of texels of four 32-bit words, read through lightTexel:
+// a header, the lights, the shadow views, the cluster ranges and the light index list. Its index
+// in the buffer table is the first push constant. GLSL 4.50 indexes the bindless buffer table,
+// set PRISM_BINDLESS_SET, binding 2; OpenGL binds the buffer to the block LightData through the
+// descriptor slot of the pipeline. The shadow atlas is a depth texture read through a comparison
+// sampler.
 
-#ifndef PRISM_LAYOUT
-#define PRISM_LAYOUT(set, binding)
-#endif
-#ifndef PRISM_SAMPLER_LAYOUT
-#define PRISM_SAMPLER_LAYOUT(set, binding)
-#endif
+#ifdef PRISM_LIGHTS
 
-layout(std140 PRISM_LAYOUT(2, 0)) uniform Lights
+#if __VERSION__ >= 450
+#ifndef PRISM_BINDLESS_SET
+#define PRISM_BINDLESS_SET 3
+#endif
+layout(push_constant) uniform PrismPushConstants
 {
-    vec4  lightViewDepthRow;        // dot(vec4(p, 1), lightViewDepthRow) is the depth of p in front of the camera.
-    vec4  lightClusterScale;        // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
-    uvec4 lightClusterCounts;       // Tiles across, tiles down, slices, directional lights.
-    uvec4 lightSections;            // First texel of the shadow views, the clusters, the light indices; light count.
-    uvec4 lightDirectional[4];      // Light index, first shadow view, cascade count of each directional light.
-    vec4  lightCascadeSplits[4];    // Far view depth of each cascade of each directional light.
-    vec4  lightShadowParams;        // One over the atlas size, the atlas size, the filter radius in texels.
+    uint lightDataIndex;
+} prismPush;
+
+layout(std430, set = PRISM_BINDLESS_SET, binding = 2) readonly buffer LightData
+{
+    uvec4 texels[];
+} prismBuffers[];
+
+uvec4 lightTexel(uint index)
+{
+    return prismBuffers[prismPush.lightDataIndex].texels[index];
+}
+#else
+layout(std140) uniform PrismPushConstants
+{
+    uint lightDataIndex;
+    uint lightUnused0;
+    uint lightUnused1;
+    uint lightUnused2;
 };
 
-#ifdef PRISM_STORAGE_BUFFERS
-layout(std430 PRISM_LAYOUT(2, 1)) readonly buffer LightData
+layout(std430) readonly buffer LightData
 {
     uvec4 lightTexels[];
 };
@@ -39,22 +59,22 @@ uvec4 lightTexel(uint index)
 {
     return lightTexels[index];
 }
-#else
-uniform usamplerBuffer lightData;
-
-uvec4 lightTexel(uint index)
-{
-    return texelFetch(lightData, int(index));
-}
 #endif
 
-PRISM_SAMPLER_LAYOUT(2, 2) uniform sampler2DShadow lightShadowAtlas;
+SAMPLER(0, 8) uniform sampler2DShadow lightShadowAtlas;
 
-const uint  LightDirectional = 0u;
-const uint  LightPoint       = 1u;
-const uint  LightSpot        = 2u;
-const uint  LightNoShadow    = 0xFFFFFFFFu;
-const float LightPi          = 3.14159265;
+const uint LightDirectional = 0u;
+const uint LightPoint       = 1u;
+const uint LightSpot        = 2u;
+const uint LightNoShadow    = 0xFFFFFFFFu;
+
+// The header: the first thirteen texels.
+vec4  lightViewDepthRow()  { return uintBitsToFloat(lightTexel(0u)); }   // dot(vec4(p, 1), row) is the depth of p in front of the camera.
+vec4  lightClusterScale()  { return uintBitsToFloat(lightTexel(1u)); }   // Tiles per pixel in X and Y, then the scale and bias of the slice of a log depth.
+uvec4 lightClusterCounts() { return lightTexel(2u); }                    // Tiles across, tiles down, slices, directional lights.
+uvec4 lightSections()      { return lightTexel(3u); }                    // First texel of the lights, the shadow views, the clusters, the light indices.
+uvec4 lightDirectional(uint slot) { return lightTexel(4u + slot); }      // Light index, first shadow view, cascade count.
+vec4  lightShadowParams()  { return uintBitsToFloat(lightTexel(12u)); }  // One over the atlas size, the atlas size, the filter radius in texels.
 
 // One punctual light: four texels of the light data.
 struct PunctualLight
@@ -68,16 +88,17 @@ struct PunctualLight
     float spotScale;        // The spot falloff is clamp(cos * spotScale + spotOffset, 0, 1) squared.
     float spotOffset;
     uint  shadowViewCount;  // Shadow views: one for a spot, six for a point, the cascades of a directional light.
-    uint  directionalSlot;  // Index of a directional light in lightDirectional.
+    uint  directionalSlot;  // Index of a directional light among the directional lights.
 };
 
 // Returns the light of index `index`.
 PunctualLight lightRecord(uint index)
 {
-    uvec4 t0 = lightTexel(index * 4u);
-    uvec4 t1 = lightTexel(index * 4u + 1u);
-    uvec4 t2 = lightTexel(index * 4u + 2u);
-    uvec4 t3 = lightTexel(index * 4u + 3u);
+    uint  base = lightSections().x + index * 4u;
+    uvec4 t0   = lightTexel(base);
+    uvec4 t1   = lightTexel(base + 1u);
+    uvec4 t2   = lightTexel(base + 2u);
+    uvec4 t3   = lightTexel(base + 3u);
     PunctualLight light;
     light.position        = uintBitsToFloat(t0.xyz);
     light.range           = uintBitsToFloat(t0.w);
@@ -95,32 +116,64 @@ PunctualLight lightRecord(uint index)
 // Returns the depth of `worldPosition` in front of the camera of the grid.
 float lightViewDepth(vec3 worldPosition)
 {
-    return dot(vec4(worldPosition, 1.0), lightViewDepthRow);
+    return dot(vec4(worldPosition, 1.0), lightViewDepthRow());
 }
 
 // Returns the cluster of a point at `viewDepth` seen at `pixel`, in pixels from the bottom left
 // corner of the viewport.
 uint lightCluster(vec2 pixel, float viewDepth)
 {
-    vec2  tile  = clamp(floor(pixel * lightClusterScale.xy), vec2(0.0), vec2(lightClusterCounts.xy) - 1.0);
-    float slice = floor(log(max(viewDepth, 1e-6)) * lightClusterScale.z + lightClusterScale.w);
-    slice = clamp(slice, 0.0, float(lightClusterCounts.z) - 1.0);
-    return uint(tile.x) + uint(tile.y) * lightClusterCounts.x + uint(slice) * lightClusterCounts.x * lightClusterCounts.y;
-}
-
-// Returns the first entry and the number of entries of `cluster` in the light index list.
-uvec2 lightClusterRange(uint cluster)
-{
-    uvec4 texel = lightTexel(lightSections.y + cluster / 2u);
-    return (cluster & 1u) == 0u ? texel.xy : texel.zw;
+    vec4  scale  = lightClusterScale();
+    uvec4 counts = lightClusterCounts();
+    vec2  tile   = clamp(floor(pixel * scale.xy), vec2(0.0), vec2(counts.xy) - 1.0);
+    float slice  = floor(log(max(viewDepth, 1e-6)) * scale.z + scale.w);
+    slice = clamp(slice, 0.0, float(counts.z) - 1.0);
+    return uint(tile.x) + uint(tile.y) * counts.x + uint(slice) * counts.x * counts.y;
 }
 
 // Returns entry `entry` of the light index list.
 uint lightClusterLight(uint entry)
 {
-    uvec4 texel = lightTexel(lightSections.z + entry / 4u);
+    uvec4 texel = lightTexel(lightSections().w + entry / 4u);
     uint  word  = entry & 3u;
     return word == 0u ? texel.x : word == 1u ? texel.y : word == 2u ? texel.z : texel.w;
+}
+
+// The lights reaching one point: the directional lights, then the lights of its cluster.
+struct LightList
+{
+    uint  directional;      // Directional lights, listed first.
+    uint  first;            // First entry of the cluster in the light index list.
+    uint  count;            // Entries of the cluster.
+    float viewDepth;        // Depth of the point in front of the camera, which selects cascades.
+};
+
+// Returns the lights that may reach `worldPosition`, seen at `pixel`.
+LightList lightList(vec3 worldPosition, vec2 pixel)
+{
+    LightList list;
+    list.viewDepth   = lightViewDepth(worldPosition);
+    list.directional = lightClusterCounts().w;
+    uint  cluster = lightCluster(pixel, list.viewDepth);
+    uvec4 texel   = lightTexel(lightSections().z + cluster / 2u);
+    uvec2 range   = (cluster & 1u) == 0u ? texel.xy : texel.zw;
+    list.first = range.x;
+    list.count = range.y;
+    return list;
+}
+
+// Returns the number of lights of `list`.
+uint lightListCount(LightList list)
+{
+    return list.directional + list.count;
+}
+
+// Returns light `i` of `list`.
+PunctualLight lightListLight(LightList list, uint i)
+{
+    if (i < list.directional)
+        return lightRecord(lightDirectional(i).x);
+    return lightRecord(lightClusterLight(list.first + i - list.directional));
 }
 
 // KHR_lights_punctual: the inverse square law, windowed smoothly to zero at the range.
@@ -156,7 +209,7 @@ vec3 lightPointToLight(PunctualLight light, vec3 worldPosition)
 // bilinear comparisons, or -1 when the point falls outside the view.
 float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distanceToLight)
 {
-    uint base   = lightSections.x + view * 6u;
+    uint base   = lightSections().y + view * 6u;
     mat4 toView = mat4(uintBitsToFloat(lightTexel(base)),
                        uintBitsToFloat(lightTexel(base + 1u)),
                        uintBitsToFloat(lightTexel(base + 2u)),
@@ -171,7 +224,8 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     if (p.x < rect.x || p.y < rect.y || p.x > rect.z || p.y > rect.w || p.z > 1.0)
         return -1.0;
 
-    vec2  texel  = vec2(lightShadowParams.x);
+    vec4  shadow = lightShadowParams();
+    vec2  texel  = vec2(shadow.x);
     vec2  low    = rect.xy + texel * 0.5;
     vec2  high   = rect.zw - texel * 0.5;
     float result = 0.0;
@@ -179,7 +233,7 @@ float lightShadowView(uint view, vec3 worldPosition, vec3 normal, float distance
     {
         for (int x = -1; x <= 1; x++)
         {
-            vec2 uv = clamp(p.xy + vec2(x, y) * texel * lightShadowParams.z, low, high);
+            vec2 uv = clamp(p.xy + vec2(x, y) * texel * shadow.z, low, high);
             result += texture(lightShadowAtlas, vec3(uv, p.z));
         }
     }
@@ -198,7 +252,7 @@ float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float vi
     if (light.kind == LightDirectional)
     {
         // The first cascade whose far depth is beyond the point; none past the last one.
-        vec4 splits = lightCascadeSplits[light.directionalSlot];
+        vec4 splits = uintBitsToFloat(lightTexel(8u + light.directionalSlot));
         for (uint cascade = 0u; cascade < light.shadowViewCount; cascade++)
         {
             if (viewDepth <= splits[cascade])
@@ -230,65 +284,4 @@ float lightShadow(PunctualLight light, vec3 worldPosition, vec3 normal, float vi
     return lit < 0.0 ? 1.0 : lit;
 }
 
-// Returns the radiance `light` reflects toward `v` from a metallic-roughness surface, without
-// shadow: the glTF Sample Viewer's punctual light term. The dielectric blends diffuse and specular
-// by its Fresnel term, the metal tints the specular by its base color, metalness mixes the two.
-vec3 lightMetallicRoughness(PunctualLight light, vec3 pointToLight, vec3 n, vec3 v, vec3 baseColor, float metallic, float perceptualRoughness, vec3 f0Dielectric, float specularWeight)
-{
-    vec3  l  = normalize(pointToLight);
-    vec3  h  = normalize(l + v);
-    float nl = clamp(dot(n, l), 0.0, 1.0);
-    float nv = clamp(dot(n, v), 0.0, 1.0);
-    float nh = clamp(dot(n, h), 0.0, 1.0);
-    float vh = clamp(dot(v, h), 0.0, 1.0);
-    if (nl <= 0.0)
-        return vec3(0.0);
-
-    // GGX distribution and height-correlated Smith visibility.
-    float a  = perceptualRoughness * perceptualRoughness;
-    float a2 = a * a;
-    float f  = nh * nh * (a2 - 1.0) + 1.0;
-    float d  = a2 / (LightPi * f * f);
-    float gv = nl * sqrt(nv * nv * (1.0 - a2) + a2);
-    float gl = nv * sqrt(nl * nl * (1.0 - a2) + a2);
-    float vis = gv + gl > 0.0 ? 0.5 / (gv + gl) : 0.0;
-
-    float schlick     = pow(1.0 - vh, 5.0);
-    vec3  f0          = f0Dielectric * specularWeight;
-    vec3  dielectricF = f0 + (vec3(specularWeight) - f0) * schlick;
-    vec3  metalF      = baseColor + (vec3(1.0) - baseColor) * schlick;
-
-    vec3 irradiance = lightIntensity(light, pointToLight) * nl;
-    vec3 diffuse    = irradiance * baseColor / LightPi;
-    vec3 specular   = irradiance * vec3(vis * d);
-    vec3 dielectric = mix(diffuse, specular, dielectricF);
-    return mix(dielectric, metalF * specular, metallic);
-}
-
-// Returns the radiance every light reaching `worldPosition` reflects toward `v`, shadows included:
-// the lights of the cluster seen at `pixel`, then every directional light. `n` is the shading
-// normal; the geometric normal `geometric` offsets shadow lookups.
-vec3 lightsMetallicRoughness(vec3 worldPosition, vec2 pixel, vec3 n, vec3 geometric, vec3 v, vec3 baseColor, float metallic, float perceptualRoughness, vec3 f0Dielectric, float specularWeight)
-{
-    float viewDepth = lightViewDepth(worldPosition);
-    vec3  result    = vec3(0.0);
-    for (uint i = 0u; i < lightClusterCounts.w; i++)
-    {
-        PunctualLight light = lightRecord(lightDirectional[i].x);
-        float shadow = lightShadow(light, worldPosition, geometric, viewDepth);
-        if (shadow > 0.0)
-            result += shadow * lightMetallicRoughness(light, -light.direction, n, v, baseColor, metallic, perceptualRoughness, f0Dielectric, specularWeight);
-    }
-
-    uvec2 range = lightClusterRange(lightCluster(pixel, viewDepth));
-    for (uint entry = range.x; entry < range.x + range.y; entry++)
-    {
-        PunctualLight light        = lightRecord(lightClusterLight(entry));
-        vec3          pointToLight = light.position - worldPosition;
-        vec3          lit          = lightMetallicRoughness(light, pointToLight, n, v, baseColor, metallic, perceptualRoughness, f0Dielectric, specularWeight);
-        if (lit != vec3(0.0))
-            result += lit * lightShadow(light, worldPosition, geometric, viewDepth);
-    }
-
-    return result;
-}
+#endif

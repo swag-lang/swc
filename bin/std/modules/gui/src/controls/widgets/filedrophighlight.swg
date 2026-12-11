@@ -47,7 +47,7 @@ impl IWnd for FileDropHighlight
         }
 
         let corner = Math.max(0, metrics.corner_Control - inset)
-        var pen = Pen.createSolid(Voltage, metrics.focusRing_Size)
+        var pen    = Pen.createSolid(Voltage, metrics.focusRing_Size)
         pen.borderPos = .Inside
         painter.drawRoundRect(rect, corner, corner, pen)
 
@@ -92,7 +92,9 @@ impl FileDropHighlight
 
     private mtd reveal(bounds: Math.Rectangle, showPrompt: bool)
     {
-        let needsLayout = not .isLocallyVisible() or .prompt.isLocallyVisible() != showPrompt or .targetBounds != bounds
+        let needsLayout = not .isLocallyVisible() or
+                          .prompt.isLocallyVisible() != showPrompt or
+                          .targetBounds != bounds
         .targetBounds = bounds
         .prompt.show(showPrompt)
 

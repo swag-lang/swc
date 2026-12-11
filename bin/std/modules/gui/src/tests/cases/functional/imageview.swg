@@ -85,7 +85,7 @@ using Swag, Core, Pixel
 {
     var host: Testing.HeadlessHost
     host.setup(60, 40)
-    let view = ImageView.create(ref host.root, {0, 0, 30, 10})
+    let view    = ImageView.create(ref host.root, {0, 0, 30, 10})
     var stripes = Image.create(90, 30, .RGB8)
     for offset in stripes.byteCount
     {
@@ -100,7 +100,7 @@ using Swag, Core, Pixel
     view.zoomToFit()
     host.paint()
     Swag.drainWork()
-    let fitted = host.render()
+    let fitted  = host.render()
     let preview = view.fitPreview.texture
     Swag.require(preview.isValid() and preview.width == 30 and preview.height == 10)
     Swag.require(fitted.pixelColor(15, 5) == Color.fromRgb(85, 85, 85))

@@ -276,7 +276,10 @@ impl Decoder
         .header.width  = Math.bigEndianToNative(.header.width)
         .header.height = Math.bigEndianToNative(.header.height)
         let colorType = cast(u8, .header.colorType)
-        if .appleOptimized and (.header.bitDepth != 8 or (colorType != 2 and colorType != 6) or .header.interlaceMethod != .None)
+        if .appleOptimized and
+           (.header.bitDepth != 8 or
+            (colorType != 2 and colorType != 6) or
+            .header.interlaceMethod != .None)
         {
             fail UnsupportedFormatError{"CgBI requires noninterlaced 8-bit true color"}
         }
@@ -1346,16 +1349,16 @@ impl IImageSetDecoder for Decoder
 
         // ImageReader owns the bytes that open() validated. Use a fresh output
         // decoder so the indexed header, palette, and frame spans stay intact.
-        decoder.header        = .header
-        decoder.header.width  = cast(u32, frame.width)
-        decoder.header.height = cast(u32, frame.height)
-        decoder.inChannels    = .inChannels
-        decoder.outChannels   = .outChannels
-        decoder.seenPLTE      = .seenPLTE
-        decoder.seenTRSN      = .seenTRSN
-        decoder.chunkTRNS     = .chunkTRNS
-        decoder.palette       = .palette
-        decoder.paletteCount  = .paletteCount
+        decoder.header         = .header
+        decoder.header.width   = cast(u32, frame.width)
+        decoder.header.height  = cast(u32, frame.height)
+        decoder.inChannels     = .inChannels
+        decoder.outChannels    = .outChannels
+        decoder.seenPLTE       = .seenPLTE
+        decoder.seenTRSN       = .seenTRSN
+        decoder.chunkTRNS      = .chunkTRNS
+        decoder.palette        = .palette
+        decoder.paletteCount   = .paletteCount
         decoder.appleOptimized = .appleOptimized
 
         try options.checkFrameCount(.animation.frames.count)

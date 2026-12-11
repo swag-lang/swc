@@ -478,18 +478,18 @@ namespace
 
         // The pushed RBX is at [RSP + 64] after the allocation. The leaf
         // prefix has no entry and the partial prologue describes only its push.
-        constexpr DWORD64 savedRbx = 0x1122334455667788;
-        constexpr DWORD64 savedXmm = 0x8877665544332211;
-        DWORD64          callerStack[16] = {};
-        callerStack[4] = savedXmm;
-        callerStack[8] = savedRbx;
-        callerStack[9] = address;
-        const auto prologSize = std::to_integer<uint32_t>(code.unwindInfo[1]);
+        constexpr DWORD64 savedRbx        = 0x1122334455667788;
+        constexpr DWORD64 savedXmm        = 0x8877665544332211;
+        DWORD64           callerStack[16] = {};
+        callerStack[4]                    = savedXmm;
+        callerStack[8]                    = savedRbx;
+        callerStack[9]                    = address;
+        const auto prologSize             = std::to_integer<uint32_t>(code.unwindInfo[1]);
         for (const bool complete : {false, true})
         {
-            CONTEXT registers = {};
-            registers.Rip = address + code.unwindBeginOffset + (complete ? prologSize : 1);
-            registers.Rsp = reinterpret_cast<DWORD64>(complete ? callerStack : callerStack + 8);
+            CONTEXT registers   = {};
+            registers.Rip       = address + code.unwindBeginOffset + (complete ? prologSize : 1);
+            registers.Rsp       = reinterpret_cast<DWORD64>(complete ? callerStack : callerStack + 8);
             PVOID   handlerData = nullptr;
             DWORD64 establisher = 0;
             RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, registers.Rip, entry, &registers, &handlerData, &establisher, nullptr);
@@ -498,10 +498,12 @@ namespace
                 return Result::Error;
         }
 
-        using Nested = uint64_t (*)();
-        using Guard  = uint64_t (*)(uint64_t, Nested);
+        using Nested        = uint64_t (*)();
+        using Guard         = uint64_t (*)(uint64_t, Nested);
         const auto run      = reinterpret_cast<Guard>(memory.entryPoint());
-        const auto callback = +[]() -> uint64_t { return 53; };
+        const auto callback = +[]() -> uint64_t {
+            return 53;
+        };
         return run(0, callback) == 37 && run(1, callback) == 53 ? Result::Continue : Result::Error;
     }
 }
@@ -520,15 +522,15 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_WindowsLeafPrefixHasNoFrameOperations)
         InterleavedBody,
     };
     for (const Shape shape : {Shape::ExitTaken, Shape::ExitFallthrough, Shape::MovesArgumentCopies, Shape::ReadsSavedCopy,
-                             Shape::GuardReadsFrame, Shape::DifferentXmmRestore, Shape::InterleavedBody})
+                              Shape::GuardReadsFrame, Shape::DifferentXmmRestore, Shape::InterleavedBody})
     {
         CommandLine command = ctx.cmdLine();
         command.targetOs    = Runtime::TargetOs::Windows;
         CompilerInstance compiler(ctx.global(), command);
         TaskContext      targetContext(compiler);
         MicroBuilder     builder(targetContext);
-        auto             backend    = Runtime::BuildCfgBackend{};
-        backend.optimLevel           = Runtime::BuildCfgBackendOptimLevel::O1;
+        auto             backend = Runtime::BuildCfgBackend{};
+        backend.optimLevel       = Runtime::BuildCfgBackendOptimLevel::O1;
         builder.setBackendBuildCfg(backend);
 
         const auto&        conv = CallConv::get(CallConvKind::WindowsX64);
@@ -629,7 +631,7 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_WindowsLeafPrefixHasNoFrameOperations)
             return Result::Error;
         if (code.unwindBeginOffset && code.bytes[code.unwindBeginOffset - 1] != std::byte{0xC3})
             return Result::Error;
-        uint32_t xmmMask = 0;
+        uint32_t       xmmMask     = 0;
         const uint32_t expectedXmm = (1u << xmm6.index()) | (hasCopies ? (1u << xmm7.index()) : 0u);
         if (!collectUnwindXmmSaves(code.unwindInfo, xmmMask) || xmmMask != expectedXmm)
             return Result::Error;
@@ -1834,15 +1836,15 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SplitsTheSharedAccumulatorReturn)
         backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
         builder.setBackendBuildCfg(backend);
 
-        constexpr MicroReg  rsp  = MicroReg::intReg(4);
-        constexpr MicroReg  rax  = MicroReg::intReg(0);
-        constexpr MicroReg  rbx  = MicroReg::intReg(3);
-        constexpr MicroReg  rdx  = MicroReg::intReg(2);
-        constexpr MicroReg  rdi  = MicroReg::intReg(7);
-        constexpr MicroReg  r12  = MicroReg::intReg(12);
+        constexpr MicroReg  rsp   = MicroReg::intReg(4);
+        constexpr MicroReg  rax   = MicroReg::intReg(0);
+        constexpr MicroReg  rbx   = MicroReg::intReg(3);
+        constexpr MicroReg  rdx   = MicroReg::intReg(2);
+        constexpr MicroReg  rdi   = MicroReg::intReg(7);
+        constexpr MicroReg  r12   = MicroReg::intReg(12);
         const MicroLabelRef entry = builder.createLabel();
-        const MicroLabelRef loop = builder.createLabel();
-        const MicroLabelRef exit = builder.createLabel();
+        const MicroLabelRef loop  = builder.createLabel();
+        const MicroLabelRef exit  = builder.createLabel();
         SymbolFunction      callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
 
         builder.emitPush(rbx);

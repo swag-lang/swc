@@ -79,6 +79,7 @@ impl HeadlessFixture
         registerAppStrings(ref .gui.app.resources)
 
         .main  = Wnd.create!{MainWnd}(ref .gui.root, Math.Rectangle{x: 0, y: 0, width: width, height: height})
+        .main.recentWnd = null
         g_Main = .main
         let renderer = .gui.app.renderer
         .main.icons.setup(renderer, captureIcons())

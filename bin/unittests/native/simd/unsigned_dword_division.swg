@@ -2,8 +2,8 @@
 
 alias U32x8 = #simd [8] u32
 
-const Fixed = cast(U32x8, [0, 1, 7, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 255, 257])
-const Quotient = cast([8] u32, Fixed / 7)
+const Fixed     = cast(U32x8, [0, 1, 7, 0x7FFF_FFFF, 0x8000_0000, 0xFFFF_FFFF, 255, 257])
+const Quotient  = cast([8] u32, Fixed / 7)
 const Remainder = cast([8] u32, Fixed % 7)
 #assert(Quotient[2] == 1 and Quotient[5] == 613_566_756)
 #assert(Remainder[4] == 2 and Remainder[5] == 3)
@@ -29,13 +29,13 @@ func checkDivisor!{Divisor: u32}()
             }
         }
 
-        let input = cast(U32x8, values)
-        let small = Swag.vecHalfLo(input)
-        let lowQuot = cast([4] u32, small / Divisor)
-        let lowRem  = cast([4] u32, small % Divisor)
-        let wideQuot = cast([8] u32, input / Divisor)
-        let wideRem  = cast([8] u32, input % Divisor)
-        var quotient = input
+        let input     = cast(U32x8, values)
+        let small     = Swag.vecHalfLo(input)
+        let lowQuot   = cast([4] u32, small / Divisor)
+        let lowRem    = cast([4] u32, small % Divisor)
+        let wideQuot  = cast([8] u32, input / Divisor)
+        let wideRem   = cast([8] u32, input % Divisor)
+        var quotient  = input
         var remainder = input
         quotient  /= Divisor
         remainder %= Divisor

@@ -74,10 +74,10 @@ func scatteredLights(count: u32)->RenderWorld
         // Pixel and depth as the shader sees them, then its cluster.
         let pixelX = (clip.x / clip.w + 1) * 0.5 * view.width
         let pixelY = (clip.y / clip.w + 1) * 0.5 * view.height
-        let depth  = grid.uniforms.viewDepth.x * point.x + grid.uniforms.viewDepth.y * point.y + grid.uniforms.viewDepth.z * point.z + grid.uniforms.viewDepth.w
+        let depth  = grid.header.viewDepth.x * point.x + grid.header.viewDepth.y * point.y + grid.header.viewDepth.z * point.z + grid.header.viewDepth.w
         Swag.require(Math.abs(depth - clip.w) < 1e-3)
-        let x      = cast(u32, Math.min(Math.floor(pixelX * grid.uniforms.clusterScale.x), cast(f32, LightGrid.TilesX - 1)))
-        let y      = cast(u32, Math.min(Math.floor(pixelY * grid.uniforms.clusterScale.y), cast(f32, LightGrid.TilesY - 1)))
+        let x      = cast(u32, Math.min(Math.floor(pixelX * grid.header.clusterScale.x), cast(f32, LightGrid.TilesX - 1)))
+        let y      = cast(u32, Math.min(Math.floor(pixelY * grid.header.clusterScale.y), cast(f32, LightGrid.TilesY - 1)))
         let listed = grid.clusterLights(x, y, grid.sliceOf(depth))
 
         for light, slot in world.lights.records
@@ -117,10 +117,10 @@ func scatteredLights(count: u32)->RenderWorld
     var grid: LightGrid
     grid.build(ref world, gridView())
     Swag.require(grid.lightCount() == 7)
-    Swag.require(grid.directional.count == 4 and grid.uniforms.clusterCounts[3] == 4)
-    Swag.require(grid.uniforms.directional[0] == 5 and grid.uniforms.directional[4] == 4)
+    Swag.require(grid.directional.count == 4 and grid.header.clusterCounts[3] == 4)
+    Swag.require(grid.header.directional[0] == 5 and grid.header.directional[4] == 4)
     Swag.require(grid.gpuLights[5].words[15] == 0 and grid.gpuLights[4].words[15] == 1)
-    Swag.require(grid.uniforms.sections[3] == 7)
+    Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 28)
 }
 
 // An exposure that brightens the frame lets a light without range reach farther.

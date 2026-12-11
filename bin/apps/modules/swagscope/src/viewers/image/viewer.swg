@@ -1518,7 +1518,7 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failure           = .load.finishDiagnostic(ref content)
+        .failure = .load.finishDiagnostic(ref content)
         .waitingForPicture = false
         if .failure.kind != .None
         {
@@ -1619,10 +1619,17 @@ private impl IWnd for Panel
                 evt.accepted = false
             }
 
-        case .Left where evt.modifiers == .Shift:  .panPicture({-1, 0})
-        case .Right where evt.modifiers == .Shift: .panPicture({1, 0})
-        case .Up where evt.modifiers == .Shift:    .panPicture({0, -1})
-        case .Down where evt.modifiers == .Shift:  .panPicture({0, 1})
+        case .Left where evt.modifiers == .Shift:
+            .panPicture({-1, 0})
+
+        case .Right where evt.modifiers == .Shift:
+            .panPicture({1, 0})
+
+        case .Up where evt.modifiers == .Shift:
+            .panPicture({0, -1})
+
+        case .Down where evt.modifiers == .Shift:
+            .panPicture({0, 1})
 
         case .Add, .OemPlus where evt.modifiers == .Control:
             .imageView.zoomIn()
@@ -1680,7 +1687,7 @@ private impl Panel
         {
         case cast(u32, Viewer.LoadingPhase.ReadingImagePreview): return {phase: .ReadingImagePreview}
         case cast(u32, Viewer.LoadingPhase.DecodingImage):       return {phase: .DecodingImage}
-        default:                                                return {}
+        default: return {}
         }
     }
 
@@ -1706,7 +1713,8 @@ private impl Panel
             {
                 view.setLoadPhase(.DecodingImage)
                 return try loadViewerContentWithProgress(view.load.fileName, {}, size)
-            }, me)
+            },
+                        me)
             return
         }
 

@@ -3,17 +3,17 @@
 // An optional instruction family that can be selected at runtime.
 public enum CpuFeature: u32
 {
-    Aes                         = 1       // AES block rounds and round-key operations.
-    CarrylessMultiply           = 2       // Carry-less multiplication of polynomial coefficients.
-    Sha                         = 4       // SHA-1 and SHA-256 compression instructions.
-    WideCarrylessMultiply       = 8       // 256-bit carry-less multiplication with independent 128-bit lanes.
-    CarrylessMultiply512        = 16      // 512-bit carry-less multiplication with independent 128-bit lanes.
-    MultiplyAdd52               = 32      // Packed 52-bit unsigned integer multiply-add.
-    WideAes                     = 64      // AES rounds across two independent 128-bit lanes.
-    CarrylessMultiplyShuffle512 = 128     // 512-bit carry-less multiplication and lane-local byte shuffles.
-    PackedRotate                = 256     // Packed 32-bit and 64-bit lane rotates.
-    WideByteDot                 = 512     // 512-bit unsigned-byte and signed-byte dot products.
-    PackedWordDot               = 1024    // 128-bit and 256-bit signed-word dot products.
+    Aes                         = 1        // AES block rounds and round-key operations.
+    CarrylessMultiply           = 2        // Carry-less multiplication of polynomial coefficients.
+    Sha                         = 4        // SHA-1 and SHA-256 compression instructions.
+    WideCarrylessMultiply       = 8        // 256-bit carry-less multiplication with independent 128-bit lanes.
+    CarrylessMultiply512        = 16       // 512-bit carry-less multiplication with independent 128-bit lanes.
+    MultiplyAdd52               = 32       // Packed 52-bit unsigned integer multiply-add.
+    WideAes                     = 64       // AES rounds across two independent 128-bit lanes.
+    CarrylessMultiplyShuffle512 = 128      // 512-bit carry-less multiplication and lane-local byte shuffles.
+    PackedRotate                = 256      // Packed 32-bit and 64-bit lane rotates.
+    WideByteDot                 = 512      // 512-bit unsigned-byte and signed-byte dot products.
+    PackedWordDot               = 1024     // 128-bit and 256-bit signed-word dot products.
 }
 
 private

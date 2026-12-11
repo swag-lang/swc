@@ -39,7 +39,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
     Swag.require(Prism.TextureFormat.Rg16Float.bytesPerTexel() == 4)
 
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     var pixels: [6 * 4 * 4 * 8] u8
     let cube = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, dimension: .Cube}, pixels)
     Swag.require(device.texture(cube.id).levels == 3)
@@ -88,17 +88,17 @@ func constantImage(radiance: Vector3)->Pixel.Image
 #test
 {
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     scope
     {
         var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 64})
         Swag.require(device.submissions.count == 1)
         Swag.require(countCommands(ref device, .BeginTexturePass) == 1)
-        Swag.require(device.texture(baker.brdfTable.id).format == .Rg16Float)
+        Swag.require(device.texture(baker.brdfTable.id).format == .Rgba16Float)
         Swag.require(device.texture(baker.brdfTable.id).width == 32)
         Swag.require(device.samplers.count == 3)
 
-        let options = Prism.EnvironmentOptions{cubeSize: 32, specularSize: 64, specularLowestSize: 8, specularSamples: 16, irradianceSize: 8}
+        let options     = Prism.EnvironmentOptions{cubeSize: 32, specularSize: 64, specularLowestSize: 8, specularSamples: 16, irradianceSize: 8}
         var environment = expect baker.bake(constantImage({1, 1, 1}), options)
         Swag.require(device.submissions.count == 2)
 
@@ -108,22 +108,26 @@ func constantImage(radiance: Vector3)->Pixel.Image
         Swag.require(device.texture(environment.specular.texture.id).dimension == .Cube)
         Swag.require(device.texture(environment.irradiance.id).width == 9)
 
-        // Six faces from the image, six per specular level, one projection.
-        Swag.require(countCommands(ref device, .BeginTexturePass) == 6 + 6 * 3 + 1)
+        // The sheen cube shares the specular cube's levels: 32, 16 and 8 texels.
+        Swag.require(environment.sheen.size == 32 and environment.sheen.levels == 3)
+
+        // Six faces from the image, six per specular and sheen level, one projection.
+        Swag.require(countCommands(ref device, .BeginTexturePass) == 6 + 6 * 3 + 6 * 3 + 1)
         Swag.require(countCommands(ref device, .GenerateMipmaps) == 1)
-        Swag.require(countCommands(ref device, .Draw) == 6 + 6 * 3 + 1)
+        Swag.require(countCommands(ref device, .Draw) == 6 + 6 * 3 + 6 * 3 + 1)
 
         // Binding reads the environment's textures and the baker's table.
         var commands: Prism.CommandList
         environment.intensity = 2
         baker.bind(ref commands, ref environment, 5, 1)
-        Swag.require(commands.commands.count == 4)
+        Swag.require(commands.commands.count == 5)
         Swag.require(commands.commands[0].slot == 5 and commands.commands[0].texture.id == environment.specular.texture.id)
         Swag.require(commands.commands[1].slot == 6 and commands.commands[1].texture.id == environment.irradiance.id)
         Swag.require(commands.commands[2].slot == 7 and commands.commands[2].texture.id == baker.brdfTable.id)
-        Swag.require(commands.commands[3].kind == .SetUniforms and commands.commands[3].slot == 1)
+        Swag.require(commands.commands[3].slot == 8 and commands.commands[3].texture.id == environment.sheen.texture.id)
+        Swag.require(commands.commands[4].kind == .SetUniforms and commands.commands[4].slot == 1)
         let uniforms = environment.uniforms()
-        Swag.require(uniforms.params.x == 2 and uniforms.params.y == 3)
+        Swag.require(uniforms.params.x == 2 and uniforms.params.y == 3 and uniforms.params.z == 3)
         Swag.require(uniforms.rotation.transformDirection({1, 0, 0}).isEqualEpsilon({1, 0, 0}, Tolerance))
     }
 
@@ -134,10 +138,10 @@ func constantImage(radiance: Vector3)->Pixel.Image
 #test
 {
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
 
-    var wide = Pixel.Image.create(512, 256, .RGBF32)
+    var wide        = Pixel.Image.create(512, 256, .RGBF32)
     let environment = expect baker.bake(wide, {specularSamples: 1})
     Swag.require(environment.radiance.size == 128)
 

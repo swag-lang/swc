@@ -1151,7 +1151,7 @@ namespace
                 SWC_ASSERT(symParam);
 
                 Runtime::TypeParameter& parameter = paramsPtr[i];
-                std::string_view    paramName;
+                std::string_view        paramName;
                 if (symParam->idRef().isValid() && !symParam->isUnnamed())
                 {
                     const auto& id = ctx.idMgr().get(symParam->idRef());

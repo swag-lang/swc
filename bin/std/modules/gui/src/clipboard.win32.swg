@@ -8,7 +8,7 @@ private var g_PngFormat: UINT
 
 private func excludeFromClipboardHistory()->bool
 {
-    let format = catch registerFormat("ExcludeClipboardContentFromMonitorProcessing") { return false; }
+    let format   = catch registerFormat("ExcludeClipboardContentFromMonitorProcessing") { return false; }
     let excluded = 1_u8
     return addNativeData(cast(UINT, format), Swag.makeSlice(ref excluded, 1))
 }

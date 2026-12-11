@@ -1221,6 +1221,7 @@ impl Track
         {
             .isJpeg = try .parseMpeg4VisualDescription(source, entry)
         }
+
         if .isJpeg
         {
             try .parseStillSampleProperties(source, entry)

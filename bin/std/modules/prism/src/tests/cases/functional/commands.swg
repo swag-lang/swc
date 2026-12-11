@@ -60,26 +60,29 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     gpu.destroyTarget(target)
 }
 
-// A scene records a forward pass into an HDR target, which sets the frame uniforms once and draws
-// each placed primitive after binding everything it reads, then an output pass that clears the
-// target to the background and maps the HDR target into it.
+// A scene records a depth prepass that clears an HDR target, a forward pass that resumes it, sets
+// the frame uniforms and the light data once and draws each placed primitive after binding everything it reads, then
+// an output pass that clears the target to the background and maps the HDR target into it.
 #test
 {
     var device: RecordingDevice
     let scene = twoCubes()
     renderOnce(ref device, ref scene, {0.1, 0.2, 0.3, 1})
-    Swag.require(device.submissions.count == 2)
-    Swag.require(device.cullModes.count == 5)
+    let passes = device.framePasses()
+    Swag.require(passes.count == 3)
 
-    let output = device.submissions[1].commands
+    let output = passes[2].commands
     Swag.require(output[0].kind == .BeginPass and output[0].clearColor.z == 0.3)
-    Swag.require(output[3].kind == .SetTargetTexture and output[3].target.id == device.submissions[0].commands[0].target.id)
+    Swag.require(output[3].kind == .SetTargetTexture and output[3].target.id == passes[0].commands[0].target.id)
     Swag.require(output[4].kind == .Draw and output[4].count == 3)
 
-    let commands = device.submissions[0].commands
+    let prepass = passes[0].commands
+    Swag.require(prepass[0].kind == .BeginPass and not prepass[0].keep and prepass[0].clearColor.w == 0)
+    Swag.require(device.targetDescs[prepass[0].target.id - 1].format == .Rgba16Float)
+
+    let commands = passes[1].commands
     Swag.require(commands.count > 2)
-    Swag.require(commands[0].kind == .BeginPass and commands[0].clearColor.w == 0)
-    Swag.require(device.targetDescs[commands[0].target.id - 1].format == .Rgba16Float)
+    Swag.require(commands[0].kind == .BeginPass and commands[0].keep and commands[0].target.id == prepass[0].target.id)
     Swag.require(commands[commands.count - 1].kind == .EndPass)
 
     var pipeline:      u32
@@ -87,6 +90,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var indices:       bool
     var texture:       bool
     var frameUniforms: u32
+    var lightData:     u32
     var drawUniforms:  bool
     var drawPipelines: Array!{u32}
     for i in 1 until commands.count - 1
@@ -96,12 +100,16 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         {
         case .SetPipeline:
             pipeline = command.pipeline.id
+
         case .SetVertexBuffer:
             vertices = true
+
         case .SetIndexBuffer:
             indices = true
+
         case .SetTexture:
             texture = true
+
         case .SetUniforms:
             if command.slot == 0
             {
@@ -111,17 +119,22 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
             {
                 drawUniforms = true
             }
+
+        case .SetPushConstants:
+            lightData += 1
+
         case .DrawIndexed:
             Swag.require(pipeline != 0 and vertices and indices and texture and drawUniforms)
             Swag.require(command.count == 36)
             drawPipelines.add(pipeline)
             drawUniforms = false
+
         default:
             Swag.require(false, "a pass records an unexpected command")
         }
     }
 
-    Swag.require(frameUniforms == 1)
+    Swag.require(frameUniforms == 1 and lightData == 1)
     Swag.require(drawPipelines.count == 2 and drawPipelines[0] != drawPipelines[1])
 }
 
@@ -142,8 +155,13 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     renderOnce(ref device, ref scene, {1, 1, 1, 1})
     let output = device.commands
     Swag.require(output[0].kind == .BeginPass and output[0].clearColor.x == 1)
-    for command in device.submissions[0].commands
+    let passes = device.framePasses()
+    Swag.require(passes.count == 3)
+    for pass in passes[0 until 2]
     {
-        Swag.require(command.kind != .Draw and command.kind != .DrawIndexed)
+        for command in pass.commands
+        {
+            Swag.require(command.kind != .Draw and command.kind != .DrawIndexed)
+        }
     }
 }

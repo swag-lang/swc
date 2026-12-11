@@ -44,7 +44,7 @@ using Swag, Core
 // Font-relative spacing uses the winning size regardless of inline declaration order.
 #test
 {
-    let fontPath = getTestFixturePath("segoe-ui.ttf")
+    let fontPath = getTestFixturePath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     const Source = #stringof("<svg width='100' height='26'><text x='2' y='19'>",
                              "<tspan style='letter-spacing:.25em;word-spacing:12.5%;font-size:20;",

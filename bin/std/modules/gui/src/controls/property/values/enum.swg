@@ -182,6 +182,7 @@ internal impl Properties
         for ref entry in typeEnum.values
         {
             let v = entry.toValue(typeEnum)
+
             // The host can hide values (isEnumValueVisible): skip their row entirely
             if not .isEnumValueShown(item, v)
             {

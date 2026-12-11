@@ -378,14 +378,14 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
 // PXR24 restarts prediction for every row and channel, including a stored FLOAT depth plane.
 #test
 {
-    const Packed: [48] u8 = [0x78, 0x9c, 0xb3, 0x61, 0xa9, 0x71, 0xb1, 0x01, 0x62, 0x06, 0x28, 0xb0,
-                             0x6f, 0xa8, 0x3f, 0x08, 0xc2, 0x0d, 0x0d, 0x0c, 0x0c, 0x20, 0x0c, 0x07,
-                             0x7b, 0x5a, 0xfe, 0x1c, 0x01, 0x62, 0x38, 0xdf, 0xbe, 0xb1, 0xfe, 0x00,
-                             0x10, 0x33, 0x40, 0x94, 0xc1, 0x55, 0x02, 0x00, 0x01, 0x37, 0x11, 0xf9]
+    const Packed: [48] u8 = [0x78, 0x9C, 0xB3, 0x61, 0xA9, 0x71, 0xB1, 0x01, 0x62, 0x06, 0x28, 0xB0,
+                             0x6F, 0xA8, 0x3F, 0x08, 0xC2, 0x0D, 0x0D, 0x0C, 0x0C, 0x20, 0x0C, 0x07,
+                             0x7B, 0x5A, 0xFE, 0x1C, 0x01, 0x62, 0x38, 0xDF, 0xBE, 0xB1, 0xFE, 0x00,
+                             0x10, 0x33, 0x40, 0x94, 0xC1, 0x55, 0x02, 0x00, 0x01, 0x37, 0x11, 0xF9]
     const Gray: [16] u16 = [0x3C00, 0x4000, 0xBC00, 0, 0x3C00, 0x4000, 0xBC00, 0,
-                           0, 0xBC00, 0x4000, 0x3C00, 0, 0xBC00, 0x4000, 0x3C00]
+                            0, 0xBC00, 0x4000, 0x3C00, 0, 0xBC00, 0x4000, 0x3C00]
     const Depth: [16] u32 = [0x3F80_0000, 0xC000_0000, 0x3F00_0000, 0, 0x3F80_0000, 0xC000_0000, 0x3F00_0000, 0,
-                            0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000, 0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000]
+                             0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000, 0, 0x3F00_0000, 0xC000_0000, 0x3F80_0000]
     const Channels: [2] Exr.Channel = [{name: "Y", pixelType: 1}, {name: "Z", pixelType: 2}]
     var scratch: Exr.ScanlineScratch
     expect Exr.decodePxr24(Packed, 96, 8, 2, Channels, ref scratch)
@@ -428,7 +428,7 @@ func exrUnalignedFloatFixture(names: [..] const string, width = 1_u32)->ConcatBu
 // B44 stores full float planes verbatim while half channels reconstruct into interleaved scanlines.
 #test
 {
-    const Packed: [19] u8 = [0, 0, 0x80, 0x3F, 0, 0, 0, 0x40, 0, 0, 0x40, 0x40, 0, 0, 0x80, 0x40, 0xBC, 0, 0xFC]
+    const Packed:   [19] u8  = [0, 0, 0x80, 0x3F, 0, 0, 0, 0x40, 0, 0, 0x40, 0x40, 0, 0, 0x80, 0x40, 0xBC, 0, 0xFC]
     const Expected: [12] u16 = [0, 0x3F80, 0, 0x4000, 0x3C00, 0x3C00,
                                 0, 0x4040, 0, 0x4080, 0x3C00, 0x3C00]
     const Channels: [2] Exr.Channel = [{name: "G", pixelType: 2}, {name: "R", pixelType: 1}]
@@ -548,7 +548,7 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
 // Display projection crops samples outside the canvas and pads missing rows and columns.
 #test
 {
-    const Samples: [4] u16 = [0x3C00, 0x4000, 0x4200, 0x4400]
+    const Samples:   [4] u16 = [0x3C00, 0x4000, 0x4200, 0x4400]
     const Projected: [9] u16 = [0, 0, 0, 0, 0, 0, 0, 0x3C00, 0x4000]
     let display = Exr.Window{0, 0, 2, 2}
     let fixture = exrTiledFixture(2, 2, 2, 1, Samples, xMin: 1, yMin: -1, display: ref display)
@@ -567,12 +567,21 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     for image in [raw, projected]
     {
         Swag.require(Exr.readWindows(image.metadata.toSlice(), ref windows))
-        Swag.require(windows.data.xMin == 1 and windows.data.yMin == -1 and windows.data.xMax == 2 and windows.data.yMax == 0)
-        Swag.require(windows.display.xMin == 0 and windows.display.yMin == 0 and windows.display.xMax == 2 and windows.display.yMax == 2)
+        Swag.require(windows.data.xMin == 1 and
+                     windows.data.yMin == -1 and
+                     windows.data.xMax == 2 and
+                     windows.data.yMax == 0)
+        Swag.require(windows.display.xMin == 0 and
+                     windows.display.yMin == 0 and
+                     windows.display.xMax == 2 and
+                     windows.display.yMax == 2)
     }
 
     let geometry = expect Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, decodePixels: false, decodeMetadata: false})
-    Swag.require(geometry.width == 3 and geometry.height == 3 and geometry.pixels.isEmpty() and geometry.metadata.isEmpty())
+    Swag.require(geometry.width == 3 and
+                 geometry.height == 3 and
+                 geometry.pixels.isEmpty() and
+                 geometry.metadata.isEmpty())
     var outcome: Swag.Error
     discard catch Image.decode("offset.exr", bytes, {useExrDisplayWindow: true, maxPixels: 4}) into outcome
     Swag.require(outcome.value() is Errors.UnsupportedFormatError)
@@ -598,14 +607,14 @@ func exrMultiviewFixture(viewNames: maybe [..] const u8, samples: [..] const u16
     const Samples: [15] u16 = [0x3C00, 0x4000, 0x4200, 0x4400, 0x4500,
                                0x4600, 0x4700, 0x4800, 0x4900, 0x4A00,
                                0x4B00, 0x4C00, 0x4D00, 0x4E00, 0x4F00]
-    const MipDown: [2] ExrFixtureLevel = [{2, 1, 1, 1}, {1, 1, 2, 2}]
-    const MipUp:   [3] ExrFixtureLevel = [{3, 2, 1, 1}, {2, 1, 2, 2}, {1, 1, 3, 3}]
-    const RipUp:  [11] ExrFixtureLevel = [{3, 3, 1, 0}, {2, 3, 2, 0}, {1, 3, 3, 0},
-                                         {5, 2, 0, 1}, {3, 2, 1, 1}, {2, 2, 2, 1}, {1, 2, 3, 1},
-                                         {5, 1, 0, 2}, {3, 1, 1, 2}, {2, 1, 2, 2}, {1, 1, 3, 2}]
+    const MipDown: [2] ExrFixtureLevel  = [{2, 1, 1, 1}, {1, 1, 2, 2}]
+    const MipUp:   [3] ExrFixtureLevel  = [{3, 2, 1, 1}, {2, 1, 2, 2}, {1, 1, 3, 3}]
+    const RipUp:   [11] ExrFixtureLevel = [{3, 3, 1, 0}, {2, 3, 2, 0}, {1, 3, 3, 0},
+                                           {5, 2, 0, 1}, {3, 2, 1, 1}, {2, 2, 2, 1}, {1, 2, 3, 1},
+                                           {5, 1, 0, 2}, {3, 1, 1, 2}, {2, 1, 2, 2}, {1, 1, 3, 2}]
     for mode, index in [0x01_u8, 0x11, 0x12]
     {
-        let levels: [..] const ExrFixtureLevel = index == 0 ? MipDown : (index == 1 ? MipUp : RipUp)
+        let levels:      [..] const ExrFixtureLevel = index == 0 ? MipDown : (index == 1 ? MipUp : RipUp)
         var tableOffset: u64
         let fixture = exrTiledFixture(5, 3, 3, 2, Samples, mode: mode, tableOffset: ref tableOffset, lowerLevels: levels)
         let bytes   = nnBytes(fixture.toSlice())

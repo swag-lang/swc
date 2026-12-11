@@ -10,8 +10,8 @@ func triangles(offsets: [..] const Vector3)->Mesh
     for offset in offsets
     {
         var primitive: Primitive
-        let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-        let indices: [3] u32     = [0, 1, 2]
+        let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+        let indices:   [3] u32     = [0, 1, 2]
         for corner in corners
         {
             primitive.positions.add(corner + offset)
@@ -77,6 +77,39 @@ func frontPlanes()->CullPlanes
     let bounds = world.bounds()
     requireVector(bounds.min, scene.bounds().min)
     requireVector(bounds.max, scene.bounds().max)
+}
+
+// A node with instances places one instance per entry, each transform applying before the
+// node's world transform, and moving the node moves them all.
+#test
+{
+    var scene  = hierarchy()
+    var stride = Transform3.Identity
+    for x in 3
+    {
+        stride.position = {cast(f32, x) * 10, 0, 0}
+        scene.nodes[2].instances.add(stride)
+    }
+
+    var world: RenderWorld
+    world.extract(ref scene)
+    Swag.require(world.instanceCount() == 4)
+    let instances = world.instancesOf(2)
+    Swag.require(instances.count == 3 and world.instancesOf(1).count == 1 and world.instancesOf(3).count == 0)
+    Swag.require(world.instanceOf(2).slot == instances[0].slot)
+    for instance, x in instances
+    {
+        requireVector(world.transform(instance).transformPoint({0, 0, 0}), {cast(f32, x) * 10, 3, 0})
+    }
+
+    let bounds = world.bounds()
+    requireVector(bounds.min, scene.bounds().min)
+    requireVector(bounds.max, scene.bounds().max)
+
+    scene.nodes[2].translation = {0, 5, 0}
+    let moved: [1] u32 = [2]
+    Swag.require(world.refresh(ref scene, moved) == 3)
+    requireVector(world.transform(world.instancesOf(2)[2]).transformPoint({0, 0, 0}), {20, 5, 0})
 }
 
 // A removed instance's handle stops naming anything, and its slot comes back under a new

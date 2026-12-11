@@ -2831,7 +2831,8 @@ namespace PostRaPeephole
         constexpr uint32_t                      maxAccesses   = 3;
         const bool                              allowMultiple = multiple && address != base && address != index && disp == 0;
         const bool                              allowGap      = address == base && address != index && disp == 0;
-        const uint32_t                          scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : allowGap ? 2 : 1;
+        const uint32_t                          scanLength    = allowMultiple ? K_MAX_LIVENESS_WINDOW : allowGap ? 2
+                                                                                                                 : 1;
         SmallVector<IndexedAccess, maxAccesses> accesses;
         SmallVector<MicroInstrRef, 16>          proof{addressRef};
         MicroInstrRef                           ref = ctx.nextRef(addressRef);
@@ -2847,10 +2848,9 @@ namespace PostRaPeephole
             {
                 const MicroReg result = access.result;
                 accesses.push_back(access);
-                const bool newShape = (allowGap && step > 1) || access.op == MicroInstrOpcode::OpBinaryRegAmcMem;
+                const bool newShape    = (allowGap && step > 1) || access.op == MicroInstrOpcode::OpBinaryRegAmcMem;
                 const bool deadAddress = result == address ||
-                                         (newShape ? ctx.isFullyDeadAfter(ref, address, MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_INDEX_ADDRESS_KILL_VISITS) :
-                                                     ctx.isRegDeadAfter(address, ctx.instructionIndex + step));
+                                         (newShape ? ctx.isFullyDeadAfter(ref, address, MicroOptimizationLimits::PostRAPeepholeFlags::K_MAX_INDEX_ADDRESS_KILL_VISITS) : ctx.isRegDeadAfter(address, ctx.instructionIndex + step));
                 if (deadAddress)
                 {
                     if (newShape && (!ctx.builder || std::ranges::any_of(ctx.builder->codeRelocations(), [&](const MicroRelocation& reloc) {

@@ -6,8 +6,8 @@ using Core, Core.Math
 // Returns a scene of `count` nodes that each place one triangle.
 func triangles(count: u32)->Scene
 {
-    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-    let indices: [3] u32     = [0, 1, 2]
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices:   [3] u32     = [0, 1, 2]
     var primitive: Primitive
     primitive.positions.add(corners)
     primitive.indices.add(indices)

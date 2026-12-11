@@ -609,7 +609,7 @@ impl SavedPivot
         if selected and not hasGrand
         {
             var grand = deref selected
-            grand.column  = right
+            grand.column       = right
             grand.formula      = ""
             grand.formulaCache = .None
             result.add(grand)
@@ -760,11 +760,11 @@ impl SavedPivot
 
             if not row.isEmpty() and row[0].column == left
             {
-                row[0].text    = label
+                row[0].text         = label
                 row[0].formula      = ""
                 row[0].formulaCache = .None
-                row[0].numeric = false
-                row[0].boolean = false
+                row[0].numeric      = false
+                row[0].boolean      = false
             }
             else
             {

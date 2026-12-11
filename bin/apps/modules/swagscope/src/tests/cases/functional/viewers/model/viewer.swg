@@ -87,3 +87,43 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     Swag.require(failure.kind == view.failure.kind)
     Swag.require(failure.detail == view.failure.detail and not failure.detail.isEmpty(), failure.detail)
 }
+
+// A textured model from the Khronos glTF samples opens with the counts other viewers report, and
+// its base color map reaches the frame: the green skin and the brown pit both show.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestDataPath("viewer.avocado.glb"), false)
+    Swag.require(window.choices[window.activeChoiceIndex].key == "model")
+
+    let view = assume cast(*Viewers.Model.ModelView, window.currentView)
+    Swag.require(view.nodeCount == 1 and view.meshCount == 1 and view.triangleCount == 682)
+
+    let image  = showFirstFrame(ref host, window, view)
+    let rect   = view.surfaceRect()
+    let ground = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
+    var green, brown = 0
+    for y in 0 until 40
+    {
+        for x in 0 until 40
+        {
+            let probe = image.pixelColor(cast(s32, rect.x + rect.width * (0.3 + x * 0.01)), cast(s32, rect.y + rect.height * (0.1 + y * 0.02)))
+            if probe.argb == ground.argb
+            {
+                continue
+            }
+
+            if probe.g > probe.r and probe.g > probe.b
+            {
+                green += 1
+            }
+            else if probe.r > probe.g and probe.g > probe.b
+            {
+                brown += 1
+            }
+        }
+    }
+
+    Swag.require(green > 20 and brown > 20)
+}

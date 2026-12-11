@@ -388,6 +388,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
   their category and parser detail. XLSX reports a malformed workbook's category and parser detail
   to its host. Comic reports the category and parser detail for a malformed CBZ to its host.
   Model reports the category and parser detail for a malformed scene to its host.
+  Subtitle reports the number of malformed or empty cue records skipped during opening in its
+  Information sheet as well as its normalization loss prompt.
   MIDI preserves the category and parser detail for a malformed
   score. Font preserves the category and parser detail for a damaged CFF table. Image preserves
   the category and parser detail for an invalid PNG. Partial content in PDF, Office, RTF and

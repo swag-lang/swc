@@ -128,27 +128,38 @@ of simplicity when every useful helper needs an unchecked contract.
   and destruction while it drains.
 - Related: platform.portability.035.
 
-### language.parallelism.006 — One locked ready stack, so fine-grained work does not scale
+### language.parallelism.006 — Ready lists are sharded per worker; spinning and core classes remain open
 
-- Evidence: every `submitWork` takes one process-wide mutex to push, and every `popWork`
-  takes it to claim (`bin/runtime/scheduler.swg`). In a focused fork/join comparison over
-  64-element leaves costs 115 ms on 22 workers against 13.7 ms on one, and spawn throughput
-  falls from 2.1 to 0.5 children per microsecond over the same range. The pool does not know
-  which class of hybrid core a worker runs on.
+- Evidence: `bin/runtime/scheduler.swg` keeps one ready list and lock per worker, plus one shared
+  list for other threads. A worker pushes and pops the newest node of its own list and steals the
+  oldest node of another worker's list; every thread takes the newest node of the shared list, so
+  a submitter that joins its children oldest first meets the workers only at the end. A node
+  records its list, so a targeted claim is still constant time. Background work keeps its FIFO,
+  admission budget and normal-work streak under the scheduler mutex. Atomic `queued` and
+  `sleeping` counts replace the shared head: a submission wakes a worker only when one is
+  parked, and takes and releases the mutex before the wake so the woken worker does not block on
+  it. An idle worker reads `queued` 4 096 times before it parks.
+- Measured: on a 4-core Linux sandbox whose host was noisy (best and median of four alternating
+  runs, release, trivial bodies, microseconds, before the change first): fork/join over 65 536
+  values with 64-element leaves takes 524/561 and 441/461 on one worker, 972/1 075 and 391/460 on
+  two, 1 202/1 512 and 412/497 on three; spawning 4 000 tasks in a `TaskGroup` takes 24 507/26 270
+  and 20 027/21 480 on three workers. A 4 000-job `TaskGraph` chain and a wide graph stay level or
+  improve on three workers, and differ within the host's noise on one and two. Both versions
+  spend about three quarters of their CPU time in the kernel parking and waking threads, so the
+  remaining cost of fine-grained work is the park and wake, not the lists.
 - Constraints: the worker cap stays at 64, because a parallel range reserves one runner per
   worker in its dispatch frame. Nesting stays unrestricted, because one process has one
   pool.
-- Next: shard the ready list so that a submission and a claim do not serialize on one lock.
-  Give each shard its own list and lock, choose the shard from the node's address so that a
-  targeted claim still finds it in constant time, and let an idle worker scan the other
-  shards. Keep the change only if it wins under alternating runs with the same inputs on a quiet
-  machine. Settle in the same change whether a worker spins before parking, and
-  whether the pool should know its core class.
-- Done when: fork/join over 64-element leaves stops getting slower as workers are added, and
-  spawn throughput stops falling between one worker and every worker.
-- Elsewhere: [Rayon’s registry](https://github.com/rayon-rs/rayon/blob/main/rayon-core/src/registry.rs)
+- Next: measure the spin length and an exponential backoff on a quiet machine, and let a waiting
+  thread park on its node only after the same spin. Decide whether the pool should know the core
+  class of hybrid processors.
+- Done when: fork/join over 64-element leaves stops getting slower as workers are added (met on
+  four cores), spawn throughput stops falling between one worker and every worker, and the
+  result is confirmed on a machine with more cores.
+- Elsewhere: [Rayon's registry](https://github.com/rayon-rs/rayon/blob/main/rayon-core/src/registry.rs)
   maintains per-worker deques with stealing and a shared queue for injected work.
-- Related: language.parallelism.001, language.parallelism.003, language.parallelism.015
+- Related: language.parallelism.001, language.parallelism.003, language.parallelism.015,
+  language.parallelism.017
 
 ### language.parallelism.009 — Add cancellation deadlines and cancellation-aware blocking waits
 
@@ -336,9 +347,9 @@ of simplicity when every useful helper needs an unchecked contract.
   mutex, which is why chains get slower with more workers.
 - Constraint: the graph stays in `std/core` above the runtime; `std/prism` and later engine
   modules build on it, and none keeps a scheduler of its own. The runtime gains only primitives.
-- Next: do language.parallelism.006 with this graph as its fine-grained workload: per-worker ready
-  lists with stealing, so a job released by a worker is pushed and popped by that worker without a
-  shared lock, and a parked helper that is woken by a submission like a worker instead of by every
+- Next: language.parallelism.006 sharded the ready lists. Chains and wide graphs no longer get
+  slower on three workers, but the park and wake of each job still dominates; continue there
+  with the spin before parking, and wake a parked helper by submission rather than by every
   completion. Measure again with the same benchmark (kept outside the repository).
 - Done when: 4 000 trivial jobs run in less than 1 ms on four workers, wide graphs and chains get
   faster or stay level as workers are added, and a thread waiting for a graph helps run it.

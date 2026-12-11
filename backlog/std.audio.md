@@ -205,13 +205,17 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   It also reads 16-bit big-endian AIFF-C `twos`, used in Keijiro's published audio for
   [Train](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Gigs/Train/Train.aiff)
   and [Geomelix](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Songs/Geomelix/Effects%20Project/Time%20Up.aiff).
-  Other integer widths and AIFF-C floating-point PCM are unavailable. The published
-  [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
-  is 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-  includes signed PCM8, PCM32 and floating-point variants.
-- Next: extend the fixed-width conversion and playback paths to signed 8-bit, big-endian
-  32-bit integer, and AIFF-C Float32 and Float64 samples. Keep marker and loop metadata in
-  std.audio.026.
+  The door-opening sound from Rebecca Ann Heineman's published 3DO port of DOOM is a signed
+  8-bit AIFF. Scope reports an unsupported PCM sample width and offers the binary viewer as a
+  fallback. Audacity opens the mono waveform. FFmpeg and libsndfile agree on all 13,816 frames at
+  11,025 Hz, including negative values.
+  [Published AIFF](https://raw.githubusercontent.com/Olde-Skuul/doom3do/8a5cdae476e09f2bedd2cc4dcd105dae4b35d4af/sounds/doropn.aiff)
+  The published [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
+  already opens as 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
+  also includes signed PCM32 and floating-point variants unavailable in the AIFF reader.
+- Next: add signed 8-bit AIFF on the fixed-width conversion and playback paths, preserving the
+  unsigned PCM8 behavior of WAV. Then cover big-endian 32-bit integer and AIFF-C Float32 and
+  Float64 samples. Keep marker and loop metadata in std.audio.026.
 - Done when: each added encoding reports its source bit width, matches reference PCM16 after
   conversion, and supports direct seek in preloaded and streamed operation.
 - Related: app.scope.audio.008, std.audio.026
@@ -274,3 +278,33 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   cues and loop modes agree with reference readers, invalid metadata is handled explicitly,
   and metadata inspection skips the audio payload.
 - Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008
+
+### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format
+
+- Evidence: `SoundFile` dispatch has no CAF reader. Scope opens the original CAF used for Signal
+  iOS's end-of-call tone as unrecognized binary. Audacity opens it as mono audio. FFmpeg and
+  libsndfile agree on all 52,920 little-endian signed PCM16 frames at 44,100 Hz, for 1.2 seconds.
+  [Published CAF](https://raw.githubusercontent.com/signalapp/Signal-iOS/6303e7f2a1b82e98584639bcdddbf238344f0b73/Signal/Sounds/end_call_tone_cept.caf)
+  · [Signal playback resource mapping](https://github.com/signalapp/Signal-iOS/blob/6303e7f2a1b82e98584639bcdddbf238344f0b73/SignalServiceKit/Util/Sounds.swift#L189-L193)
+  · [FFmpeg CAF demuxer](https://github.com/FFmpeg/FFmpeg/blob/n7.1.5/libavformat/cafdec.c)
+- Next: recognize CAF version 1, parse bounded 64-bit chunk extents, and map fixed-width
+  interleaved `lpcm` descriptions and data to the existing PCM read and seek path. Start with
+  signed PCM16 and report unsupported payloads as CAF with the codec identified.
+- Done when: the published tone opens with the correct rate, channel count and frames; preloaded
+  and streamed reads match a reference decoder at the start, arbitrary seeks and the last frame;
+  malformed chunk extents and unsupported encodings receive explicit diagnostics.
+
+### std.audio.028 — Open GarageBand AIFF takes with unpadded odd-length sound chunks
+
+- Evidence: Scope rejects Takahiro Horikawa's published `Big Brute Blues#26.aif` with “AIFF
+  chunk exceeds the form”. The odd-length `SSND` payload contains all 398,493 mono PCM24 frames.
+  The 48-byte `MARK` payload follows immediately after `SSND` without the expected pad byte.
+  Audacity reads the complete 9.036-second take, and FFmpeg matches every original PCM byte.
+  [Published take](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2326.aif)
+  · [GarageBand project and license](https://github.com/thorikawa/futatsuno_sekai-music/blob/34db78cc43e494329c4d21c99e6ba89df3f32e87/README.md)
+- Next: allow the demonstrated missing-pad case after a complete odd `SSND` when the ordinary
+  aligned interpretation fails and the unpadded candidate has valid bounded chunk extents.
+  Preserve predictable diagnostics for ambiguous or truncated files.
+- Done when: the published take opens and seeks like the reference and all samples match; valid
+  files with padding still open and invalid offsets or incomplete audio are rejected.
+- Related: std.audio.021, std.audio.026

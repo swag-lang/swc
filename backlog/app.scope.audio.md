@@ -55,6 +55,11 @@ the professional listening and inspection surface; decoder and output-engine wor
   over the first 64 mono big-endian PCM16 frames. Audacity shows separate signed samples. FFmpeg
   and the AIFF bytes agree on the extrema −12,417 at frame 22 and +13,522 at frame 41.
   [Published PCM16 AIFF](https://raw.githubusercontent.com/processing/processing-sound/26e6146c3a3f4f3dc266322f14016bf4b14c369b/examples/Soundfile/Sampler/data/2.aif)
+  The published `Big Brute Blues#24.aif` take from Takahiro Horikawa's GarageBand project
+  confirms the same gap for big-endian PCM24. For frames [269,504, 269,568), Scope draws a
+  symmetric envelope and Audacity shows signed stems. FFmpeg matches the 64 original PCM24
+  samples, with −4,167,883 at frame 269,564 and +5,172,248 at frame 269,506.
+  [Published PCM24 AIFF](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2324.aif)
 - Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
   signed-sample view to big-endian PCM16 and PCM24, then to indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
@@ -107,12 +112,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Evidence: the worker that builds the waveform measures every decoded sample as it goes, and once
   the whole recording has been read the information sheet states its sample peak and RMS level in
   dBFS and how many samples sit at full scale, the top of an 8-bit source counted where widening
-  puts it. The levels are measured on the 16-bit samples the decoder delivers, every channel
-  together, for the whole file only. There is no true peak, LUFS, per-channel balance, clipping
-  run, silence range, DC offset or crest factor, and a reading does not navigate to the waveform.
+  puts it. The levels cover all channels and the full recording at the decoder's PCM16 precision.
+  Scope shows 0.0 dBFS sample peak, −13.9 dBFS RMS and 385 full-scale samples on Melissa
+  Elliott's published *Rhythm Battle*. FFmpeg's EBU R128 filter on the floating-point decode of
+  those same bytes measures +0.3 dBFS sample peak, +0.5 dBTP true peak and −11.0 LUFS integrated.
+  [Published MP3](https://raw.githubusercontent.com/0xabad1dea/glorytales/b11b570de5b3072fc5f409a3e515a28e62ae56be/tracks/006-RhythmBattle-170BPM-noloop.mp3)
+  Per-channel balance, clipping runs, silence ranges, DC offset, crest factor and navigation to
+  signal findings are also missing.
 - Next: make the existing scan cancellable and range-aware, add per-channel peak/RMS/DC and
-  clipping/silence intervals, then implement a BS.1770 true-peak and loudness pass where channel
-  layout is known.
+  clipping/silence intervals, then implement a BS.1770 true-peak and integrated-loudness pass at
+  declared analysis precision where channel layout is known.
 - Done when: units and thresholds are explicit, whole-file versus selection scope is visible,
   findings navigate to waveform ranges, sample peak is distinguished from true peak, and results
   include decoder/conversion provenance.

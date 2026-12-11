@@ -8,6 +8,7 @@ struct Texts
 {
     ui_OneCue:                string = "1 cue"                  // Count of one subtitle cue.
     ui_Cues:                  string = "% cues"                 // Count of several subtitle cues.
+    ui_SkippedCueRecords:     string = "Cue Records Skipped"    // Count of malformed or empty records discarded while reading the source.
     ui_CuePosition:           string = "Cue % / %"              // Current cue number and total, at the foot of the list.
     ui_GoToCue:               string = "Go to Cue"              // Title of cue navigation.
     ui_GoToCueNumber:         string = "Go to Cue %"            // Lens row going to the cue numbered after a colon.

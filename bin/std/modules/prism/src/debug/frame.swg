@@ -1,0 +1,370 @@
+#global public
+#global namespace DebugDraw
+
+using Core, Core.Math
+
+// How debug geometry is tested against the depth of the scene.
+enum DepthMode: u8
+{
+    Test      // Hidden where the scene is in front, like the scene's own geometry.
+    Front     // Drawn over everything.
+    Xray      // Drawn as `Test`, and dimmed where the scene hides it.
+}
+
+// Footprint of a point on screen.
+enum PointShape: u8
+{
+    Square      // A filled square.
+    Disc        // A filled disc.
+    Ring        // The outline of a disc.
+    Diamond     // A square turned by 45 degrees.
+}
+
+// How a run of records is drawn: shared by every record of a block.
+struct Style
+{
+    public
+    {
+        depth:        DepthMode = .Test     // Test against the depth of the scene.
+        fadeDistance: f32     // Distance from the camera where records have faded out; zero never fades.
+    }
+}
+
+// How many records a frame of debug geometry may hold.
+//
+// Records are reserved in blocks of [[Prism.DebugDraw.BlockRecords]]: a frame holds at most
+// `maxRecords` rounded up to whole blocks, shared by every writer, and drops what goes past it.
+struct Budget
+{
+    public
+    {
+        maxRecords: u32 = 1 << 20     // Lines and points of one frame, all writers together.
+    }
+}
+
+impl Budget
+{
+    // Most records a budget may allow: 256 MiB of records.
+    const MaxRecords = 1_u32 << 23
+
+    // Returns the number of blocks the budget allows, at least one.
+    mtd const blockCount()->u32
+    {
+        let records = Math.clamp(.maxRecords, BlockRecords, MaxRecords)
+        return (records + BlockRecords - 1) / BlockRecords
+    }
+}
+
+// What one frame of debug geometry held.
+struct Stats
+{
+    public
+    {
+        lines:   u64     // Line records drawn.
+        points:  u64     // Point records drawn.
+        blocks:  u32     // Blocks the records used.
+        dropped: u64     // Records dropped past the budget.
+        bytes:   u64     // Bytes uploaded for the GPU.
+    }
+}
+
+// Records of one block, and the number of records of a block.
+const BlockRecords = 256_u32
+
+// Kind of record a block holds.
+#[Swag.NoDoc]
+enum RecordKind: u8
+{
+    Line
+    Point
+}
+
+// One record as the shaders read it: two `uvec4`.
+//
+// A line holds its two ends, its packed color and its width in pixels; a point holds its center,
+// its packed color, its size in pixels and its shape.
+#[Swag.NoDoc]
+struct Record
+{
+    a:     Vector3
+    color: u32
+    b:     Vector3
+    width: f32
+}
+
+#assert(#sizeof(Record) == 32)
+
+// A block of records of one kind and style, written by one writer at a time.
+#[Swag.NoDoc]
+struct Block
+{
+    kind:    RecordKind
+    style:   Style
+    used:    u32
+    records: [BlockRecords] Record
+}
+
+// Returns a display color packed as RGBA8, red in the low byte; channels are clamped.
+func packColor(color: Vector4)->u32
+{
+    func channel(value: f32)->u32 => cast(u32, Math.clamp(value, 0, 1) * 255 + 0.5)
+    return channel(color.x) | (channel(color.y) << 8) | (channel(color.z) << 16) | (channel(color.w) << 24)
+}
+
+/*
+The debug geometry of one frame, written by any number of [[Prism.DebugDraw.Writer]]s at once.
+
+Records live in blocks of [[Prism.DebugDraw.BlockRecords]] that writers reserve with one atomic
+add, then fill alone: writing a record takes no lock. Blocks are allocated on first use and kept
+for the next frames, so a steady stream of geometry allocates nothing. Past the budget, blocks are
+refused and their records counted as dropped.
+*/
+#[Swag.NoCopy]
+struct Frame
+{
+    blocks:   Array!{maybe *Block}     // Allocated blocks, in reservation order; null when not yet used.
+    capacity: u32     // Blocks the budget allows.
+    cursor:   u32     // Blocks reserved, possibly past `capacity`.
+    base:     u32     // Blocks a [[Prism.DebugDraw.Frame.rewind]] keeps.
+    dropped:  u64     // Records refused past the budget.
+    keptDrop: u64     // Records refused before the last [[Prism.DebugDraw.Frame.keep]].
+}
+
+impl Frame
+{
+    mtd opDrop()
+    {
+        for block in .blocks
+        {
+            Memory.delete(block)
+        }
+    }
+
+    // Returns a writer that adds records to the frame.
+    //
+    // Use one writer per thread; writers of one frame may run at the same time.
+    mtd writer()->Writer => {frame: me}
+
+    // Returns the number of blocks in use.
+    mtd const blockCount()->u32 => Math.min(.cursor, .capacity)
+
+    // Returns the number of records dropped past the budget.
+    mtd const droppedCount()->u64 => .dropped
+
+    // Returns the number of records held.
+    mtd const recordCount()->u64
+    {
+        var result: u64
+        for i in .blockCount()
+        {
+            result += .block(i).used
+        }
+
+        return result
+    }
+
+    // Forgets every record, and takes `budget` for the next ones.
+    mtd reset(budget: Budget)
+    {
+        let capacity = budget.blockCount()
+        if capacity > .blocks.count
+        {
+            let previous = .blocks.count
+            .blocks.resize(capacity)
+            for i in previous until capacity
+            {
+                .blocks[i] = null
+            }
+        }
+
+        .capacity = capacity
+        .cursor   = 0
+        .base     = 0
+        .dropped  = 0
+        .keptDrop = 0
+    }
+
+    // Marks the records held as kept by [[Prism.DebugDraw.Frame.rewind]].
+    mtd keep()
+    {
+        .base     = .blockCount()
+        .keptDrop = .dropped
+    }
+
+    // Forgets the records added since the last [[Prism.DebugDraw.Frame.keep]].
+    mtd rewind()
+    {
+        .cursor  = .base
+        .dropped = .keptDrop
+    }
+}
+
+internal impl Frame
+{
+    // Returns block `index`, below [[Prism.DebugDraw.Frame.blockCount]].
+    mtd const block(index: u32)->*Block => unwrap .blocks[index]
+
+    // Reserves a block for records of `kind` drawn with `style`, or returns null past the budget.
+    mtd reserve(kind: RecordKind, style: Style)->maybe *Block
+    {
+        let index = Swag.atomicAdd(ref .cursor, 1)
+        if index >= .capacity
+        {
+            return null
+        }
+
+        // The index belongs to this writer alone, so its block is allocated without a lock.
+        var block = .blocks[index]
+        if not block
+        {
+            block = Memory.new!{Block}()
+            .blocks[index] = block
+        }
+
+        block.kind  = kind
+        block.style = style
+        block.used  = 0
+        return block
+    }
+
+    // Counts `count` records refused past the budget.
+    mtd drop(count: u64)
+    {
+        discard Swag.atomicAdd(ref .dropped, count)
+    }
+}
+
+/*
+Adds records to a [[Prism.DebugDraw.Frame]], from one thread.
+
+A writer keeps a few blocks open, one per kind and style it writes, and reserves a new block when
+one fills up; records of a kind and style written together share blocks. A writer that the frame
+refuses a block drops its records and counts them. Writers hold nothing that needs closing: the
+records are in the frame as soon as they are written.
+*/
+struct Writer
+{
+    frame: *Frame
+    open:  [OpenBlocks] maybe *Block
+    next:  u32     // Open block replaced when every one is taken.
+}
+
+impl Writer
+{
+    private const OpenBlocks = 4_u32
+
+    // Adds a line from `a` to `b`, `width` pixels wide.
+    mtd line(a, b: Vector3, color: Vector4, width: f32 = 1, style: Style = {})
+    {
+        .add(.Line, style, Record{a: a, color: packColor(color), b: b, width: width})
+    }
+
+    // Adds a line between each pair of `points`, in order; a last point without a pair is ignored.
+    mtd lines(points: [..] const Vector3, color: Vector4, width: f32 = 1, style: Style = {})
+    {
+        let packed = packColor(color)
+        for i in points.count / 2
+        {
+            .add(.Line, style, Record{a: points[i * 2], color: packed, b: points[i * 2 + 1], width: width})
+        }
+    }
+
+    // Adds lines joining `points` in order, and the last back to the first when `closed`.
+    mtd polyline(points: [..] const Vector3, color: Vector4, width: f32 = 1, closed: bool = false, style: Style = {})
+    {
+        if points.count < 2
+        {
+            return
+        }
+
+        let packed = packColor(color)
+        for i in points.count - 1
+        {
+            .add(.Line, style, Record{a: points[i], color: packed, b: points[i + 1], width: width})
+        }
+
+        if closed and points.count > 2
+        {
+            .add(.Line, style, Record{a: points[points.count - 1], color: packed, b: points[0], width: width})
+        }
+    }
+
+    // Adds a point at `position`, `size` pixels across.
+    mtd point(position: Vector3, color: Vector4, size: f32 = 4, shape: PointShape = .Square, style: Style = {})
+    {
+        .add(.Point, style, pointRecord(position, packColor(color), size, shape))
+    }
+
+    // Adds a point at each of `positions`.
+    mtd points(positions: [..] const Vector3, color: Vector4, size: f32 = 4, shape: PointShape = .Square, style: Style = {})
+    {
+        let packed = packColor(color)
+        for position in positions
+        {
+            .add(.Point, style, pointRecord(position, packed, size, shape))
+        }
+    }
+}
+
+internal impl Writer
+{
+    // Returns the record of a point; the shape goes where a line keeps its second end.
+    func pointRecord(position: Vector3, color: u32, size: f32, shape: PointShape)->Record
+    {
+        return {a: position, color: color, b: {cast(f32, cast(u32, shape)), 0, 0}, width: size}
+    }
+
+    // Appends `record` to the open block of `kind` and `style`, reserving one when needed.
+    mtd add(kind: RecordKind, style: Style, record: Record)
+    {
+        var block: maybe *Block = null
+        for i in OpenBlocks
+        {
+            let open = .open[i]
+            if open and
+               open.kind == kind and
+               open.style.depth == style.depth and
+               open.style.fadeDistance == style.fadeDistance
+            {
+                if open.used < BlockRecords
+                {
+                    block = open
+                    break
+                }
+
+                .open[i] = null
+            }
+        }
+
+        if not block
+        {
+            block = .frame.reserve(kind, style)
+            if not block
+            {
+                .frame.drop(1)
+                return
+            }
+
+            .place(block)
+        }
+
+        block.records[block.used] = record
+        block.used += 1
+    }
+
+    // Keeps `block` open, in a free place or in place of the oldest one.
+    mtd place(block: *Block)
+    {
+        for i in OpenBlocks
+        {
+            if not .open[i]
+            {
+                .open[i] = block
+                return
+            }
+        }
+
+        .open[.next] = block
+        .next        = (.next + 1) % OpenBlocks
+    }
+}

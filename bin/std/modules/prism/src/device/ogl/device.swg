@@ -408,6 +408,7 @@ private impl OglDevice
         case .Less:      return GL_LESS
         case .LessEqual: return GL_LEQUAL
         case .Equal:     return GL_EQUAL
+        case .Greater:   return GL_GREATER
         case .Always:    return GL_ALWAYS
         }
     }

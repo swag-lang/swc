@@ -78,7 +78,8 @@ struct ModelView
     }
 
     view:          maybe *Prism.View
-    grid:          maybe *Prism.DebugDraw.GridOverlay     // Debug drawing the view borrows until it closes.
+    debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
+    grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
     load:          Viewer.BackgroundLoad!{Prism.Scene}
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
@@ -117,9 +118,12 @@ impl ModelView
     {
         let view = try Prism.View.open()
         defer #fail Prism.View.close(view)
-        let grid = Memory.new!{Prism.DebugDraw.GridOverlay}()
+        let grid = Memory.new!{Prism.DebugDraw.Grid}()
         defer #fail Memory.delete(grid)
-        let overlays: [1] Prism.IRenderOverlay = [grid]
+        let debug = Memory.new!{Prism.DebugDraw.Overlay}()
+        defer #fail Memory.delete(debug)
+        debug.addEmitter(grid)
+        let overlays: [1] Prism.IRenderOverlay = [debug]
         view.setOverlays(overlays)
 
         with let result = Wnd.create!{ModelView}(host.contentParent(), "scope.model")
@@ -128,6 +132,7 @@ impl ModelView
             .focusPolicy     = .Tab
             .wndFlags        |= WndFlags.NoFocusRing
             .view            = view
+            .debug           = debug
             .grid            = grid
             .services        = host.services()
             .camera.yaw      = Angle.fromDegrees(30)
@@ -315,7 +320,13 @@ impl IWnd for ModelView
             .view = null
         }
 
-        // The view released the grid on its thread when it closed.
+        // The view released the debug drawing on its thread when it closed.
+        if let debug = .debug
+        {
+            Memory.delete(debug)
+            .debug = null
+        }
+
         if let grid = .grid
         {
             Memory.delete(grid)

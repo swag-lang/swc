@@ -182,6 +182,7 @@ enum CompareOp
     Less          // The fragment is kept when it is nearer.
     LessEqual     // The fragment is kept when it is nearer or at the same depth.
     Equal         // The fragment is kept at exactly the same depth.
+    Greater       // The fragment is kept when it is farther, as for drawing what the scene hides.
     Always        // The fragment is always kept.
 }
 

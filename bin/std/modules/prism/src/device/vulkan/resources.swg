@@ -93,11 +93,15 @@ struct VulkanTarget
 }
 
 // A binding of the legacy descriptor set of a pipeline: a uniform block or a sampler.
+//
+// A uniform block is dynamic when the device allows it: its descriptor names the buffer and the
+// size of the block, and each draw gives its offset when it binds the set.
 struct VulkanLegacyBinding
 {
     binding:   u32
     uniform:   bool
     dimension: Shader.ImageDimension
+    dynamic:   bool
 }
 
 // A graphics pipeline compiled for the formats of one kind of pass.
@@ -117,9 +121,10 @@ struct VulkanPipeline
     vertex:          VkShaderModule
     fragment:        VkShaderModule
     layout:          VkPipelineLayout
-    legacyLayout:    VkDescriptorSetLayout     // Set one, of uniform blocks and samplers; none when unused.
-    legacy:          Array!{VulkanLegacyBinding}
-    pipeline:        VkPipeline                // The compute pipeline.
+    legacyLayout:    VkDescriptorSetLayout       // Set one, of uniform blocks and samplers; none when unused.
+    legacy:          Array!{VulkanLegacyBinding} // By binding.
+    dynamicCount:    u32                         // Dynamic uniform blocks of `legacy`.
+    pipeline:        VkPipeline                  // The compute pipeline.
     variants:        Array!{VulkanVariant}
     attributes:      Array!{VertexAttribute}
     cullMode:        CullMode

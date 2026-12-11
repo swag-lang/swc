@@ -665,11 +665,13 @@ impl IDevice for VulkanDevice
             return
         }
 
+        // Bits above those the queue writes are undefined; a value wraps around past the mask.
         let flags = VkQueryResultFlagBits.VK_QUERY_RESULT_64_BIT | .VK_QUERY_RESULT_WAIT_BIT
         try check(.vkd.vkGetQueryPoolResults(.device, owned.pool, first, cast(u32, results.count), results.count * 8, results.buffer, 8, flags), "vkGetQueryPoolResults")
-        for index in results.count
+        let mask = .queues[0].timestampMask
+        for ref result in results
         {
-            results[index] = cast(u64, cast(f64, results[index]) * .timestampPeriod)
+            deref result = cast(u64, cast(f64, deref result & mask) * .timestampPeriod)
         }
     }
 

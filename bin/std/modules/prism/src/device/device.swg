@@ -516,7 +516,8 @@ interface IDevice
     // Reads `results.count` timestamps of `pool` from query `first`, in nanoseconds.
     //
     // Waits for the GPU when the submission that wrote them is not complete: read them once its
-    // ticket is. Only differences between timestamps of one queue are meaningful. Fails when the
+    // ticket is. Only differences between timestamps of one queue are meaningful, and a queue that
+    // writes fewer than 64 bits wraps around, so a later timestamp can read smaller. Fails when the
     // device has no timestamps or the range leaves the pool.
     mtd readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
 

@@ -411,6 +411,9 @@ def measure(args, scene, camera, frame):
         return {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
     lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
     result = parse_result(lines[-1] if lines else "")
+    profiles = [line[len("profile "):] for line in process.stdout.splitlines() if line.startswith("profile ")]
+    if profiles and result["status"] == "ok":
+        result["profile"] = json.loads(profiles[-1])
     if process.returncode != 0 and result["status"] == "ok":
         result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
     if result["status"] == "error" and not result["message"]:
@@ -540,6 +543,19 @@ def format_value(value, digits):
     return "" if value is None else f"{value:.{digits}f}"
 
 
+def format_cost(profile):
+    """Summarizes the median frame cost of a scene: GPU time and its costliest passes, then the CPU."""
+    if not profile:
+        return ""
+    def top(timings):
+        ranked = sorted(timings.items(), key=lambda item: -item[1]["median"])[:3]
+        return ", ".join(f"{html.escape(name)} {value['median']:.2f}" for name, value in ranked)
+    gpu = (f"GPU {profile['gpu']['median']:.2f} ({top(profile['passes'])})" if profile["gpu_timed"]
+           else "GPU not timed")
+    frame_jobs = {name: value for name, value in profile["jobs"].items() if "/" not in name}
+    return f"{gpu}<br>CPU {profile['cpu']['median']:.2f} ({top(frame_jobs)})"
+
+
 def write_html(manifest, report, output):
     scenes = {scene_key(scene): scene for scene in manifest["scenes"]}
     sections = []
@@ -581,12 +597,13 @@ def write_html(manifest, report, output):
                 + "".join(f"<td data-v='{result.get(t, '')}'>"
                           f"{format_value(result[t] / 1000 if t in result else None, 2)}</td>" for t in TIMES)
                 + f"<td data-v='{result.get('triangles', '')}'>{result.get('triangles', '')}</td>"
+                + f"<td class='why'><small>{format_cost(result.get('profile'))}</small></td>"
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
                   "<th class='sort'>FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
                   "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
-                  "<th class='sort'>Triangles</th><th>Failure and extensions</th></tr>")
+                  "<th class='sort'>Triangles</th><th>Frame cost ms</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
                         f"Mean FLIP {format_value(summary['flip'], 4)}, mean SSIM {format_value(summary['ssim'], 4)}, "
                         f"{summary['failed']} of {summary['scenes']} failed.</p>"

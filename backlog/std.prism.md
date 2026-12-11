@@ -558,13 +558,53 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.026 — Report the cost of every pass and job
 
-- Evidence: the benchmark measures whole frames from the CPU side, including the read-back of the
-  image, so it cannot tell which part of a frame a change moved.
-- Next: time each GPU pass with timestamp queries and each CPU job of the frame graph, and add the
-  breakdown to the benchmark report and to a debug overlay in Swag Scope.
-- Done when: a benchmark report gives, per scene, the time of each pass and job, and the sum
-  matches the measured frame.
-- Related: std.prism.009, std.prism.018
+- Evidence: `Prism.FrameProfiler` (`src/profile/`, guide `help/02-frame-profiling.md`) measures
+  every frame of a `Prism.Renderer`. CPU jobs are scoped marks (`beginJob`, `beginWait`, `endJob`)
+  that cost one atomic increment, no lock and no allocation, from any worker, with thread, start
+  and end, into a fixed table of 512 per frame. The renderer marks `cull` (and its `cull batch`
+  jobs), `sort`, `deformation upload`, `lights` (`light grid`, `shadow culling`), the wait
+  `frame wait` and `declare passes`; the render graph marks `compile graph`, `record` with one
+  child per pass on the task-graph workers, and `submit`; `Prism.View` marks `extract`, `upload`,
+  `animation` and the wait `readback`. GPU passes are timed by two timestamps the graph writes
+  around each live pass, the first before the barriers that precede it, the second after those
+  that follow it, so the passes of a queue partition its time. Queries live in one pool per
+  frame-ring slot and are read when the slot's submissions are complete, which `FrameRing.begin`
+  guarantees: the profiler never waits, and a frame is published one or two frames later.
+  `VulkanDevice` masks timestamps to `timestampValidBits`, and refuses a timestamp on a queue
+  without them and a reset on the copy queue; devices without timestamps report CPU jobs only.
+  `Prism.FrameStats` gives per pass GPU ms, per job CPU ms, the frame period, the CPU span, the
+  sums of working and waiting frame jobs, the GPU span, the sum of the passes and the critical
+  path (working frame jobs through their longest child, then the GPU time), each with min,
+  median, p95, max and mean over 120 frames (`Prism.TimingStats`). `Renderer.frameStats`,
+  `View.frameStats` (a copy under the view's lock, for a UI) and `View.setProfiling` expose them;
+  `Prism.FrameTrace` writes frames as a Chrome trace for `chrome://tracing` and Perfetto.
+  `prismbench` prints them as a `profile` line, which `run.py` stores per scene in `results.json`
+  and summarizes in the report.
+- Evidence: on the sandbox (lavapipe, 4 shared cores), 640x360: DamagedHelmet passes 7.4 ms depth
+  prepass, 31.7 ms forward, 1.8 ms output; CPU work 0.2 ms per frame (submit 0.12, record 0.05,
+  cull and sort under 0.01), the rest of the frame is the readback wait. Sponza: depth prepass
+  45 ms, forward 96 ms, submit 1.3 ms. In a 10-frame benchmark run, the passes of the last frame
+  add up to 28.17 ms of a 28.30 ms GPU span (Avocado), and its frame period of 30.25 ms is 0.21 ms
+  of work, 29.71 ms of wait and 0.33 ms between marks. Profiling on against off, median frame of
+  40 frames, three alternated runs: DamagedHelmet 46.1, 31.2 and 31.3 ms against 55.6, 32.3 and
+  31.3 ms, Sponza 167, 136 and 144 ms against 145, 139 and 145 ms; the cost is below the noise of
+  the machine.
+- Decision: jobs are scoped marks, not `Core.Threading.TaskGraph` hooks. Task-graph nodes have no
+  names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
+  mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
+  one task graph (std.prism.009), each job body marks itself.
+- Decision: GPU and CPU clocks are not calibrated; a trace places a frame's passes from its
+  submission. Calibrated timestamps (`VK_KHR_calibrated_timestamps`, D3D12
+  `GetClockCalibration`) would place them on the CPU timeline.
+- Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
+  one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
+  medians, and a switch over `View.setProfiling`. Add a `compare` of per-pass times to `run.py`
+  and run the benchmark on a GPU machine. Calibrate timestamps; time copy-queue passes (the copy
+  queue cannot reset queries: reset them from the host instead); add pipeline statistics queries
+  per pass.
+- Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
+  and Swag Scope shows them live.
+- Related: std.prism.009, std.prism.018, std.prism.029
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -777,8 +817,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Next: move the forward, background, tone mapping and environment passes from `setUniforms` and
   `setTexture` to push constants and the tables, then remove the name-bound blocks and samplers,
   the old `createBuffer(usage, data)` and `submit(commands)` in their own commits. Stream textures
-  and meshes through `UploadRing` on the transfer queue (std.prism.024). Time passes with the
-  query pools (std.prism.026).
+  and meshes through `UploadRing` on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

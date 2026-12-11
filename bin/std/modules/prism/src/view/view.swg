@@ -44,6 +44,8 @@ struct View
     frameSerial:  u64
     framePending: bool
     failure:      String     // Why the device or the last frame failed.
+    stats:        FrameStats     // Last frame the renderer measured.
+    profiling:    bool = true     // Whether following frames are measured.
 }
 
 impl View
@@ -185,6 +187,29 @@ impl View
         return #move .frame
     }
 
+    // Returns a copy of the measures of the last frame whose GPU results came back.
+    //
+    // Callable from the thread that owns the view while frames render, for a user interface or a
+    // benchmark. Besides the renderer's jobs, the view's thread marks `extract` and `upload` when
+    // a scene arrives, `animation` when it poses the scene, and `readback`, the copy of a frame
+    // for [[Prism.View.takeFrame]], which counts in the frame after it. Empty until a frame was
+    // measured; see [[Prism.FrameStats]].
+    mtd frameStats()->FrameStats
+    {
+        Sync.scopedLock(ref .mutex)
+        var result: FrameStats
+        result.copyFrom(ref .stats)
+        return result
+    }
+
+    // Turns the measuring of the frames requested from now on on or off; it is on when the view
+    // opens. See [[Prism.FrameProfiler.setEnabled]].
+    mtd setProfiling(enabled: bool)
+    {
+        Sync.scopedLock(ref .mutex)
+        .profiling = enabled
+    }
+
     // Requests a frame and waits for it, for callers that can block.
     //
     // Fails with the renderer's message when the frame cannot be drawn.
@@ -267,6 +292,7 @@ private impl View
             var request:        FrameRequest
             var requested = false
             var relight   = false
+            var profiling = true
             scope
             {
                 Sync.scopedLock(ref view.mutex)
@@ -279,6 +305,7 @@ private impl View
                 view.scene     = null
                 request        = view.wanted
                 requested      = view.requested
+                profiling      = view.profiling
                 view.requested = false
                 if view.playersSet
                 {
@@ -318,16 +345,25 @@ private impl View
                 known.add(overlay)
             }
 
+            let profiler = renderer.profiler()
+            profiler.setEnabled(profiling)
+
             var failure: String
             if newScene
             {
                 scene = #move deref newScene
                 Memory.delete(newScene)
+                let extracting = profiler.beginJob("extract")
                 world.extract(ref scene)
+                profiler.endJob(extracting)
+
+                let uploading = profiler.beginJob("upload")
                 catch renderer.upload(ref scene) as error
                 {
                     failure = Format.toString("cannot upload the scene: %", Errors.message(error))
                 }
+
+                profiler.endJob(uploading)
 
                 rig  = AnimationRig.create(ref scene)
                 pose = AnimationInstance.create(ref rig)
@@ -354,9 +390,11 @@ private impl View
             // Pose the scene when its players changed; without players it takes its rest pose.
             if not posed
             {
+                let animating = profiler.beginJob("animation")
                 pose.players.clear()
                 pose.players.add(players.toSlice())
                 pose.evaluate(ref world)
+                profiler.endJob(animating)
                 posed = true
             }
 
@@ -384,7 +422,9 @@ private impl View
 
                     renderer.settings = request.settings
                     try renderer.render(ref world, request.camera, target, request.background, overlays.toSlice())
+                    let reading = profiler.beginWait("readback")
                     frame = try device.readTarget(target)
+                    profiler.endJob(reading)
                 } as error
                 {
                     failure = Format.toString("cannot render the scene: %", Errors.message(error))
@@ -396,6 +436,11 @@ private impl View
             view.frameSerial  = request.serial
             view.framePending = true
             view.failure      = #move failure
+            if profiler.hasFrameStats()
+            {
+                view.stats.copyFrom(renderer.frameStats())
+            }
+
             view.ready.signal()
         }
     }

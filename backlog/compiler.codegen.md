@@ -53,8 +53,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the two clients. Across the tested bodies, callers of `filterTextureRow` fall from 37 to 12,
   calls from 74 to 24, and cumulative body size from 480,656 to 350,278 bytes. The 16-worker
   Pixel trace remains to be measured.
-- Next: profile the row-filter guard in the 16-worker Pixel trace, then measure OpenEXR
-  `Part.decode` and DNG `reconstructRgbRow` under the same trace.
+- Evidence: on the exact current Pixel source, outlining the tiled EXR chunk loop reduces the
+  four-worker `Part.decodeData` code-generation job from 1,949.191 to 661.412 ms. The caller
+  and helper bodies together use 41.8% less active compile time; the OpenEXR Release suite
+  passes 43 JIT and 43 native cases on stock and candidate. The idiomatic local-helper form
+  keeps the same `.text` size and Micro counts. The 16-worker trace and decoded-runtime speed
+  remain unmeasured.
+- Next: profile the row-filter guard and DNG `reconstructRgbRow` in the same 16-worker Pixel
+  trace, after reducing the trace's memory working set enough to run safely.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

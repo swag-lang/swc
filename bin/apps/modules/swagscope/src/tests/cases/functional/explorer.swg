@@ -44,9 +44,9 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 #test
 {
     var listing = expect ExplorerListing.load(unwrap Path.directoryName(fixture("txt/comprehensive.txt")))
-    Swag.require(not listing.isArchive and listing.entries.count > 10)
+    Swag.require(not listing.isArchive and listing.entries.count >= 7)
     var found = false
-    for ref entry in listing.entries where entry.name == "txt/comprehensive.txt"
+    for ref entry in listing.entries where entry.name == "comprehensive.txt"
     {
         found = true
         Swag.require(not entry.directory and entry.size > 0 and not entry.modified.isEmpty())
@@ -103,7 +103,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     completeExplorer(ref host, explorer)
     Swag.require(explorer.filter.text() == ".txt" and window.searchBox.text() == ".txt")
     var selected = Swag.U64.Max
-    for ref entry, index in explorer.entries where entry.name == "txt/comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
     {
         selected = index
     }
@@ -301,14 +301,17 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(unwrap Path.directoryName(fixture("epub/sample.epub")))
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
-    Swag.require(not window.viewerCaptionButton.isLocallyVisible())
 
     const Cases: [2] string = ["epub/sample.epub", "cbz/sample.cbz"]
     for name in Cases
     {
+        window.openExplorer(unwrap Path.directoryName(fixture(name)))
+        completeExplorer(ref host, explorer)
+        Swag.require(not window.viewerCaptionButton.isLocallyVisible())
+
+        let fileName = Path.fileName(fixture(name)) orelse ""
         var selected = Swag.U64.Max
-        for ref entry, index in explorer.entries where entry.name == name
+        for ref entry, index in explorer.entries where entry.name == fileName
         {
             selected = index
         }
@@ -339,7 +342,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(window.infoSheet.isLocallyVisible())
 
     var exploredInformation: String
-    for ref entry, index in explorer.entries where entry.name == "txt/comprehensive.txt"
+    for ref entry, index in explorer.entries where entry.name == "comprehensive.txt"
     {
         explorer.selected = index
         window.infoSheet.clear()
@@ -353,7 +356,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.infoSheet.isLocallyVisible())
-    Swag.require(Utf8.contains(window.infoSheet.text(), "txt/comprehensive.txt"))
+    Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
     Swag.require(explorer.describesFile(window.currentFile))
     completeInformation(ref host, window)
     Swag.require(window.infoSheet.text() == exploredInformation)
@@ -361,7 +364,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     host.pump()
     Swag.require(window.isExploring())
     Swag.require(window.infoSheet.isLocallyVisible())
-    Swag.require(Utf8.contains(window.infoSheet.text(), "txt/comprehensive.txt"))
+    Swag.require(Utf8.contains(window.infoSheet.text(), "comprehensive.txt"))
 
     window.openExplorer(fixture("zip/archive.zip"))
     Swag.require(window.infoSheet.isLocallyVisible())

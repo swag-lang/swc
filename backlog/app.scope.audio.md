@@ -129,13 +129,18 @@ the professional listening and inspection surface; decoder and output-engine wor
   The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
   sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
   date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  The first published Untrusted copy of Skizofonik's *System* has a 128-byte ID3v1 trailer
+  without an ID3v2 header. FFprobe and MediaInfo show `System`, `Skizofonik`, `Demo`, `2006`
+  and `Electronic`. Scope opens the audio and falls back to its filename.
+  [Published MP3](https://raw.githubusercontent.com/AlexNisnevich/untrusted/4adec80b325e2c4a6c828a39c8cc7bfa29b7aa04/music/Skizofonik_System.mp3)
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
-  original ID3 fields, the FLAC vendor string, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: extend original-field inspection to ID3. Add AAC-in-M4A metadata alongside
+- Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
+  source. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata alongside
   app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata

@@ -174,6 +174,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   copy per command list.
 - Done when: recording a scene of 100 000 draws scales with the number of workers, and the
   submitted result is identical to single-threaded recording.
+- Evidence: recording now runs per pass in parallel jobs (`RenderGraph.execute`), but the device
+  translates the lists of one submission on the submitting thread, one `VkCommandBuffer` per list
+  from one command pool per queue. After the encoder stopped writing a descriptor set per draw
+  (std.prism.029), `submit` is 119 ms median on NodePerformanceTest against 14 ms of recording.
+- Next: translate the lists of a submission in parallel jobs of the task graph, each into its own
+  command buffer from a command pool per worker. The device state the encoder mutates must first
+  become per job: transient memory and descriptor pools per worker, and the resource state record
+  updated by explicit barriers in list order before or after the parallel part.
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -1094,6 +1102,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   structure needs `nullDescriptor`; shaders must not read it.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
+- Evidence (encoding cost): on NodePerformanceTest (10 000 draws, 10 000 materials, one shadowed
+  light, 640x360, lavapipe) the `submit` job took 453 ms median per frame while recording the
+  passes took 14 ms. gdb samples of the submit thread sat in `vkAllocateDescriptorSets` (an `mmap`
+  per set on lavapipe) and in the allocations of `vkCmd*` calls: every draw of every pass
+  allocated and wrote a set-1 descriptor set (29 writes in the forward pass), and bound its
+  vertex buffer once per attribute and its index buffer again.
+- Outcome (encoding cost): set-1 uniform blocks are `UNIFORM_BUFFER_DYNAMIC`, so a set is written
+  only when a texture unit, the set layout or a block size changes, and a draw that only moves
+  its uniform data rebinds the same set with other offsets; the encoder records pipeline, vertex
+  buffer and index buffer binds only when they change. `VulkanDeviceStats` counts draws, binds
+  and set writes, and `tests/cases/integration/encoding.swg` checks that N draws of one material
+  write one set and bind each buffer once, and that four times the draws add no set write or bind.
+  `submit` on NodePerformanceTest went from 453 ms to 119 ms median (frame 2.86 s to 1.77 s),
+  Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
+  frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
+  `prismbench <scene> out.png 640 360 20`.
+- Remaining encoding cost: the forward pass still writes one set per material (10 000 per frame on
+  NodePerformanceTest), and every draw still binds set 1 for its `Draw` block. Both go when the
+  forward, prepass and shadow pipelines read their material record and transforms from storage
+  buffers of the tables by indices in push constants, and their maps through `prismTexture2D`
+  (the step named in Next below).
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,
   background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
   constants and the tables, then remove the name-bound blocks and samplers,

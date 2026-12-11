@@ -393,6 +393,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   completion. On two passes over the 12-picture Main prefix this avoids 5,760 duplicate
   row copies (16.59 MB) and lowers simulated D1 write misses 1.39%. The serial copy count
   is identical. Both 90-picture streams match FFmpeg at one and four configured workers.
+- Evidence: HEVC CABAC reuses the loaded range and tests the low offset register directly
+  before a refill. On the 12-picture Main prefix, residual coding executes 2.04% fewer
+  instructions. Whole-decode instructions fall 0.47% and data reads fall 1.69%. Both 90-picture
+  streams and the transform-skip fixture match FFmpeg.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

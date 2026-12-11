@@ -221,6 +221,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   calls in native and JIT ELF output. The native run with AVX-512 masked passes using four
   128-bit copies. A separate guarded encoder proof passes every dword mask, overlap and both
   guard-page edges with a private ZMM and opmask.
+- Evidence: the Pixel alpha-conversion scan uses AVX2 and a bounded overlapping tail.
+  On four opaque inputs `Image.convertAlphaTo` uses 53–57% of the XMM control's CPU time,
+  with identical output. Non-opaque controls overlap the repeated baseline. This supplies
+  the working AVX2 comparison for the guarded ZMM predicate leaf.
 - Next: select a measured consumer for the guarded leaf. Keep ordinary copies, default
   initialization, spills and cross-module calls on the baseline until typed residency has
   explicit feature and lifetime rules.

@@ -41,6 +41,11 @@ impl HtmlReadingPosition
 
 impl HtmlView
 {
+    // Returns the current local source path, or an empty string for in-memory content.
+    //
+    // The returned string is borrowed until this view changes its file or is destroyed.
+    public mtd const sourceFileName()->string => .fileName.toString()
+
     private mtd const isRootReadingBox(index: u32)->bool
     {
         var current = index

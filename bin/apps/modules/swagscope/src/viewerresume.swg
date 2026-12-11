@@ -120,6 +120,14 @@ impl ViewerResumePoint
                 }
             }
 
+        case Viewers.Html.Panel as view:
+            if not view.displaysSourceFile() or not view.fileVersion.size()
+            {
+                return false
+            }
+
+            .progress = view.view.readingProgress()
+
         case Viewers.Hex.Panel as view:
             let grid = view.grid
             let last = grid.maxTopRow()

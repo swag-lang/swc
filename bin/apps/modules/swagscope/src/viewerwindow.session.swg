@@ -1067,6 +1067,11 @@ impl ViewerWindow
             .restoreTextBookmarks(textView)
         }
 
+        if next.view is Viewers.Html.Panel as htmlView
+        {
+            htmlView.fileVersion = .fileWatch.current.version
+        }
+
         if .reloading and
            .choices[index].key == .readingState.viewer and
            next.failureReason.isEmpty() and

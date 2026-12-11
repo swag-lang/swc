@@ -196,7 +196,7 @@ struct Explorer
     detailNameWidth:     f32
     layingHeader:        bool
     filterOpen:          bool     // Whether the filename field stands open in the header.
-    nameFilterStatus:    ExplorerRegexStatus
+    nameFilterStatus:    ViewerRegexSearchStatus
     footCount:           String     // What the listing counts, before its weight or its selection.
     mode:                ExplorerMode          = .Medium
     history:             NavigationHistory
@@ -2088,7 +2088,7 @@ impl Explorer
 
     mtd emptyListingMessage()->string
     {
-        if let message = explorerRegexError(.nameFilterStatus)
+        if let message = viewerRegexSearchError(.nameFilterStatus)
         {
             return message
         }
@@ -2106,7 +2106,7 @@ impl Explorer
         let options = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                            wholeWord: .window.searchWholeWordOption,
                                            regularExpression: .window.searchRegexOption}
-        var regex:   ExplorerRegexFilter
+        var regex:   ViewerRegexSearch
         var literal: Text.NameMatcher
         if query.count
         {
@@ -2135,7 +2135,7 @@ impl Explorer
             }
 
             let name = .entries[index].name.toString()
-            if query.count and not (options.regularExpression ? regex.matches(name) : not literal.findAll(name).isEmpty())
+            if query.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
             {
                 continue
             }
@@ -2144,7 +2144,7 @@ impl Explorer
         }
 
         .nameFilterStatus = regex.status
-        let filterError = explorerRegexError(.nameFilterStatus)
+        let filterError = viewerRegexSearchError(.nameFilterStatus)
         if filterError
         {
             .shown.clear()

@@ -277,7 +277,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
   engine work, and results. Explorer filename filtering uses a single bounded regex budget across
   the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
   Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
-  1,025 filenames, with painting excluded. Viewer-owned searches still use separate paths.
+  1,025 filenames, with painting excluded. Text comparison shares the bounded matcher across
+  the active side. It discards partial results at the work limit and maps accepted spans back
+  to their comparison row. Other viewer-owned searches still use separate paths.
 - Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
   user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement

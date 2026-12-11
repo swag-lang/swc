@@ -224,24 +224,73 @@ impl SceneComparison
 
     mtd hasLineNumbers()->bool => .kind == .Text or .kind == .Structured
 
-    mtd collectMatches(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
+    mtd collectMatches(query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch}, capped: *bool)->ViewerRegexSearchStatus
     {
         if .operation.started
         {
-            return
+            return .Complete
         }
 
-        var matcher = catch Viewer.createNameMatcher(query, options) { return; }
-        let side    = .workspace.scene()!.active
-        let lines   = side == 0 ? .text.left.toSlice() : .text.right.toSlice()
+        var regex:   ViewerRegexSearch
+        var literal: Text.NameMatcher
+        if options.regularExpression
+        {
+            regex.prepare(query, options)
+            if regex.status != .Complete
+            {
+                return regex.status
+            }
+        }
+        else
+        {
+            literal = assume Viewer.createNameMatcher(query, options)
+        }
+
+        let side  = .workspace.scene()!.active
+        let lines = side == 0 ? .text.left.toSlice() : .text.right.toSlice()
         for row, index in .text.rows
         {
             let line = side == 0 ? row.left : row.right
-            if line < lines.count
+            if line >= lines.count
             {
-                Viewer.collectTextMatches(lines[line].text, ref matcher, index, side, 0, matches)
+                continue
+            }
+
+            let text = lines[line].text.toString()
+            if not options.regularExpression
+            {
+                Viewer.collectTextMatches(text, ref literal, index, side, 0, matches)
+                continue
+            }
+
+            var offset: u64
+            for
+            {
+                let found = regex.nextMatch(text, offset)
+                if not found.found
+                {
+                    break
+                }
+
+                if matches.count == ViewerWindow.SearchMatchLimit
+                {
+                    deref capped = true
+                    return .Complete
+                }
+
+                let span = found.span
+                matches.add({major: index, minor: side, offset: span.start, length: span.end - span.start})
+                offset = span.end
+            }
+
+            if regex.status != .Complete
+            {
+                matches.clear()
+                return regex.status
             }
         }
+
+        return .Complete
     }
 
     mtd describeLine(results: *Lens.Results)

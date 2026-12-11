@@ -100,6 +100,19 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     host.keyPress(.F3, .Shift)
     Swag.require(document.searchIndex == 0)
 
+    document.sendCommandEvent(ViewerCommands.RegularExpression)
+    document.sendCommandEvent(ViewerCommands.WholeWord)
+    document.searchBox.setText("needl")
+    Swag.require(document.searchMatches.isEmpty() and document.searchError.isEmpty())
+    document.searchBox.setText(#raw "^needle [a-z]+$")
+    Swag.require(document.searchMatches.count == 2 and document.searchMatches[1].minor == 1)
+    host.keyPress(.F3)
+    Swag.require(document.searchIndex == 1 and comparison.firstRow == document.searchMatches[1].major)
+
+    document.searchBox.setText("(")
+    Swag.require(not document.searchBox.isValid() and document.searchMatches.isEmpty())
+    Swag.require(document.searchError == appStrings().ui_SearchInvalidRegularExpression)
+
     host.keyPress(.G, .Control)
     Swag.require(document.lens.isOpen())
     document.lens.setQuery(":4")
@@ -121,6 +134,63 @@ func finishComparison(host: *Testing.HeadlessHost, comparison: *SceneComparison)
     host.keyPress(.Return)
     let row = comparison.text.rows[comparison.firstRow]
     Swag.require(not left.lens.isOpen() and row.left == 2 and row.right == 3)
+}
+
+// The search budget is shared across the active side. Hitting it discards a partial set of
+// matches and leaves the comparison ready to reveal the same line with a cheaper expression.
+#test
+{
+    let first  = Testing.tempFilePath("scope-diff-regex-left-", ".txt")
+    let second = Testing.tempFilePath("scope-diff-regex-right-", ".txt")
+    defer catch File.delete(first)
+    defer catch File.delete(second)
+    discard expect File.writeAllText(first, "end\n")
+
+    var prefix: String
+    for 32
+    {
+        prefix += "quiet-"
+    }
+
+    var right: String = "needle found\n"
+    for index in 1_024
+    {
+        right += Format.toString("%-%\n", prefix, index)
+    }
+
+    discard expect File.writeAllText(second, right)
+
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    workspace.openScene([first, second], .SideBySide, compare: true)
+    openViews(ref host, workspace)
+    let comparison = unwrap workspace.comparison
+    finishComparison(ref host, comparison)
+    workspace.selectView(1)
+    let document = workspace.activeDocument()
+
+    host.keyPress(.F, .Control)
+    document.sendCommandEvent(ViewerCommands.RegularExpression)
+    document.searchBox.setText("needle")
+    Swag.require(document.searchBox.isValid() and document.searchMatches.isEmpty())
+    Swag.require(document.searchCountLabel.text() == "!" and document.searchError == appStrings().ui_SearchRegexWorkLimit)
+
+    var oversized: String
+    for 513
+    {
+        oversized += "a"
+    }
+
+    document.searchBox.setText(oversized)
+    Swag.require(document.searchBox.isValid() and document.searchMatches.isEmpty())
+    Swag.require(document.searchError == appStrings().ui_SearchRegexPatternLimit)
+
+    document.searchBox.setText(#raw "^needle found$")
+    Swag.require(document.searchMatches.count == 1 and document.searchError.isEmpty())
+    let match = document.searchMatches[0]
+    Swag.require(match.minor == 1 and match.offset == 0 and match.length == 12)
+    Swag.require(comparison.text.rows[comparison.firstRow].right == 0)
 }
 
 #test

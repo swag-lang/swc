@@ -2,7 +2,7 @@
 
 using Core
 
-enum ExplorerRegexStatus
+enum ViewerRegexSearchStatus
 {
     Complete
     InvalidPattern
@@ -11,7 +11,7 @@ enum ExplorerRegexStatus
     Cancelled
 }
 
-func explorerRegexError(status: ExplorerRegexStatus)->maybe string
+func viewerRegexSearchError(status: ViewerRegexSearchStatus)->maybe string
 {
     let texts = appStrings()
     switch status
@@ -24,17 +24,17 @@ func explorerRegexError(status: ExplorerRegexStatus)->maybe string
     }
 }
 
-// Shares the work budget across filenames and stops at the first qualifying match in each name.
-// No match list or subject copy is needed to decide whether to show the row.
-struct ExplorerRegexFilter
+// Shares one work budget across names or rows searched on the window thread. Each answer
+// excludes empty spans and holds only the coordinates of the next accepted occurrence.
+struct ViewerRegexSearch
 {
-    status:     ExplorerRegexStatus
+    status:     ViewerRegexSearchStatus
     expression: Parser.RegExp
     budget:     Parser.RegExpSearchBudget
     wholeWord:  bool
 }
 
-impl ExplorerRegexFilter
+impl ViewerRegexSearch
 {
     private const PatternByteLimit = 512_u64
     private const ExpansionLimit   = 16 * 1024_u64
@@ -53,41 +53,42 @@ impl ExplorerRegexFilter
         }
     }
 
-    mtd matches(name: string)->bool
+    mtd nextMatch(source: string, start = 0_u64)->{found: bool, span: Parser.Span}
     {
-        var start: u64
-        while start < name.count
+        var result: #returntype
+        var offset = start
+        while offset < source.count
         {
-            let found = .expression.find(name, start, ref .budget)
+            let found = .expression.find(source, offset, ref .budget)
             switch found.status
             {
             case .NoMatch:
-                return false
+                return result
 
             case .Cancelled:
                 .status = .Cancelled
-                return false
+                return result
 
             case .Exhausted:
                 .status = .WorkLimit
-                return false
+                return result
 
             case .Match:
                 break
             }
 
             let span = found.span
-            start = span.end
+            offset = span.end
             if span.start == span.end
             {
-                start += Math.max(Utf8.decodeRune(name[start to]).eat, 1)
+                offset += Math.max(Utf8.decodeRune(source[offset to]).eat, 1)
             }
-            else if not .wholeWord or Viewer.isWholeWordMatch(name, span.start, span.end - span.start)
+            else if not .wholeWord or Viewer.isWholeWordMatch(source, span.start, span.end - span.start)
             {
-                return true
+                return {found: true, span: span}
             }
         }
 
-        return false
+        return result
     }
 }

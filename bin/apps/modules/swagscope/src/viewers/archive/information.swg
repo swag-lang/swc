@@ -3,14 +3,19 @@
 
 using Core, Gui
 
-// A TAR.GZ compresses the TAR stream as a whole; the listed lengths are TAR member bytes.
-func memberHasPackedSize(member: *const ZipEntry)->bool => not (member.isTar and member.isGzip)
+// A compressed TAR stores one stream; the listed lengths are decoded TAR member bytes.
+func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar()
 
 func memberCompression(member: *const ZipEntry, compact = false)->String
 {
     if member.isGzip
     {
         return String.from(member.isTar and not compact ? texts().ui_GzipContainer : "GZIP")
+    }
+
+    if member.isZstdTar
+    {
+        return String.from(compact ? "ZSTD" : texts().ui_ZstdContainer)
     }
 
     let strings = appStrings()

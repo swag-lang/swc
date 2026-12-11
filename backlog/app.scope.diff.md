@@ -16,13 +16,12 @@ comparison of two explicitly selected local text sources.
   whitespace visibility, collapsed context, exact source copying, malformed-hunk diagnostics, and
   keyboard/screen-reader change navigation work without offering stage, revert, or patch apply.
 
-### app.scope.diff.002 — Two local text files cannot be compared
+### app.scope.diff.002 — Extend text comparison to clipboard snapshots and moved changes
 
-- Evidence: Swag Scope can read a patch that another tool produced, but it cannot compare the open
-  text with another local file or clipboard snapshot.
-- Next: reuse the immutable diff presentation from app.scope.diff.001 with a cancellable,
-  memory-budgeted line matcher and explicit left/right source identities.
-- Done when: the reader can select a second local text file or clipboard snapshot, choose
-  line-ending and whitespace comparison policy, navigate exact and moved changes, copy from either
-  side, and cancel or degrade a huge comparison without modifying either source.
+- Evidence: local comparison offers whitespace and line-ending policies and bounded alignment.
+  It accepts file paths only, caps each file at 8 MiB and does not identify moved blocks.
+- Next: add a clipboard snapshot with explicit source identity, define move detection, and specify
+  cancellation or bounded degradation for large files.
+- Done when: both sides can be copied independently, clipboard inputs and moved blocks are
+  navigable, and large comparisons preserve source bytes and respect memory and cancellation budgets.
 - Related: app.scope.diff.001, app.scope.viewers.004

@@ -469,49 +469,33 @@ ships; history lives in Git, not here.
 
 ### std.pixel.040 — Half-size and gradient paths still have unoptimized scalar work
 
-- Evidence: RGB/BGR and RGBA/BGRA half-size paths use packed parallel row loops; RGBAF32 now
-  uses a direct row path with byte-exact parity against the generic read/write reference on even
-  and odd dimensions. On 64 reductions of a 1920 × 1080 image, its native median fell from 421 ms
-  to 40 ms and JIT median from 1,530 ms to 126 ms. Other formats still use generic pixel reads
-  and writes. The two-color legacy gradient computes one row and copies it, while the four-corner
-  and logical-pixel paths still process pixels individually. Fill already copies rows.
-- Next: compare packed byte-color half-size rows and the remaining gradient work against
-  their scalar paths, and a packed source-over kernel against its row-wise scalar implementation.
-- Done when: supported pixel formats, alpha preservation, odd widths, stride, overlap, and tails
-  match existing behavior and each retained kernel beats callback dispatch.
+- Evidence: formats outside packed RGB/BGR, RGBA/BGRA and RGBAF32 half-size paths use generic
+  reads and writes. Four-corner and logical-pixel gradients operate one pixel at a time.
+- Next: measure packed byte-color half-size rows against their scalar paths, accelerate the
+  remaining gradients, and compare packed source-over with the row-wise scalar path.
+- Done when: each retained kernel beats callback dispatch and existing behavior holds for supported
+  formats, alpha, odd widths, stride, overlap and tails.
 - Related: std.core.042, std.core.043, compiler.codegen.022.
 
-### std.pixel.041 — Convolution, resize, smart-crop, and Haar kernels remain scalar
+### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
-- Evidence: RGBAF32 horizontal and vertical resampling now bypass per-pixel format dispatch. Four
-  bicubic 640 × 480 to 1024 × 768 resizes measured a native median of 237 ms before and 151 ms
-  after, and a JIT median of 569 ms before and 348 ms after. Straight RGBA8 and BGRA8 resize now
-  fuse byte-to-premultiplied-float input and float-to-straight-byte output. For bicubic 1920 × 1080
-  to 1280 × 720, native medians improved 27–40% across opaque and variable-alpha inputs; all output
-  bytes matched the generic reference in the four benchmark workloads, including transparent
-  pixels. The broader resize matrix bounds integer components to one unit and RGBAF32 to 1e-6;
-  8-bit alpha remains exact. Dedicated odd-width RGBA8/BGRA8 fusion cases remain byte-exact.
-  Other formats still use the generic pixel path. The 2D Haar transform reuses one scratch buffer
-  across rows and columns; five alternating Release native pairs of 1,000 128 × 128 transforms
-  improved from 88–97 ms to 63–67 ms with bit-exact output.
-- Next: vectorize interior convolution, horizontal/vertical resampling for remaining formats,
-  integral-image box output, Sobel/normalization maps, and contiguous Haar passes while keeping
-  borders and unfavorable gathers scalar.
-- Done when: golden images remain within the declared numeric tolerance and representative
-  large-image workloads show per-stage gains.
+- Evidence: formats beyond RGBAF32 and straight RGBA8/BGRA8 resize still use generic pixel access.
+  Convolution interiors, smart-crop maps and the contiguous Haar passes remain candidates.
+- Next: accelerate convolution interiors, remaining horizontal/vertical resampling, integral-image
+  box output, Sobel/normalization maps and contiguous Haar passes. Keep scalar borders and costly
+  gathers where they perform better.
+- Done when: representative large images show per-stage gains. Preserve the existing resize
+  bounds of one integer unit or 1e-6 for RGBAF32, exact 8-bit alpha and odd-width fusion parity.
 - Related: std.core.044, compiler.codegen.022.
 
-### std.pixel.042 — LUT and transcendental image filters have no packed path
+### std.pixel.042 — Add profitable packed paths to the remaining image filters
 
-- Evidence: straight-byte `colorize` at strength 1 now writes a byte HSL table directly, with exact
-  output and alpha checks across RGB8, BGR8, RGBA8 and BGRA8. Paired Release native 4096 × 4096
-  measurements per call fell from 40.5 to 32.1 ms for RGB8 and 38.8 to 32.2 ms for BGRA8; strength
-  0.5 showed no consistent change.
-- Next: use gathered tables or vector math to accelerate gamma, contrast, fade, intermediate-strength
-  colorize, HSL, and noise kernels without weakening their output contract merely to fit today's
-  instruction set.
-- Done when: each filter declares exact or bounded-error parity, uses the profitable gather/math
-  path under feature dispatch, and retains a scalar fallback.
+- Evidence: straight-byte `colorize` at strength 1 has a direct byte HSL table. Intermediate
+  strength showed no consistent gain from that change.
+- Next: evaluate gathered tables and vector math for gamma, contrast, fade, intermediate-strength
+  colorize, HSL and noise without weakening the existing output contract.
+- Done when: filters declare exact or bounded-error parity, feature dispatch selects only
+  profitable variants, and each variant retains a scalar fallback.
 - Related: std.core.042, std.core.044, std.core.047.
 
 ### std.pixel.043 — Extend packed CPU spans to remaining blend and shading cases

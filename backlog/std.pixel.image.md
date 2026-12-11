@@ -121,55 +121,37 @@ ships; history lives in Git, not here.
   rounding modes.
 - Related: std.pixel.image.039, std.pixel.019
 
-### std.pixel.image.044 — Orientation and common metadata have no typed contract
+### std.pixel.image.044 — Normalize remaining image metadata across codecs
 
-- Evidence: `ImageMetadata` preserves opaque byte records and `Exif.decode` provides readable TIFF,
-  photo, and GPS fields, but callers cannot ask for normalized
-  EXIF orientation, pixel density, capture time, textual fields, ICC identity, or a thumbnail.
-  Loading a camera image therefore does not say whether its pixel rows are already display-ready.
-- Evidence: TIFF tag 34675 now appears in `Image.metadata` as the shared signature-0 `ICC` record.
-  Full decode, metadata-only decode, and native reduced preview preserve its exact bytes in both
-  byte orders; `decodeMetadata` and `maxRetainedBytes` still apply.
-- Next: define normalized cross-format properties over the preserved opaque records, beginning with
-  encoded orientation and density, and decide whether load applies orientation or only reports it.
-- Done when: JPEG, PNG, WebP, and TIFF fixtures expose the same normalized property vocabulary,
-  unknown metadata still round-trips where supported, and orientation is applied exactly once.
+- Evidence: `Exif.orientationOf` and `Exif.captureTimeOf` expose typed EXIF values. Pixel density,
+  textual fields, ICC identity and thumbnails still lack a shared codec-independent contract.
+- Next: define the missing normalized properties over preserved opaque records, starting with
+  density. Verify the load policy for encoded orientation across formats.
+- Done when: JPEG, PNG, WebP and TIFF fixtures share a normalized vocabulary, unknown metadata
+  round-trips where supported, and orientation is applied exactly once.
 - Related: std.pixel.001, std.pixel.image.019
 
-### std.pixel.image.010 — SVG masks are not parsed
+### std.pixel.image.010 — Render SVG alpha and luminance masks
 
-- Evidence: clipping supplies binary geometry coverage, but SVG masks require a rendered alpha or
-  luminance image. `Layer` and `DstIn` provide most of the composition path, yet no resolve turns
-  mask luminance into the alpha consumed by `DstIn`.
-- Evidence: `Svg.Drawing.items` is a flat paint-order list and `DrawingItem` carries a per-item clip,
-  but no grouped item range. Applying a mask to a group therefore needs an explicit paint-range
-  representation and off-screen group composition; attaching a clip to each child would lose
-  alpha coverage and group compositing semantics.
-- Evidence: the parser now retains nested group paint ranges with their first item, item count, and
-  parent group. The existing flattened paint order and current rendering behavior are unchanged.
-- Next: retain renderable paint-order ranges for mask definitions, parse `mask-type="alpha"` and
-  a mask reference on groups, and apply `DstIn` once to each flattened group. Keep the off-screen
-  target bounded to the current raster tile, add a reference-cycle guard, and define the initial
-  supported mask children and coordinate unit explicitly. Add luminance resolve and
-  `maskUnits`/`maskContentUnits` after alpha masks work.
-- Done when: alpha and luminance masks honor their coordinate systems, black hides, white
-  reveals, gradients fade continuously, unresolved references leave content unmasked, and both
-  renderers agree.
+- Evidence: the parser retains nested group paint ranges in flattened order. Masks still need
+  off-screen group composition and luminance-to-alpha conversion for `DstIn`.
+- Next: retain paint ranges for mask definitions, parse `mask-type="alpha"` and group references,
+  and apply `DstIn` once per group. Bound the off-screen target to the raster tile, guard
+  reference cycles, and declare supported children and units. Follow with luminance resolve,
+  `maskUnits` and `maskContentUnits`.
+- Done when: alpha and luminance masks honor their coordinate systems, black hides, white reveals,
+  gradients fade continuously, unresolved references leave content unmasked, and CPU and GPU agree.
 - Related: std.pixel.image.008, std.pixel.018
 
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
-- Evidence: `Image.convertIccToSrgb` interprets v2/v4 RGB matrix profiles with simple power
-  curves and D50 grayscale profiles with a simple power curve. It accepts direct ICC metadata and
-  reassembles ordered JPEG APP2 segments; conversion is opt-in and removes the consumed profile.
-  The shared parser also handles rendered TIFF RAW previews. Lookup-table profiles, sampled curves,
-  non-D50 gray profiles, automatic decode-time conversion, and destinations other than sRGB remain
-  unsupported.
-- Next: add sampled and parametric tone curves and a bounded LUT transform, then define how decoded
-  ICC data attaches to the module's color-space contract without making conversion implicit.
-- Done when: embedded sRGB, Display P3, grayscale, and one LUT-profile fixture convert to a
-  declared destination with reference tolerances, while unsupported profiles are reported without
-  discarding their bytes.
+- Evidence: the opt-in sRGB conversion handles only simple power-curve matrix RGB and D50 gray
+  profiles. Sampled curves, general parametric curves, LUTs, other gray white points and output
+  targets beyond sRGB remain open.
+- Next: add sampled and parametric curves and a bounded LUT transform. Define how decode attaches
+  ICC data to the shared color-space contract and when conversion is requested.
+- Done when: embedded sRGB, Display P3, gray and LUT fixtures convert to a declared destination
+  within reference tolerances, and unsupported profiles are reported with original bytes intact.
 - Related: std.pixel.001, std.pixel.002, std.pixel.image.044
 
 ### std.pixel.image.048 — Isolate progressive JPEG scan scheduling from entropy size
@@ -184,15 +166,13 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
-- Evidence: `Gif.AnimationWriter` now uses up to 256 exact colours or a weighted median-cut
-  palette built from the frame's colours. Ordered dithering is optional and off by default.
-  The first frame supplies a global colour table, reused by later frames whose colours are all
-  present in it; other frames write local tables. Quality and output size have not been measured on a
-  representative screen-recording corpus.
-- Next: compare anti-aliased text and gradients against the former fixed palette on the same
-  captures and measure file size on representative animations.
-- Done when: a screen recording with anti-aliased text exports without visible banding at a size
-  comparable to the former encoder, and still frames keep their exact palette.
+- Evidence: screen recordings have no representative comparison of weighted median-cut output
+  against the former fixed palette. Dithering and local color tables may trade file size for detail.
+- Next: encode the same captures with both algorithms, covering anti-aliased text and gradients.
+  Measure output size and inspect banding under the default and dithered settings.
+- Done when: representative captures retain text quality and gradient detail at comparable size,
+  with still frames preserving exact palettes.
+
 ---
 
 ### std.pixel.image.053 — Profile remaining PNG 16-bit and transparency-key paths

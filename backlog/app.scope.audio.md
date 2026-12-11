@@ -7,16 +7,13 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 ### app.scope.audio.003 — The waveform cannot zoom, pan, or navigate precisely
 
-- Evidence: one 4,096-column envelope represents the entire file. Dense transients and long
-  recordings cannot be examined below that aggregate. The transport now offers a validated modal
-  time jump in `mm:ss`, `hh:mm:ss` or relative seconds; it rejects malformed and out-of-duration
-  values while preserving paused or playing state. It still has no sample/frame address, navigator,
-  or high-resolution redraw.
+- Evidence: one 4,096-column envelope represents the entire file. The time jump has no sample or
+  frame address, and there is no navigator or high-resolution redraw.
 - Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
-  prioritization.
+  prioritization. Extend the time jump with sample and frame addresses.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
-  synchronized, numeric time/frame jumps work, waveform detail refines asynchronously, and memory
-  is independent of recording duration.
+  synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
+  independent of recording duration.
 
 ### app.scope.audio.001 — Audio playback has no rate above 2x or pitch-preserving mode
 

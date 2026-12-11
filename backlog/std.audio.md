@@ -88,21 +88,12 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.011 — Audio capture input needs device lifecycle validation
 
-- Evidence: a recorder, a voice-chat path, a level meter, and Swag Capture recording with
-  sound ([app.capture.011](app.capture.md#appcapture011--no-video-recording)) all need input.
-  `Audio.CaptureQueue` now transfers timestamped PCM16 blocks from a producer to a recorder
-  with bounded storage, reports gaps, overflow and device loss, and resumes on the same sample
-  timeline. Simulated concurrent producer, four-hour outage, WAV and AAC tests pass. Native
-  event-driven shared-mode WASAPI capture is implemented through `CaptureMicrophone.openDefault`,
-  with 100 ns performance-counter timestamps, PCM16/float32 conversion, resampling and
-  simulated loss/recovery tests. Windows semantic validation passes, but no physical microphone
-  has been exercised on this host.
-- Next: add capture-device enumeration, validate on Windows hardware, and connect automatic
-  device close/reopen to the app's recording worker so a recording of several hours outlives an
-  unplugged headset.
-- Done when: a caller can open a capture device and receive its samples, with timestamps, through
-  the public API, and removing then restoring the device yields a reported gap and resumed samples
-  instead of a dead stream.
+- Evidence: the WASAPI microphone source opens the default endpoint. Physical capture-device
+  selection and loss/recovery remain unverified.
+- Next: add capture-device enumeration and validate capture on Windows hardware. Verify that
+  Swag Capture's reopen path survives a headset unplug/replug during a long recording.
+- Done when: the public API can select a device and unplug/replug produces a reported gap
+  followed by resumed timestamped samples.
 - Related: std.audio.012, std.audio.013, std.audio.016, app.capture.013,
   platform.portability.101
 
@@ -115,14 +106,12 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.013 — System loopback needs per-process capture and device validation
 
-- Evidence: `CaptureOutputLoopback.openDefault` uses the native WASAPI render-endpoint loopback
-  and preserves idle periods as timed silence; Windows semantic and simulated tests pass.
-  It has not been exercised on a Windows output device.
-- Next: validate system loopback on Windows hardware, then expose the output of one process tree
-  (WASAPI process loopback, Windows 10 2004 and later) so a window recording can keep only that
-  application's sound.
-- Done when: a caller can record the system output mix and one application's output, and
-  unsupported backends report each explicitly.
+- Evidence: the WASAPI source exposes the endpoint mix. It cannot isolate one recording target's
+  process tree.
+- Next: validate the default endpoint on Windows hardware, then expose WASAPI process loopback on
+  supported systems. Verify that other applications are excluded from a targeted recording.
+- Done when: native tests cover the mix and a process-tree recording, and unsupported backends
+  report availability separately for the two operations.
 - Related: std.audio.011, app.capture.013, platform.portability.101
 
 ### std.audio.014 — Effects graph
@@ -149,19 +138,12 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 
 ### std.audio.016 — Capture resampler drift needs real-device validation
 
-- Evidence: `Audio.Resampler` now converts interleaved floating-point PCM in bounded memory with
-  a 96-tap windowed sinc filter, 44.1/48 kHz conversion tests, passband/alias checks, and live
-  input-clock drift adjustments. A phase-accumulator stress test simulates four hours at 48 kHz
-  with +100 and -100 ppm, checks against an independent rational clock with less than one
-  millisecond of error, and keeps history/table capacities fixed. It isolates clock arithmetic;
-  it does not run the filter on four hours of PCM. `CaptureResampledFeeder` now observes the
-  source frame position and timestamp, applies its measured drift to the resampler, and feeds
-  bounded PCM16 blocks to the capture queue. Simulated 96 kHz float source packets traverse
-  this path into a 48 kHz AAC track and MP4 with no dropped queue frames.
-- Next: validate drift control on a real Windows input/output device and measure sustained audio/video
-  alignment and filter behavior on representative long recordings.
-- Done when: rate conversions between 44.1 and 48 kHz meet a stated passband and alias bound, and
-  a stream slaved to a clock drifting 100 ppm stays within one millisecond over four hours.
+- Evidence: simulated clock drift is covered, including a four-hour phase-only test. Sustained
+  filtering and A/V alignment still need measured validation against device clocks.
+- Next: measure real Windows input and output drift on representative long recordings, isolating
+  filter throughput and clock correction from capture and encoder queues.
+- Done when: real-device runs report passband and alias behavior and confirm whether the end-to-end
+  path meets the existing one-millisecond target over four hours at 100 ppm.
 - Related: std.audio.011, app.capture.013
 
 ### std.audio.017 — Recheck remaining single-core audio decode gaps

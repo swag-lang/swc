@@ -18,20 +18,14 @@ remains in [std.truetype.md](std.truetype.md).
   original text-to-glyph mapping remains inspectable.
 - Related: std.truetype.003, std.truetype.009, std.truetype.008
 
-### app.scope.font.002 — The character map cannot search glyph names, IDs, blocks or scripts
+### app.scope.font.002 — Search the character map by Unicode block and script
 
-- Evidence: navigation pages 192 mapped Unicode scalars with previous/next, and the clickable range
-  readout jumps to several common Unicode blocks. A character typed into the lens, its `U+` code
-  point, or a `#`-prefixed decimal/hex glyph ID shows the matching map cell selected. Glyph IDs use
-  a bounded inverse cmap built with the page index; the first mapped Unicode alias is shown.
-  Unmapped glyph IDs and IDs outside the face have distinct disabled explanations. Exact post/CFF
-  glyph-name lookup now resolves a mapped glyph through the worker-built inverse cmap. A bounded
-  back/forward history covers character, glyph-ID, glyph-name, block and range-menu jumps. Block
-  and script names are not yet query destinations.
-- Next: make Unicode block and script queries select the first mapped cell in that range. Use
-  generated Unicode property data rather than maintaining a hand-written script table.
-- Done when: glyph-name, Unicode-block and script queries reveal a cell, and map jumps have
-  bounded back/forward history.
+- Evidence: the lens offers a fixed list of common blocks. It has no lookup for arbitrary
+  Unicode blocks or script names.
+- Next: use generated Unicode property data to resolve a block or script query to its first
+  mapped cell.
+- Done when: block and script queries reveal a mapped cell or explain an empty result, and their
+  jumps participate in the bounded back/forward history.
 
 ### app.scope.font.003 — Unicode coverage and missing-glyph analysis are absent
 

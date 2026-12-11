@@ -95,31 +95,6 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 - Done when: previews visible before a device reset reappear without a manual refresh.
 - Related: std.gui.057
 
-### app.scope.001 — One document per window
-
-- Evidence: `src/main.swg` creates one `ViewerWindow`, which owns one active file and viewer.
-  Opening another file replaces that document; there is no document-tab host.
-  [File Viewer Plus 7](https://fileviewerplus.com/support/overview) keeps several opened files
-  in tabs.
-- Next: adopt the GUI document-host contract with independent document ownership, close behavior,
-  focus and saved reading state. Keep process reuse behind platform.portability.022's messaging
-  contract, and side-by-side presentation separate.
-- Done when: several documents can remain open as tabs in one window, and switching or closing
-  a tab preserves the other documents' state and outstanding-work ownership.
-- Related: std.gui.029, platform.portability.022, app.scope.003, design.multiview.001
-
-### app.scope.003 — Two documents cannot be shown side by side
-
-- Evidence: `ViewerWindow` has one active viewer surface. The application has no pair of independently
-  focused document panes; hexadecimal difference analysis remains a separate viewer capability.
-  [File Viewer Plus 7](https://fileviewerplus.com/features) displays two files side by side
-  in its shared application interface.
-- Next: add a split presentation for two open documents with explicit focus and command routing,
-  preserving each viewer's reading state when moving between tabs and split panes.
-- Done when: two documents remain visible and independently usable, and closing or replacing
-  either pane leaves the other's state and input intact.
-- Related: app.scope.001, app.scope.hexa.003, design.multiview.003
-
 ### app.scope.004 — Cold folder previews need latency profiling
 
 - Evidence: `Explorer` submits visible previews as background tasks to the runtime's shared

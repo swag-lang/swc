@@ -69,18 +69,14 @@ before relying on them.
 
 ### compiler.build.073 — Overlap dependent semantic analysis with the producer link
 
-- Evidence: the workspace pipeline now consumes the published API and parses a dependent while
-  the producer links. It joins on the driving thread before semantic analysis, because compile-time
-  calls and runtime hooks can load the dependency DLL. The `std` chain is nearly linear
-  (`core` → `ogl`/`truetype` → `pixel` → `gui`), so that boundary can still leave workers idle.
-- Next: introduce a dependency-ready continuation for compile-time native calls and runtime hooks.
-  Keep semantic jobs runnable until they need the image, and resume suspended jobs after link
-  publication. Do not block a worker waiting for a link queued on the same worker pool; one-worker
-  builds must remain live. Keep manifest publication and retained-compiler destruction on the
-  driving thread.
-- Done when: a dependent's semantic analysis overlaps its dependency's link in a `gui`
-  rebuild, with compile-time native calls, no-op reuse, link failures, the workspace suite and
-  focused `std` tests green under both compiler executables.
+- Evidence: dependent parsing overlaps producer linking. The driver joins before sema because
+  compile-time native calls and runtime hooks may load the dependency image, leaving workers idle
+  on a nearly linear GUI dependency chain.
+- Next: keep sema runnable until a job actually needs the dependency image and resume it after
+  publication. Preserve one-worker progress and driver-thread ownership of manifests and retained
+  compiler destruction.
+- Done when: a GUI rebuild overlaps sema with its producer's link, and compile-time native calls,
+  no-op reuse and link failures pass workspace checks with both compiler executables.
 - Related: compiler.build.069, compiler.build.007
 
 ### compiler.build.069 — Reprofile remaining module-build worker starvation
@@ -116,25 +112,14 @@ before relying on them.
 
 ### compiler.build.065 — Remaining barrier rounds still drain the whole module
 
-- Evidence: `SemaWaitIdentifier` and `SemaWaitImplRegistrations` now park on the name and are
-  woken by symbol-map insertion and by the last impl registration; `SemaWaitTypeCompleted` parks
-  on its blocking symbol and is woken by `setSemaCompleted`. Those producers have no flag to
-  recheck at registration, so a publication racing the park still waits for the `wakeAll` in
-  `Sema::waitDone`; so do `SemaWaitCompilerDefined`, a type completed by its concrete layout after
-  `setSemaCompleted`, and a name made visible by a new `using` rather than an insertion. That
-  barrier first drains the client: the tail of each wave runs on a few workers, then the driver
-  does serial work before the next one. Any symbol transition still sets `changed_`, so most
-  rounds end in a full `wakeAll`. The same barrier separates the declaration pass from the full
-  pass and closes native code generation (`scheduleCodeGen`). A paused lazy function body is
-  normally resumed by the job that paused it; when that job does not come back to it, its other
-  callers stay parked on `SemaCompleted` until `hasPausedLazyBodyWait` wakes them in a barrier
-  round so one can adopt the run. How often that fallback fires is unknown.
-- Next: count rounds and re-parked sleepers per wait kind (compiler.build.069) on a std module, then
-  give the dominant remaining kind a recheckable publication (a per-name generation counter for
-  identifier waits closes the park race) so it no longer needs the barrier.
-- Done when: a std module build needs no barrier round to resolve forward identifier and
-  type-completion dependencies, with the sema suite, the C++ scheduler tests, and std release
-  green under both compiler executables.
+- Evidence: a publication racing a wait registration still falls back to `Sema::waitDone` and
+  drains the client. Compiler-defined names, layouts completed after `setSemaCompleted`,
+  new `using` visibility and abandoned lazy-body ownership also depend on a barrier wake.
+- Next: count rounds, re-parked jobs and lazy-body handoffs by wait kind on a standard module
+  using compiler.build.069. Give the dominant kind a publication it can recheck at registration,
+  such as a per-name generation for identifier waits.
+- Done when: forward identifier and type completion no longer require a barrier round for a
+  representative module and the sema, C++ scheduler and std Release checks pass with both compilers.
 - Related: compiler.build.069, compiler.build.007
 
 ### compiler.build.061 — Type-info graph publication uses one serialization domain
@@ -220,19 +205,14 @@ before relying on them.
 
 ### compiler.build.041 — Reduce parallel dependency registration to a workspace-suite witness
 
-- Evidence: a workspace build once crashed inside `std::set::insert` reached from
-  `semaCompilerInclude`. Registration and snapshots now share a mutex, and
-  `NativeArtifact_ConcurrentCompilerInputsKeepEveryDependency` forces six concurrent writers.
-  No language-suite case can force the interleaving. A 256-file, 16,384-`#include` reduction
-  passed with the unfixed compiler, and a delay before registration aligns arrivals, not the
-  insertions themselves.
-- Next: add a workspace-test scheduling hook that holds one registration open inside the
-  mutation, or find a bounded source-level ordering that exposes missing or corrupted
-  registration without a large GUI module build.
-- Done when: a `bin/unittests/workspace` case fails with unsynchronized registration, and
-  passes with synchronized registration under both compiler executables with six workers.
-  The case verifies dependency retention and later invalidation without an intermittent
-  timeout as its oracle.
+- Evidence: the C++ test forces six concurrent dependency registrations. The workspace still
+  lacks a deterministic witness. A 256-file reduction with 16,384 includes also passed without
+  synchronization; delaying before registration did not force overlapping mutations.
+- Next: find a bounded workspace ordering or scheduling hook that exposes overlap inside
+  `semaCompilerInclude` without building a large GUI module.
+- Done when: the workspace case fails on lost or corrupted registration without synchronization,
+  passes with it under both compiler executables at six workers, and checks dependency invalidation
+  without relying on a timeout.
 
 ### compiler.build.004 — Detect regressions in the edit-build loop
 
@@ -261,27 +241,15 @@ before relying on them.
   population.
 - Related: compiler.build.120, compiler.build.119, compiler.build.121, platform.portability.080.
 
-### compiler.build.027 — A run-time loaded shared library cannot share the host's runtime
+### compiler.build.027 — Decide how dynamically loaded modules can adopt the host runtime
 
-- Evidence: an executable links its whole import closure in, which gives the process one copy of
-  each module and one runtime state. A shared library it loads at run time through
-  `Core.NativeLibrary.load` was built against the shared libraries instead, so it brings a second
-  `core` with it: two allocators, two runtime contexts, and memory that cannot cross between them.
-  Nothing the compiler sees says the load will happen — the library is named by a path the program
-  computes while it runs.
-- Evidence: `runtime_context_dynamic_consumer` faulted with `0xC0000005` after its `#test` passed,
-  at shutdown, once its `core` import resolved to the archive. Pinning that import with
-  `link: "shared-library"` — which the all-or-nothing rule then propagates to the whole closure —
-  makes it pass again, and is now what the module states.
-- Next: decide whether a loaded module can adopt its host's runtime instead. The
-  `__swc_rt_stage` hook already hands an imported module the host's TLS slot and context, and
-  `NativeLibrary.load` could call it the same way; that leaves the loaded module's own `core.dll`
-  allocator as the remaining split, so the question is whether the hook can also install the host's
-  allocator. Until then the rule is the pin, and it is documented on the reference's dependency
-  page.
-- Done when: either a loaded shared library provably shares the host's allocator and context in
-  a workspace test that links its dependencies in, or the backlog records why it cannot and the
-  compiler diagnoses the combination it can see.
+- Evidence: `runtime_context_dynamic_consumer` faulted at shutdown when its Core import resolved
+  to an archive. Pinning the dependency closure to shared libraries avoids the split.
+- Next: determine whether the loaded module can adopt the host's allocator along with the TLS
+  slot and context handed off by `__swc_rt_stage`. Validate ownership across both image boundaries.
+- Done when: a workspace test with archived dependencies proves that the library shares the host
+  allocator and context, or the compiler diagnoses configurations it can prove incompatible and
+  the dependency reference states when the shared-library pin is required.
 
 ---
 
@@ -350,28 +318,16 @@ before relying on them.
 
 ### compiler.build.098 — Close compilation-speed acceptance for memory reductions
 
-- Evidence: the memory campaign has successful focused correctness, application and generated-code
-  checks, but host contention changed substantially during its comparisons despite quiet start
-  admission. Lower observed wall/CPU time does not prove an optimization is speed-neutral.
-  The latest DevMode effects/cache pair observes 1,472.266 to 1,443.543 MiB working set; the
-  corresponding host CPU averages are 63.37% and 50.84%. Earlier constant packing and compact
-  acyclic liveness checkpoints have the same unresolved timing limitation.
-- Next: compare preserved adjacent checkpoints on identical frozen sources, isolated caches,
-  verified affinity and stable host load, in DevMode and Release. Cover constant-page packing,
-  compact acyclic matrices (including wide dense rows), physical effect masks, fixed virtual
-  operand lists and mapped cache publication. Check warm/incremental cache behavior as well as
-  full builds, and separate resident memory from private backing. Keep the independent
-  no-large-pages allocator candidate in compiler.build.097 separate from accepted defaults.
-- Check whether current artifacts still vary in generic instances, string constants, or the
-  `Lens.View.create` return-borrow mask. compiler.build.096 owns the heap visitor assertion.
-  Improve generic specialization identity in Micro listings before treating
-  reordered duplicate printed names as exact call-target equivalence. Do not normalize arbitrary
-  integer constants to hide differences. Exercise manually enabled `SWC_DEBUG_MODE` when its
-  inspection-only path is next changed; no additional build configuration is required.
-- Done when: controlled comparisons bound any regression and establish that the retained
-  changes respect compilation-speed priority. A slowdown is acceptable only with a genuinely
-  substantial memory saving explicitly evaluated against it. Keep validation outcomes in the
-  report and remove completed acceptance work from this entry.
+- Evidence: earlier timing comparisons had materially different host load even after quiet-start
+  admission. They have not bounded the effect of memory reductions on compile time.
+- Next: compare adjacent checkpoints on frozen sources with isolated caches, verified affinity and
+  stable host load in DevMode and Release. Include constant-page packing, compact acyclic liveness
+  including wide rows, physical effect masks, fixed virtual operands and mapped cache publication.
+  Cover full and warm incremental builds and distinguish residency from private backing.
+- Check artifact equivalence for generic instances, string constants and the `Lens.View.create`
+  return-borrow mask. Improve specialization identity in Micro listings before accepting reordered
+  duplicates as equivalent. Exercise `SWC_DEBUG_MODE` when its inspection path next changes.
+- Done when: controlled comparisons bound any slowdown and quantify it against the memory saved.
 - Related: compiler.build.004, compiler.build.005, compiler.build.097.
 
 ## Deliberately out of scope

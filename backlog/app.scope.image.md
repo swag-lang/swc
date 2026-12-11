@@ -7,31 +7,24 @@ PSD layers, texture subresources, and OpenEXR parts. This backlog owns professio
 missing codec and pixel-format work remains in [std.pixel.image.md](std.pixel.image.md), while
 render primitives remain in [std.pixel.md](std.pixel.md).
 
-### app.scope.image.007 — Animated images have no frame-step, speed, or disposal inspection
+### app.scope.image.007 — Expose animation timing, raw frames and playback speed
 
-- Evidence: GIF, APNG, and WebP playback share play/pause, a frame slider, and frame count. The
-  shared playback mode now stops after a cycle, repeats, or continues through the folder, with
-  manual seeking kept separate from cycle completion. Ctrl+Page Up and Page Down step one frame,
-  named Previous and Next Frame in the lens for an animation, and a paused animation's summary
-  gives the delay of the frame in view, the encoded one or the default the movie plays it at.
-  Timestamps, playback speed, disposal/blend metadata, composited-versus-raw frame view, and
-  dropped-frame indicators remain absent.
-- Next: expose animation frame metadata and complete the transport around the existing cached movie.
-- Done when: timestamps are visible, 0.25x–4x rates work with the existing loop policy, raw and
-  composited frames can be compared, and invalid timing/disposal warns.
+- Evidence: the frame summary shows one delay. It does not give a timeline timestamp, raw
+  rectangle, disposal or blend information, or a dropped-frame count.
+- Next: expose frame metadata through the cached movie and add playback rates from 0.25x to 4x
+  within the existing cycle, repeat and folder-continuation policy.
+- Done when: timestamps, dropped frames, disposal and blending are visible, raw and composited
+  frames can be compared, and invalid timing or disposal reports a warning.
 
-### app.scope.image.003 — Color management and HDR state are invisible to the reader
+### app.scope.image.003 — Expose source and display color management in the Image viewer
 
-- Evidence: the image information panel now inspects WebP ICC and sequenced JPEG ICC profiles for
-  their source color space, PCS, and supported `desc`/`mluc` identity, explicitly without implying
-  conversion. std.pixel.001/std.pixel.image.019 still record that the pixel stack has no color
-  conversion pipeline; transfer function, primaries, display target, and out-of-gamut/clipping status
-  are not interpreted.
-- Next: define the viewer information and soft-proof controls now, then connect them to the pixel
-  color pipeline as it lands.
-- Done when: source and display color spaces are named, embedded profiles can be inspected,
-  untagged assumptions are explicit, color conversion can be toggled for diagnosis, HDR content
-  has a declared tone-map/output path, and screenshots never silently redefine source values.
+- Evidence: ICC inspection in the information panel covers profile identity. It does not expose
+  the active transfer function, primaries, display target or clipping.
+- Next: define the information and soft-proof controls, then connect them to the color conversion
+  and HDR work tracked in std.pixel.001, std.pixel.image.019 and std.pixel.002.
+- Done when: the panel names source and display color spaces and untagged assumptions, lets the
+  reader compare with conversion disabled, explains tone mapping and clipping, and preserves
+  the meaning of source values during screenshots.
 - Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.pixel.003
 
 ### app.scope.image.004 — Source orientation is not distinguished from the temporary view transform
@@ -91,26 +84,21 @@ render primitives remain in [std.pixel.md](std.pixel.md).
 
 ### app.scope.image.005 — Zoom lacks navigator, numeric entry, interpolation choice, and comparison scale
 
-- Evidence: the information band now exposes a clickable percentage with common presets, actual
-  size, and fit. There is no arbitrary numeric entry, fit-width/height, overview navigator,
-  pixel-grid threshold, nearest-versus-smooth sampling control, or lockable scale across sibling
-  images.
-- Next: add arbitrary numeric entry, a small optional navigator, and sampling mode to the existing
-  zoom control.
-- Done when: numeric zoom, Fit All/Width/Height, pixel grid, and sampling policy are explicit;
-  the navigator shows and moves the viewport; and next/previous can preserve zoom and image-center
-  coordinates when requested.
+- Next: extend the zoom control with arbitrary percentages, fit-width and fit-height, a viewport
+  navigator, nearest/smooth sampling and a pixel-grid threshold.
+- Done when: the navigator can locate and move the viewport, sampling and the pixel grid are
+  explicit, and next/previous can preserve zoom and the image-center coordinates when requested.
 
-### app.scope.image.006 — Images cannot be compared side by side, overlaid, or by difference
+### app.scope.image.006 — Extend image comparison with diagnostics and per-pixel deltas
 
-- Evidence: sibling navigation replaces the current image. There is no synchronized pair, flicker,
-  opacity wipe, difference/heat map, alignment, or per-pixel delta readout.
-- Next: build a two-image comparison surface with synchronized transform and an explicit
-  alignment anchor, reusing app.scope.003's paired presentation and app.scope.image.001's probe.
-- Done when: side-by-side, overlay, flicker, absolute difference, and heat-map modes work;
-  pan/zoom can synchronize; size/color-space mismatches are stated; and the pixel probe reports
-  both values plus delta.
-- Related: app.scope.003, app.scope.image.001
+- Evidence: comparison has linked framing, fit/pixel alignment and amplified RGB differences.
+  The dual probe gives the two source values; there is no explicit delta, heat-map scale or
+  color-space mismatch policy.
+- Next: display the size and color-space differences, then add a per-pixel delta and a heat map
+  with a declared scale. Reuse the probe work in app.scope.image.001.
+- Done when: readers can inspect both source values and their delta and distinguish absolute
+  difference from a scaled heat map, including when sizes or color spaces differ.
+- Related: app.scope.image.001
 
 ### app.scope.image.009 — The displayed image cannot be copied or exported with an explicit transformation policy
 

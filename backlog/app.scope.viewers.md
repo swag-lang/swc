@@ -30,13 +30,12 @@ viewer packages, helper binaries, or network service required to open supported 
    [EPUB](app.scope.epub.md) book-wide search and [CBZ](app.scope.comic.md) page layouts in their
    existing reader plans. [File Viewer Plus PDF controls](https://fileviewerplus.com/support/pdf_files),
    [scan and OCR workflow](https://fileviewerplus.com/whats_new)
-3. **Formats that block opening.** Finish the ZIP integrity baseline and add TAR/GZIP first,
-   then 7z and RAR under [Archive](app.scope.archive.md). Prioritize HEIC and embedded camera
+3. **Formats that block opening.** Finish the ZIP integrity work and extend archive browsing
+   to xz, zstd, 7z and RAR under [Archive](app.scope.archive.md). Prioritize HEIC and embedded camera
    RAW previews for [Image](app.scope.image.md), WebM/VP9 in [Video](std.video.md), and qualify
    AAC-in-M4A in the coverage matrix for [Sound](app.scope.audio.md). AVIF, JPEG XL and AV1
    follow those first coverage gaps. [File Viewer Plus formats](https://fileviewerplus.com/file_types)
-4. **Multi-file reading.** Build tabs under app.scope.001, then independently navigable
-   side-by-side panes under app.scope.003 and multipage PDF/Office previews under app.scope.viewers.015.
+4. **Multi-file reading.** Extend multipage PDF and Office previews under app.scope.viewers.015.
    Compare folder search and preview navigation from the same directory and keep first-content
    latency, cancellation, keyboard use, Encre and Papier in the acceptance checks.
    [File Viewer Plus workspace](https://fileviewerplus.com/features), [folder search and previews](https://fileviewerplus.com/whats_new)
@@ -70,17 +69,13 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
-- Evidence: Markdown theme, reading width and zoom, and Video subtitle presentation already persist
-  as global preferences in `ViewerWindow.onSerializeStateEvent`. `ViewerResumePoint` stores bounded
-  per-file state under recent file paths, and `ViewerReadingState` restores scroll positions and
-  supported settings. Scroll positions are pixel offsets reached by child-index paths, so they can
-  become stale when content reflows or its control tree changes. EPUB now persists a same-file
-  chapter and source-offset anchor, while a finer reading-line position remains in memory.
-- Next: replace fragile pixel-only restore with stable logical locations where readers expose
-  them, preserve identity/privacy checks, and keep each viewer's safe persistable fields explicit.
-- Done when: every registered viewer restores useful state at its format's stable location where
-  possible, stale identity never applies state to a replacement file, and one command resets either
-  the current viewer or all viewer preferences.
+- Evidence: `ViewerReadingState` mostly saves scroll pixels through child-index paths, which can
+  become stale on reflow or control-tree changes. EPUB's finer reading-line location remains
+  in memory even though its chapter and source offset persist.
+- Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
+  explicit and preserve file identity and privacy checks.
+- Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
+  transfer state to a replacement, and one command resets the current viewer or all preferences.
 
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
@@ -114,37 +109,26 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 
 ### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
 
-- Evidence: `ViewerFileWatch` already polls size, creation time and last-write time off-thread,
-  waits for two stable observations, and asks the host to reload. `ViewerReadingState` restores
-  supported reading settings and scroll positions, and old searches are retired. Reload tests
-  cover edits, truncation, atomic replacement, temporary deletion and PDF/Markdown state. The
-  watcher still collapses successful changes to one Boolean and suppresses metadata errors; it
-  exposes neither stable file identity, append/replace/delete/permission-loss classification, nor
-  a user choice to retain a labelled snapshot.
-- Next: extend the existing watcher with typed change observations and stable identity, then
-  let viewers declare reload, append-following, or labelled-snapshot behavior.
-- Done when: atomic replacement, append, truncation, deletion, and permission loss are
-  distinguished; stale search results are retired; reload can preserve a valid logical position;
-  and each viewer states whether live following is supported.
+- Evidence: `ViewerFileWatch` delivers one Boolean after two stable metadata observations and
+  suppresses metadata errors. The host cannot classify the change or retain a labelled snapshot.
+- Next: deliver typed observations and stable identity, then let viewers declare reload,
+  append-following or snapshot behavior.
+- Done when: atomic replacement, append, truncation, deletion and permission loss are
+  distinguished, reload preserves a valid logical position, and each reader states whether
+  live following is supported.
 - Related: app.scope.hexa.008, app.scope.log.001
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
-- Evidence: Image and Video already publish grouped metadata through the shared `MediaInfoPanel`,
-  with translated property labels, row selection and a copy command. The host also shows size and
-  a viewer-supplied summary. Office documents (DOCX, PPTX, XLSX and their OpenDocument
-  counterparts) add the title, author, creation day and saving program their package names, read
-  by `Package.DocumentProperties` with the document on the loading worker (XLSX still reads them on
-  the GUI thread the first time the sheet asks); EPUB and comic books add their own metadata. Canonical path,
-  timestamps, file identity, hashes, detection evidence and warnings still lack one contract
-  across all registered viewers. [File Viewer Plus](https://fileviewerplus.com/features) documents
-  signature-based identification, MIME, MD5 and EXIF in its inspector. A proposed identification
-  and a rendered or decoded file are distinct results in the comparison.
-- Next: extend the existing information surface with host-owned file facts and optional viewer
-  properties and warnings, including cancellable hashing and links back to the described content.
-- Done when: facts are selectable and copyable, byte sizes and dates have exact forms, format
-  detection explains its evidence, hashes are cancellable for large files, and viewers can link a
-  property to the content it describes.
+- Evidence: canonical path, timestamps, file identity, hashes, detection evidence and warnings
+  lack a contract shared by all viewers. XLSX reads package metadata on the GUI thread the first
+  time the sheet requests it.
+- Next: extend the existing information surface with host-owned facts, optional viewer
+  properties and warnings, cancellable hashing and links to the described content. Load XLSX
+  package facts with the document on the worker.
+- Done when: facts can be selected and copied with exact sizes and dates, detection explains its
+  evidence separately from decoding, hashing can be cancelled, and viewer properties can link
+  to source content.
 - Related: app.scope.image.003
 
 ### app.scope.viewers.011 — Attacker-controlled decoders share the application process

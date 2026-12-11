@@ -19,52 +19,23 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.002 — Close the remaining distance on the allocation hot path
 
-- Evidence: release measurements leave `pair`, `trees`, mixed small allocations, and
-  concurrent large blocks materially slower than mimalloc. Under `spreadrep:8`, threads still
-  contend on the segment mutex for pages a class acquires beyond its retained spare. Inline
-  `Memory.free` builds an `AllocatorRequest` and dispatches through `IAllocator.free`.
-  A current Windows x64 Release Micro listing lowers `Core.Memory.free` from 91 to 44
-  instructions, but still reserves a 112-byte request frame and copies the caller location,
-  hint, address, and size before the interface call. The compiler emits its `SanityRelease`
-  marker at `IAllocator.free(ref request)`, using `request.address`.
-- A concrete `Allocator.free(address, size)` prototype with a value-form `SanityRelease` marker
-  passed the inline alias, parameter, owning-field, null, and double-free lifecycle checks, and
-  custom allocators still received the full request. The type test needed to select that overload
-  made `Core.Memory.free` grow from 98 to 158 final Micro instructions, so the route was removed.
-  An exploratory 12-task Micro run kept all checksums, but those tasks do not exercise
-  `Core.Memory.free`; that result does not offset the measured function growth. The accompanying
-  compiler-summary extension was reverted after it caused unrelated core ownership errors.
-- A shared-lock scan of existing segments was also removed. Its exclusive recheck retried a page
-  whose one-shot OS commit had just failed, violating `allocator_os_failures.swg`'s fallback
-  contract. Skipping the rescan would risk creating a segment while another thread had made a page
-  available; a correct retry protocol needs to distinguish failed claims from concurrent changes.
-- Next: prototype a scalar `IAllocator` free operation with a default adapter for existing custom
-  allocators and a default-allocator fast implementation. Preserve frees summaries and
-  `SanityRelease` behavior for both direct and interface dispatch, and compare generated code to
-  ensure type selection costs less than request construction. Allocation and free each read the
-  context, and the page path also reads its thread-local heap slot. A cold `Memory.alloc` request
-  helper, dense current-page pointers,
-  and a page-local Windows owner token with a direct native thread-id load did not improve
-  mixed-size and concurrent workloads consistently. Attribute `Memory.free`'s request stores,
-  dispatch, and code/data placement before retrying those shapes. Any owner token must live in
-  the page, preserve retirement publication, and never let a remote free dereference an owner
-  heap that another thread can destroy.
-- Rejected shapes, not to be retried without new evidence: an out-of-line scalar
-  `Memory.free`, which helped only `pair`; an outlined 32/64-byte fast allocation, which made
-  the ordinary pair about 11% slower (inspect the default-alignment caller's code and layout
-  first); a standalone direct small-size page index; and outlined allocation fallback or OS
-  calls moved outside cache/segment locks. Class rounding inside the inline fast path may be
-  retried, because frame compaction now drops folded-away branch storage.
-- Constraint: an inlined scalar free keeps the `SanityRelease` boundary on `request.address`
-  and the caller's diagnostic location. Guard it with
-  `bin/unittests/sanity/inline_allocator_free.swg`,
-  `bin/unittests/sanity/use_after_free_parameter_location.swg`, `lifecycle_summary.swg`,
-  and the custom-allocator and diagnostic-mode tests.
-- Measurement: use rotating before/after runs, identical-binary controls, and repeated
-  concurrent workloads. Attribute code/data placement separately when application timings
-  move without changed micro-instructions.
-- Done when: generated-code attribution and repeated application/allocator measurements meet
-  runtime.allocator.001's throughput and retention gate without losing allocator contracts.
+- Evidence: release `pair`, `trees`, mixed small allocations and concurrent large blocks
+  trail mimalloc. In `spreadrep:8`, acquisitions beyond a class's retained spare contend on
+  the segment mutex. Windows Release `Memory.free` still reserves a 112-byte request frame,
+  stores its location, hint, address and size, and also dispatches through the interface.
+- Next: attribute request construction, dispatch and code/data placement. Try a scalar
+  `IAllocator` free with a compatibility adapter for custom allocators. Preserve `SanityRelease`
+  on the freed address and the diagnostic's caller location through direct and interface calls.
+- Retry constraints: a concrete-overload type test grew Micro from 98 to 158 instructions.
+  Retrying a failed page claim under an exclusive lock broke the one-shot OS failure fallback.
+  Retest either only with a cheaper dispatch or a protocol separating failure from concurrent
+  changes. An owner token must live in the page and avoid touching a retired owner's heap.
+- Validation: cover aliases, parameters, fields, nulls, double frees, custom allocators and
+  diagnostic modes, including `inline_allocator_free.swg`, `use_after_free_parameter_location.swg`,
+  `lifecycle_summary.swg` and `allocator_os_failures.swg`. Use rotating samples and identical
+  binary controls to separate concurrent noise and layout effects from generated work.
+- Done when: throughput and retention meet runtime.allocator.001's gates with ownership and
+  allocator fallback behavior intact.
 - Related: runtime.allocator.001, compiler.optimization.113, compiler.optimization.114
 
 ### runtime.allocator.001 — Complete comparable allocator workload and retention measurements

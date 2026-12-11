@@ -8,40 +8,26 @@ bounded large-file work. Shared viewer search lives in
 Engine work lives in [std.gui.markdown.md](std.gui.markdown.md), [std.gui.html.md](std.gui.html.md),
 and [std.gui.md](std.gui.md).
 
-### app.scope.text.027 — Text navigation needs durable bookmark storage
+### app.scope.text.027 — Invalidate text bookmarks after replacements with identical metadata
 
-- Evidence: text now keeps a bounded 64-offset back/forward trail for explicit lens destinations,
-  with Alt+Left/Right commands. Offsets survive resident-window eviction, new jumps truncate the
-  forward branch, and the current position is preserved after manual movement. Named bookmarks
-  support previous/next navigation, listing, rename, and clear; they are bounded to 64, stored as
-  file byte offsets, transferred during viewer reload, and persisted through the existing viewer
-  state serializer for up to 64 files whose paths pass `ViewerPrivacy.mayPersist`. They are marked
-  stale when path, size, creation time, or last-write time changes; a stale bookmark remains listed
-  for rename or clear. Replacements preserving those metadata values may evade stale detection.
-  When the whole-file line number is unavailable, the current resident byte offset can still be
-  bookmarked and shown in the lens.
-- Next: improve stale detection for replacements that preserve the file's path and metadata.
-- Done when: bookmark the current position (a line when known, or its exact resident byte when
-  the whole-file line is unknown); previous/next bookmark, back, forward, list, rename, and clear
-  are keyboard reachable; locations survive streamed-window eviction; replacements that preserve
-  path and metadata are still detected as stale; and bookmarks persist across restarts through the
-  viewer state serializer.
+- Evidence: persisted bookmarks use byte offsets. Staleness uses path, size, creation time and
+  last-write time, so replacements preserving those values can reuse an obsolete location.
+- Next: use the stable identity or replacement evidence from app.scope.viewers.005 when
+  revalidating bookmarks, respecting `ViewerPrivacy.mayPersist`.
+- Done when: a replacement with matching path and timestamps leaves the old bookmark listed as
+  stale and permits rename or clear without navigating to it.
 - Related: app.scope.viewers.003, app.scope.viewers.005
 
-### app.scope.text.042 — Text layout cannot control tab width, wrap column, or reading ruler
+### app.scope.text.042 — Add wrap columns, rulers and spacing controls to text and code
 
-- Evidence: Basic text exposes wrap on/off, zoom and the tab stops. Basic text and Code place a tab
-  stop every 2, 4 or 8 spaces, chosen in the lens when a query is typed and, for basic text, in its
-  options. Each viewer's choice now persists through window state, with unsupported stored widths
-  reset to four spaces. Width is not read from the file or an `.editorconfig`. Wrapped lines follow
-  the viewport rather than a chosen column, and there is no column ruler,
-  horizontal guide, line-spacing choice, or explicit fixed-font identity to explain alignment.
-- Next: define presentation-only wrap-column, line-spacing, font, and ruler settings shared with
-  Code, keeping every source position independent of visual lines and glyph metrics.
-- Done when: tab width, viewport versus fixed-column wrapping, wrap column, line spacing, font,
-  and optional column ruler can be inspected and changed; invalid or mixed tabs remain diagnosable;
-  horizontal scrolling is stable with wrap off; settings persist through app.scope.viewers.003;
-  and no presentation choice changes copied text or byte/line/column addressing.
+- Evidence: tab stops persist at widths 2, 4 and 8 but ignore file and `.editorconfig` settings.
+  Wrap follows the viewport and there is no column ruler, horizontal guide, line-spacing setting
+  or explicit fixed-font identity.
+- Next: define wrap-column, guide, spacing, font and ruler settings shared with Code. Decide how
+  file and editor settings interact with the reader's saved tab width.
+- Done when: fixed-column wrapping, ruler and spacing persist, tab alignment is diagnosable,
+  horizontal scrolling stays stable with wrap off, and copied text and byte/line/column
+  addressing are independent of presentation.
 - Related: app.scope.text.003, app.scope.text.028
 
 ### app.scope.text.044 — One source view cannot pin two distant regions
@@ -56,7 +42,7 @@ and [std.gui.md](std.gui.md).
   bookmarks reveal in the intended pane, split orientation and ratio are keyboard accessible,
   resident memory stays within a declared combined budget, and closing the split returns to the
   surviving logical position without reopening the file.
-- Related: app.scope.001, app.scope.text.027, app.scope.viewers.003
+- Related: app.scope.text.027, app.scope.viewers.003
 
 ### app.scope.text.028 — Pathological long lines have no bounded rendering contract
 
@@ -84,33 +70,23 @@ and [std.gui.md](std.gui.md).
   suspicious mixed scripts can be highlighted without claiming malicious intent; and copy can
   choose exact source or an explicitly escaped representation.
 
-### app.scope.text.030 — Text statistics stop at line and word counts
+### app.scope.text.030 — Add cancellable sampled text profiling
 
-- Evidence: the background pass now reports source bytes, exact versus unknown extent, and the
-  longest line's number alongside the existing counts. Tests cover chunk boundaries, a trailing
-  CRLF, the empty file, source byte accounting including a BOM, and following the longest-line
-  link back to its source; destinations beyond the exact scan limit are marked as estimates from
-  bounded samples. Sampled profiling, user-visible progress cancellation, and reconciliation with
-  app.scope.text.003 and app.scope.text.004 remain open.
-- Next: expose bounded sampled profiling with progress that can be cancelled, then reconcile its
-  newline and decode totals with app.scope.text.003 and app.scope.text.004.
-- Done when: every metric names its unit and exact or sampled scope, line-length extremes link
-  to source, newline and decode totals reconcile with app.scope.text.003 and app.scope.text.004,
-  progress can be cancelled, and profiling does not delay first content.
+- Evidence: the background count reports source bytes and the longest line's source location.
+  Counts beyond the exact scan limit need a unified sampling and diagnostics contract.
+- Next: expose bounded sampled profiling with cancellable progress. Reconcile newline and decode
+  totals with app.scope.text.003 and app.scope.text.004.
+- Done when: metrics give their unit and exact or sampled scope, newly reported extremes link to
+  source, totals reconcile, and profiling can be cancelled without delaying first content.
 - Related: app.scope.text.003, app.scope.text.004, app.scope.viewers.004
 
-### app.scope.text.003 — Basic text has no newline or control-character diagnostics
+### app.scope.text.003 — Mark line endings, control characters and BOMs in text
 
-- Evidence: basic text and code can mark every space with a dot and every tabulation with a line
-  to its stop (`RichEditFlags.DrawBlanks`), without moving the text. The information sheet names
-  the line ends, each convention with its count when they are mixed, and says when the last line
-  of a text broken into lines has no break after it. Whole-file line numbering now counts CR, LF,
-  and CRLF once each, including CRLF split across a read chunk. Line ends are not marked in the
-  text itself, and control characters and a BOM are still invisible.
-- Next: extend the blank marks with line-end and control-character marks drawn over the text's
-  own advance, without injecting decoration into selectable text.
-- Done when: mixed newline kinds and invalid/control bytes are distinguishable and copy returns
-  only source text.
+- Evidence: the information sheet reports aggregate newline counts, but cannot locate each
+  occurrence. `RichEditFlags.DrawBlanks` marks spaces and tabs only.
+- Next: draw line-ending, control-character and BOM marks in the text's own advance.
+- Done when: mixed newline kinds and invalid or control bytes are distinguishable in place, and
+  copying returns only source text.
 
 ### app.scope.text.004 — Character encoding choice is too narrow and cannot explain decoding damage
 

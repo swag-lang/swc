@@ -120,7 +120,7 @@ in its module backlog; a general request for better names is not a missing langu
 ## Generic contracts and execution semantics
 
 Native concurrency and parallel execution are covered in
-[language.parallelism.md](language.parallelism.md#languageparallelism001--the-shipped-model-and-the-promises-it-does-not-yet-make).
+[language.parallelism.md](language.parallelism.md#languageparallelism001--define-an-enforceable-contract-for-native-concurrency).
 
 Surprises in the language itself: rules that are consistent on their own page and stop being
 consistent once two pages meet, spellings that carry more than one meaning, and defaults that
@@ -206,30 +206,12 @@ with exactly one language and keeps deliberately.
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
-- Evidence: `str[1 to 3]` is three elements, `str[1 until 3]` is two
-  ([004_002_slice.swg](../bin/reference/modules/language/src/004_002_slice.swg)).
-  There is no implicit endpoint choice here: the author writes `to` or `until`. Half-open
-  intervals compose at adjacent boundaries and have length `high - low`; choosing that form
-  consistently for collections is a convention decision, not missing functionality.
-- Evidence: `s[1 to 3]` is `"tri"`, `s[1 until 3]` is `"tr"`. The empty and inverted cases then need
-  their own paragraph and their own runtime guard
-  ([004_002_slice.swg](../bin/reference/modules/language/src/004_002_slice.swg)),
-  which remain necessary for inverted or out-of-bounds half-open ranges too. Equal half-open
-  bounds are the empty case and already have reference tests.
-- Elsewhere: Rust provides both half-open and inclusive ranges with distinct operators
-  ([Rust range expressions](https://doc.rust-lang.org/reference/expressions/range-expr.html)).
-  Swag also exposes both choices, using words rather than punctuation.
-- Proposed contract: Both inclusive to and half-open until already exist, and each explicitly states its
-  endpoint policy. The missing decision is a consistent collection convention, not a missing
-  half-open range operator. Prefer until in slices and index loops when the upper value denotes
-  a boundary/count. Keep to where an inclusive domain is the actual intent.
-- Next: Classify bin/ slice and index-loop callers by boundary meaning. Migrate examples and
-  coherent API families to until where they already operate on lengths or exclusive endpoints.
-  Pass an exclusive end to custom `opSlice` implementations so empty slices are representable.
-  Do not mechanically replace to: converting an inclusive last index to an exclusive endpoint
-  can overflow at the maximum integer. Change grammar only if this audit finds a real gap.
-- Done when: the collection convention is documented and represented consistently in examples and
-  APIs, with empty, adjacent, inverted and maximum-endpoint cases covered using existing syntax.
+- Next: classify collection slices and index loops in `bin/` by whether their upper endpoint
+  is a bound/count or an included index. Prefer `until` for the first and migrate coherent
+  API families and examples. Pass an exclusive end to custom `opSlice` so empty slices can be
+  expressed. Check for overflow before converting an inclusive maximum endpoint.
+- Done when: the convention is documented and applied across collections, with empty, adjacent,
+  inverted and maximum-endpoint cases covered using existing syntax.
 
 ### language.design.053 — Make units checkable at standard-library boundaries
 
@@ -331,26 +313,13 @@ with exactly one language and keeps deliberately.
 
 ### language.design.058 — Make nontrivial copies explicit at owning call boundaries
 
-- Evidence: a `#move` parameter also accepts a plain copyable argument. The compiler copies it
-  into a call-site temporary (`opPostCopy`) and moves that temporary. With `Vector3`, the call
-  `assign(ref b, a)` through a `#move` parameter yields `4, 5, 6` (one copy, then one move), and
-  `assign(ref b, #move a)` yields `3, 4, 5`
-  ([006_009_custom_copy_and_move.swg](../bin/reference/modules/language/src/006_009_custom_copy_and_move.swg)).
-  Nothing at the call site marks which call paid for the copy. `#copy value` now exists as
-  an explicit copy expression, and `#fwd` avoids the temporary.
-- Elsewhere: Rust copies values implementing `Copy` and otherwise moves them in value contexts
-  ([Rust moved and copied values](https://doc.rust-lang.org/reference/expressions.html#moved-and-copied-types)).
-- Proposed contract: make nontrivial duplication explicit at owning boundaries. Preserve what
-  already holds: an opDrop type without opPostCopy is not copyable, by-value struct
-  parameters borrow a const address, and unobserved named-local returns transfer. The open
-  question is the implicit opPostCopy for an unmarked argument to a consuming parameter.
-- Next: decide whether an unmarked copyable argument to a `#move` parameter, an owning
-  assignment, or an initialization must be written `#copy`, against default transfer. Use
-  String, Array and a copy-counting fixture, and include callbacks, interfaces and deferred
-  observations. Measure the `bin/` migration, and never auto-insert `#move` to silence a
-  diagnostic. Non-defaultable source reset is language.design.057.
-- Done when: the selected owning-call contract exposes every nontrivial duplication and
-  intentional transfer, without making ordinary borrowed struct calls consume or allocate.
+- Evidence: an unmarked copyable argument to a consuming `#move` parameter silently invokes
+  `opPostCopy` on a temporary. The Vector3 reference case distinguishes the extra copy by value.
+- Next: decide where `#copy` must be explicit or transfer is the default across consuming
+  arguments, assignments and initialization. Use String, Array and a copy-counting fixture,
+  including callbacks, interfaces and deferred observations. Measure the `bin/` migration.
+- Done when: nontrivial duplication and intentional transfer are apparent at owning boundaries,
+  while ordinary borrowed struct calls keep their existing construction and allocation behavior.
 
 ### language.design.059 — Declare recoverable error categories in public APIs
 

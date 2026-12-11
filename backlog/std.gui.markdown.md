@@ -121,19 +121,12 @@ durable artifact; the fixes are the first harvest.
 
 ### std.gui.markdown.008 — Find cannot walk its matches
 
-
-`findText` clears the current highlight and advances to the next block, selecting occurrence zero
-there. It therefore cannot reach a second match in the same block, move backwards, or report a
-match count. The renderer already has private occurrence-counting and exact-occurrence selection
-for streamed `revealFileOffset`; the remaining work is to expose that machinery as document-wide
-search state and connect it to the host. Swag Scope's search panel deserves the same behavior over
-Markdown as over code.
-
-- Intent: find walks matches one by one and says how many there are
-- Next: expose existing occurrence-counting and exact-occurrence selection as document-wide search
-  state and connect it to the host.
-- Done when: repeated find advances match-by-match across and within blocks, and the match
-  count is exposed to the host
+- Evidence: `findText` advances to occurrence zero in the next block. It cannot reach additional
+  hits in the same block, move backward or report a document-wide count.
+- Next: expose the occurrence counting and exact selection used by streamed `revealFileOffset`
+  as document-wide search state and connect it to Swag Scope's search panel.
+- Done when: forward and backward find step across and within blocks, and the host can report the
+  number of matches.
 
 ### std.gui.markdown.013 — Inline runs travel as a private tag string
 

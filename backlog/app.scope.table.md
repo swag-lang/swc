@@ -71,20 +71,14 @@ fixed-width records. Spreadsheet document viewers have separate
 - Done when: operations stay bounded through app.scope.table.001, source row numbers remain available,
   multi-column stable sort and composable filters can be cleared, and no operation rewrites the file.
 
-### app.scope.table.005 — Table selection and clipboard interchange stop at one cell preview
+### app.scope.table.005 — Add bounded cell-range copying and streamed table export
 
-- Evidence: search can reveal a cell and long cells use a bounded preview. Selected rows copy as
-  tab-separated text, quoted where a value holds a tab, a line break or a quote, with or without
-  the column names, from Ctrl+C or the lens, and the lens copies the values of the column the
-  table is sorted on, one per line in the order shown. There is no column, rectangle or
-  discontiguous cell selection, no copy bound, and no export of the visible rows.
-  [File Viewer Plus 7](https://fileviewerplus.com/support/spreadsheet_files) opens CSV and TSV
-  in its spreadsheet grid. Complete selected cells and filtered-row exports are the relevant
-  reading and interchange targets for Scope.
-- Next: introduce a source-backed cell-range selection model and stream serializers for TSV, CSV,
-  JSON Lines, and plain text.
-- Done when: keyboard and pointer ranges work across virtual rows, copied data uses a declared
-  bound, export does not, long cells are complete in output, and dialect/quoting is correct.
+- Evidence: clipboard commands act on whole rows or the sorted column. Column ranges, rectangles,
+  disjoint cells, a copy budget and export of visible rows remain open.
+- Next: add a source-backed range selection model and streaming serializers for TSV, CSV,
+  JSON Lines and plain text.
+- Done when: keyboard and pointer ranges work across virtual rows, copy has a declared size
+  bound, export can stream the full range, and long cells preserve exact text and quoting.
 - Related: app.scope.table.001, app.scope.table.003
 
 ### app.scope.table.006 — Table exploration has no summaries, grouping, or duplicate analysis

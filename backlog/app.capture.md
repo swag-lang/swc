@@ -154,16 +154,10 @@ whole recording loaded at once.
 
 ### app.capture.038 — The kind menu still needs sound-only and scrolling capture
 
-- Evidence: the in-place editor (`src/screenshot/inplaceeditwnd.swg`) now starts with one
-  fixed-width kind menu, ordered by `KindMedia` in `src/screenshot/capturekind.swg`. Picture
-  keeps its tools and Copy, GIF shows recording options with sound out of reach, and Video shows
-  separate microphone and system-sound switches. Tab cycles the same three kinds. The menu
-  leaves room for additional kinds without widening the bar. Sound alone and scrolling capture
-  are not yet available.
-- Next: add sound-only and scrolling capture to the kind menu when each can be taken, with its
-  own options in the bar; keep the picture bar within a 1280-pixel logical screen.
-- Done when: every kind Swag Capture can take is chosen from the bar of the zone, and the bar
-  shows both sources of sound for a kind that records them.
+- Next: add sound-only and scrolling capture to the zone's kind menu as each becomes available.
+  Give each kind its own options and keep the picture bar within a 1280-pixel logical screen.
+- Done when: both kinds can be selected from the zone bar, with their own controls and both
+  audio sources available for kinds that record sound.
 - Related: app.capture.011, app.capture.013, app.capture.035
 
 ### app.capture.014 — A passage cannot be cut out of the middle of a recording

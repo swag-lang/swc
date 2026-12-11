@@ -30,57 +30,31 @@ consumer migration stay in [std.core.md](std.core.md), general memory-safety pre
 
 ## Entries
 
-### language.parallelism.001 — The shipped model, and the promises it does not yet make
+### language.parallelism.001 — Define an enforceable contract for native concurrency
 
-- Evidence: `parallel for`, `Swag.Task`, `Swag.TaskGroup`, the runtime locks, conditions,
-  semaphores, barriers, atomics, `Swag.Executor` and the language reference's memory model
-  are shipped.
-- What the model does not yet promise: race freedom. The capture list is written, not proved
-  (.005); a partition can fail but cannot state disjointness (.004); there is no UI or blocking
-  executor and no affinity rule beyond submitting to a dedicated executor (.003); nothing suspends (.002). A program can
-  still write a data race through a capture, and the compiler accepts it.
-- Next: the four foundational entries (.002 through .005) remain, in dependency order:
-  suspension and typed results, then executors, then partition proofs, then checked captures.
-  Keep this entry as the place that states the whole contract, and let each of them own its part.
-  Do not advertise race freedom in the reference or in the runtime documentation until .005 holds.
-- Done when: those four foundational entries are closed and the language reference states one contract for
-  ownership, suspension, cancellation, failure and memory access that the compiler enforces.
+- Evidence: waiting still occupies its worker, late submissions during teardown lack an
+  admission protocol, and concurrent captures can race without a diagnostic.
+- Next: settle suspension and results (.002), executors and affinity (.003), disjoint partitions
+  (.004), then checked captures (.005). Define late submission behavior as part of executor
+  shutdown and state the enforced guarantees in the language and runtime references.
+- Done when: those four entries close under a single contract for ownership, suspension,
+  cancellation, failure and memory access.
 - Related: std.core.025, language.parallelism.011, std.core.028, compiler.safety.033,
   compiler.safety.007, compiler.safety.034, platform.portability.035.
 
-#### Progress and memory-model boundaries that already apply
+#### Progress constraints
 
-These hold for the shipped model and constrain every entry in this domain.
-
-| Construction | Progression boundary |
+| Construction | Progress boundary |
 | --- | --- |
-| Finite independent kernels and descendant-only fork/join | Completes with one worker if the sequential computations terminate and the executor services ready work. A `parallel for` and a joined `Swag.TaskGroup` are in this class. |
-| Ranked locks | Prevent acquisition cycles only while all acquisitions obey the declared order. Nothing declares one yet. |
-| Explicit task graph | Reject cycles when constructing or extending the dependency graph; other waits in node bodies need their own contract. |
-| General channels, promises, actors, leases | Safe memory access does not prove the communication protocol terminates. |
-| Foreign waits and external systems | Require explicit backend contracts; no universal deadline or deadlock guarantee. |
+| Finite independent kernels and descendant-only fork/join | Preserve single-worker completion when sequential work terminates and the executor services ready work. |
+| Ranked locks | Prevent acquisition cycles only when all acquisitions follow the declared order. |
+| Explicit task graph | Reject cycles in graph edges. Define separate contracts for waits inside node bodies. |
+| General channels, promises, actors and leases | State protocol progress independently of memory safety. |
+| Foreign waits and external systems | Define backend-specific progress without a universal deadline. |
 
-A joining thread can claim the queued task it is waiting for, and that task can join its own
-children in turn. It does not execute unrelated ready tasks: a guard held across a join must
-not be reentered by an unrelated callback. With no worker, submission executes synchronously.
-An explicit `Swag.drainWork` still runs arbitrary accepted work and needs a context that permits
-that reentrancy. Joining a task that itself needs a held lock can still deadlock; targeted helping
-does not prove a task dependency graph or lock ordering correct.
-
-A join briefly polls a running child, then parks on the process scheduler's completion condition.
-A parked observer first publishes the address of the node it waits for, and a completion consults
-that registry instead of the node it has just released: an owner can already have reused or freed
-its node, so nothing reads it once Done is published. A completion therefore wakes observers only
-for a node somebody waits for, and every woken observer still rechecks its own state. A process
-with more parked observers than registry slots falls back to waking all of them, which is correct
-and unselective. Parking reduces waiting CPU use but still occupies the calling thread and any
-worker that called the join. It is not the stackless suspension or executor capacity release required by .002 and .003.
-
-The scheduler's artifact-local cache publishes its pointer atomically after serialized first use.
-The worker count is also atomic, while roster growth stays under the pool mutex; callers can
-submit and inspect the pool while other callers increase its size. Runtime shutdown still assumes
-its users have quiesced: atomic publication is not an admission or cancellation protocol for late
-submissions during teardown.
+Keep targeted child helping compatible with a guard held across a join. An explicit
+`Swag.drainWork` can dispatch unrelated accepted work and requires reentrancy. A child waiting
+for a lock held by its joining parent still needs a dependency or lock-order contract.
 
 #### Workloads still to be answered
 
@@ -126,23 +100,12 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.002 — Nothing suspends
 
-- Evidence: [Swag.Task!{T}](../bin/runtime/task.swg) hands its value or its error to one observer
-  through `take`, and its destruction asks the body to stop before joining it. Cancellation is a
-  request the body reads, not an outcome: it returns a partial value or fails, and
-  `Task.waitUnlessCancelled` lets a waiting task give up as soon as it is asked to stop. But a task
-  that waits -- for another task, a lock, a foreign call -- still occupies its worker for the whole
-  wait, reducing the capacity available to execute queued operations.
-- Next: settle the suspension gates before implementing. Fix the `async`/`await` grammar, the
-  effect in the callable type, stackless frame ownership, stable frame addresses, and the async
-  boundary for both native and JIT execution. Decide what `try`, a catch-all, `defer #fail` and
-  `defer #nofail` observe across a suspension point.
-- Done when: an awaiting task releases its worker, and native and JIT lifecycle tests cover every
-  exit after capture: immediate completion, a suspended frame, a cancelled waiter whose child
-  still owns a loan, and destruction exactly once.
-- Elsewhere: [Swift structured concurrency](https://github.com/swiftlang/swift-evolution/blob/main/proposals/0304-structured-concurrency.md)
-  scopes child-task lifetime; [Go's memory model](https://go.dev/ref/mem) makes synchronization and
-  happens-before part of the language contract. These are references for separate decisions, not a
-  proposal to import one language's complete model.
+- Evidence: waiting on a task, lock or foreign call continues to occupy the worker.
+- Next: settle the `async`/`await` grammar and callable effect, stackless frame ownership and
+  addresses, and native/JIT entry boundaries. Define what `try`, catch-all, `defer #fail` and
+  `defer #nofail` observe across suspension.
+- Done when: an awaiting task releases its worker and native and JIT cases cover immediate
+  completion, suspension, cancelled waiters with outstanding loans and exactly-once destruction.
 - Related: std.core.025, std.core.028, language.parallelism.001.
 
 ### language.parallelism.010 — Nothing detects a data race while the program runs

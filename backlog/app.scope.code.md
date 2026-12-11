@@ -4,20 +4,16 @@ This backlog covers the read-only source code viewer: language detection, highli
 source structure, and navigation to local references. Shared source text behavior lives in
 [app.scope.text.md](app.scope.text.md).
 
-### app.scope.code.006 — Source structure has no sticky scope, indentation guides, or delimiter matching
+### app.scope.code.006 — Highlight delimiters and expose indentation and scope
 
-- Evidence: lexical color is the only structural cue inside the code surface. Ctrl+], or the lens
-  while the caret stands by a bracket, moves the caret to the parenthesis, bracket or brace that
-  pairs with it within the resident text, counting only delimiters drawn in the same style, so one
-  in a string or a comment pairs with no code. Pairs are not highlighted, an unmatched delimiter
-  is not marked, and there is no sticky scope or indentation guide. When a search reaches the end
-  of the currently loaded source without finding its partner, the details line now reports that result.
-- Next: mark matching and unmatched delimiters in the text, while distinguishing a true unmatched
-  delimiter from a partner that lies outside the loaded window; then add indentation guides and sticky scope.
-- Done when: the current scope path remains visible and navigable, indentation guides survive tabs
-  and mixed widths honestly, matching and unmatched delimiters are distinguishable, each cue
-  can be disabled independently, and streamed seeks reconstruct enough preceding state without
-  rescanning the whole file synchronously.
+- Evidence: the resident-text bracket jump ignores delimiters drawn as strings or comments. It
+  has no inline cue for either matched or unmatched delimiters. Sticky scope and indentation
+  guides are absent.
+- Next: mark matching and unmatched delimiters, distinguishing an unmatched delimiter from a
+  partner outside the loaded window. Add indentation guides and sticky scope.
+- Done when: the scope path stays visible and navigable, guides honor tabs and mixed widths,
+  marks distinguish delimiter states, each cue can be disabled independently, and streamed seeks
+  reconstruct sufficient context without a synchronous whole-file rescan.
 - Related: app.scope.code.001, app.scope.code.002, app.scope.code.005
 
 ### app.scope.code.007 — Paths, URLs, includes, and source references are inert text

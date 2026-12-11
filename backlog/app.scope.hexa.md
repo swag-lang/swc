@@ -41,24 +41,15 @@ are what separate that capable grid from a professional binary-analysis viewer.
   user can distinguish retryable change from a genuine read failure.
 - Related: app.scope.viewers.005
 
-### app.scope.hexa.001 — The live data inspector lacks domain readings and copy
+### app.scope.hexa.001 — Extend the hex inspector with timestamp and color readings
 
-- Evidence: the information band now follows `Viewers.Hex.GridView.sigCaretChanged` and simultaneously
-  spells the exact caret bytes as signed, unsigned, hexadecimal, binary, octal, `f32`/`f64`, and
-  printable readings at 8/16/32/64-bit widths in the active byte order, plus boolean at byte width.
-  The inspector now also reads IEEE-754 binary16 in the active byte order whenever two bytes remain.
-  The commands lens copies the main inspected value and each available reading independently. The
-  inspector also reads four consecutive bytes as dotted IPv4, sixteen bytes as expanded network-order
-  IPv6 and canonical GUID, two to eight bytes as signed packed BCD, and complete ULEB128/SLEB128
-  values, independent of scalar byte order. Four bytes are also read as RGBA8 in file order.
-  A four-byte FAT date/time pair decodes from its specified little-endian fields and rejects invalid
-  calendar values; an eight-byte Windows FILETIME displays UTC milliseconds and rejects values
-  outside the supported calendar. Other timestamp and color conventions remain open.
-- Next: add the remaining domain readings without changing grid grouping.
-- Done when: the inspector simultaneously reports selection start/end/length and the caret as
-  signed and unsigned 8/16/32/64-bit integers, hexadecimal, binary, octal, `f16`/`f32`/`f64`,
-  boolean, character, GUID, common timestamps, IP addresses, colors, BCD, and varints where enough
-  bytes remain; every value can be copied, invalid readings are explicit, and endian is selectable.
+- Evidence: timestamp readings cover the FAT date/time pair and Windows FILETIME. Color readings
+  cover file-order RGBA8.
+- Next: decide which additional timestamp and color conventions to expose and add them without
+  changing grid grouping. Verify whether the inspector reports selection start, end and length
+  together, and add any missing selection facts.
+- Done when: the inspector exposes the chosen conventions and selection facts, each new reading
+  names its byte order, invalid inputs have explicit results, and available values can be copied.
 
 ### app.scope.hexa.002 — Structured fields and hexadecimal bytes do not identify each other
 
@@ -72,19 +63,14 @@ are what separate that capable grid from a professional binary-analysis viewer.
   distinguishable, and PE/ELF/Mach-O views can name file offset plus relevant RVA/VA addresses.
 - Related: app.scope.hexa.019
 
-### app.scope.hexa.003 — The hexadecimal viewer cannot compare files or regions
+### app.scope.hexa.003 — Compare byte ranges with insertion alignment and bounded input
 
-- Evidence: Swag Scope has no byte-difference model, synchronized paired grids, result list, or
-  difference navigation. Application work app.scope.001 is the prerequisite for hosting two documents,
-  not the comparison itself.
-  [File Viewer Plus 7](https://fileviewerplus.com/features) documents side-by-side file viewing.
-  The byte comparison needs its own alignment and navigation contract in addition to that display.
-- Next: design a bounded comparison result stream for two file ranges, then present its first
-  differing block in synchronized read-only grids.
-- Done when: two files or two regions of one file can be compared, insertions and deletions are
-  aligned rather than shifting every later byte, differing blocks are listed and colored, scrolling
-  can synchronize, and previous/next difference remains bounded on multi-gigabyte inputs.
-- Related: app.scope.001, app.scope.003
+- Evidence: whole-file comparison aligns formatted 16-byte lines and limits either input to
+  8 MiB. A byte insertion can shift all following rows, and the model cannot compare regions.
+- Next: design a bounded byte-difference stream for two ranges and project the first differing
+  block into synchronized grids. Keep the existing difference band and navigation.
+- Done when: two files or regions can be compared, insertions/deletions align at byte granularity,
+  differing blocks are selectable, and navigation stays bounded on multi-gigabyte inputs.
 
 ### app.scope.hexa.004 — Persist named hexadecimal range bookmarks
 
@@ -117,14 +103,12 @@ are what separate that capable grid from a professional binary-analysis viewer.
 
 ### app.scope.hexa.010 — Row layout and reading presentation are only partly configurable
 
-- Evidence: row width is auto or one of 8/16/32/64, byte grouping is fixed at eight in raw-byte
-  mode, and grouping and scalar interpretation are coupled. Endian is now an explicit Little/Big
-  choice, and Ctrl+wheel or Ctrl+plus/minus zooms the fixed-width font with Ctrl+0 reset.
-- Next: separate row width, visual grouping, scalar interpretation, byte order, and font scale into
-  persistent presentation choices.
-- Done when: an arbitrary safe bytes-per-row value, 1/2/4/8/16-byte visual groups, sector or
-  structure separators, explicit Little/Big endian choice, address radix, control-character style,
-  and Ctrl+wheel/Ctrl+plus/minus font scaling all remain readable at the minimum window size.
+- Evidence: row width is auto or 8/16/32/64 bytes. Raw-byte grouping is fixed at eight, and
+  grouping and scalar interpretation are coupled.
+- Next: make row width, visual grouping and scalar interpretation independently configurable and
+  persist presentation alongside byte order and font scale.
+- Done when: bounded custom row widths, 1/2/4/8/16-byte groups, sector or structure separators,
+  address radix and control-character style remain readable at the minimum window size.
 
 ### app.scope.hexa.011 — Copy is capped text, not bounded binary interchange
 
@@ -174,14 +158,12 @@ are what separate that capable grid from a professional binary-analysis viewer.
 
 ### app.scope.hexa.015 — Selection is limited to one contiguous range
 
-- Evidence: byte selection is now independent from scalar presentation, and a captured drag
-  autoscrolls on a timer and ends safely on release or focus loss. The grid still stores only one
-  anchor and one caret, with no rectangular or multiple-range model.
-- Next: define a bounded range collection and decide how rectangular row slices and independently
-  added ranges share copy, export, caret, and search-reveal behavior.
-- Done when: rectangular selection can address repeated row columns, multiple ranges
-  copy/export in a documented order, and every command states whether it acts on the primary range
-  or the complete collection.
+- Evidence: the grid stores one anchor and one caret, so it cannot represent rectangles or
+  disjoint byte ranges.
+- Next: define a bounded range collection and specify how rectangular row slices and independently
+  added ranges share copy, export, caret and search-reveal behavior.
+- Done when: rectangular selection addresses repeated row columns, multiple ranges copy and export
+  in documented order, and commands identify whether they act on the primary range or the collection.
 - Related: app.scope.hexa.001, app.scope.hexa.011
 
 ### app.scope.hexa.019 — There is no safe declarative binary schema for unknown formats

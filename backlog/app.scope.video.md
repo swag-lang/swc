@@ -47,68 +47,54 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 
 ### app.scope.video.012 — Media identity and track choices are not resumed safely
 
-- Evidence: subtitle appearance persists globally. Reload and the home's saved per-file resume
-  points retain time, rate, volume, mute and subtitle delay through `ViewerReadingState`, but
-  selected audio/subtitle tracks and manual attachments are not restored. Resume points match
-  paths without a media fingerprint, so replacing a file can apply an old reading state to new
-  content. The home already offers explicit resume or restart and excludes near-start and
-  completed media from its resume points.
-- Next: add stable stream matching, attachment ownership and media identity checks to the
-  existing reading state, preserving its completion threshold and privacy controls.
-- Done when: opted-in resume restores a compatible position and tracks, completed media restarts
-  according to policy, replacement identity clears stale state, and one action forgets history.
+- Evidence: `ViewerReadingState` resume points use paths and omit the selected audio/subtitle
+  tracks and manual attachments. A replacement can inherit the previous file's state.
+- Next: add stable stream matching, attachment ownership and media identity checks while
+  preserving the completion threshold and privacy controls.
+- Done when: opted-in resume restores compatible track choices and attachments, replacements
+  invalidate obsolete state, and one action forgets the saved history.
 - Related: app.scope.viewers.003
 
 ### app.scope.video.006 — Video geometry has no explicit transform controls
 
-- Evidence: frames honor the decoded display size through `ImageView.setDisplaySize`. The embedded
-  ImageView already supports wheel zoom, drag pan, and double-click fit/actual size. The viewer has
-  no explicit geometry inspector or controls for sample/display aspect overrides, rotation, clean
-  aperture, crop, mirroring, or stretch policy.
-- Next: separate coded size, clean aperture, display transform, and temporary view transform, then
-  expose Fit, Fill, Actual Pixels, and declared-aspect modes.
-- Done when: source and effective geometry are visible, rotation/mirror/aspect overrides are
-  reversible, pan/zoom is bounded, subtitle placement follows display geometry, and screenshots
-  use the chosen explicit transform.
+- Evidence: `ImageView.setDisplaySize` accounts for decoded display size. The viewer lacks a
+  geometry inspector and overrides for aspect, rotation, clean aperture, crop, mirror and stretch.
+- Next: separate coded size, clean aperture, display transform and temporary view transform.
+  Expose Fit, Fill, Actual Pixels and declared-aspect modes.
+- Done when: source and effective geometry are visible, overrides are reversible, existing
+  pan/zoom remains bounded, and subtitles and screenshots follow the chosen display transform.
 
 ### app.scope.video.009 — Audio synchronization and channel output cannot be inspected or corrected
 
-- Evidence: subtitle delay is adjustable, but audio delay is not. Track entries and the information
-  panel already show encoding, channels, sample rate, names and languages. Channel layout, downmix
-  matrix, default/forced flags, loudness and A/V drift remain hidden.
-- Next: expose audio-track metadata and measured clock drift, then add reversible audio delay and
-  diagnostic channel/downmix selection.
-- Done when: delay adjusts in fine and coarse steps, current drift and selected layout are
-  visible, track flags/language/title are preserved, downmix policy is inspectable, and reset returns
-  to container timing.
+- Evidence: audio delay is unavailable. Track descriptions omit channel layout, downmix matrix,
+  default and forced flags, loudness and A/V drift.
+- Next: expose the missing track metadata and measured clock drift. Add fine and coarse audio
+  delay and a diagnostic downmix selector.
+- Done when: drift and selected layout are visible, track flags survive selection, downmix policy
+  is inspectable, and resetting the delay returns to the container timing.
 - Related: app.scope.video.016, app.scope.audio.005
 
 ### app.scope.video.013 — Video decode and presentation have no selectable performance path
 
-- Evidence: the detail line explicitly says `Swag CPU`. Planar frames already reach
-  `ImageView.updateVideoFrame` for renderer-side conversion, while packed frames use
-  `exchangeImage`. There is no hardware-decoder selection, copy-cost telemetry, dropped/late
-  frame counter, decode queue panel, power policy or graceful decoder-path fallback.
-- Next: expose timing/queue diagnostics first, then define a hardware decode and zero/minimal-copy
-  presentation boundary without changing codec correctness contracts.
-- Done when: the active decoder/render path and fallback reason are visible, dropped/late frames
-  and A/V drift can be monitored, hardware output is validated against CPU reference frames, device
-  loss recovers, and a deterministic CPU mode remains selectable.
+- Evidence: the renderer converts planar CPU-decoded frames on presentation. The viewer lacks
+  hardware selection, copy cost, dropped and late frame counts, queue diagnostics, power policy
+  and a decoder-path fallback.
+- Next: expose timing and queue diagnostics. Define hardware decode and minimal-copy
+  presentation while preserving codec correctness.
+- Done when: decoder and renderer paths and fallback reasons are visible, drops and A/V drift are
+  measurable, hardware frames agree with CPU references, device loss recovers, and deterministic
+  CPU decoding remains selectable.
 
 ### app.scope.video.010 — Track and stream metadata have no complete media-information panel
 
-- Evidence: the information panel presents picture/display size, FPS, frame count, duration,
-  and the available audio/subtitle track names, languages, and encoding properties.
-  Container brands, duration provenance, bitrate, time base, frame-rate mode, codec profile/level,
-  pixel format, track IDs, disposition flags, tags, attachments, chapters, and decoder warnings are not
-  presented together.
-  [File Viewer Plus 7](https://fileviewerplus.com/support/video_files) offers a media information panel.
-- Next: extend the existing panel with a complete container/stream metadata tree without coupling
-  it to transport widgets. Start with one file containing several audio and subtitle tracks
-  and check that each fact names its stream and source.
-- Done when: container plus every stream has exact technical metadata and original tags,
-  derived values identify their source, attachments open safely, warnings link to track/time where
-  possible, and the report can be copied/exported.
+- Evidence: the media panel lacks container brands, duration provenance, bitrate, time base,
+  frame-rate mode, codec profile and level, pixel format, stream IDs and dispositions, tags,
+  attachments, chapters and decoder warnings.
+- Next: extend the existing panel with a container and stream tree independent of transport
+  widgets. Start with a multi-track file and verify the source and ownership of each fact.
+- Done when: the missing facts and original tags are inspectable by stream, derived values name
+  their source, attachments open safely, warnings can link to track/time, and the report can be
+  copied or exported.
 - Related: app.scope.viewers.006
 
 ### app.scope.video.002 — Exact frame addresses and decode boundaries are not exposed

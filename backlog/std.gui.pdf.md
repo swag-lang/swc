@@ -251,26 +251,12 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.011 — Type3 glyph coverage is partial
 
-- Evidence: a colored `d0` glyph with a single fill is replayed through the content parser with
-  its font matrix, text transform and inherited opacity. Glyph-space widths determine
-  advance, and the original text remains available for search and selection.
-- The public `type3_d0_alpha.pdf` page takes 4.38 instead of 51.95 ms of one-core CPU
-  time at 2400 px, and 20.99 instead of 192.71 ms at 4800 px. PDFium takes 12.62 and
-  65.52 ms in the same series. At 2400 px, all 5,760,000 pixels match Poppler and
-  Ghostscript. PDFium and PDF.js render the colored glyph opaque. Swag inherits the
-  nonstroking alpha in effect for the glyph, as for the other filled shapes on the page.
-- A `d1` glyph with a single fill takes the current fill color. Flate stencil streams have a
-  fixed inflate limit, and each validated stencil is parsed into reusable glyph geometry. The
-  CPU renderer shares flattened outlines across placements at the same scale and orientation.
-  The public Mozilla case draws 5,319 glyphs and its 2400 px mean RGB difference
-  from PDFium falls from 31.63 to 2.65. Unclipped placements share the original
-  outline. In the paired 2400 px series, load falls from 10.38 to 3.67 ms and
-  the whole page takes 52.77 instead of 63.11 ms. PDFium takes 48.95 ms.
-  The two Swag variants produce the same bitmap and saved PDF bytes.
-- Next: cover general font matrices, more stream filters and glyphs using resources or multiple
-  paint operations. Documents produced by older TeX toolchains often need bitmap glyphs.
-- Done when: Type3 glyphs can use the supported content-stream operations under their own resources
-  and font matrices, with the proper advance and color for both `d0` and `d1`.
+- Evidence: playback handles single-fill `d0` and `d1` glyphs and bounded Flate stencils.
+  Other content operations, general font matrices and glyph-local resources remain incomplete.
+- Next: cover general matrices, additional stream filters and glyphs using resources or multiple
+  paint operations. Include bitmap glyphs from older TeX producers.
+- Done when: Type3 glyphs use supported content operations under their own resources and matrix
+  and preserve advance, search text, inherited opacity for colored `d0` and current fill for `d1`.
 
 ### std.gui.pdf.012 — Finish PDF DCT parameters and decode-range coverage
 
@@ -342,15 +328,11 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
-- `Document.encode` and `Document.save` can select a binary cross-reference stream.
-  The existing overloads use the classic table. On 50,000 pages, the stream takes
-  12.61 instead of 14.02 ms to save and reduces the PDF from 6,078,151 to 5,378,155
-  bytes. Ten PDFium and pypdf controls validate the references and document prefix.
-- Next: add compressed object streams and incremental append-only saves for documents
-  opened from files. The current writer re-emits the document, as tracked in std.gui.pdf.020.
-- Done when: objects can be written into object streams behind a cross-reference stream, and a
-  document opened from a file can be saved as an incremental update that appends rather than
-  rewrites.
+- Next: add compressed object streams behind the existing binary cross-reference stream and
+  incremental saves for documents opened from files. The full rewrite limitation is tracked in
+  std.gui.pdf.020.
+- Done when: independent readers resolve objects in compressed streams and a file-based save
+  appends a valid update while preserving the original byte prefix.
 - Related: std.gui.pdf.020
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union

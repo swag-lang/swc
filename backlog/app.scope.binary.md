@@ -7,27 +7,21 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 
 ### app.scope.binary.001 — Structured reports cannot be filtered by field semantics
 
-- Evidence: shared search indexes Field, Value, Offset and Meaning, and the host filter mode
-  already retains matching report rows with their ancestors. `applyFilter` supports text and
-  regular expressions; clearing it restores saved expansion and selection, with focused tests and
-  a filter-bar golden. Explicit column scope, numeric/offset-range predicates, warning/row-kind
-  predicates and an independent result list remain absent.
-- Next: extend the existing hierarchical filter with typed column, numeric, offset-range,
-  warning and row-kind predicates, retaining its bounded report representation.
-- Done when: filters preserve the ancestor path, result counts and scopes are explicit,
-  previous/next works independently from host document search, and clearing restores expansion and
-  selection.
+- Evidence: the hierarchical text and regex filter has no explicit column scope, numeric or
+  offset ranges, warning or row-kind predicates, or independent result list.
+- Next: add typed predicates to `applyFilter` within the bounded report model.
+- Done when: result counts and scopes are explicit, previous/next works independently from
+  document search, ancestor paths stay visible, and clearing restores expansion and selection.
 
-### app.scope.binary.005 — Two structured files cannot be compared semantically
+### app.scope.binary.005 — Compare structured reports using format-specific identities
 
-- Evidence: the proposed hexadecimal comparison in app.scope.hexa.003 is byte-oriented. The binary viewer cannot align sections,
-  headers, symbols, resources, chunks, or archive entries by identity and distinguish moved fields
-  from changed values.
-- Next: define normalized row keys and format-specific match policies, starting with PE/ELF/Mach-O
-  headers and sections.
-- Done when: paired trees show added/removed/changed/moved rows, irrelevant offsets can be
-  ignored explicitly, raw-byte differences remain reachable, and comparison stays bounded.
-- Related: app.scope.hexa.003, app.scope.001
+- Evidence: structured comparison aligns rows by ancestor labels and field labels. It cannot
+  distinguish a moved section from unrelated content or apply a format-specific offset policy.
+- Next: define stable field and section identities for PE, ELF and Mach-O before widening to
+  symbols, resources, chunks and archive entries.
+- Done when: paired reports distinguish added, removed, changed and moved rows, optionally ignore
+  irrelevant offsets, retain a path to the raw bytes, and respect their comparison budget.
+- Related: app.scope.hexa.003
 
 ### app.scope.binary.014 — A program database is only identified
 

@@ -25,27 +25,15 @@ new platform implements capabilities rather than copies policy.
 The following entries implement the target backends and remove the Windows-bound behavior exposed
 by portable modules and products. The earlier entries prepare and enforce the same boundaries.
 
-### platform.portability.004 — Complete Linux allocator fault and lifetime validation
+### platform.portability.004 — Define allocator release for allocations inherited across Linux fork
 
-- Evidence: the allocator reaches the host only through `__hostPageReserve`,
-  `__hostPageCommit`, `__hostPageDecommit`, `__hostPageRelease`, and
-  `__hostPageAllocationBase` (the reservation holding an address, used by the electric-mode
-  header lookup), wrapped by `allocatorOsReserve`/`allocatorOsCommit`/`allocatorOsDecommit`
-  in `bin/runtime/allocator.pages.swg`. Linux implementations in `os.linux.memory.swg`
-  pass JIT reservation, decommit/recommit, allocation-base and inaccessible-page recovery probes.
-  Allocator borrow callbacks explicitly use the Swag ABI on Linux. pthread cleanup works
-  on a joined runtime thread. Compiler-owned cleanup is drained before JIT code is unmapped;
-  tests cover rearming, explicit deletion, live threads and waiting for active destructors.
-  The page-reservation registry now reopens its process-specific storage after fork, so a child
-  cannot publish private reservation addresses into the parent's registry. A native ELF fork
-  probe covers an unreleased child reservation and the surviving parent allocation lookup.
-  A native Core peer verifies that an electric block's guard page and its freed payload fault.
-  A dynamic-library consumer resolves the DLL allocator's electric header with its own runtime
-  code, frees the block across the image boundary and verifies clean allocator teardown.
-- Next: define how a child may release allocations inherited from its parent after fork.
-- Done when: Linux tests cover reserved-but-inaccessible memory, committed pages,
-  decommit/recommit, guard-page protection, release, and thread-storage cleanup without
-  reporting counters for work the host did not perform.
+- Evidence: the reservation registry uses process-specific storage after fork. The child cannot
+  publish private reservation addresses into the parent's registry. Releasing inherited memory
+  in the child currently has no defined contract.
+- Next: define when a child can free an allocation inherited from its parent and how to reconstruct
+  or retire the child's reservation records without touching the parent.
+- Done when: a native ELF fork test exercises the declared result for inherited memory and
+  verifies that the parent retains a valid allocation base and can free its copy.
 - Related: platform.portability.003
 
 ### platform.portability.041 — Finish Linux hardware discovery validation
@@ -57,22 +45,15 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Next: finish the remaining memory, display-adjacent and machine capability families.
 - Done when: The chosen second host supplies CPU, memory, display-adjacent, and machine capability queries through the portable API, with documented units and explicit unavailable values verified on that host.
 
-### platform.portability.045 — Finish Linux debugger attachment and output
+### platform.portability.045 — Define debugger launch and attachment on Linux
 
-- Evidence: Linux `Debugger.isAttached` reads the calling thread's TracerPid through procfs;
-  an attachment limited to another thread does not count. Unavailable or malformed status returns
-  false, and the query is explicitly not signal-handler-safe. `debugBreak` emits the runtime
-  breakpoint instruction. The unattached main/worker test and a separate importer pass JIT/native.
-  A maintained native test run under ptrace observes the attached initial thread and an untraced
-  worker, stops on SIGTRAP and resumes successfully. The separate importer also verifies the
-  default fatal SIGTRAP action without a tracer and exits normally after traced continuation.
-- Linux diagnostic output now writes exact bytes to stderr, retries interrupted writes, preserves
-  errno and prevents its own closed-pipe SIGPIPE from terminating the process. JIT/native tests
-  cover UTF-8, embedded zero bytes, bounded views and closed pipes.
-- Next: define and implement Linux debugger launch/attach with explicit capability and failure
-  behavior, independently of stack-symbol presentation.
+- Evidence: `Debugger.isAttached` uses the calling thread's `TracerPid`. Launching or attaching
+  a debugger has no Linux contract.
+- Next: define and implement launch and attach outcomes for available, refused and unsupported
+  configurations independently of stack symbolization.
+- Done when: native tests cover the declared attachment outcomes and preserve the existing
+  per-thread presence and breakpoint behavior.
 - Related: platform.portability.003
-- Done when: Debugger presence, break, and attach operations on the chosen second host follow an explicit success/failure contract, with tests for attached and unattached behavior independent of stack-symbol formatting.
 
 ### platform.portability.046 — Finish Linux input backends and hardware validation
 
@@ -363,24 +344,16 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Related: platform.portability.012
 - Done when: One test run on either host exercises Windows and Unix lexical policy tables for root, case, separators, dot segments, invalid names, and normalization, without filesystem access or host-dependent expectations.
 
-### platform.portability.054 — Native input has no portable mouse, touch, and pen adapter
+### platform.portability.054 — Add portable touch, pen and pointer capture events
 
-- Evidence: Core windows now expose mouse movement, five button transitions and both wheel axes
-  through `WindowCallbacks.onPointer`. X11 uses signed client coordinates and translates wheel
-  press packets once, ignoring their release packets and unsupported button numbers. Three Linux
-  integration cases pass in JIT/native: packet routing and queued-owner moves, callback closure
-  with stale-event disposal after loop restart, and real Xvfb pointer motion. A separate importing
-  module passes in both modes. Windows translates client/screen coordinates and preserves fractional
-  wheel deltas; its new native integration tests still require execution on Windows.
-  These mouse notifications do not provide keyboard modifier snapshots, capture ownership,
-  touch/pen identities, or contact cancellation. Windows `WM_POINTER`, `WM_TOUCH`, and `WM_GESTURE`
-  still need translation into contacts.
-- Next: implement native adapters for the pointer contract in std.gui.011. Add pointer identity,
-  contact lifetime and capture cancellation, suppress duplicate compatibility mouse events, then map
-  the same contract on the next platform. Keep gesture recognition and arbitration in the portable
-  GUI layer.
+- Evidence: `WindowCallbacks.onPointer` carries mouse events and wheel deltas. It lacks
+  modifier snapshots, device identity, capture ownership and contact cancellation.
+- Next: implement the contract in std.gui.011. Map Windows `WM_POINTER`, `WM_TOUCH` and
+  `WM_GESTURE` to contacts, suppress duplicate mouse events, then implement the same contract
+  on the next platform. Retain portable gesture arbitration and run the Windows native controls.
+- Done when: Windows and the second platform test mouse, touch and pen identity, lifetimes,
+  capture release and cancellation without duplicate compatibility events.
 - Related: std.gui.011, platform.portability.052
-- Done when: Windows and the chosen second platform deliver stable pointer identity and contact lifetimes for mouse, touch, and pen through the common event model; cancellation and capture release are tested, and compatibility mouse messages do not duplicate touch or pen actions.
 
 ### platform.portability.051 — Finish Linux monitor and DPI integration
 
@@ -488,27 +461,13 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 
 ### platform.portability.035 — Named Linux events and synchronization stress remain
 
-- Next: implement named interprocess events behind `Sync.Event.initNamed`, then extend runtime
-  lock, read-write lock, condition and event stress across shutdown and module boundaries.
-- Evidence: Linux runtime locks and conditions use the `__hostLock*` and `__hostCondition*`
-  hooks. Core now implements unnamed auto-reset and manual-reset events with pthread mutexes
-  and conditions. Signals assigned to existing waiters survive a subsequent reset; signals
-  with no waiter coalesce. Ownership requires all operations to finish before release.
-  Five public cases pass in JIT/native: deferred error handling without allocation/hooks,
-  pre-wait coalescing, publication between threads, broadcast and reset during active waits.
-  A separate archive consumer completes 100 request/completion exchanges in both modes.
-  Native storage sizes and alignments agree with the host glibc C headers. The pthread bindings
-  declare that they do not dispatch callbacks, and event status paths avoid panic hooks, preserving
-  the temporary-borrow retirement contract used by Pixel's synchronous render requests.
-  Pixel's six ordinary renderer/thread tests pass natively, including failed wait/signal retirement.
-  Windows still needs native validation; cross-target Core sema on Linux stops at the existing
-  Windows runtime log/logf imports, before it can validate the complete module.
-- Named scope remains Windows-only: interprocess events must retain shared-name scope,
-  reset mode, signal-before-wait behavior and independent opener lifetimes without exposing
-  Windows handles or the `Local\` namespace to common callers.
+- Evidence: unnamed Linux events use pthread mutexes and conditions. Their status paths must
+  remain hook-free for the temporary-borrow retirement contract of Pixel's synchronous requests.
+- Next: implement interprocess events behind `Sync.Event.initNamed` and stress locks, conditions
+  and events across shutdown and module boundaries. Run the Windows native controls.
+- Done when: the portable contract preserves shared-name scope, reset mode, signal-before-wait and
+  independent opener lifetime, and native synchronization stress passes through shutdown.
 - Related: platform.portability.034, language.parallelism.003
-- Done when: Linux passes synchronization stress and shutdown tests, and named Core events
-  preserve cross-process scope, reset and lifetime semantics through the portable contract.
 
 ### platform.portability.062 — Drag and drop has no second-platform integration
 
@@ -526,7 +485,6 @@ by portable modules and products. The earlier entries prepare and enforce the sa
   payload, delivery, timeout, and failure semantics must be the same. Forward Swag Scope's requested
   file to a running instance through this contract, preserving launch failure reporting and the
   receiving application's ownership of queued document opens.
-- Related: app.scope.001
 - Done when: A second Swag Scope launch forwards its requested file to the running instance on Windows and the chosen second platform, or reports a bounded delivery failure; tests cover payload ownership, timeout, receiver shutdown, and exactly one queued open.
 
 ### platform.portability.090 — A COM object's ABI header is held first by a comment, not by the language
@@ -627,21 +585,12 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 
 ### platform.portability.066 — Renderer backend choice has no target matrix
 
-- `render/` has `cpu` and `ogl`. There is no Vulkan, Direct3D, Metal or WebGPU path.
-- Linux x86-64 now has an EGL/XCB context and buffer-swap adapter for the existing OpenGL backend.
-  The tested configuration is Xvfb plus Mesa software rendering, requiring EGL_EXT_platform_xcb
-  and OpenGL 3.3 compatibility. Pixel's native and JIT integrations now exercise worker presentation,
-  asynchronous readback and renderer resources shared across independent window surfaces. GUI
-  presentation, physical GPU-driver coverage, native Wayland and a production fallback policy remain open.
-- No measured OS/GPU capability matrix currently establishes which backend can present on each
-  intended target; the CPU renderer is an existing fallback, not a substitute for that matrix.
-- This also intersects platform.portability.050. Choose the next renderer from the operating systems and hardware the
-  project intends to ship, rather than adding a backend independently of the port plan.
-- The backend boundary is already two implementations deep, so a third is additive.
-- Next: record which renderer presents on each intended OS/GPU target and choose the next
-  backend from that matrix and the platform.portability.050 port plan.
-- Done when: the supported OS/GPU matrix names the default and fallback renderer for each
-  target, and the next required backend presents through the portable surface contract.
+- Evidence: CPU and OpenGL are available. Linux EGL/XCB software tests establish one configuration
+  and leave production fallback and physical hardware coverage open.
+- Next: measure which renderer presents on each intended OS/GPU target. Choose the next backend
+  using that matrix and the port plan in platform.portability.050.
+- Done when: the matrix names a default and fallback for each target, and the next required
+  backend presents through the portable surface contract.
 
 ### platform.portability.067 — Collection-face selection depends on one localized family name
 
@@ -711,16 +660,11 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 
 ### platform.portability.010 — Early argument lookup retains a Windows command-line fallback
 
-- Evidence: Core's premain command-line string fallback is confined to environment.win32.swg.
-  Name/value matching now lives in `findRunArgumentIn`, shared by both backends. Linux uses argv
-  directly because ELF startup publishes it before module initialization. Windows still searches
-  `Swag.args()` first, then parses `GetCommandLineA` when native early startup needs the fallback.
-- Linux startup now passes a native peer that sees the sandbox armed before #init/#premain and
-  a separate importing executable that sees it armed before its own hooks.
-- Next: make Windows argv available before native module initialization and remove that
-  platform's early command-line fallback.
-- Done when: native and compile-time early argument lookup use the same populated vector
-  and preserve sandbox, smoke, and corpus argument behavior.
+- Evidence: Windows early startup falls back from `Swag.args()` to `GetCommandLineA`.
+  `findRunArgumentIn` already provides the shared lookup over a populated vector.
+- Next: publish Windows argv before native module initialization, then remove the fallback.
+- Done when: native and compile-time early lookup use the same populated vector and preserve
+  sandbox, smoke and corpus argument behavior.
 - Related: platform.portability.008
 
 ### platform.portability.014 — The Windows virtual-key alias remains in portable input declarations
@@ -735,20 +679,14 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Done when: a neutral input compilation contains no virtual-key declaration or native
   adapter dependency, while Windows keyboard conversion tests still cover the mapping.
 
-### platform.portability.065 — Complete Linux audio consumer and hardware validation
+### platform.portability.065 — Validate Linux audio on a physical output device
 
-- Evidence: Linux Default selects the dynamically loaded FAudio backend; NoSound remains explicit.
-  Real PCM disk-output tests cover source/submix/mastering voices, gain, pitch, routes, seek,
-  looping and repeated stop. Missing libraries/devices and portable teardown regressions pass.
-- Swag Scope now compiles with all eleven dependencies, loads a real WAV and renders its
-  waveform under Xvfb/Openbox. The sandboxed graphical smoke passes; its intentional NoSound
-  policy does not validate playback. A separate bounded native run outside that sandbox, with
-  private XDG directories and the real FAudio SDL disk driver, produces 3,002,880 bytes of PCM
-  after an XTEST playback shortcut, with measured peak amplitude 0.97866.
-- Next: validate a physical output device and device loss/recovery. Keep PCM software-device
-  evidence distinct from physical hardware coverage.
-- Done when: the application consumer and device lifecycle preserve the common voice, bus and
-  streaming contracts on Linux, including unavailable-device behavior.
+- Evidence: Swag Scope playback has passed with the FAudio SDL disk driver. Physical-device
+  switching and loss/recovery remain unverified.
+- Next: exercise playback and device loss on physical Linux output, including an unavailable-device
+  case.
+- Done when: the selected device and the application preserve the voice, bus and streaming
+  contracts across the documented recovery path.
 - Related: platform.portability.027
 
 ### platform.portability.048 — Accessibility has no portable semantic tree or Windows adapter
@@ -968,23 +906,17 @@ by portable modules and products. The earlier entries prepare and enforce the sa
   pointers agree in executables and shared objects, and these tests pass without external
   link tools. Imported DSOs may continue to handle their own TLS and IFUNC implementations.
 
-### platform.portability.097 — No GPU screen acquisition
+### platform.portability.097 — Finish GPU screen frame processing and recovery on Windows
 
-- Evidence: Swag Capture grabs the screen with `BitBlt` and `CAPTUREBLT` into a DIB
-  (`screenframesource.win32.swg`), whose cost grows with the area and which paints the cursor into the
-  pixels; there are no Direct3D 11 or DXGI bindings under `bin/`. `DwmGetWindowAttribute` and
-  `SetWindowDisplayAffinity` are not bound either.
-- Next: implement the `std/screen` source contract in std.screen.001, then bind Direct3D 11 and
-  DXGI and expose Desktop Duplication: GPU frames with changed and
-  moved rectangles, performance-counter timestamps, pointer shape and position apart, crop, scale
-  and NV12 conversion on the GPU, and capture across several monitors. Move the still-picture
-  `BitBlt` and X11 paths behind the same source. Bind the window bounds and display affinity
-  calls used for window targets and for excluding overlays. Report lost access (secure desktop,
-  display mode or monitor change, GPU reset) as an event on the source and reacquire, so a
-  recording of several hours continues through it.
-- Done when: a 4K monitor is acquired at 60 frames per second with low CPU, frames carry changed
-  rectangles and timestamps, the pointer is delivered separately from the pixels, and acquisition
-  resumes by itself after a lock screen, an elevation prompt and a display mode change.
+- Evidence: the D3D11/DXGI source uses Desktop Duplication and reads changed and moved rectangles.
+  Excluding overlays uses `SetWindowDisplayAffinity`. GPU-side transforms, separable pointer data
+  and sustained recovery across display and desktop changes remain open.
+- Next: measure readback and cadence at 4K. Expose pointer shape and position independently,
+  validate lock screen/elevation/display-mode recovery, and scope GPU crop, scale and NV12 conversion.
+  Add native window bounds where std.screen.002 needs them.
+- Done when: a moving 4K desktop reaches 60 fps with measured low CPU, frames carry changed
+  rectangles and timestamps, cursor metadata can be used separately, and capture resumes after
+  supported desktop and display transitions.
 - Related: app.capture.011, app.capture.034, platform.portability.098, std.screen.002
 
 ### platform.portability.098 — An occluded window cannot be captured
@@ -1025,18 +957,14 @@ by portable modules and products. The earlier entries prepare and enforce the sa
 - Done when: the same call shows a silent notification on a Linux desktop with a notification
   service, covered by an integration test, and stays silent without one.
 
-### platform.portability.101 — Linux has no screen recording or sound capture source
+### platform.portability.101 — Finish Wayland screen capture, X11 damage tracking and Linux capture audio
 
-- Evidence: on an X11 session (Xvfb, Openbox, Picom) Swag Capture records an animation of an
-  area, stops it from its pill, and opens it in the editor with its timeline; the clipboard file
-  list round-trips through an independent client. Each frame is still read from the X11 root,
-  which also records any window over the area, and under software OpenGL the frame grab starves
-  the event loop enough to answer Stop a few seconds late.
-- Next: add the XDG desktop portal with PipeWire for Wayland screen and window recording, X11
-  shared-memory grabbing with damage, and PipeWire or PulseAudio capture and monitor sources for
-  std.audio.011 and std.audio.013.
-- Done when: a Linux session records an animation, then a window with its sound, under X11 and
-  under Wayland.
+- Evidence: X11 area capture reads the root through MIT-SHM when available. Occlusion remains
+  visible in that source and software OpenGL has delayed the Stop action by several seconds.
+- Next: add X11 damage-based acquisition and keep Stop responsive. Use the portal/PipeWire
+  source in std.screen.003 on Wayland, and add PipeWire or PulseAudio microphone and monitor sources.
+- Done when: both session types can record an animation and a window with sound, and Stop
+  remains responsive during representative capture load.
 - Related: platform.portability.097, std.audio.011, std.audio.013, std.gui.063,
   std.screen.003
 

@@ -185,17 +185,12 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.004 — A grid places items in source order only
 
-- Intent: `layoutGrid` fills declared columns left to right, row by row. `grid-column` and
-  `grid-row` are parsed as bare integers and then never read by layout; spans, negative lines,
-  named lines and areas, `grid-template-rows`, `auto-fill`/`auto-fit` and implicit tracks are
-  not modelled. A numeric `repeat()` now unrolls in `gridTemplate`; the two automatic counts
-  still collapse to a single flexible track because they depend on the width layout discovers.
-- Next: use grid-column and grid-row placement with an occupancy grid, then implement the declared
-  row and automatic-track sizing cases.
-- Done when: `grid-column`/`grid-row` with spans place items in an occupancy grid with
-  implicit rows, `auto-fill` and `auto-fit` derive their count from the available width,
-  `grid-template-rows` sizes declared rows, and `html.flex-grid.html` gains placed-and-spanned
-  cases checked against a browser.
+- Evidence: layout ignores parsed numeric `grid-column` and `grid-row`. Spans, negative and
+  named lines, areas, implicit tracks, `grid-template-rows` and width-dependent repetition are missing.
+- Next: apply explicit placement with an occupancy grid, then add declared rows and sizing for
+  `auto-fill` and `auto-fit`.
+- Done when: explicit and implicit positions, spans, named and negative lines and repeat counts
+  produce the documented geometry in browser-checked `html.flex-grid.html` fixtures.
 
 ### std.gui.html.005 — Flex containers ignore half of their alignment surface
 
@@ -227,20 +222,14 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 
-- Intent: a background color, one local `background-image:url(...)` centered and contained in its
-  box, and a linear gradient with color stops are painted. Radial gradients, multiple image layers,
-  `background-position`, `background-repeat`, and CSS sizing beyond the fixed contain fit are still
-  absent. Images referenced by a linked stylesheet also need that stylesheet's own base URL.
-- Next: keep local-resource resolution bounded, preserve the linked stylesheet base, and support
-  CSS background sizing, position, repeat and layer order. Then paint radial gradients through the
-  existing painter brushes.
-- Done when: linear and radial gradients with color stops fill a box's background, local images
-  support `cover`, `contain`, positioning and repetition, linked CSS image URLs resolve from the
-  stylesheet directory, and unsupported image values still degrade to the base color rather than
-  painting a wrong one.
-- Note: `mask-image` today suppresses the fill entirely rather than painting it flat — the
-  documented conservative choice. A real mask is the same image machinery this entry builds,
-  applied as an alpha source, and should follow it.
+- Evidence: image backgrounds use a single centered contain fit. Position, repeat, other sizing,
+  layer order, radial gradients and the stylesheet's own base for image URLs remain open.
+- Next: retain each linked stylesheet's base with bounded local-resource resolution. Add CSS
+  background size, position, repeat and layers, then paint radial gradients with the existing brushes.
+- Done when: test boxes cover local images with cover/contain, positioning, repetition and linked
+  stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
+- Follow-up: reuse the image path as an alpha source for `mask-image`, which currently suppresses
+  the fill.
 
 ### std.gui.html.016 — The global keywords do nothing
 
@@ -254,18 +243,15 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   restores the property's default, `unset` picks between them by inheritance, and `revert` is
   at least `unset` with the divergence recorded.
 
-### std.gui.html.017 — What the document says about itself never reaches the reader
+### std.gui.html.017 — Show themed HTML title tooltips and document captions
 
-- Intent: `<title>` is parsed as raw text and exposed to nothing, so a host tab or window shows
-  a file name where the document names itself. A `title` attribute — the tooltip half the web
-  puts on abbreviations, truncated cells and icon links — never shows, although the hover
-  tracking that could trigger it already exists for links. `<meta name="description">` is
-  likewise unreachable.
-- Next: expose document title and description to the host and show element title attributes through
-  themed tooltips.
-- Done when: the view exposes the document title and description to its host, hovering an
-  element with a `title` shows it as a themed tooltip after the toolkit's delay, and Swag Scope
-  captions its HTML tab with the title.
+- Evidence: `HtmlView.documentFacts` exposes the head title and description to callers.
+  Hovered elements do not show their `title` as a tooltip.
+- Next: connect the hovered element's title to the themed tooltip delay. Verify whether
+  Swag Scope's HTML tab should prefer the head title and implement the chosen caption rule.
+- Done when: an element's tooltip follows the toolkit delay and a titled HTML file has the
+  intended tab caption.
+- Related: app.scope.html.006
 
 ### std.gui.html.018 — A search cannot cross a text-node boundary
 

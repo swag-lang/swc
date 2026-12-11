@@ -96,15 +96,13 @@ module's roadmap.
 - Next: commission an external audit of the published format and implementation.
 - Done when: an independent audit report is published and its findings are resolved.
 
-### app.vault.013 — WinFsp directory names include a trailing NUL
+### app.vault.013 — Test exact WinFsp directory names in Windows integration
 
-- Evidence: `emitFspDir` and `fspGetDirInfoByName` set `FspDirInfo.size` to the filename
-  offset plus the full zero-terminated UTF-16 array length. Windows directory enumeration
-  exposes the terminator as a character in the returned name; callers that use the returned
-  string as a path can fail to open the file. Both callbacks now exclude the terminator, matching
-  the official WinFsp examples; a Windows integration assertion is still missing.
-- Next: add an integration assertion that enumerated names contain no embedded NUL and reopen.
-- Done when: WinFsp enumeration returns exact filenames and every enumerated path opens.
+- Evidence: the callback test checks the exact UTF-16 length of a name lookup. It does not cover
+  reopening names returned by a mounted filesystem.
+- Next: enumerate a mounted WinFsp directory and assert that returned names contain no embedded NUL
+  and each path reopens.
+- Done when: Windows integration verifies exact names through mounted enumeration and reopen.
 
 ### app.vault.014 — Container reads share one seekable cursor
 

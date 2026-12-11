@@ -52,24 +52,16 @@ is the current scorecard.
 
 ### compiler.safety.031 — Preserve inline-string views across interface calls
 
-- Evidence: `Core.Log.print` produced fourteen zero bytes when it passed a local `String`'s
-  `toString()` view through a local `string` variable to `ILogWriter.print`. The local owner remained
-  in scope, and calling `w.print(rendered.toString())` directly fixed the log test. Longer,
-  heap-backed messages did not reproduce the failure. Linux native DevMode and Release tests now
-  pass for both a short inline `String` view passed through a local interface callback and
-  `Core.Log.print` with a short formatted result. A direct/interface comparison also found that
-  escape analysis diagnosed a concrete retaining call but missed the same call through an interface.
-  Concrete implementation summaries now cover statically known local and imported interface targets;
-  focused sanity and workspace consumer tests keep non-retaining calls silent and reject retained
-  local views. Mutable frame-local interface bindings also use the concrete summary while their
-  storage remains unaddressed; assignments, address-taking and by-reference captures invalidate
-  that proof.
-- Next: reproduce the original fourteen-byte failure on Windows with a regression that preserves
-  the exact `StringBuilder` and writer call path. Then trace borrow/liveness analysis and generated
-  code, and ensure an actual escaping view still receives its existing diagnostic.
-- Done when: the compiler either keeps the inline string valid through the callback or rejects the
-  invalid lifetime before code generation, with positive and negative regressions covering both
-  cases.
+- Evidence: passing a local inline `String` view through a local `string` variable to
+  `ILogWriter.print` produced fourteen zero bytes despite the owner remaining in scope. Passing
+  `rendered.toString()` directly avoided it. Linux native tests pass. Statically known interface
+  targets use concrete escape summaries, including unaddressed mutable local bindings with
+  assignment and capture invalidation.
+- Next: reproduce the exact `StringBuilder` and writer path on Windows and trace the borrow and
+  liveness facts through code generation. Check that genuinely escaping interface views still
+  get the diagnostic.
+- Done when: Windows preserves the valid inline view and rejects the invalid lifetime, with
+  positive and negative regressions.
 
 ### compiler.safety.030 — Measure the runtime cost of value-borrow guards
 
@@ -142,64 +134,23 @@ is the current scorecard.
 
 ### compiler.safety.008 — Runtime bound guards still impose measurable hot-loop cost
 
-- Evidence: `release` builds without runtime guards; `devmode`, and any build enabling
-  `.BoundCheck`, pays them. Range and repeated-guard proofs plus cold-block layout already
-  remove settled checks and move failure paths off the common path. Remaining costs include
-  loop-bounded indices, repeatedly loaded counts and loop-invariant `late` checks.
-- A full `aoc2024` comparison found that removing `.BoundCheck` alone did not
-  reduce the measured wall time. Its large whole-preset gap is mainly
-  `.ValueBorrow` (compiler.safety.030).
-- `SemaInitFlow::walkLoopBody` analyzes a body once and cannot carry a guarded read across a
-  loop that may execute zero times. A first version now hoists the check for one narrow shape: an
-  unfiltered `for` whose first statement copies a late global into a local, either through a
-  declaration or a simple local assignment. The source may be the global itself or a direct
-  member access rooted in it. Codegen places the check after the empty-loop branch and before the
-  loop label; the back-edge skips it. Filters, conditional first reads, other loop forms and
-  late-field reads retain their existing checks.
-- `bin/unittests/safety/late_global.swg` covers unset global and direct-member reads, local
-  declaration and assignment forms, dynamic zero and positive counts, an initialized loop, and
-  filtered/conditional counterexamples. The focused DevMode `safety` suite passes, including JIT
-  execution of the zero-trip and panic paths.
-- `--print-micro lateSafetyReadUnsetLoop:pre-emit` shows the count-zero branch before the null
-  comparison, and the back-edge targets the body after the one-time comparison. The previous
-  compiler places the comparison in the body and sends the back-edge through it again.
-- Fixed-array index proofs also accept a dynamic unsigned lower bound with a constant in-range
-  upper bound, and dynamic unsigned upper bounds when their type maximum fits the range form:
-  exclusive maximum at most the array extent, inclusive maximum below it. `PrintMicro` covers
-  `u8` over `[255]` through exclusive upper 255 and over `[256]` with an inclusive upper; checks
-  remain for `[254]` and for inclusive `u8` over `[255]`.
-- A noinline loop workload runs 10 calls of 4 million iterations in DevMode. Twelve interleaved
-  process samples measured median 16.3 ms with the hoisted check and 23.3 ms before it; this
-  focused workload shows a 30% reduction in total runtime.
-- Next: extend the late-read proof to additional unconditional first-read shapes and filtered
-  loops that can identify their first accepted iteration, then investigate remaining loop-bounded
-  indices and measure guard costs.
-- Done when: loop-bounded indices and invariant `late` values need no repeated guard, and
-  the residual cost of runtime guards is measured on the affected loops with behavior
-  preserved.
+- Evidence: late global and rooted member checks can be hoisted after the zero-trip test only
+  for unfiltered loops with a simple unconditional first read. Filtered loops, conditional
+  reads, other loop forms and late fields retain checks. Bound-check measurements on all of
+  aoc2024 were inconclusive; compiler.safety.030 owns its value-borrow cost.
+- Next: check additional unconditional first-read forms and find the first accepted iteration
+  in filtered loops. Extend range proofs for remaining bounded indices, including reloaded counts.
+- Done when: eligible loops avoid repeated guards, zero-trip paths and failed checks keep their
+  behavior, and focused workloads quantify the residual cost.
 
+### compiler.safety.010 — Validate closed-enum migrations in GUI consumers
 
-### compiler.safety.010 — An integer becomes an enum value that no member names
-
-- Rule: casts to ordinary enums require a compile-time value matching a declared member. Runtime
-  values cannot be converted, even with `try cast`; use `#[Swag.EnumFlags]` for bit sets.
-  `#[Swag.Incomplete]` enums intentionally accept values outside their declared members. This
-  avoids invalid values for closed enums regardless of runtime safety settings while a checked
-  conversion API is unspecified.
-- Evidence: semantic checks reject runtime ordinary-enum casts and preserve flags-enum casts.
-- Binary and TagBin deserialization now reject undeclared members of closed enums; numeric flags
-  and `#[Swag.Incomplete]` enum payloads retain their declared semantics. TagBin validates enums in
-  raw arrays, including enums nested in raw structs and fixed arrays. JSON string-backed enums map
-  only to declared constants so decoded values do not borrow a temporary parser buffer. Custom
-  `ISerialize.read` and `readElement` hooks are checked recursively after they fill a value.
-- Audit: generic `cast` calls use the same specialized sema rules; reflection assignment copies
-  values of one runtime type; text parsing accepts declared enum names; command-line parsing uses
-  that parser. `assume cast` remains the explicit unchecked escape hatch.
-- Next: run the application tests in a GUI-capable environment, including the migrated Swag Capture
-  enum storage and user-data paths.
-- Done when: JIT/native and semantic suites pass, including constant member values, rejected runtime
-  values, a runtime flags combination, an open enum, and the migrated shipped call sites; the cast
-  reference documents the rule.
+- Evidence: casts and deserialization now check closed enum members. The outstanding check is
+  execution of the migrated GUI consumers.
+- Next: run application tests in a GUI-capable environment, including the Swag Capture enum
+  storage and user-data paths.
+- Done when: those paths reopen valid stored values and reject undeclared closed-enum members,
+  while open enums and flag combinations retain their declared behavior.
 
 ### compiler.safety.007 — A foreign function is opaque to every safety analysis
 

@@ -110,41 +110,24 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.032 — Control register pressure in wider partial unrolling
 
-- Current boundary: exact even loops too large to fully unroll can group two straight-line
-  bodies, reusing the full unroller's temporary renaming and retaining counter updates and
-  relocations. Calls, internal control flow and CPU-flag consumers remain outside the rule.
-  Write-only private spill homes can use the existing free-XMM loop cache.
-- Evidence: two SHA-256 rounds execute 95 instructions / four memory reads / zero frame
-  accesses, against 100 / four / zero before, but whole `main` gains 42 instructions and
-  six explicit RSP accesses outside that compression loop.
-  A four-round prototype executed 180 instructions with a back-edge register copy and four
-  frame stores per group: its three transient XMM registers for integer values left too
-  few for all four write-only homes.
-- Next: trace the remaining register-copy and store placement across four-round groups,
-  and the six additional outer-loop frame accesses in the retained two-round form. Extend
-  only with a joint allocation plan that preserves the now spill-free compression loop.
-- Done when: wider grouping reduces per-round work without reintroducing hot frame
-  traffic, and the retained two-round form's outer spill cost is resolved.
+- Evidence: the two-round SHA-256 form has no frame accesses inside the compression loop but
+  adds six outside it. A four-round trial had three transient XMM registers for four write-only
+  homes and needed a back-edge copy and four frame stores per group.
+- Next: trace the six outside accesses and find a joint register plan for the four-round group.
+- Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
+  retained two-round form no longer incurs the extra outer frame accesses.
 - Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.
 
-### compiler.optimization.022 — An inlined by-value aggregate argument is copied even when the body only reads it
+### compiler.optimization.022 — Extend copy elision for inlined aggregate arguments beyond pure leaves
 
-- Evidence: `materializeInlineBindings` binds a by-value aggregate argument to a concrete
-  local. `classifyInlineBinding` can keep a direct binding, but an indexed or foreach
-  by-value aggregate still requires a home through `use.indexOrFor`, even if those uses only
-  read. Pure leaf inlines already borrow a plain array from a stable caller variable when
-  every argument is a same-type bare variable or constant; parameter writes,
-  addresses/buffers, captures, calls, generated source and nontrivial copy/drop types keep
-  snapshots.
-  A by-value `[4] U32x4` transpose inlined into a caller cost 40 instructions and a 0x1C8
-  frame against 28 and 0x80 for the pointer form, which `Core.Math.Simd.transpose4x4` now
-  takes. Read-only syntax alone does not prove the caller's storage stays unchanged while
-  the inlined body runs.
-- Next: extend the stability proof to larger/non-leaf bodies and argument evaluations that
-  currently fail the conservative leaf/constant-or-variable boundary. Revisit the SIMD
-  transpose with evidence from its actual caller, preserving copy/drop and alias semantics.
-- Done when: the value-returning block transform is as cheap as its in-place shape on
-  the video corpus, including bodies outside the retained pure-leaf boundary.
+- Evidence: read-only indexed and foreach access can still force a local snapshot outside the
+  pure-leaf variable/constant boundary in `classifyInlineBinding`. The transpose test incurred
+  40 instructions and a 0x1C8 frame with a value, compared with 28 and 0x80 through a pointer.
+- Next: prove caller storage stays stable for larger bodies, callees with calls and more argument
+  expressions, accounting for writes, addresses, captures, evaluation order and copy/drop.
+  Revisit `Core.Math.Simd.transpose4x4` using its actual caller.
+- Done when: the value-returning transform is as cheap as the in-place form on the video corpus,
+  including bodies beyond the current pure-leaf rule.
 
 ### compiler.optimization.005 — Investigate the remaining Levenshtein outer-loop allocation costs
 
@@ -188,99 +171,39 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.121 — Optimize final code and data layout with retained structure
 
-- Evidence: local cold-block placement and loop alignment exist; the integrated linker owns
-  final symbols/relocations and can retain function/block boundaries and profile edges
-  instead of reconstructing them from an executable. Blanket modulo-32 alignment enlarged text
-  and gave mixed execution results. Innermost loops of at most two 64-byte lines now touch
-  the fewest lines their size allows, in functions starting on a 64-byte line (`Pass.Emit`
-  `fitInnerLoopsInFetchLines`), which removed the line-crossing class of swings (particles,
-  a 105-byte loop: 46.6 ms in two lines, 50.8 ms in three) for about 2% more text.
-- Evidence (Granite Rapids host): moving every function by multiples of 64 bytes still moved
-  bench3 atoi between 115 and 163 ms. With all functions at one offset modulo 1024 the time has
-  period 256: a start at 0 modulo 256 is slow, 64/128/192 fast, so bits 6-7 of the branch
-  addresses decide, as with branch-predictor path-history hashing; gcc's atoi stays flat under
-  the same shifts. A 173-byte loop (utf8) lost 3.5% at line phase 0 against 16 or 48 with the
-  same line count, so the line rule stops at two lines. Memory-bound cases (hash, sieve,
-  bsearch) vary 15-60% between runs on a loaded host, independently of layout.
-- Evidence (bench3 indirect, same host): the 15% loss seen when every function started at 0 mod
-  64 is not the step functions' alignment. In the release binary, repointing the call table to
-  copies of the four step functions at 0 mod 64, 0 mod 256, 0 mod 1024, 16 or 32 mod 64, or
-  packed in one line (gcc's layout) left the time within run noise (1331-1415 ms, min of 6-11
-  interleaved runs); an assembly model of the loop gave the same with every target sharing
-  address bits 0-9. Each call mispredicts on random selectors, so target alignment classes and
-  BTB aliasing do not show. Moving benchIndirect instead reproduced the loss: with the 28-byte
-  loop (call, then add/cmp/jb after the return address) in one line, or split so the return
-  address starts the second line, 1318-1410 ms; with the call straddling the line boundary or
-  the return address and back edge in different lines, 1450-1560 ms. A loop containing a call
-  is the same line-touch class `fitInnerLoopsInFetchLines` removes; the current layout keeps it
-  in one line (loop at 0x424b40, 1318-1375 ms).
-- Policy: keep small leaf and indirect-call targets at default alignment; aligning them buys
-  nothing here and costs text. Fitting must keep counting loops that contain calls, including
-  the call instruction and the path from its return address to the back edge, as one loop body.
-- Evidence (bench3 atoi, same host): the slow class is one exact address combination, not an
-  address-bit rule. benchAtoi was reassembled with nop padding at chosen points and placed in
-  the text tail (min of 6-7 interleaved runs under `chrt -f 50`). With the release layout at 0
-  mod 256 (digit loop `ja` exit at +0x5d, `jb` back edge at +0x71, outer `jb` at +0x89) it runs
-  160-166 ms at 0x200, 0x600 and 0xa00 mod 0x1000; at +0x40 117 ms. Moving only the outer back
-  edge by 1, 2, 4, 8, 16, 32, 64 or 128 bytes gives 114-119 ms, although its line, its bits
-  6-7 and the digit loop's line are unchanged for the small moves. Moving the digit loop by 8,
-  16 or 32 bytes gives 129-137 ms, by 64 113 ms. From fast starts (+0x40, +0x80, +0xc0), 11 outer-edge
-  moves of 4 to 128 bytes stayed at 114-123 ms. The time therefore depends on the exact addresses of the
-  loop's taken branches together, as a global-history footprint collision would; the 1-in-4
-  share seen when whole functions move by 64 bytes is the four values of bits 6-7 with the
-  internal layout fixed. Ruled out as rules: keeping the loop's conditional branches in one
-  64-byte line (slow and fast placements have identical line structure), any bit-6/7 relation
-  between the branches (a 1-byte move fixes it), and higher address bits (period 256 holds).
-- Evidence (bench3 atoi, assembly model, same host): with the 35-byte digit loop at 16 modulo 64
-  (the earlier fitted layout) the number loop ran 113-117 ms at 6 of 8 positions 64 bytes apart
-  and 158-160 ms at 2; with the digit loop at the line start it ran 111.8-112.6 ms at all 8.
-  `startLineWithLoop` now places innermost loops of 33 to 64 bytes without calls there.
-- Policy: no general deterministic layout rule avoids the class; without the undocumented history
-  hash it cannot be predicted statically, and any fixed placement only trades one collision for
-  another. Treat it as measurement noise: compare benchmarks over several shifted builds per
-  side, and leave layout changes to profile-guided placement that measures candidate offsets.
-- Next: add a test that a line-fitted function lands at 0 mod 64 in a linked Linux image.
-- Next: retain layout metadata through object/cache boundaries and reorder
-  functions by weighted call locality with deterministic static fallback. Measure
-  instruction-cache behavior and binary size before expanding to block splitting or data placement.
-- Expansion: global hot/cold separation, constants near consumers, final-size/profile-aware
-  alignment, and eligible branch relaxation/re-encoding once distances are known. Respect
-  displacement limits and identity constraints; allow bounded feedback when final sizes change
-  earlier profitability estimates.
-- Output: update relocations, debug ranges/inline provenance, unwind/exception records, runtime
-  symbol tables, and cached offsets together. Keep target-specific restrictions behind backend
-  interfaces; deterministic placement needs stable global-data identities too.
-- Elsewhere: [BOLT](https://github.com/llvm/llvm-project/blob/main/bolt/README.md) demonstrates
-  profile-guided post-link layout. Its ELF implementation is a design reference, not a drop-in
-  replacement for Swag's PE backend.
-- Done when: large modular consumers have reproducible valid images and measured locality gains,
-  stack-walking/debug fixtures pass, unprofiled builds retain useful placement, and runtime, size,
-  startup, and build costs are evaluated separately.
+- Evidence: final layout still needs metadata across object and cache boundaries. On Granite
+  Rapids, `bench3 atoi` varied from 115 to 163 ms across 64-byte shifts because of exact
+  taken-branch address combinations. Static address-bit rules did not generalize. In
+  `bench3 indirect`, splits between the call's return address and back edge increase latency;
+  moving just the small target functions does not. Keep counting the caller's full loop.
+- Next: verify a line-fitted function starts on a 64-byte boundary in a linked Linux image.
+  Preserve layout metadata across object and cache boundaries and order functions by measured
+  call locality with a deterministic fallback. Compare shifted builds on both sides to account
+  for address-sensitive variance.
+- Expansion: measure instruction-cache behavior and size before hot/cold splitting, nearby
+  constants, profile-aware alignment or final-distance branch relaxation. Respect displacement
+  and identity constraints. Keep relocations, unwind records, debug ranges, symbols and cached
+  offsets consistent as final sizes change.
+- Done when: large modular consumers show reproducible locality gains in valid images,
+  stack-walking/debug fixtures pass, and size, startup, runtime and build costs are measured.
 - Related: compiler.optimization.118, compiler.optimization.119, compiler.optimization.120.
 
 ### compiler.optimization.107 — Preserve resolved bodies before ABI lowering
 
-- Evidence: ordinary inlining clones and re-analyzes syntax in `SemaInline.cpp`. Automatic selection
-  excludes generic and fallible functions and most aggregate signatures; all ordinary inline modes
-  reject bodies declaring static storage.
-  Leaf bodies now also take and return named structs of scalar fields once the struct is
-  complete (bench3 vec3 356 to 151 ms, gcc -O2 130); wider aggregates, bodies with calls and
-  structs with lifecycle operators keep the call boundary.
-  [CodeGenCallHelpers.Call.cpp](../src/Compiler/CodeGen/Core/CodeGenCallHelpers.Call.cpp) assigns
-  concrete argument registers/stack slots through `ABICall::prepareArgs` before Micro passes.
-- Next: prototype an immutable, typed, serializable scalar body with calls, parameters, returns,
-  memory objects, and symbolic globals above the ABI. Compare a frozen resolved-body representation
-  with a compact new IR on size and lowering cost; select the smallest correct design.
-- Scope: stable symbol/type identities, control flow, explicit effects, source provenance,
-  configuration, and ownership/cleanup/error edges. Private helpers remain compiler-visible without
-  becoming source-public. Cloned function-local globals/TLS still refer to their original storage.
-- Expansion: preserve generic-instance identity, moves/copies/drops, `defer`, fallible returns,
-  nullable facts, receivers, closures, and variadics before admitting each shape. Macros/mixins and
-  compile-time constructs retain their semantic expansion rules; optimize their resolved runtime
-  result without replaying expansion in the consumer.
-- Done when: body round trips and cross-module cloning preserve behavior and locations, static
-  storage has one identity, unsupported shapes fall back cleanly, and existing Micro lowering
-  consumes bodies without a second semantic analysis of ordinary function syntax.
+- Evidence: ordinary inlining clones and re-analyzes syntax. Wider aggregates and non-leaf or
+  nontrivial lifecycle cases retain their ordinary call. Micro receives concrete ABI slots
+  from `ABICall::prepareArgs`.
+- Next: prototype immutable typed bodies above the ABI with calls, parameters, returns, memory
+  objects and symbolic globals. Compare frozen resolved bodies with a compact IR on size and
+  lowering cost.
+- Scope: preserve symbol and type identity, control flow, configuration, source locations and
+  ownership, cleanup and failure edges. Keep private helpers compiler-visible, and refer to
+  the original global and TLS storage in clones.
+- Expansion: preserve generic identity, moves/copies/drops, `defer`, fallibility, nullable facts,
+  receivers, closures and variadics before accepting each shape. Optimize resolved runtime
+  results without replaying macro, mixin or compile-time expansion.
+- Done when: round trips and cross-module cloning preserve behavior and locations, global and
+  TLS have one identity, unsupported shapes fall back, and Micro needs no second semantic pass.
 - Related: compiler.optimization.106, compiler.optimization.108.
 
 ### compiler.optimization.123 — Generate profitable CPU variants across source modules
@@ -626,32 +549,19 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.118 — Extend precise callee register contracts beyond leaves
 
-- Evidence: optimized direct calls already consume clobber masks from proven semantically
-  leaf callees whose lowered code contains no call. `MachineCode::leafCallClobbers` reads
-  final physical writes, and `SymbolFunction::narrowCallClobbers` lets callers retain values
-  in preserved transient registers. Machine-code and incremental-function caches retain
-  those masks. A body containing a call still publishes the full conservative mask, so
-  transitive non-leaf contracts remain unavailable.
-  Accepting callees whose nested calls disappear through inlining can change the caller's
-  register assignment and critical path. A trial reduced memory traffic in a map probe and
-  increased execution time. Explain that tradeoff in a current consumer before widening
-  eligibility.
-- Next: extend the existing masks to transitive callees and retain caller values in proven
-  preserved registers. Lower acyclic callees first; use conservative fixed points or the
-  ordinary ABI inside recursive components, preserving the existing leaf path.
-- Expansion: measure internal worker conventions with argument/result placement chosen for a call
-  cluster and remove redundant saves. Extend the simple register-only Linux sibling calls to
-  wrappers with frames, stack arguments or other target ABIs when their unwind and stack contracts
-  can be proved. Keep canonical ABI entries for external, indirect and address-taken uses.
-- Stability: invalidate callers when contracts change, avoid allocation oscillation, and do not
-  infer preservation through unknown calls, instrumentation, or patchable targets. Bound the
-  compilation serialization introduced by bottom-up lowering.
-  Joining every direct callee after lowering retained caller bodies and raised fresh core
-  build peak RSS by 21.5%; selective published-candidate joins avoided that memory increase.
-- Elsewhere: [GCC interprocedural register allocation](https://gcc.gnu.org/onlinedocs/gcc/Optimize-Options.html#index-fipa-ra)
-  exploits registers known not to be clobbered by callees.
-- Done when: noninlined third-party helpers permit fewer caller spills under verified contracts,
-  recursive/opaque cases remain sound, and runtime savings justify code-size and scheduling costs.
+- Evidence: lowered callees containing a call still publish the full ABI clobber mask. A wider
+  leaf rule reduced memory traffic but slowed a map probe through different register assignment.
+  Joining all direct callees after lowering raised fresh Core peak RSS by 21.5%.
+- Next: explain the map probe regression before widening leaf eligibility. Extend published
+  masks to transitive callees with selective acyclic ordering and conservative recursion,
+  preserving caller values only in proven registers.
+- Expansion: measure cluster-specific internal conventions and extend Linux sibling calls to
+  wrappers with frames, stack arguments and other ABIs where unwind and stack contracts hold.
+  Keep canonical ABI entries for external, indirect and address-taken uses.
+- Constraints: invalidate callers when a callee contract changes, bound build serialization,
+  and keep unknown calls, instrumentation and patchable targets conservative.
+- Done when: noninlined helpers permit fewer caller spills, recursive and opaque calls stay
+  correct, and runtime savings justify image size and build costs.
 - Related: compiler.optimization.108, compiler.optimization.109, compiler.optimization.114.
 
 ### compiler.optimization.119 — Recompute whole-image liveness after specialization

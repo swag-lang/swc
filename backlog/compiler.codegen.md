@@ -18,23 +18,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.002 — WebP's macroblock reconstruction takes seconds to generate and holds back `pixel`
 
-- Evidence: in 16-worker DevMode `gui` rebuilds, the longest code-generation job is one WebP
-  function, `Pixel.Webp.decodeLossy` or `Pixel.Webp.vp8Reconstruct` depending on the run, 3–8 s in
-  one slice. The `pixel` module's first code-generation round lasts exactly that long: the round is
-  bounded by one job, not by when it starts. Per-pass timing on `decodeLossy` (DevMode, six
-  workers) spreads about 4 s over the whole pipeline — register allocation 0.8–0.9 s in one run,
-  branch-simplify 0.7 s, instcombine 0.5 s, const-fold 0.5 s, copy-elim 0.4 s, most pre-RA passes
-  running eight or nine times — so no single pass misbehaves; the function is simply enormous.
-  `vp8ReconstructMacroblock` runs two 4×4 loops that call `vp8Predict4` and `vp8InverseDct4`;
-  single-call auto-inlining (`K_AUTO_INLINE_LAST_CALL_COST`, 4 096 tokens per callee, no cap on
-  the caller's growth) folds the whole chain into its caller, and unrolling then repeats it sixteen
-  times. Code generation now enqueues functions largest first, estimated from their own size plus
-  what semantic analysis inlined into them, which removes late starts but not this length.
-- Next: bound the growth a caller may receive from last-call auto-inlining and from unrolling
-  loops whose bodies contain inlined calls, then compare WebP decoding speed and `pixel` build time
-  before and after with the same existing WebP test images and isolated caches.
-- Done when: no single function's code generation in `bin/std` takes more than a tenth of its
-  module's wall time at 16 workers, without a measurable loss in WebP decoding speed.
+- Evidence: with 16 DevMode workers, one WebP function bounds the first Pixel code-generation
+  round at 3–8 s even when scheduled first. Several passes share the cost. Last-call auto-inlining
+  expands the `vp8ReconstructMacroblock` chain under a 4,096-token callee limit without a caller
+  growth cap, then unrolling duplicates two 4×4 loops.
+- Next: bound caller growth for last-call inlining and loops containing inlined calls. Compare the
+  same WebP fixtures and Pixel builds before and after with isolated caches.
+- Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
+  of its module wall time, and WebP decoding shows no measurable slowdown.
 - Related: compiler.build.069
 
 ### compiler.codegen.005 — Measure remaining SIMD spills in hot video loops
@@ -49,35 +40,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.006 — Extend carried-slot promotion beyond private 64-bit spills
 
-- Current boundary: post-allocation promotion caches private 64-bit spills across eligible loops,
-  including call and shared-exit cases when entry seeding, clobber handling, and write-back are
-  proven. Mixed-width and source-object slots remain outside the rule.
-- Evidence: retained codec rewrites show fewer hot-loop frame operations without extra pushes;
-  detailed per-function diffs and correctness results are in the linked generated-code reports in
-  Git history. No runtime speedup has been established.
-- Evidence: `MemToReg` refuses every slot whose value is live across a loop back edge, so a
-  struct local updated by a loop stays in the frame. The main loop of `Zstd.SequenceDecoder.decode`
-  keeps the four fields of its `ReverseBits` local there: each `readGroup` loads `remaining`,
-  `start`, `source` and `word` and stores `remaining` (22 references to those slots, about 9 of
-  its ~118 instructions per sequence). The loop is also under heavy register pressure (about 200
-  stack references in the function, most of them spills), so promoting those fields may only move
-  the traffic. Making `ReverseBits.init` inline does not change this (-1.3% instructions): the
-  frame address stops escaping, the fields stay in memory because they are loop-carried.
-  `VecLoopPromote` already does this for 128-bit chunks, but needs a call-free body and one
-  fall-through exit; the decoder loop has call-bearing failure exits.
-- Evidence: the ideal scalar promotion was emulated in source (the four reader fields copied into
-  locals before the loop, `remaining` carried in a local updated through an inline function). It
-  gains 2.2% of the decoder's instructions (507.5M against 518.8M per decode of the 24 MB corpus),
-  so a compiler pass for it is not worth its soundness cost: the frame address escapes to
-  `ReverseBits.init` and to the `__setErrRaw` failure structs, so function-wide frame privacy
-  fails and a sound pass would need per-object escape extents the Micro IR does not carry.
-  Do not build a scalar `VecLoopPromote` for this loop.
-- Next: inspect hot source-object slots and mixed-width spills elsewhere than the zstd sequence
-  loop. Any extension must prove reuse on each call-delimited path and account for aliases, exits,
-  and write-back.
-- Done when: current codec dumps identify and resolve the remaining promotion boundary with
-  aliasing, exit-path, and reference-frame coverage; do not repeat the completed private 64-bit
-  multi-access rewrite.
+- Evidence: mixed-width spills and source-object slots are outside the carried-slot proof.
+  The zstd sequence loop has call-bearing exits and its `ReverseBits` frame address escapes.
+  Emulating promotion saved only 2.2% of decoded instructions there. Revisit that loop only
+  with per-object escape extents and stronger gain.
+- Next: inspect other hot source-object slots and mixed-width spills. Prove reuse per call-delimited
+  path, including aliases, exits, seed and write-back.
+- Done when: current codec dumps and measured workloads justify any extension and tests cover
+  aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
 
 ### compiler.codegen.007 — Improve spill choices after register and memory promotion
@@ -222,30 +192,16 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
 
-### compiler.codegen.023 — Packed code generation misses idiomatic hardware forms
+### compiler.codegen.023 — Lower dynamic SIMD lanes and prove two-qword vector construction
 
-- Intent: complete dynamic lane insertion and extraction and prove the remaining 64-bit lane constructions.
-  Immediate lane shuffles, horizontal reductions and SAD already lower through dedicated
-  operations. Under `backend.math.fma` (on in `release`), a post-RA peephole contracts eligible
-  scalar and packed product accumulations when the product is otherwise dead in every lane;
-  packed contraction also requires `backend.math.noNaN`. Explicit scalar and vector `Swag.mulAdd`
-  preserve separate multiply and add rounding, including when contraction is enabled.
-- Evidence: a constant lane read of a register-resident vector never touches the frame. A 32- or
-  64-bit lane is a `movd`/`movq`, through one `pshufd` past lane zero; an 8- or 16-bit lane slides
-  down by bytes (`psrldq`) and leaves through the same move, extended from its own width. A
-  constant lane written into a vector local is one `vpinsrb`/`vpinsrw`/`vpinsrd` where it was a
-  sixteen-byte spill, a narrow store and a wide reload stalled behind it.
-  `bin/unittests/native/simd/lanes.swg` covers signed and unsigned narrow reads and all four
-  insertion widths, including `vpinsrq` when a whole stored vector is updated. A trial that also
-  built vectors from two qword stores changed H.264 output; those stores can form slices and other
-  scalar aggregates, so that broader rewrite is not retained without a stronger proof. Every
-  dynamic index still goes through the frame: `v[i]` spills the vector and reads `[rsp + i * 4]`,
-  `v[i] = x` spills, stores the lane and reloads sixteen bytes.
-- Next: isolate the two-qword aggregate failure and prove its alias and lifetime conditions;
-  lower a dynamic lane read through a byte shuffle with a computed control where that beats the
-  spill, preserving the explicit `mulAdd` rounding contract.
-- Done when: encoder tests and `PrintMicro` show each idiom on a representative standard-module
-  kernel and end-to-end benchmarks show no regression on the fallback target.
+- Evidence: reads and writes with dynamic lane indices spill through the frame. A trial that
+  combined two qword stores changed H.264 output because the same stores can build scalar aggregates
+  or slices.
+- Next: isolate the two-qword failure and prove alias and lifetime conditions. Compare a computed
+  byte shuffle with the dynamic read spill, then find a profitable dynamic update form.
+  Preserve separate rounding for explicit `Swag.mulAdd`.
+- Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
+  benchmarks show no fallback regression.
 - Related: compiler.codegen.022.
 
 ### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure

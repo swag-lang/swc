@@ -204,10 +204,11 @@ impl IDevice for VulkanDevice
         }
 
         let levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
+        let depth  = desc.format == .Depth32Float
         var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
         if desc.renderable
         {
-            usage |= .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+            usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
         }
 
         with var info: VkImageCreateInfo
@@ -225,7 +226,8 @@ impl IDevice for VulkanDevice
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
-        var image = try .createImage(info, cube ? .VK_IMAGE_VIEW_TYPE_CUBE : .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+        let aspect = depth ? VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT : .VK_IMAGE_ASPECT_COLOR_BIT
+        var image  = try .createImage(info, cube ? .VK_IMAGE_VIEW_TYPE_CUBE : .VK_IMAGE_VIEW_TYPE_2D, aspect)
         defer #fail .destroyImage(ref image)
 
         if pixels.count
@@ -236,7 +238,8 @@ impl IDevice for VulkanDevice
                 try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes])
             }
 
-            if desc.mipmaps and levels > 1
+            // Blits do not filter depth: the levels of a depth texture stay as given.
+            if desc.mipmaps and levels > 1 and not depth
             {
                 .recordMipmaps(try .uploadCommands(), ref image)
             }
@@ -486,13 +489,16 @@ impl IDevice for VulkanDevice
             .colorWrite      = desc.colorWrite
             .alphaToCoverage = desc.alphaToCoverage
             .blend           = desc.blend
+            .depthBias       = desc.depthBias
+            .slopeBias       = desc.slopeBias
             .attributes.add(desc.attributes)
         }
 
         // Stated formats compile now, off the frame path.
         if desc.attachments.samples
         {
-            discard try .createVariant(ref pipeline, vulkanFormat(desc.attachments.color), .supportedSamples(desc.attachments.samples), desc.attachments.depth)
+            let color = desc.attachments.noColor ? VkFormat.VK_FORMAT_UNDEFINED : vulkanFormat(desc.attachments.color)
+            discard try .createVariant(ref pipeline, color, .supportedSamples(desc.attachments.samples), desc.attachments.depth)
         }
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
@@ -770,7 +776,7 @@ internal impl VulkanDevice
         .emitBarriers(commands, barriers.toSlice(), [])
         with var region: VkBufferImageCopy
         {
-            .imageSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: level, baseArrayLayer: face, layerCount: 1}
+            .imageSubresource = {aspectMask: image.aspect, mipLevel: level, baseArrayLayer: face, layerCount: 1}
             .imageExtent      = {width, height, 1}
         }
 

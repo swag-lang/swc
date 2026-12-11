@@ -130,6 +130,8 @@ struct VulkanPipeline
     colorWrite:      bool
     alphaToCoverage: bool
     blend:           BlendMode
+    depthBias:       f32
+    slopeBias:       f32
 }
 
 // A query pool and its size.
@@ -183,11 +185,12 @@ func vulkanFormat(format: TextureFormat)->VkFormat
 {
     switch format
     {
-    case .Rgba8:       return .VK_FORMAT_R8G8B8A8_UNORM
-    case .Rgba8Srgb:   return .VK_FORMAT_R8G8B8A8_SRGB
-    case .Rgba16Float: return .VK_FORMAT_R16G16B16A16_SFLOAT
-    case .Rgba32Float: return .VK_FORMAT_R32G32B32A32_SFLOAT
-    case .Rg16Float:   return .VK_FORMAT_R16G16_SFLOAT
+    case .Rgba8:        return .VK_FORMAT_R8G8B8A8_UNORM
+    case .Rgba8Srgb:    return .VK_FORMAT_R8G8B8A8_SRGB
+    case .Rgba16Float:  return .VK_FORMAT_R16G16B16A16_SFLOAT
+    case .Rgba32Float:  return .VK_FORMAT_R32G32B32A32_SFLOAT
+    case .Rg16Float:    return .VK_FORMAT_R16G16_SFLOAT
+    case .Depth32Float: return .VK_FORMAT_D32_SFLOAT
     }
 }
 
@@ -256,6 +259,10 @@ func readTexel(format: TextureFormat, bytes: [*] const u8, texel: u64)->[4] f32
         let halves = cast([*] const u16, bytes)
         result[0] = halfToFloat(halves[texel * 2])
         result[1] = halfToFloat(halves[texel * 2 + 1])
+
+    case .Depth32Float:
+        // Depth goes to red, as for the other formats without green, blue and alpha.
+        result[0] = cast([*] const f32, bytes)[texel]
     }
 
     return result

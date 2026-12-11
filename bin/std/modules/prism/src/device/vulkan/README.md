@@ -64,6 +64,10 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 - Targets: a color image, a multisampled color image when `samples > 1` (kept in
   `COLOR_ATTACHMENT_OPTIMAL`, resolved with the resolve attachment of `vkCmdBeginRendering`), and a
   `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4).
+- `Depth32Float` textures are `D32_SFLOAT` images of the depth aspect, depth attachments when
+  renderable, with no generated mip levels. `readTexture` returns their depth in red. A sampler
+  with `compare` sets `compareEnable` with `VK_COMPARE_OP_LESS_OR_EQUAL`, for `sampler2DShadow`.
+  Sampled depth textures rest in `SHADER_READ_ONLY_OPTIMAL`, like color textures.
 - Destruction is deferred until every queue has completed the work submitted before it
   (retirement); a destroyed descriptor index is reused after that.
 
@@ -97,6 +101,11 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   `AttachmentLayout.samples` is set and otherwise at the first draw (`stats().variantMisses`).
   Viewport, scissor and vertex strides are dynamic. A `VkPipelineCache` is saved to
   `<cache>/vulkan-<vendor>-<device>-<driver>.cache`.
+- `beginDepthPass` begins rendering with only a depth attachment, a view of one level and face.
+  The render area is the region, so the clear covers only it; the viewport and scissor are the
+  region too, which a shadow atlas tile needs. Its pipelines are the variants of format
+  `VK_FORMAT_UNDEFINED`, without a color attachment; `AttachmentLayout.noColor` compiles that
+  variant eagerly. `depthBias` and `slopeBias` set the rasterizer's depth bias.
 - Clip depth runs from -1 to 1 (depth clip control) and the viewport is not flipped, so a
   counter-clockwise front face is `VK_FRONT_FACE_CLOCKWISE`. Row zero of `readTarget` is clip y -1.
 - Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, scaled by

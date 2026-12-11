@@ -100,6 +100,7 @@ func compareOp(op: CompareOp)->VkCompareOp
     case .Less:      return .VK_COMPARE_OP_LESS
     case .LessEqual: return .VK_COMPARE_OP_LESS_OR_EQUAL
     case .Equal:     return .VK_COMPARE_OP_EQUAL
+    case .Greater:   return .VK_COMPARE_OP_GREATER
     case .Always:    return .VK_COMPARE_OP_ALWAYS
     }
 }
@@ -350,6 +351,13 @@ impl VulkanDevice
             .lineWidth   = 1
         }
 
+        if pipeline.depthBias != 0 or pipeline.slopeBias != 0
+        {
+            raster.depthBiasEnable         = VK_TRUE
+            raster.depthBiasConstantFactor = pipeline.depthBias
+            raster.depthBiasSlopeFactor    = pipeline.slopeBias
+        }
+
         with var multisample: VkPipelineMultisampleStateCreateInfo
         {
             .rasterizationSamples  = cast(VkSampleCountFlagBits, samples)
@@ -381,13 +389,15 @@ impl VulkanDevice
             blendAttachment.alphaBlendOp        = .VK_BLEND_OP_ADD
         }
 
-        var blend = VkPipelineColorBlendStateCreateInfo{attachmentCount: 1, pAttachments: ref blendAttachment}
+        // A depth pass has no color image: the variant of format `VK_FORMAT_UNDEFINED` draws none.
+        let hasColor = color != .VK_FORMAT_UNDEFINED
+        var blend    = VkPipelineColorBlendStateCreateInfo{attachmentCount: hasColor ? 1 : 0, pAttachments: ref blendAttachment}
         let dynamicStates: [3] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE]
         var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: bindings.count ? 3 : 2, pDynamicStates: dynamicStates.buffer}
         var colorFormat = color
         with var rendering: VkPipelineRenderingCreateInfo
         {
-            .colorAttachmentCount    = 1
+            .colorAttachmentCount    = hasColor ? 1 : 0
             .pColorAttachmentFormats = ref colorFormat
             .depthAttachmentFormat   = depth ? .VK_FORMAT_D32_SFLOAT : .VK_FORMAT_UNDEFINED
         }
@@ -571,6 +581,8 @@ impl VulkanDevice
             .maxLod           = desc.mipFilter == .None ? 0.25 : VK_LOD_CLAMP_NONE
             .anisotropyEnable = desc.maxAnisotropy > 1 and me.maxAnisotropy > 1 ? VK_TRUE : VK_FALSE
             .maxAnisotropy    = Math.clamp(desc.maxAnisotropy, 1, me.maxAnisotropy)
+            .compareEnable    = desc.compare ? VK_TRUE : VK_FALSE
+            .compareOp        = .VK_COMPARE_OP_LESS_OR_EQUAL
         }
 
         var result: VkSampler

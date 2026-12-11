@@ -22,7 +22,7 @@ struct VulkanStateInfo
 }
 
 // Returns the stages, accesses and image layout of `state`, narrowing shader stages to `stages`.
-func stateInfo(state: ResourceState, stages: ShaderStages, depth: bool)->VulkanStateInfo
+func stateInfo(state: ResourceState, stages: ShaderStages)->VulkanStateInfo
 {
     var shaders = VulkanShaderStages
     if stages != .All
@@ -76,11 +76,6 @@ func stateInfo(state: ResourceState, stages: ShaderStages, depth: bool)->VulkanS
         result = {.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .VK_ACCESS_2_TRANSFER_WRITE_BIT, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL}
     case .AnyRead:
         result = {.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .VK_ACCESS_2_MEMORY_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
-    }
-
-    if depth and result.layout == .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
-    {
-        result.layout = .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
     }
 
     return result
@@ -176,8 +171,7 @@ impl VulkanDevice
     // device recorded or from `before` when it is given; updates the record.
     mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false)
     {
-        let depth = image.aspect == .VK_IMAGE_ASPECT_DEPTH_BIT
-        let next  = stateInfo(after, afterStages, depth)
+        let next  = stateInfo(after, afterStages)
         for levelIndex in level until level + levels
         {
             for faceIndex in face until face + faces
@@ -190,7 +184,7 @@ impl VulkanDevice
                     continue
                 }
 
-                let previous = stateInfo(state, .All, depth)
+                let previous = stateInfo(state, .All)
                 with var barrier: VkImageMemoryBarrier2
                 {
                     .srcStageMask        = previous.stages
@@ -233,8 +227,8 @@ impl VulkanDevice
             return
         }
 
-        let previous = stateInfo(state, .All, false)
-        let next     = stateInfo(after, afterStages, false)
+        let previous = stateInfo(state, .All)
+        let next     = stateInfo(after, afterStages)
         with var barrier: VkBufferMemoryBarrier2
         {
             .srcStageMask        = previous.stages
@@ -351,6 +345,10 @@ impl VulkanEncoder
         case .BeginTexturePass:
             try .requireOutsidePass("a texture pass begins inside another pass")
             try .beginTexturePass(command, index)
+
+        case .BeginDepthPass:
+            try .requireOutsidePass("a depth pass begins inside another pass")
+            try .beginDepthPass(command, index)
 
         case .EndPass:
             if not .inPass
@@ -683,7 +681,7 @@ impl VulkanEncoder
         // The multisampled image never leaves its layout; passes only order their writes.
         if target.msaa.image != cast(VkImage, 0)
         {
-            let info = stateInfo(.ColorTarget, .All, false)
+            let info = stateInfo(.ColorTarget, .All)
             with var barrier: VkImageMemoryBarrier2
             {
                 .srcStageMask        = info.stages
@@ -785,6 +783,65 @@ impl VulkanEncoder
 
         device.vkd.vkCmdBeginRendering(.commands, ref info)
         .enterPass(width, height, texture.image.format, 1, false)
+    }
+
+    // Begins a pass that draws depth only into a region of a depth texture, after clearing it.
+    mtd beginDepthPass(command: Command, index: u64) fail
+    {
+        let device = .device
+        let (texture, width, height) = try device.textureView({command.texture, command.level, command.face})
+        if not texture.renderable or texture.format != .Depth32Float
+        {
+            fail Errors.BadParameterError{"a depth pass draws into a texture that is not a renderable depth texture"}
+        }
+
+        let region = command.region
+        let right  = region.width ? region.x + region.width : width
+        let bottom = region.height ? region.y + region.height : height
+        if region.x >= right or region.y >= bottom or right > width or bottom > height
+        {
+            fail Errors.BadParameterError{"a depth pass region passes the edge of its level"}
+        }
+
+        try .prepareReads(index)
+        if not .explicit
+        {
+            var barriers: Array!{VkImageMemoryBarrier2}
+            device.transitionImage(ref barriers, ref texture.image, command.level, 1, command.face, 1, .DepthWrite, .All, false, .Undefined)
+            device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+            .touch(.Texture, command.texture.id)
+        }
+
+        let slot = command.level * texture.image.faces + command.face
+        if texture.passViews[slot] == cast(VkImageView, 0)
+        {
+            texture.passViews[slot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, command.level, 1, command.face, 1)
+        }
+
+        // The render area bounds the clear; the viewport and the scissor bound the draws. Rows of
+        // a level go down from the first one, as clip space maps them, so the region maps directly.
+        let area = VkRect2D{{cast(s32, region.x), cast(s32, region.y)}, {right - region.x, bottom - region.y}}
+        with var depth: VkRenderingAttachmentInfo
+        {
+            .imageView   = texture.passViews[slot]
+            .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+            .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
+            .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
+        }
+
+        depth.clearValue.depthStencil.depth = command.clearDepth
+        with var info: VkRenderingInfo
+        {
+            .renderArea       = area
+            .layerCount       = 1
+            .pDepthAttachment = ref depth
+        }
+
+        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .enterPass(width, height, .VK_FORMAT_UNDEFINED, 1, true)
+        var viewport = VkViewport{cast(f32, area.offset.x), cast(f32, area.offset.y), cast(f32, area.extent.width), cast(f32, area.extent.height), 0, 1}
+        device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
+        device.vkd.vkCmdSetScissor(.commands, 0, 1, ref area)
     }
 
     // Records the state of a pass that began, and its viewport.

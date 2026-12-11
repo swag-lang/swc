@@ -196,3 +196,17 @@ Reading and inspecting Excel workbooks in XLSX format.
   entries in the saved January–December order. The projection uses saved chart values, and an
   unsupported additional group has a local notice.
 - Related: app.scope.xlsx.001, app.scope.xlsx.015
+
+### app.scope.xlsx.031 — Honor authored value-axis bounds on worksheet line charts
+
+- Evidence: the Savings Balance chart anchored at E2 in the published Bootstrapping Calculator
+  stores a value-axis minimum of 0. Its cached Runway series first goes negative at month 67
+  and ends at −400,000. Calc keeps the axis at zero and clips the series there. Scope extends
+  the plotted axis to −400,000 and shows the series below the authored floor.
+  [Bootstrapping Calculator](https://github.com/dvassallo/bootstrapping-calculator/blob/944b22406379d1ecd36ae2a4aa87cbb3fd2cec44/Bootstrapping%20Calculator.xlsx).
+- Next: read explicit numeric bounds from `c:valAx/c:scaling` for line charts. Use authored
+  bounds as plot edges, calculate only unspecified ends automatically and clip the series
+  to the resulting rectangle.
+- Done when: Savings Balance keeps the saved zero floor and the Runway line meets the plot edge
+  between months 66 and 67. The cached negative values remain intact in the workbook model.
+- Related: app.scope.xlsx.001, app.scope.xlsx.015

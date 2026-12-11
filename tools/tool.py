@@ -156,6 +156,10 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
         stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).with_name('include-witness.py')),
                                                           str(compiler), str(workspace / '.output'),
                                                           '--build-cfg', cfg, '--workers', '6']))
+        # Repeated parallel rebuilds of one workspace must write the same artifacts.
+        stages.append(Stage('workspace-parallel-determinism', [sys.executable, str(Path(__file__).with_name('parallel-determinism.py')),
+                                                               str(compiler), str(workspace / '.output'),
+                                                               '--build-cfg', cfg, '--workers', '6']))
     return stages
 
 

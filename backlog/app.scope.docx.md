@@ -99,3 +99,16 @@ lives in `app.scope.viewers.003`.
 - Done when: cached values remain readable, supported internal cross-references target their
   bookmarks, absent or unsupported values are explicit and field instructions remain inert.
 - Related: app.scope.docx.001, app.scope.docx.004
+
+### app.scope.docx.008 — Honor right-to-left visual order in Word tables
+
+- Evidence: the published Hebrew index of Knesset document templates marks its first table with
+  `w:bidiVisual="1"`. Writer puts the first stored column, the template codes, at the right
+  edge. Scope puts the same column at the left edge. The code `01-01` makes the column position
+  visible in both readers.
+  [Template index and guide](https://github.com/Zikithezikit/knesset-documents-templates/blob/bd7d20a802d2e2064c6cc1340ecf6c545bef39e9/%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA%20%D7%9E%D7%A1%D7%9E%D7%9B%D7%99%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%E2%80%93%20%D7%94%D7%9B%D7%A0%D7%A1%D7%AA%20%D7%94-26/00%20%D7%90%D7%99%D7%A0%D7%93%D7%A7%D7%A1%20%D7%95%D7%9E%D7%93%D7%A8%D7%99%D7%9A%20%D7%9C%D7%AA%D7%91%D7%A0%D7%99%D7%95%D7%AA.docx).
+- Next: retain the table-level visual direction independently of paragraph direction. Lay out
+  the stored grid and its cell spans in that direction while preserving the logical cell order.
+- Done when: the index keeps its code column at the right, its corresponding source column
+  at the left, and the saved widths and row contents remain attached to the correct cells.
+- Related: app.scope.docx.004, app.scope.viewers.009

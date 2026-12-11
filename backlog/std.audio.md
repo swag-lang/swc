@@ -293,3 +293,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 - Done when: the published tone opens with the correct rate, channel count and frames; preloaded
   and streamed reads match a reference decoder at the start, arbitrary seeks and the last frame;
   malformed chunk extents and unsupported encodings receive explicit diagnostics.
+
+### std.audio.028 — Open GarageBand AIFF takes with unpadded odd-length sound chunks
+
+- Evidence: Scope rejects Takahiro Horikawa's published `Big Brute Blues#26.aif` with “AIFF
+  chunk exceeds the form”. The odd-length `SSND` payload contains all 398,493 mono PCM24 frames.
+  The 48-byte `MARK` payload follows immediately after `SSND` without the expected pad byte.
+  Audacity reads the complete 9.036-second take, and FFmpeg matches every original PCM byte.
+  [Published take](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2326.aif)
+  · [GarageBand project and license](https://github.com/thorikawa/futatsuno_sekai-music/blob/34db78cc43e494329c4d21c99e6ba89df3f32e87/README.md)
+- Next: allow the demonstrated missing-pad case after a complete odd `SSND` when the ordinary
+  aligned interpretation fails and the unpadded candidate has valid bounded chunk extents.
+  Preserve predictable diagnostics for ambiguous or truncated files.
+- Done when: the published take opens and seeks like the reference and all samples match; valid
+  files with padding still open and invalid offsets or incomplete audio are rejected.
+- Related: std.audio.021, std.audio.026

@@ -45,8 +45,14 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 - Evidence: `appendAnnotationAppearances` reads normal appearance streams and selects `/AS` when
   `/AP /N` is a state dictionary. Its form clip is an axis-aligned transformed bound. `/NoRotate`,
   `/NoZoom` and optional visibility remain open, and saving flattens appearances into page content.
+- On physical page 18 of Artifex's Ghostscript color manual, Okular draws three red rectangles
+  around figure references using `/Border [0 0 1]` and `/C [1 0 0]`. Scope previously omitted
+  those marks. Solid rectangular link borders with an explicit RGB color now render when `/AP`
+  and `/BS` are absent. Appearance streams retain precedence and link destinations stay intact.
+  [Artifex Ghostscript color manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/GS9_Color_Management.pdf)
 - Next: add fixtures for view and print flags and non-axis-aligned appearance clips, then retain
-  annotation objects and their original appearance states on save.
+  annotation objects and their original appearance states on save. Cover `/BS`, dashed and
+  rounded borders, and the remaining annotation color forms.
 - Done when: flags, transformed clipping and layer visibility affect output, supported appearance
   states survive save/reopen, and existing annotation order and mapping stay intact.
 - Related: std.gui.pdf.008, std.gui.pdf.047
@@ -454,3 +460,20 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   alternate spaces, calibrated colors agree with an independent renderer, and malformed tint
   data leaves a readable page with bounded decoding work.
 - Related: std.gui.pdf.015, std.gui.pdf.044, std.gui.pdf.045
+
+### std.gui.pdf.054 — Calibrate PDF DeviceCMYK rendering
+
+- Evidence: Figure 3 on physical page 18 of the Ghostscript color manual uses a DeviceCMYK
+  vector fill beside an authored DeviceRGB control. At the center of the lower oval Scope gives
+  RGB `(0, 25, 230)` and Okular gives `(42, 62, 146)`. Both show `(37, 64, 143)` at the center
+  of the upper RGB oval. The PDF declares no output intent, so the difference exposes the
+  readers' conversion defaults. The image and vector colors should be able to share a
+  declared conversion when the document or caller provides one.
+  [Artifex Ghostscript color manual](https://raw.githubusercontent.com/ArtifexSoftware/ghostpdl/45f5dd5660d4ceabdc51171dde95daabd376e6c9/doc/GS9_Color_Management.pdf)
+- Next: distinguish document output intents and default color spaces from the viewer's fallback
+  profiles. Use the same declared source and display profiles for vector and image conversion,
+  and preserve the existing fallback when profiles are unavailable.
+- Done when: a shared profile reproduces reference CMYK swatches within a measured tolerance
+  in vector fills, images and exported page pixels, with a documented fallback for uncalibrated
+  files and a DeviceRGB control that preserves its source colors.
+- Related: std.gui.pdf.044, std.gui.pdf.053, std.pixel.image.019

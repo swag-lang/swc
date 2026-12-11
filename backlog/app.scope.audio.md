@@ -55,6 +55,11 @@ the professional listening and inspection surface; decoder and output-engine wor
   over the first 64 mono big-endian PCM16 frames. Audacity shows separate signed samples. FFmpeg
   and the AIFF bytes agree on the extrema −12,417 at frame 22 and +13,522 at frame 41.
   [Published PCM16 AIFF](https://raw.githubusercontent.com/processing/processing-sound/26e6146c3a3f4f3dc266322f14016bf4b14c369b/examples/Soundfile/Sampler/data/2.aif)
+  The published `Big Brute Blues#24.aif` take from Takahiro Horikawa's GarageBand project
+  confirms the same gap for big-endian PCM24. For frames [269,504, 269,568), Scope draws a
+  symmetric envelope and Audacity shows signed stems. FFmpeg matches the 64 original PCM24
+  samples, with −4,167,883 at frame 269,564 and +5,172,248 at frame 269,506.
+  [Published PCM24 AIFF](https://raw.githubusercontent.com/thorikawa/futatsuno_sekai-music/34db78cc43e494329c4d21c99e6ba89df3f32e87/2worlds.band/Media/Audio%20Files/Big%20Brute%20Blues%2324.aif)
 - Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
   signed-sample view to big-endian PCM16 and PCM24, then to indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
@@ -84,10 +89,17 @@ the professional listening and inspection surface; decoder and output-engine wor
   the same timeline. The native comparison on the published
   [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
   exposes the left and right channels also shown by Audacity. The voice still uses its source mix.
+  Scope identifies four channels in the original Omnitone speech recording and draws one
+  combined envelope. Audacity shows four independently soloable lanes. Over [25, 38) seconds,
+  the second channel peaks at 9 PCM16 units while the third reaches 9,139. The WAV header gives
+  the channel count, while the published demo documents FuMa order separately.
+  [Published 4-channel WAV](https://raw.githubusercontent.com/GoogleChrome/omnitone/7839c134641260bef5456f8661e14a03426e81ad/examples/resources/4ch_B_FuMaNorm_FuMaOrd_speech.wav)
+  · [Original playback mapping](https://github.com/GoogleChrome/omnitone/blob/7839c134641260bef5456f8661e14a03426e81ad/examples/foa-renderer.html#L61-L81)
   Missing controls include mute, solo, M/S, phase inversion, downmix policy, and a map of other
   channel layouts. Sample-level inspection remains in app.scope.audio.003.
-- Next: extend channel envelopes to other declared layouts and add a diagnostic channel mixer
-  that feeds only the viewer voice.
+- Next: extend the bounded channel envelopes to multichannel sources, with declared speaker
+  labels or numbered lanes when roles are unavailable. Add a diagnostic channel mixer that feeds
+  only the viewer voice.
 - Done when: surround layouts have named lanes, mute/solo and common L/R/M/S views are
   available, the active downmix matrix is inspectable, clipping from mixing is reported, and reset
   restores source layout.

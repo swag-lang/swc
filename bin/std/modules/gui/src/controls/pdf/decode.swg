@@ -3518,7 +3518,67 @@ internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCr
     return result
 }
 
-// Appends a bounded subset of normal annotation appearances after the page content.
+// Paints an explicitly authored solid RGB link border when no appearance supplies it.
+private func appendLinkBorder(parser: *PdfParser, page: *Page, annotation: u32, rect: Math.Rectangle, pageCtm: Transform2)
+{
+    if parser.name(parser.dict(annotation, "Subtype")) != "Link" or parser.dictRaw(annotation, "BS") != InvalidNode
+    {
+        return
+    }
+
+    let border = parser.dict(annotation, "Border")
+    let color  = parser.dict(annotation, "C")
+    if border == InvalidNode or
+       parser.nodes[border].kind != .Array or
+       parser.nodes[border].values.count != 3 or
+       color == InvalidNode or
+       parser.nodes[color].kind != .Array or
+       parser.nodes[color].values.count != 3
+    {
+        return
+    }
+
+    let style   = parser.nodes[border].values
+    let radiusX = parser.number(style[0], Swag.F64.NaN)
+    let radiusY = parser.number(style[1], Swag.F64.NaN)
+    let width   = cast(f32, parser.number(style[2], Swag.F64.NaN))
+    if radiusX != 0 or
+       radiusY != 0 or
+       not Math.isFinite(width) or
+       width <= 0 or
+       width >= Math.min(rect.width, rect.height)
+    {
+        return
+    }
+
+    let rgb = parser.nodes[color].values
+    let r   = cast(f32, parser.number(rgb[0], Swag.F64.NaN))
+    let g   = cast(f32, parser.number(rgb[1], Swag.F64.NaN))
+    let b   = cast(f32, parser.number(rgb[2], Swag.F64.NaN))
+    if not Math.isFinite(r) or not Math.isFinite(g) or not Math.isFinite(b)
+    {
+        return
+    }
+
+    var state  = GraphicsState{ctm: pageCtm, strokeColor: Color.fromRgbF32(r, g, b), strokeWidth: width}
+    var bounds = transformedBounds(ref state, page, rect.x, rect.y, rect.right(), rect.bottom())
+    if not validLinkBounds(bounds)
+    {
+        return
+    }
+
+    // The stroke is centered on its path. Inset it so its outer edge stays at the Rect.
+    bounds.inflate(-width * 0.5)
+    var path: LinePathList
+    let shape = path.newPath()
+    shape.start(bounds.x, bounds.y)
+    shape.lineTo(bounds.right(), bounds.y)
+    shape.lineTo(bounds.right(), bounds.bottom())
+    shape.lineTo(bounds.x, bounds.bottom())
+    appendPathItem(parser, page, ref path, ref state, false, true, true, 0, .Complete)
+}
+
+// Appends normal annotation appearances and supported link borders after the page content.
 // The appearance Form's transformed BBox is fitted to the annotation's Rect before the
 // page crop and rotation are applied.
 private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId, resourcesId: u32, pageCtm: Transform2, decode: PageDecode) fail
@@ -3588,7 +3648,14 @@ private func appendAnnotationAppearances(parser: *PdfParser, page: *Page, pageId
             continue
         }
 
-        let appearanceNormal = parser.dict(parser.dict(annotation, "AP"), "N")
+        let appearanceDict = parser.dictRaw(annotation, "AP")
+        if appearanceDict == InvalidNode
+        {
+            appendLinkBorder(parser, page, annotation, rect, pageCtm)
+            continue
+        }
+
+        let appearanceNormal = parser.dict(appearanceDict, "N")
         var appearance       = appearanceNormal
         if appearanceNormal != InvalidNode and parser.name(parser.dict(appearanceNormal, "Subtype")) != "Form"
         {

@@ -1624,6 +1624,18 @@ std::vector<SymbolFunction*> CompilerInstance::takePendingWriteSummaries()
     return std::exchange(pendingWriteSummaries_, {});
 }
 
+void CompilerInstance::addPendingEarlyReadParams(PendingEarlyReadParams&& pending)
+{
+    const std::scoped_lock lock(pendingWriteSummariesMutex_);
+    pendingEarlyReadParams_.push_back(std::move(pending));
+}
+
+std::vector<CompilerInstance::PendingEarlyReadParams> CompilerInstance::takePendingEarlyReadParams()
+{
+    const std::scoped_lock lock(pendingWriteSummariesMutex_);
+    return std::exchange(pendingEarlyReadParams_, {});
+}
+
 void CompilerInstance::addDeferredEscapeCheck(SemaEscapeDeferredCheck&& check)
 {
     const std::unique_lock lock(deferredEscapeChecksMutex_);

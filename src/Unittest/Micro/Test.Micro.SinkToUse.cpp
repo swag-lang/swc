@@ -9,6 +9,7 @@
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
 #include "Backend/Micro/Passes/Pass.SinkToUse.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
 
@@ -450,6 +451,80 @@ SWC_TEST_BEGIN(SinkToUse_KeepsCopyIntoBaseWhenSumIsNotItsOnlyValue)
         if (!builder.instructions().ptr(loop.sum) || !builder.instructions().ptr(loop.copy))
             return Result::Error;
         if (builder.instructions().ptr(loop.copy)->op != MicroInstrOpcode::LoadRegReg)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A scaled slot address can be rebuilt in the result register when the
+// comparison's failure edge still needs both inputs. A compare using the full
+// address, or a base refreshed before the next probe, keeps the original form.
+SWC_TEST_BEGIN(SinkToUse_RebuildsIndexedReturnAfterLoopCall)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    SymbolFunction callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+    constexpr MicroReg base = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+    constexpr MicroReg scaled = MicroReg::virtualIntReg(3);
+    constexpr MicroReg address = MicroReg::virtualIntReg(4);
+    for (uint32_t mode = 0; mode < 3; ++mode)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        const auto loop = builder.createLabel();
+        const auto miss = builder.createLabel();
+        const auto done = builder.createLabel();
+        if (mode != 2)
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        if (mode == 2)
+            builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(scaled, MicroOpBits::B64, index, index, 4, 0, MicroOpBits::B64);
+        builder.emitLoadAddressAmcRegMem(address, MicroOpBits::B64, base, scaled, 8, 0, MicroOpBits::B64);
+        const auto addressRef = builder.instructions().lastInstructionRef();
+        if (mode == 1)
+        {
+            builder.emitCmpMemImm(address, 0, ApInt(0, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, done);
+        }
+        builder.emitCallLocal(&callee, CallConvKind::Swag);
+        builder.emitCmpRegImm(conv.intReturn, ApInt(0, 32), MicroOpBits::B32);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, miss);
+        builder.emitLoadRegReg(conv.intReturn, address, MicroOpBits::B64);
+        const auto copyRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+        const auto returnRef = builder.instructions().lastInstructionRef();
+        builder.placeLabel(miss);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(index, ApInt(5, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B64, loop);
+        builder.placeLabel(done);
+        builder.emitLoadRegImm(conv.intReturn, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroSinkToUsePass>(builder));
+        const auto& storage = builder.instructions();
+        if (mode != 0)
+        {
+            if (!storage.ptr(addressRef) || !storage.ptr(copyRef))
+                return Result::Error;
+            continue;
+        }
+        if (storage.ptr(addressRef) || storage.ptr(copyRef))
+            return Result::Error;
+        const auto restoreRef = storage.findPreviousInstructionRef(returnRef);
+        const auto* restore = storage.ptr(restoreRef);
+        if (!restore || restore->op != MicroInstrOpcode::OpBinaryRegImm)
+            return Result::Error;
+        const auto* formed = storage.ptr(storage.findPreviousInstructionRef(restoreRef));
+        if (!formed || formed->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+            return Result::Error;
+        const auto* ops = formed->ops(builder.operands());
+        if (ops[0].reg != conv.intReturn || ops[1].reg != base || ops[2].reg != conv.intReturn)
             return Result::Error;
     }
     return Result::Continue;

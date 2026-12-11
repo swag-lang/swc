@@ -121,23 +121,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   worsening the affected hot paths through additional transfers or spill traffic.
 - Related: compiler.codegen.006.
 
-### compiler.codegen.011 — Retain the probe mask without increasing spills
-
-- Evidence: a post-allocation rule (`PostRALoopHoist`) moves a folded bitwise memory operand
-  into an idle, already saved register when the base is stable, the loop has no memory
-  writes and only `ReadOnly` direct calls. A collision step can keep its mask across
-  `memcmp` when the entry and repeated reads have a common base. Establishing the base
-  equivalence across different address expressions remains open. On collision-free input,
-  keeping the mask in a register can add entry work with zero repeated reads saved.
-- Rejected: indiscriminately hoisting invariant fields across read-only calls and inlining
-  map initialization only to expose the mask constant. Both approaches added spills,
-  frame reloads or jumps.
-- Next: find a real map lookup where retaining the mask across a read-only comparison can
-  remove a repeated load. Inspect dependencies, register and frame traffic, and emitted
-  layout against a preserved compiler. Include collision-free queries as a control.
-- Done when: a general rule improves executed probe work in a representative map lookup
-  without increasing spill traffic, or evidence rules out the remaining opportunity.
-
 ### compiler.codegen.012 — Reuse one relocation base for indexed constant arrays
 
 - Evidence: MSVC can materialize `__ImageBase` once and read several immutable arrays

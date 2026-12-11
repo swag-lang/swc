@@ -139,6 +139,10 @@ func decompressInto(output: [..] u8, buffer: [..] const u8) fail
 // The prefix of 'output' holds history from preceding blocks in a linked frame.
 internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: [..] u8, buffer: [..] const u8, history: u64, limited = false)->u64 fail
 {
+    // A short output has no valid start for the full fast-path write.
+    const FastOutputMargin = 32_u64 - 1
+    let fastWriteEnd       = Math.max(output.count, FastOutputMargin) - FastOutputMargin
+
     var offset      = 0_u64
     var written     = history
     var latestMatch = 0_u64
@@ -156,7 +160,7 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
         if literalLength < 15 and
            matchLength < 15 and
            buffer.count - offset >= (PreserveTail ? 36 : 16) and
-           output.count - written >= 32
+           written < fastWriteEnd
         {
             let matchOffset = offset + literalLength
             let matchStart  = written + literalLength

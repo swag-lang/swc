@@ -340,6 +340,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   control over two passes, `storeMotion` executes 5.44 million fewer instructions and
   `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
   The 12- and 90-picture plane digests match with one and four workers.
+- Evidence: `Frame.reducePlane` converts 32 adjacent samples per AVX2 iteration, preserving
+  the 16-sample and scalar tails. On the 90-picture 1080p Main control it executes 120.53
+  million fewer instructions over two passes (37.5% fewer in the converter and 0.67% fewer
+  overall). All six 8-, 10- and 12-bit outputs match. The paired native runs vary by more
+  than the whole-process instruction change.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

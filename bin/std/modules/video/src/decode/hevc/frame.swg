@@ -447,6 +447,15 @@ impl Frame
         }
     }
 
+    #[Swag.Inline]
+    private mtd const packPlanarWide(low, high: Simd.U16x16)->Simd.U8x32
+    {
+        let packed = Simd.packUnsigned(cast #bit(Simd.S16x16, low), cast #bit(Simd.S16x16, high))
+        // The pack alternates eight-sample groups within each 16-byte half.
+        let order  = cast(Simd.U64x4, [0, 2, 1, 3])
+        return cast #bit(Simd.U8x32, Simd.permute(cast #bit(Simd.U64x4, packed), order))
+    }
+
     private mtd const reducePlane(destination: [*] u8, destinationStride: u64, source: [*] const u16, sourceStride: u64, left, top, width, height: s32, shift: u32)
     {
         let origin = source + cast(u64, (top + cast(s32, FramePadding))) * sourceStride + cast(u64, (left + cast(s32, FramePadding)))
@@ -457,7 +466,15 @@ impl Frame
                 let line   = origin + cast(u64, row) * sourceStride
                 let out    = destination + cast(u64, row) * destinationStride
                 var column = 0_s32
-                while column + 16 <= width
+                while column + 32 <= width
+                {
+                    let low  = Simd.loadWide(line + column)
+                    let high = Simd.loadWide(line + column + 16)
+                    Simd.store(out + column, .packPlanarWide(low, high))
+                    column += 32
+                }
+
+                if column + 16 <= width
                 {
                     let low  = cast #bit(Simd.S16x8, Simd.load(line + column))
                     let high = cast #bit(Simd.S16x8, Simd.load(line + column + 8))
@@ -478,6 +495,7 @@ impl Frame
         let rounding       = 1_u32 << (shift - 1)
         let maximum        = cast(u32, ((1_u32 << .bitDepth) - 1))
         let packedRounding = Simd.splat(cast(u16, rounding))
+        let wideRounding   = Simd.splatWide(cast(u16, rounding))
 
         // Packing to bytes also clips samples that round up to 256.
         for row in height
@@ -485,7 +503,15 @@ impl Frame
             let line   = origin + cast(u64, row) * sourceStride
             let out    = destination + cast(u64, row) * destinationStride
             var column = 0_s32
-            while column + 16 <= width
+            while column + 32 <= width
+            {
+                let low  = (Simd.loadWide(line + column) + wideRounding) >> shift
+                let high = (Simd.loadWide(line + column + 16) + wideRounding) >> shift
+                Simd.store(out + column, .packPlanarWide(low, high))
+                column += 32
+            }
+
+            if column + 16 <= width
             {
                 let low  = cast #bit(Simd.S16x8, (Simd.load(line + column) + packedRounding) >> shift)
                 let high = cast #bit(Simd.S16x8, (Simd.load(line + column + 8) + packedRounding) >> shift)

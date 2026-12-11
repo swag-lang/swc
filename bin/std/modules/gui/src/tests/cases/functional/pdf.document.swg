@@ -42,6 +42,76 @@ private func sampleDocument()->Document
     return document
 }
 
+private func checkEncryptedPdfInfo(handler, info, author: string)
+{
+    // Independently encoded by pypdf with an empty user password and the same file ID.
+    const Identifier  = "7065726d69747465642d746573742d31"
+    const Keys        = "/P -4 /O <93a012c0c06341140cb2096efc38e32d39bd3de9db37eb9e129ac944c3592135> /U <b3b2c89e893ca55b50afcbd4cc00ccd228bf4e5e4e758a4164004e56fffa0108>"
+    const PageContent = [0x07_u8, 0x92, 0x97, 0xDC, 0x62, 0x2F, 0x40, 0x2C, 0x91, 0x17, 0x84, 0x0B]
+    const Generations = [0_u16, 0, 0, 0, 0, 2, 0, 0, 3]
+    var bytes: Array!{u8}
+    var offsets: [9] u64
+    bytes.add(cast([..] const u8, "%PDF-1.5\n"))
+    offsets[1] = bytes.count
+    addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
+    offsets[2] = bytes.count
+    addObject(ref bytes, 2, "<< /Type /Pages /Kids [3 0 R] /Count 1 >>")
+    offsets[3] = bytes.count
+    addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] /Contents 4 0 R >>")
+    offsets[4] = bytes.count
+    addStreamObject(ref bytes, 4, "", PageContent)
+    offsets[5] = bytes.count
+    bytes.add(cast([..] const u8, Format.toString("5 2 obj\n<< % >>\nendobj\n", info).toString()))
+    offsets[6] = bytes.count
+    addObject(ref bytes, 6, Format.toString("<< /Filter /Standard /Length 128 % % >>", handler, Keys).toString())
+    offsets[8] = bytes.count
+    bytes.add(cast([..] const u8, Format.toString("8 3 obj\n<%>\nendobj\n", author).toString()))
+
+    let xref = bytes.count
+    bytes.add(cast([..] const u8, "xref\n0 9\n"))
+    for offset, number in offsets
+    {
+        if offset
+        {
+            bytes.add(cast([..] const u8, Format.toString("%{010} %{05} n \n", offset, Generations[number]).toString()))
+        }
+        else
+        {
+            bytes.add(cast([..] const u8, "0000000000 65535 f \n"))
+        }
+    }
+
+    bytes.add(cast([..] const u8, Format.toString("trailer\n<< /Size 9 /Root 1 0 R /Info 5 2 R /Encrypt 6 0 R /ID [<%> <%>] >>\nstartxref\n%\n%%EOF\n", Identifier, Identifier, xref).toString()))
+
+    let document = expect Document.decode(bytes.toSlice())
+    Swag.require(document.metadata.title == "Book Élan")
+    Swag.require(document.metadata.author == "Independent author")
+    Swag.require(document.metadata.creationDate == "D:20070512153404Z")
+    Swag.require(document.pages.count == 1)
+    discard onlyItem(document.pages[0], .Path)
+}
+
+// Info strings use the key of their containing object or their own indirect object.
+#test
+{
+    const Info = "/Title <3d1113c78390077e802e25c3739bc4fbc2d792cd> /Author 8 3 R /CreationDate <87d421b5b3c83724b17714d64066f4a398>"
+    checkEncryptedPdfInfo("/V 2 /R 3", Info, "70b9f4b37c8fe6e2d41f154282af1f161087")
+}
+
+// String filters are independent of the RC4 stream filter, including explicit Identity.
+#test
+{
+    const Filters       = "/V 4 /R 4 /StmF /StdCF /CF << /StdCF << /CFM /V2 /Length 16 >> /Strings << /CFM /AESV2 /Length 16 >> >>"
+    const EncryptedInfo = "/Title <ae261ed27fe577d5809831f4bfa800ec80f89760373aefc79674d9bb2b01654293ca1ca865c178d150dd74b3f9063aa5> /Author 8 3 R /CreationDate <a616efeafa9efdbfe96ca80cbde40078350f4c3a149ecffe9553d8942db1e8b8c1181befaa362529b358bcbd6c4d6167>"
+    const PlainInfo     = "/Title <feff0042006f006f006b002000c9006c0061006e> /Author 8 3 R /CreationDate <443a32303037303531323135333430345a>"
+    const PlainAuthor   = "496e646570656e64656e7420617574686f72"
+    let aes      = Format.toString("% /StrF /Strings", Filters)
+    let identity = Format.toString("% /StrF /Identity", Filters)
+    checkEncryptedPdfInfo(aes.toString(), EncryptedInfo, "fd74cceafd7426f706a8d2cddac5985b41f81e7f667c20d8d002a44e313a0cca6953e66dc3b544d640232f775112dae0")
+    checkEncryptedPdfInfo(identity.toString(), PlainInfo, PlainAuthor)
+    checkEncryptedPdfInfo(Filters, PlainInfo, PlainAuthor)
+}
+
 // Real files from an independent PDF implementation cover classic and compressed object
 // representations, page inheritance, raster images, and nested vector forms.
 #test

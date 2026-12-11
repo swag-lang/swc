@@ -591,9 +591,10 @@ namespace
         return ScopedTimedLog::joinStatItems(parts);
     }
 
-    Utf8 formatWorkspaceModuleStageStat(const TaskContext& ctx, const CompilerInstance& compiler, const ScopedTimedLog::StatsSnapshot& deltaSnapshot)
+    Utf8 formatWorkspaceModuleStageStat(const TaskContext& ctx, const CompilerInstance& compiler, const ScopedTimedLog::StatsSnapshot& deltaSnapshot, const Utf8& reason)
     {
         std::vector<Utf8> parts;
+        parts.push_back(reason);
         if (deltaSnapshot.numFiles)
             parts.push_back(ScopedTimedLog::formatStatCount(deltaSnapshot.numFiles, "file"));
 
@@ -789,7 +790,9 @@ namespace
 
         // Mirroring creates and removes publication markers even when every input is unchanged.
         // Directory timestamps therefore date the reader's bookkeeping, not a dependency build.
-        outTime = {};
+        // Start below every file time: the clock's epoch is not one, since libstdc++ places it
+        // in 2174 and every real write time on Linux is negative.
+        outTime = fs::file_time_type::min();
         std::error_code ec;
         for (fs::recursive_directory_iterator it(dependencyDir, ec), end; it != end; it.increment(ec))
         {
@@ -1564,6 +1567,85 @@ namespace
         Relink,
     };
 
+    // The check that decided a module's state. Each reuse check reports the first condition it
+    // finds, so the stage line names the actual cause of a rebuild, a relink or a hit.
+    enum class WorkspaceArtifactReason : uint8_t
+    {
+        None,
+        InputsUnchanged,
+        RebuildRequested,
+        NoPreviousBuild,
+        BuildRecordOutdated,
+        DebugOutputPresent,
+        ConfigurationChanged,
+        TagsChanged,
+        CompilerChanged,
+        InputAdded,
+        InputChanged,
+        DependenciesChanged,
+        OutputMissing,
+        OutputReplaced,
+        ImportedApiChanged,
+        NativeDependencyChanged,
+        LinkObjectsUnusable,
+    };
+
+    struct WorkspaceArtifactDecision
+    {
+        WorkspaceArtifactState  state  = WorkspaceArtifactState::Stale;
+        WorkspaceArtifactReason reason = WorkspaceArtifactReason::None;
+        fs::path                path;
+    };
+
+    WorkspaceArtifactDecision staleWorkspaceArtifact(const WorkspaceArtifactReason reason, const fs::path& path = {})
+    {
+        return {.state = WorkspaceArtifactState::Stale, .reason = reason, .path = path};
+    }
+
+    Utf8 formatWorkspaceArtifactReason(const WorkspaceArtifactDecision& decision)
+    {
+        const Utf8 path = FileSystem::formatFileName(decision.path);
+        switch (decision.reason)
+        {
+            case WorkspaceArtifactReason::None:
+                return {};
+            case WorkspaceArtifactReason::InputsUnchanged:
+                return "inputs unchanged";
+            case WorkspaceArtifactReason::RebuildRequested:
+                return "rebuild requested";
+            case WorkspaceArtifactReason::NoPreviousBuild:
+                return "no previous build";
+            case WorkspaceArtifactReason::BuildRecordOutdated:
+                return "build record outdated";
+            case WorkspaceArtifactReason::DebugOutputPresent:
+                return std::format("unexpected debug output '{}'", path.c_str());
+            case WorkspaceArtifactReason::ConfigurationChanged:
+                return "configuration changed";
+            case WorkspaceArtifactReason::TagsChanged:
+                return "tags changed";
+            case WorkspaceArtifactReason::CompilerChanged:
+                return "compiler changed";
+            case WorkspaceArtifactReason::InputAdded:
+                return std::format("input '{}' added", path.c_str());
+            case WorkspaceArtifactReason::InputChanged:
+                return std::format("input '{}' changed", path.c_str());
+            case WorkspaceArtifactReason::DependenciesChanged:
+                return "dependency set changed";
+            case WorkspaceArtifactReason::OutputMissing:
+                return std::format("output '{}' missing", path.c_str());
+            case WorkspaceArtifactReason::OutputReplaced:
+                return std::format("output '{}' replaced", path.c_str());
+            case WorkspaceArtifactReason::ImportedApiChanged:
+                return std::format("imported API '{}' changed", path.c_str());
+            case WorkspaceArtifactReason::NativeDependencyChanged:
+                return std::format("native dependency '{}' changed", path.c_str());
+            case WorkspaceArtifactReason::LinkObjectsUnusable:
+                return std::format("native dependency '{}' changed without usable link objects", path.c_str());
+        }
+
+        SWC_UNREACHABLE();
+    }
+
     bool workspaceIncrementalObjectsAreUsable(const WorkspaceArtifactManifest& manifest, const fs::file_time_type buildTime)
     {
         if (manifest.linkObjects.empty())
@@ -1583,31 +1665,39 @@ namespace
         return true;
     }
 
-    bool workspaceInputsAreCurrent(const WorkspaceArtifactManifest& manifest, const fs::path& compilerPath, const std::span<const fs::path> currentInputs)
+    // Both lists are sorted: report the first current input the previous build did not read.
+    WorkspaceArtifactDecision workspaceInputsDecision(const WorkspaceArtifactManifest& manifest, const fs::path& compilerPath, const std::span<const fs::path> currentInputs)
     {
         if (!workspacePathListContainsAll(manifest.inputs, currentInputs))
-            return false;
+        {
+            std::vector<fs::path> added;
+            std::ranges::set_difference(currentInputs, manifest.inputs, std::back_inserter(added), {}, &fs::path::native, &fs::path::native);
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::InputAdded, added.empty() ? fs::path{} : added.front());
+        }
 
         fs::file_time_type compilerTime;
         if (!tryGetCompilerBuildTime(compilerTime, compilerPath) || manifest.inputsReadTime < compilerTime)
-            return false;
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::CompilerChanged);
         for (const fs::path& path : manifest.inputs)
         {
             fs::file_time_type pathTime;
             if (!tryGetWorkspacePathWriteTime(pathTime, path) || manifest.inputsReadTime < pathTime)
-                return false;
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::InputChanged, path);
         }
-        return true;
+        return {.state = WorkspaceArtifactState::UpToDate, .reason = WorkspaceArtifactReason::InputsUnchanged};
     }
 
-    WorkspaceArtifactState workspaceArtifactState(const WorkspaceArtifactManifest& manifest, const fs::path& outDir, const fs::path& manifestPath, const fs::path& compilerPath, const std::span<const fs::path> currentInputs, const std::span<const fs::path> currentDependencyDirs, const std::span<const fs::path> requiredArtifacts, const Utf8& configuration, const std::span<const Utf8> tags)
+    WorkspaceArtifactDecision workspaceArtifactState(const WorkspaceArtifactManifest& manifest, const fs::path& outDir, const fs::path& manifestPath, const fs::path& compilerPath, const std::span<const fs::path> currentInputs, const std::span<const fs::path> currentDependencyDirs, const std::span<const fs::path> requiredArtifacts, const Utf8& configuration, const std::span<const Utf8> tags)
     {
-        if (manifest.configuration != configuration || manifest.tagsFingerprint != workspaceTagsFingerprint(tags))
-            return WorkspaceArtifactState::Stale;
-        if (!workspaceInputsAreCurrent(manifest, compilerPath, currentInputs))
-            return WorkspaceArtifactState::Stale;
+        if (manifest.configuration != configuration)
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::ConfigurationChanged);
+        if (manifest.tagsFingerprint != workspaceTagsFingerprint(tags))
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::TagsChanged);
+        const WorkspaceArtifactDecision inputs = workspaceInputsDecision(manifest, compilerPath, currentInputs);
+        if (inputs.state != WorkspaceArtifactState::UpToDate)
+            return inputs;
         if (!sameWorkspacePathList(manifest.dependencyDirs, currentDependencyDirs))
-            return WorkspaceArtifactState::Stale;
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::DependenciesChanged);
 
         // Every recorded artifact must still exist, but we deliberately do not use the
         // earliest artifact mtime as the build timestamp. Some artifacts (notably the
@@ -1617,34 +1707,39 @@ namespace
         for (const fs::path& relativeArtifactPath : manifest.artifacts)
         {
             fs::file_time_type artifactTime;
-            if (!tryGetWorkspacePathWriteTime(artifactTime, (outDir / relativeArtifactPath).lexically_normal()))
-                return WorkspaceArtifactState::Stale;
+            const fs::path     artifactPath = (outDir / relativeArtifactPath).lexically_normal();
+            if (!tryGetWorkspacePathWriteTime(artifactTime, artifactPath))
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::OutputMissing, artifactPath);
         }
 
         // The manifest is rewritten at the end of every successful build, so its write time
         // reliably reflects when this module was last produced by the compiler.
         fs::file_time_type buildTime{};
         if (!tryGetWorkspacePathWriteTime(buildTime, manifestPath))
-            return WorkspaceArtifactState::Stale;
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::NoPreviousBuild);
         if (manifest.inputsReadTime > buildTime || manifest.dependenciesReadTime > buildTime)
-            return WorkspaceArtifactState::Stale;
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::BuildRecordOutdated);
         std::vector<fs::path> currentApiInputs;
         for (const auto& [directory, readTime] : manifest.apiReadTimes)
         {
-            if (readTime > buildTime || !workspaceApiInputsAreUpToDate(currentApiInputs, directory, readTime))
-                return WorkspaceArtifactState::Stale;
+            if (readTime > buildTime)
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::BuildRecordOutdated);
+            if (!workspaceApiInputsAreUpToDate(currentApiInputs, directory, readTime))
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::ImportedApiChanged, directory);
         }
         normalizeWorkspacePathsLexically(currentApiInputs);
         if (!sameWorkspacePathList(manifest.apiInputs, currentApiInputs))
-            return WorkspaceArtifactState::Stale;
-        bool nativeDependencyChanged = false;
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::DependenciesChanged);
+        fs::path changedNativeDependency;
         for (const auto& [directory, readTime] : manifest.nativeReadTimes)
         {
             fs::file_time_type dependencyTime;
-            if (readTime > buildTime || !tryGetWorkspaceDependencyBuildTime(dependencyTime, directory, manifestPath))
-                return WorkspaceArtifactState::Stale;
-            if (dependencyTime > readTime)
-                nativeDependencyChanged = true;
+            if (readTime > buildTime)
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::BuildRecordOutdated);
+            if (!tryGetWorkspaceDependencyBuildTime(dependencyTime, directory, manifestPath))
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::OutputMissing, directory);
+            if (dependencyTime > readTime && changedNativeDependency.empty())
+                changedNativeDependency = directory;
         }
 
         // Backstop for an artifact replaced behind the compiler's back. Build modes no
@@ -1652,15 +1747,19 @@ namespace
         for (const fs::path& artifactPath : requiredArtifacts)
         {
             fs::file_time_type artifactTime;
-            if (!tryGetWorkspacePathWriteTime(artifactTime, artifactPath) || artifactTime > buildTime)
-                return WorkspaceArtifactState::Stale;
+            if (!tryGetWorkspacePathWriteTime(artifactTime, artifactPath))
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::OutputMissing, artifactPath);
+            if (artifactTime > buildTime)
+                return staleWorkspaceArtifact(WorkspaceArtifactReason::OutputReplaced, artifactPath);
         }
 
         // API and native read boundaries own dependency freshness at the granularity
         // this module consumed; an unrelated artifact generation does not date it.
-        if (!nativeDependencyChanged)
-            return WorkspaceArtifactState::UpToDate;
-        return workspaceIncrementalObjectsAreUsable(manifest, buildTime) ? WorkspaceArtifactState::Relink : WorkspaceArtifactState::Stale;
+        if (changedNativeDependency.empty())
+            return inputs;
+        if (!workspaceIncrementalObjectsAreUsable(manifest, buildTime))
+            return staleWorkspaceArtifact(WorkspaceArtifactReason::LinkObjectsUnusable, changedNativeDependency);
+        return {.state = WorkspaceArtifactState::Relink, .reason = WorkspaceArtifactReason::NativeDependencyChanged, .path = changedNativeDependency};
     }
 
     bool shouldTryReuseWorkspaceArtifacts(const CommandLine& cmdLine, const Runtime::BuildCfgBackendKind backendKind)
@@ -1751,10 +1850,11 @@ namespace
     }
 
     // An empty state adds nothing: the stage line already says a module is up to date.
-    Utf8 formatWorkspaceArtifactStat(const CompilerInstance& compiler, const std::string_view state = {})
+    Utf8 formatWorkspaceArtifactStat(const CompilerInstance& compiler, const WorkspaceArtifactDecision& decision, const std::string_view state = {})
     {
         std::vector<Utf8> parts;
         parts.push_back(Utf8{state});
+        parts.push_back(formatWorkspaceArtifactReason(decision));
         if (!compiler.lastArtifactLabel().empty())
             parts.push_back(Utf8{compiler.lastArtifactLabel()});
         return ScopedTimedLog::joinStatItems(parts);
@@ -3521,7 +3621,10 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
     moduleCmdLine.workDirStorage  = Utf8(moduleCmdLine.workDir);
     CommandLineParser::refreshBuildCfg(moduleCmdLine);
 
-    bool                  tryReuse = shouldTryReuseWorkspaceArtifacts(moduleCmdLine, moduleBuild.setup.buildCfg.backendKind);
+    bool                      tryReuse = shouldTryReuseWorkspaceArtifacts(moduleCmdLine, moduleBuild.setup.buildCfg.backendKind);
+    WorkspaceArtifactDecision artifactDecision;
+    if (moduleCmdLine.rebuild)
+        artifactDecision.reason = WorkspaceArtifactReason::RebuildRequested;
     std::vector<fs::path> currentInputs;
     if (tryReuse)
     {
@@ -3531,7 +3634,11 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             // An owned input edit already proves that compilation is required.
             // Do not join a dependency just to confirm that through an artifact probe.
             WorkspaceArtifactManifest manifest;
-            tryReuse = readWorkspaceArtifactManifest(manifest, workspaceArtifactManifestPath(moduleCmdLine.outDir, moduleCmdLine)) && workspaceInputsAreCurrent(manifest, exeFullName_, currentInputs);
+            if (!readWorkspaceArtifactManifest(manifest, workspaceArtifactManifestPath(moduleCmdLine.outDir, moduleCmdLine)))
+                artifactDecision = staleWorkspaceArtifact(WorkspaceArtifactReason::NoPreviousBuild);
+            else
+                artifactDecision = workspaceInputsDecision(manifest, exeFullName_, currentInputs);
+            tryReuse = artifactDecision.state == WorkspaceArtifactState::UpToDate;
         }
     }
 
@@ -3595,11 +3702,14 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
         const fs::path            manifestPath = workspaceArtifactManifestPath(moduleCmdLine.outDir, moduleCmdLine);
         std::error_code           unexpectedPdbError;
         const bool                hasUnexpectedPdb = !unexpectedPdbPath.empty() && fs::exists(unexpectedPdbPath, unexpectedPdbError);
-        WorkspaceArtifactState    artifactState    = WorkspaceArtifactState::Stale;
-        if (!hasUnexpectedPdb && !unexpectedPdbError && readWorkspaceArtifactManifest(manifest, manifestPath))
-            artifactState = workspaceArtifactState(manifest, moduleCmdLine.outDir, manifestPath, exeFullName_, currentInputs, currentDependencyDirs, requiredArtifacts, workspaceArtifactConfiguration(probeCompiler), moduleCmdLine.tags);
+        if (hasUnexpectedPdb || unexpectedPdbError)
+            artifactDecision = staleWorkspaceArtifact(WorkspaceArtifactReason::DebugOutputPresent, unexpectedPdbPath);
+        else if (!readWorkspaceArtifactManifest(manifest, manifestPath))
+            artifactDecision = staleWorkspaceArtifact(WorkspaceArtifactReason::NoPreviousBuild);
+        else
+            artifactDecision = workspaceArtifactState(manifest, moduleCmdLine.outDir, manifestPath, exeFullName_, currentInputs, currentDependencyDirs, requiredArtifacts, workspaceArtifactConfiguration(probeCompiler), moduleCmdLine.tags);
 
-        if (artifactState == WorkspaceArtifactState::UpToDate)
+        if (artifactDecision.state == WorkspaceArtifactState::UpToDate)
         {
             const bool     runReusedTestArtifact = !testArtifactPath.empty() && workspaceManifestContainsArtifact(manifest, moduleCmdLine.outDir, testArtifactPath);
             ScopedTimedLog moduleStage(probeCtx, ScopedTimedLog::Stage::Module);
@@ -3649,12 +3759,12 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             else
             {
                 moduleStage.markUpToDate();
-                moduleStage.setStat(formatWorkspaceArtifactStat(probeCompiler));
+                moduleStage.setStat(formatWorkspaceArtifactStat(probeCompiler, artifactDecision));
             }
             return Result::Continue;
         }
 
-        if (artifactState == WorkspaceArtifactState::Relink)
+        if (artifactDecision.state == WorkspaceArtifactState::Relink)
         {
             ScopedTimedLog moduleStage(probeCtx, ScopedTimedLog::Stage::Module);
             if (probeCompiler.applyModuleSetupInputs(probeCtx, moduleBuild.setup) != Result::Continue)
@@ -3681,7 +3791,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
                 if (writeWorkspaceArtifactManifest(probeCtx, manifest, manifestPath) != Result::Continue)
                     return Result::Error;
 
-                moduleStage.setStat(formatWorkspaceArtifactStat(probeCompiler, "relinked"));
+                moduleStage.setStat(formatWorkspaceArtifactStat(probeCompiler, artifactDecision, "relinked"));
                 return Result::Continue;
             }
         }
@@ -3717,7 +3827,7 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
             guardReport_->merge(*moduleCompiler->guardReport());
         if (moduleCompiler->flushGeneratedSourceDumps(moduleCtx) != Result::Continue)
             return Result::Error;
-        moduleStage.setStat(formatWorkspaceModuleStageStat(moduleCtx, *moduleCompiler, moduleStage.delta()));
+        moduleStage.setStat(formatWorkspaceModuleStageStat(moduleCtx, *moduleCompiler, moduleStage.delta(), formatWorkspaceArtifactReason(artifactDecision)));
         const bool commandFailed = Stats::getNumErrors() != errorsBefore;
         // An artifact hit skips semantic analysis, so a build that reported warnings
         // needs to run that phase again on the next invocation.

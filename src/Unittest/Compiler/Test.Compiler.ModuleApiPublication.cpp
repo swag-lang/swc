@@ -1517,6 +1517,94 @@ SWC_FILESYSTEM_TEST_BEGIN(Workspace_GuardedTestEditReusesProductionDependencies)
 }
 SWC_TEST_END()
 
+// Every module stage line names the check that decided it: why a module compiled, relinked or
+// was reused. The consumer links the provider in, so a provider edit outside every exported body
+// reaches the consumer only as a relink, after which the next build has nothing left to do.
+SWC_FILESYSTEM_TEST_BEGIN(Workspace_ModuleStageExplainsReuseDecision)
+{
+    ApiPublicationTestDirectory directory("ReuseDecision");
+    const fs::path              modules = directory.path() / "modules";
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "module.swg", R"(#run
+{
+    let cfg = unwrap Swag.compiler().getBuildCfg()
+    cfg.moduleNamespace = "Provider"
+    cfg.backendKind = .SharedLibrary
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "answer.swg", "#global public\nfunc answer()->s32\n{\n    return helper()\n}\n"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "helper.swg", "#global internal\nfunc helper()->s32 => 42\nfunc revision()->s32 => 1\n"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "module.swg", R"(#import("provider")
+#run
+{
+    let cfg = unwrap Swag.compiler().getBuildCfg()
+    cfg.moduleNamespace = "Consumer"
+    cfg.backendKind = .Executable
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "src" / "main.swg", "#main { Swag.require(Provider.answer() == 42) }\n"));
+
+    std::string output;
+    auto        build = [&](const std::string_view step, std::initializer_list<std::string_view> expected) -> Result {
+        output.clear();
+        const std::vector<Utf8> arguments = {"build", "--workspace", Utf8(directory.path()), "--workspace-module", "consumer", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx))};
+        Os::ProcessRunOptions   options;
+        options.capturedOutput = &output;
+        options.forwardOutput  = false;
+        uint32_t exitCode      = UINT32_MAX;
+        if (Os::runProcess(exitCode, Os::getExeFullName(), arguments, directory.path(), &options) != Os::ProcessRunResult::Ok || exitCode != 0)
+        {
+            std::println(stderr, "[reuse decision: {}] build failed:\n{}", step, output);
+            return Result::Error;
+        }
+
+        for (const std::string_view text : expected)
+        {
+            if (!output.contains(text))
+            {
+                std::println(stderr, "[reuse decision: {}] missing '{}':\n{}", step, text, output);
+                return Result::Error;
+            }
+        }
+        return Result::Continue;
+    };
+
+    SWC_RESULT(build("first build", {"module ok: provider, no previous build,", "module ok: consumer, no previous build,"}));
+    SWC_RESULT(build("no-op", {"module up-to-date: provider, inputs unchanged,", "module up-to-date: consumer, inputs unchanged,"}));
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "src" / "main.swg", "#main { Swag.require(Provider.answer() == 6 * 7) }\n"));
+    SWC_RESULT(build("consumer edit", {"module up-to-date: provider, inputs unchanged,", "module ok: consumer, input '", "main.swg' changed,"}));
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "helper.swg", "#global internal\nfunc helper()->s32 => 42\nfunc revision()->s32 => 2\n"));
+    SWC_RESULT(build("library-only edit", {"module ok: provider, input '", "helper.swg' changed,", "module ok: consumer, relinked, native dependency '"}));
+    SWC_RESULT(build("no-op after relink", {"module up-to-date: provider, inputs unchanged,", "module up-to-date: consumer, inputs unchanged,"}));
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "answer.swg", "#global public\nfunc answer()->s32\n{\n    return helper()\n}\n\nfunc other()->s32 => 1\n"));
+    SWC_RESULT(build("public API edit", {"answer.swg' changed,", "module ok: consumer, imported API '"}));
+
+    const fs::path consumerOutput = directory.path() / ".output" / "consumer";
+    fs::path       executable;
+    std::error_code ec;
+    for (fs::recursive_directory_iterator it(consumerOutput, ec), end; it != end && !ec; it.increment(ec))
+    {
+        const fs::path& path = it->path();
+        if (it->is_regular_file(ec) && (path.stem() == "consumer" && (path.extension().empty() || path.extension() == ".exe")))
+            executable = path;
+    }
+    if (executable.empty() || !fs::remove(executable, ec))
+    {
+        std::println(stderr, "[reuse decision] cannot remove the consumer executable under '{}'", consumerOutput.string());
+        return Result::Error;
+    }
+    SWC_RESULT(build("removed output", {"module up-to-date: provider, inputs unchanged,", "module ok: consumer, output '"}));
+    if (!output.contains("' missing,"))
+    {
+        std::println(stderr, "[reuse decision: removed output] the reason does not name the missing output:\n{}", output);
+        return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 #ifdef _WIN32
 SWC_FILESYSTEM_TEST_BEGIN(Workspace_LocalFunctionDoesNotOverrideNativeImport)
 {

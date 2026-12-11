@@ -42,7 +42,7 @@ backends are the supported architecture. Refresh measurements before using them 
   establish the comparison's noise floor with an unchanged-compiler control.
 - Done when: each build mode reports reproducible wall time and peak memory for the three
   scenarios, with compiler identity and cache state recorded.
-- Related: compiler.build.119, compiler.build.005, compiler.build.007, compiler.build.123.
+- Related: compiler.build.119, compiler.build.005, compiler.build.007.
 
 ### compiler.build.005 — Set and enforce a compiler memory budget
 
@@ -418,16 +418,3 @@ backends are the supported architecture. Refresh measurements before using them 
 - Next: serialize the prelude through the ordinary module-interface mechanism and include source, compiler, target, and relevant configuration in its cache key.
 - Done when: warm module builds and script launches skip prelude lexing, parsing, and semantic analysis, while fresh and reused paths produce identical diagnostics and artifacts.
 - Related: compiler.build.120, compiler.build.004, compiler.build.016.
-
-### compiler.build.123 — Explain retained artifacts, relinks and rebuilds
-
-- Evidence: `workspaceArtifactState` checks the manifest, tool, configuration, file lists,
-  API inputs, native dependencies and artifacts. The command reports a reuse or relink outcome,
-  but most failing checks collapse into the same stale state before reporting.
-- Next: return a located reason from the existing reuse checks, then expose a deterministic
-  decision report distinguishing a changed source, changed imported API, native-only dependency
-  change, missing output, incompatible configuration and forced rebuild. Keep the decision tied
-  to the real command path so it matches the action taken.
-- Done when: workspace tests explain hits, relinks and rebuilds for a source edit, library-only
-  edit, public API edit and removed output. A no-op reports why each retained artifact qualified.
-- Related: compiler.build.003, compiler.build.004, compiler.build.119, compiler.command.003.

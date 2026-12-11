@@ -1324,6 +1324,53 @@ namespace InstructionCombine
             return false;
         }
 
+        // Both masked arms wait for the mask, but only one waits for either data
+        // operand. An arm that depends on both other inputs pays an extra link
+        // in the XOR/AND/XOR form. Inspect a bounded local SSA slice to identify it.
+        bool lateBitwiseSelectArm(const Context& ctx, MicroInstrRef ref, MicroReg a, MicroReg b, MicroReg mask)
+        {
+            using MicroOptimizationLimits::InstructionCombineRegReg::K_MAX_BITWISE_SELECT_PREDECESSORS;
+            const uint32_t aValue    = ctx.ssa->reachingValueId(a, ref);
+            const uint32_t bValue    = ctx.ssa->reachingValueId(b, ref);
+            const uint32_t maskValue = ctx.ssa->reachingValueId(mask, ref);
+            const uint32_t lateArm   = std::max(aValue, bValue);
+            const uint32_t earlyArm  = std::min(aValue, bValue);
+            if (lateArm == MicroSsaState::K_INVALID_VALUE || maskValue >= lateArm || earlyArm == lateArm || maskValue == earlyArm)
+                return false;
+
+            // SSA assigns value identities in instruction order within one block.
+            const MicroSsaState::ValueInfo* late  = ctx.ssa->valueInfo(lateArm);
+            const uint32_t                  block = late->blockIndex;
+            if (ctx.ssa->valueInfo(earlyArm)->blockIndex != block || ctx.ssa->valueInfo(maskValue)->blockIndex != block)
+                return false;
+
+            const uint32_t                                         firstInput = std::min(earlyArm, maskValue);
+            SmallVector<uint32_t, K_MAX_BITWISE_SELECT_PREDECESSORS> pending{lateArm};
+            bool                                                   dependsOnArm  = false;
+            bool                                                   dependsOnMask = false;
+            for (size_t index = 0; index < pending.size(); ++index)
+            {
+                const auto* value  = ctx.ssa->valueInfo(pending[index]);
+                const auto* useDef = ctx.ssa->instrUseDef(value->instRef);
+                if (!useDef || value->blockIndex != block)
+                    continue;
+                for (const MicroReg input : useDef->uses)
+                {
+                    const uint32_t inputValue = ctx.ssa->reachingValueId(input, value->instRef);
+                    if (inputValue == earlyArm)
+                        dependsOnArm = true;
+                    else if (inputValue == maskValue)
+                        dependsOnMask = true;
+                    else if (inputValue > firstInput && inputValue < pending[index] &&
+                             pending.size() < K_MAX_BITWISE_SELECT_PREDECESSORS && !std::ranges::contains(pending, inputValue))
+                        pending.push_back(inputValue);
+                }
+                if (dependsOnArm && dependsOnMask)
+                    return true;
+            }
+            return false;
+        }
+
         // (a & mask) | (b & ~mask) = b ^ ((a ^ b) & mask).
         // Rebuild only the final value, after proving all three inputs survive
         // there. Dead-code elimination then removes the old single-use arms.
@@ -1416,6 +1463,8 @@ namespace InstructionCombine
                             !ctx.ssa->sameValueAt(a, inputRefs[normalSide][1 - normalMask], ref) ||
                             !ctx.ssa->sameValueAt(b, inputRefs[invertedSide][1 - invertedMask], ref))
                             continue;
+                        if (lateBitwiseSelectArm(ctx, ref, a, b, mask))
+                            return false;
                         if (!ctx.claimAll({ref, defs[0].instRef, defs[1].instRef, initial[0].instRef, initial[1].instRef,
                                            inverseDef.instRef, inverseInput.instRef, inverseCopy.isValid() ? inverseCopy : ref,
                                            copies[0].isValid() ? copies[0] : ref, copies[1].isValid() ? copies[1] : ref}))

@@ -301,6 +301,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the search for a consumer that can reuse its input register in place.
         inline constexpr uint32_t K_MAX_INPLACE_WINDOW = 32;
 
+        // [analysis-budget] Bound SSA inputs explored to find the late arm of a bitwise select.
+        inline constexpr uint32_t K_MAX_BITWISE_SELECT_PREDECESSORS = 24;
+
         // [analysis-budget] Bound recursive bit-origin tracing used to recognize byte swaps.
         inline constexpr uint32_t K_MAX_BSWAP_DEPTH = 10;
 

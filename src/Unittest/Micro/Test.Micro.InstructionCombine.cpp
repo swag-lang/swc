@@ -2971,6 +2971,52 @@ SWC_TEST_BEGIN(InstCombine_SharedAndInputs_PreservesValuesAndFlags)
 }
 SWC_TEST_END()
 
+// A late data arm benefits from the independent ANDs. A late mask still
+// benefits from computing the XOR of the two arms before applying the mask.
+SWC_TEST_BEGIN(InstCombine_BitwiseSelectKeepsLateDataArmParallel)
+{
+    constexpr MicroReg a       = MicroReg::virtualIntReg(1);
+    constexpr MicroReg b       = MicroReg::virtualIntReg(2);
+    constexpr MicroReg mask    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg late    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg inverse = MicroReg::virtualIntReg(5);
+    constexpr MicroReg left    = MicroReg::virtualIntReg(6);
+    constexpr MicroReg right   = MicroReg::virtualIntReg(7);
+    const CallConv&    conv    = CallConv::get(CallConvKind::Swag);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool lateMask : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            builder.emitLoadRegReg(a, conv.intArgRegs[0], bits);
+            builder.emitLoadRegReg(b, conv.intArgRegs[1], bits);
+            builder.emitLoadRegReg(mask, conv.intArgRegs[2], bits);
+            builder.emitLoadRegReg(late, lateMask ? a : b, bits);
+            builder.emitOpBinaryRegReg(late, lateMask ? b : mask, MicroOp::Add, bits);
+
+            const MicroReg chosenMask = lateMask ? late : mask;
+            builder.emitLoadRegReg(left, lateMask ? a : late, bits);
+            builder.emitOpBinaryRegReg(left, chosenMask, MicroOp::And, bits);
+            builder.emitLoadRegReg(inverse, chosenMask, bits);
+            builder.emitOpUnaryReg(inverse, MicroOp::BitwiseNot, bits);
+            builder.emitLoadRegReg(right, b, bits);
+            builder.emitOpBinaryRegReg(right, inverse, MicroOp::And, bits);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::Or, bits);
+            const MicroInstrRef select = builder.instructions().lastInstructionRef();
+            builder.emitLoadRegReg(conv.intReturn, left, bits);
+            builder.emitRet();
+
+            SWC_RESULT(runInstCombinePass(builder));
+            const MicroInstr* result = builder.instructions().ptr(select);
+            if (!result || result->op != MicroInstrOpcode::OpBinaryRegReg ||
+                result->ops(builder.operands())[3].microOp != (lateMask ? MicroOp::Xor : MicroOp::Or))
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(InstructionCombine_FoldsBooleanSelect)
 {
     for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})

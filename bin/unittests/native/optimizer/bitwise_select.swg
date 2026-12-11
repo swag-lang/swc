@@ -29,6 +29,21 @@ func reusedInverse(a, b, mask: u64)->u64
 #[Swag.NoInline]
 func differentMasks(a, b, mask: u64)->u64 => (a & mask) | (b & ~(mask << 1))
 
+#[Swag.NoInline, Swag.Safety(.Overflow, false)]
+func selectLateArm(a, b, mask: u32)->u32
+{
+    let mixed = Swag.rol(a + mask, 3) + b
+    return (mixed & mask) | (b & ~mask)
+}
+
+#[Swag.NoInline, Swag.Safety(.Overflow, false)]
+func selectLateMask(a, b, mask: u32)->u32
+{
+    let mixed = Swag.rol(mask + a, 3) + b
+    return (a & mixed) | (b & ~mixed)
+}
+
+#[Swag.Safety(.Overflow, false)]
 #test
 {
     Swag.require(differentMasks(0xFF, 0xFF, 1) == 0xFD)
@@ -47,6 +62,9 @@ func differentMasks(a, b, mask: u64)->u64 => (a & mask) | (b & ~(mask << 1))
                 let b32 = cast(u32, (b & 0xFFFFFFFF))
                 let m32 = cast(u32, (mask & 0xFFFFFFFF))
                 Swag.require(selectBits32(a32, b32, m32) == cast(u32, (expected & 0xFFFFFFFF)))
+                let mixed = Swag.rol(a32 + m32, 3) + b32
+                Swag.require(selectLateArm(a32, b32, m32) == b32 ^ ((mixed ^ b32) & m32))
+                Swag.require(selectLateMask(a32, b32, m32) == b32 ^ ((a32 ^ b32) & mixed))
                 Swag.require(reusedArm(a, b, mask) == (b & ~mask))
                 Swag.require(reusedInverse(a, b, mask) == (expected ^ ~mask))
                 Swag.require(differentMasks(a, b, mask) == ((a & mask) | (b & ~(mask << 1))))

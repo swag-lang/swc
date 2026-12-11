@@ -1548,6 +1548,11 @@ impl Panel
 
         var data: MediaInfoData
         data.addFigure(.Custom, cueCountText(track.cueCount()))
+        if track.discardedCueCount()
+        {
+            data.addText(texts().ui_SkippedCueRecords, Format.toString("%", track.discardedCueCount()))
+        }
+
         if .duration > 0
         {
             data.addFigure(.Duration, Viewer.durationText(.duration))

@@ -529,6 +529,8 @@ namespace
                 return "vec.shrv32";
             case MicroOp::VecShiftRightV64:
                 return "vec.shrv64";
+            case MicroOp::VecShiftRightEach64:
+                return "vec.shr_each64";
             case MicroOp::VecShiftRightAV16:
                 return "vec.sarv16";
             case MicroOp::VecShiftRightAV32:

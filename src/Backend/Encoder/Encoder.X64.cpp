@@ -709,6 +709,7 @@ namespace
         uint8_t map;
         uint8_t prefix;
         uint8_t opcode;
+        bool    wide = false;
     };
 
     // Opcode selection for the packed forms whose ModRM carries plain
@@ -854,6 +855,7 @@ namespace
             case MicroOp::VecShiftRightV16: return {VEX_MAP_0F, 0x66, 0xD1};
             case MicroOp::VecShiftRightV32: return {VEX_MAP_0F, 0x66, 0xD2};
             case MicroOp::VecShiftRightV64: return {VEX_MAP_0F, 0x66, 0xD3};
+            case MicroOp::VecShiftRightEach64: return {VEX_MAP_0F38, 0x66, 0x45, true};
 
             case MicroOp::VecShiftRightAV16: return {VEX_MAP_0F, 0x66, 0xE1};
             case MicroOp::VecShiftRightAV32: return {VEX_MAP_0F, 0x66, 0xE2};
@@ -3822,8 +3824,8 @@ void X64Encoder::encodeOpBinaryRegReg(MicroReg regDst, MicroReg regSrc, MicroOp 
         SWC_ASSERT(opBits >= MicroOpBits::B128 && regDst.isFloat() && regSrc.isFloat());
 
         const VecOpEncoding enc = vecOpEncoding(op);
-        SWC_ASSERT(enc.map == VEX_MAP_0F && enc.prefix == 0x66);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regDst), microRegToX64Reg(regSrc), false, false, opBits == MicroOpBits::B256);
+        SWC_ASSERT((enc.map == VEX_MAP_0F || op == MicroOp::VecShiftRightEach64) && enc.prefix == 0x66);
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regDst), microRegToX64Reg(regSrc), enc.wide, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, regDst, regSrc);
         return;
@@ -4442,7 +4444,7 @@ void X64Encoder::encodeOpBinaryRegRegReg(MicroReg regDst, MicroReg regSrc1, Micr
     {
         SWC_ASSERT(opBits >= MicroOpBits::B128);
         const VecOpEncoding enc = vecOpEncoding(op);
-        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), false, false, opBits == MicroOpBits::B256);
+        emitVex(store_, enc.prefix, enc.map, microRegToX64Reg(regDst), microRegToX64Reg(regSrc1), microRegToX64Reg(regSrc2), enc.wide, false, opBits == MicroOpBits::B256);
         emitCpuOp(store_, enc.opcode);
         emitModRm(store_, regDst, regSrc2);
         return;

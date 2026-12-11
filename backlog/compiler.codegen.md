@@ -315,6 +315,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   power-of-two magnitude. On arrays of 1,024 vectors, packed division and remainder by 8
   use 41–71% of scalar CPU time in 128 bits and 35–54% in 256 bits. A signed division by
   7 with the observed widening multiply-high sequence uses 141% and 145%, respectively.
+- Evidence: signed and unsigned 64-bit vectors support matching constant lane divisors with
+  power-of-two magnitudes. AVX2 shifts qwords independently, and the signed sequence keeps
+  truncation toward zero, the dividend's remainder sign, and wrapping at `Min / -1`. In
+  matched array and vector-XOR controls, quotient and remainder use 41–64% of scalar CPU
+  time at 128 bits and 31–60% at 256 bits. A scalar store immediately before an overlapping
+  vector load takes 3.2–8.5 times the explicitly unrolled scalar time. Loading the row and
+  replacing the lane with a register select before the store uses 45–95% of scalar CPU time.
 - Evidence: Pixel's RGBA8 source-over row reuses each runtime alpha divisor for three colors.
   Exact 24-bit reciprocals and one quotient correction use 77–87% of the previous f32 row's
   median CPU time across three alpha distributions. The packed path and scalar tail agree

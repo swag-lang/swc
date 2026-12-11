@@ -1,0 +1,239 @@
+#global public
+
+using Core, Core.Math
+
+// Deformation of render world instances: skinning joint matrices and morph target weights.
+//
+// Every deformed instance owns one range of a single array of four-float elements, so that the
+// deformation of a whole frame is one allocation that the renderer copies to the GPU at once and
+// that the vertex shader indexes: the joint matrices first, three elements per joint, then the
+// morph weights, four per element. A compute pass can later fill the same layout on the GPU.
+//
+// A joint matrix maps a vertex of the mesh, in bind space, to the space of the node that places
+// the instance, for row vectors; element `c` of a joint holds column `c` of that matrix, whose
+// last column is (0, 0, 0, 1). The node's own transform then applies as for any instance.
+impl RenderWorld
+{
+    // Elements per row of the deformation array as the renderer uploads it. The array is kept a
+    // whole number of rows long.
+    internal const DeformationRow = 1024_u32
+
+    // Sets the joint matrices that skin the instance `instance`, one per joint of its skin.
+    //
+    // `matrices` holds exactly the joint count the instance was added with; each maps bind space
+    // to the space of the instance, for row vectors. Only the instance's own range is written, so
+    // instances can be set from parallel jobs.
+    mtd setJointMatrices(instance: InstanceHandle, matrices: [..] const Matrix4x4)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        Swag.assert(matrices.count == .jointCounts[instance.slot], "one matrix per joint")
+        var element = .deformFirst[instance.slot]
+        for matrix in matrices
+        {
+            let m = matrix.m
+            .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
+            .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
+            .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
+            element += 3
+        }
+    }
+
+    // Sets the morph target weights of the instance `instance`.
+    //
+    // `weights` holds at most the weight count the instance was added with; missing weights are
+    // zero. Only the instance's own range is written.
+    mtd setMorphWeights(instance: InstanceHandle, weights: [..] const f32)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        let count = .weightCounts[instance.slot]
+        Swag.assert(weights.count <= count, "at most one weight per morph target")
+        let first  = .deformFirst[instance.slot] + .jointCounts[instance.slot] * 3
+        let values = cast([*] f32, ref .deformation[first])
+        for index in count
+        {
+            values[index] = index < weights.count ? weights[index] : 0
+        }
+    }
+
+    // Sets the box that holds the instance `instance` in its own space, before its transform.
+    //
+    // A deformed mesh leaves its rest box: whoever deforms it gives the box of the deformed
+    // vertices, or a larger one, so that culling never drops it while it is in view.
+    mtd setLocalBounds(instance: InstanceHandle, bounds: Bounds)
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        let slot = instance.slot
+        .localBoxes[slot] = WorldBox.from(bounds)
+        .boxes[slot]      = .localBoxes[slot].transformed(.transforms[slot])
+    }
+
+    // Returns the number of joint matrices of the instance `instance`.
+    mtd const jointCount(instance: InstanceHandle)->u32
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        return .jointCounts[instance.slot]
+    }
+
+    // Returns the number of morph weights of the instance `instance`.
+    mtd const morphWeightCount(instance: InstanceHandle)->u32
+    {
+        Swag.assert(.contains(instance), "the instance was removed")
+        return .weightCounts[instance.slot]
+    }
+}
+
+internal impl RenderWorld
+{
+    // Reports whether the instance in `slot` is skinned or morphed.
+    #[Swag.Inline]
+    mtd const isDeformed(slot: u64)->bool => .jointCounts[slot] != 0 or .weightCounts[slot] != 0
+
+    // Returns the element where the joint matrices of `slot` start, then the one of its weights.
+    mtd const deformationOf(slot: u64)->{joints: u32, weights: u32}
+    {
+        let first = .deformFirst[slot]
+        return {first, first + .jointCounts[slot] * 3}
+    }
+
+    // Gives `slot` a range of `jointCount` identity matrices and `weightCount` zero weights.
+    //
+    // A reused slot keeps its range when it is large enough; otherwise a new range is appended,
+    // and the old one stays unused until the world is cleared.
+    mtd reserveDeformation(slot: u32, jointCount, weightCount: u32)
+    {
+        .jointCounts[slot]  = jointCount
+        .weightCounts[slot] = weightCount
+        let needed = jointCount * 3 + (weightCount + 3) / 4
+        if not needed
+        {
+            return
+        }
+
+        if needed > .deformCapacity[slot]
+        {
+            let first = .deformation.count
+            let rows  = (first + needed + DeformationRow - 1) / DeformationRow
+            .deformation.resize(rows * DeformationRow)
+            .deformFirst[slot]    = cast(u32, first)
+            .deformCapacity[slot] = needed
+        }
+
+        var element = .deformFirst[slot]
+        for jointCount
+        {
+            .deformation[element]     = {1, 0, 0, 0}
+            .deformation[element + 1] = {0, 1, 0, 0}
+            .deformation[element + 2] = {0, 0, 1, 0}
+            element += 3
+        }
+
+        for index in (weightCount + 3) / 4
+        {
+            .deformation[element + index] = {}
+        }
+    }
+
+    // Returns the used elements of the deformation array, in whole rows.
+    mtd const deformationData()->[..] const Vector4 => .deformation.toSlice()
+}
+
+private impl RenderWorld
+{
+    // Records the box of the position offsets of every morph target of `mesh`.
+    mtd addTargetBoxes(mesh: Mesh)
+    {
+        .targetFirst.add(cast(u32, .targetBoxes.count))
+        let first = .targetBoxes.count
+        .targetBoxes.resize(first + mesh.targetCount())
+        for primitive in mesh.primitives
+        {
+            for target, index in primitive.targets
+            {
+                .targetBoxes[first + index].add(target.positionBounds())
+            }
+        }
+    }
+
+    // Sets the joint matrices, the weights and the box of every deformed extracted node from the
+    // node world transforms.
+    mtd deformNodes(scene: *const Scene)
+    {
+        for node in .deformedNodes
+        {
+            .deformNode(scene, node)
+        }
+    }
+
+    // Deforms the instance of node `index` as its scene and its joints stand.
+    //
+    // The box is conservative without reading vertices: the rest box of the mesh, grown by the
+    // weighted boxes of its target offsets, then for a skin the union of that box under every
+    // joint matrix. Each skinned vertex is a weighted mean of its images under its joints, so it
+    // lies within that union.
+    mtd deformNode(scene: *const Scene, index: u32)
+    {
+        let instance = .nodeInstances[index]
+        if not .contains(instance)
+        {
+            return
+        }
+
+        let slot    = instance.slot
+        let node    = ref scene.nodes[index]
+        let mesh    = node.mesh
+        let weights = scene.morphWeights(index)
+        .setMorphWeights(instance, weights)
+
+        let targets = .targetBoxes[.targetFirst[mesh] until .targetFirst[mesh + 1]]
+        let morphed = morphedBounds(.meshBoxes[mesh].toBounds(), targets, weights)
+        let jointCount = .jointCounts[slot]
+        if not jointCount
+        {
+            .setLocalBounds(instance, morphed)
+            return
+        }
+
+        // A joint matrix takes bind space to the joint's world, then back to the node's space.
+        let skin    = ref scene.skins[node.skin]
+        let inverse = .nodeWorlds[index].inverted()
+        var element = .deformFirst[slot]
+        var bounds: Bounds
+        for joint, position in skin.joints
+        {
+            let jointWorld = joint < .nodeWorlds.count ? .nodeWorlds[joint] : Matrix4x4.createIdentity()
+            let matrix     = skin.inverseBindMatrices[position].multiplied(jointWorld).multiplied(inverse)
+            let m          = matrix.m
+            .deformation[element]     = {m[0, 0], m[1, 0], m[2, 0], m[3, 0]}
+            .deformation[element + 1] = {m[0, 1], m[1, 1], m[2, 1], m[3, 1]}
+            .deformation[element + 2] = {m[0, 2], m[1, 2], m[2, 2], m[3, 2]}
+            element += 3
+            bounds.add(morphed.transformed(matrix))
+        }
+
+        .setLocalBounds(instance, bounds)
+    }
+}
+
+// Returns `base` grown by the offsets of morph targets whose position offsets fit in
+// `targets`, weighted by `weights`; a missing weight is zero.
+//
+// Each axis adds, per target, the smallest and largest weighted offset, so the result holds
+// every morphed vertex whatever the sign and size of the weights.
+internal func morphedBounds(base: Bounds, targets: [..] const Bounds, weights: [..] const f32)->Bounds
+{
+    if base.isEmpty()
+    {
+        return base
+    }
+
+    var result = base
+    for target, index in targets where index < weights.count and weights[index] != 0 and not target.isEmpty()
+    {
+        let low  = target.min * weights[index]
+        let high = target.max * weights[index]
+        result.min += {Math.min(low.x, high.x), Math.min(low.y, high.y), Math.min(low.z, high.z)}
+        result.max += {Math.max(low.x, high.x), Math.max(low.y, high.y), Math.max(low.z, high.z)}
+    }
+
+    return result
+}

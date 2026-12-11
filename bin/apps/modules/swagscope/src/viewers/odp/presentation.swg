@@ -198,17 +198,13 @@ private impl Reader
         let isPath = root.isElement("path")
         result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
-        let x      = Odf.canvasPoints(root.attribute("x") orelse "0pt")
-        let y      = Odf.canvasPoints(root.attribute("y") orelse "0pt")
-        let width  = Odf.canvasPoints(root.attribute("width") orelse "")
-        let height = Odf.canvasPoints(root.attribute("height") orelse "")
-        result.positioned = x.valid and
-                            y.valid and
-                            width.valid and
-                            height.valid and
-                            width.value > 0 and
-                            height.value > 0
-        result.bounds = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
+        let x           = Odf.canvasPoints(root.attribute("x") orelse "0pt")
+        let y           = Odf.canvasPoints(root.attribute("y") orelse "0pt")
+        let width       = Odf.canvasPoints(root.attribute("width") orelse "")
+        let height      = Odf.canvasPoints(root.attribute("height") orelse "")
+        let validBounds = x.valid and y.valid and width.valid and height.valid
+        result.positioned = validBounds and width.value > 0 and height.value > 0
+        result.bounds     = {cast(f32, x.value * 4 / 3), cast(f32, y.value * 4 / 3), cast(f32, width.value * 4 / 3), cast(f32, height.value * 4 / 3)}
         if root.isElement("line") or root.isElement("connector")
         {
             let straightConnector = root.isElement("line") or root.attribute("type") == "line"
@@ -272,16 +268,16 @@ private impl Reader
 
         let textStyle = .styles.typography.lookup(root.attribute("text-style-name") orelse "", .Paragraph)
         textStyle.applyRun(ref base)
-        result.fontSize    = base.size * 50
-        result.textColor   = base.color
-        result.fill        = paint.fillEnabled == .Off ? String{} : paint.fill
-        result.line        = paint.lineEnabled == .Off ? String{} : paint.line
-        result.lineWidth   = paint.lineWidth
-        result.inset       = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
-        result.centered    = paint.centered == .On
-        result.bottomed    = paint.bottomed == .On
-        result.textAlign   = paint.textAlign
-        result.unsupported = result.unsupported or paint.limited
+        result.fontSize  = base.size * 50
+        result.textColor = base.color
+        result.fill      = paint.fillEnabled == .Off ? String{} : paint.fill
+        result.line      = paint.lineEnabled == .Off ? String{} : paint.line
+        result.lineWidth = paint.lineWidth
+        result.inset     = {paint.inset[0], paint.inset[1], paint.inset[2], paint.inset[3]}
+        result.centered  = paint.centered == .On
+        result.bottomed  = paint.bottomed == .On
+        result.textAlign = paint.textAlign
+        var presetLine = false
         if root.isElement("custom-shape")
         {
             var kind:  String
@@ -290,8 +286,22 @@ private impl Reader
             {
                 if token.kind == .Start and token.isElement("enhanced-geometry")
                 {
-                    kind = token.attribute("type") orelse ""
+                    kind       = token.attribute("type") orelse ""
+                    presetLine = kind == "mso-spt32" and
+                                 token.attribute("viewBox") == "0 0 21600 21600" and
+                                 token.attribute("enhanced-path") == "M 0 0 L 21600 21600 N" and
+                                 (token.attribute("mirror-horizontal") orelse "false") == "false" and
+                                 (token.attribute("mirror-vertical") orelse "false") == "false"
                 }
+            }
+
+            if presetLine and not result.unsupported
+            {
+                // Straight presets can have a zero extent along one axis.
+                result.positioned = validBounds and
+                                    width.value >= 0 and
+                                    height.value >= 0 and
+                                    (width.value > 0 or height.value > 0)
             }
 
             result.round            = kind == "round-rectangle" or kind == "round-rect"
@@ -390,7 +400,9 @@ private impl Reader
 
             if kind != "rectangle" and
                kind != "rect" and
+               kind != "ooxml-rect" and
                kind != "flowchart-process" and
+               not presetLine and
                not result.round and
                not result.roundFull and
                not result.ellipse and
@@ -474,6 +486,8 @@ private impl Reader
             result.unsupported = true
         }
 
+        // A single straight segment has no vertex where a rounded join could change the stroke.
+        result.unsupported = result.unsupported or paint.limited or (paint.roundedJoin == .On and not presetLine)
         let automatic = .automaticTextColor(ref result, group)
         if result.textColor == "auto"
         {
@@ -486,6 +500,7 @@ private impl Reader
         result.unsupported = result.unsupported or text.limited
         var plainText = result.plainText
         plainText.trim()
+        result.unsupported = result.unsupported or (presetLine and not plainText.isEmpty())
         if result.unsupported and plainText.isEmpty()
         {
             result.html = texts().ui_ObjectOmitted
@@ -632,25 +647,32 @@ private impl Reader
             }
         }
 
-        if isPath and not result.unsupported
+        if (isPath or (presetLine and result.line.count)) and not result.unsupported
         {
             if not .textPreview and result.positioned and plainText.isEmpty()
             {
                 let imageDescription = description.isEmpty() ? Pptx.texts().ui_ImageDescription : description.toString()
-                let rule  = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
-                let image = drawPathImage(root.attribute("svg:d") orelse "",
-                                          root.attribute("svg:viewBox") orelse "",
-                                          result.bounds,
-                                          result.fill.toString(),
-                                          result.line.toString(),
-                                          rule,
-                                          result.lineWidth,
-                                          imageDescription)
+                let rule             = root.attribute("svg:fill-rule") orelse paint.pathRule.toString()
+                let commands         = presetLine ? "M 0 0 L 1 1" : root.attribute("svg:d") orelse ""
+                let viewBox          = presetLine ? "0 0 1 1" : root.attribute("svg:viewBox") orelse ""
+                let image            = drawPathImage(commands,
+                                                     viewBox,
+                                                     result.bounds,
+                                                     presetLine ? "" : result.fill.toString(),
+                                                     result.line.toString(),
+                                                     rule,
+                                                     result.lineWidth,
+                                                     imageDescription)
                 if image.html.count
                 {
                     result.picture     = true
                     result.html        = image.html
                     result.pathPadding = image.padding
+                    if presetLine
+                    {
+                        result.html.replace("style=\"max-width", "style=\"display:block;max-width")
+                    }
+
                     result.fill.clear()
                     result.line.clear()
                 }
@@ -1111,6 +1133,7 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                 page.simplified = page.simplified or
                                   pageGeometryLimited or
                                   paint.limited or
+                                  paint.roundedJoin == .On or
                                   (masterName.count > 0 and not master)
 
                 page.title = pageTitle.isEmpty() ? Format.toString(Pptx.texts().ui_Page, result.slides.count + 1) : pageTitle
@@ -1362,7 +1385,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 }
 
                 reader.preserveFittedCanvas(ref page, knownPageSize)
-                page.simplified = page.simplified or paint.limited
+                page.simplified = page.simplified or paint.limited or paint.roundedJoin == .On
                 if not masterName.isEmpty()
                 {
                     let master = styles.masters.tryFind(masterName)

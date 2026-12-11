@@ -118,9 +118,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
   run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly
   pressure call-carried values and have no implicit RAX/RDX multiplication in the sampled code.
-- Next: repeat the residual comparison in the original Windows ABI and inspect call-carried
-  interval choices. Check the promoted string's implicit multiply separately. Preserve the full
-  register pool and packed promotion while correcting local allocation costs.
+- Evidence: in the Windows Video DLL, keeping the full pool reduces static frame operands
+  from 46 to 43 in CABAC and from 54 to 47 in CAVLC. It keeps the CAVLC scale pointer in R15
+  across two calls. The two builds decode both streams to the Linux reference bytes under
+  Wine. Seven native timing pairs per stream vary too much to distinguish the builds.
+- Next: retain the full pool and check targeted call-carried intervals separately from the
+  promoted string's implicit multiply. Preserve packed promotion when adjusting local costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far
@@ -218,6 +221,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   calls in native and JIT ELF output. The native run with AVX-512 masked passes using four
   128-bit copies. A separate guarded encoder proof passes every dword mask, overlap and both
   guard-page edges with a private ZMM and opmask.
+- Evidence: the Pixel alpha-conversion scan uses AVX2 and a bounded overlapping tail.
+  On four opaque inputs `Image.convertAlphaTo` uses 53–57% of the XMM control's CPU time,
+  with identical output. Non-opaque controls overlap the repeated baseline. This supplies
+  the working AVX2 comparison for the guarded ZMM predicate leaf.
 - Next: select a measured consumer for the guarded leaf. Keep ordinary copies, default
   initialization, spills and cross-module calls on the baseline until typed residency has
   explicit feature and lifetime rules.
@@ -263,6 +270,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   power-of-two magnitude. On arrays of 1,024 vectors, packed division and remainder by 8
   use 41–71% of scalar CPU time in 128 bits and 35–54% in 256 bits. A signed division by
   7 with the observed widening multiply-high sequence uses 141% and 145%, respectively.
+- Evidence: Pixel's RGBA8 source-over row reuses each runtime alpha divisor for three colors.
+  Exact 24-bit reciprocals and one quotient correction use 77–87% of the previous f32 row's
+  median CPU time across three alpha distributions. The packed path and scalar tail agree
+  across all alpha pairs and exact half-byte ties. A general prepared word/dword control
+  uses 39–86% of scalar CPU time for two uses and 27–71% for three, including preparation.
 - Next: define runtime per-lane and general 64-bit division, with explicit fallbacks where
   a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
@@ -397,6 +409,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   before a refill. On the 12-picture Main prefix, residual coding executes 2.04% fewer
   instructions. Whole-decode instructions fall 0.47% and data reads fall 1.69%. Both 90-picture
   streams and the transform-skip fixture match FFmpeg.
+- Evidence: the residual decoder reuses the significance mask left by the greater-than-one
+  loop. Over the CABAC control, this removes another 5.76 million instructions on the Main
+  prefix, or 1.06% in `residualCoding` and 0.20% overall. The full planes remain byte-exact.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

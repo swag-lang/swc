@@ -8,23 +8,23 @@ private func allPackedAlphaOpaque(pixels: [*] const u32, count: u64)->bool
         return false
     }
 
-    const Alpha = splat(0xFF000000_u32)
+    const Alpha = splatWide(0xFF000000_u32)
     var index: u64
-    while count - index >= 4
+    while count - index >= 8
     {
-        if not allTrue((load(pixels + index) & Alpha) == Alpha)
+        if not allTrue((loadWide(pixels + index) & Alpha) == Alpha)
         {
             return false
         }
 
-        index += 4
+        index += 8
     }
 
-    for i in index until count where pixels[i] >> 24 != 255
+    // The caller supplies at least eight pixels, so this rereads only valid lanes.
+    if index != count and not allTrue((loadWide(pixels + count - 8) & Alpha) == Alpha)
     {
         return false
     }
-
     return true
 }
 

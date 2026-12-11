@@ -594,18 +594,19 @@ private impl Panel
         return true
     }
 
-    mtd isLoading()->bool
+    mtd isLoading()->bool => .load.isPending() or .extract.started or .embedded.isLoading()
+
+    mtd needsLoadingOverlay()->bool
     {
-        let listing = .load.isPending()
-        let reading = .extract.started or .embedded.isLoading()
+        // The host checks whether it can reveal the reader before it polls ongoing work.
         if .openingPage and
-           not listing and
-           (not reading or (shownPicture(me)?.hasPicture() orelse false))
+           not .load.isPending() and
+           (not .isLoading() or (shownPicture(me)?.hasPicture() orelse false))
         {
             .openingPage = false
         }
 
-        return listing or reading
+        return .openingPage
     }
 
     mtd loadingProgress()->Viewer.LoadingProgress
@@ -727,7 +728,7 @@ func createViewer(host: Viewer.Host)
     with var lifecycle: Viewer.LifecycleApi
     {
         .isLoading           = func|view|()->bool => view.isLoading()
-        .needsLoadingOverlay = func|view|()->bool => view.openingPage
+        .needsLoadingOverlay = func|view|()->bool => view.needsLoadingOverlay()
         .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.loadingProgress()
         .retire              = func|view|()->bool => view.retire()
     }

@@ -1371,6 +1371,26 @@ impl Panel
             data.add(.Author, .facts.author)
         }
 
+        let metadata = .pdfView.metadata()
+        let created  = pdfDateText(metadata.creationDate)
+        let saved    = pdfDateText(metadata.modificationDate)
+        let labels   = texts()
+        let readings = [
+            {label: labels.ui_Subject,     value: metadata.subject.toString()},
+            {label: labels.ui_Keywords,    value: metadata.keywords.toString()},
+            {label: labels.ui_Creator,     value: metadata.creator.toString()},
+            {label: labels.ui_Producer,    value: metadata.producer.toString()},
+            {label: labels.ui_Created,     value: created.toString()},
+            {label: labels.ui_LastSaved,   value: saved.toString()}]
+        for reading in readings
+        {
+            let value = Latin1.trim(reading.value)
+            if value.count
+            {
+                data.addText(reading.label, value)
+            }
+        }
+
         if .bookmarks.count
         {
             data.add(.Bookmarks, Format.toString("%", .bookmarks.count))
@@ -1391,6 +1411,59 @@ impl Panel
 
 // PDF boxes use lower-left and upper-right user-space coordinates.
 private func pageBoxText(box: Math.Rectangle)->String => Format.toString("[% % % %]", box.x, box.y, box.right(), box.bottom())
+
+// Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
+private func pdfDateText(value: string)->String
+{
+    let source = Latin1.trim(value)
+    let date   = Utf8.startsWith(source, "D:") ? source[2 until] : source
+    var digits = 0_u64
+    while digits < date.count and Latin1.isDigit(date[digits])
+    {
+        digits += 1
+    }
+    if digits < 4 or digits > 14 or digits % 2 != 0
+    {
+        return String.from(source)
+    }
+
+    const Separators = ["-", "-", " ", ":", ":"]
+    var result = String.from(date[0 until 4])
+    for component in (digits - 4) / 2
+    {
+        let start = 4 + component * 2
+        result += Separators[component]
+        result += date[start until start + 2]
+    }
+
+    let offset = date[digits until]
+    if not offset.count
+    {
+        return result
+    }
+    if offset == "Z"
+    {
+        result += " UTC"
+        return result
+    }
+    if offset.count < 3 or (offset[0] != '+' and offset[0] != '-') or
+       not Latin1.isDigit(offset[1]) or not Latin1.isDigit(offset[2])
+    {
+        return String.from(source)
+    }
+    if offset.count == 3
+    {
+        return Format.toString("% %", result, offset)
+    }
+    if (offset.count != 6 and offset.count != 7) or offset[3] != '\'' or
+       not Latin1.isDigit(offset[4]) or not Latin1.isDigit(offset[5]) or
+       (offset.count == 7 and offset[6] != '\'')
+    {
+        return String.from(source)
+    }
+
+    return Format.toString("% %:%", result, offset[0 until 3], offset[4 until 6])
+}
 
 func createViewer(host: Viewer.Host)
 {

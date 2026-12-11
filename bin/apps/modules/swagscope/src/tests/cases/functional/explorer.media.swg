@@ -160,7 +160,7 @@ using Core, Gui, Pixel, Audio
     let explorer = unwrap window.explorer
     completeExplorer(ref host, explorer)
     var selected = Swag.U64.Max
-    for ref entry, index in explorer.entries where entry.name == "mp4/glint-aac-mjpeg.mp4"
+    for ref entry, index in explorer.entries where entry.name == "glint-aac-mjpeg.mp4"
     {
         selected = index
         entry.movie.title    = "Glint"

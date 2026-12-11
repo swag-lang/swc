@@ -68,6 +68,7 @@ enum GraphResourceKind
 {
     Target
     Buffer
+    Texture     // A texture of the caller, declared with [[RenderGraph.importTexture]].
 }
 
 // One resource declared for the frame.
@@ -78,6 +79,7 @@ struct GraphResourceEntry
     desc:        TargetDesc           // Description of a transient target.
     physical:    TargetHandle         // Target used this frame: the imported one, or one of the pool.
     buffer:      BufferHandle         // Imported buffer.
+    texture:     TextureHandle        // Texture declared with `importTexture`.
     imported:    bool                 // Whether the resource belongs to the caller and outlives the frame.
     written:     bool                 // Whether a pass declared so far writes it.
     needed:      bool                 // Whether a live pass, or the caller, uses its content.
@@ -235,6 +237,18 @@ impl RenderGraph
         return {cast(u32, .resources.count)}
     }
 
+    // Declares a renderable texture of the caller that passes draw into and read.
+    //
+    // Unlike an imported target, the texture is not a result of the frame: a pass that writes it
+    // runs only when a later live pass reads it, and its content does not outlive the frame. It
+    // is how a pass hands a mip-chained texture, such as the copy of the opaque scene that
+    // transmission refracts, to the passes after it.
+    mtd importTexture(name: string, texture: TextureHandle)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, kind: .Texture, texture: texture})
+        return {cast(u32, .resources.count)}
+    }
+
     // Declares a target that lives within the frame, created or reused by the graph.
     mtd createTarget(name: string, desc: TargetDesc)->GraphResource
     {
@@ -289,6 +303,9 @@ impl RenderGraph
 
     // Returns the buffer of `resource`.
     mtd const buffer(resource: GraphResource)->BufferHandle => .resources[resource.id - 1].buffer
+
+    // Returns the texture of a resource declared with [[RenderGraph.importTexture]].
+    mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
     // Reports whether the pass `pass` ran in the last execution.
     mtd const isLive(pass: GraphPass)->bool => .passes[pass.id - 1].live
@@ -428,7 +445,7 @@ private impl RenderGraph
             {
                 let access   = .accesses[i]
                 let resource = ref .resources[access.resource]
-                if resource.imported or resource.physical.isValid()
+                if resource.imported or resource.kind != .Target or resource.physical.isValid()
                 {
                     continue
                 }
@@ -482,6 +499,11 @@ private impl RenderGraph
             return Barrier.ofBuffer(resource.buffer, before, after)
         }
 
+        if resource.kind == .Texture
+        {
+            return Barrier.ofTexture(resource.texture, before, after)
+        }
+
         return Barrier.ofTarget(resource.physical, aspect, before, after)
     }
 
@@ -513,7 +535,8 @@ private impl RenderGraph
                 .transition(resource, .Color, need.main, shaderState ? stages : .All, pass)
             }
 
-            if need.usesDepth
+            // Only a target has a depth image; a texture drawn into has its color image alone.
+            if need.usesDepth and resource.kind == .Target
             {
                 .transition(resource, .Depth, need.depth, .All, pass)
             }

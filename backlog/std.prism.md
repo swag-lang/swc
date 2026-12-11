@@ -160,18 +160,24 @@ modern engine that the first slice must not prevent; they are not part of that s
   GPU, and the CPU frame cost does not grow with object count.
 - Related: std.prism.009, std.prism.010
 
-### std.prism.013 — Draw alpha modes and vertex colors
+### std.prism.013 — Draw alpha modes and vertex colors (done)
 
 - Evidence: the importer fills `Prism.Material.alphaMode` and `alphaCutoff` and
-  `Prism.Primitive.colors` (`COLOR_0`, linear RGBA), but `Prism.Renderer` draws every primitive
-  opaque and ignores vertex colors, so masked foliage, glass and vertex-painted models render
+  `Prism.Primitive.colors` (`COLOR_0`, linear RGBA), but `Prism.Renderer` drew every primitive
+  opaque and ignored vertex colors, so masked foliage, glass and vertex-painted models rendered
   wrong.
-- Next: discard masked fragments below the cutoff in `renderer/shaders/forward.frag`, multiply
-  the base color by the vertex color, and draw blended primitives after the opaque ones, sorted
-  back to front, through a pipeline with blending added to the device contract.
-- Done when: a fixture with an opaque, a masked and a blended primitive and one with vertex
-  colors render with the expected coverage and colors in an OpenGL integration test.
-- Related: std.prism.006, std.prism.009
+- Outcome: the frame follows std.prism.028. Opaque and masked surfaces lay depth in a prepass
+  (`DepthPrepass` in `src/renderer/forwardpass.swg`) and shade at equal depth without writing it;
+  a mask resolves coverage in the prepass, through alpha to coverage when the scene color is
+  multisampled and by discarding below the cutoff otherwise. Blended and transmissive surfaces
+  shade after them in `TransparentPass` (`src/renderer/transparentpass.swg`) with premultiplied
+  blending, sorted back to front by the distance of their bounds' centers; sorting and composite
+  stay separate so that order-independent transparency can replace the sort later. Vertex colors
+  multiply the base color. `Prism.PipelineDesc` gained `depthCompare`, `colorWrite` and
+  `alphaToCoverage` for this. Recording tests check the pass routing, pipeline states and order;
+  OpenGL tests check the cutoff with one and four samples, blending, and vertex colors.
+  `AlphaBlendModeTest` and `VertexColorTest` match their reference images.
+- Related: std.prism.006, std.prism.009, std.prism.028
 
 ### std.prism.014 — Record draw commands in parallel
 
@@ -213,6 +219,21 @@ modern engine that the first slice must not prevent; they are not part of that s
   thread that changes it and the renderer, and the extract cost grows with the number of changed
   objects, not the scene size.
 - Related: std.prism.009, std.prism.012, std.prism.014, std.prism.024
+
+### std.prism.016 — Honor glTF samplers (done)
+
+- Evidence: the device contract has sampler states (`Prism.IDevice.createSampler`,
+  `Prism.SamplerDesc`, a sampler bound beside each texture by `Prism.CommandList.setTexture`),
+  and the importer reads every glTF sampler into `Prism.Scene.samplers` and pairs each texture
+  with one. The renderer bound no sampler, so the "texture clamp" and "texture mirror" rows of
+  `TextureSettingsTest` showed red crosses.
+- Outcome: `Prism.Renderer.upload` creates one device sampler per scene sampler, and a material
+  binds each texture with the sampler of its glTF texture; textures without one use the glTF
+  defaults (repeat, trilinear). Trilinear samplers also filter anisotropically up to 16, as
+  reference viewers do. Every uploaded texture has its full mip chain. A recording test checks
+  the clamped, mirrored and nearest samplers a material binds, and every row of
+  `TextureSettingsTest` renders a green check.
+- Related: std.prism.013
 
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
@@ -268,10 +289,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   streaming tier fails at import for every compressed variant.
   This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
   mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
-- Evidence: since then the renderer binds each texture's glTF sampler, reads the texture
-  coordinate set the material names (`TEXCOORD_0` or `TEXCOORD_1`) and applies
-  `KHR_texture_transform` in the forward shader. The TextureSettingsTest rows now all show green
-  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest goes from FLIP 0.129 to 0.107 and SSIM 0.944
+- Evidence: a run measured before the Sample Viewer material model landed, once the renderer
+  bound each texture's glTF sampler, read the texture coordinate set the material names and
+  applied `KHR_texture_transform`. The TextureSettingsTest rows all showed green
+  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest went from FLIP 0.129 to 0.107 and SSIM 0.944
   to 0.982; what remains in both is lighting (std.prism.019). Lantern/glTF-Quantized, whose
   texture coordinates go through texture transforms, goes from 27.3 to 35.2 dB PSNR. The render
   world places every `EXT_mesh_gpu_instancing` instance: SimpleInstancing goes from FLIP 0.144 and
@@ -296,20 +317,14 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.019 — Shade like the reference glTF renderers
 
-- Evidence: the forward shader lights a surface with one key light and a sky and ground
-  hemisphere. The Compare*
-  conformance scenes of the corpus look flat next to their reference images. The image-based
-  lighting it needs exists beside it in `src/lighting/`: `Prism.EnvironmentBaker` turns an
-  equirectangular radiance image (Radiance `.hdr` and OpenEXR already decode to float
-  `Pixel.Image`) into a `Prism.Environment` on the GPU through the device contract, with no compute
-  shader: a radiance cube with its mips, a GGX-prefiltered specular cube (filtered importance
-  sampling, one level per roughness, the Sample Viewer's defaults of 256 texels, 16-texel last
-  level and 1024 samples), and the split-sum BRDF table in RG16F. `Prism.Environment.glslSource`
-  holds the Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with
-  Fdez-Aguera multiple-scattering compensation, and their metallic-roughness composition;
-  `Prism.EnvironmentBaker.bind` binds an environment to a pipeline that includes it. The
-  `record*` passes take any radiance cube, so a reflection or lighting probe that draws its own
-  cube prefilters it with the same code inside a frame.
+- Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere,
+  and the Compare* conformance scenes looked flat next to their reference images. The
+  image-based lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an
+  equirectangular radiance image into a `Prism.Environment` through the device contract, with no
+  compute shader: a radiance cube with its mips, a GGX-prefiltered specular cube (the Sample
+  Viewer's defaults of 256 texels, 16-texel last level and 1024 samples), and the split-sum BRDF
+  table. `Prism.Environment.glslSource` holds the Sample Viewer's `getDiffuseLight`,
+  `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera multiple-scattering compensation.
 - Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with
   the clamped cosine over pi) in a 9 by 1 float texture, not the Sample Viewer's Lambertian cube.
   Irradiance is low-frequency, so L2 harmonics keep its average error near one percent
@@ -317,60 +332,100 @@ modern engine that the first slice must not prevent; they are not part of that s
   thousands of lighting probes (std.prism.023) share the representation and its GPU projection,
   where a cube per probe would not fit. Very directional environments (an unclipped sun) can ring
   negative; the shader clamps at zero.
+- Decision: with no environment given, the renderer bakes a procedural neutral studio
+  (`Prism.Environment.studioImage`: a gray cyclorama brighter toward the zenith over a darker
+  floor, a key, a fill and a top soft box), so materials read correctly without an HDR file and
+  without shipping one. `Prism.Renderer.setEnvironment` bakes a caller's HDR instead; the last
+  few baked environments stay cached, keyed by a hash of the image and the options, so switching
+  back bakes nothing. `Prism.RenderSettings` adds the environment's intensity and rotation, an
+  optional headlight, and `background`, which draws the environment's radiance behind the scene
+  instead of the clear color.
 - Progress: frames render in linear HDR. The forward pass writes pre-exposed radiance into a
   multisampled RGBA16F scene color; the output pass resolves it, applies the tone mapper of
   `Prism.RenderSettings` (the Khronos PBR Neutral reference by default, the Sample Viewer's ACES
   Hill fit, or a plain clamp), encodes sRGB exactly, and composites over the display background
   by coverage. `Prism.Exposure` derives its scale from EV100 or from aperture, shutter time and
-  ISO (saturation-based sensitivity, as Frostbite and Filament); a scale of one suits the current
-  relative light units. An OpenGL test checks the output against the reference formulas.
-  On llvmpipe at 1280 by 720 (best of three, loaded sandbox), the heavy scenes cost what they
-  did with the old direct path (Sponza 269 against 256 ms, ABeautifulGame 655 against 643 ms),
-  while DamagedHelmet pays a fixed resolve and output pass (121 against 51 ms, noisy). Four-sample
-  MSAA of the float target dominates there: with one sample Sponza takes 107 ms and
-  ABeautifulGame 258 ms.
-- Next: have the forward pass include `Environment.glslSource`, bind an environment on the units
-  after the material maps (the slot is documented in `src/renderer/forwardpass.swg`) and replace
-  the hemisphere term by `iblMetallicRoughness` times occlusion; draw the radiance cube as the
-  background. Add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights
-  (or a custom resolve) so bright edges do not alias, which a box resolve of HDR values does.
-  Then: the Charlie sheen table and prefiltered cube for KHR_materials_sheen
-  (std.prism.020), extracting the sun of an HDR environment into a directional light instead of
-  clamping radiance beyond the 16-bit float range, deringing the harmonics, and caching baked
-  environments on disk (KTX2 with float cubes) so they are not baked on every load.
+  ISO. Surfaces are lit by the bound environment through the material functions of
+  `src/renderer/shaders/material.glsl` (std.prism.020), times occlusion; the hemisphere is gone.
+  An OpenGL white furnace test checks that a white dielectric and a smooth white metal under a
+  uniform environment reflect what an unlit white surface shows. Side by side with the reference
+  screenshots, `DamagedHelmet`, `FlightHelmet`, `MetalRoughSpheres` and the Compare* scenes read
+  as the same materials; remaining differences come from the reference environment, which is not
+  in the corpus, and from the camera framing of the benchmark.
+- Cost: on llvmpipe at 1280 by 720, interleaved with the previous build on a loaded sandbox
+  (best of three frames), DamagedHelmet takes about 2.5 times the hemisphere shader (220 to 285
+  against 88 to 109 ms); 16x anisotropic filtering is most of the gap on a CPU rasterizer (1.8
+  times without it), and the rest is the image-based lighting and the depth prepass. Sponza moved
+  within the noise (283 against 266 ms in the quieter run). On a GPU anisotropy is close to
+  free; the numbers are recorded to compare later changes, not to tune for llvmpipe.
+- Next: add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights (or a
+  custom resolve) so bright edges do not alias, which a box resolve of HDR values does. Extract
+  the sun of an HDR environment into a directional light instead of clamping radiance beyond the
+  16-bit float range, dering the harmonics, and cache baked environments on disk (KTX2 with float
+  cubes) so they are not baked on every load. Score the Compare* and assets tiers against the
+  Sample Viewer under its own environment once std.prism.018 can render it.
 - Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
   environment within an agreed FLIP score.
-- Related: std.prism.018, std.prism.020, std.prism.023
+- Related: std.prism.018, std.prism.020, std.prism.023, std.prism.028
 
 ### std.prism.020 — Support every ratified glTF material extension
 
 - Evidence: `Prism.Material` carries the parameters and textures of every ratified material
-  extension (emissive strength, IOR, specular, clearcoat, sheen, transmission, volume,
-  iridescence, anisotropy, dispersion, diffuse transmission, unlit) and the importer fills them,
-  with `KHR_texture_transform` and `KHR_materials_variants`. Textures are a fixed table of
-  `Prism.TextureRef` indexed by `Prism.TextureSlot`, each with its coordinate set and transform;
-  parameters are one block per feature; `Material.features()` and `Material.textureMask()` give
-  the bits a shader permutation and a GPU material record are built from. The renderer still draws
-  only the metallic-roughness core, so the materials tier renders as plain surfaces.
-- Next: pack materials into a GPU material buffer from those blocks, select shader permutations
-  from `features()` and `textureMask()` through std.prism.021, honor each texture reference's
-  coordinate set and transform, and draw transmission and volume with a refraction pass over the
-  opaque scene.
+  extension and the importer fills them, with `KHR_texture_transform` and
+  `KHR_materials_variants`; `Material.features()` and `Material.textureMask()` give the bits a
+  shader permutation is built from. The renderer drew only the metallic-roughness core.
+- Decision: material evaluation is a set of GLSL functions that do not depend on the pass
+  (`src/renderer/shaders/material.glsl`): `evaluateMaterial` turns interpolated surface
+  attributes into a `MaterialInfo`, and `shadeEnvironment`, `shadeLight` and `shadeEmission`
+  turn it into radiance, after the glTF Sample Viewer's formulas and in its layer order. The
+  opaque, transparent and any later pass (a visibility buffer resolve, std.prism.028) call the
+  same functions. Material parameters are one std140 record per material in a material table
+  (`MaterialRecord` in `src/renderer/forwardpass.swg`), indexed per draw, with each texture's
+  coordinate set and transform rows; it is laid out to become a storage buffer read by index when
+  the Vulkan backend arrives. Blocks and samplers carry explicit set and binding numbers in a GLSL
+  4.50 form (`src/renderer/shaders/prelude.glsl`) that a 3.30 prelude maps to names.
+- Progress: the forward shaders read texture coordinate sets 0 to 3 with `KHR_texture_transform`,
+  `COLOR_0`, the three alpha modes, double-sided lighting, emissive strength and unlit, then
+  clearcoat, specular, IOR, sheen (the Charlie sheen table in the BRDF table's blue and alpha
+  channels and a Charlie-prefiltered sheen cube baked by `Prism.EnvironmentBaker`), iridescence,
+  anisotropy, transmission, volume, diffuse transmission and dispersion, each a shader feature bit
+  (std.prism.021). Transmission samples a copy of the opaque scene color with its mip chain,
+  made by a declared render graph pass after the opaque passes, at a level chosen from roughness
+  and IOR; transmissive surfaces draw in the transparent pass after it. Side by side with the
+  reference screenshots, `CompareClearcoat`, `CompareSheen`, `CompareIridescence`,
+  `CompareAnisotropy`, `CompareTransmission`, `CompareVolume`, `TransmissionTest`,
+  `DragonAttenuation`, `SheenChair`, `ClearCoatCarPaint`, `IridescenceLamp`,
+  `DiffuseTransmissionPlant`, `EmissiveStrengthTest`, `MultiUVTest` and `TextureSettingsTest`
+  show each effect. An OpenGL test checks a texture transform and a second coordinate set.
+- Next: punctual lights through the same `shadeLight` (std.prism.022 owns the light loop);
+  `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
+  instead of the authored factor alone; bloom for emissive strengths above the display range.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
-- Related: std.prism.013, std.prism.019, std.prism.021
+- Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
 ### std.prism.021 — Compile shaders and pipeline states without hitches
 
-- Evidence: the renderer compiles one GLSL program per pipeline at creation, on the device thread.
-  A material model with extensions, skinning, morphing and alpha modes needs many permutations,
-  and compiling them on first use stalls a frame.
-- Next: describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and DXIL from
-  it. Key pipeline state objects by their full state, compile them on worker jobs ahead of use
-  (from the material set of a loaded scene), keep a persistent on-disk cache, and draw with a
-  fallback until a permutation is ready.
+- Evidence: the renderer compiles one GLSL program per pipeline on the device thread. A material
+  model with extensions, skinning, morphing and alpha modes needs many permutations, and
+  compiling them on first use stalls a frame.
+- Progress: a pipeline is named by a 64-bit `ShaderKey` (`src/renderer/pipelinecache.swg`): the
+  texture slots a material reads, its feature bits, alpha mode, the primitive's vertex streams,
+  double-sidedness, mirroring, the pass and multisampling. Material factors are not in the key;
+  they come from the material table. The depth prepass keeps only the bits that decide coverage,
+  so every opaque material shares a few depth pipelines. `PipelineCache` compiles a key the first
+  time it is met and keeps it for the life of the renderer, and `Prism.Renderer.upload` warms it
+  with the permutations of the scene's materials, so frames of a loaded scene compile only the
+  mirrored variants they meet. A recording test checks that materials differing only in factors
+  share one pipeline and that later frames compile nothing.
+- Next: move compilation to jobs of the frame task graph. `find` stays the only call on the
+  frame path; a miss queues the key to a compile job and draws with the fallback of the same pass
+  and alpha mode (the plain metallic-roughness permutation), and the job publishes the pipeline
+  for a later frame. Describe shaders once in a backend-neutral form and generate GLSL, SPIR-V and
+  DXIL from it; keep SPIR-V binaries in a persistent on-disk cache keyed by `ShaderKey` and the
+  compiler identity.
 - Done when: opening every showcase scene compiles nothing on the frame path, and a second run
   loads every pipeline from the cache.
-- Related: std.prism.010, std.prism.011, std.prism.020
+- Related: std.prism.010, std.prism.011, std.prism.020, std.prism.028
 
 ### std.prism.022 — Cast shadows from every light
 

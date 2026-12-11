@@ -69,6 +69,7 @@ struct RecordingDevice
     contents:       Array!{Array!{u8}}            // Bytes of each buffer, at index id - 1.
     targetDescs:    Array!{Prism.TargetDesc}      // Description of each target, at index id - 1.
     samplers:       Array!{Prism.SamplerDesc}     // Every created sampler, in creation order.
+    samplerIds:     Array!{u32}                   // Id of each created sampler, indexed like `samplers`.
     writes:         Array!{Prism.TextureView}     // Every texture view written, in order.
     targetsCreated: u32                           // Number of targets created.
     bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
@@ -104,14 +105,18 @@ struct RecordedBatch
 // One pipeline created by a [[RecordingDevice]].
 struct RecordedPipeline
 {
-    id:         u32                 // Id of its handle.
-    cullMode:   Prism.CullMode      // Faces it discards.
-    frontFace:  Prism.FrontFace     // Winding of its front faces.
-    depthTest:  bool                // Whether it tests depth.
-    depthWrite: bool                // Whether it writes depth.
-    blend:      Prism.BlendMode     // How it combines colors with the target.
-    compute:    bool                // Whether it is a compute pipeline.
-    slots:      Array!{RecordedSlot}    // Where it reads descriptor indices.
+    id:              u32                     // Id of its handle.
+    cullMode:        Prism.CullMode          // Faces it discards.
+    frontFace:       Prism.FrontFace         // Winding of its front faces.
+    depthTest:       bool                    // Whether it tests depth.
+    depthWrite:      bool                    // Whether it writes depth.
+    blend:           Prism.BlendMode         // How it combines colors with the target.
+    depthCompare:    Prism.CompareOp         // Depth test it applies.
+    colorWrite:      bool                    // Whether it writes color.
+    alphaToCoverage: bool                    // Whether alpha selects the covered samples.
+    fragment:        String                  // Source of its fragment stage.
+    compute:         bool                    // Whether it is a compute pipeline.
+    slots:           Array!{RecordedSlot}    // Where it reads descriptor indices.
 }
 
 // Where a pipeline of a [[RecordingDevice]] reads one descriptor index.
@@ -432,6 +437,41 @@ impl RecordingDevice
         Swag.require(false, "no pass draws into a target of this format")
         return {}
     }
+    // Returns the passes of the last frame: every submission from the last pass that clears a
+    // 16-bit float target, the depth prepass of the renderer.
+    mtd const framePasses()->Array!{RecordedSubmission}
+    {
+        var first = .submissions.count
+        while first > 0
+        {
+            first -= 1
+            let begin = .submissions[first].commands[0]
+            if begin.kind == .BeginPass and not begin.keep and .targetDescs[begin.target.id - 1].format == .Rgba16Float
+            {
+                break
+            }
+        }
+
+        var result: #returntype
+        for index in first until .submissions.count
+        {
+            result.add(.submissions[index])
+        }
+
+        return result
+    }
+
+    // Returns the description of the sampler named by `id`.
+    mtd const sampler(id: u32)->Prism.SamplerDesc
+    {
+        for samplerId, index in .samplerIds where samplerId == id
+        {
+            return .samplers[index]
+        }
+
+        Swag.require(false, "no sampler has this id")
+        return {}
+    }
 
     // Returns the pipeline named by `id`.
     mtd const pipeline(id: u32)->RecordedPipeline
@@ -723,7 +763,9 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(desc.maxAnisotropy >= 1, "a sampler has an anisotropy below one")
         .samplers.add(desc)
-        return {.add(.Sampler)}
+        let id = .add(.Sampler)
+        .samplerIds.add(id)
+        return {id}
     }
 
     mtd impl destroySampler(sampler: Prism.SamplerHandle)
@@ -768,7 +810,9 @@ impl Prism.IDevice for RecordingDevice
         .cullModes.add(desc.cullMode)
         let id = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
-                                        depthWrite: desc.depthWrite, blend: desc.blend}
+                                        depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
+                                        colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
+                                        fragment: String.from(desc.shaders.glslFragment)}
         for slot in desc.descriptorSlots
         {
             recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})

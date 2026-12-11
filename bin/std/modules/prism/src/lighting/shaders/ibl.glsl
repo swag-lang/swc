@@ -6,12 +6,13 @@
 layout(std140) uniform Environment
 {
     mat4 environmentRotation;     // Turns world directions into environment directions.
-    vec4 environmentParams;       // Intensity, number of levels of the specular cube.
+    vec4 environmentParams;       // Intensity, levels of the specular cube, levels of the sheen cube.
 };
 
 uniform samplerCube environmentSpecularMap;       // GGX-prefiltered radiance, roughness growing with the level.
 uniform sampler2D   environmentIrradianceMap;     // Nine spherical-harmonic coefficients in one row.
-uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0.
+uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0, sheen scale and sheen albedo.
+uniform samplerCube environmentSheenMap;          // Charlie-prefiltered radiance, sheen roughness growing with the level.
 
 // Returns real spherical harmonic `index`, in band order, at unit direction `d`.
 float iblShBasis(int index, vec3 d)
@@ -58,6 +59,25 @@ vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
     float lod        = perceptualRoughness * (environmentParams.y - 1.0);
     vec3  reflection = normalize(reflect(-v, n));
     return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x;
+}
+
+// Returns the prefiltered radiance a sheen layer reflects around `n` toward `v`, scaled by the
+// reflectance of the sheen lobe: the glTF Sample Viewer's `getIBLRadianceCharlie` without the
+// sheen color.
+vec3 iblSheenLight(vec3 n, vec3 v, float sheenRoughness)
+{
+    float nv         = clamp(dot(n, v), 0.0, 1.0);
+    float lod        = sheenRoughness * (environmentParams.z - 1.0);
+    vec3  reflection = normalize(reflect(-v, n));
+    float scale      = texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).b;
+    return textureLod(environmentSheenMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x * scale;
+}
+
+// Returns the directional albedo of a white sheen lobe seen at cosine `nv`, which the layers
+// under the sheen lose: the glTF Sample Viewer's `albedoSheenScalingLUT`.
+float iblSheenAlbedo(float nv, float sheenRoughness)
+{
+    return texture(environmentBrdfTable, clamp(vec2(nv, sheenRoughness), 0.0, 1.0)).a;
 }
 
 // Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation

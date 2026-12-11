@@ -5,103 +5,138 @@ using Core, Core.Math
 // GPU copy of one scene primitive.
 private struct GpuPrimitive
 {
-    vertices:   BufferHandle
-    indices:    BufferHandle
-    indexCount: u32
-    material:   u32     // Index in `Renderer.materials`, never `NoMaterial`.
+    vertices:    BufferHandle      // First stream: position, normal, first coordinates, tangent.
+    extras:      BufferHandle      // Second stream: further coordinate sets and color, when present.
+    extraStride: u32
+    indices:     BufferHandle
+    indexCount:  u32
+    material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
+    key:         u64               // Shader key bits of the material and the vertex streams.
+    center:      Vector3           // Center of the local box, for sorting transparent draws.
+    pipelines:   [6] u32           // Pipeline cache index by pass and mirroring, once resolved.
 }
 
-// What the forward pass binds for one material.
+// What the passes bind for one material.
 private struct GpuMaterial
 {
-    uniforms:    MaterialUniforms
-    textures:    [ForwardPass.MaterialUnitCount] TextureHandle
-    samplers:    [ForwardPass.MaterialUnitCount] SamplerHandle
-    doubleSided: bool
+    textures:    [TextureSlotCount] TextureHandle     // Texture of each slot, invalid for none.
+    samplers:    [TextureSlotCount] SamplerHandle     // Sampler of each slot's texture.
+    key:         u64                                  // Shader key bits of the material.
+    transparent: bool                                 // Whether it is drawn by the transparent pass.
+}
+
+// Pipelines of one kept draw, as pipeline cache indices.
+private struct DrawPipelines
+{
+    depth:   u32      // In the depth prepass, for opaque and masked draws.
+    shading: u32      // In the pass that shades it.
+}
+
+// An environment the renderer baked, kept for when it is asked for again.
+private struct CachedEnvironment
+{
+    key:         u64
+    environment: *Environment
 }
 
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
 //
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies the
-// geometry, images and materials of a scene to the GPU; [[Prism.Renderer.render]] then draws a
-// render world extracted from that same scene, from a camera into a target, as many times as
-// needed.
+// geometry, images, samplers and materials of a scene to the GPU; [[Prism.Renderer.render]] then
+// draws a render world extracted from that same scene, from a camera into a target, as many
+// times as needed.
 //
-// A frame culls the instances of the world against the view frustum, sorts the kept draws by
-// pipeline and material, then runs two passes: the forward pass draws linear, pre-exposed
-// radiance into a multisampled 16-bit float scene color, and the output pass tone maps it with
-// [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background
-// into the target. Shading follows the glTF metallic-roughness model with one directional light
-// that follows the camera and a sky and ground ambient term. Every material texture is applied:
-// base color, metallic-roughness, tangent-space normal, ambient occlusion and emissive, each
-// through its glTF sampler, from the first or second texture coordinate set, and through its
-// `KHR_texture_transform`.
+// Shading follows the Khronos glTF Sample Viewer: the metallic-roughness model and every material
+// extension the importer reads (clearcoat, specular, index of refraction, sheen, iridescence,
+// anisotropy, transmission, volume, diffuse transmission, dispersion, emissive strength, unlit),
+// each texture with its coordinate set, `KHR_texture_transform` and glTF sampler, vertex colors,
+// the three alpha modes, and double-sided lighting. Surfaces are lit by an environment
+// prefiltered for image-based lighting: [[Prism.Renderer.setEnvironment]] bakes one from an HDR
+// image, and the renderer starts with a neutral studio ([[Prism.Environment.studioImage]]).
+//
+// Each material compiles only the shader code it uses: a [[ShaderKey]] gathers its textures,
+// features and alpha mode, its primitive's vertex streams and the pass, and the renderer keeps
+// one pipeline per key in a cache, filled for a scene's materials at upload.
+//
+// A frame culls the instances of the world against the view frustum, splits the kept draws into
+// opaque and transparent ones, sorts the opaque draws by pipeline and material and the
+// transparent ones back to front, then runs a graph of passes: a depth prepass of the opaque and
+// masked draws, the forward pass that shades them (and draws the environment behind them when
+// asked), caller overlays, a copy of the opaque scene for transmission, the transparent pass,
+// and the output pass that tone maps the linear, pre-exposed scene color with
+// [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
 #[Swag.NoCopy]
 struct Renderer
 {
-    public settings: RenderSettings     // Exposure, tone mapping and anti-aliasing of following frames.
+    public settings: RenderSettings             // Lighting, exposure, tone mapping and anti-aliasing of following frames.
 
-    device:           IDevice
-    forwardPipelines: [4] PipelineHandle     // Indexed by variant: one for double-sided, two for mirrored.
-    toneMapPipeline:  PipelineHandle
-    whiteTexture:     TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
-    flatTexture:      TextureHandle             // Stands for a missing normal texture.
-    defaultSampler:   SamplerHandle             // Reads a texture that names no sampler.
-    samplers:         Array!{SamplerHandle}     // Device sampler of each scene sampler.
-    primitives:       Array!{GpuPrimitive}      // Every primitive, mesh by mesh.
-    meshFirst:        Array!{u32}               // First primitive of each mesh in `primitives`, then their count.
-    materials:        Array!{GpuMaterial}       // Each scene material, then the default material.
-    colorTextures:    Array!{TextureHandle}     // sRGB copy of each scene image a material reads as a color.
-    dataTextures:     Array!{TextureHandle}     // Linear copy of each scene image a material reads as data.
-    graph:            RenderGraph
+    device:             IDevice
+    pipelines:          PipelineCache
+    toneMapPipeline:    PipelineHandle
+    backgroundPipeline: PipelineHandle
+    copyPipeline:       PipelineHandle
+    defaultSampler:     SamplerHandle            // Trilinear and repeating, for textures without a glTF sampler.
+    clampSampler:       SamplerHandle            // Trilinear and clamped, for the transmission copy.
+    baker:              EnvironmentBaker
+    environment:        maybe *Environment       // Environment of following frames, one of `environments`; set by `create`.
+    environments:       Array!{CachedEnvironment}
+    transmissionCopy:   TextureHandle            // Copy of the opaque scene that transmission refracts.
+    transmissionSize:   Vector2
+    primitives:         Array!{GpuPrimitive}     // Every primitive, mesh by mesh.
+    meshFirst:          Array!{u32}              // First primitive of each mesh in `primitives`, then their count.
+    materials:          Array!{GpuMaterial}      // Each scene material, then the default material.
+    materialTable:      Array!{MaterialRecord}   // Shader parameters of each material, indexed like `materials`.
+    samplers:           Array!{SamplerHandle}    // Device sampler of each scene sampler.
+    colorTextures:      Array!{TextureHandle}    // sRGB copy of each scene image a material reads as a color.
+    dataTextures:       Array!{TextureHandle}    // Linear copy of each scene image a material reads as data.
+    multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
+    graph:              RenderGraph
 
-    // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
-    drawItems:   Array!{DrawItem}
-    drawKeys:    Array!{u64}     // Sort key of each draw, its index in `drawItems` in the low bits.
-    cullBatches: Array!{Array!{DrawItem}}     // Draws kept by each culling job.
+    // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
+    drawItems:       Array!{DrawItem}
+    drawPipelines:   Array!{DrawPipelines}       // Pipelines of each kept draw, indexed like `drawItems`.
+    drawKeys:        Array!{u64}                 // Opaque draws: pipeline, material, then index in `drawItems`.
+    transparentKeys: Array!{u64}                 // Transparent draws: distance, farthest first, then index.
+    cullBatches:     Array!{Array!{DrawItem}}    // Draws kept by each culling job.
 }
 
 impl Renderer
 {
     private const VertexShader     = #include("shaders/forward.vert")
     private const FragmentShader   = #include("shaders/forward.frag")
+    private const MaterialSource   = #include("shaders/material.glsl")
+    private const PreludeSource    = #include("shaders/prelude.glsl")
+    private const BrdfSource       = #include("../lighting/shaders/brdf.glsl")
+    private const BackgroundVertex = #include("shaders/background.vert")
+    private const BackgroundShader = #include("shaders/background.frag")
+    private const CopyShader       = #include("shaders/copy.frag")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
 
-    // Layout of a draw sort key, from the most significant bit: the pipeline variant, the
+    // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
-    internal const VariantShift  = 62_u64
-    internal const MaterialShift = 40_u64
-    internal const MaterialMask  = (1_u64 << 22) - 1
-    internal const DrawIndexMask = (1_u64 << 40) - 1
-    private const DoubleSidedBit = 1_u64
-    private const MirroredBit    = 2_u64
+    internal const PipelineShift = 50_u64
+    internal const PipelineMask  = (1_u64 << 14) - 1
+    internal const MaterialShift = 32_u64
+    internal const MaterialMask  = (1_u64 << 18) - 1
+    internal const DrawIndexMask = (1_u64 << 32) - 1
 
     // Instance slots one culling job tests. A world of fewer slots than two jobs is culled on the
     // calling thread, where distributing would cost more than it saves.
     internal const CullBatch = 16384_u64
 
-    // Creates a renderer and compiles its pipelines on `device`.
+    // Pipelines of a primitive before any is resolved.
+    private const Unresolved: [6] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                         PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
+
+    // Settings of the default studio environment: its light is smooth, so a small cube and few
+    // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
+    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 512, sheenSize: 64, sheenSamples: 64}
+
+    // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail
     {
-        var result = Renderer{device: device}
-
-        let attributes: [5] VertexAttribute = [
-            {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
-            {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
-            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
-            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))},
-            {location: 4, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord1))}]
-        var desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
-                                attributes: attributes,
-                                uniformBlocks: ForwardPass.UniformBlocks,
-                                samplers: ForwardPass.Samplers}
-        for variant in 4
-        {
-            desc.cullMode  = variant & DoubleSidedBit ? .None : .Back
-            desc.frontFace = variant & MirroredBit ? .Clockwise : .CounterClockwise
-            result.forwardPipelines[variant] = try device.createPipeline(desc)
-        }
+        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device)}
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
                                   uniformBlocks: ToneMapPass.UniformBlocks,
@@ -110,12 +145,28 @@ impl Renderer
                                   depthTest: false}
         result.toneMapPipeline = try device.createPipeline(output)
 
-        // White leaves every factor as is, and the flat normal leaves the surface normal unchanged.
-        let white: [4] u8 = [255, 255, 255, 255]
-        let flat:  [4] u8 = [128, 128, 255, 255]
-        result.whiteTexture   = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-        result.flatTexture    = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, flat)
-        result.defaultSampler = try device.createSampler(samplerDesc({}))
+        let copySamplers: [1] string = ["sceneColor"]
+        let copyBlocks:   [1] string = ["Copy"]
+        result.copyPipeline = try device.createPipeline({shaders: {cast(string, FullScreenShader), cast(string, CopyShader)},
+                                                         uniformBlocks: copyBlocks,
+                                                         samplers: copySamplers,
+                                                         cullMode: .None,
+                                                         depthTest: false})
+
+        var backgroundSource = String.from("#version 330 core\n")
+        backgroundSource += cast(string, PreludeSource)
+        backgroundSource += Environment.glslSource()
+        backgroundSource += cast(string, BackgroundShader)
+        result.backgroundPipeline = try device.createPipeline({shaders: {cast(string, BackgroundVertex), backgroundSource},
+                                                               uniformBlocks: ForwardPass.UniformBlocks,
+                                                               samplers: ForwardPass.Samplers,
+                                                               cullMode: .None,
+                                                               depthCompare: .LessEqual,
+                                                               depthWrite: false})
+
+        result.defaultSampler = try device.createSampler({maxAnisotropy: 16})
+        result.clampSampler   = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
+        try result.setEnvironment(Environment.studioImage(), StudioOptions)
         result.release()
         return result
     }
@@ -124,15 +175,50 @@ impl Renderer
     {
         .release()
         .graph.release(.device)
-        for pipeline in .forwardPipelines
+        .pipelines.release(.device)
+        .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyPipeline(.backgroundPipeline)
+        .device.destroyPipeline(.copyPipeline)
+        .device.destroySampler(.defaultSampler)
+        .device.destroySampler(.clampSampler)
+        .device.destroyTexture(.transmissionCopy)
+        for cached in .environments
         {
-            .device.destroyPipeline(pipeline)
+            Memory.delete(cached.environment)
+        }
+    }
+
+    // Lights following frames with the environment of an equirectangular radiance image.
+    //
+    // The image is laid out as [[Prism.EnvironmentBaker.bake]] reads it, such as a Radiance `.hdr`
+    // or OpenEXR panorama decoded by [[Pixel.Image]]. The renderer keeps the last few environments
+    // it baked, recognized by the content of their image and `options`, so that switching back to
+    // one bakes nothing. Fails, keeping the current environment, when the image cannot be baked.
+    mtd setEnvironment(image: Pixel.Image, options: EnvironmentOptions = {}) fail
+    {
+        // Environments kept besides the one in use; each holds a few megabytes of cubes.
+        const Kept = 4_u64
+
+        var key = Hash.xxHash64(image.pixels.toSlice())
+        key = Hash.xxHash64(Swag.makeSlice(cast([*] const u8, ref options), #sizeof(EnvironmentOptions)), key)
+        key ^= (cast(u64, image.width) << 32) | cast(u64, image.height)
+        for cached in .environments where cached.key == key
+        {
+            .environment = cached.environment
+            return
         }
 
-        .device.destroyPipeline(.toneMapPipeline)
-        .device.destroyTexture(.whiteTexture)
-        .device.destroyTexture(.flatTexture)
-        .device.destroySampler(.defaultSampler)
+        let baked = Memory.new!{Environment}()
+        defer #fail Memory.delete(baked)
+        deref baked = try .baker.bake(image, options)
+        if .environments.count > Kept
+        {
+            Memory.delete(.environments[0].environment)
+            .environments.removeAt(0)
+        }
+
+        .environments.add(CachedEnvironment{key, baked})
+        .environment = baked
     }
 
     // Releases the GPU copy of the uploaded scene.
@@ -141,6 +227,7 @@ impl Renderer
         for primitive in .primitives
         {
             .device.destroyBuffer(primitive.vertices)
+            .device.destroyBuffer(primitive.extras)
             .device.destroyBuffer(primitive.indices)
         }
 
@@ -159,54 +246,64 @@ impl Renderer
             .device.destroySampler(sampler)
         }
 
-        .samplers.clear()
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
         .dataTextures.clear()
+        .samplers.clear()
 
         // Only the default material remains: a world draws nothing it does not know.
         .materials.clear()
+        .materialTable.clear()
         .materials.add(.gpuMaterial(null, {}))
+        .materialTable.add(MaterialRecord.from({}))
     }
 
-    // Copies the geometry, images and materials of `scene` to the GPU, replacing the previous
-    // scene.
+    // Copies the geometry, images, samplers and materials of `scene` to the GPU, replacing the
+    // previous scene, and compiles the pipelines its materials need.
     //
-    // Missing normals are computed from the faces, and missing tangents from the faces and texture
-    // coordinates. Only the images that materials use are copied. The scene is not retained: draw
-    // it with a [[Prism.RenderWorld]] extracted from the same scene.
+    // Missing normals are computed from the faces, and missing tangents from the faces and the
+    // first texture coordinates. Only the images that materials use are copied, each with its
+    // full mip chain. The scene is not retained: draw it with a [[Prism.RenderWorld]] extracted
+    // from the same scene.
     mtd upload(scene: *const Scene) fail
     {
         .release()
         defer #fail .release()
 
-        // An image holds sRGB values where a material reads it as a color, linear data elsewhere.
-        // One read both ways gets two textures.
-        func mark(uses: *Array!{bool}, image: u32)
+        for sampler in scene.samplers
         {
-            if image < uses.count
-            {
-                uses[image] = true
-            }
+            .samplers.add(try .device.createSampler(samplerDesc(sampler)))
         }
 
+        // An image holds sRGB values where a material reads it as a color, linear data elsewhere.
+        // One read both ways gets two textures.
         var colorUse: Array!{bool}
         var dataUse:  Array!{bool}
         colorUse.resize(scene.images.count)
         dataUse.resize(scene.images.count)
         for material in scene.materials
         {
-            mark(ref colorUse, scene.imageOf(material.texture(.BaseColor)))
-            mark(ref colorUse, scene.imageOf(material.texture(.Emissive)))
-            mark(ref dataUse, scene.imageOf(material.texture(.MetallicRoughness)))
-            mark(ref dataUse, scene.imageOf(material.texture(.Normal)))
-            mark(ref dataUse, scene.imageOf(material.texture(.Occlusion)))
+            for reference, slot in material.textures
+            {
+                let image = scene.imageOf(reference)
+                if image < scene.images.count
+                {
+                    if isColorSlot(slot)
+                    {
+                        colorUse[image] = true
+                    }
+                    else
+                    {
+                        dataUse[image] = true
+                    }
+                }
+            }
         }
 
         .colorTextures.resize(scene.images.count)
         .dataTextures.resize(scene.images.count)
-        for image, index in scene.images where colorUse[index] or dataUse[index]
+        for image, index in scene.images where (colorUse[index] or dataUse[index]) and image.width > 0
         {
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
@@ -223,19 +320,17 @@ impl Renderer
             }
         }
 
-        for sampler in scene.samplers
-        {
-            .samplers.add(try .device.createSampler(samplerDesc(sampler)))
-        }
-
         // Scene materials keep their index; the default material moves after them.
         .materials.clear()
+        .materialTable.clear()
         for material in scene.materials
         {
             .materials.add(.gpuMaterial(scene, material))
+            .materialTable.add(MaterialRecord.from(material))
         }
 
         .materials.add(.gpuMaterial(scene, {}))
+        .materialTable.add(MaterialRecord.from({}))
         let defaultMaterial = cast(u32, scene.materials.count)
 
         for mesh in scene.meshes
@@ -245,47 +340,92 @@ impl Renderer
             {
                 // Listed before its buffers exist, so that a failure releases the ones created.
                 let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
-                .primitives.add(GpuPrimitive{material: material, indexCount: cast(u32, primitive.indices.count)})
-                let gpu      = .primitives.backPtr()
+                .primitives.add(GpuPrimitive{material: material, indexCount: cast(u32, primitive.indices.count), center: primitive.bounds().center()})
+                let gpu = .primitives.backPtr()
+                gpu.pipelines = Unresolved
                 let vertices = buildVertices(primitive)
                 gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
                 gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
+
+                // Further coordinate sets and colors go to a second stream, only when present.
+                let (extras, extraSets, hasColors) = buildExtras(primitive)
+                gpu.key = .materials[material].key | (cast(u64, extraSets) << ShaderKey.TexCoordShift)
+                if hasColors
+                {
+                    gpu.key |= ShaderKey.VertexColorBit
+                }
+
+                if extras.count
+                {
+                    gpu.extraStride = cast(u32, (extraSets * 2 + (hasColors ? 4 : 0)) * #sizeof(f32))
+                    gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, extras.buffer), extras.count * #sizeof(f32)))
+                }
             }
         }
 
         .meshFirst.add(cast(u32, .primitives.count))
+
+        // Compile what the scene draws ahead of the first frame, for unmirrored nodes.
+        .multisample = .settings.samples > 1
+        for index in .primitives.count
+        {
+            let gpu = ref .primitives[index]
+            if .materials[gpu.material].transparent
+            {
+                discard try .pipelineFor(gpu, .Transparent, false)
+            }
+            else
+            {
+                discard try .pipelineFor(gpu, .Depth, false)
+                discard try .pipelineFor(gpu, .Opaque, false)
+            }
+        }
     }
 
     // Draws `world` seen from `camera` into `target`, over `background`, then `overlays`.
     //
     // `world` must come from the scene last uploaded; instances placing a mesh the renderer does
-    // not hold are skipped. `background` is a display color, shown as is where nothing is drawn.
-    // The image fills the whole target, whose aspect ratio the projection follows. Each overlay is
-    // prepared, then recorded after the scene, in order; see [[Prism.IRenderOverlay]].
+    // not hold are skipped. `background` is a display color, shown as is where nothing is drawn
+    // unless the settings show the environment there. The image fills the whole target, whose
+    // aspect ratio the projection follows. Each overlay is prepared, then recorded after the
+    // opaque scene, in order; see [[Prism.IRenderOverlay]]. Fails when a pipeline the frame
+    // needs does not compile, or when the device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
         let targetDesc = try .device.targetDesc(target)
         let aspect     = cast(f32, targetDesc.width) / targetDesc.height
         let eye        = camera.position()
 
-        // The key light comes from above and to the left of the viewer, wherever it stands.
+        // The headlight comes from above and to the left of the viewer, wherever it stands.
         let forward = (camera.target - eye).normalized()
         let right   = forward.cross({0, 1, 0}).normalized()
         let up      = right.cross(forward)
         let toLight = (up * 0.7 - right * 0.4 - forward * 0.6).normalized()
 
         var frame: FrameUniforms
-        frame.viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect))
-        frame.cameraPosition = {eye.x, eye.y, eye.z, 1}
-        frame.lightDirection = {toLight.x, toLight.y, toLight.z, 0}
-        frame.lightColor     = {2.6, 2.5, 2.4, 1}
-        frame.skyColor       = {0.42, 0.45, 0.5, 1}
-        frame.groundColor    = {0.18, 0.17, 0.16, 1}
-        frame.exposure       = {.settings.exposure.scale, 0, 0, 0}
+        frame.viewProjection        = camera.viewMatrix().multiplied(camera.projectionMatrix(aspect))
+        frame.inverseViewProjection = frame.viewProjection.inverted()
+        frame.cameraPosition        = {eye.x, eye.y, eye.z, 1}
+        frame.lightDirection        = {toLight.x, toLight.y, toLight.z, 0}
+        frame.lightColor            = {.settings.headlight, .settings.headlight, .settings.headlight, 1}
+        frame.exposure              = {.settings.exposure.scale, 0, 0, 0}
+        with unwrap .environment
+        {
+            .intensity = me.settings.environmentIntensity
+            .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
+        }
 
-        // Keep what the camera may see, then group the draws by the state they bind.
+        // Keep what the camera may see, then order the draws of each pass.
         .cull(world, CullPlanes.from(frame.viewProjection))
-        .sortDraws(world)
+        try .sortDraws(world, eye, forward)
+
+        let transmits = .needsTransmission()
+        if transmits
+        {
+            try .prepareTransmissionCopy(targetDesc.width, targetDesc.height)
+        }
+
+        frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.log2(Math.max(.transmissionSize.x, .transmissionSize.y)) : 0, 0}
 
         // Overlays are prepared before anything of the frame is recorded.
         for overlay in overlays
@@ -293,20 +433,22 @@ impl Renderer
             try overlay.prepare(.device)
         }
 
-        // The frame: the forward pass fills the HDR scene color, overlays draw over it when there
-        // are some, and the output pass maps it into the target.
-        var forwardPass = ForwardPass{renderer: me, world: world, frame: frame}
-        var overlayPass = OverlayPass{overlays: overlays}
-        var outputPass  = ToneMapPass{pipeline: .toneMapPipeline}
+        var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
+        var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
+        var overlayPass     = OverlayPass{overlays: overlays}
+        var copyPass        = TransmissionCopyPass{pipeline: .copyPipeline}
+        var transparentPass = TransparentPass{renderer: me, world: world, frame: frame}
+        var outputPass      = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
+        copyPass.uniforms.background   = backgroundRadiance(background, .settings.background == .Environment)
         if overlays.count
         {
             let range = camera.depthRange()
             with ref overlayPass.context
             {
                 .viewProjection        = frame.viewProjection
-                .inverseViewProjection = frame.viewProjection.inverted()
+                .inverseViewProjection = frame.inverseViewProjection
                 .eye                   = eye
                 .nearPlane             = range.nearPlane
                 .farPlane              = range.farPlane
@@ -323,16 +465,25 @@ impl Renderer
                                         sampled: true}
 
         // One recorder per declared pass, in order.
-        var recorders: [3] IRenderPass = [ref forwardPass, ref outputPass, ref outputPass]
-        var passCount  = 0_u64
+        var recorders: [6] IRenderPass = [ref depthPass, ref forwardPass, ref outputPass, ref outputPass, ref outputPass, ref outputPass]
+        var passCount = 0_u64
         with let graph = ref .graph
         {
             .begin()
             let sceneColor = .createTarget("scene color", sceneColorDesc)
             let display    = .importTarget("display", target)
 
+            // Opaque: visibility first, then shading of what stays visible.
+            depthPass.color = sceneColor
+            .write(.addPass("depth prepass"), sceneColor)
+            recorders[passCount] = ref depthPass
+            passCount += 1
+
             forwardPass.color = sceneColor
-            .write(.addPass("forward"), sceneColor)
+            let shaded = .addPass("forward")
+            .read(shaded, sceneColor)
+            .write(shaded, sceneColor)
+            recorders[passCount] = ref forwardPass
             passCount += 1
 
             if overlays.count
@@ -342,6 +493,36 @@ impl Renderer
                 .read(drawn, sceneColor)
                 .write(drawn, sceneColor)
                 recorders[passCount] = ref overlayPass
+                passCount += 1
+            }
+
+            // Transparent: what refracts reads a copy of the opaque scene, then everything is
+            // blended back to front.
+            if transmits
+            {
+                let copy = .importTexture("transmission source", me.transmissionCopy)
+                copyPass.sceneColor = sceneColor
+                copyPass.copy       = copy
+                let copied = .addPass("transmission copy")
+                .read(copied, sceneColor)
+                .write(copied, copy)
+                recorders[passCount] = ref copyPass
+                passCount += 1
+                transparentPass.transmission = copy
+            }
+
+            if me.transparentKeys.count
+            {
+                transparentPass.color = sceneColor
+                let blended = .addPass("transparent")
+                .read(blended, sceneColor)
+                if transparentPass.transmission.isValid()
+                {
+                    .read(blended, transparentPass.transmission)
+                }
+
+                .write(blended, sceneColor)
+                recorders[passCount] = ref transparentPass
                 passCount += 1
             }
 
@@ -360,59 +541,145 @@ impl Renderer
 
 private impl Renderer
 {
-    // Returns what the forward pass binds for `material`.
+    // Returns what the passes bind for `material`.
     mtd const gpuMaterial(scene: maybe *const Scene, material: Material)->GpuMaterial
     {
-        // The image a slot of the material reads; none without a scene.
-        func imageOf(scene: maybe *const Scene, material: Material, slot: TextureSlot)->u32 => scene ? scene.imageOf(material.texture(slot)) : Swag.U32.Max
-
-        // Without a normal texture the scale is zero, so the flat normal is exact.
-        let normalTexture = .texture(.dataTextures, imageOf(scene, material, .Normal), .flatTexture)
-        let normalScale   = normalTexture.id != .flatTexture.id ? material.normalScale : 0
-
         var result: #returntype
-        result.uniforms.baseColor = material.baseColor
-        result.uniforms.emissive  = {material.emissive.x, material.emissive.y, material.emissive.z, 0}
-        result.uniforms.surface   = {material.metallic, material.roughness, normalScale, material.occlusionStrength}
-        result.doubleSided        = material.doubleSided
-
-        result.textures[ForwardPass.BaseColorUnit]         = .texture(.colorTextures, imageOf(scene, material, .BaseColor), .whiteTexture)
-        result.textures[ForwardPass.MetallicRoughnessUnit] = .texture(.dataTextures, imageOf(scene, material, .MetallicRoughness), .whiteTexture)
-        result.textures[ForwardPass.NormalUnit]            = normalTexture
-        result.textures[ForwardPass.OcclusionUnit]         = .texture(.dataTextures, imageOf(scene, material, .Occlusion), .whiteTexture)
-        result.textures[ForwardPass.EmissiveUnit]          = .texture(.colorTextures, imageOf(scene, material, .Emissive), .whiteTexture)
-
-        // Each unit reads its coordinate set through its transform and its sampler.
-        let slots: [ForwardPass.MaterialUnitCount] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Occlusion, .Emissive]
-        for slot, unit in slots
+        var mask = 0_u32
+        if scene
         {
-            let reference = material.texture(slot)
-            let transform = reference.transform
-            let cosine    = transform.rotation.cos()
-            let sine      = transform.rotation.sin()
-            let set: f32  = reference.texCoord == 1 ? 1 : 0
-            result.uniforms.texCoords[unit * 2]     = {cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, set}
-            result.uniforms.texCoords[unit * 2 + 1] = {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}
-
-            result.samplers[unit] = .defaultSampler
-            if scene and reference.texture < scene.textures.count and scene.textures[reference.texture].sampler < .samplers.count
+            for reference, slot in material.textures
             {
-                result.samplers[unit] = .samplers[scene.textures[reference.texture].sampler]
+                let image   = scene.imageOf(reference)
+                let color   = isColorSlot(slot)
+                let texture = .texture(color ? .colorTextures : .dataTextures, image)
+                if not texture.isValid()
+                {
+                    continue
+                }
+
+                // Only the textures that were uploaded are read: the shader key lists them.
+                mask |= 1 << cast(u32, slot)
+                result.textures[slot] = texture
+                result.samplers[slot] = .defaultSampler
+                let sampler = scene.textures[reference.texture].sampler
+                if sampler < .samplers.count
+                {
+                    result.samplers[slot] = .samplers[sampler]
+                }
             }
         }
 
+        result.key         = ShaderKey.ofMaterial(material, mask)
+        result.transparent = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
         return result
     }
 
-    // Returns the uploaded copy in `textures` of `image`, or `fallback` when there is none.
-    mtd const texture(textures: Array!{TextureHandle}, image: u32, fallback: TextureHandle)->TextureHandle
+    // Returns the uploaded copy in `textures` of `image`, or the invalid handle when there is none.
+    mtd const texture(textures: Array!{TextureHandle}, image: u32)->TextureHandle
     {
-        if image < textures.count and textures[image].isValid()
+        return image < textures.count ? textures[image] : TextureHandle{}
+    }
+
+    // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
+    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool)->u32 fail
+    {
+        let slot = cast(u64, pass) * 2 + (mirrored ? 1 : 0)
+        if gpu.pipelines[slot] != PipelineCache.Missing
         {
-            return textures[image]
+            return gpu.pipelines[slot]
         }
 
-        return fallback
+        let key   = ShaderKey.forPass(gpu.key, pass, mirrored, .multisample)
+        var index = .pipelines.find(key)
+        if index == PipelineCache.Missing
+        {
+            index = .pipelines.add(key, try .compile(key))
+        }
+
+        gpu.pipelines[slot] = index
+        return index
+    }
+
+    // Compiles the forward pipeline of `key`.
+    mtd compile(key: ShaderKey)->PipelineHandle fail
+    {
+        var defines = String.from("#version 330 core\n")
+        defines += cast(string, PreludeSource)
+        defines += shaderDefines(key)
+
+        var vertex = defines
+        vertex += cast(string, VertexShader)
+
+        var fragment = defines
+        fragment += cast(string, BrdfSource)
+        fragment += Environment.glslSource()
+        fragment += cast(string, MaterialSource)
+        fragment += cast(string, FragmentShader)
+
+        var attributes: [8] VertexAttribute = [
+            {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
+            {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
+            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
+            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
+        var attributeCount = 4_u64
+        var offset         = 0_u32
+        for set in key.extraTexCoords()
+        {
+            attributes[attributeCount] = {location: 4 + set, format: .Float2, slot: 1, offset: offset}
+            attributeCount += 1
+            offset += 8
+        }
+
+        if key.has(ShaderKey.VertexColorBit)
+        {
+            attributes[attributeCount] = {location: 7, format: .Float4, slot: 1, offset: offset}
+            attributeCount += 1
+        }
+
+        let pass = key.pass()
+        let desc = PipelineDesc{shaders: {vertex, fragment},
+                                attributes: attributes[0 until attributeCount],
+                                uniformBlocks: ForwardPass.UniformBlocks,
+                                samplers: ForwardPass.Samplers,
+                                cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
+                                depthCompare: pass == .Opaque ? .Equal : .Less,
+                                depthWrite: pass == .Depth or (pass == .Transparent and key.alphaMode() != .Blend),
+                                colorWrite: pass != .Depth,
+                                alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
+                                blend: pass == .Transparent ? .Alpha : .Opaque}
+        return try .device.createPipeline(desc)
+    }
+
+    // Reports whether a transparent draw of the frame refracts the opaque scene.
+    mtd const needsTransmission()->bool
+    {
+        for key in .transparentKeys
+        {
+            let index = key & DrawIndexMask
+            let state = .drawPipelines[index]
+            if .pipelines.key(state.shading).features() & .Transmission
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Makes the transmission copy match a scene color of `width` by `height`, with a full mip chain.
+    mtd prepareTransmissionCopy(width, height: u32) fail
+    {
+        if .transmissionCopy.isValid() and .transmissionSize.x == cast(f32, width) and .transmissionSize.y == cast(f32, height)
+        {
+            return
+        }
+
+        .device.destroyTexture(.transmissionCopy)
+        .transmissionCopy = {}
+        .transmissionCopy = try .device.createTexture({width: width, height: height, format: .Rgba16Float, renderable: true}, [])
+        .transmissionSize = {cast(f32, width), cast(f32, height)}
     }
 
     // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
@@ -450,33 +717,79 @@ private impl Renderer
         }
     }
 
-    // Drops the draws of primitives the renderer does not hold, then sorts the others by
-    // pipeline variant and material.
-    mtd sortDraws(world: *const RenderWorld)
+    // Drops the draws of primitives the renderer does not hold, resolves the pipelines of the
+    // others, then orders them: opaque draws by pipeline and material, transparent ones from the
+    // farthest to the nearest along `forward` from `eye`.
+    mtd sortDraws(world: *const RenderWorld, eye, forward: Vector3) fail
     {
+        // Pipelines resolved for another sample count select another alpha-to-coverage state.
+        let multisample = .settings.samples > 1
+        if multisample != .multisample
+        {
+            .multisample = multisample
+            for ref primitive in .primitives
+            {
+                primitive.pipelines = Unresolved
+            }
+        }
+
         .drawKeys.clear()
+        .transparentKeys.clear()
+        .drawPipelines.clear()
         var kept = 0_u64
         for item in .drawItems where item.primitive < .primitives.count
         {
-            let material = .primitives[item.primitive].material
-            var variant  = .materials[material].doubleSided ? DoubleSidedBit : 0
-            if world.mirrored[item.instance]
+            let gpu      = ref .primitives[item.primitive]
+            let material = gpu.material
+            let mirrored = world.mirrored[item.instance]
+            .drawItems[kept] = deref item
+            if .materials[material].transparent
             {
-                // A mirroring transform turns the outside of its triangles toward the inside.
-                variant |= MirroredBit
+                let shading  = try .pipelineFor(gpu, .Transparent, mirrored)
+                let center   = world.transforms[item.instance].transformPoint(gpu.center)
+                let distance = (center - eye).dot(forward)
+                .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading})
+                .transparentKeys.add((cast(u64, ~orderedBits(distance)) << 32) | kept)
+            }
+            else
+            {
+                let depth   = try .pipelineFor(gpu, .Depth, mirrored)
+                let shading = try .pipelineFor(gpu, .Opaque, mirrored)
+                .drawPipelines.add(DrawPipelines{depth, shading})
+                .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift) | kept)
             }
 
-            .drawItems[kept] = deref item
-            .drawKeys.add((variant << VariantShift) | ((material & MaterialMask) << MaterialShift) | kept)
             kept += 1
         }
 
         .drawItems.resize(kept)
         Slice.sort(.drawKeys.toSlice())
+        Slice.sort(.transparentKeys.toSlice())
     }
 }
 
-// Returns the device sampler that reads like the scene sampler `sampler`.
+// Returns bits of `value` that sort as the value does, negative values included.
+private func orderedBits(value: f32)->u32
+{
+    let bits = cast #bit (u32, value)
+    return (bits & 0x8000_0000) ? ~bits : bits | 0x8000_0000
+}
+
+// Reports whether texture slot `slot` holds sRGB color, read through an sRGB texture.
+private func isColorSlot(slot: u64)->bool
+{
+    const ColorSlots = (1_u64 << cast(u64, TextureSlot.BaseColor)) |
+                       (1_u64 << cast(u64, TextureSlot.Emissive)) |
+                       (1_u64 << cast(u64, TextureSlot.SheenColor)) |
+                       (1_u64 << cast(u64, TextureSlot.SpecularColor)) |
+                       (1_u64 << cast(u64, TextureSlot.DiffuseTransmissionColor))
+    return (ColorSlots & (1_u64 << slot)) != 0
+}
+
+// Returns the device sampler state of a glTF sampler.
+//
+// Trilinear sampling also filters anisotropically, up to what the device supports: glTF leaves
+// anisotropy to the viewer, and every reference viewer enables it.
 private func samplerDesc(sampler: Sampler)->SamplerDesc
 {
     func address(wrap: TextureWrap)->AddressMode
@@ -489,31 +802,135 @@ private func samplerDesc(sampler: Sampler)->SamplerDesc
         }
     }
 
-    func filter(texels: TextureFilter)->FilterMode => texels == .Nearest ? .Nearest : .Linear
+    func filter(value: TextureFilter)->FilterMode => value == .Nearest ? .Nearest : .Linear
 
-    func mipFilter(levels: MipmapFilter)->MipFilterMode
+    var result = SamplerDesc{addressU: address(sampler.wrapS),
+                             addressV: address(sampler.wrapT),
+                             magFilter: filter(sampler.magFilter),
+                             minFilter: filter(sampler.minFilter)}
+    switch sampler.mipmapFilter
     {
-        switch levels
+    case .None:    result.mipFilter = .None
+    case .Nearest: result.mipFilter = .Nearest
+    case .Linear:  result.mipFilter = .Linear
+    }
+
+    if result.minFilter == .Linear and result.mipFilter == .Linear
+    {
+        result.maxAnisotropy = 16
+    }
+
+    return result
+}
+
+// Returns the GLSL `#define` lines that select the code of `key`.
+private func shaderDefines(key: ShaderKey)->String
+{
+    const SlotNames: [TextureSlotCount] string = ["BASE_COLOR", "METALLIC_ROUGHNESS", "NORMAL", "OCCLUSION", "EMISSIVE",
+                                                  "CLEARCOAT", "CLEARCOAT_ROUGHNESS", "CLEARCOAT_NORMAL",
+                                                  "SHEEN_COLOR", "SHEEN_ROUGHNESS", "TRANSMISSION", "THICKNESS",
+                                                  "SPECULAR", "SPECULAR_COLOR", "IRIDESCENCE", "IRIDESCENCE_THICKNESS",
+                                                  "ANISOTROPY", "DIFFUSE_TRANSMISSION", "DIFFUSE_TRANSMISSION_COLOR"]
+    const FeatureNames: [12] string = ["UNLIT", "IOR", "SPECULAR", "CLEARCOAT", "SHEEN", "TRANSMISSION", "VOLUME",
+                                       "IRIDESCENCE", "ANISOTROPY", "DISPERSION", "DIFFUSE_TRANSMISSION", "TEXTURE_TRANSFORM"]
+    const PassNames: [3] string = ["PASS_DEPTH", "PASS_OPAQUE", "PASS_TRANSPARENT"]
+    const AlphaNames: [3] string = ["ALPHA_OPAQUE", "ALPHA_MASK", "ALPHA_BLEND"]
+
+    var result: String
+    let mask = key.textureMask()
+    for name, slot in SlotNames where mask & (1 << cast(u32, slot))
+    {
+        result += Format.toString("#define HAS_%_MAP\n", name)
+    }
+
+    let features = cast(u32, key.features())
+    for name, bit in FeatureNames where features & (1 << cast(u32, bit))
+    {
+        result += Format.toString("#define MATERIAL_%\n", name)
+    }
+
+    result += Format.toString("#define %\n#define %\n", PassNames[cast(u64, key.pass())], AlphaNames[cast(u64, key.alphaMode())])
+    result += Format.toString("#define TEXCOORD_SETS %\n", key.extraTexCoords() + 1)
+    if key.has(ShaderKey.VertexColorBit)
+    {
+        result += "#define HAS_VERTEX_COLOR\n"
+    }
+
+    if key.has(ShaderKey.DoubleSidedBit)
+    {
+        result += "#define DOUBLE_SIDED\n"
+    }
+
+    if key.has(ShaderKey.MultisampleBit)
+    {
+        result += "#define ALPHA_TO_COVERAGE\n"
+    }
+
+    return result
+}
+
+// Returns the linear radiance, pre-exposed, behind the uncovered samples of the transmission copy.
+//
+// A background color is a display color: decoded from sRGB, it is the radiance the output pass
+// would show as that color, up to the tone curve, which is close to the identity in that range.
+// An environment background covers every sample, so its color is never read.
+private func backgroundRadiance(background: Vector4, environment: bool)->Vector4
+{
+    func decode(value: f32)->f32 => value <= 0.04045 ? value / 12.92 : Math.pow((value + 0.055) / 1.055, 2.4)
+    if environment
+    {
+        return {}
+    }
+
+    return {decode(background.x), decode(background.y), decode(background.z), 1}
+}
+
+// Interleaves the coordinate sets after the first and the colors of `primitive` into the second
+// vertex stream. Returns the stream, the number of further sets, and whether it holds colors.
+private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
+{
+    let count = primitive.positions.count
+    var sets  = 0_u32
+    while sets < 3 and primitive.texCoords(sets + 1).count == count
+    {
+        sets += 1
+    }
+
+    let colors = primitive.colors.count == count
+    var result: Array!{f32}
+    if not sets and not colors
+    {
+        return (result, 0, false)
+    }
+
+    result.reserve(count * (sets * 2 + (colors ? 4 : 0)))
+    for index in count
+    {
+        for set in sets
         {
-        case .None:    return .None
-        case .Nearest: return .Nearest
-        case .Linear:  return .Linear
+            let texCoord = primitive.texCoords(set + 1)[index]
+            result.add(texCoord.x)
+            result.add(texCoord.y)
+        }
+
+        if colors
+        {
+            let color = primitive.colors[index]
+            result.add(color.x)
+            result.add(color.y)
+            result.add(color.z)
+            result.add(color.w)
         }
     }
 
-    return {addressU: address(sampler.wrapS),
-            addressV: address(sampler.wrapT),
-            magFilter: filter(sampler.magFilter),
-            minFilter: filter(sampler.minFilter),
-            mipFilter: mipFilter(sampler.mipmapFilter)}
+    return (result, sets, colors)
 }
 
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count
-    let texCoords  = primitive.texCoords()
-    let texCoords1 = primitive.texCoords(1)
+    let texCoords = primitive.texCoords()
     var result: #returntype
     result.resize(count)
     for ref vertex, index in result
@@ -527,11 +944,6 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         if index < texCoords.count
         {
             vertex.texCoord = texCoords[index]
-        }
-
-        if index < texCoords1.count
-        {
-            vertex.texCoord1 = texCoords1[index]
         }
 
         if index < primitive.tangents.count

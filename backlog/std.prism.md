@@ -642,14 +642,95 @@ modern engine that the first slice must not prevent; they are not part of that s
   arcades and galleries, which see little of it. At night it is 2 to 23 % of the reference: the
   point light does not bounce. The response error of the indirect light from `noon` to
   `afternoon` is 1.000 in all five views: Prism's indirect light does not follow the sun at all.
-- Next: start with ground-truth ambient occlusion and screen-space reflections over the HDR
-  pipeline, then add dynamic diffuse global illumination from a grid of irradiance probes updated
-  each frame (by ray tracing where the device has it, signed distance fields otherwise), and
-  reflection probes with parallax correction. Judge each step with
-  `run.py gi-run --fixture sponza` against the cached path-traced reference: sky occlusion first
-  brings the sun rigs' indirect energy toward one, bounce light then the lamp rig's, and the
-  response error below one shows the light following the sun. Render the pinned 1280x720,
-  1024-sample reference once on a workstation and keep its cache.
+- Decision: the screen-space half of the hybrid lighting reads a G-buffer of its own, drawn by
+  a pass of the opaque and masked draws before the forward pass: single-sampled whatever the scene
+  color has, octahedral normal and perceptual roughness in `Rgb10A2`, motion in texture units in
+  `Rg16Float`, and a sampled depth. Motion uses the previous transform of each instance slot (kept
+  with its generation by the renderer's `TemporalState`, since the render world is const during a
+  frame), the previous view, and for skinned and morphed draws the previous frame's joint matrices
+  and weights, which `DeformationResources` keeps in a second element array. Copying the depth of
+  a single-sampled prepass instead is left for later; the G-buffer stays independent of MSAA.
+- Decision: the passes are compute passes of the render graph, one recorder type
+  (`ScreenDispatch`) whose descriptors are filled from the graph during execution, each in its own
+  pass so that the graph derives every barrier: the hierarchical depth (min and max, `Rg32Float`,
+  first level half the next power of two, `HzbLayout`) builds one level per pass and its first
+  level writes the linear depth history; GTAO (Jimenez et al. 2016: horizon search per slice,
+  closed-form cosine-weighted integral, bent normal, multiple-bounce fit) at half or full
+  resolution, a 5x5 edge-aware blur and a temporal pass with min-max clamping; reflections drawn
+  from the GGX distribution of visible normals (Heitz 2018), traced through the hierarchical depth,
+  resolved at full resolution by reusing the rays of neighbors with the ratio estimator (sum of
+  f/pdf times light over sum of f/pdf, Stachowiak 2015) and Karis weighting, the light read from
+  the previous frame's lit scene at the reprojected hit, then a temporal pass clipping in YCoCg;
+  diffuse light with the same tracer and resolve over cosine rays, a blur, and the temporal pass.
+  Histories are graph histories: linear depth, lit scene with mips (copied after the transparent
+  pass), occlusion, reflections, diffuse light; a frame of another size or after a frame without
+  the passes starts them over. Reflections and diffuse light start on the second frame.
+- Decision: the shading reads the results through one input, `screenTextures` of the frame
+  (texture entries of occlusion, reflections, diffuse light, then a sampler; zero for none). The
+  occlusion goes through the lights' `PRISM_AMBIENT_OCCLUSION` hook, which the opaque pass provides
+  from it: its bent normal turns the diffuse lookup and brings the ground-truth specular occlusion
+  (cone-cone intersection, Oat and Sander 2007), taken relative to the open hemisphere so that open
+  floors seen at grazing angles stay lit, and its visibility the multiple-bounce fit, apart from the
+  material's occlusion map. Composition rule: specular is the fallback (environment or probes,
+  through `indirectSpecularFallback`) times the specular occlusion, moved toward the screen-space
+  reflection by the share of the lobe its hits cover; diffuse is, with screen-space diffuse light,
+  its light for the share `h` of the hemisphere its hits cover plus the fallback along the bent
+  normal times `min(visibility, 1 - h)`, and without it the fallback times the multiple-bounce
+  visibility. Probes (worldgi) replace the fallback hooks (`indirectDiffuseFallback`,
+  `indirectSpecularFallback`) and take the misses of the rays; the screen keeps what it sees.
+- Decision: `RenderSettings.screenSpace` (`ScreenSpaceSettings`) turns the passes on per frame
+  (off by default: the histories make each frame depend on the frames before it, which the tests of
+  frame equality and of exact pass lists do not expect), with occlusion, reflection, diffuse and
+  temporal settings and a debug view (occlusion, bent normals, reflections, diffuse light, hit
+  coverage, motion, normals, roughness) drawn over the display after the output pass. They run where
+  the device has compute, storage textures, storage buffers, sampled depth and two color images; the
+  frame graph is unchanged elsewhere. A Halton jitter of the projection exists
+  (`TemporalSettings.jitter`, off) for a TAA pass that is not written.
+- Progress: on lavapipe under the validation layer (no message), `integration/screenspace.swg`
+  checks that the occlusion darkens the inner corner of a floor and a wall (debug view: visibility
+  0.77 at the corner against 0.99 on the open floor) and the lit corner (189 to 121 of 255 in red)
+  while the lit open floor keeps its light (228 to 223), that a mirror floor shows an emissive red
+  cube where its mirror image is seen (reflection view 196 red, 0 beside it), and that a cube moved
+  by 0.1 m between two frames has motion toward +X (184 of 255, 128 being none) while the floor has
+  none. `functional/screenspace.swg` checks the Halton jitter, the jittered projection, the
+  reprojection, the previous transforms by slot and generation, the hierarchical depth sizes, the
+  slice integral, the multiple-bounce fit, the specular occlusion, and the graph on the recording
+  device: the passes of the first and second frames, the histories, the G-buffer target, nothing
+  without the setting or without storage textures, and the restart after a resize.
+- Progress: cost of each pass on lavapipe at 320x180 (four shared cores, the last frame of twelve,
+  occlusion, reflections and diffuse light at half resolution, a room of four boxes): G-buffer
+  0.62 ms, hierarchical depth 1.64 ms (all levels), GTAO 1.11 ms, its blur 2.11 ms, its temporal
+  pass 2.08 ms, reflection trace 2.10 ms, resolve 3.13 ms, temporal 1.40 ms, diffuse trace 1.50 ms,
+  resolve 5.29 ms, blur 4.67 ms, temporal 2.63 ms, lit scene copy 1.29 ms; the frame's GPU median is
+  44.3 ms against 4.2 ms without. lavapipe runs compute on the CPU, so these weigh the passes
+  against each other, not against a GPU; the full-resolution passes (resolves, blurs, temporal
+  passes) dominate.
+- Progress: the `sponza` fixture with the screen-space passes on (`gi-run --prism-option=-screen-space
+  --prism-option=true`, occlusion, reflections and diffuse light at their defaults, five steady
+  frames), 2026-12-11, lavapipe, 640x360 against the cached 256-sample reference, four views:
+
+  | Rig | Camera | FLIP | SSIM | PSNR dB | Rel. | Indirect rel. | Indirect energy | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.967 to 0.946 | 0.050 to 0.057 | 2.7 to 3.9 | 38.7 to 28.1 | 45.9 to 33.3 | 46.9 to 34.3 | 277 to 421 |
+  | noon | atrium | 0.394 to 0.292 | 0.442 to 0.561 | 16.4 to 19.1 | 1.07 to 0.71 | 2.18 to 1.42 | 3.18 to 2.42 | 333 to 475 |
+  | lamp | arcade | 0.076 to 0.078 | 0.523 to 0.473 | 28.0 to 28.5 | 0.49 to 0.47 | 0.79 to 0.76 | 0.23 to 0.26 | 237 to 365 |
+  | lamp | atrium | 0.078 to 0.072 | 0.811 to 0.825 | 29.5 to 29.8 | 0.17 to 0.16 | 1.02 to 0.82 | 0.02 to 0.28 | 274 to 417 |
+
+  The occlusion takes a quarter of the excess sky light out of the sun rigs, and the screen-space
+  diffuse light brings the lamp rig's bounce from 2 to 28 % of the reference in the atrium, where
+  the lit walls are on screen. The arcade stays 34 times too bright: its sky is hidden by geometry
+  beyond the occlusion radius and off screen, which only world-space visibility (probes) removes.
+  The lamp arcade's SSIM falls with the noise of the diffuse rays after five frames.
+- Next: probes for the diffuse light and the misses of the rays (worldgi), through the fallback
+  hooks; then measure the hybrid on the Sponza fixture. Screen-space: halve the cost of the
+  full-resolution passes (resolve at the ray resolution and upsample in the temporal pass, fuse the
+  occlusion blur into its temporal pass), a TAA pass that resolves the jitter, the depth of a
+  single-sampled prepass reused as the G-buffer depth, and turn the passes on by default once the
+  suites that compare frames set them explicitly. Judge each step with `run.py gi-run --fixture
+  sponza` against the cached path-traced reference: sky occlusion first brings the sun rigs'
+  indirect energy toward one, bounce light then the lamp rig's, and the response error below one
+  shows the light following the sun. Render the pinned 1280x720, 1024-sample reference once on a
+  workstation and keep its cache.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

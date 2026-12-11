@@ -89,7 +89,7 @@ struct TemporalSettings
 {
     public
     {
-        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame, for an anti-aliasing pass to resolve.
+        jitter:         bool                       // Whether the projection moves by a sub-pixel Halton offset each frame, for an anti-aliasing pass to resolve; none does yet.
         blend:          f32 = 0.1                  // Weight of the current frame in a steady state, from 0 to 1.
         depthTolerance: f32 = 0.05                 // Relative change of depth past which a pixel's history is dropped.
         clipGamma:      f32 = 1.25                 // Deviations of the current neighborhood a reflection's history may stay from its mean.
@@ -103,7 +103,9 @@ struct TemporalSettings
 // The techniques run on a device with compute, storage textures, sampled depth and several color
 // images per target; elsewhere, and while `enabled` is false, frames are lit by the environment
 // alone, as without them. They work at one sample per pixel whatever the samples of the scene
-// color, and every multisampled pixel reads the result of its pixel.
+// color, and every multisampled pixel reads the result of its pixel. They are off by default:
+// their histories make each frame depend on the frames before it, and reflections and diffuse
+// light start on the second frame drawn with them.
 struct ScreenSpaceSettings
 {
     public

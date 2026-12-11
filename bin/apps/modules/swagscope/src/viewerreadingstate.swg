@@ -43,6 +43,7 @@ struct ViewerReadingState
     page:                   u64
     pdfPositionPage:        u64 = Swag.U64.Max
     pdfPositionPoint:       Math.Point
+    comicRightToLeft:       bool
     seconds:                f64
     playing:                bool
     muted:                  bool
@@ -112,6 +113,11 @@ impl ViewerReadingState
             return .pdfPositionPage != Swag.U64.Max and .pdfPositionPoint != {}
         }
 
+        if .viewer == "comic"
+        {
+            return .fileIdentity.count != 0 and .page != 0 and .page != Swag.U64.Max
+        }
+
         for saved in .scrolls where saved.position != {}
         {
             return true
@@ -153,7 +159,7 @@ impl ViewerReadingState
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        if key != "pdf"
+        if key != "pdf" and key != "comic"
         {
             var path: Array!{u32}
             .captureScrolls(unwrap session.view, ref path)
@@ -187,6 +193,11 @@ impl ViewerReadingState
             .page             = view.pdfView.pageIndex
             .pdfPositionPage  = position.pageIndex
             .pdfPositionPoint = position.point
+
+        case Viewers.Comic.Panel as view:
+            .fileIdentity     = view.book.fileIdentity
+            .page             = view.activePage
+            .comicRightToLeft = view.rightToLeft
 
         case Viewers.Epub.Panel as view:
             if view.view and view.chapter < view.book.chapters.count
@@ -312,6 +323,9 @@ impl ViewerReadingState
 
         case Viewers.Html.Panel as view:
             view.setZoom(.zoom, remember: false)
+
+        case Viewers.Comic.Panel as view:
+            view.prepareResume(.page, .comicRightToLeft, .fileIdentity)
 
         case Viewers.Epub.Panel as view:
             let precise = .epubPositionVersion == 1 and
@@ -458,7 +472,9 @@ impl ViewerReadingState
 
         session.sidePanelButton?.setChecked(.panelOpen)
 
-        if .viewer != "pdf" and (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
+        if .viewer != "pdf" and
+           .viewer != "comic" and
+           (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         {
             for saved in .scrolls
             {

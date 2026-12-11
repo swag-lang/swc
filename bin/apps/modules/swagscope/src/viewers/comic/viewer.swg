@@ -181,9 +181,10 @@ const ComicInfoLimit = 256_u64 * 1024
 // The archive and its image entries in natural reading order, with what the book says of itself.
 struct Book
 {
-    archive: Archive.Zip
-    pages:   Array!{u64}
-    info:    ComicInfo
+    archive:      Archive.Zip
+    pages:        Array!{u64}
+    info:         ComicInfo
+    fileIdentity: String
 }
 
 impl Book
@@ -214,7 +215,8 @@ impl Book
     // root of the book describes it; one that cannot be read says nothing.
     func load(fileName: string)->Book fail
     {
-        var result = try Book.loadPages(fileName)
+        let identity = viewerFileIdentity(fileName)
+        var result   = try Book.loadPages(fileName)
         for ref entry in result.archive.entries where not entry.isDirectory and
                                                       entry.uncompressedSize <= ComicInfoLimit and
                                                       Utf8.compare(entry.path, "ComicInfo.xml", .Latin1NoCase) == 0
@@ -222,6 +224,11 @@ impl Book
             let bytes = catch Archive.Zip.loadEntry(fileName, entry) { break }
             result.info = ComicInfo.read(cast(string, bytes.toSlice()))
             break
+        }
+
+        if identity == viewerFileIdentity(fileName)
+        {
+            result.fileIdentity = identity
         }
 
         return result
@@ -243,6 +250,9 @@ struct Panel
     pendingPage:        u64 = Swag.U64.Max
     activePage:         u64 = Swag.U64.Max
     rightToLeft:        bool
+    resumeIdentity:     String
+    resumePage:         u64
+    resumeRightToLeft:  bool
     awaitingRetirement: bool
     retiring:           bool
     retryTimer:         maybe *Timer
@@ -299,15 +309,15 @@ private impl IWnd for Panel
             return
         }
 
-        // A manga that says it reads from right to left turns its pages that way from the start.
-        if .book.info.rightToLeft
-        {
-            .rightToLeft    = true
-            .edges.mirrored = true
-        }
+        let resume = .resumeIdentity.count and
+                     .resumeIdentity == .book.fileIdentity and
+                     .resumePage < .book.pages.count
+        .rightToLeft    = resume ? .resumeRightToLeft : .book.info.rightToLeft
+        .edges.mirrored = .rightToLeft
 
         .refreshNavigation()
-        .showPage(0)
+        .showPage(resume ? .resumePage : 0)
+        .resumeIdentity.clear()
         .services.loadingChanged(me)
     }
 
@@ -361,6 +371,14 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    // Applied before the archive finishes loading, so reopening extracts the saved page first.
+    internal mtd prepareResume(page: u64, rightToLeft: bool, fileIdentity: string)
+    {
+        .resumeIdentity    = fileIdentity
+        .resumePage        = page
+        .resumeRightToLeft = rightToLeft
+    }
+
     mtd refreshNavigation()
     {
         let page    = .pendingPage != Swag.U64.Max ? .pendingPage : .activePage

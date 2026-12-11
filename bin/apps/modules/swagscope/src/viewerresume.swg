@@ -57,6 +57,22 @@ impl ViewerResumePoint
                 .progress = cast(f32, .page) / cast(f32, .pages - 1)
             }
 
+        case Viewers.Comic.Panel as view:
+            if view.book.fileIdentity.isEmpty() or
+               view.activePage >= view.book.pages.count or
+               view.status.isLocallyVisible() or
+               view.embedded.isLoading()
+            {
+                return false
+            }
+
+            .pages = view.book.pages.count
+            .page  = view.activePage
+            if .pages > 1
+            {
+                .progress = cast(f32, .page) / cast(f32, .pages - 1)
+            }
+
         case Viewers.Epub.Panel as view:
             if view.view
             {

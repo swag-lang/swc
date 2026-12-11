@@ -158,6 +158,58 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(replaced.zoomMode == .FitPage)
 }
 
+// An unchanged comic resumes the saved page and direction at a different viewport size.
+// Replacing the archive at the same path discards both, even if its contents are identical.
+#test
+{
+    let fileName    = Testing.tempFilePath("scope-resume-comic-", ".cbz")
+    let replacement = Testing.tempFilePath("scope-resume-comic-replacement-", ".cbz")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+    let bytes = expect File.readAllBytes(scopeTestDataPath("viewer.peppercarrot.ep01.cbz"))
+    expect File.writeAllBytes(fileName, bytes.toSlice())
+    expect File.writeAllBytes(replacement, bytes.toSlice())
+
+    var saved: String
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(960, 680)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.systemPlaces.clear()
+        window.openFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        let comic = assume cast(*Comic.Panel, window.currentView)
+        Swag.require(comic.activePage == 0 and not comic.rightToLeft)
+        comic.toggleReadingDirection()
+        comic.turn(1)
+        completeQueuedViewerFile(ref host, window)
+        window.captureResume()
+        let point = unwrap window.resumePoint(fileName)
+        Swag.require(point.page == 1 and point.pages == 3 and point.reading.comicRightToLeft)
+        Swag.require(point.reading.scrolls.isEmpty() and not point.reading.fileIdentity.isEmpty())
+        saved = saveViewerState(window)
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(720, 480)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.systemPlaces.clear()
+    loadViewerState(window, saved.toSlice())
+    window.resumeFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let resumed = assume cast(*Comic.Panel, window.currentView)
+    Swag.require(resumed.activePage == 1 and resumed.rightToLeft and resumed.edges.mirrored)
+
+    window.closeFile()
+    completeHome(ref host, window)
+    expect File.move(fileName, replacement)
+    window.resumeFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let replaced = assume cast(*Comic.Panel, window.currentView)
+    Swag.require(replaced.activePage == 0 and not replaced.rightToLeft and not replaced.edges.mirrored)
+}
+
 // Start Over opens the file from its start and forgets where it was left; leaving the history
 // forgets the point too, and the points survive the saved state of the window.
 #test

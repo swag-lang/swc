@@ -109,11 +109,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `Slice.parsePlaneResidualCabac` gained one memory operation and
   `Slice.parsePlaneResidualCavlc` gained six plus thirteen instructions.
   The full register pool remains available.
-- Additional case: promoting whole-copied locals with scalar lane reads removes
-  frame traffic in ChaCha and H.264. A promoted string's pointer and length can live
-  across several integer multiplications and earn spills that its old aggregate copy avoided.
+- Evidence: whole-copy promotion removes frame traffic in ChaCha and H.264. In the
+  recovered CSV setup, the promoted string's pointer and length stay in registers across
+  eleven multiplies using RAX/RDX. Moving the immutable lookup later eliminates 800,000
+  frame accesses to the output position over 400,000 rows. The timed CSV scan and the
+  setup instruction count are stable within the measurements.
 - Evidence: a current Linux A/B artificially reserves R15 only in the two residual walkers.
-  Keeping it reduces CABAC from 274.6 to 268.4 million executed instructions and direct frame
+  The reserve reduces CABAC from 274.6 to 268.4 million executed instructions and direct frame
   accesses from 47.6 to 42.2 million. In CAVLC it reduces direct frame accesses from 32.5 to
   31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
   run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly
@@ -122,8 +124,8 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   from 46 to 43 in CABAC and from 54 to 47 in CAVLC. It keeps the CAVLC scale pointer in R15
   across two calls. The two builds decode both streams to the Linux reference bytes under
   Wine. Seven native timing pairs per stream vary too much to distinguish the builds.
-- Next: retain the full pool and check targeted call-carried intervals separately from the
-  promoted string's implicit multiply. Preserve packed promotion when adjusting local costs.
+- Next: retain the full pool and evaluate targeted call-carried intervals in the two
+  residual walkers. Preserve packed promotion when adjusting local costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far

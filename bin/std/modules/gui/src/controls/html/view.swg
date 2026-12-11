@@ -686,7 +686,7 @@ img, video, table { max-width: 100% !important; }
         }
 
         .collectStyleSheets()
-        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme())
+        .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement)
         .layout.build(ref .document, ref .resolver, .theme(), ref .images)
         .applyLayout()
         .placeDocument()

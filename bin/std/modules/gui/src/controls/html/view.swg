@@ -623,7 +623,7 @@ img, video, table { max-width: 100% !important; }
                     return
                 }
 
-                .appendExternalStyleSheet(.document.attribute(node, "href"))
+                .appendExternalStyleSheet(node)
                 .parsedStyleNodes.add(node, true)
                 return
             }
@@ -649,8 +649,9 @@ img, video, table { max-width: 100% !important; }
     //
     // Only a relative or absolute local path is followed; a document is displayed without
     // reaching the network, whatever it links to.
-    private mtd appendExternalStyleSheet(href: string)
+    private mtd appendExternalStyleSheet(node: u32)
     {
+        let href = .document.attribute(node, "href")
         if not href.count or .images.basePath.isEmpty()
         {
             return
@@ -667,7 +668,7 @@ img, video, table { max-width: 100% !important; }
             return
         }
 
-        .sheet.parse(content.toString())
+        .sheet.parse(content.toString(), .document.attribute(node, "media"))
     }
 
     // Recomputes styles and boxes, then places them.

@@ -83,6 +83,17 @@ impl ViewerWindow
                 var plan: Viewer.SearchPlan
                 return instance.prepareSearch(edit.text(), ref plan)
             }
+
+            if .searchRegexOption and
+               not .searchFilterMode and
+               not .isExploring() and
+               not instance.collectMatches and
+               not instance.collectFileMatches
+            {
+                // This query is compiled by the worker. Keep the edit's validation result only
+                // while it still contains the exact pattern the worker rejected.
+                return .searchRegexInvalid and .searchQuery == edit.text() ? .InvalidVisible : .Valid
+            }
         }
 
         return Viewer.patternIsValid(edit.text(), .searchOptions()) ? .Valid : .InvalidVisible
@@ -910,6 +921,7 @@ impl ViewerWindow
     mtd stopSearch(clearPresentation = true)
     {
         .stopTimer(ref .searchTimer)
+        .fileRegex.cancel()
 
         .searchStream.close()
         .searchCarry.clear()
@@ -953,6 +965,7 @@ impl ViewerWindow
         .searchTotalBytes       = 0
         .searchMatchesCapped    = false
         .searchCancelled        = false
+        .searchRegexInvalid     = false
         .searchPendingDirection = 0
         .searchByteRange        = {}
         .searchBytesRead        = 0
@@ -964,7 +977,16 @@ impl ViewerWindow
     {
         .searchMatchesCapped = false
         .searchCancelled     = false
-        .searchStream        = catch File.openReadLive(.currentFile)
+        let instance = ref .instances[.activeChoiceIndex]
+        let decoder  = instance.fileEncoding
+        .searchEncoding = decoder ? decoder() : .Utf8
+        if .searchRegexOption and not instance.collectFileMatches
+        {
+            .advanceFileRegex()
+            return
+        }
+
+        .searchStream = catch File.openReadLive(.currentFile)
         {
             .searchError = .searchByteRange.length ? appStrings().ui_SearchRangeUnavailable : appStrings().ui_SearchReadFailed
 
@@ -972,8 +994,6 @@ impl ViewerWindow
             return
         }
 
-        let decoder = .instances[.activeChoiceIndex].fileEncoding
-        .searchEncoding   = decoder ? decoder() : .Utf8
         .searchTotalBytes = 0
         catch { .searchTotalBytes = try .searchStream.size() }
 
@@ -1006,14 +1026,73 @@ impl ViewerWindow
         .refreshSearchReadout()
     }
 
+    private mtd advanceFileRegex()
+    {
+        if not .fileRegex.isCurrent
+        {
+            if not .fileRegex.task.isPending()
+            {
+                .fileRegex.start(.currentFile, .searchQuery, .searchEncoding, .searchByteRange, .searchMatchCaseOption, .searchWholeWordOption)
+            }
+
+            .continueViewerSearch()
+            return
+        }
+
+        if .fileRegex.task.isPending()
+        {
+            .continueViewerSearch()
+            return
+        }
+
+        .fileRegex.isCurrent = false
+        var outcome = catch .fileRegex.task.take()
+        {
+            .searchError = .searchByteRange.length ? appStrings().ui_SearchRangeUnavailable : appStrings().ui_SearchReadFailed
+            .finishSearch()
+            return
+        }
+
+        let texts = appStrings()
+        switch #complete outcome.status
+        {
+        case .Complete:
+            .searchMatches       = #move outcome.matches
+            .searchMatchesCapped = outcome.capped
+
+        case .InvalidPattern:
+            .searchRegexInvalid = true
+            .searchError        = texts.ui_SearchInvalidRegularExpression
+            discard .searchBox.revalidate()
+
+        case .PatternLimit:
+            .searchError = texts.ui_SearchRegexPatternLimit
+
+        case .SourceLimit:
+            let size = StrConv.toDisplaySize(FileRegexSearch.SourceByteLimit)
+            .searchError = Format.toString(texts.ui_SearchRegexSourceLimit, size)
+
+        case .WorkLimit:
+            .searchError = texts.ui_SearchRegexWorkLimit
+
+        case .Cancelled:
+            .searchCancelled = true
+        }
+
+        .finishSearch()
+    }
+
     // Advances the incremental search by one timer tick, through the viewer's collector or one
     // chunk of the file. Matches near a chunk's end wait for the next chunk, so a match crossing
     // the boundary is found once and whole.
     mtd searchStep()
     {
-        if .activeChoiceIndex < .instances.count and
-           .instances[.activeChoiceIndex].collectMatches and
-           .instances[.activeChoiceIndex].view
+        if .activeChoiceIndex >= .instances.count
+        {
+            return
+        }
+
+        if .instances[.activeChoiceIndex].collectMatches and .instances[.activeChoiceIndex].view
         {
             if .collectViewerMatches()
             {
@@ -1024,6 +1103,12 @@ impl ViewerWindow
                 .continueViewerSearch()
             }
 
+            return
+        }
+
+        if .searchRegexOption and not .instances[.activeChoiceIndex].collectFileMatches
+        {
+            .advanceFileRegex()
             return
         }
 
@@ -1056,19 +1141,7 @@ impl ViewerWindow
             return
         }
 
-        let instance = ref .instances[.activeChoiceIndex]
-
-        // A regular expression may span an arbitrary number of chunks, and ^/$ refer to the
-        // document rather than to an implementation buffer. Keep reading incrementally so the
-        // interface remains responsive, then evaluate once against the complete source.
-        if .searchRegexOption and not instance.collectFileMatches and not eof
-        {
-            .searchTimer     = .addTimer(1_ms)
-            .searchProcessed = .searchBytesRead
-            .refreshSearchReadout()
-            return
-        }
-
+        let instance  = ref .instances[.activeChoiceIndex]
         let unit      = Text.unitSize(.searchEncoding)
         let deferSize = (instance.collectFileMatches ? .searchSpan : .searchSpan * 4) + SearchCarryMargin * unit
         var stableEnd = 0_u64
@@ -1085,7 +1158,7 @@ impl ViewerWindow
             }
         }
 
-        let absoluteProcessed = rangeOrigin + (.searchRegexOption and not instance.collectFileMatches ? 0 : .searchProcessed)
+        let absoluteProcessed = rangeOrigin + .searchProcessed
         let absoluteEnd       = .searchCarryBase + stableEnd
         var next              = absoluteEnd
         var candidates: Array!{Viewer.SearchMatch}

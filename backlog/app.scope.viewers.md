@@ -235,21 +235,16 @@ immediately, and coalesce elapsed-time updates independently of painting.
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
   releases its index without changing the file.
 
-### app.scope.viewers.017 — Regular-expression search has no declared resource budget
+### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
-- Evidence: the generic file path reads chunks on timers but retains the complete source before
-  evaluating a regular expression on the GUI thread. This preserves cross-chunk matches and
-  document anchors at the cost of unbounded source retention. `Viewer.collectTextMatches` already
-  skips zero-width matches and returns non-overlapping spans. `Parser.RegExp` has bounded DFA
-  caches and a step budget. Scope caps retained results and can cancel between reads. It has no
-  whole-query memory budget or cancellation during evaluation, and cannot distinguish engine
-  exhaustion from no match.
-- Next: move evaluation behind a cancellable, budgeted query operation, retaining the existing
-  anchor and nonzero-span semantics, and add adversarial plus boundary-spanning fixtures.
-- Done when: regex compilation and matching have explicit time, memory, stack, and result
-  limits; cancellation meets a measured latency; zero-length and overlapping matches advance
-  deterministically; boundary-spanning results are correct or the documented maximum look-behind
-  is enforced; and exhaustion is reported separately from no match.
+- Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
+  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
+  rows, and Explorer's filename filter, still use separate evaluation paths.
+- Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
+  user's request through file I/O, engine shutdown, and status publication.
+- Done when: each search path declares its memory, work, stack, and result limits. Replacement
+  cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
+  and resource exhaustion has its own status.
 - Related: app.scope.viewers.016, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance

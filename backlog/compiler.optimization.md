@@ -900,13 +900,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.175 — Reduce the remaining LZ4 decode instruction gap
 
-- Evidence: on the 24 MB source-text corpus with 2.19M sequences, the updated decoder was measured
-  at 122.5M instructions per pass versus 94M for `LZ4_decompress_safe` in liblz4 1.9. The fast
-  path still stores `matchLength` to its frame each iteration for the slow exit.
-- Next: compare fast-path bounds checks, the 18-byte copy, and the remaining frame and register
-  traffic with liblz4 on the same raw block and pinned core. Caching all four slice-header fields
-  in locals changed instruction count by only 0.8%. Check byte-shift/extend patterns in other
-  byte readers before generalizing the existing zero-extended-load case.
+- Evidence: on a 24 MiB source-text corpus, default and compact raw blocks have 2.52M and
+  2.03M sequences respectively and decode byte-for-byte identically to liblz4 1.10.
+  Precomputing the last valid start for the fast copy costs nine extra executed instructions
+  on an eight-byte output control.
+  On the corpus it cuts the default path from 132.1M to 127.9M instructions per pass and
+  the compact path from 110.6M to 107.4M. The same blocks take 101.0M and 82.7M in liblz4.
+  The current fast path keeps `matchLength` in a register. The elapsed-time comparisons
+  did not resolve a difference.
+- Next: attribute the remaining instruction gap to the input guard, the 18-byte copy or
+  the slow-exit sequence handling with per-path dynamic counts. Check byte-shift/extend
+  patterns elsewhere before generalizing the zero-extended-load case.
 - Done when: default and compact decoders come within 5% on the corpus or the gap is attributed
   to a measured mechanism.
 - Related: compiler.optimization.022.

@@ -150,6 +150,8 @@ struct ExplorerTemporary
     path:          String
     archive:       String
     archiveBudget: Viewers.Archive.PreviewBudget
+    archiveMember: Viewers.Archive.ZipEntry
+    archiveRange:  Viewers.Archive.MemberRange
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -198,6 +200,7 @@ struct Explorer
     mode:                ExplorerMode          = .Medium
     history:             NavigationHistory
     listing:             ExplorerListing
+    listingRevision:     u64
     entries:             Array!{ExplorerEntry}
     sortOrder:           Array!{u64}
     shown:               Array!{u64}
@@ -1421,16 +1424,20 @@ impl Explorer
         return path
     }
 
-    // Restores the budget for an already materialized archive, or starts a new route.
-    mtd archiveBudgetFor(path: string)->Viewers.Archive.PreviewBudget
+    // Returns the archive member that supplied an already materialized preview.
+    mtd const tryFindTemporary(path: string)->maybe *const ExplorerTemporary
     {
         for file in .temporaryFiles where file.file == path
         {
-            return file.archiveBudget
+            return file
         }
 
-        return {}
+        return null
     }
+
+    // Restores the budget for an already materialized archive, or starts a new route.
+    mtd archiveBudgetFor(path: string)->Viewers.Archive.PreviewBudget =>
+        .tryFindTemporary(path)?.archiveBudget orelse {}
 
     // Goes to a location typed into the address: the folder or archive it names, a folder inside
     // the archive on show, or the file it names, which opens as any other file does.
@@ -3054,8 +3061,9 @@ impl IWnd for Explorer
             }
 
             .failure.hide()
-            .listing = #move listing
-            .folder  = .requestedFolder
+            .listing         = #move listing
+            .listingRevision += 1
+            .folder          = .requestedFolder
             .publish()
         }
         else
@@ -3082,7 +3090,9 @@ impl IWnd for Explorer
                         title: title,
                         path: path,
                         archive: archive,
-                        archiveBudget: preview.archiveBudget})
+                        archiveBudget: preview.archiveBudget,
+                        archiveMember: preview.entry,
+                        archiveRange: preview.archiveRange})
                 }
 
                 if preview.generation == .generation

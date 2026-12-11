@@ -68,9 +68,9 @@ are separate product capabilities.
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
-- Evidence: EPUB saves a reading line and PDF saves a point on the page. Other reading positions
-  still use scroll pixels and child-index paths, which can become stale on reflow or when the
-  control tree changes.
+- Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
+  page and reading direction for the same archive revision, independently of viewport size.
+  Remaining readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -235,8 +235,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
-  lists byte offsets and visible matching-line excerpts, verifies the source revision while loading
-  excerpts, and reveals an occurrence on activation. Closing the pane cancels excerpt loading.
+  lists byte offsets and short excerpts beginning at visible matches. It verifies the source
+  revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
+  loading when the pane closes.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
 - Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.
@@ -259,14 +260,14 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance
 
-- Evidence: Explorer composes a nested archive path and preserves its parent route. Each active
-  preview route caps the number and cumulative extracted size of its ancestors. Separate sibling
-  previews can still retain temporary files through navigation history. Byte ranges, compression
-  and checksums are not part of the child-file identity. RIFF, SCC, and Binary report assets use
-  separate paths.
-- Next: replace the temporary-path-only seam with a virtual child-file contract carrying parent
-  identity, member path, source offset, compression, sizes, and checksum. Share the work and
-  residency budget across siblings and history as well as ancestors.
+- Evidence: Explorer composes a nested archive path and caps the number and extracted size of
+  ancestors on each active route. The information sheet shows the member path, compression,
+  exact sizes, stored range and checksum where available. ZIP, uncompressed TAR and standalone
+  GZIP have source ranges. A member of TAR.GZ has no independent packed range or checksum.
+  Navigation history can still retain separate sibling files. RIFF, SCC and Binary report assets
+  use separate paths.
+- Next: give each retained preview a shared work and residency budget across siblings and history.
+  Expose the recorded provenance through a virtual child-file contract with a parent identity.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.
@@ -382,7 +383,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, title list, text and notes modes | complete drawings, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md) |
 | Legacy Office | `.doc` `.xls` `.ppt` | legacy signature, no document projection | container stream inventory and a separate reader decision | [app.scope.binary.016](app.scope.binary.md), [app.scope.viewers.022](app.scope.viewers.md) |
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
-| Comic book | `.cbz` | natural-order single image pages, page jump and ComicInfo reading-direction default | spreads, continuous scroll and saved position | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
+| Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |
 | RTF | `.rtf` | formatted prose, inline PNG/JPEG pictures, simple tables and named omissions | richer fidelity and encoding coverage | [app.scope.rtf.001](app.scope.rtf.md) |
 | Mail | `.eml` `.msg` | printable mail as text; generic binary fallback for MSG | MIME body and attachment qualification | [app.scope.viewers.022](app.scope.viewers.md) |
 | Notebook | `.ipynb` | ordered Markdown/code cells, plain text outputs/errors, heading outline; active MIME content omitted | cell search, metadata and attachments | [app.scope.notebook.001](app.scope.notebook.md) |

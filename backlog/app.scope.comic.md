@@ -28,10 +28,10 @@ Read-only comic book navigation over image archive members. Archive format suppo
 
 ### app.scope.comic.002 — Resume comic reading and keep page bookmarks
 
-- Evidence: the chosen page and reading-direction override live in `Viewers.Comic.Panel` for one
-  open book. [OpenComic](https://github.com/ollm/OpenComic#features) offers bookmarks and continue reading.
-- Next: identify pages by archive entry and bind opt-in progress and named bookmarks to the
-  shared viewer-state contract.
+- Evidence: the shared reading history restores the page and reading direction of an unchanged
+  book left in progress. A replacement at the same path starts at the beginning with its own
+  default direction. [OpenComic](https://github.com/ollm/OpenComic#features) also offers named bookmarks.
+- Next: bind named bookmarks to archive members in the shared viewer-state contract.
 - Done when: reopening an unchanged book restores its page and chosen direction, changed books
   only restore a page when its identity still matches, and bookmarks can be listed, opened, removed
   or forgotten with the book's progress.

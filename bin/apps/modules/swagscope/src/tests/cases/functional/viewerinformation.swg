@@ -234,6 +234,10 @@ func assertInformationParity(name: string)
                                  window.information.preview.error))
     window.information.describe(window.infoSheet)
     let selected = informationPages(window)
+    let sheet    = selected[0].toString()
+    Swag.require(Utf8.contains(sheet, Viewers.Archive.texts().ui_SourceRange))
+    Swag.require(Utf8.contains(sheet, "[45, 86)"))
+    Swag.require(Utf8.contains(sheet, "3578 AED7"))
     explorer.activate(0)
     for 256
     {

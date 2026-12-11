@@ -481,6 +481,43 @@ namespace
         uint32_t                           transientStackSize = 0;
     };
 
+    struct MoveArgumentOrigin
+    {
+        AstNodeRef nodeRef;
+        bool       ownsCastResult = false;
+    };
+
+    MoveArgumentOrigin moveArgumentOrigin(CodeGen& codeGen, AstNodeRef argRef)
+    {
+        AstNodeRef nodeRef = argRef;
+        while (nodeRef.isValid())
+        {
+            const AstNode& node = codeGen.node(nodeRef);
+            if (const auto* paren = node.safeCast<AstParenExpr>())
+                nodeRef = paren->nodeExprRef;
+            else if (const auto* cast = node.safeCast<AstCastExpr>())
+            {
+                // A user conversion can borrow its input and build a separate result.
+                // Only the result may transfer to the parameter.
+                const auto* operation = codeGen.sema().semaPayload<CastSpecOpPayload>(nodeRef);
+                if (operation && operation->kind == CastSpecialOpPayloadKind::OpCast && operation->calledFn)
+                    return {nodeRef, !codeGen.typeMgr().get(operation->calledFn->returnTypeRef()).isReference()};
+
+                const auto* lowering = codeGen.loweringPayload(nodeRef);
+                if (lowering && lowering->ownsValue)
+                    return {nodeRef, true};
+
+                nodeRef = cast->nodeExprRef;
+            }
+            else if (const auto* asCast = node.safeCast<AstAsCastExpr>())
+                nodeRef = asCast->nodeExprRef;
+            else
+                return {nodeRef};
+        }
+
+        return {argRef};
+    }
+
     // A plain struct value bound to a '#move' parameter is passed as a temporary deep copy:
     // copy the value into the call-site storage, run 'opPostCopy', and pass the storage
     // address as the move reference. The temporary is dropped right after the call: a no-op
@@ -512,28 +549,17 @@ namespace
         SWC_ASSERT(!copyStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) || copyStorage->codeGenLocalSize() >= rawSize);
         SWC_UNUSED(copyStorage);
 
-        // Grouping preserves the owner. Stop at a cast inside the parentheses, which can
-        // construct a different value and must still drop its input.
-        AstNodeRef originRef = argRef;
-        while (const auto* paren = codeGen.node(originRef).safeCast<AstParenExpr>())
-            originRef = paren->nodeExprRef;
-
-        if (originRef == argRef)
-        {
-            // A typing cast can stand for a literal without changing its origin.
-            const AstNodeRef sourceRef = SemaHelpers::resolveTransparentExprSourceRef(codeGen.sema(), argRef);
-            if (sourceRef.isValid())
-                originRef = sourceRef;
-        }
-
-        const bool ownedTemporary = CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, originRef) || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, originRef);
+        const MoveArgumentOrigin origin = moveArgumentOrigin(codeGen, argRef);
+        const bool ownedTemporary = origin.ownsCastResult ||
+                                    CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, origin.nodeRef) ||
+                                    CodeGenFunctionHelpers::isOwnedCallResult(codeGen, origin.nodeRef);
         if (ownedTemporary)
         {
-            const CodeGenNodePayload* originPayload = codeGen.safePayload(originRef);
+            const CodeGenNodePayload* originPayload = codeGen.safePayload(origin.nodeRef);
             const SymbolVariable*     storages[]    = {
                 codeGen.runtimeStorageSymbol(argRef),
                 argPayload.runtimeStorageSym,
-                codeGen.runtimeStorageSymbol(originRef),
+                codeGen.runtimeStorageSymbol(origin.nodeRef),
                 originPayload ? originPayload->runtimeStorageSym : nullptr,
             };
             for (const SymbolVariable* storage : storages)

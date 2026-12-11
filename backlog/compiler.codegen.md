@@ -10,9 +10,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `PostRAPeephole_SpillStoreSinkingTracksStackDepth` fails without that fix. No source under
   `bin/unittests` does: Core-only and two-loop reductions change register allocation and no
   longer place the two loops' spills at the conflicting adjusted displacements.
-- Next: reduce the interacting loops and their register pressure while checking the pre-fix
-  post-allocation instruction stream, then keep a native suite case that fails without the
-  fix.
+- Evidence: a standalone arithmetic probe with ten live accumulators and calls with eight
+  and twelve arguments retains equal raw spill displacements at two stack depths. With equal
+  call areas, or with a second arity that uses only existing alignment padding, stack
+  normalization removes that shape. The unequal-area probe still overwrites the saved register
+  before the first branch and targets consecutive labels, so the old sinking rule would reject it.
+- Next: retain the unequal call areas while reducing the path to one eligible branch target.
+  Check that the old pass deletes a live store before adding the case to the native suite.
 - Done when: `bin/unittests/native` reproduces this stack-depth aliasing independently of
   GUI, alongside the existing C++ regression and PDF consumer tests.
 
@@ -34,14 +38,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   use the frame for integer argument staging and spills. Their frame references account for
   14.2% and 15.7% of their executed instructions, respectively. Their direct frame accesses
   do not move SIMD values.
-- Evidence: H.264 `interpolateChroma` stores intermediate rows to the frame before the width
-  branch. The eight-sample path writes the same vectors directly, while the four-sample path
-  reloads their low dwords through `Simd.storeLow4`. In HEVC, SIMD frame accesses in
-  `interpolateLumaWindow` and `interpolateLumaBothCentered` are mainly tap staging around
-  parity calls. `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Next: remove the redundant H.264 row stores or lower the low-lane extraction directly.
-  Compare moving immutable HEVC tap selection into the parity kernel against passing the
-  tap vectors, then remeasure frame references and decode time on the same streams.
+- Evidence: `interpolateChroma` now stores both row widths from the packed value. On the
+  paired H.264 CABAC and CAVLC streams this removes the measured SIMD frame references and
+  reduces its own executed instruction count by 4.24% and 4.38%. The decoded planes match.
+- Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
+  `interpolateLumaBothCentered` are mainly tap staging around parity calls.
+  `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
+- Next: compare moving immutable HEVC tap selection into the parity kernel against passing the
+  tap vectors. Attribute the integer staging costs in `H264.mcChroma` and
+  `Hevc.Decoder.filterLumaEdge`, then remeasure on the same streams.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -185,14 +190,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
 
-### compiler.codegen.023 — Lower dynamic SIMD lanes and prove two-qword vector construction
+### compiler.codegen.023 — Extend measured dynamic SIMD lane lowering
 
-- Evidence: reads and writes with dynamic lane indices spill through the frame. A trial that
-  combined two qword stores changed H.264 output because the same stores can build scalar aggregates
-  or slices.
-- Next: isolate the two-qword failure and prove alias and lifetime conditions. Compare a computed
-  byte shuffle with the dynamic read spill, then find a profitable dynamic update form.
-  Preserve separate rounding for explicit `Swag.mulAdd`.
+- Evidence: a bounded computed dword read from a 256-bit value now selects directly from the
+  vector. The isolated read went from eight to seven instructions and removed its frame
+  accesses. Reads from caller-owned storage keep their memory form.
+- Next: compare dynamic updates with the spill path and look for measured consumers of other
+  read widths. Preserve address-backed updates and separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.
@@ -202,27 +206,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: a Release `image.raw.dng.linear.swg` failure changed one or more coefficients by
   exactly 1.0 in the forward-matrix scaling loop. Logging made the result stable, and the
   decoder now spells out the coefficient updates. Restoring the original nested loop in the
-  full Pixel caller passes repeated Linux Release runs. Its emitted code updates all nine
-  fields and passes separate input and result storage at the call.
-- Next: retry the restored loop on Windows Release with the full Pixel fixture. If it fails,
-  reduce the original caller pressure to a native compiler regression and follow the first
-  changed coefficient to its defining instruction.
+  full Pixel caller passes repeated Linux Release runs. The restored loop and explicit updates
+  each pass both focused Windows Release tests under Wine. The restored code emits all nine
+  updates and uses separate input and result storage at the call.
+- Next: replay the full Pixel fixture with the compiler and loop from `f837f59a14`, before
+  the explicit updates were introduced. If it fails, follow the first changed coefficient to
+  its defining instruction and reduce the caller pressure to a native compiler regression.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
-
-### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
-
-- Evidence: JPEG XL's `SqueezePlane` owns a dynamic `Array!{s32}` field. The decoder still names
-  the value before calling `Array.add` after direct forwarding once left `samples` invalid on
-  `libjxl-squeeze-rgb23.jxl`. Restoring `planes.add({width, height})` passes that fixture on Linux
-  Release. The original host's behavior remains unverified.
-- Evidence: a user `opCast` that creates a different owner can lose its input's pending drop
-  when its unparenthesized result is forwarded by value. Parenthesizing either the result or the
-  input preserves the drop in the standalone native probe.
-- Next: retest the direct JPEG XL literal on Windows, and distinguish a cast that types an
-  existing value from an `opCast` that constructs a new one in the move-argument binder.
-- Done when: both fresh aggregate paths preserve nested storage and each conversion owner drops
-  exactly once through `#fwd` and `Array.add`, with named copy and explicit move controls.
 
 ### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 

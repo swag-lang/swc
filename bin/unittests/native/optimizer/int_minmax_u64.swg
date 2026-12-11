@@ -68,7 +68,7 @@ func minU64MaxS64(values: [*] const u64, count: u64, low: u64, high: s64)->{mini
         {
             minimum = value
         }
-        let signedValue = cast(s64, value)
+        let signedValue = cast #wrap (s64, value)
         if signedValue > maximum
         {
             maximum = signedValue
@@ -120,13 +120,13 @@ func largerS64(a, b: s64)->s64 => a > b ? a : b
                     let high          = seeds[seeds.count - i - 1]
                     var minimum       = low
                     var maximum       = high
-                    var signedMaximum = cast(s64, high)
+                    var signedMaximum = cast #wrap (s64, high)
                     for j in count
                     {
                         let value = values[offset + j]
                         minimum       = smallerU64(minimum, value)
                         maximum       = largerU64(maximum, value)
-                        signedMaximum = largerS64(signedMaximum, cast(s64, value))
+                        signedMaximum = largerS64(signedMaximum, cast #wrap (s64, value))
                     }
 
                     Swag.require(minU64(values.buffer + offset, count, low) == minimum)
@@ -135,7 +135,7 @@ func largerS64(a, b: s64)->s64 => a > b ? a : b
                     Swag.require(pair.minimum == minimum)
                     Swag.require(pair.maximum == maximum)
 
-                    let mixed = minU64MaxS64(values.buffer + offset, count, low, cast(s64, high))
+                    let mixed = minU64MaxS64(values.buffer + offset, count, low, cast #wrap (s64, high))
                     Swag.require(mixed.minimum == minimum)
                     Swag.require(mixed.maximum == signedMaximum)
                 }

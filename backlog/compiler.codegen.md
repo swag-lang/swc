@@ -292,6 +292,9 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   other widths. An AV1 palette experiment selects adjacent word thresholds with one XMM
   shuffle and removes 45,612 vector stack operations. With the selector folded into the
   shuffle, whole-decode instructions still rise 0.60% and paired native timings overlap.
+  In the Core RegExp tail, XMM byte selection replaces 128.5 million indexed byte reads,
+  all simulated L1 hits. It adds four instructions per byte selected, raising whole-benchmark
+  instructions 6.98% without a native timing gain. Keep the indexed byte load there.
   Preserve separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.

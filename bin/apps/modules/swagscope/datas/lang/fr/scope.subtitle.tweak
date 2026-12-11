@@ -11,7 +11,7 @@ ui_CopyDialogue Copier les dialogues
 ui_CopyNormalized Copier la transcription normalisée…
 ui_ExportNormalized Exporter la transcription normalisée…
 ui_NormalizationTitle Normaliser la transcription de sous-titres
-ui_NormalizationLoss La source % devient % sous-titres décodés au format SubRip; enregistrements malformés ou vides ignorés par l’analyse : %. Le lecteur ne conserve que les temps et le texte brut; les identifiants, styles, positions et balises de la source sont perdus.
+ui_NormalizationLoss La source % devient % sous-titres décodés au format SubRip. L’analyse a ignoré % entrées malformées ou vides. La transcription normalisée contient uniquement les temps et le texte brut. Elle omet les identifiants, les annotations de voix, les styles, les positions et les balises de la source.
 ui_NormalizationQuestion Continuer avec cette transcription normalisée ?
 ui_NormalizationFile Sous-titres SubRip
 ui_ExportTooLarge La transcription normalisée dépasse la limite d’export de 64 Mio.

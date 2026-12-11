@@ -365,13 +365,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
-- Evidence: `Subtitle.Track` delivers timed plain text and a discarded-cue count. `decodeWebVtt`
-  and `decodeSubStationAlpha` omit authoring fields, and Matroska normalizes embedded ASS/SSA
-  text through the same plain representation. libass renders ASS script styles and overrides.
+- Evidence: WebVTT voice annotations are available at cue level. The exact text ranges of the
+  voice spans, cue identifiers and settings are unavailable. Matroska and the standalone
+  ASS/SSA decoder normalize dialogue without retaining style and event fields. libass renders
+  ASS script styles and overrides.
   [libass](https://github.com/libass/libass/blob/master/README.md)
-- Next: retain source order, source ranges, WebVTT cue settings, and ASS style and event fields
-  beside the normalized text. Define an optional renderer-facing presentation while preserving
-  the plain-text cue API.
+- Next: retain original cue order and source ranges, including WebVTT voice spans and cue
+  settings, and capture ASS style and event fields. Define an optional renderer-facing
+  presentation while preserving the plain-text cue API.
 - Done when: standalone and embedded cues expose preserved fields, a supported style and
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008

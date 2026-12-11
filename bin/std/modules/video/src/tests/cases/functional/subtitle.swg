@@ -81,13 +81,34 @@ private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlo
     Swag.require(text == "First caption.")
 }
 
-// WebVTT accepts cue identifiers and settings while exposing only readable text.
+// WebVTT keeps voice annotations separate from cue and presentation text.
 #test
 {
     const Source = "WEBVTT\n\nSTYLE\n::cue {\ncolor: lime;\n}\n\nREGION\nid:main\nwidth:80%\n\nNOTE ignored comment\nnot a cue\n\nintro\n00:00.100 --> 00:02.500 align:start position:10%\n<v Narrator>Hello &amp; <b>welcome</b></v>\n"
     let track = expect Subtitle.Track.decode("sample.vtt", Source)
     Swag.require(track.format == .WebVtt and track.cues.count == 1 and track.discardedCueCount() == 0)
     Swag.require(track.cueContent(0) == "Hello & welcome")
+    Swag.require(track.cueVoiceCount(0) == 1 and track.cueVoice(0, 0) == "Narrator")
+    Swag.require(track.presentationAt(1).text == "Hello & welcome")
+}
+
+// Sorting moves each cue with its voice annotations, including classed and repeated voices.
+#test
+{
+    var source: String
+    source += "WEBVTT\n\n00:04.000 --> 00:05.000\n<v.audio.description   Audio\t Descriptions>Later</v>\n\n"
+    source += "00:01.000 --> 00:02.000\n<v.voice Éva &amp; Jo>First</v> <v Ren>Second</v> <v Ren>Third</v> <v >Fourth</v> <voice Other>Fifth</voice>\n"
+    var track = expect Subtitle.Track.decode("voices.vtt", source.toString())
+    Swag.require(track.cueContent(0) == "First Second Third Fourth Fifth" and track.cueContent(1) == "Later")
+    Swag.require(track.cueVoiceCount(0) == 3 and
+                 track.cueVoice(0, 0) == "Éva & Jo" and
+                 track.cueVoice(0, 1) == "Ren" and
+                 track.cueVoice(0, 2) == "Ren")
+    Swag.require(track.cueVoiceCount(1) == 1 and track.cueVoice(1, 0) == "Audio Descriptions")
+    Swag.require(track.cueVoiceCount(2) == 0 and track.cueVoice(2, 0) == "" and track.cueVoice(0, 3) == "")
+
+    expect Subtitle.Track.decodeInto(ref track, "sample.srt", "00:00:01,000 --> 00:00:02,000\n<v Reader>Only text</v>\n")
+    Swag.require(track.cueContent(0) == "Only text" and track.cueVoiceCount(0) == 0)
 }
 
 // Text decoders retain valid cues and count malformed or empty cue blocks they skip.

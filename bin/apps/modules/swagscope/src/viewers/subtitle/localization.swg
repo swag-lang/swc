@@ -18,7 +18,7 @@ struct Texts
     ui_CopyNormalized:        string = "Copy Normalized Transcript…"
     ui_ExportNormalized:      string = "Export Normalized Transcript…"
     ui_NormalizationTitle:    string = "Normalize Subtitle Transcript"
-    ui_NormalizationLoss:     string = "The % source becomes % decoded cues in SubRip; parser-discarded malformed or empty cue records: %. This reader keeps cue times and plain text only; source identifiers, styling, positioning, and markup are not preserved."
+    ui_NormalizationLoss:     string = "The % source becomes % decoded cues in SubRip. The parser skipped % malformed or empty cue records. The normalized transcript includes only cue times and plain text. It omits source identifiers, voice annotations, styling, positioning, and markup."
     ui_NormalizationQuestion: string = "Continue with this normalized transcript?"
     ui_NormalizationFile:     string = "SubRip Subtitles"
     ui_ExportTooLarge:        string = "The normalized transcript exceeds the 64 MiB export limit."

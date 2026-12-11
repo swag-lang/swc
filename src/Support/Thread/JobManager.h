@@ -83,8 +83,22 @@ public:
     }
 
 #if SWC_DEV_MODE
-    // The driver counts each semantic barrier round; the rest is counted under the scheduler lock.
+    // Why the semantic driver woke every sleeper of a client after a barrier round.
+    enum class BarrierCause : uint8_t
+    {
+        CompilerMessages,
+        Changed,
+        CompilerDefined,
+        LazyBody,
+        TypeInfoGeneration,
+        Final,
+    };
+    static constexpr size_t NUM_BARRIER_CAUSES = static_cast<size_t>(BarrierCause::Final) + 1;
+
+    // The driver counts each semantic barrier round and the cause of each barrier wake; the rest
+    // is counted under the scheduler lock.
     void noteBarrierRound();
+    void noteBarrierCause(BarrierCause cause);
     void printStats(const TaskContext& ctx) const;
 
     // Names what the driver is doing, so serial and starved worker time can be charged to it.
@@ -205,11 +219,28 @@ private:
         uint64_t busyNs     = 0;
         uint64_t lockWaitNs = 0; // contended acquisitions of mtx_ on the job paths
         uint64_t poolIdleNs = 0; // wall time with no job running: serial phases
+
+        std::array<uint64_t, NUM_BARRIER_CAUSES> barrierCauses{};
     };
+
+    // Barrier and targeted wakes split by the wait the job slept on. A barrier wake followed by a
+    // park on the same wait kind made no progress; a keyed one had a producer that could name it.
+    struct WaitKindStats
+    {
+        uint64_t barrierWoken    = 0;
+        uint64_t barrierKeyed    = 0;
+        uint64_t barrierReparked = 0;
+        uint64_t barrierSameKind = 0;
+        uint64_t dependencyWoken = 0;
+    };
+
+    static constexpr size_t                   NUM_WAIT_KINDS = static_cast<size_t>(TaskStateKind::SemaWaitMainThreadRunJit) + 1;
+    std::array<WaitKindStats, NUM_WAIT_KINDS> waitKindStats_{};
 
     void        lockCounted(std::unique_lock<std::mutex>& lk);
     void        noteActiveWorkersLocked(size_t before);
     void        accountStarvationLocked();
+    void        noteBarrierWakeLocked(JobRecord* rec);
     const char* setStatsPhase(const char* name);
 
     std::chrono::steady_clock::time_point poolIdleSince_;

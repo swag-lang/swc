@@ -2202,6 +2202,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
                 SWC_DEV_LOOP_RESET(loopGuard);
                 pausedLazyBodyWakes    = 0;
                 pausedTypeInfoGenWakes = 0;
+#if SWC_DEV_MODE
+                jobMgr.noteBarrierCause(JobManager::BarrierCause::CompilerMessages);
+#endif
                 jobMgr.wakeAll(clientId);
                 continue;
             }
@@ -2216,6 +2219,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
             pausedLazyBodyWakes    = 0;
             pausedTypeInfoGenWakes = 0;
             compiler.jitExecMgr().wakeWaiting();
+#if SWC_DEV_MODE
+            jobMgr.noteBarrierCause(JobManager::BarrierCause::Changed);
+#endif
             jobMgr.wakeAll(clientId);
             continue;
         }
@@ -2227,6 +2233,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
             SWC_DEV_LOOP_RESET(loopGuard);
             pausedLazyBodyWakes    = 0;
             pausedTypeInfoGenWakes = 0;
+#if SWC_DEV_MODE
+            jobMgr.noteBarrierCause(JobManager::BarrierCause::CompilerDefined);
+#endif
             jobMgr.wakeAll(clientId);
             continue;
         }
@@ -2235,6 +2244,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
         {
             pausedLazyBodyWakes++;
             SWC_DEV_LOOP_RESET(loopGuard);
+#if SWC_DEV_MODE
+            jobMgr.noteBarrierCause(JobManager::BarrierCause::LazyBody);
+#endif
             jobMgr.wakeAll(clientId);
             continue;
         }
@@ -2246,6 +2258,9 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
         {
             pausedTypeInfoGenWakes++;
             SWC_DEV_LOOP_RESET(loopGuard);
+#if SWC_DEV_MODE
+            jobMgr.noteBarrierCause(JobManager::BarrierCause::TypeInfoGeneration);
+#endif
             jobMgr.wakeAll(clientId);
             continue;
         }
@@ -2266,7 +2281,11 @@ void Sema::waitDoneImpl(TaskContext& ctx, JobClientId clientId, std::vector<Job*
 
     // Targeted JIT completion may already have moved a sleeper to Ready/Running.
     // Drain it even when the fallback wakeAll has no remaining sleepers to move.
-    jobMgr.wakeAll(clientId);
+    [[maybe_unused]] const bool wokeSleepers = jobMgr.wakeAll(clientId);
+#if SWC_DEV_MODE
+    if (wokeSleepers)
+        jobMgr.noteBarrierCause(JobManager::BarrierCause::Final);
+#endif
     jobMgr.waitAll(clientId);
 
     // A judged call site reads its callee's final borrow summary. A deferred callee body that

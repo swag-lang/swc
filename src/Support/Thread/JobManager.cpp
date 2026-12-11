@@ -66,7 +66,8 @@ void JobManager::freeRecord(JobRecord* r)
     r->priority = JobPriority::Normal;
     r->clientId = 0;
 #if SWC_DEV_MODE
-    r->wokenByBarrier = false;
+    r->wokenByBarrier  = false;
+    r->barrierWakeKind = TaskStateKind::None;
 #endif
 
     // Overflow is dropped back to the heap on purpose: a shared spill pool created
@@ -235,10 +236,28 @@ void JobManager::noteActiveWorkersLocked(size_t before)
     }
 }
 
+void JobManager::noteBarrierWakeLocked(JobRecord* rec)
+{
+    // Read before requeueing: unregistering clears the key.
+    const TaskStateKind kind = rec->job->ctx().state().kind;
+    WaitKindStats&      wait = waitKindStats_[static_cast<size_t>(kind)];
+    wait.barrierWoken++;
+    if (rec->registered)
+        wait.barrierKeyed++;
+    rec->wokenByBarrier  = true;
+    rec->barrierWakeKind = kind;
+}
+
 void JobManager::noteBarrierRound()
 {
     const std::unique_lock lk(mtx_);
     stats_.barrierRounds++;
+}
+
+void JobManager::noteBarrierCause(BarrierCause cause)
+{
+    const std::unique_lock lk(mtx_);
+    stats_.barrierCauses[static_cast<size_t>(cause)]++;
 }
 
 void JobManager::printStats(const TaskContext& ctx) const
@@ -272,6 +291,27 @@ void JobManager::printStats(const TaskContext& ctx) const
     entries.push_back({.label = "Barrier wakes", .value = std::format("{}", stats_.barrierWoken)});
     entries.push_back({.label = "Barrier re-parks", .value = std::format("{}", stats_.barrierReparked)});
     entries.push_back({.label = "Dependency wakes", .value = std::format("{}", stats_.dependencyWoken)});
+
+    // Rounds that ended in a wake of every sleeper, by what the driver published.
+    static constexpr std::array<const char*, NUM_BARRIER_CAUSES> CAUSE_NAMES = {"compiler messages", "changed", "compiler-defined", "lazy body", "typeinfo generation", "final"};
+    for (size_t i = 0; i < NUM_BARRIER_CAUSES; ++i)
+    {
+        if (stats_.barrierCauses[i])
+            entries.push_back({.label = std::format("Barrier cause {}", CAUSE_NAMES[i]), .value = std::format("{}", stats_.barrierCauses[i])});
+    }
+
+    // Wakes by the wait the job slept on. A re-park on the same kind is a barrier wake that made
+    // no progress; a keyed barrier wake had a producer that could have woken it alone.
+    for (size_t i = 0; i < NUM_WAIT_KINDS; ++i)
+    {
+        const WaitKindStats& wait = waitKindStats_[i];
+        if (!wait.barrierWoken && !wait.dependencyWoken)
+            continue;
+
+        entries.push_back({.label = TaskState::kindName(static_cast<TaskStateKind>(i)),
+                           .value = std::format("{} barrier wakes, {} keyed, {} re-parks, {} on the same kind, {} dependency wakes", wait.barrierWoken, wait.barrierKeyed, wait.barrierReparked, wait.barrierSameKind, wait.dependencyWoken)});
+    }
+
     entries.push_back({.label = "Worker occupancy", .value = std::format("{:.1f}% of {} ms x {} workers", percentOf(stats_.busyNs), wallNs / 1'000'000, configuredWorkerCount_)});
     entries.push_back({.label = "Serial phases", .value = std::format("{:.1f}% ({} ms with no job running)", percentOf(serialNs), poolIdleNs / 1'000'000)});
     entries.push_back({.label = "Scheduler lock wait", .value = std::format("{:.1f}%", percentOf(stats_.lockWaitNs))});
@@ -407,6 +447,10 @@ void JobManager::parkLocked(ClientState& client, JobRecord* rec, const TaskState
     if (rec->wokenByBarrier)
     {
         stats_.barrierReparked++;
+        WaitKindStats& wait = waitKindStats_[static_cast<size_t>(rec->barrierWakeKind)];
+        wait.barrierReparked++;
+        if (rec->job->ctx().state().kind == rec->barrierWakeKind)
+            wait.barrierSameKind++;
         rec->wokenByBarrier = false;
     }
 #endif
@@ -549,6 +593,7 @@ void JobManager::wake(const WaitKey& key)
     }
 #if SWC_DEV_MODE
     stats_.dependencyWoken += woken;
+    waitKindStats_[static_cast<size_t>(key.kind)].dependencyWoken += woken;
 #endif
 
     growWorkersForLoadLocked();
@@ -727,10 +772,10 @@ bool JobManager::wakeAll(JobClientId client)
         std::ranges::sort(temp, {}, &JobRecord::index);
         for (JobRecord* rec : temp)
         {
-            requeueWaitingLocked(clientIt->second, rec);
 #if SWC_DEV_MODE
-            rec->wokenByBarrier = true;
+            noteBarrierWakeLocked(rec);
 #endif
+            requeueWaitingLocked(clientIt->second, rec);
             ++woken;
         }
     }
@@ -738,10 +783,10 @@ bool JobManager::wakeAll(JobClientId client)
     {
         while (JobRecord* rec = clientIt->second.waitingHead)
         {
-            requeueWaitingLocked(clientIt->second, rec);
 #if SWC_DEV_MODE
-            rec->wokenByBarrier = true;
+            noteBarrierWakeLocked(rec);
 #endif
+            requeueWaitingLocked(clientIt->second, rec);
             ++woken;
         }
     }

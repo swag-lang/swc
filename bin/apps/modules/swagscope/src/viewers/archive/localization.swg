@@ -32,6 +32,7 @@ struct Texts
     ui_ByteCount:           string = "% bytes"
     ui_SourceRange:         string = "Byte Range"
     ui_GzipContainer:       string = "GZIP container"
+    ui_ZstdContainer:       string = "Zstandard container"
     ui_ZipMethod:           string = "ZIP method %"
     ui_SymbolicLink:        string = "Symbolic link"
     ui_HardLink:            string = "Hard link"
@@ -91,6 +92,8 @@ struct Texts
     err_GzipEntryChanged:   string = "the GZIP entry changed after the listing was read"
     err_ArchiveChanged:     string = "the archive changed after the listing was read"
     err_GzipSize:           string = "GZIP payload size does not match its trailer"
+    err_ZstdTarExpected:    string = "The decoded Zstandard stream has no supported TAR header"
+    err_ZstdTarTooLarge:    string = "The Zstandard TAR stream exceeds the 64 MiB input limit"
     err_TempWrite:          string = "temporary preview file was not written completely"
 }
 

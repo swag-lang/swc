@@ -6,6 +6,9 @@ ui_GoToCue Aller au sous-titre
 ui_GoToCueNumber Aller au sous-titre %
 ui_CopyCue Copier le sous-titre
 ui_InspectCue Inspecter le sous-titre…
+ui_InspectCueSource Inspecter la source du sous-titre…
+ui_CopyCueSource Copier la source
+ui_CueSourceLine Ligne % de la source
 ui_CueDetailsHeader Sous-titre % · %–%
 ui_CueReadingSpeed Vitesse de lecture · %{f2} caractères/s
 ui_CueReadingCount Points de code Unicode · % en %{f3} s, hors caractères de contrôle.

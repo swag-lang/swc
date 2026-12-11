@@ -911,6 +911,31 @@ impl Panel
         }
     }
 
+    mtd inspectCurrentCueSource()
+    {
+        if not .surface or not .track
+        {
+            return
+        }
+
+        let line = .track.cueSourceLine(.currentCue)
+        if not line
+        {
+            return
+        }
+
+        let strings = texts()
+        let source  = String.from(.track.cueSourceBlock(.currentCue))
+        let message = Format.toString("%\n\n%", Format.toString(strings.ui_CueSourceLine, line), source)
+        let dialog  = MessageDlg.create(.surface, message, {title: strings.ui_InspectCueSource})
+        dialog.addButton(strings.ui_CopyCueSource, Dialog.BtnOk, true)
+        dialog.addButton(Gui.strings().dlg_Close, Dialog.BtnCancel)
+        if dialog.doModal() == Dialog.BtnOk
+        {
+            Clipboard.setString(source)
+        }
+    }
+
     // Copies every visible cue in the selected range with original cue numbers and times.
     mtd selectedCuesText()->String
     {
@@ -1365,6 +1390,11 @@ impl Panel
 
         entries.add(strings.ui_CopyCue, .Copy, func|view = me|() { view.copyCurrentCue() }, disabled: .currentCue >= count, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.subtitle.copyCue")
         entries.add(strings.ui_InspectCue, .Information, func|view = me|() { view.inspectCurrentCue() }, disabled: .currentCue >= count, bindId: "scope.subtitle.inspectCue")
+        if .track and .track.format == .WebVtt
+        {
+            entries.add(strings.ui_InspectCueSource, .Information, func|view = me|() { view.inspectCurrentCueSource() }, disabled: .track.cueSourceLine(.currentCue) == 0, bindId: "scope.subtitle.inspectCueSource")
+        }
+
         entries.add(strings.ui_CopyDialogue, .Copy, func|view = me|() { Clipboard.setString(view.dialogueText()) }, disabled: not count, bindId: "scope.subtitle.copyDialogue")
         entries.add(strings.ui_CopySelectedCues, .Copy, func|view = me|() { view.copySelectedCues() }, disabled: .selectedCueCount() < 2, defaultKey: {modifiers: .Control | .Shift, key: .C}, bindId: "scope.subtitle.copySelectedCues")
         entries.add(strings.ui_CopyNormalized, .Copy, func|view = me|() { view.copyNormalizedTranscript() }, disabled: not count, bindId: "scope.subtitle.copyNormalized")
@@ -1458,7 +1488,7 @@ impl Panel
         with let result = Wnd.create!{Panel}(host.contentParent(), "scope.subtitle")
         {
             .backgroundStyle = .View
-            .track           = try Subtitle.Track.loadOwned(host.fileName())
+            .track           = try Subtitle.Track.loadOwned(host.fileName(), withWebVttSource: true)
             .fileName        = host.fileName()
             .services        = host.services()
             .duration        = .track.durationInSeconds()

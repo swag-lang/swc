@@ -14,6 +14,8 @@ impl Panel
                not .retireRequested
     }
 
+    mtd const canSaveFrame()->bool => .hasPausedFrame() and not .frameExporting
+
     mtd copyFrame()
     {
         .startFrameExport(.frameIndex)
@@ -22,7 +24,7 @@ impl Panel
     mtd promptSaveFrame()
     {
         let surface = .surface
-        if not surface or not .hasPausedFrame() or .frameExporting
+        if not surface or not .canSaveFrame()
         {
             return
         }

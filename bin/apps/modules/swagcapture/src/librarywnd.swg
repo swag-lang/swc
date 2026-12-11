@@ -1480,6 +1480,29 @@ impl LibraryWnd
                         .taskNotifier(ref job.task))
     }
 
+    // Completes a media write owned by MainWnd so a bulk export advances only after the
+    // destination is fully published, and stops with the same failure report as sync exports.
+    mtd completeAsyncExport(source: String, failed: bool)->bool
+    {
+        if not .exporting
+        {
+            return false
+        }
+
+        if failed
+        {
+            .main.reportFailure(appStrings().msg_FailedExportCaptures, source)
+            .finishExport()
+        }
+        else
+        {
+            .exportIndex += 1
+            .startNextExport()
+        }
+
+        return true
+    }
+
     private mtd finishExport(completed = false)
     {
         .stopTimer(ref .exportTimer)

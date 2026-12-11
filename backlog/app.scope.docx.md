@@ -47,13 +47,16 @@ lives in `app.scope.viewers.003`.
 - Evidence: Scope preserves nested tables, horizontal and vertical spans, authored widths, vertical
   alignment, plain cell fills and solid borders from direct properties or unconditional table styles.
   The ESIC reports use an inherited `TableGrid` in WG1 and directly colored borders in WG2. Wide
-  table fitting, competing shared edges, conditional styles, patterned shading, floating drawings,
-  text boxes, shapes, charts and embedded objects still differ from Writer.
+  table fitting, competing shared edges, patterned shading, floating drawings, text boxes, shapes,
+  charts and embedded objects still differ from Writer. On page 3 of the WG5 report, the cost table
+  stores explicit horizontal band qualifiers on six rows. Scope applies their saved `#C1E4F5`
+  table-style fill. Inferred banding and the remaining conditional style effects are still open.
   [WG1 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG1_Demand_Report%204a_for%20open%20consultation.docx)
-  [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx).
-- Next: match Word’s shared-border precedence and conditional styling, then compare fitted wide
-  tables and anchored drawings. Identify omitted text boxes, shapes, charts and embedded objects at
-  their authored locations.
+  [WG2 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/8785c97825eba0b88cee4dd3e8e07a5229fe5975/WG2_Data_Report_Stage%204a_for%20open%20consultation.docx)
+  [WG5 report](https://github.com/pkrishnakishore/pkrishnakishore.github.io/blob/eb9508432ad3e84b937bf87dd09b6dd090e03cfb/ESIC/WG5_Capacity_Report%204b_for%20open%20consultation.docx).
+- Next: infer conditions for tables that omit row qualifiers and match shared-border precedence,
+  conditional typography and vertical bands. Compare fitted wide tables and anchored drawings.
+  Identify omitted text boxes, shapes, charts and embedded objects at their authored locations.
 - Done when: supported tables retain row/cell order, spans, widths, alignment and paint. Supported
   inline and anchored drawings remain at their authored text locations, and unsupported structures
   have a visible local notice.

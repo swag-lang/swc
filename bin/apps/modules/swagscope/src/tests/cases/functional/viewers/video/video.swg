@@ -374,7 +374,7 @@ internal func waitForVideoFrame(view: *Film.Panel)
         attempts += 1
     }
 
-    Swag.require(view.openFinished and not view.awaitingFrame, Format.toString("open % · state % · waiting % · playing % · frame % · failure %", view.openFinished, Atomic.get(ref view.openState), view.awaitingFrame, view.playing, view.hasFrame, view.openFailure))
+    Swag.require(view.openFinished and not view.awaitingFrame, Format.toString("open % · state % · waiting % · playing % · frame % · failure %", view.openFinished, Atomic.get(ref view.openState), view.awaitingFrame, view.playing, view.hasFrame, view.openFailure.text()))
 }
 
 // Withholds every free slot and drains any in-flight decode, so a test can observe a loading state.
@@ -1040,10 +1040,17 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     }
 }
 
-func captureVideoFailure(wnd: *Wnd, reason: string)
+private struct VideoFailureCapture
 {
-    let captured = cast(*String, unwrap wnd.userData)
-    deref captured = reason
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*VideoFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
 }
 
 #test
@@ -1054,14 +1061,16 @@ func captureVideoFailure(wnd: *Wnd, reason: string)
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: {reportFailure: ref captureVideoFailure})
+    var result = openTestViewer(Film.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root, services: {reportFailureDiagnostic: ref captureVideoFailureDiagnostic})
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*Film.Panel, result.view)
-    var failure: String
+    var failure: VideoFailureCapture
     view.userData = ref failure
     waitForVideoFrame(view)
-    Swag.require(not view.openFailure.isEmpty() and not view.video.isOpen())
-    Swag.require(failure == view.openFailure)
+    Swag.require(view.openFailure.kind == .InvalidContent and not view.video.isOpen())
+    Swag.require(failure.kind == view.openFailure.kind)
+    Swag.require(failure.detail == view.openFailure.detail)
+    Swag.require(not failure.detail.isEmpty(), failure.detail)
 }
 
 #test

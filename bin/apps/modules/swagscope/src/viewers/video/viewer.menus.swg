@@ -18,21 +18,28 @@ impl FrameAction
 
 impl Panel
 {
-    mtd showFrameMenu(surfacePos: Math.Point)
+    // Builds the pointer menu from the same save-frame applicability as the named action.
+    mtd createFrameMenu(time: string)->*MenuCtrl
     {
-        let time      = Viewer.timeText(.currentSeconds())
         let timeText  = Format.toString(appStrings().cmd_CopyTime, time)
         let theme     = .theme()
         let copyIcon  = theme.icon(.Copy, theme.metrics.menuPopup_IconSize)
         with let menu = MenuCtrl.createPopup(me, owner: me)
         {
             .addItem(texts().cmd_CopyFrame, FrameAction.Copy, copyIcon, rightName: me.keyShortcutName("scope.video.copyFrame", Input.formatKeyShortcut(.Control, .C)), disabled: me.frameExporting)
-            .addItem(texts().cmd_SaveFrame, FrameAction.Save, theme.icon(.SaveAs, theme.metrics.menuPopup_IconSize), disabled: me.frameExporting)
+            .addItem(texts().cmd_SaveFrame, FrameAction.Save, theme.icon(.SaveAs, theme.metrics.menuPopup_IconSize), disabled: not me.canSaveFrame())
             .addSeparator()
             .addItem(texts().cmd_InspectFrame, FrameAction.Inspect, theme.icon(.Information, theme.metrics.menuPopup_IconSize))
             .addItem(timeText, FrameAction.Time, copyIcon)
         }
 
+        return menu
+    }
+
+    mtd showFrameMenu(surfacePos: Math.Point)
+    {
+        let time = Viewer.timeText(.currentSeconds())
+        let menu = .createFrameMenu(time)
         switch menu.doModal(surfacePos, autoDestroy: true, dispatchCommand: false)
         {
         case FrameAction.Copy:    .copyFrame()

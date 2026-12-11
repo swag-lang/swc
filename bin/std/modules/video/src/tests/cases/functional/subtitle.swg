@@ -92,15 +92,16 @@ private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlo
     Swag.require(track.cueIdentifier(0) == "intro")
     Swag.require(track.cueTimingSettings(0) == "align:start position:10%")
     Swag.require(track.presentationAt(1).text == "Hello & welcome")
+    Swag.require(track.cueSourceBlock(0) == "" and track.cueSourceLine(0) == 0)
 }
 
 // Sorting moves each cue with its metadata, including classed and repeated voices.
 #test
 {
-    var source: String
-    source += "WEBVTT\n\nlate-scene\n00:04.000 --> 00:05.000 align:middle\tline:79% unknown:keep  \n<v.audio.description   Audio\t Descriptions>Later</v>\n\n"
-    source += "early-scene\n00:01.000 --> 00:02.000\n<v.voice Éva &amp; Jo>First</v> <v Ren>Second</v> <v Ren>Third</v> <v >Fourth</v> <voice Other>Fifth</voice>\n"
-    var track = expect Subtitle.Track.decode("voices.vtt", source.toString())
+    const Late  = "late-scene\r\n00:04.000 --> 00:05.000 align:middle\tline:79% unknown:keep  \r\n<v.audio.description   Audio\t Descriptions>Later</v>"
+    const Early = "early-scene\n00:01.000 --> 00:02.000\n<v.voice Éva &amp; Jo>First</v> <v Ren>Second</v> <v Ren>Third</v> <v >Fourth</v> <voice Other>Fifth</voice>"
+    let source = Format.toString("WEBVTT\r\n\r\n%\r\n\r\n%\n", Late, Early)
+    var track  = expect Subtitle.Track.decode("voices.vtt", source, withWebVttSource: true)
     Swag.require(track.cueContent(0) == "First Second Third Fourth Fifth" and track.cueContent(1) == "Later")
     Swag.require(track.cueVoiceCount(0) == 3 and
                  track.cueVoice(0, 0) == "Éva & Jo" and
@@ -111,10 +112,14 @@ private func subtitleFixturePath()->String => Path.combine(testSourceRoot(#curlo
     Swag.require(track.cueIdentifier(0) == "early-scene" and track.cueTimingSettings(0) == "")
     Swag.require(track.cueIdentifier(1) == "late-scene" and track.cueTimingSettings(1) == "align:middle\tline:79% unknown:keep")
     Swag.require(track.cueIdentifier(2) == "" and track.cueTimingSettings(2) == "")
+    Swag.require(track.cueSourceBlock(0) == Early and track.cueSourceLine(0) == 7)
+    Swag.require(track.cueSourceBlock(1) == Late and track.cueSourceLine(1) == 3)
+    Swag.require(track.cueSourceBlock(2) == "" and track.cueSourceLine(2) == 0)
 
-    expect Subtitle.Track.decodeInto(ref track, "sample.srt", "00:00:01,000 --> 00:00:02,000\n<v Reader>Only text</v>\n")
+    expect Subtitle.Track.decodeInto(ref track, "sample.srt", "00:00:01,000 --> 00:00:02,000\n<v Reader>Only text</v>\n", withWebVttSource: true)
     Swag.require(track.cueContent(0) == "Only text" and track.cueVoiceCount(0) == 0)
     Swag.require(track.cueIdentifier(0) == "" and track.cueTimingSettings(0) == "")
+    Swag.require(track.cueSourceBlock(0) == "" and track.cueSourceLine(0) == 0)
 }
 
 // Text decoders retain valid cues and count malformed or empty cue blocks they skip.

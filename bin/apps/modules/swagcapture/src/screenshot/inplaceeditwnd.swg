@@ -522,7 +522,7 @@ impl InPlaceEditWnd
         }
 
         .capture!.cropToGrab()
-        .newMain.doSaveAsImage(fileName)
+        .source.startImageWrite(.capture, fileName)
         exitWithResult(false)
     }
 

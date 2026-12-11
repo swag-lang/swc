@@ -45,13 +45,16 @@ private func bookmarkFragment(name: string)->String
 
 private struct TablePaintState
 {
-    styleId:      String
-    reader:       TablePaintReader
-    resolved:     TablePaint
-    tagCloseAt:   u64
-    rows:         u64
-    inProperties: bool
-    ready:        bool
+    styleId:       String
+    reader:        TablePaintReader
+    resolved:      TablePaint
+    tagCloseAt:    u64
+    rows:          u64
+    rowProperties: u32
+    rowBand:       TableRowBand
+    inProperties:  bool
+    disableHorizontalBands: bool
+    ready:         bool
 }
 
 // A paragraph and its formatted runs are assembled before their HTML tags are chosen.
@@ -383,7 +386,8 @@ private impl Reader
             table.ready = true
         }
 
-        table.rows += 1
+        table.rows    += 1
+        table.rowBand = .None
     }
 
     mtd reopenStyledTable()
@@ -490,7 +494,11 @@ private impl Reader
         if .tableDepth and .tableDepth <= 8
         {
             let table = ref .tablePaint[.tableDepth - 1]
-            table.resolved.appendCellCss(ref .cellStyle, ref .cellPaint.paint, table.rows > 1, .cellColumn > 0)
+            table.resolved.appendCellCss(ref .cellStyle,
+                                         ref .cellPaint.paint,
+                                         table.rows > 1,
+                                         .cellColumn > 0,
+                                         table.disableHorizontalBands ? .None : table.rowBand)
             .document.stylesSimplified = .document.stylesSimplified or .cellPaint.paint.limited
         }
 
@@ -2088,10 +2096,25 @@ private impl Reader
                     .document.stylesSimplified = true
                 }
             }
+            else if token.isElement("tblLook")
+            {
+                table.disableHorizontalBands = suppressHorizontalBands(token)
+            }
             else
             {
                 discard table.reader.start(token, "tblBorders")
             }
+        }
+        else if token.isElement("trPr") and not token.empty and .tableDepth and .tableDepth <= 8
+        {
+            .tablePaint[.tableDepth - 1].rowProperties += 1
+        }
+        else if token.isElement("cnfStyle") and
+                .tableDepth and
+                .tableDepth <= 8 and
+                .tablePaint[.tableDepth - 1].rowProperties == 1
+        {
+            .tablePaint[.tableDepth - 1].rowBand = readTableRowBand(token)
         }
         else if token.isElement("tr")
         {
@@ -2469,6 +2492,14 @@ private impl Reader
         else if .inCellProperties and token.isElement("tcBorders")
         {
             .cellPaint.end(token, "tcBorders")
+        }
+        else if token.isElement("trPr") and .tableDepth and .tableDepth <= 8
+        {
+            let table = ref .tablePaint[.tableDepth - 1]
+            if table.rowProperties
+            {
+                table.rowProperties -= 1
+            }
         }
         else if token.isElement("tcPr")
         {

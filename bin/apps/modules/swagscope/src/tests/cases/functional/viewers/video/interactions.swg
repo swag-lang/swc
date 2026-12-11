@@ -215,3 +215,25 @@ func finishManualSubtitle(view: *Film.Panel)
     reading.capture(ref window.instances[window.activeChoiceIndex], "video", "")
     Swag.require(reading.subtitleDelay == 0.3)
 }
+
+// The Save Frame popup row follows the same paused-frame state as the named action.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, videoMatroskaFixturePath(), true)
+    let view   = assume cast(*Film.Panel, window.currentView)
+    pinVideoFrame(view, 5)
+
+    Swag.require(view.canSaveFrame())
+    let pausedMenu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
+    defer pausedMenu.destroy()
+    Swag.require(not pausedMenu.items[1]!.disabled)
+
+    view.playing = true
+    Swag.require(not view.canSaveFrame())
+    let playingMenu = view.createFrameMenu(Viewer.timeText(view.currentSeconds()))
+    defer playingMenu.destroy()
+    Swag.require(playingMenu.items[1]!.disabled)
+}

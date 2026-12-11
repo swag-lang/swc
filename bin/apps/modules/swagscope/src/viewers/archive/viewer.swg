@@ -65,7 +65,7 @@ private func pluginProbe(content: Viewer.ProbeContent)->bool
     return (content.head[2] == 3 and content.head[3] == 4) or (content.head[2] == 5 and content.head[3] == 6)
 }
 
-// Describes the ZIP archive viewer to the host.
+// Describes the archive viewer to the host.
 func viewerPlugin()->Viewer.Plugin
 {
     with var result: #returntype
@@ -83,7 +83,7 @@ func viewerPlugin()->Viewer.Plugin
         .showReadingLine = false
         .probe           = ref pluginProbe
         .smokeFixture    = "viewer.archive.zip"
-        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
+        .addSelectors(".zip;.tar;.gz;.tgz;.tar.gz;.tar.zst;.tzst;.jar;.war;.apk;.aar;.epub;.cbz;.whl;.nupkg;.vsix;.crx;.xpi;.docx;.xlsx;.pptx;.odt;.ods;.odp;.odg;.fodg")
     }
 
     return result

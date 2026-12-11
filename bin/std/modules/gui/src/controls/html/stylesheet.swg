@@ -147,6 +147,7 @@ struct HtmlStyleSheet
     universal:          Array!{u32}
     order:              u32
     hasHoverVisibility: bool
+    hasTargetSelectors: bool
 
     // Lifetime count used to verify that cached source sheets are not parsed again.
     parseCount: u64
@@ -157,9 +158,9 @@ struct HtmlMatchContext
 {
     late document: *HtmlDocument
 
-    target:      String
+    targetNode = HtmlNoNode
     mediaOn:     Array!{bool}
-    hoverNode:   u32 = HtmlNoNode
+    hoverNode  = HtmlNoNode
     assumeHover: bool
 
     elementIndex:    Array!{u32}
@@ -333,6 +334,7 @@ impl HtmlStyleSheet
         .universal.clear()
         .order = 0
         .hasHoverVisibility = false
+        .hasTargetSelectors = false
     }
 
     // Registers a rule under the most selective key its subject offers.
@@ -512,7 +514,7 @@ impl HtmlStyleSheet
             return false
         }
 
-        if pseudo.has(.Target) and (context.target.isEmpty() or document.id(element) != context.target.toString())
+        if pseudo.has(.Target) and element != context.targetNode
         {
             return false
         }
@@ -1413,6 +1415,7 @@ impl HtmlStyleSheet
 
         case "target":
             part.pseudo.add(.Target)
+            .hasTargetSelectors = true
 
         case "checked":
             part.pseudo.add(.Checked)

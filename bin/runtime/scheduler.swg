@@ -8,6 +8,9 @@
 // bound means moving that runner storage off the stack first.
 const MaxWorkers = 64_u32
 
+// Reads of the ready count an idle worker makes before it parks.
+const WorkerSpins = 4096_u32
+
 // The number of parked observers a completion can single out.
 //
 // It must be a power of two, because a node picks its first candidate slot by masking its own address. A
@@ -29,6 +32,7 @@ struct WorkNode
     previous:   maybe *WorkNode           // Previous ready node; permits a joined target to be removed in constant time.
     state:      AtomicValue!{u32}         // One of the work states below.
     background: bool     // Uses the background FIFO and its shared admission budget.
+    shard:      u32      // Ready list holding the node while it is queued as normal work.
 }
 
 // The work has never been submitted, or its last run was collected.
@@ -59,6 +63,21 @@ struct Worker
     context:   Context              // This thread's own runtime context.
 }
 
+// One list of ready normal work and the lock that guards it.
+//
+// A worker pushes the work it submits on its own list and takes the newest from it, so a chain of
+// small units stays on one thread and one cache. An idle worker takes the oldest unit of another
+// list. Each list sits on its own cache lines, so workers that use their own lists do not slow each
+// other down.
+#[Swag.NoDoc]
+struct ReadyShard
+{
+    mutex:   Mutex
+    head:    maybe *WorkNode     // Newest ready node.
+    tail:    maybe *WorkNode     // Oldest ready node.
+    padding: [64] u8             // Keeps the next list off this one's cache line.
+}
+
 // The process-wide pool that runs submitted work.
 //
 // If runtime code is loaded more than once in a process, publish the pool through a process anchor:
@@ -67,16 +86,20 @@ struct Worker
 #[Swag.NoDoc]
 struct Scheduler
 {
-    mutex:             Mutex               // Guards the ready stack and the worker roster.
+    mutex:             Mutex               // Guards the background list, the budget and the worker roster.
     ready:             Condition           // Wakes a worker when work is pushed.
     finished:          Condition           // Wakes completion observers and process drains.
-    head:              maybe *WorkNode     // Ready work, most recently submitted first.
+    shards:            maybe [*] ReadyShard     // Normal ready work: one list per worker, then one for other threads.
+    shardCount:        u32                      // Lists in `shards`: the roster capacity plus one.
+    queued:            AtomicValue!{u32}        // Normal nodes in the ready lists.
+    sleeping:          AtomicValue!{u32}        // Workers parked, or about to park, on `ready`.
+    backgroundQueued:  AtomicValue!{u32}        // Nodes in the background list.
     backgroundHead:    maybe *WorkNode     // Background work, oldest first.
     backgroundTail:    maybe *WorkNode
     backgroundRunning: u32     // Claimed background nodes, guarded by the mutex.
     backgroundBudget:  BackgroundBudget
     pressureAt:        u64                   // Next host sample in monotonic ticks; guarded by the mutex.
-    normalStreak:      u32                   // Bound priority preference so admitted background work progresses.
+    normalStreak:      AtomicValue!{u32}     // Bound priority preference so admitted background work progresses.
     accepted:          AtomicValue!{u32}     // Submitted and not yet finished.
     joining:           AtomicValue!{u32}     // Registered completion waiters; each registration holds the mutex.
     stopping:          AtomicValue!{u32}     // Set once, at shutdown.
@@ -325,8 +348,18 @@ private func startWorkers(sched: *Scheduler, wanted: u32)
             return
         }
 
-        sched.workers  = workers
-        sched.capacity = capacity
+        let shards = cast(maybe [*] ReadyShard, __bootstrapAlloc(cast(u64, capacity + 1) * #sizeof(ReadyShard)))
+        if not shards
+        {
+            __bootstrapFree(cast(maybe [*] void, workers))
+            return
+        }
+
+        Swag.init(shards, capacity + 1)
+        sched.shards     = shards
+        sched.shardCount = capacity + 1
+        sched.workers    = workers
+        sched.capacity   = capacity
     }
 
     if target > sched.capacity
@@ -514,34 +547,128 @@ private func wakeWorkObservers(sched: *Scheduler)
     sched.mutex.unlock()
 }
 
-// Removes one queued node. The caller holds the mutex and has checked its queued state.
+// Removes one node from the background list. The caller holds the mutex and has checked its
+// queued state.
 #[Swag.Inline]
-private func unlinkWork(sched: *Scheduler, node: *WorkNode)
+private func unlinkBackground(sched: *Scheduler, node: *WorkNode)
 {
     if node.previous
     {
         node.previous.next = node.next
     }
-    else if node.background
-    {
-        sched.backgroundHead = node.next
-    }
     else
     {
-        sched.head = node.next
+        sched.backgroundHead = node.next
     }
 
     if node.next
     {
         node.next.previous = node.previous
     }
-    else if node.background
+    else
     {
         sched.backgroundTail = node.previous
     }
 
     node.next     = null
     node.previous = null
+    discard sched.backgroundQueued.sub(1)
+}
+
+// Removes one node from its ready list. The caller holds the list's lock and has checked its
+// queued state.
+#[Swag.Inline]
+private func unlinkReady(sched: *Scheduler, shard: *ReadyShard, node: *WorkNode)
+{
+    if node.previous
+    {
+        node.previous.next = node.next
+    }
+    else
+    {
+        shard.head = node.next
+    }
+
+    if node.next
+    {
+        node.next.previous = node.previous
+    }
+    else
+    {
+        shard.tail = node.previous
+    }
+
+    node.next     = null
+    node.previous = null
+    discard sched.queued.sub(1)
+}
+
+// Pushes `node` as the newest ready node of list `index`.
+#[Swag.Inline]
+private func pushReady(sched: *Scheduler, index: u32, node: *WorkNode)
+{
+    let shard = ref sched.shards![index]
+    shard.mutex.lock()
+    node.shard    = index
+    node.previous = null
+    node.next     = shard.head
+    if shard.head
+    {
+        shard.head.previous = node
+    }
+    else
+    {
+        shard.tail = node
+    }
+
+    shard.head = node
+    discard sched.queued.add(1)
+    shard.mutex.unlock()
+}
+
+// Returns the ready list of the calling thread: its own list on a worker, the shared last list
+// on any other thread.
+private func homeShard(sched: *Scheduler)->u32
+{
+    let workers = sched.workers
+    if not workers
+    {
+        return sched.shardCount - 1
+    }
+
+    let context = cast(u64, Swag.getContext())
+    let first   = cast(u64, ref workers[0].context)
+    let stride  = #sizeof(Worker)
+    if context >= first
+    {
+        let index = (context - first) / stride
+        if index < sched.capacity and context == first + index * stride
+        {
+            return cast(u32, index)
+        }
+    }
+
+    return sched.shardCount - 1
+}
+
+// Wakes one parked worker, if any is parked.
+//
+// A worker counts itself in `sleeping` under the mutex before it checks `queued` and parks, and
+// a submission counts in `queued` before it reads `sleeping`: one of the two always sees the
+// other, so a pushed node never waits for a worker that missed it. Taking and releasing the
+// mutex waits for a worker between its check and its wait; the wake itself is sent after, so the
+// woken worker does not block on a mutex this thread still holds.
+#[Swag.Inline]
+private func wakeWorker(sched: *Scheduler)
+{
+    if sched.sleeping.load() == 0
+    {
+        return
+    }
+
+    sched.mutex.lock()
+    sched.mutex.unlock()
+    sched.ready.wake()
 }
 
 // A non-helping join makes its dependency urgent without running it on the waiting thread.
@@ -550,7 +677,7 @@ private func unlinkWork(sched: *Scheduler, node: *WorkNode)
 #[Swag.NoDoc]
 internal func requestWork(node: *WorkNode)
 {
-    if node.state.load() != WorkStateQueued
+    if node.state.load() != WorkStateQueued or not node.background
     {
         return
     }
@@ -558,84 +685,150 @@ internal func requestWork(node: *WorkNode)
     let sched = schedulerInstance()
     sched.mutex.lock()
     defer sched.mutex.unlock()
-    if node.state.load() != WorkStateQueued or not node.background
+    if node.state.load() != WorkStateQueued or not node.background or not sched.shards
     {
         return
     }
 
-    unlinkWork(sched, node)
+    unlinkBackground(sched, node)
     node.background = false
-    node.next       = sched.head
-    if sched.head
-    {
-        sched.head.previous = node
-    }
-
-    sched.head = node
+    pushReady(sched, homeShard(sched), node)
     sched.ready.wake()
 }
 
-// Claims the requested ready node, or the stack head when no target was supplied.
-// Queue links and the transition to Running share the lock, so a waiter cannot claim a node
-// already removed by a worker. Removing a specific target never scans unrelated queued work.
-// A targeted join bypasses admission: the caller must be able to run its own dependency even
-// while every background slot is held by an ancestor. Its body still counts until it returns.
-private func popWork(sched: *Scheduler, target: maybe *WorkNode = null)->maybe *WorkNode
+// Claims the requested ready node, or any ready node when no target was supplied.
+//
+// Normal work comes from the list `home` first, newest first, then from the other lists, oldest
+// first. Each list has its own lock, and a node goes from Queued to Running under the lock of the
+// list that holds it, so two threads never claim the same node. Removing a specific target never
+// scans unrelated queued work. A targeted join bypasses admission: the caller must be able to run
+// its own dependency even while every background slot is held by an ancestor. Its body still
+// counts until it returns.
+private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = null)->maybe *WorkNode
+{
+    if let node = target
+    {
+        if node.background
+        {
+            sched.mutex.lock()
+            if node.state.load() == WorkStateQueued and node.background
+            {
+                unlinkBackground(sched, node)
+                sched.backgroundRunning += 1
+                sched.normalStreak.store(0)
+                node.state.store(WorkStateRunning)
+                sched.mutex.unlock()
+                return node
+            }
+
+            sched.mutex.unlock()
+        }
+
+        if node.state.load() != WorkStateQueued or not sched.shards
+        {
+            return null
+        }
+
+        // A queued normal node stays in the list it was pushed on until it is claimed.
+        let shard = ref sched.shards[node.shard]
+        shard.mutex.lock()
+        defer shard.mutex.unlock()
+        if node.state.load() != WorkStateQueued or node.background
+        {
+            return null
+        }
+
+        unlinkReady(sched, shard, node)
+        node.state.store(WorkStateRunning)
+        return node
+    }
+
+    if sched.backgroundQueued.load() != 0
+    {
+        if let node = popBackground(sched)
+        {
+            return node
+        }
+    }
+
+    if sched.queued.load() == 0 or not sched.shards
+    {
+        return null
+    }
+
+    // The newest node of the home list, then the oldest node of each worker's list.
+    for offset in sched.shardCount
+    {
+        let index = (home + offset) % sched.shardCount
+        let shard = ref sched.shards[index]
+        if not shard.head
+        {
+            continue
+        }
+
+        shard.mutex.lock()
+        // The shared list has no owner, and its submitters join their work oldest first: take
+        // its newest node, so they meet the workers only at the end.
+        let node = offset == 0 or index == sched.shardCount - 1 ? shard.head : shard.tail
+        if not node
+        {
+            shard.mutex.unlock()
+            continue
+        }
+
+        unlinkReady(sched, shard, node)
+        node.state.store(WorkStateRunning)
+        shard.mutex.unlock()
+
+        if sched.normalStreak.load() < 8
+        {
+            discard sched.normalStreak.add(1)
+        }
+
+        return node
+    }
+
+    return null
+}
+
+// Claims the oldest background node when the admission budget has room and normal work has had
+// its bounded turn.
+private func popBackground(sched: *Scheduler)->maybe *WorkNode
 {
     sched.mutex.lock()
     defer sched.mutex.unlock()
-
-    var node = target
-    if not node
-    {
-        if sched.backgroundHead
-        {
-            let now = __hostMonotonicTicks()
-            if now >= sched.pressureAt
-            {
-                let previousLimit = sched.backgroundBudget.limit
-                sched.backgroundBudget.update(__hostWorkPressure(), sched.count.load(), sched.backgroundRunning)
-                sched.pressureAt = now + __hostMonotonicFrequency() / 4
-                if sched.backgroundBudget.limit > previousLimit
-                {
-                    sched.ready.wakeAll()
-                }
-            }
-
-            if sched.backgroundRunning < sched.backgroundBudget.limit and
-               (not sched.head or sched.normalStreak >= 8)
-            {
-                node = sched.backgroundHead
-            }
-        }
-
-        if not node
-        {
-            node = sched.head
-        }
-    }
-
-    if not node
+    if not sched.backgroundHead
     {
         return null
     }
 
-    if node.state.load() != WorkStateQueued
+    let now = __hostMonotonicTicks()
+    if now >= sched.pressureAt
+    {
+        let previousLimit = sched.backgroundBudget.limit
+        sched.backgroundBudget.update(__hostWorkPressure(), sched.count.load(), sched.backgroundRunning)
+        sched.pressureAt = now + __hostMonotonicFrequency() / 4
+        if sched.backgroundBudget.limit > previousLimit
+        {
+            sched.ready.wakeAll()
+        }
+    }
+
+    if sched.backgroundRunning >= sched.backgroundBudget.limit or
+       (sched.queued.load() != 0 and sched.normalStreak.load() < 8)
     {
         return null
     }
 
-    unlinkWork(sched, node)
-    if node.background
+    let node = sched.backgroundHead
+    if not node or node.state.load() != WorkStateQueued
     {
-        sched.backgroundRunning += 1
-        sched.normalStreak      = 0
-    }
-    else if sched.normalStreak < 8
-    {
-        sched.normalStreak += 1
+        return null
     }
 
+    unlinkBackground(sched, node)
+    sched.backgroundRunning += 1
+    sched.normalStreak.store(0)
     node.state.store(WorkStateRunning)
     return node
 }
@@ -644,7 +837,7 @@ private func popWork(sched: *Scheduler, target: maybe *WorkNode = null)->maybe *
 internal func runPendingWork()->bool
 {
     let sched = schedulerInstance()
-    let node  = popWork(sched)
+    let node  = popWork(sched, homeShard(sched))
     if not node
     {
         return false
@@ -659,15 +852,30 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
 {
     let worker = cast(*Worker, unwrap param)
     let sched  = unwrap worker.scheduler
+    let home   = homeShardOf(sched, worker)
 
     enterWorkerContext(ref worker.context)
 
     for
     {
-        let node = popWork(sched)
+        let node = popWork(sched, home)
         if node
         {
             runWork(sched, node, true)
+            continue
+        }
+
+        // Work often follows work: a submission or a released successor usually arrives within
+        // a few microseconds, and parking and being woken costs two system calls. Watch the
+        // ready count for a moment first.
+        var spins = 0_u32
+        while spins < WorkerSpins and sched.queued.loadRelaxed() == 0 and sched.stopping.loadRelaxed() == 0
+        {
+            spins += 1
+        }
+
+        if spins < WorkerSpins and sched.stopping.loadRelaxed() == 0
+        {
             continue
         }
 
@@ -678,7 +886,8 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
             break
         }
 
-        if not sched.head
+        discard sched.sleeping.add(1)
+        if sched.queued.load() == 0
         {
             // A full background budget parks workers too. A timeout resamples pressure even
             // when no task finishes; submission and completion still wake them immediately.
@@ -695,11 +904,19 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
             }
         }
 
+        discard sched.sleeping.sub(1)
         sched.mutex.unlock()
     }
 
     leaveWorkerContext(ref worker.context)
     return 0
+}
+
+// Returns the ready list owned by `worker`.
+private func homeShardOf(sched: *Scheduler, worker: *Worker)->u32
+{
+    let first = cast(u64, ref sched.workers![0])
+    return cast(u32, (cast(u64, worker) - first) / #sizeof(Worker))
 }
 
 // Submits `node` for one execution.
@@ -723,35 +940,28 @@ internal func submitWork(node: *WorkNode, background = false)
 
     sched.accepted.add(1)
 
-    sched.mutex.lock()
-    if background
+    if not background
     {
-        node.previous = sched.backgroundTail
-        if sched.backgroundTail
-        {
-            sched.backgroundTail.next = node
-        }
-        else
-        {
-            sched.backgroundHead = node
-        }
+        pushReady(sched, homeShard(sched), node)
+        wakeWorker(sched)
+        return
+    }
 
-        sched.backgroundTail = node
+    sched.mutex.lock()
+    node.previous = sched.backgroundTail
+    if sched.backgroundTail
+    {
+        sched.backgroundTail.next = node
     }
     else
     {
-        node.next = sched.head
-        if sched.head
-        {
-            sched.head.previous = node
-        }
-
-        sched.head = node
+        sched.backgroundHead = node
     }
 
-    sched.mutex.unlock()
-
+    sched.backgroundTail = node
+    discard sched.backgroundQueued.add(1)
     sched.ready.wake()
+    sched.mutex.unlock()
 }
 
 // Runs `node` if it is still queued, or waits for the thread that already claimed it.
@@ -773,7 +983,7 @@ internal func waitWork(node: *WorkNode)
         if state == WorkStateQueued
         {
             let sched   = schedulerInstance()
-            let claimed = popWork(sched, node)
+            let claimed = popWork(sched, homeShard(sched), node)
             if claimed
             {
                 runWork(sched, claimed, true)
@@ -931,7 +1141,7 @@ public func helpUntil(done: func||()->bool)
         discard sched.unslotted.add(1)
         sched.mutex.lock()
         sched.joining.add(1)
-        if not done() and not sched.head
+        if not done() and sched.queued.load() == 0
         {
             discard sched.finished.waitFor(ref sched.mutex, 1)
         }

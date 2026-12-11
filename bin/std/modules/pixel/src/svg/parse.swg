@@ -48,6 +48,8 @@ struct ParseOptions
         // reduction still decode the full source before resizing.
         rasterPreviewMaxSide: s32 = 0
 
+        inheritedColor: Color = Color.fromArgb(Argb.Black)     // Initial currentColor before any SVG declaration.
+
         // Preserves the authored contours of eligible solid paths for scan conversion.
         //
         // Use this when preparing a drawing for bitmap output. The scan converter samples
@@ -6658,7 +6660,7 @@ impl Drawing
 
         var parser = Parser{text: text, drawing: ref result, options: options, rasterLoader: rasterLoader}
 
-        var root: GroupState
+        let root = GroupState{currentColor: options.inheritedColor}
         try parser.parseContent(root)
         parser.resolveGradientInheritance()
         parser.resolvePaints()

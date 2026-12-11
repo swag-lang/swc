@@ -736,7 +736,13 @@ impl HtmlParser
 
         .flushAttributes(element, source)
 
-        if HtmlDocument.isVoidTag(interned) or (scan.selfClosing and interned == .Svg)
+        if scan.selfClosing and interned == .Svg
+        {
+            .document.recordInlineSvg(element, scan.end + 1)
+            return
+        }
+
+        if HtmlDocument.isVoidTag(interned) or (scan.selfClosing and .isOpen(.Svg))
         {
             return
         }
@@ -780,7 +786,7 @@ impl HtmlParser
     // Closes an element from the raw name the source wrote, which the tree keeps folded to lower
     // case. Folding is what would cost an allocation, so it happens only for the rare end tag
     // that is not already written in lower case.
-    mtd closeElement(rawName: string, rawHasUpper: bool, offset: u64)
+    mtd closeElement(rawName: string, rawHasUpper: bool, offset, end: u64)
     {
         var folded: String
         var name = rawName
@@ -812,6 +818,24 @@ impl HtmlParser
 
         if not .isOpen(interned)
         {
+            return
+        }
+
+        if interned == .Svg
+        {
+            // SVG is handed off as one image. Its foreign descendants must not reopen in the
+            // surrounding HTML, even if an unclosed SVG element shares an HTML formatting name.
+            while .stack.count > 1
+            {
+                let closed = .stack.back()
+                .stack.removeBack()
+                if closed.tag == .Svg
+                {
+                    .document.recordInlineSvg(closed.element, end)
+                    break
+                }
+            }
+
             return
         }
 
@@ -906,7 +930,7 @@ impl HtmlParser
         let raw = source[scan.nameStart until scan.nameEnd]
         if closing
         {
-            .closeElement(raw, scan.hasUpper, index)
+            .closeElement(raw, scan.hasUpper, index, scan.end + 1)
             return scan.end + 1
         }
 

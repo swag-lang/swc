@@ -213,6 +213,7 @@ struct HtmlImageCache
     resourceRoot: String
     entries:      Array!{HtmlImageEntry}
     index:        HashTable!{String, u32}
+    inlineIndex:  HashTable!{u64, u32}
     renderer:     maybe IRenderer
     asynchronous: bool
     parsing:      Array!{*HtmlImageParse}
@@ -242,14 +243,14 @@ impl HtmlImageCache
         .renderer = null
     }
 
-    private mtd prepareVector(entry: *HtmlImageEntry, source: string)->bool
+    private mtd prepareVector(entry: *HtmlImageEntry)->bool
     {
         if not entry.needsParsing
         {
             return entry.drawing.width > 0
         }
 
-        let slot = .index.find(String.from(source)).value
+        let slot = .index.find(entry.source).value
         for parsing in .parsing where parsing.slot == slot
         {
             return false
@@ -259,7 +260,7 @@ impl HtmlImageCache
         {
             let parsing = Memory.new!{HtmlImageParse}()
             parsing.slot     = slot
-            parsing.fileName = htmlLocalResourcePath(.basePath.toString(), source, .resourceRoot.toString())
+            parsing.fileName = htmlLocalResourcePath(.basePath.toString(), entry.source.toString(), .resourceRoot.toString())
             .parsing.add(parsing)
             parsing.task.submit(func|parsing|() fail
             {
@@ -286,31 +287,35 @@ impl HtmlImageCache
     // Paints an image, rasterizing only the visible tiles of an oversized SVG.
     mtd paintImage(painter: *Painter, source: string, frame: Math.Rectangle, density: f32, tint: Color)->bool
     {
+        .finishParsing()
+        let entry = .fetch(source)
+        return entry and .paintEntry(painter, entry, frame, density, tint)
+    }
+
+    mtd paintEntry(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, density: f32, tint: Color)->bool
+    {
         let renderer = painter.renderer()
         let extent   = renderer.targetSize()
         let width    = frame.width * density
         let height   = frame.height * density
-        if extent.width > 0 and
+        if entry.isVector and
+           extent.width > 0 and
            extent.height > 0 and
            width * height > 2.0_f32 * extent.width * extent.height and
            painter.hasClippingRect() and
            painter.transform().isTranslationOnly()
         {
-            .finishParsing()
-            if let entry = .fetch(source) where entry.isVector
+            if not .prepareVector(entry)
             {
-                if not .prepareVector(entry, source)
-                {
-                    return false
-                }
-
-                .renderer = renderer
-                .paintVectorTiles(painter, entry, frame, vectorRasterSize(entry, width, height), tint)
-                return true
+                return false
             }
+
+            .renderer = renderer
+            .paintVectorTiles(painter, entry, frame, vectorRasterSize(entry, width, height), tint)
+            return true
         }
 
-        let texture = .texture(renderer, source, width, height)
+        let texture = .textureEntry(renderer, entry, width, height)
         if not texture
         {
             return false
@@ -438,6 +443,7 @@ impl HtmlImageCache
         .release()
         .entries.clear()
         .index.clear()
+        .inlineIndex.clear()
     }
 
     // Returns a decoded raster or parsed vector, or null when there is none to draw.
@@ -534,17 +540,39 @@ impl HtmlImageCache
         return ref .entries[slot]
     }
 
-    // Collects layout sizes before paint, so repeated references share one sufficiently large texture.
-    mtd requestSize(source: string, pixelWidth, pixelHeight: f32)
+    // An inline SVG uses the root's computed color, including changes from CSS media rules.
+    mtd fetchReplaced(document: *const HtmlDocument, node: u32, color: Color)->maybe *HtmlImageEntry
     {
-        let entry = .fetch(source)
-        if not entry or not entry.isVector
+        if document.constNode(node).tag != .Svg
         {
-            return
+            return .fetch(document.attribute(node, "src"))
         }
 
-        entry.rasterSize.x = Math.max(entry.rasterSize.x, pixelWidth)
-        entry.rasterSize.y = Math.max(entry.rasterSize.y, pixelHeight)
+        let markup = document.inlineSvg(node)
+        if not markup.count
+        {
+            return null
+        }
+
+        let key   = (cast(u64, node) << 32) | cast(u64, color.argb)
+        let found = .inlineIndex.tryFind(key)
+        if found
+        {
+            return .entries[found.value].loaded ? ref .entries[found.value] : null
+        }
+
+        let slot = cast(u32, .entries.count)
+        .entries.add({})
+        .inlineIndex.add(key, slot)
+
+        // External and embedded raster resources are never acquired for an inline vector.
+        let drawing = catch Svg.Drawing.parseVector(markup, {inheritedColor: color}) { return null }
+        let entry   = ref .entries[slot]
+        entry.naturalSize = drawing.naturalSize()
+        entry.drawing     = #move drawing
+        entry.loaded      = true
+        entry.isVector    = true
+        return entry
     }
 
     // Rasterizes vectors at their displayed pixel size, retaining the largest requested raster.
@@ -553,11 +581,11 @@ impl HtmlImageCache
     {
         .finishParsing()
         let entry = .fetch(source)
-        if not entry
-        {
-            return null
-        }
+        return entry ? .textureEntry(renderer, entry, pixelWidth, pixelHeight) : null
+    }
 
+    private mtd textureEntry(renderer: IRenderer, entry: *HtmlImageEntry, pixelWidth, pixelHeight: f32)->maybe *Texture
+    {
         if entry.isVector
         {
             let size   = vectorRasterSize(entry, pixelWidth, pixelHeight)
@@ -571,7 +599,7 @@ impl HtmlImageCache
                     entry.uploaded = false
                 }
 
-                if not .prepareVector(entry, source)
+                if not .prepareVector(entry)
                 {
                     return null
                 }

@@ -111,16 +111,22 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   follows direction, and the residual shaping limit is recorded against the text stack rather
   than silently absorbed here.
 
-### std.gui.html.009 — Render inline SVG through the document image path
+### std.gui.html.009 — Extend inline SVG sizing and document integration
 
-- Evidence: `HtmlImageCache.fetch` decodes local SVG and percent-encoded or base64
-  `data:image/svg+xml`. Its paint path bounds raster sizes and draws visible vector tiles.
-  Inline `<svg>` remains on `HtmlDocument.isSkippedTag` and never gets an image box.
-  [litehtml inline-SVG coverage](https://github.com/litehtml/litehtml#building-litehtml).
-- Next: pass inline SVG subtrees to the existing SVG engine with their namespace, viewport and
-  supported style inherited from the HTML document. Apply the same offline resource policy.
-- Done when: inline icons and standalone SVG figures honor document sizing, unsupported content
-  gives a visible fallback, and local and data-URI SVG remain covered.
+- Evidence: bounded, complete inline SVG vectors use the existing SVG raster and tile path.
+  Scope and Chromium render the menu, home and sign-in icons from the same original Octicons
+  HTML, including authored dimensions and inherited `currentColor`. The vector parser
+  applies SVG styles separately from the HTML cascade. Raster references inside inline SVG
+  use the missing-image path.
+  [Primer Octicons](https://github.com/primer/octicons).
+- Next: support HTML-to-SVG descendant cascade and viewport sizing. Normalize names and
+  attributes in SVG embedded in HTML and resolve raster references within the document's
+  local resource root. Preserve meaningful titles or an explicit fallback for unsupported
+  figures. Keep scripts and remote resources passive.
+- Done when: a percentage-sized figure and a responsive SVG icon with unquoted attributes
+  match Chromium, the Pro Git cover displays its authored viewport and local raster, and
+  unsupported figures with meaningful labels retain legible fallbacks.
+- Related: app.scope.epub.008.
 
 ### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 

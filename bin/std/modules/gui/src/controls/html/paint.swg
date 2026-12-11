@@ -1469,25 +1469,32 @@ impl HtmlPainter
         frame.width  = inner.width
         frame.height = inner.height
 
+        let style = .layout.constStyle(.layout.constBox(box).style)
         if .images and .renderer and node != HtmlNoNode
         {
-            let source = .layout.document.attribute(node, "src")
-            if .images.paintImage(.painter, source, frame, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
+            .images.finishParsing()
+            if let entry = .images.fetchReplaced(.layout.document, node, style.color)
             {
-                return
+                if .images.paintEntry(.painter, entry, frame, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(Argb.White), alpha))
+                {
+                    return
+                }
+
+                if .images.asynchronous and .loadingWnd
+                {
+                    .images.paintLoading(.loadingWnd, .painter, frame)
+                    return
+                }
             }
-            else if .images.asynchronous and
-                    .loadingWnd and
-                    .images.fetch(source) != null
+
+            if .layout.document.constNode(node).tag == .Svg and .layout.document.attribute(node, "aria-hidden") == "true"
             {
-                .images.paintLoading(.loadingWnd, .painter, frame)
                 return
             }
         }
 
         // A picture the engine has no bytes for still shows the room it takes, so a broken
         // reference reads as a missing image instead of as a hole in the page.
-        let style = .layout.constStyle(.layout.constBox(box).style)
         .painter.drawRect(frame, HtmlPainter.withAlpha(style.color, alpha * 0.35), 1)
     }
 

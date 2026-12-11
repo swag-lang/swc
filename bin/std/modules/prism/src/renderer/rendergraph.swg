@@ -35,7 +35,9 @@ struct GraphResourceEntry
     name:     string             // Name for diagnostics.
     desc:     TargetDesc         // Description of a transient target.
     physical: TargetHandle       // Target used this frame: the imported one, or one of the pool.
+    texture:  TextureHandle      // Texture of an imported texture resource.
     imported: bool               // Whether the target belongs to the caller and outlives the frame.
+    kept:     bool               // Whether the imported resource is kept for later frames, not shown.
     written:  bool               // Whether a pass declared so far writes it.
     needed:   bool               // Whether a live pass, or the caller, uses its content.
     lastUse:  u32                // Last live pass that uses it, in execution order.
@@ -135,6 +137,16 @@ impl RenderGraph
         return {cast(u32, .resources.count)}
     }
 
+    // Declares the caller's renderable `texture`, kept between frames, such as a shadow atlas.
+    //
+    // Unlike an imported target, it is not a result of the frame: the passes that write it run
+    // only when a live pass reads it.
+    mtd importTexture(name: string, texture: TextureHandle)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, texture: texture, imported: true, kept: true, written: true})
+        return {cast(u32, .resources.count)}
+    }
+
     // Declares a target that lives within the frame, created or reused by the graph.
     mtd createTarget(name: string, desc: TargetDesc)->GraphResource
     {
@@ -161,6 +173,9 @@ impl RenderGraph
         .access(pass, resource, true)
         .resources[resource.id - 1].written = true
     }
+
+    // Returns the texture of the imported texture `resource`.
+    mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
     // Returns the physical target of `resource` during [[RenderGraph.execute]].
     mtd const target(resource: GraphResource)->TargetHandle => .resources[resource.id - 1].physical
@@ -228,7 +243,7 @@ private impl RenderGraph
 
         for ref resource in .resources
         {
-            resource.needed  = resource.imported
+            resource.needed  = resource.imported and not resource.kept
             resource.lastUse = 0
         }
 

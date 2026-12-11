@@ -71,6 +71,55 @@ func transient(width: u32 = 4)->TargetDesc => {width: width, height: 4, format: 
     Swag.require(not reader.recorded)
 }
 
+// A pass that notes that it recorded, and records nothing.
+struct NotedPass
+{
+    recorded: bool
+}
+
+impl IRenderPass for NotedPass
+{
+    mtd impl record(_: *const RenderGraph, _: *CommandList)
+    {
+        .recorded = true
+    }
+}
+
+// An imported texture, such as a shadow atlas, is not a result of the frame: the pass that draws
+// it runs only when a live pass reads it, and the graph gives the texture back as imported.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    let display = expect gpu.createTarget({width: 4, height: 4})
+    let atlas   = expect gpu.createTexture({width: 4, height: 4, format: .Depth32Float, mipmaps: false, renderable: true}, [])
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    for read in [true, false]
+    {
+        graph.begin()
+        let shadow  = graph.importTexture("atlas", atlas)
+        let output  = graph.importTarget("display", display)
+        var draw    = NotedPass{}
+        var present = LoggedPass{output}
+        let first = graph.addPass("shadow")
+        graph.write(first, shadow)
+        let second = graph.addPass("present")
+        if read
+        {
+            graph.read(second, shadow)
+        }
+
+        graph.write(second, output)
+        let recorders: [2] IRenderPass = [ref draw, ref present]
+        expect graph.execute(gpu, recorders)
+        Swag.require(graph.texture(shadow).id == atlas.id)
+        Swag.require(draw.recorded == read and present.recorded)
+        Swag.require(graph.isLive(first) == read and graph.pooledCount() == 0)
+    }
+}
+
 // Transient targets come from a pool: a frame like the last creates nothing, targets whose
 // lifetimes do not overlap share one, and a target no recent frame used is destroyed.
 #test

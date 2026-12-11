@@ -34,10 +34,11 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback. Narrow mono or stereo PCM16 and little-endian PCM24
+  The window stays fixed during playback. Narrow mono or stereo little-endian PCM16 and PCM24
   ranges show signed samples at source precision from one background-decoded window of at most
-  1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak cache. The 64-frame view of
-  the original VSCO snare at 44.1 kHz shows the same changes of sign as Audacity.
+  1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak
+  cache. The 64-frame view of the original VSCO snare at 44.1 kHz shows the same changes of sign
+  as Audacity.
   [Published WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/drums/snare/OldSnare/snare_f.wav)
   **Go to Sample Frame** seeks by the zero-based decoded sample frame on a local voice and
   shows the current frame when reopened. Scope and Audacity locate sample frame 480123 at 48 kHz on the published
@@ -50,9 +51,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   the negative excursion at frame 59 in Scope and Audacity. FFmpeg and the WAV bytes agree on
   the source value −1,521,099.
   [Published PCM24 WAV](https://raw.githubusercontent.com/zs-sz/MFB-Tanzbar-Sample-Pack-For-Elektron-Digitakt/a2291787bd8add49c0fcf6bc875059d903eb2dd7/samples/bd1/bd1_B.wav)
+  For the published Processing Sound sampler AIFF, Scope still shows a symmetric peak envelope
+  over the first 64 mono big-endian PCM16 frames. Audacity shows separate signed samples. FFmpeg
+  and the AIFF bytes agree on the extrema −12,417 at frame 22 and +13,522 at frame 41.
+  [Published PCM16 AIFF](https://raw.githubusercontent.com/processing/processing-sound/26e6146c3a3f4f3dc266322f14016bf4b14c369b/examples/Soundfile/Sampler/data/2.aif)
 - Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
-  signed-sample view to other sample formats, including big-endian PCM24, and indexed decoders
-  where practical.
+  signed-sample view to big-endian PCM16 and PCM24, then to indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
@@ -129,13 +133,18 @@ the professional listening and inspection surface; decoder and output-engine wor
   The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
   sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
   date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  The first published Untrusted copy of Skizofonik's *System* has a 128-byte ID3v1 trailer
+  without an ID3v2 header. FFprobe and MediaInfo show `System`, `Skizofonik`, `Demo`, `2006`
+  and `Electronic`. Scope opens the audio and falls back to its filename.
+  [Published MP3](https://raw.githubusercontent.com/AlexNisnevich/untrusted/4adec80b325e2c4a6c828a39c8cc7bfa29b7aa04/music/Skizofonik_System.mp3)
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
-  original ID3 fields, the FLAC vendor string, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  original ID3v2 frames, the FLAC vendor string, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: extend original-field inspection to ID3. Add AAC-in-M4A metadata alongside
+- Next: read the bounded ID3v1 trailer as a fallback for missing ID3v2 fields and identify its
+  source. Extend original-field inspection to ID3v2, then add AAC-in-M4A metadata alongside
   app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata

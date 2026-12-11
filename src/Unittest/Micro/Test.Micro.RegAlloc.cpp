@@ -6,6 +6,7 @@
 #include "Backend/ABI/ABICall.h"
 #include "Backend/ABI/CallConv.h"
 #include "Backend/Micro/MicroBuilder.h"
+#include "Backend/Micro/MicroLivenessMatrix.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
 #include "Backend/Micro/MicroPrinter.h"
@@ -21,6 +22,107 @@ SWC_BEGIN_NAMESPACE();
 namespace
 {
     using BuildCaseFn = std::function<void(MicroBuilder&, CallConvKind)>;
+
+    // A synthetic instruction graph with explicit uses and definitions for liveness solvers.
+    struct LivenessGraph
+    {
+        std::vector<MicroControlFlowGraph::EdgeList> successors;
+        std::vector<MicroControlFlowGraph::EdgeList> predecessors;
+        std::vector<std::vector<uint32_t>>           uses;
+        std::vector<std::vector<uint32_t>>           defs;
+
+        explicit LivenessGraph(const uint32_t count) :
+            successors(count),
+            predecessors(count),
+            uses(count),
+            defs(count)
+        {
+        }
+
+        void edge(const uint32_t from, const uint32_t to)
+        {
+            successors[from].push_back(to);
+            predecessors[to].push_back(from);
+        }
+
+        void transfer(const uint32_t idx, const std::span<uint64_t> row) const
+        {
+            for (const uint32_t bit : defs[idx])
+                DenseBits::clear(row, bit);
+            for (const uint32_t bit : uses[idx])
+                DenseBits::set(row, bit);
+        }
+    };
+
+    // The instruction worklist the block solver replaces, started from empty rows.
+    std::vector<uint64_t> referenceLiveness(const LivenessGraph& graph, const uint32_t words)
+    {
+        const uint32_t        count = static_cast<uint32_t>(graph.successors.size());
+        std::vector<uint64_t> liveIn(static_cast<size_t>(count) * words, 0);
+        std::vector<uint64_t> row(words);
+        std::vector<uint32_t> worklist(count);
+        std::vector<uint8_t>  queued(count, 1);
+        for (uint32_t idx = 0; idx < count; ++idx)
+            worklist[idx] = idx;
+        while (!worklist.empty())
+        {
+            const uint32_t idx = worklist.back();
+            worklist.pop_back();
+            queued[idx] = 0;
+            std::ranges::fill(row, 0);
+            for (const uint32_t succ : graph.successors[idx])
+                for (uint32_t word = 0; word < words; ++word)
+                    row[word] |= liveIn[static_cast<size_t>(succ) * words + word];
+            graph.transfer(idx, row);
+            if (!DenseBits::copyIfChanged(DenseBits::row(liveIn, idx, words), row))
+                continue;
+            for (const uint32_t pred : graph.predecessors[idx])
+            {
+                if (!queued[pred])
+                {
+                    queued[pred] = 1;
+                    worklist.push_back(pred);
+                }
+            }
+        }
+        return liveIn;
+    }
+
+    Result verifyBlockLiveness(MicroBlockLiveness& solver, const LivenessGraph& graph, const uint32_t words)
+    {
+        const uint32_t count = static_cast<uint32_t>(graph.successors.size());
+        if (!solver.partition(graph.successors, graph.predecessors, count))
+            return Result::Error;
+
+        const auto transfer = [&](const uint32_t idx, const std::span<uint64_t> row) {
+            graph.transfer(idx, row);
+        };
+        solver.solve(words, transfer);
+
+        // Publish through both matrix layouts the allocator reads.
+        const std::vector<uint64_t> expected = referenceLiveness(graph, words);
+        for (const bool compact : {true, false})
+        {
+            MicroLivenessMatrix   matrix;
+            std::vector<uint32_t> published(count, 0);
+            matrix.reset(count, words, compact, true);
+            solver.publish(transfer, [&](const uint32_t idx, const std::span<const uint64_t> row) {
+                ++published[idx];
+                if (compact)
+                    matrix.assignRow(idx, 0, row);
+                else
+                    std::ranges::copy(row, matrix.denseRow(idx).begin());
+            });
+            matrix.finishRows();
+            if (std::ranges::any_of(published, [](const uint32_t times) { return times != 1; }))
+                return Result::Error;
+            for (uint32_t idx = 0; idx < count; ++idx)
+                for (uint32_t word = 0; word < words; ++word)
+                    if (matrix.word(idx, word) != expected[static_cast<size_t>(idx) * words + word])
+                        return Result::Error;
+        }
+        return Result::Continue;
+    }
 
     std::span<const CallConvKind> testedCallConvs()
     {
@@ -1090,6 +1192,150 @@ SWC_TEST_BEGIN(RegAlloc_LivenessRowsPreserveGlobalBitsAcrossStorageReuse)
     matrix.assignRow(0, words, {});
     matrix.finishRows();
     return matrix.row(0).words.empty() && !matrix.contains(0, words * 64 - 1) ? Result::Continue : Result::Error;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_BlockLivenessMatchesInstructionFixedPoint)
+{
+    MicroBlockLiveness solver;
+    constexpr uint32_t words = 3;
+
+    // Two disconnected loops. The second is unreachable from the entry, holds a self-loop,
+    // and reads values before defining them, so they stay live around every back-edge.
+    {
+        LivenessGraph graph(12);
+        for (const uint32_t idx : {0u, 1u, 2u, 3u, 4u})
+            graph.edge(idx, idx + 1);
+        graph.edge(4, 1);
+        graph.edge(6, 7);
+        graph.edge(7, 7);
+        graph.edge(7, 8);
+        graph.edge(8, 9);
+        graph.edge(9, 6);
+        graph.edge(9, 10);
+        graph.edge(10, 11);
+        graph.uses[1]  = {3, 130};
+        graph.defs[3]  = {3};
+        graph.uses[4]  = {70};
+        graph.defs[0]  = {70};
+        graph.uses[7]  = {65, 191};
+        graph.defs[7]  = {65};
+        graph.uses[9]  = {2};
+        graph.defs[10] = {2, 191};
+        graph.uses[11] = {191};
+        SWC_RESULT(verifyBlockLiveness(solver, graph, words));
+    }
+
+    // An isolated self-loop on every instruction, and a lone instruction without edges.
+    {
+        LivenessGraph graph(4);
+        for (uint32_t idx = 0; idx < 3; ++idx)
+        {
+            graph.edge(idx, idx);
+            graph.uses[idx] = {idx * 64 + 5};
+            graph.defs[idx] = {idx * 64 + 6};
+        }
+        graph.uses[3] = {1};
+        SWC_RESULT(verifyBlockLiveness(solver, graph, words));
+    }
+
+    // Pseudo-random graphs mixing fall-through runs, forward and backward jumps, duplicate
+    // edges and unreachable code. The same solver keeps its storage across graphs.
+    uint64_t   seed = 0x9E3779B97F4A7C15ull;
+    const auto next = [&](const uint32_t bound) {
+        seed = seed * 6364136223846793005ull + 1442695040888963407ull;
+        return static_cast<uint32_t>((seed >> 33) % bound);
+    };
+    for (uint32_t round = 0; round < 64; ++round)
+    {
+        const uint32_t count = 1 + next(160);
+        LivenessGraph  graph(count);
+        for (uint32_t idx = 0; idx < count; ++idx)
+        {
+            const uint32_t kind = next(8);
+            if (kind != 0 && idx + 1 < count)
+                graph.edge(idx, idx + 1);
+            if (kind <= 2)
+                graph.edge(idx, next(count));
+            if (kind == 1)
+                graph.edge(idx, next(count));
+            for (uint32_t use = next(3); use > 0; --use)
+                graph.uses[idx].push_back(next(words * 64));
+            for (uint32_t def = next(3); def > 0; --def)
+                graph.defs[idx].push_back(next(words * 64));
+        }
+        SWC_RESULT(verifyBlockLiveness(solver, graph, words));
+    }
+
+    // A partition that would exceed its block budget reports failure.
+    LivenessGraph branches(8);
+    for (uint32_t idx = 0; idx < 7; ++idx)
+    {
+        branches.edge(idx, idx + 1);
+        branches.edge(idx, 0);
+    }
+    return solver.partition(branches.successors, branches.predecessors, 7) ? Result::Error : Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_CompactCyclicLivenessAcrossAllocatorsAndPassReuse)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::C);
+    for (const auto level : {Runtime::BuildCfgBackendOptimLevel::O0, Runtime::BuildCfgBackendOptimLevel::O2})
+    {
+        MicroRegisterAllocationPass allocation;
+        // The large loops exceed the compact-storage threshold through long blocks; the
+        // small loop in between reuses the same backing through dense rows.
+        for (const uint32_t count : {2048u, 3u, 2048u})
+        {
+            MicroBuilder builder(ctx);
+            builder.setBackendBuildCfg({.optimLevel = level});
+            const auto pointer = conv.intArgRegs[0];
+            const auto counter = MicroReg::virtualIntReg(5000);
+            const auto header  = builder.createLabel();
+            builder.emitLoadRegImm(counter, ApInt(3, 64), MicroOpBits::B64);
+            for (uint32_t index = 0; index < count; index += 2)
+                builder.emitLoadRegMem(MicroReg::virtualIntReg(index), pointer, index * sizeof(uint64_t), MicroOpBits::B64);
+            builder.placeLabel(header);
+            // Even values live across the back-edge; odd values are local to one iteration.
+            for (uint32_t index = 0; index < count; ++index)
+            {
+                const auto value = MicroReg::virtualIntReg(index);
+                if (index % 2)
+                    builder.emitLoadRegMem(value, pointer, index * sizeof(uint64_t), MicroOpBits::B64);
+                builder.emitOpBinaryRegImm(value, ApInt(index % 7 + 1, 64), MicroOp::Add, MicroOpBits::B64);
+                if (index % 2)
+                    builder.emitLoadMemReg(pointer, index * sizeof(uint64_t), value, MicroOpBits::B64);
+            }
+            builder.emitOpBinaryRegImm(counter, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitCmpRegImm(counter, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, header);
+            for (uint32_t index = 0; index < count; index += 2)
+                builder.emitLoadMemReg(pointer, index * sizeof(uint64_t), MicroReg::virtualIntReg(index), MicroOpBits::B64);
+            builder.emitRet();
+
+            MicroPrologEpilogPass prolog;
+            MicroPassManager      passes;
+            passes.addStartPass(allocation);
+            passes.addStartPass(prolog);
+            MicroPassContext passContext;
+            passContext.callConvKind           = CallConvKind::C;
+            passContext.preservePersistentRegs = true;
+            SWC_RESULT(builder.runPasses(passes, nullptr, passContext));
+            SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+            if (passContext.intervalAllocated != (level == Runtime::BuildCfgBackendOptimLevel::O2))
+                return Result::Error;
+
+            std::vector<uint64_t> values(count);
+            for (uint32_t index = 0; index < count; ++index)
+                values[index] = index;
+            SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values.data()));
+            for (uint32_t index = 0; index < count; ++index)
+                if (values[index] != index + 3 * (index % 7 + 1))
+                    return Result::Error;
+        }
+    }
+    return Result::Continue;
 }
 SWC_TEST_END()
 

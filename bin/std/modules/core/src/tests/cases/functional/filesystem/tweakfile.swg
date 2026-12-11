@@ -174,3 +174,64 @@ namespace TweakDeep
     Swag.require(alpha.foo == 1 and alpha.bar == 0)
     Swag.require(beta.foo == 0 and beta.bar == 0)
 }
+
+struct TweakTexts
+{
+    title:   string = "Title"
+    caption: string = "Caption"
+    owned:   String
+    count:   s32
+}
+
+// A text owns the rest of its line, '#' included, while a quoted one keeps its blanks, decodes
+// escapes and may carry a comment. A `string` field outlives the content it was read from.
+#test
+{
+    var texts: TweakTexts
+    var tweak: File.TweakFile
+    tweak.registerFolder(ref texts)
+
+    var content = String.from("title  50 % #1 of the list\ncaption \"  Tab\\tNext\"   # a comment\nowned Raw \\n \"text\"\ncount 3 # a comment\n")
+    discard expect tweak.parse(content.toString())
+    Memory.set(unwrap content.buffer, '?', content.length)
+
+    Swag.require(texts.title == "50 % #1 of the list")
+    Swag.require(texts.caption == "  Tab\tNext")
+    Swag.require(texts.owned == "Raw \\n \"text\"")
+    Swag.require(texts.count == 3)
+}
+
+// A text can be copied with '$', and every assigned value is recorded once by address.
+#test
+{
+    var texts: TweakTexts
+    var tweak: File.TweakFile
+    tweak.registerFolder(ref texts)
+
+    discard expect tweak.parse("title Bonjour\ncaption $title\ntitle Salut\n")
+    Swag.require(texts.title == "Salut")
+    Swag.require(texts.caption == "Salut")
+
+    Swag.require(tweak.assigned.count == 2)
+    Swag.require(tweak.assigned.contains(ref texts.title))
+    Swag.require(tweak.assigned.contains(ref texts.caption))
+}
+
+// A quoted text must be closed and followed by nothing but a comment.
+#test
+{
+    let cases: [2] string = ["\ntitle \"open\n", "\ntitle \"closed\" tail\n"]
+    for source in cases
+    {
+        var texts: TweakTexts
+        var tweak: File.TweakFile
+        tweak.registerFolder(ref texts)
+
+        var errorOutcome: Swag.Error
+        discard catch tweak.parse(source) into errorOutcome
+        let error = errorOutcome.value()
+        Swag.require(error is Errors.SyntaxError)
+        Swag.require(assume cast(*const Errors.SyntaxError, error).line == 2)
+        Swag.require(texts.title == "Title")
+    }
+}

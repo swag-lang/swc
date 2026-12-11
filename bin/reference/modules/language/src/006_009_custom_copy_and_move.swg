@@ -263,7 +263,8 @@ arguments are honored either way — through the move variant's parameter, or th
 by-value move into the copy variant's parameter.
 
 If the type is not copyable (marked with '#[Swag.NoCopy]'), the copy paths are
-automatically discarded at overload resolution: only a '#move' call is accepted.
+automatically discarded at overload resolution: only a '#move' argument, or a temporary nobody
+else owns, is accepted.
 */
 
 #test

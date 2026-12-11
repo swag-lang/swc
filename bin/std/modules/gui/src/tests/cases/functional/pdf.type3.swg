@@ -108,6 +108,44 @@ private func type3Page(content: string, secondGlyph: [..] const u8, filter = "")
     Swag.require(not onlyItem(page, .Text).invisibleText and page.items.count == 1)
 }
 
+// One-bit rows have byte padding. Inverse decode, the glyph's matrix and the current color
+// determine which pixels of a Type3 inline mask are visible.
+#test
+{
+    const Header  = "500 0 0 0 300 500 d1 q 300 0 0 500 0 0 cm BI /W 5 /H 4 /IM true /BPC 1 /D [1 0] ID\n"
+    const Footer  = "\nEI Q"
+    const Content = "0 1 0 rg BT /F0 20 Tf 20 30 Td (B) Tj 120 0 Td (B) Tj ET"
+    var program: Array!{u8}
+    program.add(cast([..] const u8, Header))
+    program.add([0xC7_u8, 0xC7, 0x07, 0x1F])
+    program.add(cast([..] const u8, Footer))
+
+    var zlib: Compress.ZLib
+    let packed   = expect zlib.compress(program.toSlice())
+    let bytes    = type3Page(Content, packed.toSlice(), "/Filter /FlateDecode")
+    let document = expect Document.decode(bytes.toSlice())
+    var page     = document.pages[0]
+    Swag.require(pageText(ref page) == "bb" and page.items.count == 4)
+    let image = expect page.render()
+    for offset in [0_s32, 120]
+    {
+        Swag.require(image.pixelColor(23 + offset, 57).argb == Argb.Lime)
+        Swag.require(image.pixelColor(31 + offset, 57).argb == Argb.White)
+        Swag.require(image.pixelColor(23 + offset, 65).argb == Argb.White)
+        Swag.require(image.pixelColor(32 + offset, 65).argb == Argb.Lime)
+    }
+
+    // A second operation after the mask leaves this run on its existing fallback path.
+    program.add(cast([..] const u8, " 0 0 10 10 re f"))
+    let unsupported = type3Page(Content, program.toSlice())
+    let fallback    = expect Document.decode(unsupported.toSlice())
+    Swag.require(fallback.pages[0].items.count == 2)
+    for item in fallback.pages[0].items
+    {
+        Swag.require(item.kind == .Text and not item.invisibleText)
+    }
+}
+
 // Sharing the stencil through a page copy preserves the saved geometry and an independent edit.
 #test
 {

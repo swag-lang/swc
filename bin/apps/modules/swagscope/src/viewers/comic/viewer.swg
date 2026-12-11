@@ -247,6 +247,7 @@ struct Panel
     sourceFile:         String
     previewFile:        String
     services:           Viewer.HostServices
+    failure:            Viewer.FailureDiagnostic
     pendingPage:        u64  = Swag.U64.Max
     activePage:         u64  = Swag.U64.Max
     rightToLeft:        bool
@@ -303,10 +304,10 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(ref .book)
-        if not failure.isEmpty()
+        .failure = .load.finishDiagnostic(ref .book)
+        if .failure.kind != .None
         {
-            .services.failed(me, failure)
+            .services.failed(me, ref .failure)
             return
         }
 

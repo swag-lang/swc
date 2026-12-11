@@ -61,3 +61,17 @@ Reading and inspecting OpenDocument text documents.
   A6 label stays legible on its black highlight and adjacent blank A7-style cells retain the gray
   fill without painting a highlight where there is no text.
 - Related: app.scope.odg.001, app.scope.viewers.009
+
+### app.scope.odt.004 — Preserve master-page columns and authored column breaks
+
+- Evidence: the French ministry's Calc 7.2 quick reference declares three equal columns in
+  its landscape master-page layout. Writer shows “Découvrir l’écran de Calc”, “Trier et
+  filtrer les données” and “Afficher la liste de fonctions” across the top of page 1. Scope
+  shows the same three headings at nearly the same horizontal position down a single flow.
+  [Calc 7.2 quick reference](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Memento/7.2/libo_calc_memento_7.2.odt).
+- Next: read column count, gaps and relative widths from the active master-page layout. Apply
+  explicit paragraph column breaks, including the anchors that introduce the second and third
+  columns in the quick reference.
+- Done when: the first landscape page shows all three headings and their corresponding text
+  in their authored columns, with reading order preserved from one column to the next.
+- Related: app.scope.odt.001, app.scope.odt.003, app.scope.viewers.009

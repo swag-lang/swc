@@ -1529,7 +1529,8 @@ Result Cast::castToReference(Sema& sema, CastRequest& castRequest, TypeRef srcTy
         if (!srcCheckType.isStruct() && !srcCheckType.isScalarNumeric() && !srcCheckType.isBool() && !srcCheckType.isRune())
             return castRequest.fail(DiagnosticId::sema_err_cannot_cast, srcTypeRef, dstTypeRef);
 
-        if (!TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcToCheck).canCopy)
+        // A temporary nobody else owns is handed over as it is, so it needs no copy.
+        if (!castRequest.flags.has(CastFlagsE::FreshTemporary) && !TypeGen::lifecycleFlagsOfTypeRef(sema.ctx(), srcToCheck).canCopy)
             return castRequest.fail(DiagnosticId::sema_err_move_arg_not_copyable, srcTypeRef, dstTypeRef);
 
         castRequest.usedCopyToMoveRef = true;

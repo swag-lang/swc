@@ -630,6 +630,11 @@ namespace MicroOptimizationLimits
         // reaches 1 MiB. Smaller matrices keep direct dense storage and avoid row metadata.
         inline constexpr size_t K_COMPACT_LIVENESS_MIN_BYTES = 1024 * 1024;
 
+        // [storage-policy] Solve cyclic liveness over blocks only when they average this many
+        // instructions. Block rows, which also carry the concrete words, then stay near a quarter
+        // of the dense matrix they avoid.
+        inline constexpr uint32_t K_COMPACT_CYCLIC_LIVENESS_INSTRUCTIONS_PER_BLOCK = 4;
+
         // [register-reserve] Keep integer scratch capacity when reserving registers for resident values.
         inline constexpr size_t K_RESIDENT_MIN_FREE_INT = 4;
 

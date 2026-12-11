@@ -21,10 +21,22 @@ struct Folder
 // whole text is read. Empty lines and lines starting with `#` are ignored, and a `#` after a
 // value starts a comment. Lines that precede any folder line fill the last registered folder.
 //
+// A `string` or [[Core.String]] field takes a text: the rest of the line as written, leading
+// blanks excluded, so `#` is part of it and starts no comment. A text that starts with `"` is a
+// quoted literal instead, which keeps leading blanks, decodes `\t`, `\n` and `\"`, and may be
+// followed by a comment; quote a text that starts with `"` or `$`. A `string` field views text
+// the tweak file keeps, so it stays valid only as long as the tweak file.
+//
 // The registered instances are borrowed and must outlive the parsing calls.
 struct TweakFile
 {
-    public folders: Array!{Folder}     // Registered struct instances, in registration order
+    public
+    {
+        folders:  Array!{Folder}     // Registered struct instances, in registration order
+        assigned: Array!{*void}      // Address of every value a parsed line assigned, once each, `$` copies included
+    }
+
+    private texts: ConcatBuffer     // Storage of the text that `string` fields view.
 }
 
 // One value of a folder, located by name.
@@ -93,7 +105,52 @@ impl TweakFile
             #error("type should be a struct")
         }
 
-        .folders.add(Folder{#typeof(T), folder})
+        .registerFolder(#typeof(T), folder)
+    }
+
+    // Registers the struct instance at `folder`, described by `type`; prefer the typed overload.
+    //
+    // `type` must be a struct type. `folder` is borrowed and must outlive every later parsing call.
+    mtd registerFolder(type: typeinfo, folder: *void)
+    {
+        Swag.assert(Reflection.isStruct(type), "a tweak folder must be a struct")
+        .folders.add(Folder{type, folder})
+    }
+
+    // Decodes the text value `text` onto the `string` or [[Core.String]] at `destination`.
+    //
+    // `text` is the rest of the line. A quoted literal may only be followed by a comment, and
+    // nothing is assigned when it is malformed.
+    private mtd parseText(destination: [*] u8, type: typeinfo, text: string) fail
+    {
+        var value: String
+        if text[0] == '"'
+        {
+            let eat  = try StrConv.parseString(ref value, text)
+            let rest = Tokenize.eatSpaces(Tokenize.eatCount(text, cast(u64, eat)))
+            if rest.count and rest[0] != '#'
+            {
+                fail SyntaxError{"invalid characters after value"}
+            }
+        }
+        else
+        {
+            value = text
+        }
+
+        if type == String
+        {
+            deref cast(*String, destination) = value
+            return
+        }
+
+        let storage = .texts.reserveInPlace(value.length)
+        if value.length
+        {
+            Memory.copy(storage, unwrap value.buffer, value.length)
+        }
+
+        deref cast(*string, destination) = Swag.makeString(storage, value.length)
     }
 
     // Reads the tweak file `fileName` and fills the registered folders from it.
@@ -229,6 +286,7 @@ impl TweakFile
 
                 let folder = currentFolder
                 pendingReferences.add(PendingReference{folder, sourcePath, path})
+                .assigned.addOnce(cast([*] u8, folder.data) + path.offset)
                 remaining = Tokenize.eatSpaces(Tokenize.eatCount(remaining, sourceName.count))
                 if remaining.count and remaining[0] != '#'
                 {
@@ -238,15 +296,17 @@ impl TweakFile
                 continue
             }
 
-            // Parse and assign value to field
+            // Parse and assign value to field. A text owns the rest of its line, so it is read
+            // apart from the value grammar, where '#' starts a comment.
             let destination = cast([*] u8, currentFolder.data) + path.offset
-            catch
+            .assigned.addOnce(destination)
+            if Reflection.isString(path.type) or path.type == String
             {
-                remaining = try StrConv.parseValue(destination, path.type, remaining)
+                catch { try .parseText(destination, path.type, remaining) } { fail SyntaxError{"invalid text value", line: lineIndex + 1} }
+                continue
             }
-            {
-                fail SyntaxError{"invalid value", line: lineIndex + 1}
-            }
+
+            catch { remaining = try StrConv.parseValue(destination, path.type, remaining) } { fail SyntaxError{"invalid value", line: lineIndex + 1} }
 
             // Ensure nothing invalid follows the value
             if remaining.count and not Latin1.isSpace(remaining[0]) and remaining[0] != '#'

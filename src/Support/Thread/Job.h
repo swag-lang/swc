@@ -8,6 +8,7 @@
 SWC_BEGIN_NAMESPACE();
 
 class JobManager;
+class Diagnostic;
 class Job;
 class CompilerContext;
 
@@ -117,6 +118,8 @@ public:
     virtual ~Job() = default;
 
     virtual JobResult exec() = 0;
+    // Adds where the job stopped to the report of an error it returned without a diagnostic.
+    virtual void describeSilentFailure(Diagnostic&) const {}
 #if SWC_DEV_MODE
     // Names what a long-running job worked on in scheduler statistics.
     virtual Utf8 statsLabel() const { return {}; }

@@ -45,6 +45,7 @@ public:
     AstNode*       currentNode() { return stack_.back().node; }
     const AstNode* currentNode() const { return stack_.back().node; }
     AstNodeRef     currentNodeRef() const { return stack_.back().nodeRef; }
+    bool           hasCurrentNode() const { return !stack_.empty(); }
     bool           enteringState() const { return stack_.back().firstPass; }
 
     // The view remains valid only until traversal advances or the current node restarts.

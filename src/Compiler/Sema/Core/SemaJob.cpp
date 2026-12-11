@@ -4,6 +4,7 @@
 #include "Compiler/SourceFile.h"
 #include "Main/CompilerInstance.h"
 #include "Main/Global.h"
+#include "Support/Report/Diagnostic.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -45,6 +46,20 @@ Utf8 SemaJob::statsLabel() const
 }
 #endif
 
+void SemaJob::recordFailure()
+{
+    const AstVisit& visit = sema_->visit();
+    if (!visit.hasCurrentNode() || visit.currentNodeRef().isInvalid())
+        return;
+    failureRange_ = sema_->node(visit.currentNodeRef()).codeRange(ctx());
+}
+
+void SemaJob::describeSilentFailure(Diagnostic& diag) const
+{
+    if (failureRange_.srcView)
+        diag.last().addSpan(failureRange_);
+}
+
 JobResult SemaJob::exec()
 {
 #if SWC_DEV_MODE
@@ -55,6 +70,8 @@ JobResult SemaJob::exec()
     {
         // A paused body keeps its walk on the function; the next run adopts it.
         const JobResult result = Job::toJobResult(ctx(), sema_->completeLazyFunction(*lazyFunction_));
+        if (result == JobResult::Error)
+            recordFailure();
         if (result != JobResult::Sleep)
             sema_.reset();
         return result;
@@ -63,6 +80,8 @@ JobResult SemaJob::exec()
     const JobResult result = sema_->exec();
     if (result == JobResult::Sleep)
         return result;
+    if (result == JobResult::Error)
+        recordFailure();
 
     if (result == JobResult::Done && enqueueFullPassAfterDecl_ && sema_->isDeclPass())
     {

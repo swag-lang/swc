@@ -1,0 +1,770 @@
+#global internal
+
+using Core, Vulkan
+
+impl IDevice for VulkanDevice
+{
+    mtd impl features()->DeviceFeatures => .caps
+
+    mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
+    {
+        let device: IDevice = me
+        return try device.createBuffer({size: Math.max(data.count, 4), usage: usage}, data)
+    }
+
+    mtd impl createBuffer(desc: BufferDesc, data: [..] const u8)->BufferHandle fail
+    {
+        if not desc.size or data.count > desc.size
+        {
+            fail Errors.BadParameterError{"a buffer has no size, or less than its initial data"}
+        }
+
+        var usage = VkBufferUsageFlagBits.VK_BUFFER_USAGE_TRANSFER_SRC_BIT | .VK_BUFFER_USAGE_TRANSFER_DST_BIT
+        if desc.usage.has(.Vertex)
+        {
+            usage |= .VK_BUFFER_USAGE_VERTEX_BUFFER_BIT
+        }
+
+        if desc.usage.has(.Index)
+        {
+            usage |= .VK_BUFFER_USAGE_INDEX_BUFFER_BIT
+        }
+
+        if desc.usage.has(.Uniform)
+        {
+            usage |= .VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT
+        }
+
+        if desc.usage.has(.Storage)
+        {
+            usage |= .VK_BUFFER_USAGE_STORAGE_BUFFER_BIT
+        }
+
+        if desc.usage.has(.Indirect)
+        {
+            usage |= .VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT
+        }
+
+        if desc.deviceAddress
+        {
+            if not .deviceAddress
+            {
+                fail Swag.SystemError{"the Vulkan device has no buffer device addresses"}
+            }
+
+            usage |= .VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT
+        }
+
+        let (buffer, allocation) = try .createRawBuffer(desc.size, usage, desc.memory)
+        let id = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
+        with let owned = ref .buffers[id - 1]
+        {
+            .buffer     = buffer
+            .allocation = allocation
+            .size       = desc.size
+            .usage      = desc.usage
+            .kind       = desc.memory
+            .live       = true
+            .state      = me.restingState(owned)
+        }
+
+        if desc.deviceAddress
+        {
+            var info = VkBufferDeviceAddressInfo{buffer: buffer}
+            owned.address = .vkd.vkGetBufferDeviceAddress(.device, ref info)
+        }
+
+        if data.count
+        {
+            // A new buffer is not in use: mapped memory takes the data directly.
+            if let mapped = allocation.mapped
+            {
+                Memory.copy(mapped, data.buffer, data.count)
+                try .memory.flush(allocation, 0, data.count)
+            }
+            else
+            {
+                try .stageBuffer(buffer, 0, data)
+                with var copied: VkMemoryBarrier2
+                {
+                    .srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT
+                    .srcAccessMask = .VK_ACCESS_2_TRANSFER_WRITE_BIT
+                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
+                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref copied}
+                .vkd.vkCmdPipelineBarrier2(try .uploadCommands(), ref dependency)
+            }
+        }
+
+        return {id}
+    }
+
+    mtd impl destroyBuffer(buffer: BufferHandle)
+    {
+        let owned = catch .buffer(buffer) { return; }
+        var garbage = VulkanGarbage{buffer: owned.buffer}
+        garbage.allocations[0] = owned.allocation
+        .discardLater(#move garbage)
+        deref owned = {}
+    }
+
+    mtd impl mapBuffer(buffer: BufferHandle)->[..] u8 fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.kind == .Device
+        {
+            fail Errors.BadParameterError{"a buffer of device memory cannot be mapped"}
+        }
+
+        return Swag.makeSlice(unwrap owned.allocation.mapped, owned.size)
+    }
+
+    mtd impl flushBuffer(buffer: BufferHandle, offset, size: u64) fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.kind != .Upload or offset + size > owned.size
+        {
+            fail Errors.BadParameterError{"the flushed range is not in a buffer of upload memory"}
+        }
+
+        try .memory.flush(owned.allocation, offset, size)
+    }
+
+    mtd impl invalidateBuffer(buffer: BufferHandle, offset, size: u64) fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.kind != .Readback or offset + size > owned.size
+        {
+            fail Errors.BadParameterError{"the invalidated range is not in a buffer of readback memory"}
+        }
+
+        try .memory.invalidate(owned.allocation, offset, size)
+    }
+
+    mtd impl bufferAddress(buffer: BufferHandle)->u64
+    {
+        let owned = catch .buffer(buffer) { return 0; }
+        return owned.address
+    }
+
+    mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
+    {
+        let cube  = desc.dimension == .Cube
+        let faces = cube ? 6_u32 : 1_u32
+        if not desc.width or not desc.height or (cube and desc.width != desc.height)
+        {
+            fail Errors.BadParameterError{"texture dimensions must be positive, and equal for a cube"}
+        }
+
+        let faceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
+        if pixels.count and pixels.count != faceBytes * faces
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the texture size"}
+        }
+
+        var fullChain = 1_u32
+        while (Math.max(desc.width, desc.height) >> fullChain) != 0
+        {
+            fullChain += 1
+        }
+
+        let levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
+        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+        if desc.renderable
+        {
+            usage |= .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+        }
+
+        with var info: VkImageCreateInfo
+        {
+            .flags         = cube ? .VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : cast(VkImageCreateFlags, 0)
+            .imageType     = .VK_IMAGE_TYPE_2D
+            .format        = vulkanFormat(desc.format)
+            .extent        = {desc.width, desc.height, 1}
+            .mipLevels     = levels
+            .arrayLayers   = faces
+            .samples       = .VK_SAMPLE_COUNT_1_BIT
+            .tiling        = .VK_IMAGE_TILING_OPTIMAL
+            .usage         = usage
+            .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
+            .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
+        }
+
+        var image = try .createImage(info, cube ? .VK_IMAGE_VIEW_TYPE_CUBE : .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+        defer #fail .destroyImage(ref image)
+
+        if pixels.count
+        {
+            try .settleImage(ref image, .CopyDest)
+            for face in faces
+            {
+                try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes])
+            }
+
+            if desc.mipmaps and levels > 1
+            {
+                .recordMipmaps(try .uploadCommands(), ref image)
+            }
+        }
+
+        try .settleImage(ref image, .ShaderRead)
+        let id = allocate(ref .textures, func(t: *const VulkanTexture)->bool => not t.live)
+        with let texture = ref .textures[id - 1]
+        {
+            .image      = #move image
+            .format     = desc.format
+            .renderable = desc.renderable
+            .live       = true
+            .passViews.clear()
+            .passViews.resize(levels * faces)
+        }
+
+        return {id}
+    }
+
+    mtd impl destroyTexture(texture: TextureHandle)
+    {
+        let owned = catch .texture(texture) { return; }
+        var garbage: VulkanGarbage
+        garbage.images[0]      = owned.image.image
+        garbage.allocations[0] = owned.image.allocation
+        garbage.views.add(owned.image.view)
+        for view in owned.passViews where view != cast(VkImageView, 0)
+        {
+            garbage.views.add(view)
+        }
+
+        .discardLater(#move garbage)
+        deref owned = {}
+    }
+
+    mtd impl writeTexture(view: TextureView, pixels: [..] const u8) fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        if pixels.count != cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
+        }
+
+        let commands = try .uploadCommands()
+        let slot     = view.level * texture.image.faces + view.face
+        var state    = texture.image.states[slot]
+        if state == .Undefined
+        {
+            state = .ShaderRead
+        }
+
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, view.face, 1, .CopyDest, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        try .stageImage(ref texture.image, view.level, view.face, pixels)
+        barriers.clear()
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, view.face, 1, state, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+    }
+
+    mtd impl readTexture(view: TextureView)->Pixel.Image fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        let bytes = cast(u64, width) * height * texture.format.bytesPerTexel()
+        let image = ref texture.image
+        let slot  = view.level * image.faces + view.face
+        let state = image.states[slot]
+        let mapped = try .readImage(image, view.level, view.face, width, height, bytes, state)
+
+        // Rows come first row first; Pixel.Image stores the bottom row first.
+        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
+        let floats = cast([*] f32, result.pixels.storage())
+        for texel in cast(u64, width) * height
+        {
+            let value = readTexel(texture.format, mapped, texel)
+            for channel in 4
+            {
+                floats[texel * 4 + channel] = value[channel]
+            }
+        }
+
+        result.flip()
+        return result
+    }
+
+    mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
+    {
+        let sampler = try .createVkSampler(desc)
+        let id = allocate(ref .samplers, func(s: *const VkSampler)->bool => deref s == cast(VkSampler, 0))
+        .samplers[id - 1] = sampler
+        return {id}
+    }
+
+    mtd impl destroySampler(sampler: SamplerHandle)
+    {
+        if not sampler.id or sampler.id > .samplers.count or .samplers[sampler.id - 1] == 0
+        {
+            return
+        }
+
+        .discardLater(VulkanGarbage{sampler: .samplers[sampler.id - 1]})
+        .samplers[sampler.id - 1] = cast(VkSampler, 0)
+    }
+
+    mtd impl createTarget(desc: TargetDesc)->TargetHandle fail
+    {
+        if not desc.width or not desc.height
+        {
+            fail Errors.BadParameterError{"target dimensions must be positive"}
+        }
+
+        var target: VulkanTarget
+        target.desc         = desc
+        target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
+        defer #fail
+        {
+            .destroyImage(ref target.color)
+            .destroyImage(ref target.msaa)
+            .destroyImage(ref target.depth)
+        }
+
+        with var info: VkImageCreateInfo
+        {
+            .imageType     = .VK_IMAGE_TYPE_2D
+            .format        = vulkanFormat(desc.format)
+            .extent        = {desc.width, desc.height, 1}
+            .mipLevels     = 1
+            .arrayLayers   = 1
+            .samples       = .VK_SAMPLE_COUNT_1_BIT
+            .tiling        = .VK_IMAGE_TILING_OPTIMAL
+            .usage         = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+            .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
+            .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
+        }
+
+        target.color = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+        try .settleImage(ref target.color, .ColorTarget)
+        let samples = cast(VkSampleCountFlagBits, target.desc.samples)
+        if target.desc.samples > 1
+        {
+            info.samples = samples
+            info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+            target.msaa  = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+            try .settleImage(ref target.msaa, .ColorTarget)
+        }
+
+        info.format  = .VK_FORMAT_D32_SFLOAT
+        info.samples = samples
+        info.usage   = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
+        target.depth = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_DEPTH_BIT)
+        try .settleImage(ref target.depth, .DepthWrite)
+
+        target.live = true
+        let id = allocate(ref .targets, func(t: *const VulkanTarget)->bool => not t.live)
+        .targets[id - 1] = #move target
+        return {id}
+    }
+
+    mtd impl destroyTarget(target: TargetHandle)
+    {
+        let owned = catch .target(target) { return; }
+        var garbage: VulkanGarbage
+        for image, index in [ref owned.color, ref owned.msaa, ref owned.depth]
+        {
+            garbage.images[index]      = image.image
+            garbage.allocations[index] = image.allocation
+            if image.view != cast(VkImageView, 0)
+            {
+                garbage.views.add(image.view)
+            }
+        }
+
+        .discardLater(#move garbage)
+        deref owned = {}
+    }
+
+    mtd impl targetDesc(target: TargetHandle)->TargetDesc fail
+    {
+        return (try .target(target)).desc
+    }
+
+    mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail
+    {
+        if desc.pushConstantBytes > MaxPushConstantBytes
+        {
+            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
+        }
+
+        for attribute in desc.attributes where attribute.slot >= MaxVertexSlots
+        {
+            fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
+        }
+
+        if desc.uniformBlocks.count > VulkanLegacyBlocks or desc.samplers.count > VulkanLegacyUnits
+        {
+            fail Errors.BadParameterError{"a pipeline binds at most 32 uniform blocks and 32 samplers"}
+        }
+
+        var vertex   = try .compileStage(desc.shaders.glslVertex, .Vertex, "vertex")
+        var fragment = try .compileStage(desc.shaders.glslFragment, .Fragment, "fragment")
+
+        // Blocks and samplers get the bindings of their position in the description, in set one;
+        // fragment inputs take the locations of the vertex outputs of the same name.
+        var bindings: Array!{Shader.BindingAssignment}
+        for name, index in desc.uniformBlocks
+        {
+            bindings.add(Shader.BindingAssignment{name, 1, cast(u32, index)})
+        }
+
+        for name, unit in desc.samplers
+        {
+            bindings.add(Shader.BindingAssignment{name, 1, VulkanLegacyUnitBinding + cast(u32, unit)})
+        }
+
+        let vertexOutputs = try Shader.Reflection.parse(vertex.toSlice())
+        var locations: Array!{Shader.LocationAssignment}
+        for output in vertexOutputs.outputs
+        {
+            locations.add(Shader.LocationAssignment{output.name, output.location})
+        }
+
+        try Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
+        try Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
+        let stages: [2] Shader.Reflection = [try Shader.Reflection.parse(vertex.toSlice()), try Shader.Reflection.parse(fragment.toSlice())]
+        let layout = try Shader.Layout.merge(stages)
+
+        var pipeline: VulkanPipeline
+        defer #fail .destroyPipelineNow(ref pipeline)
+        try checkBindings(layout, ref pipeline.legacy)
+        pipeline.layout = .bindless.layout
+        try .createLayout(ref pipeline)
+        pipeline.vertex   = try .createModule(vertex.toSlice())
+        pipeline.fragment = try .createModule(fragment.toSlice())
+        with ref pipeline
+        {
+            .live            = true
+            .cullMode        = desc.cullMode
+            .frontFace       = desc.frontFace
+            .depthTest       = desc.depthTest
+            .depthWrite      = desc.depthWrite
+            .depthCompare    = desc.depthCompare
+            .colorWrite      = desc.colorWrite
+            .alphaToCoverage = desc.alphaToCoverage
+            .blend           = desc.blend
+            .attributes.add(desc.attributes)
+        }
+
+        // Stated formats compile now, off the frame path.
+        if desc.attachments.samples
+        {
+            discard try .createVariant(ref pipeline, vulkanFormat(desc.attachments.color), .supportedSamples(desc.attachments.samples), desc.attachments.depth)
+        }
+
+        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
+        .pipelines[id - 1] = #move pipeline
+        return {id}
+    }
+
+    mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
+    {
+        if desc.pushConstantBytes > MaxPushConstantBytes
+        {
+            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
+        }
+
+        let words = try .compileStage(desc.shaders.glslCompute, .Compute, "compute")
+        let stages: [1] Shader.Reflection = [try Shader.Reflection.parse(words.toSlice())]
+        let layout = try Shader.Layout.merge(stages)
+
+        var pipeline: VulkanPipeline
+        defer #fail .destroyPipelineNow(ref pipeline)
+        try checkBindings(layout, ref pipeline.legacy)
+        if pipeline.legacy.count
+        {
+            fail Errors.BadParameterError{"a compute pipeline reads only push constants and the tables"}
+        }
+
+        pipeline.layout  = .bindless.layout
+        pipeline.compute = true
+        pipeline.vertex  = try .createModule(words.toSlice())
+        with var info: VkComputePipelineCreateInfo
+        {
+            .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: pipeline.vertex, pName: "main".buffer}
+            .layout = pipeline.layout
+        }
+
+        try check(.vkd.vkCreateComputePipelines(.device, .pipelineCache, 1, ref info, null, ref pipeline.pipeline), "vkCreateComputePipelines")
+        pipeline.live = true
+        let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
+        .pipelines[id - 1] = #move pipeline
+        return {id}
+    }
+
+    mtd impl destroyPipeline(pipeline: PipelineHandle)
+    {
+        let owned = catch .pipeline(pipeline) { return; }
+        var garbage: VulkanGarbage
+        garbage.modules = [owned.vertex, owned.fragment]
+        garbage.setLayout = owned.legacyLayout
+        if owned.layout != .bindless.layout
+        {
+            garbage.layout = owned.layout
+        }
+
+        if owned.pipeline != cast(VkPipeline, 0)
+        {
+            garbage.pipelines.add(owned.pipeline)
+        }
+
+        for variant in owned.variants
+        {
+            garbage.pipelines.add(variant.pipeline)
+        }
+
+        .discardLater(#move garbage)
+        deref owned = {}
+    }
+
+    mtd impl createTextureDescriptor(texture: TextureHandle)->Descriptor fail
+    {
+        let owned = try .texture(texture)
+        let index = try .takeIndex(.Texture)
+        .writeTexture(index, owned.image.view)
+        return {.Texture, index}
+    }
+
+    mtd impl createTargetDescriptor(target: TargetHandle)->Descriptor fail
+    {
+        let owned = try .target(target)
+        if not owned.desc.sampled
+        {
+            fail Errors.BadParameterError{"a descriptor names a target that was not created sampled"}
+        }
+
+        let index = try .takeIndex(.Texture)
+        .writeTexture(index, owned.color.view)
+        return {.Texture, index}
+    }
+
+    mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
+    {
+        if not sampler.isValid()
+        {
+            fail Errors.BadParameterError{"a sampler descriptor names no sampler"}
+        }
+
+        let owned = try .sampler(sampler, false)
+        let index = try .takeIndex(.Sampler)
+        .writeSampler(index, owned)
+        return {.Sampler, index}
+    }
+
+    mtd impl createBufferDescriptor(buffer: BufferHandle, offset, size: u64)->Descriptor fail
+    {
+        let owned = try .buffer(buffer)
+        if offset + size > owned.size or offset >= owned.size
+        {
+            fail Errors.BadParameterError{"a buffer descriptor reaches past its buffer"}
+        }
+
+        if offset % Math.max(.limits.minStorageBufferOffsetAlignment, 1)
+        {
+            fail Errors.BadParameterError{"a buffer descriptor starts at an offset the device cannot address"}
+        }
+
+        let index = try .takeIndex(.Buffer)
+        .writeBuffer(index, owned.buffer, offset, size ? size : VK_WHOLE_SIZE)
+        return {.Buffer, index}
+    }
+
+    mtd impl destroyDescriptor(descriptor: Descriptor)
+    {
+        let table = cast(u32, descriptor.kind)
+        if not descriptor.index or descriptor.index >= .tableNext[table]
+        {
+            return
+        }
+
+        // The index is reused only once no submitted work can read it.
+        .discardLater(VulkanGarbage{tableKind: table + 1, tableIndex: descriptor.index})
+    }
+
+    mtd impl createQueryPool(count: u32)->QueryPoolHandle fail
+    {
+        if not count
+        {
+            fail Errors.BadParameterError{"a query pool holds at least one query"}
+        }
+
+        var info = VkQueryPoolCreateInfo{queryType: .VK_QUERY_TYPE_TIMESTAMP, queryCount: count}
+        var pool: VkQueryPool
+        try check(.vkd.vkCreateQueryPool(.device, ref info, null, ref pool), "vkCreateQueryPool")
+        .vkd.vkResetQueryPool(.device, pool, 0, count)
+        let id = allocate(ref .queryPools, func(p: *const VulkanQueryPool)->bool => p.pool == cast(VkQueryPool, 0))
+        .queryPools[id - 1] = {pool, count}
+        return {id}
+    }
+
+    mtd impl destroyQueryPool(pool: QueryPoolHandle)
+    {
+        let owned = catch .queryPool(pool) { return; }
+        .discardLater(VulkanGarbage{queryPool: owned.pool})
+        deref owned = {}
+    }
+
+    mtd impl readTimestamps(pool: QueryPoolHandle, first: u32, results: [..] u64) fail
+    {
+        let owned = try .queryPool(pool)
+        if first + results.count > owned.count
+        {
+            fail Errors.BadParameterError{"the timestamps read leave the query pool"}
+        }
+
+        if not results.count
+        {
+            return
+        }
+
+        let flags = VkQueryResultFlagBits.VK_QUERY_RESULT_64_BIT | .VK_QUERY_RESULT_WAIT_BIT
+        try check(.vkd.vkGetQueryPoolResults(.device, owned.pool, first, cast(u32, results.count), results.count * 8, results.buffer, 8, flags), "vkGetQueryPoolResults")
+        for index in results.count
+        {
+            results[index] = cast(u64, cast(f64, results[index]) * .timestampPeriod)
+        }
+    }
+
+    mtd impl submit(commands: *const CommandList) fail
+    {
+        let lists: [1] *const CommandList = [commands]
+        let device: IDevice = me
+        discard try device.submit({lists: lists})
+    }
+
+    mtd impl submit(desc: SubmitDesc)->SubmitTicket fail
+    {
+        try .flushUploads()
+        let queueIndex = .kindQueue[cast(u32, desc.queue)]
+        var buffers: Array!{VkCommandBuffer}
+        defer #fail
+        {
+            for buffer in buffers
+            {
+                .queues[queueIndex].idle.add(buffer)
+            }
+        }
+
+        for list in desc.lists
+        {
+            buffers.add(try .encode(list, queueIndex))
+        }
+
+        let value = try .submitCommands(queueIndex, buffers.toSlice(), desc.waits)
+        .collect(false)
+        return {desc.queue, value}
+    }
+
+    mtd impl isComplete(ticket: SubmitTicket)->bool
+    {
+        if not ticket.value
+        {
+            return true
+        }
+
+        var retirement: VulkanRetirement
+        retirement.values[.kindQueue[cast(u32, ticket.queue)]] = ticket.value
+        return .isRetired(retirement)
+    }
+
+    mtd impl wait(ticket: SubmitTicket) fail
+    {
+        if not ticket.value
+        {
+            return
+        }
+
+        try .waitQueue(.kindQueue[cast(u32, ticket.queue)], ticket.value)
+        .collect(false)
+    }
+
+    mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
+    {
+        let owned  = try .target(target)
+        let width  = owned.desc.width
+        let height = owned.desc.height
+        let format = owned.desc.format
+        let mapped = try .readImage(ref owned.color, 0, 0, width, height, cast(u64, width) * height * format.bytesPerTexel(), owned.color.states[0])
+
+        // Row zero is the bottom row of clip space, as Pixel.Image stores it.
+        var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBA8)
+        let pixels = result.pixels.storage()
+        if format == .Rgba8 or format == .Rgba8Srgb
+        {
+            Memory.copy(pixels, mapped, cast(u64, width) * height * 4)
+            return result
+        }
+
+        for texel in cast(u64, width) * height
+        {
+            let value = readTexel(format, mapped, texel)
+            for channel in 4
+            {
+                pixels[texel * 4 + channel] = cast(u8, Math.round(Math.clamp(value[channel], 0, 1) * 255))
+            }
+        }
+
+        return result
+    }
+}
+
+impl VulkanDevice
+{
+    // Copies one level and face of `image` into the readback buffer and waits for it; the image
+    // returns to `state`.
+    mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState)->[*] u8 fail
+    {
+        try .flushUploads()
+        if .readback.size < bytes
+        {
+            .vkd.vkDestroyBuffer(.device, .readback.buffer, null)
+            .memory.free(.readback.allocation)
+            .readback = try .createChunk(Math.max(bytes, 1024 * 1024))
+        }
+
+        let commands = try .beginCommands(ref .queues[0])
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .transitionImage(ref barriers, image, level, 1, face, 1, .CopySource, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        with var region: VkBufferImageCopy
+        {
+            .imageSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: level, baseArrayLayer: face, layerCount: 1}
+            .imageExtent      = {width, height, 1}
+        }
+
+        .vkd.vkCmdCopyImageToBuffer(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, .readback.buffer, 1, ref region)
+        barriers.clear()
+        .transitionImage(ref barriers, image, level, 1, face, 1, state == .Undefined ? .ShaderRead : state, .All, false, .Undefined)
+        .emitBarriers(commands, barriers.toSlice(), [])
+        let value = try .submitCommands(0, [commands], [])
+        try .waitQueue(0, value)
+        try .memory.invalidate(.readback.allocation, 0, bytes)
+        .collect(false)
+        return unwrap .readback.allocation.mapped
+    }
+
+    // Destroys the objects of a pipeline that was never handed out.
+    mtd destroyPipelineNow(pipeline: *VulkanPipeline)
+    {
+        .vkd.vkDestroyShaderModule(.device, pipeline.vertex, null)
+        .vkd.vkDestroyShaderModule(.device, pipeline.fragment, null)
+        .vkd.vkDestroyPipeline(.device, pipeline.pipeline, null)
+        for variant in pipeline.variants
+        {
+            .vkd.vkDestroyPipeline(.device, variant.pipeline, null)
+        }
+
+        if pipeline.layout != .bindless.layout
+        {
+            .vkd.vkDestroyPipelineLayout(.device, pipeline.layout, null)
+        }
+
+        .vkd.vkDestroyDescriptorSetLayout(.device, pipeline.legacyLayout, null)
+    }
+}

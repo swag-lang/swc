@@ -1,0 +1,1129 @@
+#global internal
+
+using Core, Core.Math, Vulkan
+
+// Legacy uniform blocks and texture units a list may bind.
+const VulkanLegacyBlocks = 32_u32
+const VulkanLegacyUnits  = 32_u32
+
+// The binding of legacy texture unit zero in set one; uniform blocks take the bindings below.
+const VulkanLegacyUnitBinding = 32_u32
+
+// Shader stages of every stage mask that names shaders.
+const VulkanShaderStages = VkPipelineStageFlagBits2.VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT | .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT | .VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+
+// What a resource state means to Vulkan: the stages and accesses of its use, and the layout of
+// an image in it.
+struct VulkanStateInfo
+{
+    stages: VkPipelineStageFlags2
+    access: VkAccessFlags2
+    layout: VkImageLayout
+}
+
+// Returns the stages, accesses and image layout of `state`, narrowing shader stages to `stages`.
+func stateInfo(state: ResourceState, stages: ShaderStages, depth: bool)->VulkanStateInfo
+{
+    var shaders = VulkanShaderStages
+    if stages != .All
+    {
+        shaders = .VK_PIPELINE_STAGE_2_NONE
+        if stages.has(.Vertex)
+        {
+            shaders |= .VK_PIPELINE_STAGE_2_VERTEX_SHADER_BIT
+        }
+
+        if stages.has(.Fragment)
+        {
+            shaders |= .VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT
+        }
+
+        if stages.has(.Compute)
+        {
+            shaders |= .VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+        }
+    }
+
+    let tests = VkPipelineStageFlagBits2.VK_PIPELINE_STAGE_2_EARLY_FRAGMENT_TESTS_BIT | .VK_PIPELINE_STAGE_2_LATE_FRAGMENT_TESTS_BIT
+    var result: VulkanStateInfo
+    switch state
+    {
+    case .Undefined:
+        result = {.VK_PIPELINE_STAGE_2_NONE, .VK_ACCESS_2_NONE, .VK_IMAGE_LAYOUT_UNDEFINED}
+    case .VertexInput:
+        result = {.VK_PIPELINE_STAGE_2_VERTEX_ATTRIBUTE_INPUT_BIT | .VK_PIPELINE_STAGE_2_INDEX_INPUT_BIT,
+                  .VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | .VK_ACCESS_2_INDEX_READ_BIT,
+                  .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+    case .UniformRead:
+        result = {shaders, .VK_ACCESS_2_UNIFORM_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+    case .IndirectArgument:
+        result = {.VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT, .VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+    case .ShaderRead:
+        result = {shaders, .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT | .VK_ACCESS_2_SHADER_STORAGE_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+    case .ShaderWrite:
+        result = {shaders, .VK_ACCESS_2_SHADER_STORAGE_READ_BIT | .VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT, .VK_IMAGE_LAYOUT_GENERAL}
+    case .ColorTarget:
+        result = {.VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT,
+                  .VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT,
+                  .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL}
+    case .DepthWrite:
+        result = {tests, .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT, .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL}
+    case .DepthRead:
+        result = {tests | shaders, .VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT | .VK_ACCESS_2_SHADER_SAMPLED_READ_BIT, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL}
+    case .CopySource:
+        result = {.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .VK_ACCESS_2_TRANSFER_READ_BIT, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL}
+    case .CopyDest:
+        result = {.VK_PIPELINE_STAGE_2_ALL_TRANSFER_BIT, .VK_ACCESS_2_TRANSFER_WRITE_BIT, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL}
+    case .AnyRead:
+        result = {.VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, .VK_ACCESS_2_MEMORY_READ_BIT, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}
+    }
+
+    if depth and result.layout == .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL
+    {
+        result.layout = .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL
+    }
+
+    return result
+}
+
+// Returns whether a buffer in `state` may be read as `wanted` without a barrier.
+func bufferReadable(state, wanted: ResourceState)->bool => state == wanted or state == .AnyRead
+
+// A resource a tracked list touched, to bring back to its resting state at its end.
+struct VulkanTouched
+{
+    kind: BarrierResource
+    id:   u32
+}
+
+// A legacy texture unit: the view and sampler of the next draws, or none.
+struct VulkanUnit
+{
+    view:    VkImageView
+    sampler: VkSampler
+    cube:    bool
+}
+
+// A legacy uniform block: its range in the list's uniform data, or none.
+struct VulkanBlock
+{
+    offset: u64
+    size:   u64
+    set:    bool
+}
+
+// A vertex buffer binding of the next draws.
+struct VulkanVertexBinding
+{
+    buffer: VkBuffer
+    offset: u64
+    stride: u32
+}
+
+// Translates one command list into one command buffer.
+struct VulkanEncoder
+{
+    device:        *VulkanDevice
+    list:          *const CommandList
+    commands:      VkCommandBuffer
+    queueIndex:    u32
+    graphics:      bool
+    explicit:      bool
+    touched:       Array!{VulkanTouched}
+
+    pipeline:      maybe *VulkanPipeline
+    bound:         VkPipeline
+    inPass:        bool
+    passFormat:    VkFormat
+    passSamples:   u32
+    passDepth:     bool
+    vertex:        [MaxEncoderSlots] VulkanVertexBinding
+    indexBuffer:   VkBuffer
+    indexOffset:   u64
+    indexType:     VkIndexType
+    blocks:        [VulkanLegacyBlocks] VulkanBlock
+    units:         [VulkanLegacyUnits] VulkanUnit
+    legacyDirty:   bool
+    uniformBuffer: VkBuffer
+    uniformBase:   u64
+    pushOffset:    u64
+    pushSize:      u64
+    pushDirty:     bool
+}
+
+const MaxEncoderSlots = 8_u32
+
+impl VulkanDevice
+{
+    // Encodes `list` into a new command buffer of `queueIndex`.
+    mtd encode(list: *const CommandList, queueIndex: u32)->VkCommandBuffer fail
+    {
+        let queue    = ref .queues[queueIndex]
+        let commands = try .beginCommands(queue)
+        defer #fail
+        {
+            discard .vkd.vkEndCommandBuffer(commands)
+            queue.idle.add(commands)
+        }
+
+        var encoder = VulkanEncoder{device: me, list: list, commands: commands, queueIndex: queueIndex, graphics: queue.graphics, explicit: list.isExplicit()}
+        encoder.indexType = .VK_INDEX_TYPE_UINT16
+        try encoder.run()
+        return commands
+    }
+
+    // Appends to `barriers` what moves levels and faces of `image` to `after`, from the states the
+    // device recorded or from `before` when it is given; updates the record.
+    mtd transitionImage(barriers: *Array!{VkImageMemoryBarrier2}, image: *VulkanImage, level, levels, face, faces: u32, after: ResourceState, afterStages: ShaderStages, discardContent: bool, before: ResourceState, useBefore: bool = false)
+    {
+        let depth = image.aspect == .VK_IMAGE_ASPECT_DEPTH_BIT
+        let next  = stateInfo(after, afterStages, depth)
+        for levelIndex in level until level + levels
+        {
+            for faceIndex in face until face + faces
+            {
+                let slot  = levelIndex * image.faces + faceIndex
+                let state = useBefore ? before : image.states[slot]
+                image.states[slot] = after
+                if state == after and not after.isWrite() and not discardContent
+                {
+                    continue
+                }
+
+                let previous = stateInfo(state, .All, depth)
+                with var barrier: VkImageMemoryBarrier2
+                {
+                    .srcStageMask        = previous.stages
+                    .srcAccessMask       = state.isWrite() ? previous.access : .VK_ACCESS_2_NONE
+                    .dstStageMask        = next.stages
+                    .dstAccessMask       = next.access
+                    .oldLayout           = discardContent ? .VK_IMAGE_LAYOUT_UNDEFINED : previous.layout
+                    .newLayout           = next.layout
+                    .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+                    .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+                    .image               = image.image
+                    .subresourceRange    = {aspectMask: image.aspect, baseMipLevel: levelIndex, levelCount: 1, baseArrayLayer: faceIndex, layerCount: 1}
+                }
+
+                // Neighbors that move from the same state merge into one barrier.
+                if barriers.count
+                {
+                    let last = barriers.backPtr()
+                    if last.image == image.image and last.oldLayout == barrier.oldLayout and last.srcStageMask == barrier.srcStageMask and
+                       last.subresourceRange.baseMipLevel == levelIndex and last.subresourceRange.levelCount == 1 and
+                       last.subresourceRange.baseArrayLayer + last.subresourceRange.layerCount == faceIndex
+                    {
+                        last.subresourceRange.layerCount += 1
+                        continue
+                    }
+                }
+
+                barriers.add(barrier)
+            }
+        }
+    }
+
+    // Appends to `barriers` what moves `buffer` to `after`, from `before` or from the record.
+    mtd transitionBuffer(barriers: *Array!{VkBufferMemoryBarrier2}, buffer: *VulkanBuffer, after: ResourceState, afterStages: ShaderStages, before: ResourceState, useBefore: bool = false)
+    {
+        let state = useBefore ? before : buffer.state
+        buffer.state = after
+        if state == after and not after.isWrite()
+        {
+            return
+        }
+
+        let previous = stateInfo(state, .All, false)
+        let next     = stateInfo(after, afterStages, false)
+        with var barrier: VkBufferMemoryBarrier2
+        {
+            .srcStageMask        = previous.stages
+            .srcAccessMask       = state.isWrite() ? previous.access : .VK_ACCESS_2_NONE
+            .dstStageMask        = next.stages
+            .dstAccessMask       = next.access
+            .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+            .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+            .buffer              = buffer.buffer
+            .size                = VK_WHOLE_SIZE
+        }
+
+        barriers.add(barrier)
+    }
+
+    // Records the barriers in one `vkCmdPipelineBarrier2`, with stages a queue without graphics
+    // supports.
+    mtd emitBarriers(commands: VkCommandBuffer, images: [..] VkImageMemoryBarrier2, buffers: [..] VkBufferMemoryBarrier2, graphics: bool = true)
+    {
+        if not images.count and not buffers.count
+        {
+            return
+        }
+
+        if not graphics
+        {
+            for ref barrier in images
+            {
+                barrier.srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                barrier.srcAccessMask = barrier.srcAccessMask ? .VK_ACCESS_2_MEMORY_WRITE_BIT : .VK_ACCESS_2_NONE
+                barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+            }
+
+            for ref barrier in buffers
+            {
+                barrier.srcStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                barrier.dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                barrier.srcAccessMask = barrier.srcAccessMask ? .VK_ACCESS_2_MEMORY_WRITE_BIT : .VK_ACCESS_2_NONE
+                barrier.dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+            }
+        }
+
+        with var dependency: VkDependencyInfo
+        {
+            .imageMemoryBarrierCount  = cast(u32, images.count)
+            .pImageMemoryBarriers     = images.buffer
+            .bufferMemoryBarrierCount = cast(u32, buffers.count)
+            .pBufferMemoryBarriers    = buffers.buffer
+        }
+
+        .vkd.vkCmdPipelineBarrier2(commands, ref dependency)
+    }
+
+    // Returns the resting state of a buffer.
+    mtd restingState(buffer: *const VulkanBuffer)->ResourceState => buffer.kind == .Readback ? .CopyDest : .AnyRead
+}
+
+impl VulkanEncoder
+{
+    // Records every command of the list.
+    mtd run() fail
+    {
+        let device = .device
+        let list   = .list
+
+        // The bindless tables stay bound for the whole buffer, and push constants start at zero.
+        let sets: [1] VkDescriptorSet = [device.bindlessSet]
+        if .graphics
+        {
+            device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, device.bindless.layout, 0, 1, sets.buffer, 0, null)
+        }
+
+        device.vkd.vkCmdBindDescriptorSets(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, device.bindless.layout, 0, 1, sets.buffer, 0, null)
+        var zeros: [MaxPushConstantBytesEncoder] u8
+        device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, MaxPushConstantBytesEncoder, ref zeros)
+
+        // Uniform blocks of legacy draws read the list's data from one staged copy.
+        if list.data.count
+        {
+            let (buffer, offset, mapped) = try device.transient(list.data.count, 256)
+            Memory.copy(mapped, unwrap list.data.buffer, list.data.count)
+            .uniformBuffer = buffer
+            .uniformBase   = offset
+        }
+
+        for command, index in list.commands
+        {
+            try .runCommand(command, index)
+        }
+
+        if .inPass
+        {
+            fail Errors.BadParameterError{"a command list ends inside a pass"}
+        }
+
+        if not .explicit
+        {
+            try .settle()
+        }
+    }
+
+    // Records one command.
+    mtd runCommand(command: Command, index: u64) fail
+    {
+        let device = .device
+        let vkd    = ref device.vkd
+        switch command.kind
+        {
+        case .BeginPass:
+            try .requireOutsidePass("a pass begins inside another pass")
+            try .beginPass(command, index)
+
+        case .BeginTexturePass:
+            try .requireOutsidePass("a texture pass begins inside another pass")
+            try .beginTexturePass(command, index)
+
+        case .EndPass:
+            if not .inPass
+            {
+                fail Errors.BadParameterError{"a pass ends outside a pass"}
+            }
+
+            vkd.vkCmdEndRendering(.commands)
+            .inPass = false
+
+        case .SetPipeline:
+            .pipeline    = try device.pipeline(command.pipeline)
+            .legacyDirty = true
+            .pushDirty   = true
+
+        case .SetVertexBuffer:
+            if command.slot >= MaxEncoderSlots
+            {
+                fail Errors.BadParameterError{"vertex buffer slots must be below 8"}
+            }
+
+            let buffer = try device.buffer(command.buffer)
+            .vertex[command.slot] = {buffer.buffer, command.offset, command.stride}
+            if not .inPass
+            {
+                try .useBuffer(command.buffer, .VertexInput)
+            }
+
+        case .SetIndexBuffer:
+            let buffer = try device.buffer(command.buffer)
+            .indexBuffer = buffer.buffer
+            .indexOffset = command.offset
+            .indexType   = command.indexFormat == .U16 ? .VK_INDEX_TYPE_UINT16 : .VK_INDEX_TYPE_UINT32
+            vkd.vkCmdBindIndexBuffer(.commands, .indexBuffer, .indexOffset, .indexType)
+            if not .inPass
+            {
+                try .useBuffer(command.buffer, .VertexInput)
+            }
+
+        case .SetUniforms:
+            if command.slot >= VulkanLegacyBlocks
+            {
+                fail Errors.BadParameterError{"uniform block bindings must be below 32"}
+            }
+
+            .blocks[command.slot] = {command.dataOffset, command.dataSize, true}
+            .legacyDirty = true
+
+        case .SetTexture:
+            if command.slot >= VulkanLegacyUnits
+            {
+                fail Errors.BadParameterError{"texture units must be below 32"}
+            }
+
+            let texture = try device.texture(command.texture)
+            let cube    = texture.image.faces == 6
+            .units[command.slot] = {texture.image.view, try device.sampler(command.sampler, cube), cube}
+            .legacyDirty = true
+            if not .inPass
+            {
+                try .useTexture(command.texture, .ShaderRead)
+            }
+
+        case .SetTargetTexture:
+            if command.slot >= VulkanLegacyUnits
+            {
+                fail Errors.BadParameterError{"texture units must be below 32"}
+            }
+
+            let target = try device.target(command.target)
+            if not target.desc.sampled
+            {
+                fail Errors.BadParameterError{"the command list samples a target that was not created sampled"}
+            }
+
+            .units[command.slot] = {target.color.view, device.clampSampler, false}
+            .legacyDirty = true
+            if not .inPass
+            {
+                try .useTarget(command.target, .Color, .ShaderRead)
+            }
+
+        case .Draw:
+            try .prepareDraw()
+            vkd.vkCmdDraw(.commands, command.count, 1, command.first, 0)
+
+        case .DrawIndexed:
+            try .prepareDraw()
+            vkd.vkCmdDrawIndexed(.commands, command.count, 1, command.first, command.baseVertex, 0)
+
+        case .DrawIndirect, .DrawIndexedIndirect:
+            try .prepareDraw()
+            let buffer = try device.buffer(command.buffer)
+            if command.kind == .DrawIndirect
+            {
+                vkd.vkCmdDrawIndirect(.commands, buffer.buffer, command.offset, command.count, command.stride)
+            }
+            else
+            {
+                vkd.vkCmdDrawIndexedIndirect(.commands, buffer.buffer, command.offset, command.count, command.stride)
+            }
+
+        case .Dispatch, .DispatchIndirect:
+            try .requireOutsidePass("a dispatch runs inside a pass")
+            if not .pipeline or not .pipeline.compute
+            {
+                fail Errors.BadParameterError{"a dispatch has no compute pipeline"}
+            }
+
+            vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_COMPUTE, .pipeline.pipeline)
+            .pushConstants()
+            if command.kind == .Dispatch
+            {
+                vkd.vkCmdDispatch(.commands, command.groups[0], command.groups[1], command.groups[2])
+            }
+            else
+            {
+                let buffer = try device.buffer(command.buffer)
+                try .useBuffer(command.buffer, .IndirectArgument)
+                vkd.vkCmdDispatchIndirect(.commands, buffer.buffer, command.offset)
+            }
+
+            // A tracked list cannot know what a dispatch wrote through the tables: every later
+            // command sees it.
+            if not .explicit
+            {
+                with var written: VkMemoryBarrier2
+                {
+                    .srcStageMask  = .VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT
+                    .srcAccessMask = .VK_ACCESS_2_SHADER_STORAGE_WRITE_BIT
+                    .dstStageMask  = .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                    .dstAccessMask = .VK_ACCESS_2_MEMORY_READ_BIT | .VK_ACCESS_2_MEMORY_WRITE_BIT
+                }
+
+                var dependency = VkDependencyInfo{memoryBarrierCount: 1, pMemoryBarriers: ref written}
+                vkd.vkCmdPipelineBarrier2(.commands, ref dependency)
+            }
+
+        case .SetPushConstants:
+            if command.dataSize > MaxPushConstantBytesEncoder
+            {
+                fail Errors.BadParameterError{"push constants are larger than 128 bytes"}
+            }
+
+            .pushOffset = command.dataOffset
+            .pushSize   = command.dataSize
+            .pushDirty  = true
+
+        case .Barrier:
+            try .requireOutsidePass("a barrier is recorded inside a pass")
+            try .barriers(.list.barriersOf(command))
+
+        case .CopyBuffer:
+            try .requireOutsidePass("a copy runs inside a pass")
+            let source      = try device.buffer(command.buffer)
+            let destination = try device.buffer(command.destination)
+            if command.offset + command.size > source.size or command.dataOffset + command.size > destination.size
+            {
+                fail Errors.BadParameterError{"a buffer copy reaches past its buffers"}
+            }
+
+            try .useBuffer(command.buffer, .CopySource)
+            try .useBuffer(command.destination, .CopyDest)
+            var region = VkBufferCopy{srcOffset: command.offset, dstOffset: command.dataOffset, size: command.size}
+            vkd.vkCmdCopyBuffer(.commands, source.buffer, destination.buffer, 1, ref region)
+
+        case .CopyBufferToTexture:
+            try .requireOutsidePass("a copy runs inside a pass")
+            let source = try device.buffer(command.buffer)
+            let (texture, width, height) = try device.textureView({command.texture, command.level, command.face})
+            let bytes = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+            if command.offset + bytes > source.size
+            {
+                fail Errors.BadParameterError{"a copy to a texture reads past its buffer"}
+            }
+
+            try .useBuffer(command.buffer, .CopySource)
+            if not .explicit
+            {
+                var barriers: Array!{VkImageMemoryBarrier2}
+                device.transitionImage(ref barriers, ref texture.image, command.level, 1, command.face, 1, .CopyDest, .All, false, .Undefined)
+                device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+                .touch(.Texture, command.texture.id)
+            }
+
+            with var region: VkBufferImageCopy
+            {
+                .bufferOffset     = command.offset
+                .imageSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: command.level, baseArrayLayer: command.face, layerCount: 1}
+                .imageExtent      = {width, height, 1}
+            }
+
+            vkd.vkCmdCopyBufferToImage(.commands, source.buffer, texture.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
+
+        case .WriteTimestamp:
+            let pool = try device.queryPool(command.pool)
+            if command.first >= pool.count
+            {
+                fail Errors.BadParameterError{"a timestamp is written past its query pool"}
+            }
+
+            vkd.vkCmdWriteTimestamp2(.commands, .VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, pool.pool, command.first)
+
+        case .ResetQueries:
+            try .requireOutsidePass("queries are reset inside a pass")
+            let pool = try device.queryPool(command.pool)
+            if command.first + command.count > pool.count
+            {
+                fail Errors.BadParameterError{"the queries reset leave the query pool"}
+            }
+
+            vkd.vkCmdResetQueryPool(.commands, pool.pool, command.first, command.count)
+
+        case .GenerateMipmaps:
+            try .requireOutsidePass("mipmaps are built inside a pass")
+            try .generateMipmaps(command.texture)
+        }
+    }
+
+    mtd requireOutsidePass(message: string) fail
+    {
+        if .inPass
+        {
+            fail Errors.BadParameterError{message}
+        }
+    }
+
+    // Remembers that a tracked list moved a resource, to settle it at the end.
+    mtd touch(kind: BarrierResource, id: u32)
+    {
+        for touched in .touched where touched.kind == kind and touched.id == id
+        {
+            return
+        }
+
+        .touched.add(VulkanTouched{kind, id})
+    }
+
+    // In a tracked list, moves a buffer to a state that `wanted` reads or writes.
+    mtd useBuffer(handle: BufferHandle, wanted: ResourceState) fail
+    {
+        if .explicit
+        {
+            return
+        }
+
+        let buffer = try .device.buffer(handle)
+        if not wanted.isWrite() and bufferReadable(buffer.state, wanted)
+        {
+            return
+        }
+
+        var barriers: Array!{VkBufferMemoryBarrier2}
+        .device.transitionBuffer(ref barriers, buffer, wanted, .All, .Undefined)
+        .device.emitBarriers(.commands, [], barriers.toSlice(), .graphics)
+        .touch(.Buffer, handle.id)
+    }
+
+    // In a tracked list, moves every level and face of a texture to `wanted`.
+    mtd useTexture(handle: TextureHandle, wanted: ResourceState) fail
+    {
+        if .explicit
+        {
+            return
+        }
+
+        let texture = try .device.texture(handle)
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .device.transitionImage(ref barriers, ref texture.image, 0, texture.image.levels, 0, texture.image.faces, wanted, .All, false, .Undefined)
+        .device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+        .touch(.Texture, handle.id)
+    }
+
+    // In a tracked list, moves one image of a target to `wanted`.
+    mtd useTarget(handle: TargetHandle, aspect: TargetAspect, wanted: ResourceState) fail
+    {
+        if .explicit
+        {
+            return
+        }
+
+        let target = try .device.target(handle)
+        let image  = aspect == .Color ? ref target.color : ref target.depth
+        var barriers: Array!{VkImageMemoryBarrier2}
+        .device.transitionImage(ref barriers, image, 0, 1, 0, 1, wanted, .All, false, .Undefined)
+        .device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+        .touch(.Target, handle.id)
+    }
+
+    // In a tracked list, moves what the commands of the pass starting at `begin` read before the
+    // pass begins: no barrier may run inside it.
+    mtd prepareReads(begin: u64) fail
+    {
+        if .explicit
+        {
+            return
+        }
+
+        let commands = .list.commands
+        for index in begin + 1 until commands.count
+        {
+            let command = commands[index]
+            switch command.kind
+            {
+            case .EndPass:
+                return
+            case .SetVertexBuffer, .SetIndexBuffer:
+                try .useBuffer(command.buffer, .VertexInput)
+            case .DrawIndirect, .DrawIndexedIndirect:
+                try .useBuffer(command.buffer, .IndirectArgument)
+            case .SetTexture:
+                try .useTexture(command.texture, .ShaderRead)
+            case .SetTargetTexture:
+                try .useTarget(command.target, .Color, .ShaderRead)
+            default:
+                break
+            }
+        }
+    }
+
+    // Begins a pass over a target.
+    mtd beginPass(command: Command, index: u64) fail
+    {
+        let device = .device
+        try .prepareReads(index)
+        try .useTarget(command.target, .Color, .ColorTarget)
+        try .useTarget(command.target, .Depth, .DepthWrite)
+        let target = try device.target(command.target)
+
+        // The multisampled image never leaves its layout; passes only order their writes.
+        if target.msaa.image != cast(VkImage, 0)
+        {
+            let info = stateInfo(.ColorTarget, .All, false)
+            with var barrier: VkImageMemoryBarrier2
+            {
+                .srcStageMask        = info.stages
+                .srcAccessMask       = .VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT
+                .dstStageMask        = info.stages
+                .dstAccessMask       = info.access
+                .oldLayout           = info.layout
+                .newLayout           = info.layout
+                .srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+                .dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED
+                .image               = target.msaa.image
+                .subresourceRange    = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, levelCount: 1, layerCount: 1}
+            }
+
+            var images: [1] VkImageMemoryBarrier2 = [barrier]
+            device.emitBarriers(.commands, images, [], .graphics)
+        }
+
+        let load = command.keep ? VkAttachmentLoadOp.VK_ATTACHMENT_LOAD_OP_LOAD : .VK_ATTACHMENT_LOAD_OP_CLEAR
+        with var color: VkRenderingAttachmentInfo
+        {
+            .imageView   = target.msaa.image != cast(VkImage, 0) ? target.msaa.view : target.color.view
+            .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+            .loadOp      = load
+            .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
+        }
+
+        color.clearValue.color.float32 = [command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w]
+        if target.msaa.image != cast(VkImage, 0)
+        {
+            color.resolveMode        = .VK_RESOLVE_MODE_AVERAGE_BIT
+            color.resolveImageView   = target.color.view
+            color.resolveImageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+        }
+
+        with var depth: VkRenderingAttachmentInfo
+        {
+            .imageView   = target.depth.view
+            .imageLayout = .VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL
+            .loadOp      = load
+            .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
+        }
+
+        depth.clearValue.depthStencil.depth = command.clearDepth
+        with var info: VkRenderingInfo
+        {
+            .renderArea           = {{0, 0}, {target.desc.width, target.desc.height}}
+            .layerCount           = 1
+            .colorAttachmentCount = 1
+            .pColorAttachments    = ref color
+            .pDepthAttachment     = ref depth
+        }
+
+        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .enterPass(target.desc.width, target.desc.height, target.color.format, target.desc.samples, true)
+    }
+
+    // Begins a pass over one level and face of a texture.
+    mtd beginTexturePass(command: Command, index: u64) fail
+    {
+        let device = .device
+        let (texture, width, height) = try device.textureView({command.texture, command.level, command.face})
+        if not texture.renderable
+        {
+            fail Errors.BadParameterError{"a texture pass draws into a texture that is not renderable"}
+        }
+
+        try .prepareReads(index)
+        if not .explicit
+        {
+            var barriers: Array!{VkImageMemoryBarrier2}
+            device.transitionImage(ref barriers, ref texture.image, command.level, 1, command.face, 1, .ColorTarget, .All, false, .Undefined)
+            device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+            .touch(.Texture, command.texture.id)
+        }
+
+        let slot = command.level * texture.image.faces + command.face
+        if texture.passViews[slot] == cast(VkImageView, 0)
+        {
+            texture.passViews[slot] = try device.createView(texture.image, .VK_IMAGE_VIEW_TYPE_2D, command.level, 1, command.face, 1)
+        }
+
+        with var color: VkRenderingAttachmentInfo
+        {
+            .imageView   = texture.passViews[slot]
+            .imageLayout = .VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL
+            .loadOp      = .VK_ATTACHMENT_LOAD_OP_CLEAR
+            .storeOp     = .VK_ATTACHMENT_STORE_OP_STORE
+        }
+
+        color.clearValue.color.float32 = [command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w]
+        with var info: VkRenderingInfo
+        {
+            .renderArea           = {{0, 0}, {width, height}}
+            .layerCount           = 1
+            .colorAttachmentCount = 1
+            .pColorAttachments    = ref color
+        }
+
+        device.vkd.vkCmdBeginRendering(.commands, ref info)
+        .enterPass(width, height, texture.image.format, 1, false)
+    }
+
+    // Records the state of a pass that began, and its viewport.
+    mtd enterPass(width, height: u32, format: VkFormat, samples: u32, depth: bool)
+    {
+        .inPass      = true
+        .passFormat  = format
+        .passSamples = samples
+        .passDepth   = depth
+        .bound       = cast(VkPipeline, 0)
+        var viewport = VkViewport{width: cast(f32, width), height: cast(f32, height), maxDepth: 1}
+        var scissor  = VkRect2D{{0, 0}, {width, height}}
+        .device.vkd.vkCmdSetViewport(.commands, 0, 1, ref viewport)
+        .device.vkd.vkCmdSetScissor(.commands, 0, 1, ref scissor)
+    }
+
+    // Binds what a draw reads: the pipeline variant of the pass, vertex buffers, the legacy
+    // descriptor set and the push constants.
+    mtd prepareDraw() fail
+    {
+        let device = .device
+        if not .inPass
+        {
+            fail Errors.BadParameterError{"a draw runs outside a pass"}
+        }
+
+        if not .pipeline or .pipeline.compute
+        {
+            fail Errors.BadParameterError{"a draw has no graphics pipeline"}
+        }
+
+        let pipeline = .pipeline
+        let variant  = try device.variant(pipeline, .passFormat, .passSamples, .passDepth)
+        if variant != .bound
+        {
+            device.vkd.vkCmdBindPipeline(.commands, .VK_PIPELINE_BIND_POINT_GRAPHICS, variant)
+            .bound       = variant
+            .legacyDirty = true
+        }
+
+        for attribute in pipeline.attributes
+        {
+            let binding = .vertex[attribute.slot]
+            if binding.buffer == cast(VkBuffer, 0)
+            {
+                fail Errors.BadParameterError{"a draw reads a vertex buffer slot that has no buffer"}
+            }
+
+            var offset = binding.offset
+            var stride = cast(u64, binding.stride)
+            device.vkd.vkCmdBindVertexBuffers2(.commands, attribute.slot, 1, ref binding.buffer, ref offset, null, ref stride)
+        }
+
+        if pipeline.legacyLayout != cast(VkDescriptorSetLayout, 0) and .legacyDirty
+        {
+            try .bindLegacy(pipeline, .VK_PIPELINE_BIND_POINT_GRAPHICS)
+        }
+
+        .legacyDirty = false
+        .pushConstants()
+    }
+
+    // Records the push constants of the list when they changed.
+    mtd pushConstants()
+    {
+        if not .pushDirty or not .pushSize
+        {
+            return
+        }
+
+        let device = .device
+        device.vkd.vkCmdPushConstants(.commands, device.bindless.layout, device.pushStages, 0, cast(u32, .pushSize), unwrap .list.data.buffer + .pushOffset)
+        .pushDirty = false
+    }
+
+    // Writes and binds the legacy descriptor set of `pipeline`: its uniform blocks from the list's
+    // data, its samplers from the bound units; what nothing bound reads null resources.
+    mtd bindLegacy(pipeline: *VulkanPipeline, bindPoint: VkPipelineBindPoint) fail
+    {
+        let device = .device
+        let set    = try device.legacySet(pipeline.legacyLayout)
+        var buffers: Array!{VkDescriptorBufferInfo}
+        var images: Array!{VkDescriptorImageInfo}
+        var writes: Array!{VkWriteDescriptorSet}
+        buffers.reserve(pipeline.legacy.count)
+        images.reserve(pipeline.legacy.count)
+        for binding in pipeline.legacy
+        {
+            var write = VkWriteDescriptorSet{dstSet: set, dstBinding: binding.binding, descriptorCount: 1}
+            if binding.uniform
+            {
+                let block = .blocks[binding.binding]
+                if block.set
+                {
+                    buffers.add(VkDescriptorBufferInfo{.uniformBuffer, .uniformBase + block.offset, block.size})
+                }
+                else
+                {
+                    buffers.add(VkDescriptorBufferInfo{device.nullBuffer, 0, device.nullRange})
+                }
+
+                write.descriptorType = .VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+                write.pBufferInfo    = buffers.buffer + buffers.count - 1
+            }
+            else
+            {
+                let unit = .units[binding.binding - VulkanLegacyUnitBinding]
+                let cube = binding.dimension == .Cube
+                if unit.view != cast(VkImageView, 0) and unit.cube == cube
+                {
+                    images.add(VkDescriptorImageInfo{unit.sampler, unit.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
+                }
+                else
+                {
+                    images.add(VkDescriptorImageInfo{device.repeatSampler, cube ? device.nullCube.view : device.null2D.view, .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL})
+                }
+
+                write.descriptorType = .VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER
+                write.pImageInfo     = images.buffer + images.count - 1
+            }
+
+            writes.add(write)
+        }
+
+        device.vkd.vkUpdateDescriptorSets(device.device, cast(u32, writes.count), writes.buffer, 0, null)
+        device.vkd.vkCmdBindDescriptorSets(.commands, bindPoint, pipeline.layout, 1, 1, ref set, 0, null)
+    }
+
+    // Records the barriers of one `Barrier` command.
+    mtd barriers(barriers: [..] const Barrier) fail
+    {
+        let device = .device
+        var images: Array!{VkImageMemoryBarrier2}
+        var buffers: Array!{VkBufferMemoryBarrier2}
+        for barrier in barriers
+        {
+            // With one queue family, a queue transfer is an ordinary barrier: its release does the
+            // work and its acquisition only checks the state.
+            let fromFamily = device.queues[device.kindQueue[cast(u32, barrier.fromQueue)]].family
+            let toFamily   = device.queues[device.kindQueue[cast(u32, barrier.toQueue)]].family
+            let family     = device.queues[.queueIndex].family
+            let transfer   = fromFamily != toFamily
+            let useBefore  = .explicit or transfer
+            let imageCount = images.count
+            let bufferCount = buffers.count
+
+            switch barrier.resource
+            {
+            case .Buffer:
+                let buffer = try device.buffer(barrier.buffer)
+                if .explicit and buffer.state != barrier.before and not transfer
+                {
+                    device.counters.stateMismatches += 1
+                }
+
+                device.transitionBuffer(ref buffers, buffer, barrier.after, barrier.afterStages, barrier.before, useBefore)
+
+            case .Texture:
+                let texture = try device.texture(barrier.texture)
+                let image   = ref texture.image
+                let level   = barrier.level
+                let face    = barrier.face
+                if level >= image.levels or face >= image.faces
+                {
+                    fail Errors.BadParameterError{"a barrier names a level or a face the texture does not have"}
+                }
+
+                let levels = barrier.levelCount ? Math.min(barrier.levelCount, image.levels - level) : image.levels - level
+                let faces  = barrier.faceCount ? Math.min(barrier.faceCount, image.faces - face) : image.faces - face
+                if .explicit and not transfer
+                {
+                    for levelIndex in level until level + levels
+                    {
+                        for faceIndex in face until face + faces where image.states[levelIndex * image.faces + faceIndex] != barrier.before
+                        {
+                            device.counters.stateMismatches += 1
+                        }
+                    }
+                }
+
+                device.transitionImage(ref images, image, level, levels, face, faces, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+
+            case .Target:
+                let target = try device.target(barrier.target)
+                let image  = barrier.aspect == .Color ? ref target.color : ref target.depth
+                if .explicit and image.states[0] != barrier.before and not transfer
+                {
+                    device.counters.stateMismatches += 1
+                }
+
+                device.transitionImage(ref images, image, 0, 1, 0, 1, barrier.after, barrier.afterStages, barrier.discardContent, barrier.before, useBefore)
+            }
+
+            // A barrier the record made unnecessary still orders the queues of a transfer.
+            if transfer
+            {
+                for index in imageCount until images.count
+                {
+                    images[index].srcQueueFamilyIndex = fromFamily
+                    images[index].dstQueueFamilyIndex = toFamily
+                    if family == toFamily
+                    {
+                        images[index].srcStageMask  = .VK_PIPELINE_STAGE_2_NONE
+                        images[index].srcAccessMask = .VK_ACCESS_2_NONE
+                    }
+                    else
+                    {
+                        images[index].dstStageMask  = .VK_PIPELINE_STAGE_2_NONE
+                        images[index].dstAccessMask = .VK_ACCESS_2_NONE
+                    }
+                }
+
+                for index in bufferCount until buffers.count
+                {
+                    buffers[index].srcQueueFamilyIndex = fromFamily
+                    buffers[index].dstQueueFamilyIndex = toFamily
+                    if family == toFamily
+                    {
+                        buffers[index].srcStageMask  = .VK_PIPELINE_STAGE_2_NONE
+                        buffers[index].srcAccessMask = .VK_ACCESS_2_NONE
+                    }
+                    else
+                    {
+                        buffers[index].dstStageMask  = .VK_PIPELINE_STAGE_2_NONE
+                        buffers[index].dstAccessMask = .VK_ACCESS_2_NONE
+                    }
+                }
+            }
+        }
+
+        device.emitBarriers(.commands, images.toSlice(), buffers.toSlice(), .graphics)
+    }
+
+    // Builds every level of a texture from its first one by blits; every level is in `CopyDest`
+    // before and after.
+    mtd generateMipmaps(handle: TextureHandle) fail
+    {
+        let device  = .device
+        let texture = try device.texture(handle)
+        let image   = ref texture.image
+        if not .explicit
+        {
+            var barriers: Array!{VkImageMemoryBarrier2}
+            device.transitionImage(ref barriers, image, 0, image.levels, 0, image.faces, .CopyDest, .All, false, .Undefined)
+            device.emitBarriers(.commands, barriers.toSlice(), [], .graphics)
+            .touch(.Texture, handle.id)
+        }
+
+        device.recordMipmaps(.commands, image, .graphics)
+    }
+
+    // Brings every resource a tracked list moved back to its resting state.
+    mtd settle() fail
+    {
+        let device = .device
+        var images: Array!{VkImageMemoryBarrier2}
+        var buffers: Array!{VkBufferMemoryBarrier2}
+        for touched in .touched
+        {
+            switch touched.kind
+            {
+            case .Buffer:
+                let buffer = try device.buffer({touched.id})
+                device.transitionBuffer(ref buffers, buffer, device.restingState(buffer), .All, .Undefined)
+            case .Texture:
+                let texture = try device.texture({touched.id})
+                device.transitionImage(ref images, ref texture.image, 0, texture.image.levels, 0, texture.image.faces, .ShaderRead, .All, false, .Undefined)
+            case .Target:
+                let target = try device.target({touched.id})
+                device.transitionImage(ref images, ref target.color, 0, 1, 0, 1, .ColorTarget, .All, false, .Undefined)
+                device.transitionImage(ref images, ref target.depth, 0, 1, 0, 1, .DepthWrite, .All, false, .Undefined)
+            }
+        }
+
+        device.emitBarriers(.commands, images.toSlice(), buffers.toSlice(), .graphics)
+    }
+}
+
+const MaxPushConstantBytesEncoder = 128_u32
+
+impl VulkanDevice
+{
+    // Records the blits that build every level of `image` from its first; every level is in
+    // `CopyDest` before and after.
+    mtd recordMipmaps(commands: VkCommandBuffer, image: *VulkanImage, graphics: bool = true)
+    {
+        for level in 1 until image.levels
+        {
+            var toSource: Array!{VkImageMemoryBarrier2}
+            .transitionImage(ref toSource, image, level - 1, 1, 0, image.faces, .CopySource, .All, false, .Undefined)
+            .emitBarriers(commands, toSource.toSlice(), [], graphics)
+
+            let width  = cast(s32, Math.max(image.width >> (level - 1), 1))
+            let height = cast(s32, Math.max(image.height >> (level - 1), 1))
+            with var blit: VkImageBlit
+            {
+                .srcSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: level - 1, layerCount: image.faces}
+                .dstSubresource = {aspectMask: .VK_IMAGE_ASPECT_COLOR_BIT, mipLevel: level, layerCount: image.faces}
+            }
+
+            blit.srcOffsets[1] = {width, height, 1}
+            blit.dstOffsets[1] = {Math.max(width / 2, 1), Math.max(height / 2, 1), 1}
+            .vkd.vkCmdBlitImage(commands, image.image, .VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref blit, .VK_FILTER_LINEAR)
+        }
+
+        if image.levels > 1
+        {
+            var toDest: Array!{VkImageMemoryBarrier2}
+            .transitionImage(ref toDest, image, 0, image.levels - 1, 0, image.faces, .CopyDest, .All, false, .Undefined)
+            .emitBarriers(commands, toDest.toSlice(), [], graphics)
+        }
+    }
+
+    // Returns a descriptor set of `layout` for one legacy draw, from the pools of the submission.
+    mtd legacySet(layout: VkDescriptorSetLayout)->VkDescriptorSet fail
+    {
+        var info = VkDescriptorSetAllocateInfo{descriptorSetCount: 1, pSetLayouts: ref layout}
+        var result: VkDescriptorSet
+        for ref pool in .descriptorPools where not pool.full
+        {
+            info.descriptorPool = pool.pool
+            if .vkd.vkAllocateDescriptorSets(.device, ref info, ref result) == .VK_SUCCESS
+            {
+                pool.active = true
+                return result
+            }
+
+            // A pool out of space waits for the submission to retire it.
+            pool.active = true
+            pool.full   = true
+        }
+
+        let sizes: [2] VkDescriptorPoolSize = [{.VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1024}, {.VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 4096}]
+        var poolInfo = VkDescriptorPoolCreateInfo{maxSets: 256, poolSizeCount: 2, pPoolSizes: sizes.buffer}
+        var pool: VkDescriptorPool
+        try check(.vkd.vkCreateDescriptorPool(.device, ref poolInfo, null, ref pool), "vkCreateDescriptorPool")
+        .descriptorPools.add(VulkanDescriptorPool{pool: pool, active: true})
+        info.descriptorPool = pool
+        try check(.vkd.vkAllocateDescriptorSets(.device, ref info, ref result), "vkAllocateDescriptorSets")
+        return result
+    }
+}

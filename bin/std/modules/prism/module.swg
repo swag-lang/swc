@@ -49,6 +49,8 @@ Importers and backends report malformed input and driver failures through `fail`
 #import("core")
 #import("ogl")
 #import("pixel")
+#import("shader")
+#import("vulkan")
 
 #run
 {

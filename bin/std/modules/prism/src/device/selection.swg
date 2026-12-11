@@ -2,12 +2,23 @@
 
 using Core
 
-// Opens the preferred device of the platform, which today is always OpenGL.
-//
-// The device belongs to the calling thread; release it there with [[Prism.closeDevice]].
-func openDevice()->IDevice fail
+// Options of [[Prism.openDevice]].
+struct DeviceOptions
 {
-    let device: IDevice = try OglDevice.open()
+    public
+    {
+        validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed.
+    }
+}
+
+// Opens the Vulkan device of the platform, the one backend of Prism.
+//
+// Fails with the reason when the system has no Vulkan loader or no Vulkan 1.3 device with the
+// features Prism needs. The device may move between threads but is used from one at a time;
+// release it with [[Prism.closeDevice]].
+func openDevice(options: DeviceOptions = {})->IDevice fail
+{
+    let device: IDevice = try VulkanDevice.open({validation: options.validation})
     return device
 }
 
@@ -16,6 +27,6 @@ func closeDevice(device: IDevice)
 {
     switch device
     {
-    case OglDevice as ogl: OglDevice.close(ogl)
+    case VulkanDevice as vulkan: VulkanDevice.close(vulkan)
     }
 }

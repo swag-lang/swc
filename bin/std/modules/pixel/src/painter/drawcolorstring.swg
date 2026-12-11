@@ -23,9 +23,9 @@ impl Painter
         let ink    = Brush.createSolid(foreground)
 
         var drawRun: ShapedRun = {font: info.drawFont}
-        var plainStart = 0_u64
-        var plainLeft  = left
-        var x          = left
+        var plainStart         = 0_u64
+        var plainLeft          = left
+        var x                  = left
         for glyph, index in glyphs
         {
             let step = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)

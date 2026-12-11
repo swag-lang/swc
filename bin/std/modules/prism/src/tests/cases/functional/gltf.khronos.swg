@@ -160,6 +160,7 @@ func materialNamed(scene: Scene, name: string)->u64
     {
         Swag.require(scene.imageOf(material.texture(slot)) != NoImage)
     }
+
     Swag.require(material.doubleSided)
 }
 
@@ -200,7 +201,9 @@ func materialNamed(scene: Scene, name: string)->u64
     Swag.require(material.textureMask() == 1 << cast(u32, TextureSlot.Normal))
 
     let sampler = scene.samplerOf(normal)
-    Swag.require(sampler.minFilter == .Linear and sampler.mipmapFilter == .Linear and sampler.magFilter == .Linear)
+    Swag.require(sampler.minFilter == .Linear and
+                 sampler.mipmapFilter == .Linear and
+                 sampler.magFilter == .Linear)
 }
 
 // Transmissive volumes of growing thickness and attenuation, one read from a thickness texture.
@@ -247,7 +250,9 @@ func materialNamed(scene: Scene, name: string)->u64
     Swag.require(scene.lights.count == 8)
     for light in scene.lights
     {
-        Swag.require(light.kind == .Point and light.intensity == 1 and Math.isEqualEpsilon(light.range, 1.125, Tolerance))
+        Swag.require(light.kind == .Point and
+                     light.intensity == 1 and
+                     Math.isEqualEpsilon(light.range, 1.125, Tolerance))
     }
 
     Swag.require(scene.lights[1].name == "Light Red")

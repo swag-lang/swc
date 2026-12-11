@@ -90,7 +90,7 @@ func requireCube(scene: Scene)
     Swag.require(primitive.tangents[3].isEqualEpsilon({1, 0, 0, 1}, Tolerance))
 
     // A material without maps keeps the neutral defaults.
-    let plain = expect Scene.load(testFixturePath("cube.gltf"))
+    let plain         = expect Scene.load(testFixturePath("cube.gltf"))
     with let defaults = ref plain.materials[0]
     {
         Swag.require(.textureMask() == 0 and .features() == .None)

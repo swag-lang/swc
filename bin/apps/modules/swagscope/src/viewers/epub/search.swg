@@ -12,10 +12,10 @@ private enum RegexSourceStatus
 
 struct RegexSearchResult
 {
-    matches: Array!{Viewer.SearchMatch}
+    matches:       Array!{Viewer.SearchMatch}
     matcherStatus: ViewerRegexSearchStatus
-    sourceStatus: RegexSourceStatus
-    capped: bool
+    sourceStatus:  RegexSourceStatus
+    capped:        bool
 }
 
 impl RegexSearchResult
@@ -35,7 +35,7 @@ impl RegexSearchResult
         {
         case .Limit:       result.error = Format.toString(texts().ui_SearchSourceLimit, StrConv.toDisplaySize(RegexSearch.SourceByteLimit))
         case .Unavailable: result.error = texts().ui_SearchIncomplete
-        default:            result.error = viewerRegexSearchError(.matcherStatus) orelse ""
+        default:           result.error = viewerRegexSearchError(.matcherStatus) orelse ""
         }
 
         return result
@@ -193,7 +193,7 @@ impl RegexSearch
 
 private struct RegexRequest
 {
-    query: String
+    query:      String
     first, end: u64
     matchCase, wholeWord: bool
 }
@@ -213,7 +213,7 @@ impl RegexWorker
 {
     mtd queue(query: string, options: Viewer.SearchOptions, first, end: u64)
     {
-        .queued = {String.from(query), first, end, options.matchCase, options.wholeWord}
+        .queued  = {String.from(query), first, end, options.matchCase, options.wholeWord}
         .waiting = true
     }
 
@@ -228,9 +228,9 @@ impl RegexWorker
         if .task.isDone()
         {
             var completed = catch .task.take() { return true; }
-            .report = completed.report()
+            .report       = completed.report()
             deref matches = #move completed.matches
-            .active = {}
+            .active       = {}
             return true
         }
 
@@ -239,7 +239,7 @@ impl RegexWorker
             return true
         }
 
-        .active = #move .queued
+        .active  = #move .queued
         .waiting = false
         let request: *const RegexRequest = ref .active
         .task.submit(func|book, request|()->RegexSearchResult
@@ -259,7 +259,8 @@ impl RegexWorker
 
             return search.finish()
         },
-                     owner.taskNotifier(ref .task), priority: .Background)
+                     owner.taskNotifier(ref .task),
+                     priority: .Background)
         return false
     }
 
@@ -272,9 +273,9 @@ impl RegexWorker
             .discardCancelled()
         }
 
-        .queued = {}
+        .queued  = {}
         .waiting = false
-        .report = {}
+        .report  = {}
     }
 
     mtd discardCancelled()

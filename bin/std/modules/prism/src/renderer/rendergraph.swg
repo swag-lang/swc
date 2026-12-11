@@ -32,28 +32,28 @@ interface IRenderPass
 // One target resource declared for the frame.
 struct GraphResourceEntry
 {
-    name:     string             // Name for diagnostics.
-    desc:     TargetDesc         // Description of a transient target.
-    physical: TargetHandle       // Target used this frame: the imported one, or one of the pool.
-    imported: bool               // Whether the target belongs to the caller and outlives the frame.
-    written:  bool               // Whether a pass declared so far writes it.
-    needed:   bool               // Whether a live pass, or the caller, uses its content.
-    lastUse:  u32                // Last live pass that uses it, in execution order.
+    name:     string           // Name for diagnostics.
+    desc:     TargetDesc       // Description of a transient target.
+    physical: TargetHandle     // Target used this frame: the imported one, or one of the pool.
+    imported: bool             // Whether the target belongs to the caller and outlives the frame.
+    written:  bool             // Whether a pass declared so far writes it.
+    needed:   bool             // Whether a live pass, or the caller, uses its content.
+    lastUse:  u32              // Last live pass that uses it, in execution order.
 }
 
 // One pass declared for the frame.
 struct GraphPassEntry
 {
     name:        string
-    firstAccess: u32             // First entry of the pass in `accesses`.
+    firstAccess: u32     // First entry of the pass in `accesses`.
     accessCount: u32
-    live:        bool            // Whether the pass contributes to an imported target.
+    live:        bool     // Whether the pass contributes to an imported target.
 }
 
 // One resource a pass reads or writes.
 struct GraphAccess
 {
-    resource: u32                // Index in `resources`.
+    resource: u32     // Index in `resources`.
     write:    bool
 }
 
@@ -62,8 +62,8 @@ struct PooledTarget
 {
     desc:     TargetDesc
     handle:   TargetHandle
-    held:     bool               // Whether a resource of the current frame uses it.
-    lastUsed: u64                // Frame that last used it.
+    held:     bool     // Whether a resource of the current frame uses it.
+    lastUsed: u64      // Frame that last used it.
 }
 
 // Orders the GPU passes of one frame from the resources they declare, and owns their transient
@@ -91,10 +91,10 @@ struct RenderGraph
     resources: Array!{GraphResourceEntry}
     passes:    Array!{GraphPassEntry}
     accesses:  Array!{GraphAccess}
-    lists:     Array!{CommandList}      // Command list of each pass, kept between frames.
+    lists:     Array!{CommandList}     // Command list of each pass, kept between frames.
     pool:      Array!{PooledTarget}
     frame:     u64
-    badRead:   u32                      // One more than the first resource read before any write.
+    badRead:   u32     // One more than the first resource read before any write.
 }
 
 impl RenderGraph
@@ -125,7 +125,7 @@ impl RenderGraph
         .passes.clear()
         .accesses.clear()
         .badRead = 0
-        .frame += 1
+        .frame   += 1
     }
 
     // Declares the caller's `target`, whose content is the frame's result.
@@ -296,7 +296,11 @@ private impl RenderGraph
         for ref pooled, index in .pool where not pooled.held
         {
             let have = pooled.desc
-            if have.width == desc.width and have.height == desc.height and have.samples == desc.samples and have.format == desc.format and have.sampled == desc.sampled
+            if have.width == desc.width and
+               have.height == desc.height and
+               have.samples == desc.samples and
+               have.format == desc.format and
+               have.sampled == desc.sampled
             {
                 pooled.held     = true
                 pooled.lastUsed = .frame

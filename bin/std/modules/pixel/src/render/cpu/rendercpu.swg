@@ -3451,38 +3451,38 @@ private impl RenderCpu
     // The gradient shade and its matte coverage are shared by the two targets.
     mtd drawGradientTriangle(batch: *RasterBatch, triangle: *const TriangleSpan, ink: Color, coverage: [3] f32, covWidth: f32)
     {
-        let bounds  = triangle.bounds
-        let origin  = triangle.origin
-        let dx      = triangle.dx
-        let dy      = triangle.dy
-        let pos     = triangle.pos
-        let invArea = triangle.invArea
-        let cov     = .program == CpuProgram_Default
-        let tinted  = (ink.argb & 0x00FF_FFFF) != 0x00FF_FFFF
-        let matte   = .whiteMatte
-        let opacity = not tinted and ink.a != 255
-        let bgra    = cast #bit(Math.Simd.U8x16, Math.Simd.splat(ink.argb))
-        let tint    = Math.Simd.widenLow(bgra)
-        let base0   = Math.Simd.splat(coverage[0])
-        let base1   = Math.Simd.splat(coverage[1])
-        let base2   = Math.Simd.splat(coverage[2])
-        let zero    = Math.Simd.splat(0_f32)
-        let one     = Math.Simd.splat(1_f32)
-        let half    = Math.Simd.splat(0.5_f32)
-        let bias    = Math.Simd.splat(StrokeCoverageBias)
-        let thresh  = bias * 0.5
-        let paint   = unwrap batch.paint
+        let bounds   = triangle.bounds
+        let origin   = triangle.origin
+        let dx       = triangle.dx
+        let dy       = triangle.dy
+        let pos      = triangle.pos
+        let invArea  = triangle.invArea
+        let cov      = .program == CpuProgram_Default
+        let tinted   = (ink.argb & 0x00FF_FFFF) != 0x00FF_FFFF
+        let matte    = .whiteMatte
+        let opacity  = not tinted and ink.a != 255
+        let bgra     = cast #bit(Math.Simd.U8x16, Math.Simd.splat(ink.argb))
+        let tint     = Math.Simd.widenLow(bgra)
+        let base0    = Math.Simd.splat(coverage[0])
+        let base1    = Math.Simd.splat(coverage[1])
+        let base2    = Math.Simd.splat(coverage[2])
+        let zero     = Math.Simd.splat(0_f32)
+        let one      = Math.Simd.splat(1_f32)
+        let half     = Math.Simd.splat(0.5_f32)
+        let bias     = Math.Simd.splat(StrokeCoverageBias)
+        let thresh   = bias * 0.5
+        let paint    = unwrap batch.paint
         let centered = paint.type == .RadialGradient and paint.radialFocus.x == 0 and paint.radialFocus.y == 0
         let packed   = paint.gradientStopCount and (paint.type == .LinearGradient or centered)
-        let linear  = paint.type == .LinearGradient
-        let start   = paint.gradientStart
-        let vecDx   = Math.Simd.splat(paint.gradientEnd.x - start.x)
-        let vecDy   = Math.Simd.splat(paint.gradientEnd.y - start.y)
-        let dx2     = vecDx * vecDx
-        let len2    = (vecDy * vecDy + dx2)[0]
-        let radius  = Math.max(paint.gradientRadius1 - paint.gradientRadius0, 0.000001)
-        let radial  = paint.radialTransform
-        let affine  = radial != Vector4{1, 0, 0, 1}
+        let linear   = paint.type == .LinearGradient
+        let start    = paint.gradientStart
+        let vecDx    = Math.Simd.splat(paint.gradientEnd.x - start.x)
+        let vecDy    = Math.Simd.splat(paint.gradientEnd.y - start.y)
+        let dx2      = vecDx * vecDx
+        let len2     = (vecDy * vecDy + dx2)[0]
+        let radius   = Math.max(paint.gradientRadius1 - paint.gradientRadius0, 0.000001)
+        let radial   = paint.radialTransform
+        let affine   = radial != Vector4{1, 0, 0, 1}
         const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])
         for y in bounds.minY until bounds.maxY + 1
         {
@@ -4120,6 +4120,7 @@ private impl RenderCpu
 
         const CanFilterRows = not PointSample and
                               (Geometry == .Rectangle or (Geometry != .Fringe and not Advanced and not Stenciled))
+
         // A transformed rectangle has a separable mapping when its axes are preserved.
         // Its samples can share column weights even when the triangle's covered span moves.
         let t        = batch.transform
@@ -4233,12 +4234,12 @@ private impl RenderCpu
                             filterTextureRow!{Format}(ref filteredBottom, bottom, columns, groups.toSlice(), sampleY.high, uniformRgb)
                         }
 
-                        let firstColumn  = cast(u64, x0 - triangle.bounds.minX)
-                        let savedA = cast([*] const u8, filteredTop.colors.storage() + firstColumn)
-                        let savedB = twoRows ? cast([*] const u8, filteredBottom.colors.storage() + firstColumn) : savedA
-                        let weight = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
-                        let upper  = sampleY.weight >= 32768
-                        var x      = x0
+                        let firstColumn = cast(u64, x0 - triangle.bounds.minX)
+                        let savedA      = cast([*] const u8, filteredTop.colors.storage() + firstColumn)
+                        let savedB      = twoRows ? cast([*] const u8, filteredBottom.colors.storage() + firstColumn) : savedA
+                        let weight      = Math.Simd.splat(cast #bit(s16, cast(u16, sampleY.weight)))
+                        let upper       = sampleY.weight >= 32768
+                        var x           = x0
                         if x1 - x >= 7
                         {
                             let weightWide = Math.Simd.splatWide(cast #bit(s16, cast(u16, sampleY.weight)))
@@ -4284,7 +4285,10 @@ private impl RenderCpu
                             let ink    = twoRows ? lerpBgra8x4(a, Math.Simd.load(savedB + offset), weight, upper) : a
                             let target = row + cast(u64, x) * 4
                             let old    = Math.Simd.load(target)
-                            #static if Format == .Gray8 or Format == .BGR8 or Format == .RGB8 or Format == .RGB16
+                            #static if Format == .Gray8 or
+                                       Format == .BGR8 or
+                                       Format == .RGB8 or
+                                       Format == .RGB16
                             {
                                 Math.Simd.store(target, Math.Simd.select(CpuBgraRgbMask, ink, old))
                                 if white

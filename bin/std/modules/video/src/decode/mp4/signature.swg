@@ -89,11 +89,15 @@ private func hasVideoTrackSignature(source: *ByteSource, box: Box)->bool fail
 
     try source.seek(description.data)
     try track.parseSampleDescription(source, description.end)
-    const AvcConfigurationSize = 7_u64
+    const AvcConfigurationSize  = 7_u64
     const HevcConfigurationSize = 23_u64
     return track.isJpeg or
-           (track.isAvc and track.videoConfig.count >= AvcConfigurationSize and track.videoConfig[0] == 1) or
-           (track.isHevc and track.videoConfig.count >= HevcConfigurationSize and track.videoConfig[0] == 1)
+           (track.isAvc and
+            track.videoConfig.count >= AvcConfigurationSize and
+            track.videoConfig[0] == 1) or
+           (track.isHevc and
+            track.videoConfig.count >= HevcConfigurationSize and
+            track.videoConfig[0] == 1)
 }
 
 private func hasMovieSignature(source: *ByteSource, movie: Box)->bool fail
@@ -120,8 +124,8 @@ private func hasVideoSignature(bytes: [..] const u8)->bool fail
         return false
     }
 
-    var source = ByteSource.openMemory(bytes)
-    let fileType = try readBox(ref source, bytes.count)
+    var source     = ByteSource.openMemory(bytes)
+    let fileType   = try readBox(ref source, bytes.count)
     let brandBytes = fileType.end - fileType.data
     if brandBytes < 8 or brandBytes % 4 or Heif.hasAvifBrand(bytes) or Heif.hasHeifBrand(bytes)
     {

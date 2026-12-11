@@ -76,8 +76,8 @@ struct Texts
     ui_BroadcastTimeReference:       string = "Time Reference (Frames)"
     ui_BroadcastVersion:             string = "BWF Version"
 
-    ui_OggSourceComments:  string = "Ogg Source Comments"
-    ui_OggCommentsOmitted: string = "Ogg comments omitted · %"
+    ui_OggSourceComments:   string = "Ogg Source Comments"
+    ui_OggCommentsOmitted:  string = "Ogg comments omitted · %"
     ui_FlacSourceComments:  string = "FLAC Source Comments"
     ui_FlacCommentsOmitted: string = "FLAC comments omitted · %"
 }

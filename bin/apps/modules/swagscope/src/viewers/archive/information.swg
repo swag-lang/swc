@@ -39,8 +39,12 @@ func memberPermissions(member: *const ZipEntry)->String
     let mode = member.unixMode
     switch member.linkKind
     {
-    case .Symbolic: result += 'l'
-    case .Hard:     result += 'h'
+    case .Symbolic:
+        result += 'l'
+
+    case .Hard:
+        result += 'h'
+
     default:
         switch mode & 0xF000_u16
         {
@@ -48,7 +52,7 @@ func memberPermissions(member: *const ZipEntry)->String
         case 0x2000: result += 'c'
         case 0x6000: result += 'b'
         case 0xC000: result += 's'
-        default:    result += member.isDirectory ? 'd' : '-'
+        default:     result += member.isDirectory ? 'd' : '-'
         }
     }
 
@@ -85,8 +89,7 @@ func linkTargetText(target: string)->String
 }
 
 // Shows the recorded attributes and the byte range proved by successful extraction.
-func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "",
-                    debianVersion: string = "")
+func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRange, linkTarget: string = "", debianVersion: string = "")
 {
     let strings        = appStrings()
     let archiveStrings = texts()

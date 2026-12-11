@@ -183,9 +183,9 @@ impl Capture
             let result = Memory.new!{Capture}()
             defer #fail Memory.delete(result)
             result.privateSource = privateSource
-            result.linkedImage    = path
-            result.sourceKind     = .ImageFile
-            result.capturedAt     = Time.DateTime.now()
+            result.linkedImage   = path
+            result.sourceKind    = .ImageFile
+            result.capturedAt    = Time.DateTime.now()
             var frames = TimedReader.fromAnimation(#move reader)
             try result.adoptFrames(ref frames, .Animation, path)
             return result
@@ -238,9 +238,9 @@ impl Capture
         let result = Memory.new!{Capture}()
         defer #fail Memory.delete(result)
         result.privateSource = privateSource
-        result.linkedImage    = path
-        result.sourceKind     = .ImageFile
-        result.capturedAt     = Time.DateTime.now()
+        result.linkedImage   = path
+        result.sourceKind    = .ImageFile
+        result.capturedAt    = Time.DateTime.now()
         defer #fail
         {
             result.closeMedia()

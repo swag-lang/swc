@@ -653,7 +653,7 @@ impl Grid
         {
             formula = "="
             formula += cell.formula
-            message  = formulaPreview(formula)
+            message = formulaPreview(formula)
         }
 
         message += "\n\n"
@@ -671,7 +671,7 @@ impl Grid
         }
 
         const CopyFormulaAction = "scope.xlsx.formula.copy"
-        let title   = Format.toString("% · %", texts().ui_InspectFormula, .selected.label())
+        let title  = Format.toString("% · %", texts().ui_InspectFormula, .selected.label())
         let dialog = MessageDlg.create(unwrap .surface, message, {title: title})
         if not formula.isEmpty()
         {
@@ -946,7 +946,7 @@ impl Grid
         let rotation  = look.alignment.rotation
         let box       = rotation ? rotatedCellBounds(rect, rotation) : rect
         let available = not rotation and not cell.numeric and not visual.fill and not reserved and textWidth >= 0 ? textWidth : box.width
-        let font = createCellFont(look.font, .theme())
+        let font      = createCellFont(look.font, .theme())
         var indent    = 0.0_f32
         if look.alignment.indent
         {

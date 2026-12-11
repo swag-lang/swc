@@ -70,7 +70,7 @@ internal const BlockPartitions: [2, 64] u64 = [
         0x8021_AAAA_1414_u64, 0x8401_A050_50A0_u64, 0x8101_A0A5_A5A0_u64, 0xA001_9600_0000_u64,
         0x8009_4080_4080_u64, 0x9001_A9A8_A9A8_u64, 0x8009_AAAA_AA44_u64, 0x0109_2A4A_5254_u64]]
 
-private const Bc7Weights2: [4] u8  = [0, 21, 43, 64]
+private const Bc7Weights2:    [4] u8  = [0, 21, 43, 64]
 internal const BlockWeights3: [8] u8  = [0, 9, 18, 27, 37, 46, 55, 64]
 internal const BlockWeights4: [16] u8 = [0, 4, 9, 13, 17, 21, 26, 30, 34, 38, 43, 47, 51, 55, 60, 64]
 

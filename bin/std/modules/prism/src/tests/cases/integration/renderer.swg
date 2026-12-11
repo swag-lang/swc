@@ -6,7 +6,7 @@ using Core, Core.Math
 // Builds a unit cube centered on the origin with one red material and no normals.
 func redCube()->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
     for corner in 8
     {

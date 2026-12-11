@@ -24,14 +24,14 @@ enum RowKind
 struct Row
 {
     kind:       RowKind
-    level:      u32    // Depth in the structure tree.
-    label:      String // Field or structure name.
-    value:      String // The value, in the spelling its type is read in.
-    detail:     String // What the value means: a machine name, a flag list, a target.
-    storedName: String // Original spelling copied alongside a decoded name.
-    offset:     u64 = Swag.U64.Max // Absolute file offset the value was read at, when it has one.
-    length:     u64    // Number of bytes the row covers.
-    open:       bool   // Whether a group starts expanded.
+    level:      u32        // Depth in the structure tree.
+    label:      String     // Field or structure name.
+    value:      String     // The value, in the spelling its type is read in.
+    detail:     String     // What the value means: a machine name, a flag list, a target.
+    storedName: String     // Original spelling copied alongside a decoded name.
+    offset:     u64 = Swag.U64.Max     // Absolute file offset the value was read at, when it has one.
+    length:     u64        // Number of bytes the row covers.
+    open:       bool       // Whether a group starts expanded.
 }
 
 // One section as the report page draws it: its name and the bytes it stores.

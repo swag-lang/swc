@@ -18,26 +18,26 @@ enum RecordedKind
 // commands of every submission, so the portable layer can be tested without a graphics driver.
 struct RecordingDevice
 {
-    kinds:          Array!{RecordedKind}          // Kind of the resource named by each id, at index id - 1.
-    commands:       Array!{Prism.Command}         // Commands of the last submission.
-    uniforms:       Array!{u8}                    // Uniform data of the last submission.
-    submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
-    cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
-    pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
-    textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
-    contents:       Array!{Array!{u8}}            // Bytes of each buffer, at index id - 1.
-    targetDescs:    Array!{Prism.TargetDesc}      // Description of each target, at index id - 1.
-    samplers:       Array!{Prism.SamplerDesc}     // Every created sampler, in creation order.
-    writes:         Array!{Prism.TextureView}     // Every texture view written, in order.
-    targetsCreated: u32                           // Number of targets created.
-    bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
+    kinds:          Array!{RecordedKind}           // Kind of the resource named by each id, at index id - 1.
+    commands:       Array!{Prism.Command}          // Commands of the last submission.
+    uniforms:       Array!{u8}                     // Uniform data of the last submission.
+    submissions:    Array!{RecordedSubmission}     // Every submitted command list, in order.
+    cullModes:      Array!{Prism.CullMode}         // Cull mode of each created pipeline, in creation order.
+    pipelines:      Array!{RecordedPipeline}       // Every created pipeline, in creation order.
+    textures:       Array!{RecordedTexture}        // Every created texture, in creation order.
+    contents:       Array!{Array!{u8}}             // Bytes of each buffer, at index id - 1.
+    targetDescs:    Array!{Prism.TargetDesc}       // Description of each target, at index id - 1.
+    samplers:       Array!{Prism.SamplerDesc}      // Every created sampler, in creation order.
+    writes:         Array!{Prism.TextureView}      // Every texture view written, in order.
+    targetsCreated: u32                            // Number of targets created.
+    bufferQuota:    u32 = Swag.U32.Max             // Buffers created before creation starts to fail.
 }
 
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
     commands: Array!{Prism.Command}     // Recorded commands.
-    uniforms: Array!{u8}                // Uniform data the commands point into.
+    uniforms: Array!{u8}     // Uniform data the commands point into.
 }
 
 // One pipeline created by a [[RecordingDevice]].
@@ -54,7 +54,7 @@ struct RecordedPipeline
 // One texture created by a [[RecordingDevice]].
 struct RecordedTexture
 {
-    id:   u32                   // Id of its handle.
+    id:   u32     // Id of its handle.
     desc: Prism.TextureDesc     // Description it was created with.
 }
 
@@ -82,6 +82,7 @@ impl RecordingDevice
         Swag.require(false, "no pass draws into a target of this format")
         return {}
     }
+
     // Returns the pipeline named by `id`.
     mtd const pipeline(id: u32)->RecordedPipeline
     {
@@ -224,7 +225,7 @@ impl Prism.IDevice for RecordingDevice
         let id = .add(.Target)
         .targetDescs.resize(id)
         .targetDescs[id - 1] = desc
-        .targetsCreated += 1
+        .targetsCreated      += 1
         return {id}
     }
 
@@ -252,7 +253,6 @@ impl Prism.IDevice for RecordingDevice
         return {id}
     }
 
-
     mtd impl destroyPipeline(pipeline: Prism.PipelineHandle)
     {
         .remove(pipeline.id, .Pipeline)
@@ -271,22 +271,29 @@ impl Prism.IDevice for RecordingDevice
             case .BeginPass:
                 Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
                 pass = command.target
+
             case .SetTargetTexture:
                 Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
                 Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
                 Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
+
             case .SetPipeline:
                 Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
+
             case .SetVertexBuffer, .SetIndexBuffer:
                 Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
+
             case .SetTexture:
                 Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
                 Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
+
             case .BeginTexturePass:
                 discard .viewSize({command.texture, command.level, command.face})
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
+
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
+
             default:
                 Swag.require(command.kind != .BeginPass)
             }

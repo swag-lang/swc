@@ -141,7 +141,7 @@ internal func decodeBlock!{ExactSize: bool, PreserveTail: bool = false}(output: 
 {
     // A short output has no valid start for the full fast-path write.
     const FastOutputMargin = 32_u64 - 1
-    let fastWriteEnd       = Math.max(output.count, FastOutputMargin) - FastOutputMargin
+    let fastWriteEnd = Math.max(output.count, FastOutputMargin) - FastOutputMargin
 
     var offset      = 0_u64
     var written     = history

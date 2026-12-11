@@ -625,8 +625,8 @@ SWC_TEST_END()
 
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroElidesImportedReadOnlyArraySnapshot)
 {
-    const fs::path workspace = (Os::getTemporaryPath() / "swc_unittest" / "print_micro_imported_array" / std::format("p{}", Os::currentProcessId())).lexically_normal();
-    const fs::path modules   = workspace / "modules";
+    const fs::path  workspace = (Os::getTemporaryPath() / "swc_unittest" / "print_micro_imported_array" / std::format("p{}", Os::currentProcessId())).lexically_normal();
+    const fs::path  modules   = workspace / "modules";
     std::error_code ec;
     fs::remove_all(workspace, ec);
 
@@ -703,10 +703,10 @@ func measureImportedReadOnly(values: [4] u64, index: u64)->u64 => readAfterCall(
 }
 )"));
 
-    PrintMicroRun            run;
-    const std::vector<Utf8>  args = {"test", "--workspace", Utf8(workspace), "--workspace-module", "consumer", "--os", K_HOST_OS_ARGUMENT,
-                                    "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "-bc", "release", "--test-jit", "--test-native",
-                                    "--print-micro", "measureImportedReadOnly:pre-emit"};
+    PrintMicroRun               run;
+    const std::vector<Utf8>     args = {"test", "--workspace", Utf8(workspace), "--workspace-module", "consumer", "--os", K_HOST_OS_ARGUMENT,
+                                        "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "-bc", "release", "--test-jit", "--test-native",
+                                        "--print-micro", "measureImportedReadOnly:pre-emit"};
     const Os::ProcessRunOptions options{.capturedOutput = &run.output, .forwardOutput = false};
     run.process = Os::runProcess(run.exitCode, Os::getExeFullName(), args, workspace, &options);
     fs::remove_all(workspace, ec);

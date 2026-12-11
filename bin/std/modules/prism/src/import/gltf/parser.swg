@@ -118,17 +118,17 @@ struct Parser
     options:           ImportOptions
     baseDirectory:     maybe string
     binaryChunk:       maybe [..] const u8
-    loadedBytes:       u64      // Input bytes read so far, checked against `options.maxInputBytes`.
-    decodedBytes:      u64      // Bytes of decompressed views and materialized accessors.
+    loadedBytes:       u64                       // Input bytes read so far, checked against `options.maxInputBytes`.
+    decodedBytes:      u64                       // Bytes of decompressed views and materialized accessors.
     storage:           Array!{Array!{u8}}        // Owned bytes of decoded data URIs, external files and decoders.
     buffers:           Array!{[..] const u8}     // Bytes of each buffer, trimmed to its declared length.
     views:             Array!{[..] const u8}     // Bytes of each buffer view, decompressed when it was compressed.
     accessorStorage:   Array!{u64}               // One more than the index in `storage` of an accessor built by the importer, else 0.
     textureImages:     Array!{u32}               // Image read by each texture, or `NoImage`.
     imageDecodings:    Array!{ImageDecoding}
-    imageExtensions:   Array!{u32}               // Index in `ImageExtensionNames` of the decoder of each image, for `ImageDecoding.Decoder`.
-    materialTexCoords: Array!{u32}               // Bit `n` is set when a material reads texture coordinate set `n`.
-    quantized:         bool     // Whether `KHR_mesh_quantization` widens the accepted attribute encodings.
+    imageExtensions:   Array!{u32}     // Index in `ImageExtensionNames` of the decoder of each image, for `ImageDecoding.Decoder`.
+    materialTexCoords: Array!{u32}     // Bit `n` is set when a material reads texture coordinate set `n`.
+    quantized:         bool            // Whether `KHR_mesh_quantization` widens the accepted attribute encodings.
     vertexCount:       u64
     indexCount:        u64
     instanceCount:     u64
@@ -145,7 +145,7 @@ impl Parser
 
         .accessorStorage.resize(.document.accessors.count)
 
-        result.samplers  = try .importSamplers()
+        result.samplers = try .importSamplers()
         try .selectImageSources()
         result.images    = try .importImages()
         result.textures  = try .importTextures()
@@ -546,7 +546,7 @@ impl Parser
 
         let indices = try sparseRange(.views, sparse.indices.bufferView, sparse.indices.byteOffset, sparse.count * indexSize, index)
         let values  = try sparseRange(.views, sparse.values.bufferView, sparse.values.byteOffset, sparse.count * elementSize, index)
-        let reader = AccessorData{bytes: indices, stride: indexSize, count: sparse.count, components: 1, componentType: sparse.indices.componentType}
+        let reader  = AccessorData{bytes: indices, stride: indexSize, count: sparse.count, components: 1, componentType: sparse.indices.componentType}
 
         // Indices strictly increase, so each element is substituted at most once.
         var previous: u64
@@ -584,21 +584,31 @@ impl Parser
             {
             case 0, FilterLinear: break
             case FilterNearest:   sampler.magFilter = .Nearest
-            default:              fail invalidError("glTF sampler % has the unknown magnification filter %", index, entry.magFilter)
+            default: fail invalidError("glTF sampler % has the unknown magnification filter %", index, entry.magFilter)
             }
 
             switch entry.minFilter
             {
-            case 0, FilterLinearMipmapLinear: break
-            case FilterLinear:               sampler.mipmapFilter = .None
-            case FilterLinearMipmapNearest:  sampler.mipmapFilter = .Nearest
-            case FilterNearestMipmapLinear:  sampler.minFilter = .Nearest
+            case 0, FilterLinearMipmapLinear:
+                break
+
+            case FilterLinear:
+                sampler.mipmapFilter = .None
+
+            case FilterLinearMipmapNearest:
+                sampler.mipmapFilter = .Nearest
+
+            case FilterNearestMipmapLinear:
+                sampler.minFilter = .Nearest
+
             case FilterNearest:
                 sampler.minFilter    = .Nearest
                 sampler.mipmapFilter = .None
+
             case FilterNearestMipmapNearest:
                 sampler.minFilter    = .Nearest
                 sampler.mipmapFilter = .Nearest
+
             default:
                 fail invalidError("glTF sampler % has the unknown minification filter %", index, entry.minFilter)
             }
@@ -787,7 +797,7 @@ impl Parser
         result.transform.offset   = try vector2(transform.offset, {0, 0}, user, "texture offset")
         result.transform.scale    = try vector2(transform.scale, {1, 1}, user, "texture scale")
         result.transform.rotation = Angle.fromRadians(transform.rotation)
-        deref texCoordSets |= 1 << result.texCoord
+        deref texCoordSets        |= 1 << result.texCoord
         return result
     }
 
@@ -828,9 +838,9 @@ impl Parser
 
             // Every extension's defaults leave the core look unchanged, so an absent extension
             // reads as one with its defaults.
-            imported.unlit            = extensions.KHR_materials_unlit.present
+            imported.unlit = extensions.KHR_materials_unlit.present
             imported.emissiveStrength = extensions.KHR_materials_emissive_strength.emissiveStrength
-            imported.ior              = extensions.KHR_materials_ior.ior
+            imported.ior   = extensions.KHR_materials_ior.ior
 
             let specular = ref extensions.KHR_materials_specular
             imported.specular.factor = specular.specularFactor
@@ -936,8 +946,11 @@ impl Parser
             {
             case "perspective":
                 let perspective = ref entry.perspective
-                if perspective.yfov <= 0 or perspective.yfov >= Math.ConstF32.Pi or perspective.znear <= 0 or
-                   (perspective.zfar != 0 and perspective.zfar <= perspective.znear) or perspective.aspectRatio < 0
+                if perspective.yfov <= 0 or
+                   perspective.yfov >= Math.ConstF32.Pi or
+                   perspective.znear <= 0 or
+                   (perspective.zfar != 0 and perspective.zfar <= perspective.znear) or
+                   perspective.aspectRatio < 0
                 {
                     fail invalidError("glTF camera % has an invalid perspective projection", index)
                 }
@@ -949,7 +962,10 @@ impl Parser
 
             case "orthographic":
                 let orthographic = ref entry.orthographic
-                if orthographic.xmag == 0 or orthographic.ymag == 0 or orthographic.znear < 0 or orthographic.zfar <= orthographic.znear
+                if orthographic.xmag == 0 or
+                   orthographic.ymag == 0 or
+                   orthographic.znear < 0 or
+                   orthographic.zfar <= orthographic.znear
                 {
                     fail invalidError("glTF camera % has an invalid orthographic projection", index)
                 }
@@ -1019,14 +1035,14 @@ impl Parser
         var requests:  Array!{AttributeRequest}
         var accessors: Array!{u32}
         let semantics: [8] {id: u32, accessor: u32} = [
-            {compressed.attributes.position, primitive.attributes.position},
-            {compressed.attributes.normal, primitive.attributes.normal},
-            {compressed.attributes.tangent, primitive.attributes.tangent},
+            {compressed.attributes.position,  primitive.attributes.position},
+            {compressed.attributes.normal,    primitive.attributes.normal},
+            {compressed.attributes.tangent,   primitive.attributes.tangent},
             {compressed.attributes.texCoord0, primitive.attributes.texCoord0},
             {compressed.attributes.texCoord1, primitive.attributes.texCoord1},
             {compressed.attributes.texCoord2, primitive.attributes.texCoord2},
             {compressed.attributes.texCoord3, primitive.attributes.texCoord3},
-            {compressed.attributes.color0, primitive.attributes.color0}]
+            {compressed.attributes.color0,    primitive.attributes.color0}]
         for semantic in semantics where semantic.id != Missing and semantic.accessor != Missing
         {
             if semantic.accessor >= .document.accessors.count
@@ -1081,7 +1097,7 @@ impl Parser
             Memory.copy(bytes.storage(), decoded.indices.storage(), bytes.count)
             try .countDecodedBytes(bytes.count)
             accessor.componentType = ComponentUnsignedInt
-            accessor.kind          = "SCALAR"
+            accessor.kind = "SCALAR"
             discard .keepAccessor(primitive.indices, #move bytes)
         }
 
@@ -1498,7 +1514,9 @@ impl Parser
     {
         var result: #returntype
         let attributes = ref .document.nodes[index].extensions.EXT_mesh_gpu_instancing.attributes
-        if attributes.translation == Missing and attributes.rotation == Missing and attributes.scale == Missing
+        if attributes.translation == Missing and
+           attributes.rotation == Missing and
+           attributes.scale == Missing
         {
             return result
         }
@@ -1511,7 +1529,8 @@ impl Parser
         // Instance attributes are float, or integers under KHR_mesh_quantization.
         let quantizedIntegers = .quantized ? Encoding.Normalized | Encoding.Integer : Encoding.None
         let rotationEncodings = Encoding.Float | Encoding.Snorm8 | Encoding.Snorm16
-        var count             = Swag.U64.Max
+        var count = Swag.U64.Max
+
         func read(parser: *Parser, accessor: u32, name: string, components: u32, allowed: Encoding, count: *u64, user: string)->AccessorData fail
         {
             if accessor == Missing
@@ -1580,7 +1599,7 @@ private func sourceOf(extensions: TextureExtensions, name: string)->u32
     case "EXT_texture_webp":   return extensions.EXT_texture_webp.source
     case "EXT_texture_avif":   return extensions.EXT_texture_avif.source
     case "MSFT_texture_dds":   return extensions.MSFT_texture_dds.source
-    default:                   return Missing
+    default: return Missing
     }
 }
 

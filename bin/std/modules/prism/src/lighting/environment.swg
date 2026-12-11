@@ -8,8 +8,8 @@ struct CubeMap
     public
     {
         texture: TextureHandle     // Cube texture.
-        size:    u32               // Face size of the first level, in texels.
-        levels:  u32               // Mip levels.
+        size:    u32     // Face size of the first level, in texels.
+        levels:  u32     // Mip levels.
     }
 }
 
@@ -31,12 +31,12 @@ struct EnvironmentOptions
 {
     public
     {
-        cubeSize:            u32                            // Face size of the radiance cube; zero picks the largest power of two up to a quarter of the image width, from 16 to 1024.
-        specularSize:        u32 = 256                      // Face size of the first level of the specular cube, at most `cubeSize`.
-        specularLowestSize:  u32 = 16                       // Face size of the last level of the specular cube, the roughest.
-        specularSamples:     u32 = 1024                     // GGX samples per texel of the specular cube.
-        irradianceSize:      u32 = 32                       // Largest face size of the radiance level projected for diffuse light.
-        format:              TextureFormat = .Rgba16Float   // Format of the cubes, `Rgba16Float` or `Rgba32Float`.
+        cubeSize:           u32            // Face size of the radiance cube; zero picks the largest power of two up to a quarter of the image width, from 16 to 1024.
+        specularSize:       u32 = 256      // Face size of the first level of the specular cube, at most `cubeSize`.
+        specularLowestSize: u32 = 16       // Face size of the last level of the specular cube, the roughest.
+        specularSamples:    u32 = 1024     // GGX samples per texel of the specular cube.
+        irradianceSize:     u32 = 32       // Largest face size of the radiance level projected for diffuse light.
+        format:             TextureFormat = .Rgba16Float     // Format of the cubes, `Rgba16Float` or `Rgba32Float`.
     }
 }
 
@@ -69,7 +69,7 @@ struct Environment
 
     public
     {
-        intensity: f32 = 1                       // Scale of every radiance read, linear.
+        intensity: f32        = 1     // Scale of every radiance read, linear.
         rotation:  Quaternion = {0, 0, 0, 1}     // Orientation of the environment in the world.
     }
 
@@ -258,8 +258,8 @@ impl EnvironmentBaker
         }
 
         var result = Environment{device: .device}
-        result.radiance = try createCube(.device, cubeSize, 0, options.format)
-        result.specular = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.radiance   = try createCube(.device, cubeSize, 0, options.format)
+        result.specular   = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance = try createIrradiance(.device)
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
@@ -324,8 +324,9 @@ impl EnvironmentBaker
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.specularPipeline)
                 commands.setTexture(0, source.texture, .cubeSampler)
-                commands.setUniforms(0, FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
-                                                       {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
+                commands.setUniforms(0,
+                                     FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                                    {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
                 commands.draw(3)
                 commands.endPass()
             }

@@ -64,6 +64,7 @@ func readB44Block(packed: [..] const u8, offset: *u64)->[16] u16 fail
 
     let scale = 1_s32 << shift
     result[0] = pivot
+
     // The first three differences run down the first column. Each other column
     // stores four differences from the samples immediately to its left.
     for row in 1 until 4_u64

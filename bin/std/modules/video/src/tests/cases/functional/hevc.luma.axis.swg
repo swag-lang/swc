@@ -14,8 +14,8 @@ using Core
     sps.width        = Side
     sps.height       = Side
     sps.bitDepthLuma = 8
-    sps.subWidthC = 1
-    sps.subHeightC = 1
+    sps.subWidthC    = 1
+    sps.subHeightC   = 1
     var pps: Hevc.Pps
     pps.weightedBipred = true
     var reference, current: Hevc.Frame
@@ -42,8 +42,8 @@ using Core
     var clippedLow, clippedHigh: bool
     for list in Hevc.ListCount
     {
-        decoder.refList.frames[list, 0]              = ref reference
-        decoder.header.weights[list, 0].lumaWeight   = 1
+        decoder.refList.frames[list, 0] = ref reference
+        decoder.header.weights[list, 0].lumaWeight = 1
         for axis in 2_u32
         {
             for fraction in [1_s32, 2, 3]
@@ -62,6 +62,7 @@ using Core
                         {
                             current.lumaAtMutable(width, row + 1)[0] = Marker
                         }
+
                         current.lumaAtMutable(0, Height + 1)[0] = Marker
 
                         decoder.interPredict(0, 1, width, Height, ref motion)

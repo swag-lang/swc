@@ -3485,7 +3485,10 @@ internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCr
        parser.nodes[crop].values.count >= 4
     {
         var cropped = boxRectangle(parser, crop)
-        if cropped.width > 0 and cropped.height > 0 and Math.isFinite(cropped.right()) and Math.isFinite(cropped.bottom())
+        if cropped.width > 0 and
+           cropped.height > 0 and
+           Math.isFinite(cropped.right()) and
+           Math.isFinite(cropped.bottom())
         {
             result.cropBox    = cropped
             result.hasCropBox = true

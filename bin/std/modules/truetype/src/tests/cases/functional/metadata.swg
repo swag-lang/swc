@@ -277,7 +277,7 @@ func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 // Optional records stay tied to their collection member and own their text.
 #test
 {
-    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    var bytes   = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
     let regular = expect Face.identityAt(bytes.toSlice(), 0)
     let bold    = expect Face.identityAt(bytes.toSlice(), 1)
     bytes.fill(0)

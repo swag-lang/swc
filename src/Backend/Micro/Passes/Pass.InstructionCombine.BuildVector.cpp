@@ -3,8 +3,8 @@
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
-#include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroInstrInfo.h"
+#include "Backend/Micro/MicroLabelHelpers.h"
 #include "Backend/Micro/MicroOptimizationLimits.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassHelpers.h"
@@ -766,8 +766,8 @@ namespace InstructionCombine
         if (!store || store->op != MicroInstrOpcode::StoreVecMemReg || ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
             return false;
 
-        const uint64_t            slotOffset = loadOps[6].valueU64;
-        const MicroInstrOperand* storeOps    = store->ops(*ctx.operands);
+        const uint64_t           slotOffset = loadOps[6].valueU64;
+        const MicroInstrOperand* storeOps   = store->ops(*ctx.operands);
         if (!storeOps || storeOps[0].reg != base || storeOps[2].opBits != MicroOpBits::B256 ||
             storeOps[3].valueU64 != slotOffset || !storeOps[1].reg.isVirtualFloat())
             return false;
@@ -883,8 +883,8 @@ namespace InstructionCombine
     {
         const uint32_t vectorBytes = getNumBytes(MicroOpBits::B256);
         const uint32_t laneBytes   = getNumBytes(MicroOpBits::B32);
-        const MicroReg      base        = load[1].reg;
-        const uint64_t      offset      = load[3].valueU64;
+        const MicroReg base        = load[1].reg;
+        const uint64_t offset      = load[3].valueU64;
         if (!ctx.passContext || !base.isVirtualInt() || !load[0].reg.isVirtualFloat() ||
             base != ctx.passContext->debugStackBaseVirtualReg)
             return false;
@@ -951,7 +951,9 @@ namespace InstructionCombine
             operands[3].microOp = operation;
             ctx.emitInsertBefore(loadRef, MicroInstrOpcode::VecUnaryRegReg, operands);
         };
-        const auto newVector = [&] { return MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++); };
+        const auto newVector = [&] {
+            return MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+        };
 
         const MicroReg countBytes = MicroReg::virtualIntReg(ctx.nextVirtualIntRegIndex++);
         const MicroReg bytes      = newVector();

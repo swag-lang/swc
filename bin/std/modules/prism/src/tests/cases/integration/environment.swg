@@ -41,6 +41,7 @@ func equirectImage(width, height: s32, paint: func||(f32, f32)->Vector3)->Pixel.
         for column in width
         {
             let color = paint((cast(f32, column) + 0.5) / cast(f32, width), (cast(f32, row) + 0.5) / cast(f32, height))
+
             // Pixel.Image stores the bottom row first.
             let index = cast(u64, (height - 1 - row) * width + column) * 3
             texels[index]     = color.x
@@ -110,8 +111,8 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     let bytes    = expect image.encodeToBytes("sky.hdr")
     let decoded  = expect Pixel.Image.decode("sky.hdr", bytes.toSlice())
 
-    var baker   = expect EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 256})
-    var options = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, irradianceSize: 8}
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 256})
+    var options     = EnvironmentOptions{cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 64, irradianceSize: 8}
     var environment = expect baker.bake(decoded, options)
     Swag.require(environment.specular.levels == 4)
 
@@ -185,7 +186,7 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 
     let sky    = Vector3{1, 1, 0}
     let ground = Vector3{0, 0, 0.25}
-    let paint = func(u, v: f32)->Vector3
+    let paint  = func(u, v: f32)->Vector3
     {
         // Sky above, ground below, then four quarters of the horizon: +X red, +Z green, -Z blue,
         // -X white.
@@ -214,7 +215,7 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
         return result
     }
 
-    var baker = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
     let environment = expect baker.bake(equirectImage(64, 32, paint), {cubeSize: 16, specularSize: 16, specularSamples: 4, irradianceSize: 4})
 
     func center(gpu: IDevice, cube: TextureHandle, face: u32)->Pixel.Image => expect gpu.readTexture({cube, 0, face})
@@ -252,10 +253,10 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     let rows:    [4] s32 = [16, 31, 24, 10]
     for index in 4
     {
-        let column = columns[index]
-        let row    = rows[index]
+        let column        = columns[index]
+        let row           = rows[index]
         let (scale, bias) = referenceBrdf((cast(f64, column) + 0.5) / Size, (cast(f64, row) + 0.5) / Size)
-        let texel = texelAt(table, column, row)
+        let texel         = texelAt(table, column, row)
         if Math.abs(texel.x - scale) > 0.01 or Math.abs(texel.y - bias) > 0.01
         {
             Console.printf("BRDF table (%, %): % % expected % %\n", column, row, texel.x, texel.y, scale, bias)

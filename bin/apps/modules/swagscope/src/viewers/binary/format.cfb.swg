@@ -3,19 +3,19 @@
 
 using Core
 
-private const CfbMagic:          [8] u8 = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]
-private const CfbHeaderSize      = 512_u64
-private const CfbEntrySize       = 128_u64
-private const CfbInlineFatLimit  = 109_u64
-private const CfbDirectoryLimit  = 4096_u64
-private const CfbTreeDepthLimit  = 64_u64
-private const CfbMiniCutoff      = 4096_u64
-private const CfbEndOfChain      = 0xFFFF_FFFE_u32
-private const CfbNoStream        = 0xFFFF_FFFF_u32
-private const CfbFatSector       = 0xFFFF_FFFD_u32
-private const CfbMsiClass        = "000C1084-0000-0000-C000-000000000046"
-private const CfbMsiTablePrefix  = "\u4840"
-private const CfbMsiAlphabet     = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
+private const CfbMagic: [8] u8  = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]
+private const CfbHeaderSize     = 512_u64
+private const CfbEntrySize      = 128_u64
+private const CfbInlineFatLimit = 109_u64
+private const CfbDirectoryLimit = 4096_u64
+private const CfbTreeDepthLimit = 64_u64
+private const CfbMiniCutoff     = 4096_u64
+private const CfbEndOfChain     = 0xFFFF_FFFE_u32
+private const CfbNoStream       = 0xFFFF_FFFF_u32
+private const CfbFatSector      = 0xFFFF_FFFD_u32
+private const CfbMsiClass       = "000C1084-0000-0000-C000-000000000046"
+private const CfbMsiTablePrefix = "\u4840"
+private const CfbMsiAlphabet    = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._"
 
 func isCompoundFile(image: *BinaryImage)->bool => image.matches(0, CfbMagic)
 
@@ -26,11 +26,11 @@ private func msiDirectoryAlias(name: string)->{name: String, table: bool}
     var result: #returntype
     result.table = Utf8.startsWith(name, CfbMsiTablePrefix)
     let bytes = cast([..] const u8, name)
-    var at = result.table ? cast(u64, CfbMsiTablePrefix.count) : 0
+    var at    = result.table ? cast(u64, CfbMsiTablePrefix.count) : 0
     while at < bytes.count
     {
         let {c, eat} = Utf8.decodeRune(bytes[at to])
-        let code = cast(u32, c)
+        let code     = cast(u32, c)
         at += eat
         if code >= 0x3800 and code < 0x4800
         {
@@ -56,10 +56,10 @@ private struct CfbDirectory
     image:           *BinaryImage
     sectorSize:      u64
     physicalSectors: u64
-    version:        u16
-    fat:            Array!{u32}
-    directory:      Array!{u32}
-    visited:        HashSet!{u32}
+    version:         u16
+    fat:             Array!{u32}
+    directory:       Array!{u32}
+    visited:         HashSet!{u32}
 }
 
 private impl CfbDirectory
@@ -83,7 +83,7 @@ private impl CfbDirectory
     mtd const successor(sector: u32)->u32 fail
     {
         let perSector = .sectorSize / 4
-        let slot = cast(u64, sector) / perSector
+        let slot      = cast(u64, sector) / perSector
         if slot >= .fat.count
         {
             fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
@@ -127,7 +127,7 @@ private impl CfbDirectory
             }
         }
 
-        let limit = CfbDirectoryLimit / (.sectorSize / CfbEntrySize)
+        let limit  = CfbDirectoryLimit / (.sectorSize / CfbEntrySize)
         var sector = firstDirectory
         while sector != CfbEndOfChain
         {
@@ -156,7 +156,7 @@ private impl CfbDirectory
     mtd const entryOffset(id: u32)->u64 fail
     {
         let perSector = .sectorSize / CfbEntrySize
-        let slot = cast(u64, id) / perSector
+        let slot      = cast(u64, id) / perSector
         if slot >= .directory.count
         {
             fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
@@ -193,7 +193,10 @@ private impl CfbDirectory
 
             // Reserved control prefixes distinguish property streams. Keep their identity
             // visible without putting control characters into the report or its clipboard.
-            if c < 0x20 or (c >= 0x7F and c <= 0x9F) or (c >= 0x202A and c <= 0x202E) or (c >= 0x2066 and c <= 0x2069)
+            if c < 0x20 or
+               (c >= 0x7F and c <= 0x9F) or
+               (c >= 0x202A and c <= 0x202E) or
+               (c >= 0x2066 and c <= 0x2069)
             {
                 let hex = hexText(cast(u64, c), 4)
                 result += Format.toString("\\u%", hex.toString()[2 to])
@@ -255,7 +258,7 @@ private impl CfbDirectory
 
     mtd const reportStream(report: *Report, offset: u64, name: string, msiNames: bool)
     {
-        let size = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
+        let size    = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
         let storage = size and size < CfbMiniCutoff ? texts().cfb_MiniStream : texts().cfb_Stream
         if msiNames
         {
@@ -275,7 +278,9 @@ private impl CfbDirectory
     mtd catalog()->Report fail
     {
         let root = try .entryOffset(0)
-        if .image.u8At(root + 66) != 5 or .image.u32At(root + 68) != CfbNoStream or .image.u32At(root + 72) != CfbNoStream
+        if .image.u8At(root + 66) != 5 or
+           .image.u32At(root + 68) != CfbNoStream or
+           .image.u32At(root + 72) != CfbNoStream
         {
             fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
         }
@@ -298,9 +303,9 @@ private impl CfbDirectory
 func reportCompoundFile(image: *BinaryImage, report: *Report)
 {
     let strings = texts()
-    image.bigEndian = false
+    image.bigEndian   = false
     report.formatName = strings.sig_Ole
-    report.summary = strings.sig_Ole
+    report.summary    = strings.sig_Ole
     report.beginGroup(strings.cfb_Header, offset: 0, length: Math.min(CfbHeaderSize, image.bytes.count), open: true)
     report.field(0, CfbMagic.count, strings.fld_Signature, "D0 CF 11 E0 A1 B1 1A E1")
     if not image.has(0, CfbHeaderSize)
@@ -320,7 +325,9 @@ func reportCompoundFile(image: *BinaryImage, report: *Report)
     report.numField(44, 4, strings.cfb_FatCount, fatCount)
     report.numField(48, 4, strings.cfb_FirstDirectory, first)
     report.numField(56, 4, strings.cfb_MiniCutoff, cutoff)
-    if image.u16At(28) != 0xFFFE or image.u16At(32) != 6 or cutoff != CfbMiniCutoff or
+    if image.u16At(28) != 0xFFFE or
+       image.u16At(32) != 6 or
+       cutoff != CfbMiniCutoff or
        not ((version == 3 and sectorShift == 9) or (version == 4 and sectorShift == 12))
     {
         report.note(strings.cfb_UnsupportedHeader)

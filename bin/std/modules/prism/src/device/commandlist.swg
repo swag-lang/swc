@@ -43,7 +43,7 @@ struct Command
     sampler:     SamplerHandle
     level:       u32
     face:        u32
-    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
+    keep:        bool     // Whether a pass keeps the content of its target instead of clearing it.
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.

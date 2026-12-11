@@ -32,7 +32,7 @@ struct MachineCode
     std::vector<X64TlsAccess>     tlsAccesses;
     std::vector<MicroRelocation>  codeRelocations;
     std::vector<DebugSourceRange> debugSourceRanges;
-    std::vector<DebugInlineSite>   debugInlineSites;
+    std::vector<DebugInlineSite>  debugInlineSites;
 
     // Physical register the debug local-stack base resolved to after register allocation, or
     // invalid when the function has no local stack frame. Locals are addressed against it.

@@ -220,11 +220,11 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
     // Recognition reads the listing as lowering left it; the moves come after,
     // so a block never sees another one's relocated half.
     SmallVector<ColdBlock> blocks;
-    MicroInstrRef          previousRef = MicroInstrRef::invalid();
-    const auto             view        = storage.view();
-    auto                   it          = view.begin();
-    const auto             endIt       = view.end();
-    uint32_t               ordinal     = 0;
+    MicroInstrRef          previousRef  = MicroInstrRef::invalid();
+    const auto             view         = storage.view();
+    auto                   it           = view.begin();
+    const auto             endIt        = view.end();
+    uint32_t               ordinal      = 0;
     bool                   inLeafPrefix = context.windowsUnwindBeginRef.isValid();
     while (it != endIt)
     {

@@ -161,7 +161,7 @@ using Core, Gui, Gui.Testing, Viewers
 // manifest order. The plugin also honors smaller thumbnail sizes on this path.
 #test
 {
-    let path = scopeTestFixturePath("epub/sample.epub")
+    let path  = scopeTestFixturePath("epub/sample.epub")
     var service: ThumbnailService
     let image = expect service.render(path)
     Swag.require(image.width == 256 and image.height == 320 and service.renderer.bodyFont == null)
@@ -193,10 +193,10 @@ using Core, Gui, Gui.Testing, Viewers
 // A retired preview does not decode a valid book after cancellation.
 #test
 {
-    let fixture = scopeTestFixturePath("epub/sample.epub")
+    let fixture      = scopeTestFixturePath("epub/sample.epub")
     let path: string = fixture
     var task: Swag.Task!{bool}
-    let self = ref task
+    let self         = ref task
     task.submit(func|self, path|()->bool
     {
         self.cancel()
@@ -213,7 +213,7 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     const Container = """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package = """<package><manifest><item id="first" href="first.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="first"/></spine></package>"""
+    const Package   = """<package><manifest><item id="first" href="first.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="first"/></spine></package>"""
     var source = String.from("<html><body><p>First chapter.</p><!--")
     for 4_096
     {

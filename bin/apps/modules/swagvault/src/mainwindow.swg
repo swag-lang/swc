@@ -1216,7 +1216,7 @@ impl IWnd for MainWindow
             return
         }
 
-        let path = evt.data.singleFile()
+        let path   = evt.data.singleFile()
         let effect = pickDropEffect(evt.allowed & (DropEffect.Copy | DropEffect.Link), evt.modifiers)
         if not path or effect == .None
         {

@@ -124,7 +124,7 @@ func sqliteHeader(length: u64)->Array!{u8}
 // Object rows refer to the name bytes in each catalog leaf; a cyclic child leaves a partial list.
 #test
 {
-    let path = Testing.tempFilePath("scope-sqlite-catalog-", ".db")
+    let path   = Testing.tempFilePath("scope-sqlite-catalog-", ".db")
     let cyclic = Testing.tempFilePath("scope-sqlite-catalog-cycle-", ".db")
     defer discard catch File.delete(path)
     defer discard catch File.delete(cyclic)

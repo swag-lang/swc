@@ -32,17 +32,17 @@ struct SamplerHandle
     id: u32
 }
 
-impl BufferHandle   { mtd const isValid()->bool => .id != 0 }
-impl TextureHandle  { mtd const isValid()->bool => .id != 0 }
-impl TargetHandle   { mtd const isValid()->bool => .id != 0 }
+impl BufferHandle { mtd const isValid()->bool => .id != 0 }
+impl TextureHandle { mtd const isValid()->bool => .id != 0 }
+impl TargetHandle { mtd const isValid()->bool => .id != 0 }
 impl PipelineHandle { mtd const isValid()->bool => .id != 0 }
-impl SamplerHandle  { mtd const isValid()->bool => .id != 0 }
+impl SamplerHandle { mtd const isValid()->bool => .id != 0 }
 
 // Says how a buffer is bound.
 enum BufferUsage
 {
-    Vertex      // Per-vertex attributes, bound with [[Prism.CommandList.setVertexBuffer]].
-    Index       // Vertex indices, bound with [[Prism.CommandList.setIndexBuffer]].
+    Vertex     // Per-vertex attributes, bound with [[Prism.CommandList.setVertexBuffer]].
+    Index      // Vertex indices, bound with [[Prism.CommandList.setIndexBuffer]].
 }
 
 // Width of one vertex index.
@@ -72,12 +72,9 @@ impl TextureFormat
     {
         switch me
         {
-        case .Rgba8, .Rgba8Srgb, .Rg16Float:
-            return 4
-        case .Rgba16Float:
-            return 8
-        case .Rgba32Float:
-            return 16
+        case .Rgba8, .Rgba8Srgb, .Rg16Float: return 4
+        case .Rgba16Float: return 8
+        case .Rgba32Float: return 16
         }
     }
 }
@@ -85,16 +82,16 @@ impl TextureFormat
 // Shape of a texture.
 enum TextureDimension
 {
-    Texture2D   // One image per mip level, sampled with two coordinates.
-    Cube        // Six square faces per mip level, sampled with a direction.
+    Texture2D     // One image per mip level, sampled with two coordinates.
+    Cube          // Six square faces per mip level, sampled with a direction.
 }
 
 // Coordinate wrapping of a sampler outside the zero to one range.
 enum AddressMode
 {
-    Repeat              // The texture tiles.
-    MirroredRepeat      // The texture tiles, mirrored every other time.
-    ClampToEdge         // Coordinates clamp to the edge texels.
+    Repeat             // The texture tiles.
+    MirroredRepeat     // The texture tiles, mirrored every other time.
+    ClampToEdge        // Coordinates clamp to the edge texels.
 }
 
 // Filter between the texels of one mip level.
@@ -115,16 +112,16 @@ enum MipFilterMode
 // Type of one vertex attribute in its buffer.
 enum VertexFormat
 {
-    Float2      // Two 32-bit floats.
-    Float3      // Three 32-bit floats.
-    Float4      // Four 32-bit floats.
+    Float2     // Two 32-bit floats.
+    Float3     // Three 32-bit floats.
+    Float4     // Four 32-bit floats.
 }
 
 // Faces a pipeline discards.
 enum CullMode
 {
-    None        // Both faces are drawn.
-    Back        // Back faces are discarded.
+    None     // Both faces are drawn.
+    Back     // Back faces are discarded.
 }
 
 // Winding on screen of the faces a pipeline treats as front faces.
@@ -140,8 +137,8 @@ enum FrontFace
 // How a pipeline combines the colors it draws with those of the target.
 enum BlendMode
 {
-    Opaque      // The drawn color replaces the target color.
-    Alpha       // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
+    Opaque     // The drawn color replaces the target color.
+    Alpha      // Premultiplied alpha: the target keeps `1 - alpha` of its color and alpha, and the drawn color is added.
 }
 
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
@@ -152,13 +149,13 @@ struct TextureDesc
 {
     public
     {
-        width:      u32                             // Width in texels, at least one.
-        height:     u32                             // Height in texels, at least one.
-        format:     TextureFormat = .Rgba8Srgb      // Storage of each texel.
-        mipmaps:    bool = true                     // Whether the device builds and samples a mip chain.
-        dimension:  TextureDimension = .Texture2D   // Plain image or cube.
-        levels:     u32                             // Mip levels; zero means the full chain with `mipmaps`, one level without.
-        renderable: bool                            // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]].
+        width:      u32                               // Width in texels, at least one.
+        height:     u32                               // Height in texels, at least one.
+        format:     TextureFormat    = .Rgba8Srgb     // Storage of each texel.
+        mipmaps:    bool = true                       // Whether the device builds and samples a mip chain.
+        dimension:  TextureDimension = .Texture2D     // Plain image or cube.
+        levels:     u32                               // Mip levels; zero means the full chain with `mipmaps`, one level without.
+        renderable: bool                              // Whether passes may draw into it with [[Prism.CommandList.beginTexturePass]].
     }
 }
 
@@ -172,8 +169,8 @@ struct TextureView
     public
     {
         texture: TextureHandle     // Texture viewed.
-        level:   u32               // Mip level, zero for the largest.
-        face:    u32               // Cube face, zero for a 2D texture.
+        level:   u32     // Mip level, zero for the largest.
+        face:    u32     // Cube face, zero for a 2D texture.
     }
 }
 
@@ -185,13 +182,13 @@ struct SamplerDesc
 {
     public
     {
-        addressU:      AddressMode = .Repeat      // Wrapping of the first coordinate, `s` in glTF.
-        addressV:      AddressMode = .Repeat      // Wrapping of the second coordinate, `t` in glTF.
-        addressW:      AddressMode = .Repeat      // Wrapping of the third coordinate of a cube direction.
-        magFilter:     FilterMode = .Linear       // Filter when a texel covers several pixels.
-        minFilter:     FilterMode = .Linear       // Filter when a pixel covers several texels.
-        mipFilter:     MipFilterMode = .Linear    // Filter between mip levels.
-        maxAnisotropy: f32 = 1                    // Largest anisotropy ratio filtered, one or more.
+        addressU:      AddressMode   = .Repeat     // Wrapping of the first coordinate, `s` in glTF.
+        addressV:      AddressMode   = .Repeat     // Wrapping of the second coordinate, `t` in glTF.
+        addressW:      AddressMode   = .Repeat     // Wrapping of the third coordinate of a cube direction.
+        magFilter:     FilterMode    = .Linear     // Filter when a texel covers several pixels.
+        minFilter:     FilterMode    = .Linear     // Filter when a pixel covers several texels.
+        mipFilter:     MipFilterMode = .Linear     // Filter between mip levels.
+        maxAnisotropy: f32           = 1           // Largest anisotropy ratio filtered, one or more.
     }
 }
 
@@ -204,11 +201,11 @@ struct TargetDesc
 {
     public
     {
-        width:   u32                       // Width in pixels, at least one.
-        height:  u32                       // Height in pixels, at least one.
-        samples: u32 = 1                   // Samples per pixel; the device may lower an unsupported count.
-        format:  TextureFormat = .Rgba8    // Storage of the color image; `Rgba16Float` holds linear HDR color.
-        sampled: bool                      // Whether later passes read the color image as a texture.
+        width:   u32         // Width in pixels, at least one.
+        height:  u32         // Height in pixels, at least one.
+        samples: u32 = 1     // Samples per pixel; the device may lower an unsupported count.
+        format:  TextureFormat = .Rgba8     // Storage of the color image; `Rgba16Float` holds linear HDR color.
+        sampled: bool        // Whether later passes read the color image as a texture.
     }
 }
 
@@ -217,10 +214,10 @@ struct VertexAttribute
 {
     public
     {
-        location: u32              // Shader input location.
+        location: u32     // Shader input location.
         format:   VertexFormat     // Type of the attribute.
-        slot:     u32              // Vertex buffer slot it reads from.
-        offset:   u32              // Bytes from the start of a vertex to the attribute.
+        slot:     u32     // Vertex buffer slot it reads from.
+        offset:   u32     // Bytes from the start of a vertex to the attribute.
     }
 }
 
@@ -246,15 +243,15 @@ struct PipelineDesc
 {
     public
     {
-        shaders:       ShaderSources                  // Shader stages.
-        attributes:    [..] const VertexAttribute = []     // Vertex inputs.
-        uniformBlocks: [..] const string = []         // Uniform block names, by binding.
-        samplers:      [..] const string = []         // Sampler names, by texture unit.
-        cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
-        frontFace:     FrontFace = .CounterClockwise  // Winding of front faces on screen.
-        depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
-        depthWrite:    bool = true                    // Whether drawn fragments store their depth, when `depthTest` is set.
-        blend:         BlendMode = .Opaque            // How drawn colors combine with the target.
+        shaders:       ShaderSources     // Shader stages.
+        attributes:    [..] const VertexAttribute = []           // Vertex inputs.
+        uniformBlocks: [..] const string = []                    // Uniform block names, by binding.
+        samplers:      [..] const string = []                    // Sampler names, by texture unit.
+        cullMode:      CullMode          = .Back                 // Faces discarded by the rasterizer.
+        frontFace:     FrontFace         = .CounterClockwise     // Winding of front faces on screen.
+        depthTest:     bool              = true                  // Whether fragments farther than the depth image are discarded.
+        depthWrite:    bool              = true                  // Whether drawn fragments store their depth, when `depthTest` is set.
+        blend:         BlendMode         = .Opaque               // How drawn colors combine with the target.
     }
 }
 

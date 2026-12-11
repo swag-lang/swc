@@ -60,8 +60,8 @@ using Core, Gui, Pixel, Video
         var sourcePackets = expect Mp4.FragmentedPacketReader.open(source)
         var exportPackets = expect Mp4.FragmentedPacketReader.open(target)
         var sourceBytes, exportBytes: Array!{u8}
-        let original = expect sourcePackets.readPacket(60_000, ref sourceBytes)
-        let exported = expect exportPackets.readPacket(59_969, ref exportBytes)
+        let original      = expect sourcePackets.readPacket(60_000, ref sourceBytes)
+        let exported      = expect exportPackets.readPacket(59_969, ref exportBytes)
         Swag.require(Slice.equals(original.bytes, exported.bytes))
     }
 

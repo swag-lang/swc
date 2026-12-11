@@ -341,8 +341,8 @@ namespace
 
 struct LinkDebugMerger::ObjectTypes
 {
-    std::vector<uint32_t>           imageIndices;   // member index - 0x1000 -> image TPI index, 0 for an id record
-    const std::string*              findFunctionId(const uint32_t memberId) const
+    std::vector<uint32_t> imageIndices; // member index - 0x1000 -> image TPI index, 0 for an id record
+    const std::string*    findFunctionId(const uint32_t memberId) const
     {
         const uint32_t* index = functionIds.find(memberId);
         return index ? &functionRecords[*index] : nullptr;
@@ -350,7 +350,7 @@ struct LinkDebugMerger::ObjectTypes
 
     FlatKeyMap<uint32_t>            functionIds; // member function id -> record with a remapped procedure type
     std::vector<std::string>        functionRecords;
-    std::vector<const std::string*> addedRecords;   // records new to the image, in index order
+    std::vector<const std::string*> addedRecords; // records new to the image, in index order
 };
 
 struct LinkDebugMerger::ObjectSymbols
@@ -359,15 +359,15 @@ struct LinkDebugMerger::ObjectSymbols
     uint32_t                   compiland = 0;
     std::span<const std::byte> checksums;
     std::span<const std::byte> strings;
-    FlatKeyMap<const Utf8*>    targets;   // section offset -> SECREL relocation target
+    FlatKeyMap<const Utf8*>    targets; // section offset -> SECREL relocation target
     struct Inlinee
     {
         uint32_t               imageId = 0;
         CodeViewInlineLocation declaration; // file index is still the object's checksum offset
     };
-    FlatKeyMap<Inlinee>        inlinees;
-    FlatKeyMap<uint32_t>       files;     // checksum offset -> image file index
-    StringMap<size_t>          functions; // symbol name, borrowed from its relocation -> index in LinkDebugInfo::functions
+    FlatKeyMap<Inlinee>  inlinees;
+    FlatKeyMap<uint32_t> files;     // checksum offset -> image file index
+    StringMap<size_t>    functions; // symbol name, borrowed from its relocation -> index in LinkDebugInfo::functions
 };
 
 LinkDebugMerger::LinkDebugMerger(LinkDebugInfo& debugInfo) :

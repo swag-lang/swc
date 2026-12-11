@@ -12,8 +12,8 @@ using Core, Gui, Pixel
     defer discard catch Directory.delete(root, recurse: true)
     var publisher: File.MountPrivacyPublisher
     expect publisher.open(root, true)
-    let path = Path.combine(root, "picture.png")
-    var picture = Image.create(460, 270, .RGBA8)
+    let path        = Path.combine(root, "picture.png")
+    var picture     = Image.create(460, 270, .RGBA8)
     let blue: Color = 0xFFC8DCF0
     picture.fill(blue)
     expect picture.save(path)

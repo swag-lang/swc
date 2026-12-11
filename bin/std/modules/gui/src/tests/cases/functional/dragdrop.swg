@@ -94,7 +94,7 @@ internal func makeCatcher(parent: *Wnd, rect: Math.Rectangle)->*DropCatcher => W
 
         highlight.hide()
         let baseline = host.renderSettled()
-        let cell = Math.Rectangle{20, 25, 100, 80}
+        let cell     = Math.Rectangle{20, 25, 100, 80}
         highlight.showTargetIn(cell)
         let marked = host.renderSettled()
         Swag.require(highlight.position == cell)

@@ -5,9 +5,9 @@ using Core
 
 private
 {
-    const SqliteCatalogPageLimit = 128_u64
+    const SqliteCatalogPageLimit  = 128_u64
     const SqliteCatalogDepthLimit = 16_u64
-    const SqliteCatalogNameLimit = 1024_u64
+    const SqliteCatalogNameLimit  = 1024_u64
 
     struct SqliteVarint
     {
@@ -69,12 +69,12 @@ private func sqliteSerialLength(code: u64)->u64
 {
     switch code
     {
-    case 0, 8, 9: return 0
+    case 0, 8, 9:    return 0
     case 1, 2, 3, 4: return code
-    case 5: return 6
-    case 6, 7: return 8
-    case 10, 11: return Swag.U64.Max
-    default: return (code - 12) / 2
+    case 5:          return 6
+    case 6, 7:       return 8
+    case 10, 11:     return Swag.U64.Max
+    default:         return (code - 12) / 2
     }
 }
 
@@ -85,7 +85,11 @@ private impl SqliteCatalog
     // Visits cells in b-tree order, independent of where their content sits on a page.
     mtd visit(page, depth: u64)
     {
-        if not page or page > .pages or depth == SqliteCatalogDepthLimit or .visited.count == SqliteCatalogPageLimit or .visited.contains(page)
+        if not page or
+           page > .pages or
+           depth == SqliteCatalogDepthLimit or
+           .visited.count == SqliteCatalogPageLimit or
+           .visited.contains(page)
         {
             .partial = true
             return
@@ -101,7 +105,7 @@ private impl SqliteCatalog
             return
         }
 
-        let kind = .image.u8At(header)
+        let kind   = .image.u8At(header)
         let branch = kind == 5
         if not branch and kind != 13
         {
@@ -200,13 +204,16 @@ private impl SqliteCatalog
             }
 
             fields[index] = {serial.value, body, bytes}
-            header = serial.next
-            body += bytes
+            header        = serial.next
+            body          += bytes
         }
 
         let root = fields[3]
-        if header != headerEnd or body != end or
-           not sqliteText(fields[0]) or not sqliteText(fields[1]) or not sqliteText(fields[2]) or
+        if header != headerEnd or
+           body != end or
+           not sqliteText(fields[0]) or
+           not sqliteText(fields[1]) or
+           not sqliteText(fields[2]) or
            not (root.serial >= 1 and root.serial <= 6 or root.serial == 8 or root.serial == 9) or
            not (fields[4].serial == 0 or sqliteText(fields[4]))
         {
@@ -216,7 +223,8 @@ private impl SqliteCatalog
         let kind  = .identifier(fields[0])
         let name  = .identifier(fields[1])
         let owner = .identifier(fields[2])
-        if not name.count or not owner.count or
+        if not name.count or
+           not owner.count or
            (kind != "table" and kind != "index" and kind != "view" and kind != "trigger")
         {
             return false
@@ -258,7 +266,7 @@ private impl SqliteCatalog
 
 func reportSqliteCatalog(image: *BinaryImage, report: *Report, pageSize, usable, pages: u64, encoding: u32)
 {
-    let strings = texts()
+    let strings  = texts()
     let position = report.rows.count
     report.beginGroup("sqlite_schema", offset: SqliteHeaderSize, length: Math.min(usable, image.bytes.count) - SqliteHeaderSize, open: true)
     defer report.endGroup()

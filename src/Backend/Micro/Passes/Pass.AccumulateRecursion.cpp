@@ -111,7 +111,7 @@ namespace
             if (dest == parameter)
             {
                 const MicroInstrRef call = storage.findNextInstructionRef(ref);
-                const auto*          ops  = operandsFor(storage, operands, call, MicroInstrOpcode::CallLocal);
+                const auto*         ops  = operandsFor(storage, operands, call, MicroInstrOpcode::CallLocal);
                 if (!ops || ops[0].callConv != context.callConvKind || ops[1].valueU32 != 1)
                     return {};
                 return RecursiveArgument{address, first, call, addr[0].reg, adjustment};
@@ -127,11 +127,11 @@ namespace
     {
         RecursiveArgument first;
         RecursiveArgument second;
-        MicroInstrRef      result;
-        MicroInstrRef      compare;
-        MicroInstrRef      sumCopy;
-        MicroCond          baseCondition;
-        MicroCond          continueCondition;
+        MicroInstrRef     result;
+        MicroInstrRef     compare;
+        MicroInstrRef     sumCopy;
+        MicroCond         baseCondition;
+        MicroCond         continueCondition;
     };
 
     // A one-argument recurrence with no work besides a base test, two decrementing
@@ -160,11 +160,11 @@ namespace
         if (!branch || (branch[0].cpuCond != MicroCond::Greater && branch[0].cpuCond != MicroCond::GreaterOrEqual) ||
             storage.findNextInstructionRef(branchRef) != plain.defRef || storage.ptr(plain.defRef)->ops(operands)[1].reg != n)
             return {};
-        const auto exitCondition = branch[0].cpuCond == MicroCond::Greater ? MicroCond::LessOrEqual : MicroCond::Less;
-        const MicroInstrRef release = storage.findNextInstructionRef(plain.defRef);
-        const MicroInstrRef ret     = storage.findNextInstructionRef(release);
-        const MicroInstrRef body    = storage.findNextInstructionRef(ret);
-        const auto*         label   = operandsFor(storage, operands, body, MicroInstrOpcode::Label);
+        const auto          exitCondition = branch[0].cpuCond == MicroCond::Greater ? MicroCond::LessOrEqual : MicroCond::Less;
+        const MicroInstrRef release       = storage.findNextInstructionRef(plain.defRef);
+        const MicroInstrRef ret           = storage.findNextInstructionRef(release);
+        const MicroInstrRef body          = storage.findNextInstructionRef(ret);
+        const auto*         label         = operandsFor(storage, operands, body, MicroInstrOpcode::Label);
         if (!label || label[0].valueU64 != branch[2].valueU64)
             return {};
 
@@ -191,16 +191,16 @@ namespace
 
     void insertNestedGuard(MicroPassContext& context, MicroInstrRef before, MicroInstrRef compare, MicroReg reg, MicroCond condition, uint64_t label)
     {
-        auto& storage  = *context.instructions;
-        auto& operands = *context.operands;
+        auto&             storage  = *context.instructions;
+        auto&             operands = *context.operands;
         const auto*       original = storage.ptr(compare)->ops(operands);
         MicroInstrOperand test[3]  = {{}, original[1], original[2]};
-        test[0].reg                 = reg;
+        test[0].reg                = reg;
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::CmpRegImm, test);
         MicroInstrOperand branch[3] = {};
-        branch[0].cpuCond            = condition;
-        branch[1].opBits             = MicroOpBits::B32;
-        branch[2].valueU64           = label;
+        branch[0].cpuCond           = condition;
+        branch[1].opBits            = MicroOpBits::B32;
+        branch[2].valueU64          = label;
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::JumpCond, branch);
     }
 
@@ -208,33 +208,33 @@ namespace
     // add directly to the outer accumulator because unchecked addition wraps.
     void expandNestedRecursion(MicroPassContext& context, const NestedRecursion& nested, MicroReg accumulator, MicroReg nextArgument)
     {
-        auto& storage  = *context.instructions;
-        auto& operands = *context.operands;
-        const MicroInstrRef before = nested.first.firstCopy;
-        const uint64_t      topId  = context.builder->createLabel().get();
-        const uint64_t      exitId = context.builder->createLabel().get();
-        const MicroReg      inner  = nested.first.value;
-        const MicroReg      value  = storage.ptr(nested.result)->ops(operands)[0].reg;
+        auto&               storage  = *context.instructions;
+        auto&               operands = *context.operands;
+        const MicroInstrRef before   = nested.first.firstCopy;
+        const uint64_t      topId    = context.builder->createLabel().get();
+        const uint64_t      exitId   = context.builder->createLabel().get();
+        const MicroReg      inner    = nested.first.value;
+        const MicroReg      value    = storage.ptr(nested.result)->ops(operands)[0].reg;
 
         insertNestedGuard(context, before, nested.compare, inner, nested.baseCondition, exitId);
         MicroInstrOperand label[1] = {};
-        label[0].valueU64 = topId;
+        label[0].valueU64          = topId;
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::Label, label);
 
         MicroInstrOperand address[4] = {};
-        address[0].reg      = nextArgument;
-        address[1].reg      = inner;
-        address[2].opBits   = MicroOpBits::B64;
-        address[3].valueU64 = static_cast<uint64_t>(nested.first.adjustment);
+        address[0].reg               = nextArgument;
+        address[1].reg               = inner;
+        address[2].opBits            = MicroOpBits::B64;
+        address[3].valueU64          = static_cast<uint64_t>(nested.first.adjustment);
         storage.insertDerivedBefore(operands, before, MicroInstrOpcode::LoadAddrRegMem, address);
         storage.ptr(before)->ops(operands)[1].reg = nextArgument;
 
-        const MicroInstrRef after = storage.findNextInstructionRef(nested.result);
-        MicroInstrOperand add[4]  = {};
-        add[0].reg     = accumulator;
-        add[1].reg     = value;
-        add[2].opBits  = MicroOpBits::B64;
-        add[3].microOp = MicroOp::Add;
+        const MicroInstrRef after  = storage.findNextInstructionRef(nested.result);
+        MicroInstrOperand   add[4] = {};
+        add[0].reg                 = accumulator;
+        add[1].reg                 = value;
+        add[2].opBits              = MicroOpBits::B64;
+        add[3].microOp             = MicroOp::Add;
         storage.insertDerivedBefore(operands, after, MicroInstrOpcode::OpBinaryRegReg, add);
         address[0].reg      = inner;
         address[3].valueU64 = static_cast<uint64_t>(nested.second.adjustment);
@@ -251,21 +251,21 @@ namespace
     // through the ABI argument register used by an actual call.
     void formNestedRecursion(MicroPassContext& context, const NestedRecursion& nested, const PlainReturn& plain, const RecursiveReturn& tail, MicroInstrRef entry, MicroReg accumulator, MicroReg nextArgument)
     {
-        auto& storage  = *context.instructions;
-        auto& operands = *context.operands;
-        const MicroReg      input = storage.ptr(entry)->ops(operands)[1].reg;
-        const MicroReg      n     = storage.ptr(entry)->ops(operands)[0].reg;
-        const MicroInstrRef body  = nested.first.address;
+        auto&               storage                       = *context.instructions;
+        auto&               operands                      = *context.operands;
+        const MicroReg      input                         = storage.ptr(entry)->ops(operands)[1].reg;
+        const MicroReg      n                             = storage.ptr(entry)->ops(operands)[0].reg;
+        const MicroInstrRef body                          = nested.first.address;
         storage.ptr(nested.compare)->ops(operands)[0].reg = input;
         storage.ptr(plain.defRef)->ops(operands)[1].reg   = input;
         storage.moveBefore(entry, body);
 
         MicroInstrOperand init[3] = {};
-        init[0].reg      = accumulator;
-        init[1].opBits   = MicroOpBits::B64;
+        init[0].reg               = accumulator;
+        init[1].opBits            = MicroOpBits::B64;
         storage.insertDerivedBefore(operands, body, MicroInstrOpcode::LoadRegImm, init);
         MicroInstrOperand label[1] = {};
-        label[0].valueU64 = context.builder->createLabel().get();
+        label[0].valueU64          = context.builder->createLabel().get();
         storage.insertDerivedBefore(operands, body, MicroInstrOpcode::Label, label);
         expandNestedRecursion(context, nested, accumulator, nextArgument);
 
@@ -284,9 +284,9 @@ namespace
         storage.erase(nested.sumCopy);
 
         insertNestedGuard(context, tail.opRef, nested.compare, n, nested.continueCondition, label[0].valueU64);
-        auto* add = storage.ptr(tail.opRef)->ops(operands);
-        add[0].reg = n;
-        add[1].reg = accumulator;
+        auto* add                                             = storage.ptr(tail.opRef)->ops(operands);
+        add[0].reg                                            = n;
+        add[1].reg                                            = accumulator;
         storage.ptr(tail.returnCopyRef)->ops(operands)[1].reg = n;
     }
 }
@@ -510,7 +510,7 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
             return Result::Continue;
     }
 
-    const MicroInstrRef bodyRef = storage.findNextInstructionRef(firstRef);
+    const MicroInstrRef            bodyRef = storage.findNextInstructionRef(firstRef);
     std::optional<NestedRecursion> nested;
     if (accumulateOp == MicroOp::Add && accumulateBits == MicroOpBits::B64 && params.size() == 1 &&
         recursive.size() == 1 && plain.size() == 1 && !context.builder->backendBuildCfg().debugInfo)
@@ -533,7 +533,7 @@ Result MicroAccumulateRecursionPass::run(MicroPassContext& context)
         return Result::Continue;
     }
 
-    const uint64_t      loopId      = context.builder->createLabel().get();
+    const uint64_t loopId = context.builder->createLabel().get();
     {
         MicroInstrOperand init[3] = {};
         init[0].reg               = accumulator;

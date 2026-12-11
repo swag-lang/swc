@@ -636,16 +636,16 @@ namespace
             {
                 const ConsumerCopy&              consumer = forward.consumers.front();
                 std::array<MicroInstrOperand, 5> addOps   = {};
-                addOps[0].reg                            = consumer.dst;
-                addOps[1].reg                            = carried;
-                addOps[2].reg                            = forward.producerValue;
-                addOps[3].opBits                         = forward.bits;
-                addOps[4].microOp                        = MicroOp::FloatAdd;
-                MicroInstr* add = storage.ptr(consumer.addRef);
-                add->op          = MicroInstrOpcode::OpBinaryRegRegReg;
-                add->opsRef      = operands.append(addOps);
-                add->numOperands = static_cast<uint8_t>(addOps.size());
-                updateAfter      = consumer.addRef;
+                addOps[0].reg                             = consumer.dst;
+                addOps[1].reg                             = carried;
+                addOps[2].reg                             = forward.producerValue;
+                addOps[3].opBits                          = forward.bits;
+                addOps[4].microOp                         = MicroOp::FloatAdd;
+                MicroInstr* add                           = storage.ptr(consumer.addRef);
+                add->op                                   = MicroInstrOpcode::OpBinaryRegRegReg;
+                add->opsRef                               = operands.append(addOps);
+                add->numOperands                          = static_cast<uint8_t>(addOps.size());
+                updateAfter                               = consumer.addRef;
             }
             else
             {

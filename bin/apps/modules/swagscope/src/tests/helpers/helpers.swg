@@ -37,7 +37,7 @@ func isolatedScopeFixture(name: string, loc: Swag.SourceCodeLocation = #callerlo
     let folder = Testing.tempFilePath("scope-fixture-", "")
     expect Directory.create(folder)
 
-    let bytes  = expect File.readAllBytes(scopeTestFixturePath(name, loc))
+    let bytes    = expect File.readAllBytes(scopeTestFixturePath(name, loc))
     let fileName = asName.count == 0 ? name : asName
     let result   = Path.combine(folder, Path.fileName(fileName) orelse fileName)
     discard expect File.writeAllBytes(result, bytes.toSlice())

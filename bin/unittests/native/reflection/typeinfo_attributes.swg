@@ -129,12 +129,14 @@ func secondParameterType(function: *const Swag.TypeInfoFunc)->maybe *const Swag.
 
     var foundParamAttribute = false
     let parameters = unwrap REFLECTED_FUNCTION_INFO.parameters
-    let first = parameters[0].toValue()
-    let second = parameters[1].toValue()
+    let first      = parameters[0].toValue()
+    let second     = parameters[1].toValue()
     Swag.require(first.name == "first")
     Swag.require(first.pointedType == s32)
     Swag.require(first.attributes.count == parameters[0].attributes.count)
-    Swag.require(second.name == "second" and second.pointedType == bool and second.attributes.count == parameters[1].attributes.count)
+    Swag.require(second.name == "second" and
+                 second.pointedType == bool and
+                 second.attributes.count == parameters[1].attributes.count)
     for attribute in parameters[0].attributes
     {
         if attribute.type != #typeof(ParamReflectionAttr)
@@ -210,7 +212,9 @@ func secondParameterType(function: *const Swag.TypeInfoFunc)->maybe *const Swag.
     {
         let reflected = enumValue.toValue(REFLECTED_ENUM_INFO)
         Swag.require(reflected.pointedType == #typeof(ReflectedEnum))
-        Swag.require(reflected.name == enumValue.name and reflected.value == enumValue.value and reflected.crc == enumValue.crc)
+        Swag.require(reflected.name == enumValue.name and
+                     reflected.value == enumValue.value and
+                     reflected.crc == enumValue.crc)
 
         for enumValueAttribute in enumValue.attributes
         {

@@ -44,9 +44,9 @@ func getTestFixturePath(fileName: string, loc = #callerlocation)->String
 {
     let extension = Path.extension(fileName) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot = Path.combine(testSourceRoot(loc), "fixtures")
+    let fixtureRoot   = Path.combine(testSourceRoot(loc), "fixtures")
     let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
-    let path = Path.combine(extensionRoot, fileName)
+    let path          = Path.combine(extensionRoot, fileName)
     Swag.require(File.exists(path))
     return path
 }

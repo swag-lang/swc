@@ -87,9 +87,8 @@ private func captureXlsxFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.F
 
     var host: HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Xlsx.viewerPlugin(), ref host.root, fileName,
-                                services: {reportFailureDiagnostic: ref captureXlsxFailureDiagnostic})
-    let view = assume cast(*Xlsx.Panel, result.view)
+    var result = openTestViewer(Xlsx.viewerPlugin(), ref host.root, fileName, services: {reportFailureDiagnostic: ref captureXlsxFailureDiagnostic})
+    let view   = assume cast(*Xlsx.Panel, result.view)
     var failure: XlsxFailureCapture
     view.userData = ref failure
     completeViewerBackgroundLoad(ref host, ref view.load)

@@ -190,3 +190,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   thread that changes it and the renderer, and the extract cost grows with the number of changed
   objects, not the scene size.
 - Related: std.prism.009, std.prism.014
+
+### std.prism.016 — Honor glTF samplers
+
+- Evidence: the importer reads no `samplers` entry, and every texture is sampled with the
+  device's default repeat wrap and linear filtering. The Khronos `TextureSettingsTest` fixture
+  (`src/tests/datas/khronos/TextureSettingsTest.glb`) shows red crosses on its "texture clamp" and
+  "texture mirror" rows in Swag Scope, where conforming viewers show green checks.
+- Next: import each texture's sampler (wrap S and T, minification and magnification filters) into
+  the scene, create device textures or sampler objects with those modes, and add a rendered
+  assertion over the fixture's check column.
+- Done when: every row of `TextureSettingsTest` shows a green check in the model viewer.
+- Related: std.prism.013
+
+### std.prism.017 — Flip face winding under a mirroring transform
+
+- Evidence: a node whose world transform has a negative determinant keeps counter-clockwise
+  front faces, so back-face culling removes the faces that face the viewer. The Khronos
+  `NegativeScaleTest` fixture (`src/tests/datas/khronos/NegativeScaleTest.glb`) shows red crosses
+  on its "scale -1.0" row in Swag Scope, where conforming viewers show green checks.
+- Next: compute the determinant sign of each drawn node's world matrix and select clockwise front
+  faces for mirrored nodes, then assert the fixture's check cells in a rendered test.
+- Done when: every check cell of `NegativeScaleTest` is green in the model viewer, for single-sided
+  and double-sided materials.
+- Related: std.prism.013

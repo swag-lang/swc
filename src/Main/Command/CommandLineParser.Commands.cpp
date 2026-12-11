@@ -282,6 +282,9 @@ void CommandLineParser::registerCommands()
     add(HelpOptionGroup::Development, "all", "--dev-stress-lazy-body", nullptr,
         &cmdLine_->devStressLazyBody,
         "Delay the declaration walk at the end of every lazily analyzed function body, so a competing lazy run starts inside the window the walk has to respect");
+    add(HelpOptionGroup::Development, "all", "--dev-include-rendezvous", nullptr,
+        &cmdLine_->devIncludeRendezvous,
+        "Hold the first '<count>' '#include' calls of each module until they have all arrived, then keep each one inside the dependency registration for a moment, so that registrations the lock does not keep apart fail the race check; the count is capped at the worker count, and each held call needs its own job");
 #endif
 
 #if SWC_HAS_UNITTEST

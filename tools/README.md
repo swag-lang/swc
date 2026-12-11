@@ -226,6 +226,10 @@ apps and reference. `compiler` selects only the compiler suites and workspace fi
 The command builders are shared with `tool.py` and the Windows batch entry points.
 The sandbox workspace fixture runs in JIT; the dynamic-library consumer first builds its shared
 fixture and receives its absolute path. Script fixtures use assertions and the process exit status.
+`include-witness.py` generates a module whose six workers record `#include` dependencies at the
+same time, then checks the artifact manifest and that editing an included file rebuilds it. A
+development compiler also gets `--dev-include-rendezvous 6`, which makes those workers enter the
+registration together, so a registration without its lock fails the compiler's race check.
 
 The launcher stages this checkout's sources, runtime, fixtures and compilers in a new external
 folder. It isolates caches with `TMPDIR`.

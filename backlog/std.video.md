@@ -48,7 +48,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   forward runs and measure the threads doing decode work.
 - Done when: serial Main10 decode costs at most four-thirds of FFmpeg on identical output and
   fixtures, with exact conformance and reference planes.
-- Related: std.video.001, std.video.009, compiler.codegen.005, compiler.codegen.019
+- Related: std.video.001, std.video.009, compiler.codegen.005
 
 ### std.video.006 — Interlaced H.264 is not decoded
 

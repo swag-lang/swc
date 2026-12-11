@@ -154,6 +154,18 @@ Some redistributions are documented closer to the files they cover:
 - Origin: <https://github.com/iOrange/bcdec>
 - Used by: partition and fix-up tables shared by the BC6H and BC7 decoders, and BC6H endpoint layout tables in Pixel.
 
+## Basis Universal
+
+- Licence: Apache-2.0
+- Copyright: Copyright (C) 2019-2026 Binomial LLC. All Rights Reserved.
+- Origin: <https://github.com/BinomialLLC/basis_universal>
+- Used by: the BasisLZ (ETC1S) bit stream, Huffman table, codebook and slice decoders in
+  `std/modules/pixel/src/image/decode/basisu/`.
+
+"Basis Universal" is a trademark of Binomial LLC. The decoders are a port of the Basis Universal
+transcoder, distributed under the Apache License, Version 2.0, whose text is in
+`std/modules/pixel/src/image/decode/basisu/APACHE-LICENSE.txt`.
+
 ## MPEG-4 Part 2 normative tables
 
 - Licence: MIT

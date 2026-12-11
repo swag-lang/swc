@@ -194,3 +194,19 @@ the fixture SHA-256 is `869cd7e9159f8e4526195fa5508b3f563a72b79f6e502ba6b1f51a78
 Its independent ImageMagick/LibTIFF raster is bottom-up RGB8 and has CRC64
 `12727689610835356241`. ImageMagick and LibTIFF are used only for fixture and
 oracle generation, not as runtime dependencies.
+
+### BasisLZ (ETC1S) KTX2 textures
+
+`ktx2/flighthelmet-<material>-basecolor.ktx2` keep the 64x64-and-smaller mip levels of the five
+ETC1S base color textures of the Khronos
+[FlightHelmet glTF-KTX-BasisU](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet/glTF-KTX-BasisU)
+sample, for the materials `glassplastic`, `leatherparts`, `lenses`, `metalparts` and
+`rubberwood`. The level data and the BasisLZ codebooks are copied byte for byte; only the KTX2
+header, the level index and the image descriptors of the dropped levels were rewritten.
+`png/flighthelmet-<material>-basecolor.png` are the matching source PNGs of the sample's `glTF`
+folder, reduced to 64x64 with a box filter. FlightHelmet is CC0-1.0 (Gary Hsu, 2018).
+
+`ktx2/ktxsoftware-alpha-simple-basislz.ktx2` is `tests/resources/ktx2/alpha_simple_blze.ktx2` of
+[KTX-Software](https://github.com/KhronosGroup/KTX-Software), unmodified, and
+`png/ktxsoftware-alpha-simple.png` is its source `tests/resources/input/png/alpha_simple.png`.
+They are Apache-2.0, Copyright The Khronos Group Inc.

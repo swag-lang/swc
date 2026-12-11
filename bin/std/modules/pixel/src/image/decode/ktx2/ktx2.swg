@@ -1,9 +1,9 @@
 //! Format: Khronos Texture 2 decoder.
 //! Supported: All mip levels, array layers, cube faces, and depth slices of Vulkan RGB(A), grayscale, 16-bit and float formats;
-//!            BC1 through BC7 blocks; and optional per-level Zstandard or ZLIB supercompression.
+//!            BC1 through BC7 blocks; BasisLZ (ETC1S) textures; and optional per-level Zstandard or ZLIB supercompression.
 //!            BC block extraction supports uncompressed, Zstandard, or ZLIB levels, BC1 RGB/RGBA
 //!            variants, sRGB format labels, and DFD alpha association metadata.
-//! Not supported: BasisLZ, ETC/ASTC, or signed/depth pixel formats.
+//! Not supported: UASTC, ETC/ASTC, or signed/depth pixel formats.
 //! Role: This file validates KTX2 indices and decodes individual texture subresources.
 //
 #global namespace Ktx2
@@ -180,7 +180,7 @@ impl Decoder
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
 
-        if compression != 0 and compression != 2 and compression != 3
+        if compression > 3
         {
             fail UnsupportedFormatError{"unsupported KTX2 supercompression scheme"}
         }
@@ -253,6 +253,12 @@ impl Decoder
             {
                 fail InvalidFormatError{"KTX2 key/value padding exceeds its section"}
             }
+        }
+
+        // BasisLZ carries ETC1S codebooks in the global data, so its images decode apart.
+        if compression == 1
+        {
+            return try Basisu.decodeKtx2(buffer, options, levelIndex, imageIndex, sourceTopDown)
         }
 
         var format = PixelFormat.RGBA8

@@ -309,6 +309,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   graph (std.core.064) whose priority comes from screen coverage and distance. Stream texture mips
   from the smallest up and mesh levels of detail from the coarsest up, within a GPU memory budget
   that evicts what is least visible. Show the scene as soon as its coarsest data is resident.
+- Decoders: Pixel decodes BasisLZ (ETC1S) KTX2 textures to RGBA8, alpha slices included
+  (`pixel/src/image/decode/basisu/`). The five ETC1S textures of FlightHelmet reach 34.9 to
+  38.7 dB PSNR against their source PNGs at 2048x2048, and a 2048x2048 texture decodes in about
+  19 ms (220 Mpixel/s, one thread, Linux release, file read included). The global codebooks are
+  decoded again for each image read; cache them per file when mip streaming needs it.
+  Remaining: ETC1S and UASTC to BC7 transcoding, UASTC decoding (another agent), and Draco.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.

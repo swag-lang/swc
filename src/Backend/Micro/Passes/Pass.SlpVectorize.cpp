@@ -1086,13 +1086,17 @@ namespace
         // tuple.ids[i], or K_INVALID_ID when the tuple cannot be vectorized.
         uint32_t build(const TupleKey& tuple, uint32_t depth)
         {
+            const uint64_t  tupleHash = tuple.hash();
+            const uint32_t* memoReg   = plan_->tupleRegs.find(tuple, tupleHash);
+            // Reusing the exact tuple needs no recursive work and adds no plan instructions.
+            const bool depthStopped = depth > maxTreeDepth_ && !memoReg;
             if (stats_)
             {
                 if (stats_->activePass)
                     ++stats_->activePass->treeCalls;
-                stats_->observeBudget("slp-tree-depth", depth, maxTreeDepth_, depth > maxTreeDepth_);
+                stats_->observeBudget("slp-tree-depth", depth, maxTreeDepth_, depthStopped);
             }
-            if (depth > maxTreeDepth_)
+            if (depthStopped)
                 return K_INVALID_ID;
             const size_t planInstructions = plan_->totalInstrs();
             if (stats_)
@@ -1100,8 +1104,7 @@ namespace
             if (planInstructions > maxPlanInstructions_)
                 return K_INVALID_ID;
 
-            const uint64_t tupleHash = tuple.hash();
-            if (const uint32_t* memoReg = plan_->tupleRegs.find(tuple, tupleHash))
+            if (memoReg)
             {
                 if (stats_ && stats_->activePass)
                     ++stats_->activePass->treeMemoHits;

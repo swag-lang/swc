@@ -125,6 +125,49 @@ SWC_TEST_BEGIN(SlpVectorize_ProfilesDepthRejectionsAndFailedTreeWork)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(SlpVectorize_ReusesExactTupleBeyondTreeDepth)
+{
+    MicroBuilder             builder(ctx);
+    X64Encoder               encoder(ctx);
+    Runtime::BuildCfgBackend config{};
+    config.optimLevel                           = Runtime::BuildCfgBackendOptimLevel::O2;
+    config.vectorize                            = true;
+    config.optimizer.vectorization.maxTreeDepth = 1;
+    builder.setBackendBuildCfg(config);
+
+    // In x + sqrt(x), the left side builds the load tuple at depth one. The
+    // right side can use that same register at depth two without building it again.
+    const MicroReg sp = encoder.stackPointerReg();
+    for (uint32_t lane = 0; lane < 4; ++lane)
+    {
+        const MicroReg value = MicroReg::virtualFloatReg(lane + 1);
+        const MicroReg root  = MicroReg::virtualFloatReg(lane + 5);
+        builder.emitLoadRegMem(value, sp, 0x40 + lane * 4, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(root, value, MicroOp::FloatSqrt, MicroOpBits::B32);
+        builder.emitOpBinaryRegReg(value, root, MicroOp::FloatAdd, MicroOpBits::B32);
+        builder.emitLoadMemReg(sp, 0x80 + lane * 4, value, MicroOpBits::B32);
+    }
+    builder.emitRet();
+
+    MicroSlpVectorizePass       slp;
+    MicroPassManager            manager;
+    MicroOptimizerFunctionStats profile;
+    MicroPassContext            passContext;
+    manager.addStartPass(slp);
+    passContext.optimizerStats = &profile;
+    SWC_RESULT(builder.runPasses(manager, &encoder, passContext));
+
+    const auto& pass  = profile.passes.front();
+    const auto  depth = std::ranges::find(profile.budgets, "slp-tree-depth", &MicroOptimizerBudgetStats::name);
+    if (depth == profile.budgets.end() || depth->minLimit != 1 || depth->peakWork != 2 || depth->stopped ||
+        pass.treeMemoHits != 1 || pass.failedSeeds)
+        return Result::Error;
+    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadVecRegMem) != 1 ||
+        Backend::Unittest::countOpcode(builder, MicroInstrOpcode::StoreVecMemReg) != 1)
+        return Result::Error;
+}
+SWC_TEST_END()
+
 // Variant 6 puts an atomic exchange between the two stores: another thread may observe the
 // first one before it, so the second never moves above it.
 SWC_TEST_BEGIN(SlpVectorize_ZeroStoresKeepObservableBoundaries)

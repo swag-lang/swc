@@ -639,9 +639,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
 - Next: use the per-function and sweep details proposed in compiler.optimization.178 to measure
   late useful rewrites and SLP rejection reasons. Count retained instructions and failed
-  exploration separately. Evaluate cached tuple reuse before depth rejection and measure
-  selected policies on a quiet machine, keeping convergence guards, optional work, output growth
-  and pressure independent.
+  exploration separately. Measure selected policies on a quiet machine, keeping convergence
+  guards, optional work, output growth and pressure independent.
   keeping convergence guards, optional work, output growth and pressure independent.
 - Done when: representative paired campaigns identify repeatable Pareto improvements, the chosen
   defaults preserve the relevant code/semantic boundaries, and any O3 policy increases useful work

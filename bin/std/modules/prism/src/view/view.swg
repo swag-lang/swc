@@ -227,7 +227,11 @@ private impl View
                 {
                     if request.width != width or request.height != height
                     {
+                        // Forget the old target first: a failed creation must not leave it named.
                         device.destroyTarget(target)
+                        target = {}
+                        width  = 0
+                        height = 0
                         target = try device.createTarget({width: request.width, height: request.height, samples: 4})
                         width  = request.width
                         height = request.height

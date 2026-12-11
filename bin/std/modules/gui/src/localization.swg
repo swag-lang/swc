@@ -273,9 +273,9 @@ private struct StringTable
     data: maybe *void            // The live table the fields of which are retargeted.
     file: String                 // Base name of the per-language resource.
 
-    // Decoded translation values. The table fields are views into these heap strings,
-    // so the pool is only released after the table was reset to its reference values.
-    pool: Array!{*String}
+    // The loaded translation. The table fields view the text it keeps, so it is only
+    // replaced after the table was reset to its reference values.
+    translation: File.TweakFile
 }
 
 private struct LocalizationState
@@ -478,7 +478,8 @@ private func applyTableLanguage(table: *StringTable, resources: *const Resources
     }
 
     let bytes = try resources.load(resName.toString())
-    try parseStringsContent(table.type, cast(string, bytes.toSlice()), cast([*] u8, unwrap table.data), ref table.pool)
+    table.translation.registerFolder(table.type, unwrap table.data)
+    try table.translation.parse(cast(string, bytes.toSlice()))
 }
 
 // Decodes `content` against the string table type `T` without touching any live table.
@@ -496,15 +497,33 @@ func validateStrings(type: typeinfo, content: string, requireComplete = false) f
 {
     Swag.assert(Reflection.isStruct(type), "a string table must be a struct of 'string' fields")
 
-    var seen: Array!{string}
-    try parseStringsContent(type, content, seen: requireComplete ? ref seen : null)
-    if requireComplete
+    // The content is decoded onto a scratch table that nothing else sees.
+    let structType = assume cast(*const Swag.TypeInfoStruct, type)
+    let size       = cast(u64, structType.sizeof)
+    let scratch    = Memory.alloc(size)
+    Memory.clear(scratch, size)
+    resetFields(structType, scratch)
+    defer
     {
-        let structType = assume cast(*const Swag.TypeInfoStruct, type)
-        for field in structType.fields where field.pointedType() == string and not seen.contains(field.name())
+        if structType.opDrop != null
         {
-            fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name(), type.name))}
+            structType.opDrop(scratch)
         }
+
+        Memory.free(scratch, size)
+    }
+
+    var tweak: File.TweakFile
+    tweak.registerFolder(type, scratch)
+    try tweak.parse(content)
+    if not requireComplete
+    {
+        return
+    }
+
+    for field in structType.fields where Reflection.isString(field.pointedType()) and not tweak.assigned.contains(cast([*] u8, scratch) + field.offset)
+    {
+        fail SyntaxError{Errors.mkString(Format.toString("missing string key [[%]] in the translation for [[%]]", field.name(), type.name))}
     }
 }
 
@@ -519,14 +538,19 @@ internal func registerDefaultStrings(bundle: *Resources.Bundle)
 // Returns the resource name of the `tag` translation of the table stored in `file`.
 private func langResourceName(tag: string, file: String)->String => Format.toString("lang/%/%.tweak", tag, file.toString())
 
-// Restores the declared reference strings of a table, then releases its translations.
+// Restores the declared reference strings of a table, then releases its translation.
 //
-// The fields point into the pool, so the reset comes first and the pool is only
-// released once no field can reference it anymore.
+// The fields view the text of the translation, so the reset comes first and the
+// translation is only released once no field can reference it anymore.
 private func resetTable(table: *StringTable)
 {
-    let structType = assume cast(*const Swag.TypeInfoStruct, table.type)
-    let data       = unwrap table.data
+    resetFields(assume cast(*const Swag.TypeInfoStruct, table.type), unwrap table.data)
+    table.translation = {}
+}
+
+// Drops the fields of the table at `data`, then restores their declared values.
+private func resetFields(structType: *const Swag.TypeInfoStruct, data: *void)
+{
     if structType.opDrop != null
     {
         structType.opDrop(data)
@@ -539,80 +563,6 @@ private func resetTable(table: *StringTable)
     else
     {
         Memory.clear(data, cast(u64, structType.sizeof))
-    }
-
-    for entry in table.pool
-    {
-        Memory.delete(entry)
-    }
-
-    table.pool.clear()
-}
-
-// Decodes one language file onto a string table.
-//
-// A line is `key value`, where `key` is a field name of the table and the value runs
-// to the end of the line, leading blanks excluded. A value starting with `"` decodes
-// as a quoted literal, which allows leading blanks and `\t`/`\n` escapes. A line
-// starting with `#` is a comment; there are no inline comments, since prose owns the
-// rest of the line. With a pool, decoded values are copied there and the table fields
-// are pointed at them; without one, the content is only validated.
-private func parseStringsContent(type: typeinfo, content: string, data: maybe [*] u8 = null, pool: maybe *Array!{*String} = null, seen: maybe *Array!{string} = null) fail
-{
-    let lines = Tokenize.splitLines(content)
-    for oneit, idx in lines
-    {
-        var one = Tokenize.eatSpaces(oneit)
-        if one.count == 0
-        {
-            continue
-        }
-
-        if one[0] == '#'
-        {
-            continue
-        }
-
-        var id = ""
-        catch { id = try StrConv.parseIdentifier(one) } { fail SyntaxError{"invalid string key", line: idx + 1} }
-
-        let field = Reflection.findField(type, id)
-        if not field
-        {
-            fail SyntaxError{Errors.mkString(Format.toString("string key [[%]] not found in [[%]]", id, type.name)), line: idx + 1}
-        }
-
-        let safeField = field
-        if safeField.pointedType() != string
-        {
-            fail SyntaxError{Errors.mkString(Format.toString("string key [[%]] does not target a [[string]] field", id)), line: idx + 1}
-        }
-
-        one = Tokenize.eatCount(one, id.count)
-        one = Tokenize.eatSpaces(one)
-
-        var value: String
-        if one.count and one[0] == '"'
-        {
-            discard try StrConv.parseString(ref value, one)
-        }
-        else
-        {
-            value = one
-        }
-
-        seen?.add(id)
-        if pool == null
-        {
-            continue
-        }
-
-        // The table field becomes a view into a heap string the pool keeps alive; the
-        // string never moves, so the view survives pool growth.
-        let owned = Memory.new!{String}()
-        deref owned = value
-        pool.add(owned)
-        deref cast(*string, (unwrap data + safeField.offset)) = owned.toString()
     }
 }
 

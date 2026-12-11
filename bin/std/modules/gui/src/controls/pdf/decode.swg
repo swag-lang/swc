@@ -1228,6 +1228,207 @@ private struct Type3Glyph
     stencil: maybe *const Type3Stencil
 }
 
+private struct Type3Bitmap
+{
+    path:     LinePathList
+    accepted: bool
+}
+
+private func readType3BitmapNumbers(content: *PdfParser, values: [..] f32, op: string)->bool
+{
+    for index in values.count
+    {
+        content.skip()
+        let bytes = content.bytes
+        if content.pos >= bytes.count
+        {
+            return false
+        }
+
+        let c     = bytes[content.pos]
+        var digit = content.pos + (c == '+' or c == '-' ? 1 : 0)
+        if digit < bytes.count and bytes[digit] == '.'
+        {
+            digit += 1
+        }
+
+        if digit >= bytes.count or not isDigit(bytes[digit])
+        {
+            return false
+        }
+
+        let value = parseContentNumber(content)
+        if not Math.isFinite(value) or
+           (content.pos < bytes.count and not isDelimiter(bytes[content.pos]))
+        {
+            return false
+        }
+
+        values[index] = value
+    }
+
+    return content.consumeWord(op)
+}
+
+// Turns the one-bit coverage into glyph-space spans. The existing stencil cache can then
+// place and color the shape without decoding a new image on every use of the glyph.
+private func outlineType3Bitmap(image: *const Image, matrix: Transform2)->Type3Bitmap
+{
+    const SpanLimit = 1024_u64
+    var result: #returntype
+    for row in cast(u64, image.height)
+    {
+        let y      = cast(s32, row)
+        let top    = cast(f32, image.height - y)
+        let bottom = top - 1
+        var start  = -1_s32
+        for column in cast(u64, image.width) + 1
+        {
+            let x = cast(s32, column)
+            if x < image.width and image.pixelColor(x, y).a
+            {
+                if start < 0
+                {
+                    start = x
+                }
+
+                continue
+            }
+
+            if start < 0
+            {
+                continue
+            }
+
+            if result.path.count() == SpanLimit
+            {
+                return {}
+            }
+
+            let left  = cast(f32, start)
+            let right = cast(f32, x)
+            let span  = result.path.newPath()
+            span.start(left, bottom)
+            span.lineTo(right, bottom)
+            span.lineTo(right, top)
+            span.lineTo(left, top)
+            span.close()
+            start = -1
+        }
+    }
+
+    if result.path.count()
+    {
+        // Adjacent spans share integer edges here. Merge those edges before applying the
+        // fractional glyph scale, so the painter antialiases only the bitmap's perimeter.
+        result.path.flatten()
+        result.path.clean()
+        var placement = Transform2{1 / cast(f32, image.width), 0, 0, 1 / cast(f32, image.height), 0, 0}
+        placement.multiply(matrix)
+        result.path.transform(placement)
+    }
+
+    result.accepted = true
+    return #move result
+}
+
+// TeX printer fonts can express a glyph as one inline bitmap under a graphics-state wrapper.
+// Validate the entire program before accepting it as a stencil in the current fill color.
+private func type3BitmapOutline(program: [..] const u8)->Type3Bitmap fail
+{
+    const MaxSide = 128_s64
+    var content = PdfParser{bytes: program}
+    var metrics, matrix: [6] f32
+    if not readType3BitmapNumbers(ref content, metrics, "d1") or
+       metrics[1] != 0 or
+       metrics[2] > metrics[4] or
+       metrics[3] > metrics[5] or
+       not content.consumeWord("q") or
+       not readType3BitmapNumbers(ref content, matrix, "cm") or
+       not content.consumeWord("BI")
+    {
+        return {}
+    }
+
+    var mask: PdfParser
+    let id = try readInlineImageDictionary(ref mask, ref content)
+    for key, value in mask.nodes[id].entries
+    {
+        if mask.nodes[value].kind == .Reference
+        {
+            return {}
+        }
+
+        switch key.toString()
+        {
+        case "Width", "Height", "ImageMask", "BitsPerComponent", "Decode": break
+        default: return {}
+        }
+    }
+
+    let width  = mask.integer(mask.dict(id, "Width"))
+    let height = mask.integer(mask.dict(id, "Height"))
+    let depth  = mask.dict(id, "BitsPerComponent")
+    if width <= 0 or
+       height <= 0 or
+       width > MaxSide or
+       height > MaxSide or
+       not mask.boolean(mask.dict(id, "ImageMask")) or
+       (depth != InvalidNode and mask.integer(depth) != 1) or
+       content.pos >= program.count or
+       not isWhite(program[content.pos])
+    {
+        return {}
+    }
+
+    let decode = mask.dict(id, "Decode")
+    if decode != InvalidNode
+    {
+        let range = mask.nodes[decode].values
+        if mask.nodes[decode].kind != .Array or range.count != 2
+        {
+            return {}
+        }
+
+        let first  = mask.number(range[0], Swag.F64.NaN)
+        let second = mask.number(range[1], Swag.F64.NaN)
+        if not ((first == 0 and second == 1) or (first == 1 and second == 0))
+        {
+            return {}
+        }
+    }
+
+    let start = content.pos + 1
+    let count = cast(u64, ((width + 7) / 8) * height)
+    let end   = start + count
+    if end >= program.count or not isWhite(program[end])
+    {
+        return {}
+    }
+
+    content.pos = end
+    if not content.consumeWord("EI") or not content.consumeWord("Q")
+    {
+        return {}
+    }
+
+    content.skip()
+    if content.pos != program.count
+    {
+        return {}
+    }
+
+    mask.nodes[id].stream = program[start until end]
+    let decoded = try decodeImage(ref mask, id, InvalidNode, Color.fromArgb(Argb.White))
+    if let image = decoded.value()
+    {
+        let transform = Transform2{matrix[0], matrix[1], matrix[2], matrix[3], matrix[4], matrix[5]}
+        return outlineType3Bitmap(image, transform)
+    }
+
+    return {}
+}
+
 // Parses each stencil once. The cache owns glyph-space geometry and the page owns each mark.
 private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
 {
@@ -1275,29 +1476,37 @@ private func type3Glyph(parser: *PdfParser, id: u32)->Type3Glyph
 
     // Remember a refusal as well: a broken glyph may appear in many text runs.
     parser.type3StencilIndex[id] = InvalidNode
-    if kind != .Stencil
-    {
-        return {}
-    }
-
-    // The path parser normally converts PDF's bottom-left coordinates to page coordinates.
-    // A zero-height sink and a flipped Y axis let it retain the authored glyph coordinates.
-    var geometry: Page
-    var glyphState = GraphicsState{ctm: Transform2{1, 0, 0, -1, 0, 0}}
-    var outcome:  Swag.Error
-    catch { try parseContent(parser, ref geometry, InvalidNode, program, .Complete, ref glyphState) } into outcome
-    if not outcome.isEmpty()
-    {
-        return {}
-    }
-
     var stencil: Type3Stencil
     var path:    LinePathList
-    if geometry.items.count
+    if kind == .Stencil
     {
-        let item = geometry.itemAt(0)
-        path = #move item.path
-        stencil.evenOdd = item.evenOddFill
+        // A zero-height sink and a flipped Y axis let the normal path parser keep authored
+        // glyph coordinates rather than converting PDF's bottom-left origin to page coordinates.
+        var geometry: Page
+        var glyphState = GraphicsState{ctm: Transform2{1, 0, 0, -1, 0, 0}}
+        var outcome:  Swag.Error
+        catch { try parseContent(parser, ref geometry, InvalidNode, program, .Complete, ref glyphState) } into outcome
+        if not outcome.isEmpty()
+        {
+            return {}
+        }
+
+        if geometry.items.count
+        {
+            let item = geometry.itemAt(0)
+            path = #move item.path
+            stencil.evenOdd = item.evenOddFill
+        }
+    }
+    else
+    {
+        var bitmap = catch type3BitmapOutline(program) { return {} }
+        if not bitmap.accepted
+        {
+            return {}
+        }
+
+        path = #move bitmap.path
     }
 
     stencil.bytes  = path.memoryUsage()
@@ -1894,27 +2103,9 @@ private struct InlineJpegCache
     image: ImageReference
 }
 
-// Reads one `BI ... ID ... EI` inline image and paints it.
-//
-// The dictionary is rebuilt inside the document parser so a named color space still
-// resolves through the page resources, and so the image decoder sees one representation.
-private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, cache: *InlineJpegCache, depth: u32, decode: PageDecode) fail
+// Rebuilds the abbreviated inline dictionary in the parser that will decode the image.
+private func readInlineImageDictionary(parser: *PdfParser, content: *PdfParser)->u32 fail
 {
-    let entry = content.pos
-    let bytes = cache.bytes
-    if bytes.count and bytes.count <= content.bytes.count - entry
-    {
-        let end = entry + bytes.count
-        if (end == content.bytes.count or isDelimiter(content.bytes[end])) and
-           not Memory.compare(content.bytes.buffer + entry, bytes.buffer, bytes.count)
-        {
-            content.pos = end
-            var image = cache.image
-            appendDecodedImageItem(parser, page, state, #move image, depth)
-            return
-        }
-    }
-
     var node: Node
     node.kind = .Dictionary
     var imported: HashTable!{u32, u32}
@@ -1942,6 +2133,29 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
         node.entries[key] = parser.importNode(content, value, ref imported)
     }
 
+    return parser.addNode(#move node)
+}
+
+// Reads one `BI ... ID ... EI` inline image and paints it.
+private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *Page, resourcesId: u32, state: *const GraphicsState, cache: *InlineJpegCache, depth: u32, decode: PageDecode) fail
+{
+    let entry = content.pos
+    let bytes = cache.bytes
+    if bytes.count and bytes.count <= content.bytes.count - entry
+    {
+        let end = entry + bytes.count
+        if (end == content.bytes.count or isDelimiter(content.bytes[end])) and
+           not Memory.compare(content.bytes.buffer + entry, bytes.buffer, bytes.count)
+        {
+            content.pos = end
+            var image = cache.image
+            appendDecodedImageItem(parser, page, state, #move image, depth)
+            return
+        }
+    }
+
+    let imageId = try readInlineImageDictionary(parser, content)
+
     // Exactly one whitespace byte separates ID from the samples.
     if content.pos < content.bytes.count and isWhite(content.bytes[content.pos])
     {
@@ -1950,8 +2164,7 @@ private func appendInlineImage(parser: *PdfParser, content: *PdfParser, page: *P
 
     let start = content.pos
 
-    let imageId = parser.addNode(#move node)
-    var length  = parser.integer(parser.dict(imageId, "Length"), -1)
+    var length = parser.integer(parser.dict(imageId, "Length"), -1)
     if length < 0 and not parser.hasStreamFilters(imageId)
     {
         // Unfiltered samples have a length the dictionary already implies.

@@ -89,7 +89,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   18-instruction inner cell are unchanged. Timings on this host did not resolve a difference.
 - Next: trace why the query and dictionary bases still reload at the outer row boundary.
   The query base is stored once per pair and reloaded on 994,213 nonfirst row entries.
-  Prove the relevant frame identities and lifetimes before forwarding those loads.
+  Prove the relevant frame identities and lifetimes before forwarding those loads. Hoisting
+  the dictionary byte base manually removes 2.23M data references and 16 bytes of frame,
+  but loop-entry padding raises instruction count by 0.42M. Check layout on the paired
+  function before widening the nested-loop profitability rule.
 - Done when: outer-region accesses are eliminated or attributed to unavoidable carry
   initialization/lifetime costs while preserving any confirmed inner-loop gain.
 
@@ -106,7 +109,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   This reduces the inner cell from 18 to 15 instructions and two row reads to one. The
   complete workload falls from 224.4M to 201.2M executed instructions and from 50.8M to
   44.7M data references, with checksum 67441. Carrying the word adds 16 bytes of frame
-  and introduces a reload of the dictionary offset at subsequent row entries.
+  and introduces a reload of the dictionary offset at subsequent row entries. A separate
+  exact before/after Linux Release build of all 4,125 video functions emitted the same
+  `video.so`, including the four H.264 functions below.
 - Next: reconcile the post-allocation object model with the shared proof without
   losing byte-range precision, including stable frame-derived pointer offsets
   and moving-SP paths, then use disjoint spaces in forwarding and value

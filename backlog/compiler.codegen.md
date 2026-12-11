@@ -170,9 +170,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: for CRC-32 inputs of 1,024–2,047 bytes, the existing resident fold now keeps the
   four ZMM states across each run. Its loop goes from 37 to 15 instructions per 256-byte group.
   The measured sizes take 8–18% less median CPU time and 1,088 paired checksums match.
-- Next: prototype a gated dword masked load and store across Swag modules. Start with indirect
-  64-byte storage using the current language alignment, and qualify loads, spills and masks
-  before exposing a typed feature or selecting a foreign convention.
+- Evidence: a 16-byte-aligned, 64-byte aggregate crosses Swag modules by direct and indirect
+  calls in native and JIT ELF output. The native run with AVX-512 masked passes using four
+  128-bit copies. A separate guarded encoder proof passes every dword mask, overlap and both
+  guard-page edges with a private ZMM and opmask.
+- Next: select a measured consumer for the guarded leaf. Keep ordinary copies, default
+  initialization, spills and cross-module calls on the baseline until typed residency has
+  explicit feature and lifetime rules.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
@@ -345,8 +349,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   frame accesses, and its body shrinks by 17 bytes. All 80 regexp cases pass in each mode.
   CABAC, CAVLC and HEVC match byte for byte with one and four workers, and the linked codec
   controls retain their instruction sequences.
-- Next: inspect the three remaining latch reloads and the loop-carried position stores.
-  Renaming a short tag-arm temporary may leave the class pointer intact on the common path.
+- Next: inspect the three remaining latch reloads and the loop-carried position stores. A
+  tag-arm rename removed 9.87 million instructions and direct frame accesses in the matched
+  scan. The default placement moved the latch across a second fetch window. Native timings
+  changed direction with the 64-byte alignment phase and overlapped the A/A variation,
+  so require a reproducible gain before retaining the rename.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.

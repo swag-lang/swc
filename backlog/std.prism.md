@@ -174,6 +174,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   copy per command list.
 - Done when: recording a scene of 100 000 draws scales with the number of workers, and the
   submitted result is identical to single-threaded recording.
+- Evidence: recording now runs per pass in parallel jobs (`RenderGraph.execute`), but the device
+  translates the lists of one submission on the submitting thread, one `VkCommandBuffer` per list
+  from one command pool per queue. After the encoder stopped writing a descriptor set per draw
+  (std.prism.029), `submit` is 119 ms median on NodePerformanceTest against 14 ms of recording.
+- Next: translate the lists of a submission in parallel jobs of the task graph, each into its own
+  command buffer from a command pool per worker. The device state the encoder mutates must first
+  become per job: transient memory and descriptor pools per worker, and the resource state record
+  updated by explicit barriers in list order before or after the parallel part.
 - Related: std.prism.009, std.prism.012, std.prism.015
 
 ### std.prism.015 — Render from an extracted render world
@@ -286,6 +294,73 @@ modern engine that the first slice must not prevent; they are not part of that s
   of the corpus imports: Avocado, ABeautifulGame and CarConcept in their Draco variants score
   within 0.0015 FLIP of their plain variants, with the same triangle counts (import 175, 1055
   and 341 ms against 118, 1481 and 79 ms, the latter two with KTX2 textures).
+- Evidence: whole-corpus run on Vulkan under the reference's lighting, 2026-12-11, Linux sandbox
+  without a GPU (Prism on lavapipe, the reference on SwiftShader), 1280x720, 10 frames.
+  `prismbench` bakes the pinned Cannon_Exterior panorama through `View.setEnvironment` with the
+  Sample Viewer's defaults, intensity 1, PBR Neutral, exposure 1, no headlight, shadows off (the
+  Sample Viewer draws none), the scene's KHR_lights_punctual lights, and the clips the viewer
+  selects posed at time zero. Environment orientation was tested explicitly: with the reference
+  rendered at 0 and 90 degrees, Prism matches at 0 and -90 (MetalRoughSpheres FLIP 0.0084 and
+  0.0087, DamagedHelmet 0.0092 and 0.0089) and every other quarter turn scores 0.027 to 0.045. The
+  equirectangular mappings agree; the Sample Viewer turns the lookup direction by its angle and
+  Prism turns the environment, so `run.py` passes the opposite angle. Parity first held on six
+  conformance scenes (FLIP 0.0055 to 0.0112, OrientationTest IoU 0.9986) before the whole run.
+  The benchmark now derives Prism's coverage, like the reference's, from a frame over black and
+  one over white, so glass that shows the background counts as uncovered in both
+  (GlassHurricaneCandleHolder IoU 0.71 to 0.98), and adds a covered FLIP, the mean over the pixels
+  either frame covers. Every scene renders; a pass under the validation layer (`--validation`)
+  reported nothing. Reports, images and `results.json`, outside the repository:
+  `/tmp/claude-0/s/183536819959/scratchpad/agentQ/baseline-2026-12-11/` (the validation pass
+  beside it in `validation-2026-12-11/`); judge a change with `run.py compare` against its
+  `results.json` on the same machine.
+
+  | Tier | Scenes | Rendered | FLIP | Covered FLIP | SSIM | PSNR dB | IoU | Import ms | First frame ms | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | conformance | 21 | 21 | 0.0091 | 0.066 | 0.9943 | 40.4 | 0.995 | 6.7 | 191 | 31.2 |
+  | assets | 12 | 12 | 0.0077 | 0.086 | 0.9934 | 42.0 | 0.996 | 139.8 | 284 | 45.8 |
+  | animation | 8 | 8 | 0.0131 | 0.184 | 0.9932 | 36.5 | 0.994 | 7.9 | 136 | 25.2 |
+  | materials | 25 | 25 | 0.0096 | 0.091 | 0.9945 | 40.8 | 0.981 | 20.4 | 339 | 90.5 |
+  | lighting | 5 | 5 | 0.0068 | 0.064 | 0.9969 | 39.5 | 0.995 | 2.0 | 156 | 65.4 |
+  | showcase | 9 | 9 | 0.0099 | 0.083 | 0.9919 | 40.5 | 0.996 | 142.5 | 1648 | 292.1 |
+  | streaming | 10 | 10 | 0.0092 | 0.127 | 0.9906 | 37.3 | 0.978 | 125.6 | 807 | 297.9 |
+  | all | 90 | 90 | 0.0094 | 0.094 | 0.9936 | 40.0 | 0.989 | 33.2 | 292 | 68.6 |
+
+  Against the first run (OpenGL, studio-like key light and hemisphere, rest pose), the mean FLIP
+  went from 0.051 to 0.0094 and the IoU from 0.921 to 0.989. Times include the read-back and
+  come from a machine shared with other agents: the same images measured an hour apart gave a
+  showcase first frame of 797 against 1648 ms, so rank times only within one run. The profile
+  lines give the GPU passes: on the scenes below the forward pass is 45 to 75 % of the GPU time
+  and the depth prepass 15 to 35 % (Sponza 413 and 105 ms of 561, DamagedHelmet 45 and 12 of 62,
+  CommercialRefrigerator 261 and 82 of 417 plus 26 transparent and 22 transmission copy).
+
+  The twenty worst scenes by FLIP, each looked at side by side with its FLIP map:
+
+  | Scene | FLIP | Covered | IoU | Cause, with the owner |
+  | --- | --- | --- | --- | --- |
+  | RiggedFigure | 0.0237 | 0.394 | 0.995 | Reference defect: the Sample Viewer 1.2.0 skips the model matrix for skinned positions but applies the mesh node's normal matrix to skinned normals, so normals turn twice under a rotated parent (the Z_UP node). With skin and animation stripped, the reference matches Prism (FLIP 0.0039); skinned, it does not (0.022) while Prism draws both alike. |
+  | SheenChair | 0.0233 | 0.266 | 0.995 | Sheen: Prism's fabric is more saturated and brighter, the reference's whiter and duller (std.prism.020). |
+  | CommercialRefrigerator | 0.0209 | 0.124 | 0.999 | Transmission through the door glass: the refracted bottles are blurred and offset differently (std.prism.020, 028). |
+  | MultiUVTest | 0.0190 | 0.085 | 0.999 | Diffuse image lighting: same image, a uniform shift of 1 to 3 codes on flat diffuse faces, SH irradiance against the viewer's Lambertian cube (std.prism.019). |
+  | BrainStem (and its Meshopt variant) | 0.0188 | 0.397 | 0.988 | Reference skinned-normal defect, as RiggedFigure (skinned mesh under a rotated node). |
+  | CesiumMan | 0.0188 | 0.389 | 0.992 | Reference skinned-normal defect, as RiggedFigure. Fox, whose skinned mesh has no rotated parent, scores 0.0033 (covered 0.079). |
+  | RecursiveSkeletons | 0.0164 | 0.053 | 0.997 | Was 0.0639: primitives without normals were shaded smooth; fixed in this run (flat normals, std.prism.019). The rest is edge aliasing on thin boxes. |
+  | DiffuseTransmissionPlant | 0.0139 | 0.162 | 0.989 | The two firefly point lights are animated but Prism's animation does not move light nodes: they stay at their rest positions (inside the pot) while the reference lights a leaf (std.prism.025, 022). |
+  | NodePerformanceTest | 0.0137 | 0.268 | 0.838 | Thousands of sub-pixel nodes: coverage and aliasing of tiny triangles under 4x MSAA, Prism's box resolve of HDR samples (std.prism.019). |
+  | CompareAnisotropy | 0.0135 | 0.134 | 0.998 | Anisotropic environment reflection at grazing angles: the rim of the second sphere (std.prism.020). |
+  | IridescenceLamp | 0.0135 | 0.114 | 0.996 | Was 0.0156 with IoU 0.86 before the matte coverage. Rest: glass bulb transmission and the iridescent base (std.prism.020). |
+  | TextureSettingsTest | 0.0133 | 0.074 | 0.999 | Every row passes; errors only on glyph edges: texture minification, Prism's 16x anisotropic filtering against SwiftShader's sampling. Not a defect. |
+  | ChronographWatch (KTX-BasisU, 0.0115 plain) | 0.0129 | 0.097 | 0.998 | The dial under the watch glass is brighter and crisper in Prism: transmission and Fresnel of the cover glass (std.prism.020, 028). |
+  | ToyCar | 0.0128 | 0.175 | 0.996 | Sheen of the red cloth, more saturated, as SheenChair (std.prism.020). |
+  | SheenWoodLeatherSofa | 0.0127 | 0.105 | 0.997 | Sheen fabrics, as SheenChair (std.prism.020). |
+  | VertexColorTest | 0.0126 | 0.071 | 0.998 | Every check passes; a slight hue shift on the blue panel and check-mark edges (std.prism.019 diffuse light, aliasing). |
+  | CompareSheen | 0.0122 | 0.117 | 0.998 | The sheen sphere's rim glow is weaker in Prism (std.prism.020). |
+  | PointLightIntensityTest | 0.0120 | 0.073 | 0.995 | Point light falloff and colors match; errors on the small unlit labels' text and frame edges (filtering, aliasing). |
+  | SpecularTest | 0.0120 | 0.072 | 0.990 | Specular spheres match closely; errors on label text and sphere edges (filtering, aliasing; std.prism.020 for the colored specular row). |
+
+  The skinned-normal defect of the reference inflates the animation tier's covered FLIP: three of
+  its eight scenes (and BrainStem's Meshopt variant) cannot match without copying the defect.
+  Either pin a Sample Viewer release that fixes it or render those scenes with the defect
+  documented; do not change Prism to match.
 - Evidence: the Sample Viewer has image-based lighting only, so it cannot judge global
   illumination. The manifest's `gi` entry adds fixtures that can: `sponza` reuses the pinned
   Sponza files under rigs the manifest owns (`noon` and `afternoon`, a 100000 lux punctual sun at
@@ -298,16 +373,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
   does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
   the conversion, the camera and the shadow maps.
-- Next: give Prism the rest of the reference's lighting so that shading differences measure
-  shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
-  a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
-  KHR_lights_punctual lights; the driver will then pass the same settings as the reference
-  (`-exposure` and `-tone-mapper` options once more than the defaults are compared). The camera needs nothing
-  more: the public fields of `OrbitCamera` carry the shared camera. Add Filament and Babylon.js
-  as further references. Add the large published environments that the sandbox cannot fetch
-  (Intel's Sponza with its curtains and ivy, Amazon Lumberyard Bistro, NVIDIA ORCA scenes,
-  McGuire's San Miguel) as an optional tier fetched on a workstation. Run the benchmark on
-  Windows on a real GPU and keep its reports.
+- Next: pin a Sample Viewer release without the skinned-normal defect, or mark the four affected
+  scenes in the manifest so their scores read as such. Compare frames at several animation times,
+  not only time zero, once the reference can be stepped the same way. Run the scenes with
+  punctual lights a second time with Prism's shadows on, as their own measure, since the reference
+  has none. Add Filament and Babylon.js as further references. Add the large published
+  environments that the sandbox cannot fetch (Intel's Sponza with its curtains and ivy, Amazon
+  Lumberyard Bistro, NVIDIA ORCA scenes, McGuire's San Miguel) as an optional tier fetched on a
+  workstation. Run the benchmark on Windows on a real GPU and keep its reports.
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
@@ -316,14 +389,14 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.019 — Shade like the reference glTF renderers
 
-- Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere,
-  and the Compare* conformance scenes looked flat next to their reference images. The
-  image-based lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an
-  equirectangular radiance image into a `Prism.Environment` through the device contract, with no
-  compute shader: a radiance cube with its mips, a GGX-prefiltered specular cube (the Sample
-  Viewer's defaults of 256 texels, 16-texel last level and 1024 samples), and the split-sum BRDF
-  table. `Prism.Environment.glslSource` holds the Sample Viewer's `getDiffuseLight`,
-  `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera multiple-scattering compensation.
+- Evidence: the forward shader lit a surface with one key light and a sky and ground hemisphere, and
+  the Compare* conformance scenes looked flat next to their reference images. The image-based
+  lighting it needs exists in `src/lighting/`: `Prism.EnvironmentBaker` turns an equirectangular
+  radiance image into a `Prism.Environment` through the device contract, with no compute shader: a
+  radiance cube with its mips, a GGX-prefiltered specular cube (the Sample Viewer's 256 texels and
+  16-texel last level), and the split-sum BRDF table. `Prism.Environment.glslSource` holds the
+  Sample Viewer's `getDiffuseLight`, `getIBLRadianceGGX` and `getIBLGGXFresnel` with Fdez-Aguera
+  multiple-scattering compensation.
 - Decision: diffuse light is nine spherical-harmonic coefficients (bands 0 to 2, convolved with
   the clamped cosine over pi) in a 9 by 1 float texture, not the Sample Viewer's Lambertian cube.
   Irradiance is low-frequency, so L2 harmonics keep its average error near one percent
@@ -366,12 +439,57 @@ modern engine that the first slice must not prevent; they are not part of that s
   `ambientOcclusion(Surface)` hands in a bent normal and visibility (the hook for a later GTAO
   pass); without it the material's occlusion texture is the visibility and the normal the bent
   normal.
-- Next: add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights (or a
-  custom resolve) so bright edges do not alias, which a box resolve of HDR values does. Extract
-  the sun of an HDR environment into a directional light instead of clamping radiance beyond the
-  16-bit float range, dering the harmonics, and cache baked environments on disk (KTX2 with float
-  cubes) so they are not baked on every load. Score the Compare* and assets tiers against the
-  Sample Viewer under its own environment once std.prism.018 can render it.
+- Evidence: benchmark of 2026-12-11 under the reference's lighting (std.prism.018): the
+  conformance tier scores a mean FLIP of 0.0091 (covered 0.066) and the assets tier 0.0077
+  (covered 0.086); the Compare* scenes score 0.0046 to 0.0136. Primitives without normals were
+  shaded with smoothed vertex normals where glTF requires flat ones: RecursiveSkeletons went from
+  FLIP 0.0639 to 0.0164 once the forward shader took the triangle's normal from the derivatives of
+  the world position (`ShaderKey.FlatNormalBit`, tested in `tests/cases/integration/materials.swg`).
+  Remaining, by scene: MultiUVTest 0.0190 and VertexColorTest 0.0126 show a uniform shift of 1 to
+  3 codes on flat diffuse faces, the L2 harmonics against the viewer's Lambertian cube;
+  NodePerformanceTest 0.0137 (IoU 0.84) is sub-pixel geometry, where the box resolve of HDR
+  samples weighs bright samples more than the reference's resolve of display values.
+- Decision: the specular cube is prefiltered by filtered importance sampling (Colbert and
+  Krivanek) whose samples read the radiance mip one level finer than their footprint, with 256
+  samples per texel on the sharpest filtered level and twice as many on each rougher one (the
+  studio takes 128). Reading the mip of the full footprint, as the Sample Viewer does with 1024
+  samples on every level, blurs the lobe by a bias that only falls as 1 / samples. Against the
+  converged integral (16384 samples), RMS error per level from roughness 0.25 to 1 on
+  Cannon_Exterior: 0.56/0.78/1.24/1.96% before, 0.54/0.42/0.36/0.33% now; studio
+  1.25/1.73/2.79/4.67/8.48% before, 1.20/0.96/0.79/0.68/0.61% now. Two levels finer is better
+  still on smooth panoramas (0.45% to 0.18% with 128 samples) but lets a small bright sun alias
+  between samples (8% to 37% on a synthetic 1.8-degree sun of radiance 2000, against 2% to 32%
+  before and 3% to 9% at one level finer). DamagedHelmet renders within 1/255 of the previous
+  bake under Cannon_Exterior and 6/255 under the studio (mean FLIP 0.0003 and 0.001).
+- Cost: baking on lavapipe (4 shared cores), each step submitted and waited for: Cannon_Exterior
+  (1024 by 512, 256-texel cubes) loads in 5 ms, uploads and draws its radiance cube with mips in
+  35 ms, prefilters its specular cube in 1.1 s (2.5 to 2.75 s with the former 1024 samples), its
+  sheen cube in 55 ms and its harmonics in 3 ms. Opening a `Prism.Renderer` costs the baker's
+  BRDF table (256 texels, 512 samples, about 200 ms) and the studio (generated in 2 ms, prefiltered
+  in 0.26 s, 0.6 s before), even when the caller sets another environment before the first frame.
+  On a GPU each of these is a few milliseconds; the numbers order the work, not its absolute cost.
+- Progress: `Prism.ToneMapper.Agx` adds AgX (Sobotka's base transform, Wrensch's polynomial fit
+  of its sigmoid, default look), with a Vulkan test that a gray ramp from -8 to +3 stops maps
+  monotonically and that colors match a CPU reference. `Prism.RenderSettings.autoExposure`
+  meters the scene: a compute pass builds a 64-bin histogram of log2 luminance over a half-size
+  copy of the scene color, a one-thread pass averages it between the 10th and 90th percentiles
+  (Unreal's histogram exposure), clamps the result to an EV100 range, applies the compensation
+  and adapts toward it exponentially in time; the output pass reads the exposure from a buffer,
+  so nothing goes back to the CPU. Off by default: manual exposure stays the reference. A Vulkan
+  test checks the stored EV100 against a CPU meter of the same histogram for a uniform and a
+  split image, within 0.001 EV.
+- Next: cache baked environments on disk in a versioned container (specular, sheen and radiance
+  cubes as 16-bit floats, harmonics), keyed by the hash of the image, the options, the device name
+  and the filter shader sources, written once after a bake and read on the renderer's thread so that
+  a known environment costs an upload; cache the BRDF table the same way (it depends only on its
+  options and shaders); bake the studio lazily, at the first frame that has no environment, so that
+  `Renderer.create` and a caller that sets its own environment never pay for it; apply the finer
+  footprint to the sheen cube. Resolve the scene color with
+  tone-mapped weights (or a custom resolve) so bright edges do not alias, which a box resolve of HDR
+  values does. Extract the sun of an HDR environment into a directional light instead of clamping
+  radiance beyond the 16-bit float range (which would also remove the sun aliasing above), and
+  dering the harmonics. Score the Compare* and assets tiers against the Sample Viewer under its own
+  environment once std.prism.018 can render it.
 - Done when: the Compare* scenes and the assets tier match the glTF Sample Viewer under the same
   environment within an agreed FLIP score.
 - Related: std.prism.018, std.prism.020, std.prism.023, std.prism.028
@@ -411,8 +529,25 @@ modern engine that the first slice must not prevent; they are not part of that s
   direction toward the light's center with its integrated irradiance, and anisotropic lobes the
   isotropic LTC of the geometric mean roughness. These approximations are documented in
   `material.glsl` (std.prism.022).
+- Evidence: benchmark of 2026-12-11 (std.prism.018), materials tier mean FLIP 0.0096 (covered
+  0.091), every scene rendered. Defects seen side by side with the reference, by scene and FLIP
+  (covered FLIP): sheen is too saturated and too dark at the rim, the reference's fabric whiter and
+  duller: SheenChair 0.0233 (0.266), ToyCar's cloth 0.0128 (0.175), SheenWoodLeatherSofa 0.0127
+  (0.105), CompareSheen 0.0122 (0.117); suspect the sheen albedo scaling (the viewer reads
+  `lut_sheen_E.png`) and the Charlie environment term. Anisotropic reflections differ at grazing
+  angles on CompareAnisotropy's second sphere, 0.0135 (0.134). Transmission: the dial under
+  ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
+  bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
+  the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Progress: emissive strengths above the display range glow through
+  `Prism.RenderSettings.bloom`: the downsample chain of Jimenez 2014 (13 taps, the Karis average
+  left out so the chain keeps the mean) and a tent upsample, in compute over storage buffers,
+  mixed into the scene color as `color * (1 - k) + bloom * k`, which conserves energy. A Vulkan
+  test lights an 8 by 8 square in a 64 by 64 frame and checks that the chain keeps its mean
+  within 0.1 percent over four levels and that the displayed total stays within 2 percent.
+  Emissive surfaces also light the scene as area lights (std.prism.031).
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
-  instead of the authored factor alone; bloom for emissive strengths above the display range.
+  instead of the authored factor alone.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
 
@@ -506,6 +641,12 @@ modern engine that the first slice must not prevent; they are not part of that s
   of a sun of 8 degrees measures 0.19 m from 10% to 90% against 0.20 m by geometry, and that of a
   sphere light of 30 cm through its cube views 0.16 m against 0.21 m (16 taps narrow it); point
   sources stay within a pixel.
+- Evidence: benchmark of 2026-12-11 (std.prism.018), the lighting tier with the scenes'
+  KHR_lights_punctual lights and Prism's shadows off, as the Sample Viewer draws none: mean FLIP
+  0.0068 (covered 0.064), DirectionalLight 0.0031, PlaysetLightTest 0.0035, LightsPunctualLamp
+  0.0073, LightVisibility 0.0079, PointLightIntensityTest 0.0120 with its falloff and colors
+  matching (its errors are on label text). DiffuseTransmissionPlant's animated firefly lights do
+  not move (std.prism.025). Shadows have no reference in this benchmark.
 - Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
   a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
   blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
@@ -551,6 +692,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   arcades and galleries, which see little of it. At night it is 2 to 23 % of the reference: the
   point light does not bounce. The response error of the indirect light from `noon` to
   `afternoon` is 1.000 in all five views: Prism's indirect light does not follow the sun at all.
+- Progress: `Prism.RenderMode.PathTraced` is the reference the approximations are judged
+  against, and emissive surfaces light the raster frame through reservoir resampling, both over
+  a traced copy of the scene (std.prism.031). The emissive triangle list, its power alias table
+  and the light sampling functions of `src/renderer/shaders/raytrace.glsl`
+  (`traceSampleEmissive`, `traceEmissivePdf`) are the hook through which irradiance probes add
+  the bounce light of emissive surfaces: a probe ray that ends on a surface samples them as the
+  emissive lighting pass does.
 - Next: start with ground-truth ambient occlusion and screen-space reflections over the HDR
   pipeline, then add dynamic diffuse global illumination from a grid of irradiance probes updated
   each frame (by ray tracing where the device has it, signed distance fields otherwise), and
@@ -586,8 +734,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   (`decode/basisu/uastc.bc7.swg`, a port of the reference transcoder): each of the 19 modes becomes
   the BC7 mode that keeps its weights, with p-bits picked per endpoint. Random blocks of every mode
   decode within 42 to 55 dB of the UASTC texels and the FlightHelmet normal crop within 53 dB; a
-  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
-  to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
+  2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 8 ms
+  to decode it to RGBA8 (a vector palette, exact in 16-bit lanes), with table-driven p-bit searches, indices packed as one word, and the
   fused rounding of the release build reproduced exactly so every configuration writes the same
   blocks. `DecodeOptions.transcodeTarget` also sends UASTC to ASTC 4x4
   (`uastc.astc.swg`: the coded endpoints, weights and partition seeds rewritten under each mode's
@@ -595,8 +743,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   extents), which decodes to exactly the UASTC texels for every mode and for the FlightHelmet
   crop, and to ETC2 RGB or RGBA (`uastc.etc2.swg`: ETC1 colors from the encoder's flip,
   intensity and bias hints, EAC alpha from its table hint), about 28 dB on that crop, 2 dB under a
-  search of every flip and intensity. The 2048x2048 random texture takes about 27 ms to ASTC
-  (153 Mtexel/s), 61 ms to ETC2 RGB and 75 ms to ETC2 RGBA, not yet optimized. `std/pixel` decodes
+  search of every flip and intensity. The 2048x2048 random texture takes about 11 ms to ASTC
+  (380 Mtexel/s), 14 ms to ETC2 RGB and 19 ms to ETC2 RGBA, with SIMD subblock sums, bias,
+  thresholds and selector ranks, a vector EAC search and the ASTC weights reversed as whole
+  words, writing the same bytes in every configuration. `std/pixel` decodes
   ASTC 4x4 LDR and ETC2 RGB/RGBA (ETC1, T, H, planar and EAC) blocks on the CPU, also read from
   KTX2 Vulkan formats 147/148, 151/152 and 157/158. ETC1S takes the same three targets:
   ETC2 RGB exactly (an ETC1 differential block with a zero delta), its alpha slice as EAC blocks
@@ -618,7 +768,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
   unless another decoder is registered. Missing: BC7, ASTC and ETC2 upload through the device
   contract.
-- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD. Speed up the meshopt attribute codec with the byte-shuffle group
+- Next: speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
@@ -657,6 +807,16 @@ modern engine that the first slice must not prevent; they are not part of that s
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
   half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
   about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Evidence: benchmark of 2026-12-11 (std.prism.018), each scene posed with the clips the Sample
+  Viewer selects at time zero: the animation tier scores a mean FLIP of 0.0131 with IoU 0.994
+  (0.692 at rest pose in the first run); Fox 0.0033, MorphStressTest 0.0046, InterpolationTest
+  0.0090, AnimatedMorphCube 0.0104. RiggedFigure 0.0237, BrainStem 0.0188 and CesiumMan 0.0188 differ by
+  a defect of the reference, not of Prism: the Sample Viewer turns skinned normals by the mesh
+  node's world transform a second time (std.prism.018). Defect: animation does not move the nodes
+  of punctual lights. DiffuseTransmissionPlant (FLIP 0.0139, covered 0.162) animates its two
+  firefly lights (nodes 3 and 14) from their rest positions near the pot to (0.096, 0.680, -0.041)
+  and (0.244, 0.493, 0.008) at time zero; Prism lights from the rest positions, and the leaf the
+  reference lights stays dark.
 - Next: measure the Animator on an idle machine and against the frame budget; move pose and
   palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
   per-instance ranges; skin with more than four influences; read `KHR_animation_pointer`; compare
@@ -874,6 +1034,14 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
   color into a mip chain, and transmissive surfaces sample it with roughness-based level of
   detail in the transparent pass, as the glTF Sample Viewer does.
+- Evidence: benchmark of 2026-12-11 (std.prism.018). Prism's coverage now comes, like the
+  reference's, from a frame over black and one over white, so the background seen through
+  transmissive surfaces counts as uncovered in both: GlassHurricaneCandleHolder went from FLIP
+  0.0140 and IoU 0.714 to 0.0100 and 0.982, IridescenceLamp from 0.0156 and 0.862 to 0.0135 and
+  0.996, CompareTransmission's IoU from 0.962 to 0.997. GlassVaseFlowers keeps an IoU of 0.62
+  with FLIP 0.0113: its glass covers about half of each pixel, where the half-coverage threshold of
+  the IoU is unstable. TransmissionRoughnessTest's roughest column is darker than the reference
+  (std.prism.020).
 - Next: depth prepass and transparent pass in the render graph, pass-independent material
   functions (std.prism.020), and the scene color copy for transmission.
 - Done when: the transparency and transmission scenes of the benchmark match the reference
@@ -960,6 +1128,27 @@ modern engine that the first slice must not prevent; they are not part of that s
   structure needs `nullDescriptor`; shaders must not read it.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
+- Evidence (encoding cost): on NodePerformanceTest (10 000 draws, 10 000 materials, one shadowed
+  light, 640x360, lavapipe) the `submit` job took 453 ms median per frame while recording the
+  passes took 14 ms. gdb samples of the submit thread sat in `vkAllocateDescriptorSets` (an `mmap`
+  per set on lavapipe) and in the allocations of `vkCmd*` calls: every draw of every pass
+  allocated and wrote a set-1 descriptor set (29 writes in the forward pass), and bound its
+  vertex buffer once per attribute and its index buffer again.
+- Outcome (encoding cost): set-1 uniform blocks are `UNIFORM_BUFFER_DYNAMIC`, so a set is written
+  only when a texture unit, the set layout or a block size changes, and a draw that only moves
+  its uniform data rebinds the same set with other offsets; the encoder records pipeline, vertex
+  buffer and index buffer binds only when they change. `VulkanDeviceStats` counts draws, binds
+  and set writes, and `tests/cases/integration/encoding.swg` checks that N draws of one material
+  write one set and bind each buffer once, and that four times the draws add no set write or bind.
+  `submit` on NodePerformanceTest went from 453 ms to 119 ms median (frame 2.86 s to 1.77 s),
+  Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
+  frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
+  `prismbench <scene> out.png 640 360 20`.
+- Remaining encoding cost: the forward pass still writes one set per material (10 000 per frame on
+  NodePerformanceTest), and every draw still binds set 1 for its `Draw` block. Both go when the
+  forward, prepass and shadow pipelines read their material record and transforms from storage
+  buffers of the tables by indices in push constants, and their maps through `prismTexture2D`
+  (the step named in Next below).
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,
   background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
   constants and the tables, then remove the name-bound blocks and samplers,
@@ -1013,3 +1202,71 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
   validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029
+
+### std.prism.031 — Trace the scene for a reference image and for emissive lights
+
+- Evidence: the raster frame had no reference to judge its lighting against, and emissive
+  surfaces glowed without lighting anything.
+- Decision: `Prism.RayScene` (`src/renderer/rayscene.swg`) is the traced copy of an uploaded
+  scene, in storage buffers: one hierarchy per primitive over its triangles in object space,
+  built at upload by a binned surface area heuristic (12 bins, leaves of at most 4 items, depth
+  40), and one over the instances of the world, rebuilt by `prepareFrame`. Shaders walk both in
+  software (`src/renderer/shaders/raytrace.glsl`), so the passes run on any device with compute.
+  The device contract now has acceleration structures and ray queries; `traceClosest` and
+  `traceAny` become ray queries over structures built from the same per-primitive and
+  per-instance tables once the shared ray tracing scene of the world lighting lands, and the
+  software walk stays for devices without them.
+- Decision: the light list holds every emissive triangle of the world in world space, chosen by
+  power (area times the luminance of its radiance, an average of its emissive map at the corners
+  and center) through a Vose alias table (`Prism.AliasTable`, `src/lighting/aliastable.swg`),
+  then uniformly in area. The environment is chosen through an alias table of its luminance times
+  the sine of the polar angle on a 128 by 64 grid. Both carry the probability of each entry, which
+  multiple importance sampling needs.
+- Progress: `Prism.RenderMode.PathTraced` runs a progressive unidirectional path tracer in
+  compute (`src/renderer/pathtracer.swg`): the metallic-roughness core with base color,
+  metallic-roughness, normal and emissive maps, alpha cutoff, unlit and the specular factor;
+  GGX sampled by its visible normals (Heitz 2018) or the cosine; next event estimation of
+  emissive triangles, the environment and punctual lights; the power heuristic between light and
+  BRDF sampling; Russian roulette after three bounces. The average restarts when a hash of the
+  camera, transforms, meshes, lights, environment and settings changes, or when a scene is
+  uploaded; exposure, tone mapping, bloom and metered exposure apply after it. On lavapipe under
+  the validation layer: a white Lambertian and a white mirror sphere vanish in a uniform
+  environment (means 0.5025 and 0.5023 against 0.5, every pixel within 10 sRGB codes); inside a
+  closed box whose walls emit 0.1 and reflect half, the image is 0.2002 against
+  `Le / (1 - albedo)` = 0.2; in a Cornell box the floor and ceiling turn red near the red wall
+  and green near the green one.
+- Progress: `Prism.RenderSettings.emissiveLights` lights the opaque surfaces of the raster frame
+  with the emissive triangles by spatiotemporal reservoir resampling (ReSTIR DI, Bitterli et al.
+  2020; `src/renderer/restir.swg`, `src/renderer/shaders/restir.comp`). A first dispatch traces
+  the surface of each pixel center, streams 8 candidates chosen by power through a reservoir whose
+  target is the unshadowed contribution in area measure, drops the chosen sample when a shadow
+  ray finds it hidden, and merges the reservoir of the reprojected pixel of the previous frame
+  when its surface agrees, its count capped at 20 times the candidates. A second dispatch merges
+  four neighbors within 16 pixels whose surface agrees, shades the chosen sample through a shadow
+  ray and writes the radiance and the distance of the surface. The forward pass adds it where the
+  distance agrees with the fragment's, so samples of edge pixels that see another surface get
+  none. Merges weight reservoirs by their counts: biased where neighbors see different lights,
+  with the visibility of each kept sample bounding that bias to the edges of soft shadows. A
+  Vulkan test compares an emissive panel over a floor with the path traced direct light: blocks
+  of 4 by 4 pixels within 7.7 percent of the brightest block (limit 8), means 0.1431 against
+  0.1459. Functional tests check the alias table against the weights, the hierarchy's coverage
+  and containment, and that the reservoir estimator and a count-weighted merge stay unbiased.
+- Cost: lavapipe at 640 by 360 on a loaded four-core sandbox, a Cornell box with a sphere of
+  65536 triangles, one frame after five: the raster frame takes 24 ms on the GPU (depth prepass
+  8.6, forward 13.0, output 1.6); with emissive lights the emissive lighting pass takes 60 to 74
+  ms and the CPU side of the frame (instance hierarchy, light list, alias table) under 0.1 ms;
+  bloom over six levels 3.7 ms, its half-size source 4.5 ms, metering 0.85 ms. One path per pixel
+  of four bounces takes 305 ms. Building the hierarchies of the scene adds about 20 ms to its
+  upload. On a CPU rasterizer these compare passes with each other, not with a GPU.
+- Next: trace through ray queries when the device has them; analytic lights through the same
+  reservoirs, so punctual, sun and area lights share the candidates and the shadow rays instead
+  of shadow maps where that wins; demodulate the albedo and run the shading of the raster
+  material functions on the kept sample, since the pass evaluates the metallic-roughness core
+  where the forward pass evaluates every extension; write the radiance into a storage texture
+  and denoise it; reservoirs for transparent surfaces, which take no emissive light today; draw the overlays over the traced image; trace skinned and morphed meshes in their
+  current pose instead of their rest pose, every texture coordinate set instead of the first,
+  and blended surfaces as blended rather than opaque.
+- Done when: the raster frame of the reference ladder (std.prism.018) stays within an agreed
+  FLIP score of the path traced image, and a scene with thousands of emissive triangles lights
+  at interactive frame times on a mid-range GPU.
+- Related: std.prism.019, std.prism.020, std.prism.022, std.prism.023, std.prism.029

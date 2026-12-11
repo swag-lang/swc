@@ -211,3 +211,42 @@ func requireClustersWithin(grid: *const LightGrid)
         }
     }
 }
+
+// Returns `count` floats of `buffer` from byte `offset`, copied through readback memory once
+// the GPU is idle. The buffer rests in the `AnyRead` state, as the render graph leaves it.
+func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u64)->Array!{f32}
+{
+    let size     = count * #sizeof(f32)
+    let readback = expect gpu.createBuffer(Prism.BufferDesc{size: size, usage: .CopyDest, memory: .Readback}, [])
+    defer gpu.destroyBuffer(readback)
+
+    var commands: Prism.CommandList
+    commands.declareExplicit()
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, .AnyRead, .CopySource))
+    commands.copyBuffer(buffer, offset, readback, 0, size)
+    commands.barrier(Prism.Barrier.ofBuffer(buffer, .CopySource, .AnyRead))
+    let lists: [1] *const Prism.CommandList = [ref commands]
+    expect gpu.wait(expect gpu.submit(Prism.SubmitDesc{lists: lists}))
+
+    expect gpu.invalidateBuffer(readback, 0, size)
+    let bytes = expect gpu.mapBuffer(readback)
+    var result: Array!{f32}
+    result.resize(count)
+    Memory.copy(ref result[0], bytes.buffer, size)
+    return result
+}
+
+// Returns the 8-bit sRGB code of the linear value `x`.
+func srgbCode(x: f32)->s32
+{
+    let clamped = Math.clamp(x, 0, 1)
+    let encoded = clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055
+    return cast(s32, encoded * 255 + 0.5)
+}
+
+// Returns the linear value of the 8-bit sRGB code `code`.
+func srgbValue(code: u8)->f32
+{
+    let encoded = cast(f32, code) / 255
+    return encoded <= 0.04045 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4)
+}

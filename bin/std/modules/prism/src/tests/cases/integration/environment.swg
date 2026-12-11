@@ -268,3 +268,154 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
     let smooth = texelAt(table, Size - 1, 0)
     Swag.require(Math.abs(smooth.x + smooth.y - 1) < 0.01 and smooth.y < 0.01)
 }
+
+// Returns the direction through point `uv` of cube face `face`, as `cubeDirection` of the filter
+// passes gives it.
+func cubeDirection(face: u32, u, v: f32)->Vector3
+{
+    switch face
+    {
+    case 0:
+        return Vector3{1, -v, -u}.normalized()
+    case 1:
+        return Vector3{-1, -v, u}.normalized()
+    case 2:
+        return Vector3{u, 1, v}.normalized()
+    case 3:
+        return Vector3{u, -1, -v}.normalized()
+    case 4:
+        return Vector3{u, -v, 1}.normalized()
+    }
+
+    return Vector3{-u, -v, -1}.normalized()
+}
+
+// The radiance of every texel of the first level of a cube, with its direction and solid angle.
+struct CubeTexels
+{
+    directions: Array!{Vector3}
+    radiance:   Array!{Vector3}
+    solidAngle: Array!{f32}
+}
+
+func readCubeTexels(gpu: Prism.IDevice, cube: Prism.CubeMap)->CubeTexels
+{
+    func areaElement(x, y: f32)->f32 => Math.atan2(x * y, Math.sqrt(x * x + y * y + 1))
+
+    var result: CubeTexels
+    let size = cast(s32, cube.size)
+    let step = 2 / cast(f32, size)
+    for face in 6
+    {
+        let image = expect gpu.readTexture({cube.texture, 0, face})
+        for row in size
+        {
+            for column in size
+            {
+                let x0    = cast(f32, column) * step - 1
+                let y0    = cast(f32, row) * step - 1
+                let texel = texelAt(image, column, row)
+                result.directions.add(cubeDirection(face, x0 + step / 2, y0 + step / 2))
+                result.radiance.add({texel.x, texel.y, texel.z})
+                result.solidAngle.add(areaElement(x0, y0) - areaElement(x0, y0 + step) - areaElement(x0 + step, y0) + areaElement(x0 + step, y0 + step))
+            }
+        }
+    }
+
+    return result
+}
+
+// Returns the radiance the GGX lobe of `roughness` around `n` reflects toward `n`, integrated over
+// every texel of `source`: the integral the specular filter estimates, the radiance weighted by
+// the distribution of the half vector and the cosine of the light.
+func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
+{
+    let a2 = roughness * roughness * roughness * roughness
+    var sum: Vector3
+    var weight: f32
+    for index in source.directions.count
+    {
+        let l  = source.directions[index]
+        let nl = n.dot(l)
+        if nl <= 0
+        {
+            continue
+        }
+
+        let nh = (n + l).normalized().dot(n)
+        let d  = nh * nh * (a2 - 1) + 1
+        let w  = a2 / (d * d) * nl * source.solidAngle[index]
+        sum += source.radiance[index] * w
+        weight += w
+    }
+
+    return sum * (1 / weight)
+}
+
+// The prefiltered specular cube matches the integral it estimates, computed over every texel of
+// the radiance cube, for an environment with a small bright sun: each rough level within 4% in
+// root mean square of the reference, and every texel within 15% of its luminance. The Sample
+// Viewer's 1024 samples read at the full footprint of a sample err by 5% and 12% in root mean
+// square on the two roughest levels.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    // A sky brighter overhead, a sun of radiance 40 about 7 degrees wide, a darker green ground.
+    let sun   = Vector3{0.5, 0.6, -0.62}.normalized()
+    let paint = func|sun|(u, v: f32)->Vector3
+    {
+        let theta = v * Math.ConstF32.Pi
+        let phi   = (u - 0.5) * Math.ConstF32.TwoPi
+        let d     = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
+        if d.dot(sun) > 0.9925
+        {
+            return {40, 38, 34}
+        }
+
+        return d.y > 0 ? Vector3{0.3, 0.45, 0.9} * (0.5 + d.y) : Vector3{0.15, 0.2, 0.05}
+    }
+
+    var baker       = expect EnvironmentBaker.create(gpu, {brdfTableSize: 4, brdfTableSamples: 4})
+    let environment = expect baker.bake(equirectImage(128, 64, paint), {cubeSize: 32, specularSize: 32, specularLowestSize: 4})
+    Swag.require(environment.specular.levels == 4)
+
+    let source = readCubeTexels(gpu, environment.radiance)
+    for level in 1 until environment.specular.levels
+    {
+        let size      = cast(s32, environment.specular.size >> level)
+        let roughness = cast(f32, level) / cast(f32, environment.specular.levels - 1)
+        var error, energy, worst: f64
+        for face in 6
+        {
+            let image = expect gpu.readTexture({environment.specular.texture, level, face})
+            for row in size
+            {
+                for column in size
+                {
+                    let u        = (cast(f32, column) + 0.5) / cast(f32, size) * 2 - 1
+                    let v        = (cast(f32, row) + 0.5) / cast(f32, size) * 2 - 1
+                    let expected = referenceSpecular(source, cubeDirection(face, u, v), roughness)
+                    let texel    = texelAt(image, column, row)
+                    let actual   = Vector3{texel.x, texel.y, texel.z}
+                    let delta    = actual - expected
+                    error  += delta.dot(delta)
+                    energy += expected.dot(expected)
+
+                    let luminance = Vector3{0.2126, 0.7152, 0.0722}
+                    worst = Math.max(worst, Math.abs(delta.dot(luminance)) / expected.dot(luminance))
+                }
+            }
+        }
+
+        let relative = Math.sqrt(error / energy)
+        if relative > 0.04 or worst > 0.15
+        {
+            Console.printf("specular level %: % in root mean square, % at worst\n", level, relative, worst)
+            Swag.require(false, "the specular cube differs from the integral it estimates")
+        }
+    }
+}

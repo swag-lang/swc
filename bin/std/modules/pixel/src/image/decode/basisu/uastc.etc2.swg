@@ -21,12 +21,9 @@ const HasEtc1Bias: [19] bool = [true, true, true, true, true, true, true, true, 
 const HasAlpha:    [19] bool = [false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true, true, true, false]
 
 // ETC1 intensity modifiers, from the most negative to the most positive.
-const Etc1Intensities: [32] s32 = [
+const Etc1Intensities: [32] s16 = [
     -8, -2, 2, 8, -17, -5, 5, 17, -29, -9, 9, 29, -42, -13, 13, 42,
     -60, -18, 18, 60, -80, -24, 24, 80, -106, -33, 33, 106, -183, -47, 47, 183]
-
-// ETC1 selector bits of a modifier counted from the brightest: +large, +small, -small, -large.
-const Etc1SelectorOfRank: [4] u32 = [1, 0, 2, 3]
 
 // Selector bytes of a solid block for each of its four selector hints.
 const SolidEtc1Selectors: [4] u32 = [0xFFFF_FFFF, 0x0000_FFFF, 0, 0xFFFF_0000]
@@ -50,110 +47,164 @@ struct EtcHints
     red, green, blue:     u32     // Solid blocks: the stored base color.
 }
 
-// Reads the ETC hints of a block checked with [[isValidBlock]].
-#[Swag.Safety(.Overflow, false)]
+// Reads the ETC hints of a block checked with [[isValidBlock]]. They all lie in its first 64 bits.
+#[Swag.Inline]
 func readEtcHints(block: [*] const u8, mode: u32)->EtcHints
 {
-    let low  = deref cast(*const u64, block)
-    let high = deref cast(*const u64, block + 8)
-    var bit  = cast(u32, ModeCodeBits[mode])
+    let low = deref cast(*const u64, block)
     var result: #returntype
-
-    #[Swag.Inline]
-    func take(low, high: u64, bit: *u32, count: u32)->u32
-    {
-        let value = cast(u32, bitsAt(low, high, deref bit, count))
-        deref bit += count
-        return value
-    }
-
     if mode == SolidMode
     {
-        bit += 32
-        result.differential = take(low, high, ref bit, 1) != 0
-        result.intensity0   = take(low, high, ref bit, 3)
-        result.selector     = take(low, high, ref bit, 2)
-        result.red          = take(low, high, ref bit, 5)
-        result.green        = take(low, high, ref bit, 5)
-        result.blue         = take(low, high, ref bit, 5)
+        // The hints follow the 32-bit color.
+        let hints = cast(u32, low >> (ModeCodeBits[mode] + 32))
+        result.differential = (hints & 1) != 0
+        result.intensity0   = (hints >> 1) & 7
+        result.selector     = (hints >> 4) & 3
+        result.red          = (hints >> 6) & 31
+        result.green        = (hints >> 11) & 31
+        result.blue         = (hints >> 16) & 31
         return result
     }
 
-    bit += 1
-    if HasBc1Hint1[mode]
-    {
-        bit += 1
-    }
-
-    result.flip         = take(low, high, ref bit, 1) != 0
-    result.differential = take(low, high, ref bit, 1) != 0
-    result.intensity0   = take(low, high, ref bit, 3)
-    result.intensity1   = take(low, high, ref bit, 3)
+    // The hints follow one or two BC1 hint bits.
+    let hints = cast(u32, low >> (ModeCodeBits[mode] + 1 + cast(u32, HasBc1Hint1[mode])))
+    result.flip         = (hints & 1) != 0
+    result.differential = ((hints >> 1) & 1) != 0
+    result.intensity0   = (hints >> 2) & 7
+    result.intensity1   = (hints >> 5) & 7
+    var next = 8_u32
     if HasEtc1Bias[mode]
     {
-        result.bias = take(low, high, ref bit, 5)
+        result.bias = (hints >> 8) & 31
+        next        = 13
     }
 
     if HasAlpha[mode]
     {
-        result.alpha = take(low, high, ref bit, 8)
+        result.alpha = (hints >> next) & 255
     }
 
     return result
 }
 
-// Moves a 4- or 5-bit subblock color component by the bias hint, keeping it in `0..limit`.
-func applyBias(value: s32, bias, limit, channel, subblock: u32)->s32
+// Returns the change the bias hint `bias` makes to one channel of one subblock.
+func biasDelta(bias, channel, subblock: u32)->s32
 {
-    var delta = 0_s32
     switch bias
     {
-    case 2:  delta = subblock == 0 and channel == 0 ? -1 : 0
-    case 5:  delta = subblock == 0 and channel == 1 ? -1 : 0
-    case 6:  delta = subblock == 0 and channel == 2 ? -1 : 0
-    case 7:  delta = subblock == 0 and channel == 0 ? 1 : 0
-    case 11: delta = subblock == 0 and channel == 1 ? 1 : 0
-    case 15: delta = subblock == 0 and channel == 2 ? 1 : 0
-    case 18: delta = subblock != 0 and channel == 0 ? -1 : 0
-    case 19: delta = subblock != 0 and channel == 1 ? -1 : 0
-    case 20: delta = subblock != 0 and channel == 2 ? -1 : 0
-    case 21: delta = subblock != 0 and channel == 0 ? 1 : 0
-    case 24: delta = subblock != 0 and channel == 1 ? 1 : 0
-    case 8:  delta = subblock != 0 and channel == 2 ? 1 : 0
-    case 10: delta = -2
-    case 27: delta = subblock != 0 ? 0 : -1
-    case 28: delta = subblock != 0 ? -1 : 1
-    case 29: delta = subblock != 0 ? 1 : 0
-    case 30: delta = subblock != 0 ? -1 : 0
-    case 31: delta = subblock != 0 ? 0 : 1
+    case 2:  return subblock == 0 and channel == 0 ? -1 : 0
+    case 5:  return subblock == 0 and channel == 1 ? -1 : 0
+    case 6:  return subblock == 0 and channel == 2 ? -1 : 0
+    case 7:  return subblock == 0 and channel == 0 ? 1 : 0
+    case 11: return subblock == 0 and channel == 1 ? 1 : 0
+    case 15: return subblock == 0 and channel == 2 ? 1 : 0
+    case 18: return subblock != 0 and channel == 0 ? -1 : 0
+    case 19: return subblock != 0 and channel == 1 ? -1 : 0
+    case 20: return subblock != 0 and channel == 2 ? -1 : 0
+    case 21: return subblock != 0 and channel == 0 ? 1 : 0
+    case 24: return subblock != 0 and channel == 1 ? 1 : 0
+    case 8:  return subblock != 0 and channel == 2 ? 1 : 0
+    case 10: return -2
+    case 27: return subblock != 0 ? 0 : -1
+    case 28: return subblock != 0 ? -1 : 1
+    case 29: return subblock != 0 ? 1 : 0
+    case 30: return subblock != 0 ? -1 : 0
+    case 31: return subblock != 0 ? 0 : 1
     default:
         let divisor = channel == 0 ? 1_u32 : (channel == 1 ? 3_u32 : 9_u32)
-        delta = cast(s32, (bias / divisor) % 3) - 1
+        return cast(s32, (bias / divisor) % 3) - 1
     }
-
-    let top = cast(s32, limit)
-    if value == 0
-    {
-        return delta == -2 ? 3 : delta + 1
-    }
-
-    if value == top
-    {
-        return value + delta - 1
-    }
-
-    let moved = value + delta
-    if moved < 0 or moved > top
-    {
-        return value - delta
-    }
-
-    return moved
 }
 
-// Whether texel (`x`, `y`) lies in the second subblock: the right half, or the bottom one when flipped.
+// Returns the [[biasDelta]] of every bias hint, subblock and channel, at
+// `(bias * 2 + subblock) * 4 + channel`, with a zero fourth lane.
+func biasDeltas()->[256] s32
+{
+    var result: [256] s32
+    for bias in 32
+    {
+        for subblock in 2
+        {
+            for channel in 3
+            {
+                result[(bias * 2 + subblock) * 4 + channel] = biasDelta(bias, channel, subblock)
+            }
+        }
+    }
+
+    return result
+}
+
+const Etc1BiasDeltas: [256] s32 = #run
+{
+    return biasDeltas()
+}
+
+// Moves the 4- or 5-bit subblock color components of `value` by `delta`, from
+// [[Etc1BiasDeltas]], keeping each in `0..top`.
 #[Swag.Inline]
-func inSecondSubblock(x, y: u32, flip: bool)->bool => flip ? y >= 2 : x >= 2
+func applyBias(value, delta, top: Simd.S32x4)->Simd.S32x4
+{
+    const Zero     = Simd.splat(0_s32)
+    const One      = Simd.splat(1_s32)
+    const MinusTwo = Simd.splat(-2_s32)
+    const Three    = Simd.splat(3_s32)
+
+    // A component at either end moves inward; inside, a move that would leave the range
+    // goes the other way.
+    let moved   = value + delta
+    let outside = (moved < Zero) | (moved > top)
+    var result  = Simd.select(outside, value - delta, moved)
+    result = Simd.select(value == top, moved - One, result)
+    return Simd.select(value == Zero, Simd.select(delta == MinusTwo, Three, delta + One), result)
+}
+
+// Returns the midpoints between the luminances of the four colors of each subblock, those of
+// the first subblock in the low lanes. `bases` holds the decoded base color of each subblock,
+// red, green and blue in lanes 0..2 and 4..6, and `modifiers` the four modifiers of each one.
+#[Swag.Inline]
+func subblockThresholds(bases, modifiers: Simd.S16x8)->[2] Simd.S32x4
+{
+    const Zero  = Simd.splat(0_s16)
+    const Limit = Simd.splat(255_s16)
+    let red   = Math.clamp(Simd.permute(bases, cast(Simd.U16x8, [0_u16, 0, 0, 0, 4, 4, 4, 4])) + modifiers, Zero, Limit)
+    let green = Math.clamp(Simd.permute(bases, cast(Simd.U16x8, [1_u16, 1, 1, 1, 5, 5, 5, 5])) + modifiers, Zero, Limit)
+    let blue  = Math.clamp(Simd.permute(bases, cast(Simd.U16x8, [2_u16, 2, 2, 2, 6, 6, 6, 6])) + modifiers, Zero, Limit)
+
+    // A luminance is at most 255 * 256, which fits 16-bit lanes; the midpoints need 32 bits.
+    const Next = cast(Simd.U32x4, [1_u32, 2, 3, 3])
+    let luma   = cast #bit(Simd.U16x8, red) * 54_u16 +
+                 cast #bit(Simd.U16x8, green) * 183_u16 +
+                 cast #bit(Simd.U16x8, blue) * 19_u16
+    let first  = cast #bit(Simd.S32x4, Simd.widenLow(luma))
+    let second = cast #bit(Simd.S32x4, Simd.widenHigh(luma))
+    return [first + Simd.permute(first, Next), second + Simd.permute(second, Next)]
+}
+
+// Byte order that turns 16 texel bytes stored row by row into column by column.
+const ColumnOrder = cast(Simd.U8x16, [0_u8, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15])
+
+// Returns one bit per texel of the four row masks, texel (`x`, `y`) at bit `x * 4 + y`, as ETC1
+// orders its selectors.
+#[Swag.Inline]
+func columnBits(row0, row1, row2, row3: Simd.U32x4)->u32
+{
+    let top    = Simd.packSigned(cast #bit(Simd.S32x4, row0), cast #bit(Simd.S32x4, row1))
+    let bottom = Simd.packSigned(cast #bit(Simd.S32x4, row2), cast #bit(Simd.S32x4, row3))
+    let bytes  = cast #bit(Simd.U8x16, Simd.packSigned(top, bottom))
+    return Simd.bitmask(Simd.shuffle(bytes, ColumnOrder))
+}
+
+// Returns twice the luminance of each RGBA8 texel of a row, at the scale of the ETC1 thresholds,
+// from its `left` and `right` texel pairs widened to 16-bit lanes.
+#[Swag.Inline]
+func rowLuma(left, right: Simd.U16x8)->Simd.S32x4
+{
+    const Weights = cast(Simd.S16x8, [108_s16, 366, 38, 0, 108, 366, 38, 0])
+    let first  = cast #bit(Simd.U32x4, Simd.mulAddPairs(cast #bit(Simd.S16x8, left), Weights))
+    let second = cast #bit(Simd.U32x4, Simd.mulAddPairs(cast #bit(Simd.S16x8, right), Weights))
+    return cast #bit(Simd.S32x4, Simd.deinterleaveEven(first, second) + Simd.deinterleaveOdd(first, second))
+}
 
 // Writes the 8-byte ETC1 block of `pixels`, 16 RGBA8 texels row by row, guided by `hints`.
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
@@ -182,97 +233,122 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
     let flip  = hints.flip
     let diff  = hints.differential
     let limit = diff ? 31_u32 : 15_u32
-    target[3] = cast(u8, cast(u32, flip) | (cast(u32, diff) << 1) | (hints.intensity0 << 5) | (hints.intensity1 << 2))
 
-    // Average each subblock at 4 or 5 bits, then apply the encoder's bias.
-    var sums: [6] u32
-    for i in 16
+    // Sum each subblock: every row widens its left and right texel pairs to 16-bit lanes, and a
+    // subblock gathers the left or right pairs of all rows, or both pairs of its two rows.
+    let row0   = Simd.load(pixels)
+    let row1   = Simd.load(pixels + 4)
+    let row2   = Simd.load(pixels + 8)
+    let row3   = Simd.load(pixels + 12)
+    let left0  = Simd.widenLow(cast #bit(Simd.U8x16, row0))
+    let left1  = Simd.widenLow(cast #bit(Simd.U8x16, row1))
+    let left2  = Simd.widenLow(cast #bit(Simd.U8x16, row2))
+    let left3  = Simd.widenLow(cast #bit(Simd.U8x16, row3))
+    let right0 = Simd.widenHigh(cast #bit(Simd.U8x16, row0))
+    let right1 = Simd.widenHigh(cast #bit(Simd.U8x16, row1))
+    let right2 = Simd.widenHigh(cast #bit(Simd.U8x16, row2))
+    let right3 = Simd.widenHigh(cast #bit(Simd.U8x16, row3))
+    var first  = left0 + left1 + left2 + left3
+    var second = right0 + right1 + right2 + right3
+    if flip
     {
-        let x      = cast(u32, i) & 3
-        let y      = cast(u32, i) >> 2
-        let offset = inSecondSubblock(x, y, flip) ? 3_u32 : 0
-        let texel  = pixels[i]
-        sums[offset]     += texel & 255
-        sums[offset + 1] += (texel >> 8) & 255
-        sums[offset + 2] += (texel >> 16) & 255
+        first  = left0 + right0 + left1 + right1
+        second = left2 + right2 + left3 + right3
     }
 
-    var colors: [6] s32
-    for subblock in 2
-    {
-        for c in 3
-        {
-            var value = cast(s32, (sums[subblock * 3 + c] * limit + 1020) / (8 * 255))
-            if HasEtc1Bias[mode]
-            {
-                value = applyBias(value, hints.bias, limit, c, subblock)
-            }
+    // Add the two texels of each pair: the first subblock lands in lanes 0..3, the second in 4..7,
+    // red first.
+    let firstHalves  = cast #bit(Simd.U64x2, first)
+    let secondHalves = cast #bit(Simd.U64x2, second)
+    let sums = cast #bit(Simd.U16x8, Simd.interleaveLow(firstHalves, secondHalves)) +
+               cast #bit(Simd.U16x8, Simd.interleaveHigh(firstHalves, secondHalves))
 
-            colors[subblock * 3 + c] = value
-        }
+    // Average each subblock at 4 or 5 bits, `(sum * limit + 1020) / (8 * 255)`, then apply the
+    // encoder's bias. Every step fits 16-bit lanes: the division is by 8, then by 255 through
+    // an exact reciprocal.
+    let top      = Simd.splat(cast(s32, limit))
+    let quotient = (sums * cast(u16, limit) + 1020_u16) >> 3
+    let averages = Simd.mulHigh(quotient, Simd.splat(32897_u16)) >> 7
+    var colors0  = cast #bit(Simd.S32x4, Simd.widenLow(averages))
+    var colors1  = cast #bit(Simd.S32x4, Simd.widenHigh(averages))
+    if HasEtc1Bias[mode]
+    {
+        let deltas = Etc1BiasDeltas.buffer + hints.bias * 8
+        colors0 = applyBias(colors0, Simd.load(deltas), top)
+        colors1 = applyBias(colors1, Simd.load(deltas + 4), top)
     }
 
     // The base colors as stored, and as each subblock decodes them.
-    var bases: [6] s32
-    for c in 3
+    var stored, base0, base1: Simd.S32x4
+    if diff
     {
-        if diff
-        {
-            let delta = Math.clamp(colors[3 + c] - colors[c], -4, 3)
-            target[c] = cast(u8, (colors[c] << 3) | (delta & 7))
-            let second = colors[c] + delta
-            bases[c]     = (colors[c] << 3) | (colors[c] >> 2)
-            bases[3 + c] = (second << 3) | (second >> 2)
-        }
-        else
-        {
-            target[c] = cast(u8, colors[3 + c] | (colors[c] << 4))
-            bases[c]     = colors[c] * 17
-            bases[3 + c] = colors[3 + c] * 17
-        }
+        let delta  = Math.clamp(colors1 - colors0, Simd.splat(-4_s32), Simd.splat(3_s32))
+        let second = colors0 + delta
+        stored = (colors0 << 3) | (delta & Simd.splat(7_s32))
+        base0  = (colors0 << 3) | (colors0 >> 2)
+        base1  = (second << 3) | (second >> 2)
     }
+    else
+    {
+        stored = colors1 | (colors0 << 4)
+        base0  = colors0 * Simd.splat(17_s32)
+        base1  = colors1 * Simd.splat(17_s32)
+    }
+
+    let storedWords = cast #bit(Simd.S16x8, Simd.packUnsigned(stored, stored))
+    Simd.storeLow4(target, Simd.packUnsigned(storedWords, storedWords))
+    target[3] = cast(u8, cast(u32, flip) | (cast(u32, diff) << 1) | (hints.intensity0 << 5) | (hints.intensity1 << 2))
 
     // Each texel takes the modifier its luminance falls closest to, by the midpoints between the
     // luminances of the subblock's four colors.
-    var thresholds: [6] u32
-    for subblock in 2
-    {
-        let table = (subblock == 0 ? hints.intensity0 : hints.intensity1) * 4
-        var luma: [4] u32
-        for i in 4
-        {
-            let modifier = Etc1Intensities[table + i]
-            let red      = cast(u32, Math.clamp(bases[subblock * 3] + modifier, 0, 255))
-            let green    = cast(u32, Math.clamp(bases[subblock * 3 + 1] + modifier, 0, 255))
-            let blue     = cast(u32, Math.clamp(bases[subblock * 3 + 2] + modifier, 0, 255))
-            luma[i] = red * 54 + green * 183 + blue * 19
-        }
+    let modifiers0 = cast([*] const u64, Etc1Intensities.buffer + hints.intensity0 * 4)[0]
+    let modifiers1 = cast([*] const u64, Etc1Intensities.buffer + hints.intensity1 * 4)[0]
+    let modifiers  = cast #bit(Simd.S16x8, cast(Simd.U64x2, [modifiers0, modifiers1]))
+    let thresholds  = subblockThresholds(Simd.packSigned(base0, base1), modifiers)
+    let thresholds0 = thresholds[0]
+    let thresholds1 = thresholds[1]
 
-        thresholds[subblock * 3]     = luma[0] + luma[1]
-        thresholds[subblock * 3 + 1] = luma[1] + luma[2]
-        thresholds[subblock * 3 + 2] = luma[2] + luma[3]
+    // The midpoints of the rows of each half: a row is split between the subblocks, or lies
+    // whole in one of them when flipped.
+    var top0    = Simd.permute2(thresholds0, thresholds1, cast(Simd.U32x4, [0_u32, 0, 4, 4]))
+    var top1    = Simd.permute2(thresholds0, thresholds1, cast(Simd.U32x4, [1_u32, 1, 5, 5]))
+    var top2    = Simd.permute2(thresholds0, thresholds1, cast(Simd.U32x4, [2_u32, 2, 6, 6]))
+    var bottom0 = top0
+    var bottom1 = top1
+    var bottom2 = top2
+    if flip
+    {
+        top0    = Simd.permute(thresholds0, cast(Simd.U32x4, [0_u32, 0, 0, 0]))
+        top1    = Simd.permute(thresholds0, cast(Simd.U32x4, [1_u32, 1, 1, 1]))
+        top2    = Simd.permute(thresholds0, cast(Simd.U32x4, [2_u32, 2, 2, 2]))
+        bottom0 = Simd.permute(thresholds1, cast(Simd.U32x4, [0_u32, 0, 0, 0]))
+        bottom1 = Simd.permute(thresholds1, cast(Simd.U32x4, [1_u32, 1, 1, 1]))
+        bottom2 = Simd.permute(thresholds1, cast(Simd.U32x4, [2_u32, 2, 2, 2]))
     }
 
-    var lsb, msb: u32
-    for i in 16
-    {
-        let x      = cast(u32, i) & 3
-        let y      = cast(u32, i) >> 2
-        let first  = inSecondSubblock(x, y, flip) ? 3_u32 : 0
-        let texel  = pixels[i]
-        let luma   = (texel & 255) * 108 + ((texel >> 8) & 255) * 366 + ((texel >> 16) & 255) * 38
-        let rank   = cast(u32, luma < thresholds[first]) + cast(u32, luma < thresholds[first + 1]) + cast(u32, luma < thresholds[first + 2])
-        let index  = Etc1SelectorOfRank[rank]
-        let bit    = x * 4 + y
-        lsb |= (index & 1) << bit
-        msb |= (index >> 1) << bit
-    }
+    // The midpoints increase with the modifiers, so the rank of a texel, the number of midpoints
+    // above its luminance, is told by three comparisons: rank 2 or 3 below the middle one, rank 3
+    // below the lowest and rank 0 at or above the highest. Selectors 1, 0, 2 and 3 by rank have
+    // their high bit at ranks 2 and 3, and their low bit at ranks 0 and 3.
+    let luma0 = rowLuma(left0, right0)
+    let luma1 = rowLuma(left1, right1)
+    let luma2 = rowLuma(left2, right2)
+    let luma3 = rowLuma(left3, right3)
+    let msb   = columnBits(luma0 < top1, luma1 < top1, luma2 < bottom1, luma3 < bottom1)
+    let lsb   = columnBits((luma0 < top0) | (luma0 >= top2),
+                           (luma1 < top0) | (luma1 >= top2),
+                           (luma2 < bottom0) | (luma2 >= bottom2),
+                           (luma3 < bottom0) | (luma3 >= bottom2))
 
     target[4] = cast(u8, msb >> 8)
     target[5] = cast(u8, msb & 255)
     target[6] = cast(u8, lsb >> 8)
     target[7] = cast(u8, lsb & 255)
 }
+
+// Weights that merge selector bytes in pairs, then pairs into groups of four, the first one highest.
+const EacPairWeights = cast(Simd.S8x16, [8_s8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1])
+const EacQuadWeights = cast(Simd.S16x8, [64_s16, 1, 64, 1, 64, 1, 64, 1])
 
 // Writes the 8-byte EAC alpha block of `pixels`, guided by the EAC hint of `hints`.
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
@@ -295,15 +371,16 @@ func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHint
         return
     }
 
-    var lowest  = 255_u32
-    var highest = 0_u32
-    for i in 16
-    {
-        let alpha = pixels[i] >> 24
-        lowest  = Math.min(lowest, alpha)
-        highest = Math.max(highest, alpha)
-    }
+    // The alphas column by column: texel `i` is at row `i & 3` and column `i >> 2`.
+    let alpha0 = cast #bit(Simd.S32x4, Simd.load(pixels) >> 24)
+    let alpha1 = cast #bit(Simd.S32x4, Simd.load(pixels + 4) >> 24)
+    let alpha2 = cast #bit(Simd.S32x4, Simd.load(pixels + 8) >> 24)
+    let alpha3 = cast #bit(Simd.S32x4, Simd.load(pixels + 12) >> 24)
+    let rows   = Simd.packUnsigned(Simd.packSigned(alpha0, alpha1), Simd.packSigned(alpha2, alpha3))
+    let alphas = Simd.shuffle(rows, ColumnOrder)
 
+    let lowest  = cast(u32, Simd.minimum(alphas))
+    let highest = cast(u32, Simd.maximum(alphas))
     if lowest == highest
     {
         flat(target, lowest)
@@ -323,26 +400,27 @@ func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHint
     target[0] = cast(u8, center)
     target[1] = cast(u8, (multiplier << 4) | table)
 
-    var values: [8] s32
+    // Each texel takes the nearest of the eight values, the lowest index on a tie: the distance
+    // and the index share one key, eight texels to a vector.
+    let first      = cast #bit(Simd.S16x8, Simd.widenLow(alphas))
+    let second     = cast #bit(Simd.S16x8, Simd.widenHigh(alphas))
+    var bestFirst  = Simd.splat(Swag.S16.Max)
+    var bestSecond = Simd.splat(Swag.S16.Max)
     for j in 8
     {
-        values[j] = Math.clamp(center + modifiers[j] * cast(s32, multiplier), 0, 255)
+        let value = Simd.splat(cast(s16, Math.clamp(center + modifiers[j] * cast(s32, multiplier), 0, 255)))
+        let index = Simd.splat(cast(s16, j))
+        bestFirst  = Math.min(bestFirst, (Math.abs(first - value) << 3) | index)
+        bestSecond = Math.min(bestSecond, (Math.abs(second - value) << 3) | index)
     }
 
-    var selectors = 0_u64
-    for i in 16
-    {
-        // Column by column: texel `i` is at row `i & 3` and column `i >> 2`.
-        let alpha = cast(s32, pixels[(i & 3) * 4 + (i >> 2)] >> 24)
-        var best  = Swag.U32.Max
-        for j in 8
-        {
-            best = Math.min(best, (cast(u32, Math.abs(values[j] - alpha)) << 3) | cast(u32, j))
-        }
-
-        selectors |= cast(u64, best & 7) << (45 - i * 3)
-    }
-
+    // Three selector bits per texel, the first texel highest: pairs of 6 bits, then groups of 12.
+    let indices   = Simd.packUnsigned(bestFirst & 7_s16, bestSecond & 7_s16)
+    let groups    = Simd.mulAddPairs(Simd.mulAddPairs(indices, EacPairWeights), EacQuadWeights)
+    let selectors = (cast(u64, groups[0]) << 36) |
+                    (cast(u64, groups[1]) << 24) |
+                    (cast(u64, groups[2]) << 12) |
+                    cast(u64, groups[3])
     for i in 6
     {
         target[2 + i] = cast #wrap(u8, selectors >> (40 - i * 8))

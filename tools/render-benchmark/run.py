@@ -7,6 +7,7 @@ import html
 import json
 import math
 from pathlib import Path
+import os
 import platform
 import shutil
 import statistics
@@ -27,7 +28,7 @@ import benchimage
 HERE = Path(__file__).parent
 MANIFEST = HERE / "scenes.json"
 REFERENCE_HARNESS = [HERE / "reference" / "render.cjs", HERE / "reference" / "page.html"]
-METRICS = ("flip", "ssim", "psnr", "iou")
+METRICS = ("flip", "flip_covered", "ssim", "psnr", "iou")
 TIMES = ("import_us", "first_frame_us", "frame_median_us")
 
 
@@ -419,19 +420,52 @@ def parse_result(line):
     return result
 
 
+# The reference renderer's settings, translated to the options of prismbench. The Sample Viewer's
+# `environmentRotation` turns the lookup direction by that angle about +Y, so the environment appears turned the
+# other way; Prism's `environmentRotation` turns the environment itself, counter-clockwise seen from above. The same
+# frame therefore takes the opposite angle: measured on MetalRoughSpheres and DamagedHelmet, the reference at 0 and
+# 90 degrees matches Prism at 0 and -90 (FLIP 0.008 to 0.009), and every other quarter turn scores 0.027 or worse.
+TONE_MAPPERS = {"KHR_PBR_NEUTRAL": "PbrNeutral", "ACES_HILL": "Aces", "NONE": "Clamp"}
+
+
+def lighting_arguments(manifest, environment):
+    """Returns the prismbench options that light a scene as the reference does, with `environment`, the panorama."""
+    settings = manifest["reference"]["settings"]
+    arguments = ["-exposure", repr(float(settings["exposure"])), "-tone-mapper", TONE_MAPPERS[settings["toneMap"]],
+                 "-headlight", "0", "-shadows", "false",
+                 "-animation", "FirstFrame" if settings["animation"] == "first-frame" else "Rest"]
+    if settings["useIBL"] and environment is not None:
+        arguments += ["-environment", str(environment), "-environment-intensity", repr(float(settings["iblIntensity"])),
+                      "-environment-rotation", repr(-float(settings["environmentRotation"]))]
+    return arguments
+
+
 def camera_arguments(camera):
     return ["-target", *(repr(value) for value in camera["target"]), "-distance", repr(camera["distance"]),
             "-radius", repr(camera["radius"]), "-yaw", repr(camera["yaw"]), "-pitch", repr(camera["pitch"]),
             "-fov", repr(camera["verticalFov"])]
 
 
-def measure(args, scene, camera, frame):
-    """Renders one scene with prismbench into `frame`, a PAM image whose alpha is the coverage."""
+def prism_matte(frame):
+    return frame.with_name(frame.stem + ".white" + frame.suffix)
+
+
+def measure(args, scene, camera, frame, lighting):
+    """Renders one scene with prismbench into `frame`, over black, and its matte over white beside it.
+
+    Both renderers are scored from the same two frames: what shows of the clear color through a
+    pixel, including through transmissive surfaces, is what it does not cover.
+    """
     entry = args.corpus / scene_key(scene) / scene["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
-               *camera_arguments(camera), "-background", "0", "0", "0", "0"]
+               *camera_arguments(camera), "-background", "0", "0", "0", "1", "-matte", str(prism_matte(frame)),
+               *lighting, *(args.prism_option or [])]
+    environment = dict(os.environ)
+    if args.validation:
+        # The device runs under the Khronos validation layer and the driver stops when it reported anything.
+        environment["SWAG_PRISM_VALIDATION"] = "1"
     try:
-        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout, env=environment)
     except subprocess.TimeoutExpired:
         return {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
     lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
@@ -441,8 +475,13 @@ def measure(args, scene, camera, frame):
         result["profile"] = json.loads(profiles[-1])
     if process.returncode != 0 and result["status"] == "ok":
         result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
-    if result["status"] == "error" and not result["message"]:
-        result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
+    if result["status"] == "error":
+        # A panic prints its message on the standard output; validation messages come before it.
+        details = [line for line in process.stdout.splitlines() if line.startswith(("message:", "vulkan validation:"))]
+        if details and result["stage"] == "process":
+            result["message"] += f" ({details[0]})"
+        elif not result["message"]:
+            result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
     return result
 
 
@@ -452,9 +491,9 @@ def score(manifest, result, frame, reference_folder, output):
     stem = f"{result['scene']}.{result['variant']}"
     images = {}
     if frame is not None:
-        rgba = benchimage.read_netpbm(frame)
-        prism_alpha = rgba[:, :, 3]
-        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
+        color, prism_alpha = benchimage.coverage_from_mattes(benchimage.read_netpbm(frame)[:, :, :3],
+                                                             benchimage.read_netpbm(prism_matte(frame))[:, :, :3])
+        images["prism"] = benchimage.composite(color, prism_alpha, background)
     if reference_folder is not None:
         color = benchimage.read_png(reference_folder / "color.png")
         reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]
@@ -462,7 +501,11 @@ def score(manifest, result, frame, reference_folder, output):
     if len(images) == 2:
         errors = benchimage.flip(images["reference"], images["prism"])
         images["flip"] = benchimage.heat_map(errors)
+        # The mean over the whole frame counts the background both frames share; the mean over what
+        # either renderer covers measures the scene alone.
+        covered = (reference_alpha > 0.5 / 255) | (prism_alpha > 0.5 / 255)
         result["metrics"] = {"flip": round(float(errors.mean()), 5),
+                             "flip_covered": round(float(errors[covered].mean()) if covered.any() else 0.0, 5),
                              "ssim": round(benchimage.ssim(images["reference"], images["prism"]), 5),
                              "psnr": round(benchimage.psnr(images["reference"], images["prism"]), 3),
                              "iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
@@ -489,6 +532,12 @@ def run(args, manifest):
         args.cache.mkdir(parents=True, exist_ok=True)
         references = render_references(manifest, scenes, cameras, args)
 
+    # Prism takes the reference's lighting, with the environment of the reference cache.
+    panorama = None
+    if args.cache and manifest["reference"]["settings"]["useIBL"]:
+        panorama = prepare_reference(manifest, args.cache)[1]["environment"]
+    lighting = lighting_arguments(manifest, panorama)
+
     results = []
     with tempfile.TemporaryDirectory(dir=args.output) as scratch:
         for index, scene in enumerate(scenes, 1):
@@ -497,7 +546,7 @@ def run(args, manifest):
             frame = Path(scratch) / f"{scene_stem(scene)}.pam"
             started = time.monotonic()
             if isinstance(camera, dict):
-                result = measure(args, scene, camera, frame)
+                result = measure(args, scene, camera, frame, lighting)
             else:
                 result = {"status": "error", "stage": "camera", "message": camera}
             result.update({"scene": scene["name"], "variant": scene["variant"], "tier": scene["tier"],
@@ -525,6 +574,9 @@ def run(args, manifest):
             break
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
               "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST),
+              "prism": {"arguments": [panorama.name if panorama is not None and a == str(panorama) else a
+                                      for a in lighting + (args.prism_option or [])],
+                        "validation": args.validation},
               "camera": manifest["camera"], "background": manifest["background"],
               "reference": {**manifest["reference"], **environment} if args.cache else None,
               "parity": parity, "results": results}
@@ -626,7 +678,7 @@ def write_html(manifest, report, output):
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
-                  "<th class='sort'>FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
+                  "<th class='sort'>FLIP</th><th class='sort'>Covered FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
                   "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
                   "<th class='sort'>Triangles</th><th>Frame cost ms</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
@@ -661,7 +713,7 @@ def write_html(manifest, report, output):
             + (", ".join(f"{html.escape(c['scene'])} {html.escape(c['status'])} ({c['iou']})" for c in report["parity"])
                or "not measured") + ".</p>"
             "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th>"
-            "<th>FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
+            "<th>FLIP</th><th>Covered FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
             "<th>Median frame ms</th></tr></thead><tbody>" + "".join(summary_rows) + "</tbody></table>"
             + "".join(sections) +
             "<script>for (const th of document.querySelectorAll('th.sort')) th.addEventListener('click', () => {"
@@ -1089,8 +1141,8 @@ def compare(args):
             improvements.append(f"{name}: now renders")
         old_metrics, new_metrics = previous.get("metrics") or {}, result.get("metrics") or {}
         # Higher is better for SSIM, PSNR and IoU; lower is better for FLIP and the relative errors.
-        limits = {"flip": -args.flip, "ssim": args.ssim, "psnr": args.psnr, "iou": args.iou,
-                  "direct_flip": -args.flip, **{key: -args.relative for key in RELATIVE_METRICS}}
+        limits = {"flip": -args.flip, "flip_covered": -args.flip_covered, "ssim": args.ssim, "psnr": args.psnr,
+                  "iou": args.iou, "direct_flip": -args.flip, **{key: -args.relative for key in RELATIVE_METRICS}}
         for metric, limit in limits.items():
             if metric not in old_metrics or metric not in new_metrics:
                 continue
@@ -1128,6 +1180,8 @@ def compare(args):
     print(f"compared {compared} scenes or views: {len(regressions)} regressions, {len(improvements)} improvements")
     if old.get("platform") != new.get("platform") or old.get("width") != new.get("width"):
         print("note: the two results come from different platforms or image sizes; times are not comparable")
+    if old.get("prism") != new.get("prism"):
+        print("note: Prism ran with different settings or validation in the two results")
     return 1 if regressions else 0
 
 
@@ -1162,6 +1216,10 @@ def main():
     run_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     run_parser.add_argument("--cache", type=Path, help="reference cache; renders missing reference images and scores")
     run_parser.add_argument("--frames", type=int, default=30, help="steady frames measured after the first")
+    run_parser.add_argument("--validation", action="store_true",
+                            help="run Prism under the Khronos validation layer; a scene fails on any message")
+    run_parser.add_argument("--prism-option", action="append",
+                            help="extra prismbench argument after the lighting options, such as -shadows; repeatable")
     gi_parser = commands.choices["gi-run"]
     gi_parser.add_argument("--driver", type=Path, required=True, help="the prismbench executable")
     gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
@@ -1170,6 +1228,8 @@ def main():
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)
     compare_parser.add_argument("--flip", type=float, default=0.01, help="largest accepted rise of the FLIP mean")
+    compare_parser.add_argument("--flip-covered", type=float, default=0.02,
+                                help="largest accepted rise of the FLIP mean over the covered pixels")
     compare_parser.add_argument("--ssim", type=float, default=0.01, help="largest accepted fall of SSIM")
     compare_parser.add_argument("--psnr", type=float, default=0.5, help="largest accepted fall of PSNR, in dB")
     compare_parser.add_argument("--iou", type=float, default=0.005, help="largest accepted fall of the silhouette IoU")

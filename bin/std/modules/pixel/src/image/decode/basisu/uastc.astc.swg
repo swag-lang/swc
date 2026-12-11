@@ -55,7 +55,7 @@ impl AstcBits
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd put(position, value: u64, count: u32)
     {
-        let bits = value & ((1_u64 << count) - 1)
+        let bits = count >= 64 ? value : value & ((1_u64 << count) - 1)
         if position >= 128
         {
             return
@@ -75,19 +75,6 @@ impl AstcBits
     }
 }
 
-// Reverses the order of the low `count` bits of `value`.
-#[Swag.Inline]
-func reverseBits(value, count: u32)->u32
-{
-    var result = 0_u32
-    for i in count
-    {
-        result |= ((value >> i) & 1) << (count - 1 - i)
-    }
-
-    return result
-}
-
 // Writes `count` coded values in bounded integer sequence encoding from `position`, with `bits`
 // plain bits each and a trit (radix 3) or quint (radix 5) above them. A trailing partial group is
 // written whole, with zero values: ASTC codes trailing zero digits with zero bits.
@@ -97,12 +84,14 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
     var at = position
     if not radix
     {
+        // The plain values of a UASTC mode fit in 64 bits.
+        var sequence = 0_u64
         for i in count
         {
-            target.put(at, codes[i], bits)
-            at += bits
+            sequence |= cast(u64, codes[i]) << (i * bits)
         }
 
+        target.put(at, sequence, count * bits)
         return
     }
 
@@ -133,8 +122,7 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
                              (((t >> 5) & 3) << (3 + bits * 2)) |
                              (cast(u64, plain[4]) << (5 + bits * 2)) |
                              (((t >> 7) & 1) << (5 + bits * 3))
-            target.put(at, firstPart, bits * 2 + 2)
-            target.put(at + bits * 2 + 2, secondPart, bits * 3 + 6)
+            target.put(at, firstPart | (secondPart << (bits * 2 + 2)), bits * 5 + 8)
             at += bits * 5 + 8
         }
         else
@@ -158,7 +146,7 @@ func putSequence(target: *AstcBits, position: u64, codes: [*] const u8, count, b
 #[Swag.Safety(.Overflow | .BoundCheck, false)]
 func transcodeAstc(source: [*] const u8, target: [*] u8)
 {
-    var unpacked = unpack(source)
+    var unpacked = unpackPacked(source)
     let mode     = unpacked.mode
     var bits: AstcBits
     if mode == SolidMode
@@ -175,19 +163,24 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
     }
     else
     {
-        let subsets    = cast(u32, ModeSubsets[mode])
-        let components = cast(u32, ModeComponents[mode])
-        let planes     = unpacked.planeSelector < 4 ? 2_u32 : 1_u32
-        let weightBits = cast(u32, ModeWeightBits[mode])
-        let valueCount = components * 2 * subsets
+        let subsets     = cast(u32, ModeSubsets[mode])
+        let components  = cast(u32, ModeComponents[mode])
+        let planes      = unpacked.planeSelector < 4 ? 2_u32 : 1_u32
+        let weightBits  = cast(u32, ModeWeightBits[mode])
+        let valueCount  = components * 2 * subsets
+        let weightCount = 16 * planes
 
         // Blue contraction would apply to an RGB subset whose high endpoint sums below its low
-        // one: swap its endpoints and mirror its weights, which ASTC weights allow exactly.
+        // one: swap its endpoints and mirror its weights, which ASTC weights allow exactly. A
+        // weight mirrors by flipping its bits, so the mirrored ones are flipped through a mask
+        // over the packed weights, the first weight lowest.
+        var mirror: [2] u64
         if components >= 3
         {
+            let field = (1_u64 << weightBits) - 1
             for subset in subsets
             {
-                let first = subset * components * 2
+                let first   = subset * components * 2
                 let lowSum  = cast(u32, unpacked.endpoints[first]) + unpacked.endpoints[first + 2] + unpacked.endpoints[first + 4]
                 let highSum = cast(u32, unpacked.endpoints[first + 1]) + unpacked.endpoints[first + 3] + unpacked.endpoints[first + 5]
                 if highSum >= lowSum
@@ -200,14 +193,19 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
                     swap(ref unpacked.codes[first + c * 2], ref unpacked.codes[first + c * 2 + 1])
                 }
 
-                let top = cast(u8, (1 << weightBits) - 1)
+                if subsets == 1
+                {
+                    // Every weight of every plane, up to the 80 bits of mode 18.
+                    let total = weightCount * weightBits
+                    mirror[0] = total >= 64 ? Swag.U64.Max : (1_u64 << total) - 1
+                    mirror[1] = total > 64 ? (1_u64 << (total - 64)) - 1 : 0
+                    continue
+                }
+
+                // A partitioned mode has a single plane, and its 16 weights fit in 64 bits.
                 for texel in 16 where unpacked.subsetOf[texel] == subset
                 {
-                    for plane in planes
-                    {
-                        let index = texel * planes + plane
-                        unpacked.weights[index] = top - unpacked.weights[index]
-                    }
+                    mirror[0] |= field << (texel * weightBits)
                 }
             }
         }
@@ -240,18 +238,17 @@ func transcodeAstc(source: [*] const u8, target: [*] u8)
             position += 16
         }
 
-        // The weights fill the block from its top bit down, each with its bits reversed.
-        let weightCount = 16 * planes
         if planes == 2
         {
             bits.put(128 - weightCount * weightBits - 2, unpacked.planeSelector, 2)
         }
 
         putSequence(ref bits, position, unpacked.codes.buffer, valueCount, ModeEndpointBits[mode], ModeEndpointRadix[mode])
-        for i in weightCount
-        {
-            bits.put(128 - weightBits - i * weightBits, reverseBits(unpacked.weights[i], weightBits), weightBits)
-        }
+
+        // The weights fill the block from its top bit down, each with its bits reversed: bit `p`
+        // of the packed weights lands at bit `127 - p`, which reverses the whole 128 bits.
+        bits.high |= Math.reverse(unpacked.packedWeights[0] ^ mirror[0])
+        bits.low |= Math.reverse(unpacked.packedWeights[1] ^ mirror[1])
     }
 
     let words = cast([*] u64, target)

@@ -72,10 +72,12 @@ python3 tools/render-benchmark/run.py compare before/results.json after/results.
 ```
 
 `compare` prints each scene that stopped rendering, whose FLIP rose by more than `--flip`
-(0.01), whose SSIM, PSNR or IoU fell by more than `--ssim` (0.01), `--psnr` (0.5 dB) or `--iou`
+(0.01) or its covered FLIP by more than `--flip-covered` (0.02), whose SSIM, PSNR or IoU fell by more than `--ssim` (0.01), `--psnr` (0.5 dB) or `--iou`
 (0.005), or whose import, first-frame or median frame time rose by more than `--time` (15 %) and
 `--time-floor` (1 ms). It exits with 1 when any scene regressed; `--improvements` also lists the
-scenes that improved. Compare only results from the same machine, image size and manifest.
+scenes that improved. Compare only results from the same machine, image size and manifest; it
+says so when the two runs gave Prism different options. Results without a metric, such as runs
+older than the covered FLIP, are compared on the metrics both have.
 
 The tests of the metrics run with `python3 tools/render-benchmark/test_benchimage.py`.
 
@@ -121,7 +123,7 @@ is part of the cache key:
 | Lights | Image-based lighting on; the scene's `KHR_lights_punctual` lights on; no default directional lights. |
 | Tone mapping | Khronos PBR Neutral, exposure 1, then a 2.2 gamma encoding, as the viewer does. |
 | Output | Floating-point main framebuffer, 4x MSAA, RGB8 read back from the canvas. |
-| Animation | The animations the viewer selects (all that do not target the same property), at time 0. Prism does not animate yet, so its frame shows the rest pose. |
+| Animation | The animations the viewer selects (all that do not target the same property), at time 0. Prism poses the same clips at time 0. |
 | Materials | Every material extension the viewer implements enabled; the default variant of `KHR_materials_variants`. |
 
 The viewer clears to a display color and writes it unchanged where nothing covers it, so the
@@ -134,14 +136,34 @@ camera, the browser, the WebGL renderer and the rendering time. The key is the S
 resolved camera, the image size, the whole `reference` entry and the sources of
 `reference/page.html` and `reference/render.cjs`; changing any of them renders the scene again.
 
-Prism renders the same scene with its clear color at zero alpha, so its frame is also a
-premultiplied color with its coverage. Both frames are composited over the manifest's
+Prism renders the same scene over black, then once more over white, and its color and coverage
+come from the two frames in the same way: a transmissive surface shows the background it
+refracts in both renderers, and the part of the background that shows counts as uncovered. Both frames are composited over the manifest's
 `background` display color, `(0.05, 0.05, 0.06)`, before scoring.
 
-Prism's lighting does not match the reference yet: it lights with one directional key light
-that follows the camera and a sky and ground hemisphere, and maps tones with `x / (1 + x)` and a
-2.2 gamma. The reference settings are the target of std.prism.019: image-based lighting from the
-pinned environment and the Khronos PBR Neutral tone mapper.
+## Prism settings
+
+`run.py` gives `prismbench` the reference's lighting, translated from the `reference` settings of
+the manifest and recorded under `prism` in `results.json`:
+
+| Option | Value |
+| --- | --- |
+| `-environment` | The pinned `Cannon_Exterior.hdr` from the reference cache, baked by `Prism.Renderer.setEnvironment` with the Sample Viewer's defaults (`Prism.EnvironmentOptions`). Without `--cache`, Prism lights with its own studio. |
+| `-environment-intensity` | `iblIntensity`. |
+| `-environment-rotation` | The opposite of `environmentRotation`, -90 degrees. The Sample Viewer turns the lookup direction by its angle; Prism turns the environment. Measured on MetalRoughSpheres and DamagedHelmet with the reference rendered at 0 and at 90 degrees: Prism at 0 and -90 scores FLIP 0.008 to 0.009, every other quarter turn 0.027 or worse. |
+| `-exposure`, `-tone-mapper` | `exposure` and `toneMap` (`PbrNeutral`, `Aces` or `Clamp`). |
+| `-headlight` | 0: no camera-following light. |
+| `-shadows` | `false`: the Sample Viewer draws no shadows. The scene's `KHR_lights_punctual` lights shade in both. |
+| `-animation` | `FirstFrame`: the clips the viewer selects (each that drives no node property an earlier selected clip drives), at time 0; `Rest` draws the nodes as the file places them. |
+
+`--prism-option=-shadows --prism-option=true` appends driver options after these, for an
+experiment; the report names them. `--validation` runs Prism under the Khronos validation layer
+(`SWAG_PRISM_VALIDATION=1`): a scene whose frames raised any validation message fails. Validation
+costs time, so keep it for a correctness pass and measure times without it.
+
+`prismbench` prints, besides the times `run.py` compares, `device_us` (opening the device and the
+renderer), `environment_us` (decoding and baking the panorama, in a frame of its own before the
+scene), and the scene's light, animation and posed clip counts.
 
 ## Metrics
 
@@ -154,6 +176,9 @@ pinned environment and the Khronos PBR Neutral tone mapper.
 - **SSIM**, the mean structural similarity of Wang et al. (2004) on BT.601 luma, with an 11x11
   Gaussian window of sigma 1.5.
 - **PSNR** in dB over the three channels, capped at 99 for identical images.
+- **Covered FLIP**, the mean of the same map over the pixels either frame covers at all: the
+  whole-frame mean counts the background both frames share, so it shrinks with the scene's size
+  on screen, and this one does not.
 - **IoU**, the intersection over union of the pixels at least half covered in each frame. A low
   IoU points at geometry, camera, skinning or culling; a high IoU with a high FLIP points at
   shading.

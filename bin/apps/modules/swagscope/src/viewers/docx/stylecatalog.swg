@@ -49,15 +49,17 @@ impl StyleCatalog
         var result: #returntype
         result.loaded = source.count != 0
         var scan               = Package.Scanner.create(source)
-        var token:      Package.Token
-        var current:    DocumentStyle
+        var token:           Package.Token
+        var current:         DocumentStyle
         var inStyle            = false
         var inDefaults         = false
         var inRun              = false
         var inParagraph        = false
-        var tablePaint: TablePaintReader
+        var tablePaint:      TablePaintReader
         var inTableProperties  = false
         var inConditionalTable = false
+        var inBandCells        = false
+        var conditionalBand: TableRowBand
         var styleCount         = 0_u64
         var isDefault          = false
         var sawRoot            = false
@@ -125,6 +127,24 @@ impl StyleCatalog
                     {
                         inConditionalTable       = not token.empty
                         tablePaint.paint.limited = true
+                        switch token.attribute("type") orelse ""
+                        {
+                        case "band1Horz": conditionalBand = .Odd
+                        case "band2Horz": conditionalBand = .Even
+                        default: conditionalBand = .None
+                        }
+                    }
+                    else if inConditionalTable and conditionalBand != .None
+                    {
+                        if token.isElement("tcPr")
+                        {
+                            inBandCells = not token.empty
+                        }
+                        else if inBandCells and token.isElement("shd")
+                        {
+                            let fill = readTableFill(ref token)
+                            tablePaint.paint.bandFills[cast(u64, conditionalBand)] = fill.color
+                        }
                     }
                     else if not inConditionalTable
                     {
@@ -199,6 +219,7 @@ impl StyleCatalog
                 inParagraph        = false
                 inTableProperties  = false
                 inConditionalTable = false
+                inBandCells        = false
             }
 
             if token.kind == .End
@@ -210,6 +231,11 @@ impl StyleCatalog
                 else if token.isElement("tblStylePr")
                 {
                     inConditionalTable = false
+                    inBandCells        = false
+                }
+                else if token.isElement("tcPr")
+                {
+                    inBandCells = false
                 }
                 else if token.isElement("tblPr") and not inConditionalTable
                 {

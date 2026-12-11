@@ -13,11 +13,19 @@ private enum TableEdge
     InsideVertical
 }
 
+enum TableRowBand
+{
+    None
+    Odd
+    Even
+}
+
 struct TablePaint
 {
-    fill:    String
-    edges:   [TableEdge.count] String
-    limited: bool
+    fill:      String
+    edges:     [TableEdge.count] String
+    bandFills: [TableRowBand.count] String
+    limited:   bool
 }
 
 private const TableEdgeNames: [TableEdge.count] string = ["top", "left", "bottom", "right", "insideH", "insideV"]
@@ -36,6 +44,11 @@ impl TablePaint
             .edges[index] = edge
         }
 
+        for fill, index in other.bandFills where fill.count
+        {
+            .bandFills[index] = fill
+        }
+
         .limited = .limited or other.limited
     }
 
@@ -50,9 +63,10 @@ impl TablePaint
         return css
     }
 
-    mtd const appendCellCss(css: *String, cell: *const TablePaint, innerRow, innerColumn: bool)
+    mtd const appendCellCss(css: *String, cell: *const TablePaint, innerRow, innerColumn: bool, band: TableRowBand)
     {
-        let fill = cell.fill.count ? cell.fill : .fill
+        let bandFill = .bandFills[cast(u64, band)]
+        let fill     = cell.fill.count ? cell.fill : (bandFill.count ? bandFill : .fill)
         if fill.count and fill != "none"
         {
             deref css += Format.toString("background-color:#%;", fill)
@@ -80,6 +94,52 @@ impl TablePaint
             }
         }
     }
+}
+
+func readTableFill(token: *const Package.Token)->{ color: String, limited: bool }
+{
+    let kind = token.attribute("val") orelse "clear"
+    let fill = token.attribute("fill") orelse "auto"
+    if kind == "clear" and Package.isRgbHex(fill)
+    {
+        return {String.from(fill), false}
+    }
+
+    return {String.from("none"), kind != "nil" and (kind != "clear" or fill != "auto" or token.attribute("themeFill") != null)}
+}
+
+func suppressHorizontalBands(token: *const Package.Token)->bool
+{
+    if let flag = token.attribute("noHBand")
+    {
+        return flag == "1" or flag == "true" or flag == "on"
+    }
+
+    let bits = catch StrConv.toU32(Format.toString("0x%", token.attribute("val") orelse "0")) orelse 0
+    return (bits & 0x0200) != 0
+}
+
+func readTableRowBand(token: *const Package.Token)->TableRowBand
+{
+    func flag(token: *const Package.Token, bits, name: string, index: u64)->bool
+    {
+        if let value = token.attribute(name)
+        {
+            return value == "1" or value == "true" or value == "on"
+        }
+
+        return bits.count == 12 and bits[index] == '1'_u8
+    }
+
+    let bits = token.attribute("val") orelse ""
+    let odd  = flag(token, bits, "oddHBand", 6)
+    let even = flag(token, bits, "evenHBand", 7)
+    if odd == even
+    {
+        return .None
+    }
+
+    return odd ? .Odd : .Even
 }
 
 struct TablePaintReader
@@ -136,17 +196,9 @@ impl TablePaintReader
         }
         else if token.isElement("shd")
         {
-            let kind = token.attribute("val") orelse "clear"
-            let fill = token.attribute("fill") orelse "auto"
-            .paint.fill = "none"
-            if kind == "clear" and Package.isRgbHex(fill)
-            {
-                .paint.fill = fill
-            }
-            else if kind != "nil" and (kind != "clear" or fill != "auto" or token.attribute("themeFill") != null)
-            {
-                .paint.limited = true
-            }
+            let fill = readTableFill(token)
+            .paint.fill    = fill.color
+            .paint.limited = .paint.limited or fill.limited
         }
         else
         {

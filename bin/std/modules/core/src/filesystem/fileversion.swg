@@ -79,3 +79,20 @@ impl Version
 // Missing targets report [[Core.Errors.FileNotFoundError]]. Non-regular files report
 // [[Core.Errors.BadParameterError]]. Other host or filesystem errors are propagated.
 func version(fileName: string)->Version fail => try versionNative(fileName)
+
+impl FileStream
+{
+    // Gets the identity and current revision of the regular file held by this open stream.
+    //
+    // It keeps observing that object if the original path is renamed or replaced. Closed
+    // streams and live readers do not hold a native handle and report [[Core.Errors.BadParameterError]].
+    mtd const version()->Version fail
+    {
+        if not .handle
+        {
+            fail Errors.BadParameterError{}
+        }
+
+        return try versionHandleNative(.handle)
+    }
+}

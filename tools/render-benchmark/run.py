@@ -1,4 +1,4 @@
-"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer."""
+"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer from the same camera."""
 
 import argparse
 import base64
@@ -388,42 +388,126 @@ def parse_result(line):
     return result
 
 
+def camera_arguments(camera):
+    return ["-target", *(repr(value) for value in camera["target"]), "-distance", repr(camera["distance"]),
+            "-radius", repr(camera["radius"]), "-yaw", repr(camera["yaw"]), "-pitch", repr(camera["pitch"]),
+            "-fov", repr(camera["verticalFov"])]
+
+
+def measure(args, scene, camera, frame):
+    """Renders one scene with prismbench into `frame`, a PAM image whose alpha is the coverage."""
+    entry = args.corpus / scene_key(scene) / scene["entry"]
+    command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
+               *camera_arguments(camera), "-background", "0", "0", "0", "0"]
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
+    lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
+    result = parse_result(lines[-1] if lines else "")
+    if process.returncode != 0 and result["status"] == "ok":
+        result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
+    if result["status"] == "error" and not result["message"]:
+        result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
+    return result
+
+
+def score(manifest, result, frame, reference_folder, output):
+    """Compares the coverage of a Prism frame with its reference and writes both frames over the background."""
+    background = manifest["background"]
+    stem = f"{result['scene']}.{result['variant']}"
+    images = {}
+    if frame is not None:
+        rgba = benchimage.read_netpbm(frame)
+        prism_alpha = rgba[:, :, 3]
+        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
+    if reference_folder is not None:
+        color = benchimage.read_png(reference_folder / "color.png")
+        reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]
+        images["reference"] = benchimage.composite(color, reference_alpha, background)
+    if len(images) == 2:
+        result["metrics"] = {"iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
+    for role, image in images.items():
+        name = f"{stem}.png" if role == "prism" else f"{stem}.{role}.png"
+        benchimage.write_png(output / name, image)
+        result.setdefault("files", {})[role] = name
+
+
 def run(args, manifest):
     scenes = selected_scenes(manifest, args)
     args.output.mkdir(parents=True, exist_ok=True)
+    cameras = resolve_cameras(manifest, scenes, args.corpus)
+
+    # The reference renders first: one heavy job at a time.
+    references = {}
+    if args.cache:
+        args.cache.mkdir(parents=True, exist_ok=True)
+        references = render_references(manifest, scenes, cameras, args)
+
     results = []
-    for index, scene in enumerate(scenes, 1):
-        entry = args.corpus / scene_key(scene) / scene["entry"]
-        image = args.output / f"{scene['name']}.{scene['variant']}.png"
-        started = time.monotonic()
-        try:
-            process = subprocess.run([str(args.driver), str(entry), str(image), str(args.width), str(args.height),
-                                      str(args.frames)], capture_output=True, text=True, timeout=args.timeout)
-            lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
-            result = parse_result(lines[-1] if lines else "")
-            if process.returncode != 0 and result["status"] == "ok":
-                result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
-            if result["status"] == "error" and not result["message"]:
-                result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
-        except subprocess.TimeoutExpired:
-            result = {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
-        result.update({"scene": scene["name"], "variant": scene["variant"], "tier": scene["tier"],
-                       "wall_s": round(time.monotonic() - started, 3)})
-        if result["status"] == "ok":
-            result["image"] = image.name
-        results.append(result)
-        status = result["status"] if result["status"] == "ok" else f"error {result['stage']}: {result['message']}"
-        print(f"[{index}/{len(scenes)}] {scene_key(scene)} {status}", flush=True)
+    with tempfile.TemporaryDirectory(dir=args.output) as scratch:
+        for index, scene in enumerate(scenes, 1):
+            key = scene_key(scene)
+            camera = cameras[key]
+            frame = Path(scratch) / f"{scene_stem(scene)}.pam"
+            started = time.monotonic()
+            if isinstance(camera, dict):
+                result = measure(args, scene, camera, frame)
+            else:
+                result = {"status": "error", "stage": "camera", "message": camera}
+            result.update({"scene": scene["name"], "variant": scene["variant"], "tier": scene["tier"],
+                           "wall_s": round(time.monotonic() - started, 3)})
+            if isinstance(camera, dict):
+                result["camera"] = camera
+            reference_folder = references.get(key)
+            if args.cache:
+                result["reference"] = "ok" if isinstance(reference_folder, Path) else reference_folder
+            score(manifest, result, frame if result["status"] == "ok" else None,
+                  reference_folder if isinstance(reference_folder, Path) else None, args.output)
+            results.append(result)
+            status = result["status"] if result["status"] == "ok" else f"error {result['stage']}: {result['message']}"
+            metrics = result.get("metrics")
+            if metrics:
+                status += f" iou={metrics['iou']:.4f}"
+            print(f"[{index}/{len(scenes)}] {key} {status}", flush=True)
+
+    parity = check_parity(manifest, results)
+    environment = {}
+    for folder in references.values():
+        if isinstance(folder, Path):
+            meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+            environment = {"browser": meta.get("browser", ""), "gpu": meta.get("gpu", "")}
+            break
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
-              "driver": str(args.driver), "results": results}
+              "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST),
+              "camera": manifest["camera"], "background": manifest["background"],
+              "reference": {**manifest["reference"], **environment} if args.cache else None,
+              "parity": parity, "results": results}
     with (args.output / "results.json").open("w", encoding="utf-8") as stream:
         json.dump(report, stream, indent=2)
         stream.write("\n")
-    write_html(manifest, report, args)
+    write_html(manifest, report, args.output)
 
 
-def write_html(manifest, report, args):
-    scenes = {scene_key(scene): scene for scene in manifest["scenes"]}
+def check_parity(manifest, results):
+    """Checks that the silhouettes of the parity scenes overlay, which proves both renderers share the camera."""
+    rule = manifest["parity"]
+    checks = []
+    for result in results:
+        key = f"{result['scene']}/{result['variant']}"
+        if key not in rule["scenes"]:
+            continue
+        iou = (result.get("metrics") or {}).get("iou")
+        status = "unscored" if iou is None else ("ok" if iou >= rule["minimumIoU"] else "failed")
+        checks.append({"scene": key, "iou": iou, "status": status})
+        print(f"camera parity: {key} iou={iou} (minimum {rule['minimumIoU']}) {status}", flush=True)
+    return checks
+
+
+# --- Report -------------------------------------------------------------------------------------------------------
+
+
+def write_html(manifest, report, output):
     rows = []
     for tier in manifest["tiers"]:
         tier_results = [r for r in report["results"] if r["tier"] == tier["name"]]
@@ -431,31 +515,23 @@ def write_html(manifest, report, args):
             continue
         rows.append(f"<h2>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])}</p>")
         for result in tier_results:
-            scene = scenes[f"{result['scene']}/{result['variant']}"]
-            reference = scene.get("reference")
-            reference_path = args.corpus / scene["name"] / reference["file"] if reference else None
-            left = (f"<img src='{html.escape(reference_path.as_uri())}'>" if reference_path and reference_path.exists()
-                    else "<div class='none'>no reference</div>")
+            images = "".join(f"<img src='{html.escape(name)}'>" for name in result.get("files", {}).values())
             if result["status"] == "ok":
-                right = f"<img src='{html.escape(result['image'])}'>"
                 facts = (f"import {result['import_us'] / 1000:.1f} ms, first frame {result['first_frame_us'] / 1000:.1f} ms, "
-                         f"frame {result['frame_median_us'] / 1000:.2f} ms median, {result['triangles']} triangles, "
-                         f"{result['materials']} materials, {result['images']} images")
+                         f"frame {result['frame_median_us'] / 1000:.2f} ms median, {result['triangles']} triangles")
             else:
-                right = "<div class='none'>failed</div>"
-                facts = f"{html.escape(result['stage'])}: {html.escape(result['message'])}"
-            extensions = ", ".join(scene["extensionsUsed"]) or "core only"
+                facts = f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
+            iou = (result.get("metrics") or {}).get("iou")
             rows.append(f"<div class='scene'><h3>{html.escape(result['scene'])} <small>{html.escape(result['variant'])}"
-                        f"</small></h3><p>{facts}<br>Extensions: {html.escape(extensions)}</p>"
-                        f"<div class='pair'>{left}{right}</div></div>")
+                        f"</small></h3><p>{facts}{f', silhouette IoU {iou:.4f}' if iou is not None else ''}</p>"
+                        f"<div class='pair'>{images}</div></div>")
     page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Prism render benchmark</title><style>"
             "body{font-family:sans-serif;background:#16171a;color:#ddd;margin:2em}"
             ".pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}.pair img{width:100%}"
-            ".none{border:1px dashed #555;display:flex;align-items:center;justify-content:center;min-height:120px}"
             "small{color:#888}</style></head><body><h1>Prism render benchmark</h1>"
             f"<p>{html.escape(report['platform'])}, {report['width']}x{report['height']}, {report['frames']} frames. "
-            "Left: reference image published with the model. Right: Prism.</p>" + "".join(rows) + "</body></html>")
-    (args.output / "report.html").write_text(page, encoding="utf-8")
+            "Left: Prism. Right: the reference renderer, from the same camera.</p>" + "".join(rows) + "</body></html>")
+    (output / "report.html").write_text(page, encoding="utf-8")
 
 
 def main():
@@ -476,6 +552,7 @@ def main():
     run_parser = commands.choices["run"]
     run_parser.add_argument("--driver", type=Path, required=True, help="the prismbench executable")
     run_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
+    run_parser.add_argument("--cache", type=Path, help="reference cache; renders missing reference images and scores")
     run_parser.add_argument("--frames", type=int, default=30, help="steady frames measured after the first")
     args = parser.parse_args()
     manifest = load_manifest()

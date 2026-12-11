@@ -46,6 +46,12 @@
     0.05,
     0.06
   ],
+  "parity": {
+    "minimumIoU": 0.99,
+    "scenes": [
+      "OrientationTest/glTF-Binary"
+    ]
+  },
   "reference": {
     "engine": "Khronos glTF Sample Viewer",
     "packages": [

@@ -93,3 +93,31 @@ that follows the camera and a sky and ground hemisphere, and maps tones with `x 
 2.2 gamma. The reference settings are the target of std.prism.019: image-based lighting from the
 pinned environment and the Khronos PBR Neutral tone mapper.
 
+## Camera
+
+The camera is part of the manifest: the top-level `camera` entry gives the default, and a scene's
+own `camera` entry overrides any of its keys. `run.py` resolves it to explicit numbers, records
+them in `results.json`, and gives the same numbers to both renderers.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `fit` | `bounds` | Target the center of the world-space box of the default scene's meshes and frame the sphere through its corners. |
+| `margin` | 1.1 | Distance factor of the fit, as `Prism.OrbitCamera.fit`. |
+| `yaw` | -30 | Degrees around the world Y axis from the glTF front view, which looks along -Z. |
+| `pitch` | 15 | Degrees above the horizon, within ±89. |
+| `verticalFov` | 45 | Vertical field of view in degrees. |
+| `target`, `radius` | | Replace the fit: the point looked at and the radius of what is shown. |
+| `distance` | | Replaces the fitted distance. |
+
+The box comes from the accessor bounds of the mesh positions (dequantized when normalized) and
+the instances of `EXT_mesh_gpu_instancing`, under the default scene's node transforms; skins and
+morph targets do not move it. The eye is `target + distance * (cos pitch sin yaw, sin pitch,
+cos pitch cos yaw)` with Y up, the depth range runs from `max(distance - 2 radius, far / 1000)`
+to `far = distance + 2 radius`, and the aspect ratio is the image's. `prismbench` receives
+`-target x y z -distance d -radius r -yaw y -pitch p -fov f` and sets the public fields of
+`Prism.OrbitCamera`; the reference receives the eye, the target and the planes.
+
+`parity` lists scenes whose silhouette must overlay: the run checks that their IoU between the two
+renderers reaches `minimumIoU` and prints `camera parity` lines. OrientationTest, whose arrows
+point along each axis, is the witness.
+

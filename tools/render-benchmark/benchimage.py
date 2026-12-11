@@ -1,4 +1,4 @@
-"""Images of the render benchmark: PNG and Netpbm files and coverage.
+"""Images of the render benchmark: PNG and Netpbm files, coverage and the silhouette IoU.
 
 Images are numpy float64 arrays in [0, 1], shaped (height, width, channels), holding display (sRGB-encoded)
 values. Only numpy and the standard library are used.
@@ -112,3 +112,13 @@ def downscale(image, factor):
     height, width = image.shape[0] // factor * factor, image.shape[1] // factor * factor
     blocks = image[:height, :width].reshape(height // factor, factor, width // factor, factor, -1)
     return blocks.mean(axis=(1, 3))
+
+
+# --- Metrics ------------------------------------------------------------------------------------------------------
+
+
+def iou(reference_alpha, test_alpha, threshold=0.5):
+    """Intersection over union of the pixels covered at least `threshold` in each image. Two empty masks match."""
+    a, b = reference_alpha >= threshold, test_alpha >= threshold
+    union = np.count_nonzero(a | b)
+    return 1.0 if union == 0 else np.count_nonzero(a & b) / union

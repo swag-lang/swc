@@ -84,6 +84,94 @@ using Swag, Core
     Swag.require(error.value() != null)
 }
 
+// Each row of a padded 16 × 16 tile is one PackBits run.
+func buildTiledTiff(le, legacy: bool)->Array!{u8}
+{
+    const Entries   = 10_u32
+    const Offsets   = 8_u32 + 2 + Entries * 12 + 4
+    const Counts    = Offsets + 16
+    const Pixels    = Counts + 16
+    const TileBytes = 32_u32
+    var file: ConcatBuffer
+    tw16(ref file, le, le ? 0x4949_u16 : 0x4D4D_u16)
+    tw16(ref file, le, 42)
+    tw32(ref file, le, 8)
+    tw16(ref file, le, cast(u16, Entries))
+    entLong(ref file, le, 256, 18)
+    entLong(ref file, le, 257, 17)
+    entShort(ref file, le, 258, 8)
+    entShort(ref file, le, 259, 32773)
+    entShort(ref file, le, 262, 0)
+    if legacy
+    {
+        entOffset(ref file, le, 273, 4, 4, Offsets)
+    }
+
+    entShort(ref file, le, 277, 1)
+    if legacy
+    {
+        entOffset(ref file, le, 279, 4, 4, Counts)
+    }
+
+    entLong(ref file, le, 322, 16)
+    entLong(ref file, le, 323, 16)
+    if not legacy
+    {
+        entOffset(ref file, le, 324, 4, 4, Offsets)
+        entOffset(ref file, le, 325, 4, 4, Counts)
+    }
+
+    tw32(ref file, le, 0)
+    for index in 4_u32
+    {
+        tw32(ref file, le, Pixels + index * TileBytes)
+    }
+
+    for 4
+    {
+        tw32(ref file, le, TileBytes)
+    }
+
+    for sample in [10_u8, 40, 110, 250]
+    {
+        for 16
+        {
+            file.addNative(241_u8)
+            file.addNative(sample)
+        }
+    }
+
+    return file.toArray()
+}
+
+// Strip aliases in early tiled TIFFs retain the tile grid. Padded edge samples never leak into the image.
+#test
+{
+    const ExpectedGray: [4] u8 = [245, 215, 145, 5]
+    for littleEndian in [true, false]
+    {
+        for useLegacyTags in [false, true]
+        {
+            let bytes  = buildTiledTiff(littleEndian, useLegacyTags)
+            var reader = expect ImageReader.decode("tiles.tif", bytes.toSlice())
+            Swag.require(not reader.canReadRegion(0))
+            let image = expect reader.read(0)
+            assertImage(image, 18, 17, .BGR8)
+            for y in image.height
+            {
+                for x in image.width
+                {
+                    let gray  = ExpectedGray[(y / 16) * 2 + x / 16]
+                    let pixel = image.pixelColor(x, y)
+                    Swag.require(pixel.r == gray and pixel.g == gray and pixel.b == gray)
+                }
+            }
+
+            Swag.require(tiffDecodeFails(bytes.toSlice()[until bytes.count - 1]))
+        }
+    }
+}
+
 // Low-level, endian-aware writers used to hand-build TIFF byte buffers.
 
 func tw16(cb: *ConcatBuffer, le: bool, v: u16)

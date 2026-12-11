@@ -196,7 +196,7 @@ func triangleDocument(accessor: string)->String
 #test
 {
     Swag.require(decodeFailure(triangleDocument("1")) == "glTF accessor 1 reads past the end of buffer view 0")
-    Swag.require(decodeFailure(triangleDocument("2")) == "glTF accessor 2 is sparse, which is not supported")
+    Swag.require(decodeFailure(triangleDocument("2")) == "glTF accessor 2 has sparse indices that are not unsigned integers")
     Swag.require(decodeFailure(triangleDocument("0, \"TANGENT\": 0")) == "glTF accessor 0 holds TANGENT values that are not float VEC4")
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "materials": [{"normalTexture": {"index": 3}}]}""") ==
                  "glTF material 0 refers to missing texture 3")

@@ -101,8 +101,10 @@ are separate product capabilities.
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
-- Evidence: the information sheet can show how the active viewer was offered. Canonical path,
-  exact timestamps and size, file identity, hashes, and warnings lack a shared inspection contract.
+- Evidence: the information sheet shows how the active viewer was offered. For a directly opened
+  file, classification on the worker also captures the size and available timestamps. The sheet
+  keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
+  length. Exact presentation, Explorer metadata and cancellable hashes still need a shared contract.
 - Next: extend the existing information surface with host-owned facts, optional viewer
   properties and warnings, cancellable hashing and links to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its

@@ -51,6 +51,7 @@ using Core, Gui, Gui.Testing, Viewers
     defer discard catch File.delete(fileName)
     let bytes = expect File.readAllBytes(scopeTestDataPath("viewer.monthly-budget.xlsx"))
     discard expect File.writeAllBytes(fileName, bytes.toSlice())
+    let modification = (expect File.info(fileName)).lastWriteTime.toString(.DateTimeIsoHm)
 
     var host: HeadlessHost
     let window = createFramedViewerWindow(ref host, light: false)
@@ -61,6 +62,7 @@ using Core, Gui, Gui.Testing, Viewers
 
     expect File.delete(fileName)
     window.toggleInformation()
+    Swag.require(window.information.entry.size == bytes.count and window.information.entry.modified == modification)
     let text = window.infoSheet.text()
     Swag.require(Utf8.contains(text, "Author\nJohannes") and
                  Utf8.contains(text, "Created\n2016-06-02") and

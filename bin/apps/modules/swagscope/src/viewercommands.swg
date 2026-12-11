@@ -1840,7 +1840,7 @@ impl ViewerWindow
             }
             else
             {
-                .information.selectFile(.currentFile)
+                .information.selectFile()
             }
 
             .information.describe(.infoSheet)

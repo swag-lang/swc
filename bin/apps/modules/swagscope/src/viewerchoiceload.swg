@@ -57,11 +57,27 @@ impl ViewerChoiceLoad
             operation.result.exists           = operation.result.isDirectory or File.exists(operation.result.absoluteFileName)
             if operation.result.exists and not operation.result.isDirectory
             {
-                operation.result.choices = operation.index!.choices(operation.result.absoluteFileName)
+                operation.result.choices  = operation.index!.choices(operation.result.absoluteFileName)
                 operation.result.observed = ViewerFileWatch.observe(operation.result.absoluteFileName)
                 if operation.result.observed.availability == .Present
                 {
                     operation.result.fileSize = StrConv.toDisplaySize(ViewerFileWatch.observedSize(ref operation.result.observed))
+                    if operation.includeNeighbors and operation.result.observed.hasVersion
+                    {
+                        catch
+                        {
+                            let path = operation.result.absoluteFileName
+                            let info = try File.info(path)
+
+                            // File.info can describe the link itself. Only publish times from
+                            // a regular entry that still agrees with the opened revision.
+                            if not info.attributes.has(.ReparsePoint) and
+                               operation.result.observed.version.sameVersion(try File.version(path))
+                            {
+                                operation.result.observed.info = info
+                            }
+                        }
+                    }
                 }
             }
 

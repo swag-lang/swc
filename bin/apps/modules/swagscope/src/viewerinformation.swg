@@ -95,12 +95,25 @@ impl ViewerInformation
         .album           = explorer.grid.board == .Album
     }
 
-    mtd selectFile(path: string)
+    mtd selectFile()
     {
+        let path = .window.currentFile.toString()
         var entry: ExplorerEntry
         entry.path = path
         entry.name = Path.fileName(path) orelse path
-        .select(ref entry)
+        let observed = ref .window.fileWatch.current
+        if observed.availability == .Present
+        {
+            entry.size = ViewerFileWatch.observedSize(observed)
+            if not observed.info.fullName.isEmpty()
+            {
+                entry.creationStamp = Hash.hash64(observed.info.creationTime)
+                entry.modifiedStamp = Hash.hash64(observed.info.lastWriteTime)
+                entry.modified      = observed.info.lastWriteTime.toString(.DateTimeIsoHm)
+            }
+        }
+
+        .select(ref entry, localFile: false)
         .location = Path.directoryName(path) orelse ""
         Path.normalize(ref .location)
         .locationName = ViewerHome.folderText(path)

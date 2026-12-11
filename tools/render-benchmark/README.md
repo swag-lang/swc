@@ -58,6 +58,13 @@ reference frame (`.reference.png`) and the FLIP error map (`.flip.png`), their t
 time, with the three thumbnails of each scene, the reason a scene failed (such as a required
 extension Prism does not read), and a summary per tier.
 
+Each scene of `results.json` also carries the `profile` that `prismbench` prints from
+`Prism.View.frameStats` after its steady frames: the median and 95th percentile of the frame, CPU,
+GPU and critical path times, of each GPU pass timed by timestamp queries, and of each CPU job of
+the frame (a job of another is named `parent/job`), in milliseconds over the recent frames, and
+the totals of the last frame measured, whose passes add up to no more than its GPU time. The
+report shows the GPU and CPU medians with the three costliest passes and frame jobs.
+
 To judge a change, keep the `results.json` of a run before it and compare:
 
 ```sh

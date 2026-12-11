@@ -8,7 +8,7 @@ private const ToastDetailMark = "·"
 // Keeps a line whole when its nominal width fits; only overlong text is elided at draw scale.
 private func paintToastTextLine(painter: *Painter, x, centerY: f32, text: string, font: *Font, color: Color, maxWidth, deviceScale: f32)->f32
 {
-    if text.count == 0
+    if text.count == 0 or maxWidth <= 0
     {
         return 0
     }
@@ -23,18 +23,18 @@ private func paintToastTextLine(painter: *Painter, x, centerY: f32, text: string
     return paintTextLine(painter, x, centerY, text, font, color, maxWidth, deviceScale)
 }
 
-// Selects the dot a [[Gui.Toast]] leads with.
+// Selects the status mark a [[Gui.Toast]] leads with.
 enum ToastTone
 {
-    None        // No dot: the sentence alone.
-    Done        // An Arc dot: something was done.
-    Failure     // A critical dot: something could not be done.
+    None        // The sentence alone.
+    Done        // An Arc check mark confirms the operation.
+    Failure     // A critical glyph reports that the operation stopped.
 }
 
 // Confirms briefly what the hand just did — copied, saved, removed — or reports a failure that needs no answer.
 //
-// One pill, centred above the foot of its parent: an optional dot in its tone, the sentence, a
-// name or a path in faint mono, and at most one action in Arc link ink. It arrives and leaves
+// One floating card, centred above the foot of its parent or its placement bounds: an optional
+// status glyph, a prominent sentence, an optional name or path, and one optional action. It arrives and leaves
 // like every floating surface, stays [[Gui.ThemeMetrics.toast_Seconds]] — longer with an action,
 // and as long as the pointer is over it — and never takes the keyboard. A new message replaces
 // the one on screen. Anything that needs an answer is a dialog, not a toast.
@@ -49,22 +49,23 @@ struct Toast
     {
         using wnd: Wnd     // Embedded window behavior and presentation.
 
-        sigAction: SigArray!{func||(*Toast)}     // Emitted when the action at the end of the pill is clicked.
+        sigAction: SigArray!{func||(*Toast)}     // Emitted when the toast's action is clicked.
 
         readonly
         {
             message: String        // The sentence.
-            detail:  String        // A name or a path after it, in faint mono.
+            detail:  String        // A name or a path after it, in secondary ink.
             action:  String        // The word of the action, or empty for none.
-            tone:    ToastTone     // The dot it leads with.
+            tone:    ToastTone     // The status mark it leads with.
         }
     }
 
-    timer:      maybe *Timer       // Pending departure, removed while the pointer is over the pill.
-    hovered:    bool               // Whether the pointer is over the pill.
+    timer:      maybe *Timer       // Pending departure, removed while the pointer is over the toast.
+    hovered:    bool               // Whether the pointer is over the toast.
     hotAction:  bool               // Whether the pointer is over the action.
     actionRect: Math.Rectangle     // Where the action stands, in local coordinates.
     barTop:     f32                // Top of a bar floating at the foot of the parent, or zero.
+    placementBounds: Math.Rectangle
 
     wrapText:       bool           // Keep the text readable when the toast does not fit on one line.
     wrapped:        bool           // The current placement uses stacked text.
@@ -85,7 +86,15 @@ impl IWnd for Toast
         let metrics = .themeMetrics()
         let colors  = .themeColors()
         let body    = .clientRect()
-        paintFloatingGround(me, painter, body, metrics.toast_Corner)
+        if body.isEmpty()
+        {
+            return
+        }
+
+        let corner = metrics.toast_Corner
+        painter.setParams(.Antialiased)
+        painter.fillRoundRect(body, corner, corner, colors.surface)
+        painter.drawRoundRect(body, corner, corner, colors.strongLine, metrics.separator_HairlineSize)
         if .wrapped
         {
             painter.drawRichString(.wrappedMessage.layoutRect, ref .wrappedMessage, .wrappedTextFormat(false))
@@ -97,21 +106,19 @@ impl IWnd for Toast
             return
         }
 
-        let font    = .theme().createDefaultFont(metrics.defaultFontSize)
+        let font    = .theme().createDefaultFont(metrics.toast_MessageSize, .Bold)
         let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
         let centerY = body.vertCenter()
         let scale   = .deviceScale()
+        let contentRight = .action.length ? .actionRect.x - metrics.toast_ActionGap : body.right() - metrics.toast_Padding
         var x       = metrics.toast_Padding
 
-        if .tone != .None
+        if .tone != .None and x + .statusSize() + metrics.toast_Gap <= contentRight
         {
-            let dot = metrics.toast_DotSize
-            painter.setAntialiased(true)
-            painter.fillCircle(x + dot * 0.5, centerY, dot * 0.5, .tone == .Failure ? colors.critical : colors.arc)
-            x += dot + metrics.toast_Gap
+            .paintStatus(painter, x, centerY)
+            x += .statusSize() + metrics.toast_Gap
         }
 
-        let contentRight = .action.length ? .actionRect.x - metrics.toast_ActionGap : body.right() - metrics.toast_Padding
         let textRoom     = Math.max(contentRight - x, 0)
         let messageRoom  = .detail.length ? textRoom * 0.7 : textRoom
         x += paintToastTextLine(painter, x, centerY, .message.toString(), font, colors.text, messageRoom, scale)
@@ -121,26 +128,20 @@ impl IWnd for Toast
             if contentRight - x > 2 * metrics.toast_DetailGap + markWidth
             {
                 x += metrics.toast_DetailGap
-                x += paintToastTextLine(painter, x, centerY, ToastDetailMark, font, colors.faintText, markWidth, scale)
+                x += paintToastTextLine(painter, x, centerY, ToastDetailMark, font, colors.softText, markWidth, scale)
                 x += metrics.toast_DetailGap
-                x += paintToastTextLine(painter, x, centerY, .detail.toString(), mono, colors.faintText, Math.max(contentRight - x, 0), scale)
+                discard paintToastTextLine(painter, x, centerY, .detail.toString(), mono, colors.softText, contentRight - x, scale)
             }
         }
 
-        if .action.length
+        if not .actionRect.isEmpty()
         {
-            let bold        = .theme().createDefaultFont(metrics.defaultFontSize, .Bold)
-            let action      = .action.toString()
-            let color       = .hotAction ? colors.text : colors.link
-            let actionWidth = Painter.measureString(action, bold).width
-            if actionWidth <= .actionRect.width
-            {
-                painter.drawString(.actionRect.x, bold.opticalLineTop(centerY), action, bold, color)
-            }
-            else
-            {
-                discard paintToastTextLine(painter, .actionRect.x, centerY, action, bold, color, .actionRect.width, scale)
-            }
+            let bold         = .theme().createDefaultFont(metrics.defaultFontSize, .Bold)
+            let actionCorner = metrics.corner_Control
+            let padding      = metrics.toast_ActionPadding
+            painter.fillRoundRect(.actionRect, actionCorner, actionCorner, .hotAction ? colors.pressed : colors.raised)
+            discard paintToastTextLine(painter, .actionRect.x + padding, centerY, .action.toString(), bold,
+                                       .hotAction ? colors.text : colors.link, .actionRect.width - 2 * padding, scale)
         }
     }
 
@@ -151,7 +152,7 @@ impl IWnd for Toast
         {
         case .Move:
 
-            // The pill stays as long as it is read.
+            // The toast stays as long as it is read.
             if not .hovered
             {
                 .hovered = true
@@ -182,7 +183,7 @@ impl IWnd for Toast
             .startTimer()
 
         case .Pressed:
-            if evt.button == .Left and .hotAction
+            if evt.button == .Left and not .actionRect.isEmpty() and .actionRect.contains(pos)
             {
                 .sigAction.call(me)
                 .dismiss()
@@ -193,7 +194,7 @@ impl IWnd for Toast
         }
     }
 
-    // A floating child is placed after its docked siblings, so the pill follows its parent's size.
+    // A floating child is placed after its docked siblings, so the toast follows its parent's size.
     mtd impl onLayout()
     {
         if .isLocallyVisible()
@@ -216,6 +217,28 @@ impl IWnd for Toast
 
 private impl Toast
 {
+    mtd statusSize()->f32 => 2 * .themeMetrics().toast_DotSize + .themeMetrics().toast_DetailGap
+
+    mtd paintStatus(painter: *Painter, x, centerY: f32)
+    {
+        let colors = .themeColors()
+        let theme  = .theme()
+        let size   = .statusSize()
+        let glyph  = 2 * .themeMetrics().toast_DotSize
+        let center = x + size * 0.5
+        let failed = .tone == .Failure
+        painter.fillCircle(center, centerY, size * 0.5, failed ? colors.criticalBk : colors.selection)
+        let rect = Math.Rectangle{center - glyph * 0.5, centerY - glyph * 0.5, glyph, glyph}
+        if failed
+        {
+            theme.icon(.Critical, glyph).paint(painter, rect.x, rect.y, colors.critical)
+        }
+        else
+        {
+            theme.drawSubRect(painter, rect, ref theme.rects.btnCheck_CheckedMark, colors.link)
+        }
+    }
+
     mtd cancelTimer()
     {
         if not .timer
@@ -244,7 +267,7 @@ private impl Toast
         var result: #returntype
         let size   = .themeMetrics().defaultFontSize
         let colors = .themeColors()
-        .theme().setTextColors(ref result, mono ? colors.faintText : colors.text)
+        .theme().setTextColors(ref result, mono ? colors.softText : colors.text)
         result.font  = mono ? .theme().createDefaultFontFamilyFs(size - 1) : .theme().createDefaultFontFamily(size)
         result.flags = .WordWrap
         return result
@@ -259,18 +282,18 @@ private impl Toast
         return Math.ceil(text.boundRect.height)
     }
 
-    // Measures the pill for what it says, and stands it centred above the foot of its parent.
+    // Measures the card and centres it above the foot of its placement bounds.
     mtd place()
     {
         let parent  = unwrap .parent
         let metrics = .themeMetrics()
-        let font    = .theme().createDefaultFont(metrics.defaultFontSize)
+        let font    = .theme().createDefaultFont(metrics.toast_MessageSize, .Bold)
         let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
 
         var width = 2 * metrics.toast_Padding
         if .tone != .None
         {
-            width += metrics.toast_DotSize + metrics.toast_Gap
+            width += .statusSize() + metrics.toast_Gap
         }
 
         width += Painter.measureString(.message.toString(), font).width
@@ -281,16 +304,15 @@ private impl Toast
 
         .actionRect = {}
         var actionNominalWidth = 0_f32
-        var naturalActionX     = 0_f32
         if .action.length
         {
             let bold = .theme().createDefaultFont(metrics.defaultFontSize, .Bold)
-            actionNominalWidth = Painter.measureString(.action.toString(), bold).width
-            naturalActionX     = width - metrics.toast_Padding + metrics.toast_ActionGap
+            actionNominalWidth = Painter.measureString(.action.toString(), bold).width + 2 * metrics.toast_ActionPadding
             width += metrics.toast_ActionGap + actionNominalWidth
         }
 
-        let bounds       = parent.clientRect()
+        let parentRect   = parent.clientRect()
+        let bounds       = .placementBounds.isEmpty() ? parentRect : Math.Rectangle.intersect(parentRect, .placementBounds)
         let naturalWidth = Math.ceil(width)
         width = Math.max(Math.min(naturalWidth, bounds.width - 2 * metrics.floating_Inset), 0)
         var height = metrics.toast_Height
@@ -313,14 +335,9 @@ private impl Toast
         {
             let room    = Math.max(width - 2 * metrics.toast_Padding, 0)
             let clipped = Math.min(actionNominalWidth, Math.max(room - metrics.toast_ActionGap, 0))
-            var actionX = width - metrics.toast_Padding - clipped
-            if width >= naturalWidth and clipped == actionNominalWidth
-            {
-                actionX = naturalActionX
-            }
-
-            actionX     = Math.max(actionX, 0)
-            .actionRect = Math.Rectangle{actionX, 0, Math.min(clipped, width - actionX), metrics.toast_Height}
+            let actionX = Math.max(width - metrics.toast_Padding - clipped, 0)
+            let button  = metrics.miniBar_ButtonSize
+            .actionRect = Math.Rectangle{actionX, (height - button) * 0.5, clipped, button}
         }
 
         let x = Math.round(bounds.horzCenter() - width * 0.5)
@@ -330,7 +347,7 @@ private impl Toast
             y = Math.min(y, .barTop - metrics.floating_Inset - height)
         }
 
-        .setPosition(Math.Rectangle{x, y, width, height})
+        .setPosition(Math.Rectangle{x, Math.max(y, bounds.y), width, height})
     }
 }
 
@@ -352,12 +369,30 @@ impl Toast
         return result
     }
 
-    // Shows `message`, with `detail` after it in faint mono, led by the dot of `tone`, and `action` at its end when not empty.
+    // Shows `message`, an optional `detail` and `action`, and the status mark of `tone`.
     //
     // A toast already on screen takes the new message in place, without leaving first.
     mtd show(message: string, detail: string = "", tone = ToastTone.Done, action: string = "")
     {
         .present(message, detail, tone, action, false)
+    }
+
+    // Places the toast above the foot of a rectangle within its parent.
+    //
+    // `bounds` is in the parent's logical coordinates and is clipped to its client rectangle.
+    // Pass an empty rectangle to use the whole parent. A visible toast is repositioned immediately.
+    mtd setPlacementBounds(bounds: Math.Rectangle = {})
+    {
+        if .placementBounds == bounds
+        {
+            return
+        }
+
+        .placementBounds = bounds
+        if .isLocallyVisible()
+        {
+            .place()
+        }
     }
 
     // Allows a neutral notice with essential text to grow vertically in a narrow parent.
@@ -391,10 +426,9 @@ impl Toast
         }
     }
 
-    // Keeps the pill above a bar that floats at the foot of its parent.
+    // Keeps the card above a bar that floats at the foot of its parent.
     //
-    // `top` is the bar's top edge in parent coordinates. Pass zero to place the pill above the
-    // hint line again.
+    // `top` is the bar's top edge in parent coordinates. Pass zero to restore the usual bottom inset.
     mtd keepAbove(top: f32)
     {
         if .barTop == top

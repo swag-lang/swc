@@ -52,6 +52,13 @@ using Swag, Core, Pixel, Video
     var image = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref image, "edit.timeline.video.cut.encre")
 
+    main.confirm(appStrings().msg_Saved)
+    let toast = main.toast.surfaceRect()
+    let panel = timeline.panel.surfaceRect()
+    Swag.require(Math.abs(toast.horzCenter() - panel.horzCenter()) <= 1)
+    Swag.require(toast.bottom() <= panel.y - main.themeMetrics().floating_Inset + 1)
+    main.toast.dismiss()
+
     let rail = timeline.trackRect().vertCenter()
     host.mouseDown(timeline.localToSurface(Math.Point{timeline.trackX(2_000_000), rail}))
     let first = timeline.localToSurface(Math.Point{timeline.trackX(3_500_000), rail})

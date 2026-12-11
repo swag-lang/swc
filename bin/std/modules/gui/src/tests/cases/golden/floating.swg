@@ -155,3 +155,15 @@ using Swag, Core, Pixel
     host.click({action.x + toast.actionRect.horzCenter(), action.vertCenter()})
     Swag.require(undone == 1 and not toast.isLocallyVisible())
 }
+
+// The error mark and filename stay legible on a floating card in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    floatingHost(ref host, 900, 400, false)
+    let toast = Toast.create(ref host.root)
+    toast.show("Could not export", "recording.mp4", .Failure, "Details")
+    var image = host.render()
+    Pixel.Testing.assertImageGolden(ref image, "toast.ink")
+}

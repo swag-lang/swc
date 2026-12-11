@@ -91,17 +91,16 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
   instances can be compared.
 - Related: std.truetype.015
 
-### app.scope.font.009 — Color, bitmap, SVG, and vertical glyph capabilities have no viewer modes
+### app.scope.font.009 — Color glyph inspection and vertical specimen controls
 
-- Evidence: palette-indexed COLR layers and vertical metrics are available through the engine;
-  bitmap strikes, SVG and wider COLR coverage remain separate engine work. The viewer cannot identify which glyphs
-  use COLR/CPAL, bitmap strikes, SVG, or vertical metrics, select palettes or
-  strikes, or compare fallback outline rendering.
-- Next: expose the engine's existing color-layer and palette selection in the glyph detail view,
-  then add vertical specimen mode and the remaining glyph sources as the engine gains them.
+- Evidence: the specimen and character map paint COLR version-0 layers with the first CPAL
+  palette. The glyph detail lacks source identification, palette and strike selection, and a
+  fallback outline comparison. The engine already reads vertical metrics.
+- Next: expose color layers and palette selection in the glyph detail. Add a vertical specimen
+  mode and expose the remaining glyph sources as the engine gains them.
 - Done when: available source layers/strikes/palettes are listed, vertical specimen and metrics
   are correct, fallback is labelled, and the glyph inspector links to underlying tables.
-- Related: std.truetype.016, std.truetype.017, std.truetype.018, std.truetype.019
+- Related: std.truetype.017, std.truetype.018, std.truetype.019, std.truetype.024
 
 ### app.scope.font.010 — Make specimen presets and size controls configurable
 

@@ -346,7 +346,7 @@ private impl DocumentView
         let style  = .face.styleName.isEmpty() ? texts().ui_Regular : .face.styleName.toString()
         let left   = ContentInset
 
-        painter.drawString(left - 4, .layout.aaTop, .specimenMark, .sampleFont(.layout.markSize), colors.text)
+        painter.drawStringWithColorGlyphs(left - 4, .layout.aaTop, .specimenMark, .sampleFont(.layout.markSize), colors.text)
         let familyFont = .theme().createDefaultFont(.layout.nameSize, .Bold)
         painter.drawString(left, .layout.nameTop, family, familyFont, colors.text)
         let version = .versionText()
@@ -388,7 +388,7 @@ private impl DocumentView
                 painter.fillRoundRect(cell, radius, radius, colors.selection)
             }
 
-            painter.drawString(x, glyphFont.opticalLineTop(cell.vertCenter()), text, glyphFont, colors.text)
+            painter.drawStringWithColorGlyphs(x, glyphFont.opticalLineTop(cell.vertCenter()), text, glyphFont, colors.text)
             x += width + 18
         }
 
@@ -409,7 +409,7 @@ private impl DocumentView
             let font     = .sampleFont(size)
             let sizeText = Format.toString("%", size)
             painter.drawString(.layout.sampleLeft, font.opticalLineTop(top + font.height * 0.5) + (font.height - .fontCode.height) * 0.35, sizeText, .fontCode, colors.faintText)
-            painter.drawString(.layout.sampleLeft + SampleLabelWidth, top, sample, font, colors.text)
+            painter.drawStringWithColorGlyphs(.layout.sampleLeft + SampleLabelWidth, top, sample, font, colors.text)
         }
 
         painter.popClippingRect()
@@ -458,7 +458,7 @@ private impl DocumentView
                 // while a compact one sits high.
                 let glyphWidth = Painter.measureString(cell.glyph, .fontGlyph).width
                 let glyphTop   = .fontGlyph.opticalLineTop((box.y + CellPadding + codeTop) * 0.5)
-                painter.drawString(box.horzCenter() - glyphWidth * 0.5, glyphTop, cell.glyph, .fontGlyph, colors.label_Text)
+                painter.drawStringWithColorGlyphs(box.horzCenter() - glyphWidth * 0.5, glyphTop, cell.glyph, .fontGlyph, colors.label_Text)
             }
         }
     }

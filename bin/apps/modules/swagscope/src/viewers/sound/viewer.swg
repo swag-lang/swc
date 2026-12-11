@@ -691,6 +691,7 @@ private impl IWnd for WaveformView
 struct SoundOpenResult
 {
     sound:           SoundFile
+    fileVersion:     File.Version
     tags:            SoundTags
     coverImage:      Image
     landmarks:       Array!{Landmark}
@@ -719,6 +720,7 @@ struct Panel
 
     // Opening runs in the background; its end arrives as a task event.
     sound:        SoundFile
+    fileVersion:  File.Version
     openFileName: String
     openTask:     Swag.Task!{SoundOpenResult}
     openFinished: bool
@@ -808,6 +810,7 @@ impl Panel
         .openFinished = true
         var opened = try .openTask.take()
         .sound           = #move opened.sound
+        .fileVersion     = opened.fileVersion
         .tags            = #move opened.tags
         .coverImage      = #move opened.coverImage
         .landmarks       = #move opened.landmarks
@@ -1244,7 +1247,15 @@ impl Panel
 
         catch
         {
-            .voice = try Voice.create(ref .sound)
+            if .fileVersion.sameFile(.fileVersion)
+            {
+                .voice = try Voice.createForVersion(ref .sound, .fileVersion)
+            }
+            else
+            {
+                .voice = try Voice.create(ref .sound)
+            }
+
             catch .voice.setVolume(.muted or .sceneSilent ? 0 : .volume)
             if .playbackRate != 1
             {
@@ -1468,7 +1479,7 @@ impl Panel
                                       not (.sceneTimeLinked and .sceneTimeLinked()) and
                                       .sound.sampleFrameCount() != 0
 
-    mtd goToSampleFrame(frame: u64)->bool
+    mtd goToSampleFrame(frame: u64, remember = true)->bool
     {
         if not .canGoToSampleFrame() or frame >= .sound.sampleFrameCount()
         {
@@ -1476,7 +1487,7 @@ impl Panel
         }
 
         let target = cast(f32, cast(f64, frame) / cast(f64, .sound.sampleRateHz()))
-        return .seekVoiceFrame(frame, .playbackPosition(), target, true)
+        return .seekVoiceFrame(frame, .playbackPosition(), target, remember)
     }
 
     private func sampleFrameAddress(text: string)->u64
@@ -2391,7 +2402,14 @@ impl Panel
                 opened.coverImage = localSleeve(view.openFileName)
             }
 
+            let before = catch File.version(view.openFileName) orelse {}
             opened.sound = try SoundFile.load(view.openFileName, preloadData: false)
+            let after = catch File.version(view.openFileName) orelse {}
+            if before.sameVersion(after)
+            {
+                opened.fileVersion = after
+            }
+
             return opened
         },
                                result.taskNotifier(ref result.openTask))

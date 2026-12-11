@@ -454,3 +454,34 @@ func audioStartNoSoundEngine()
 
     voice.destroy()
 }
+
+// A lazy voice cannot seek its packet layout on a replacement of the file it was bound to.
+#test
+{
+    audioStartNoSoundEngine()
+    defer destroyEngine()
+
+    let directory   = Env.getSpecialDirectory(.Temp)
+    let path        = Path.combine(directory, Format.toString("audio-old-%.wav", Guid128.random()))
+    let replacement = Path.combine(directory, Format.toString("audio-new-%.wav", Guid128.random()))
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(replacement)
+
+    let contents = expect File.readAllBytes(audioGetTestDataPath("pcm16_stereo.wav"))
+    discard expect File.writeAllBytes(path, contents.toSlice())
+    discard expect File.writeAllBytes(replacement, contents.toSlice())
+
+    let version = expect File.version(path)
+    var sound   = expect SoundFile.load(path, preloadData: false)
+    let voice   = expect Voice.createForVersion(ref sound, version)
+    defer voice.destroy()
+    Swag.require(not sound.isDataPreloaded() and not voice.stream.isOpen())
+
+    expect File.move(path, replacement)
+    let current = expect File.version(path)
+    Swag.require(current.size() == version.size() and not current.sameFile(version))
+    var rejected: Swag.Error
+    catch voice.seekSampleFrame(1) into rejected
+    Swag.require(rejected.value() is SourceChangedError)
+    Swag.require(voice.playbackSampleFrame() == 0 and not voice.stream.isOpen())
+}

@@ -59,6 +59,12 @@ enum VoiceState
     PendingDestroy     // Destruction has been requested and will complete asynchronously.
 }
 
+// Reports that a streamed voice's opened file differs from its expected revision.
+public struct SourceChangedError
+{
+    public using base: Swag.BaseError
+}
+
 // Controls one playback instance of a sound file.
 //
 // A voice borrows its source [[Audio.SoundFile]], which must remain alive until
@@ -93,6 +99,7 @@ public struct Voice
         state:             VoiceState          // Where the voice is in its lifecycle.
         idxInList:         u32                 // Slot of the voice in the driver's list.
         stream:            ByteSource          // Reader over the encoded source.
+        sourceVersion:     File.Version        // Expected revision of a streamed source, when supplied.
         streamCurSeek:     u64                 // Read position in the encoded source.
         streamBuffer:      Array!{u8}          // Encoded bytes waiting to be decoded.
         packetBuffer:      Array!{u8} = {}     // One compressed access unit read from its source.
@@ -113,6 +120,7 @@ impl Voice
     mtd recycle()
     {
         .file              = null
+        .sourceVersion     = {}
         .playFlags         = .None
         .state             = .None
         .idxInList         = 0
@@ -172,6 +180,27 @@ public impl Voice
     // [[Audio.VoicePlayFlags.DestroyOnStop]]. Success returns a non-null pointer.
     func create(file: *const SoundFile, createFlags = VoiceCreateFlags.Default)->*Voice fail
     {
+        return try createVoice(file, {}, createFlags)
+    }
+
+    // Creates a voice whose streamed payload must come from `version`.
+    //
+    // `version` is the [[Core.File.Version]] that supplied the sound's sample layout.
+    // The voice verifies the handle it opens on a seek or payload read. A mismatch reports
+    // [[Audio.SourceChangedError]]. An empty version fails with [[Core.Errors.BadParameterError]].
+    // A preloaded payload is already owned by `file`. The ownership rules are those of [[Audio.Voice.create]].
+    func createForVersion(file: *const SoundFile, version: File.Version, createFlags = VoiceCreateFlags.Default)->*Voice fail
+    {
+        if not version.sameFile(version)
+        {
+            fail BadParameterError{}
+        }
+
+        return try createVoice(file, version, createFlags)
+    }
+
+    private func createVoice(file: *const SoundFile, version: File.Version, createFlags: VoiceCreateFlags)->*Voice fail
+    {
         if not g_Driver.isCreated
         {
             fail BadParameterError{"audio engine is not created"}
@@ -191,6 +220,7 @@ public impl Voice
         }
 
         voice.file              = file
+        voice.sourceVersion     = version
         voice.createFlags       = createFlags
         voice.seekDiscardFrames = cast(u32, file.leadingTrim)
 
@@ -298,6 +328,8 @@ public impl Voice
     // inside their chunk. The backend queue is flushed, so [[Audio.Voice.playbackSampleFrame]]
     // immediately uses the new position as its origin. A `frame` past the end is clamped to it.
     // Fails with [[Core.Errors.BadParameterError]] when the voice is not valid.
+    // A streamed voice made with [[Audio.Voice.createForVersion]] keeps its position
+    // when the source cannot be opened at the expected revision.
     mtd seekSampleFrame(frame: u64) fail
     {
         .dataMutex.lock()
@@ -307,7 +339,14 @@ public impl Voice
             fail BadParameterError{"voice is not valid"}
         }
 
-        let file       = .file
+        let file = .file
+        let verifiedStream = .sourceVersion.sameFile(.sourceVersion) and not file.isDataPreloaded()
+        if verifiedStream
+        {
+            try .openSource()
+            try .verifySource(ref .stream)
+        }
+
         let target     = Math.min(frame, file.frameCount)
         let wasPlaying = .hasState(.Playing)
         if wasPlaying
@@ -316,7 +355,7 @@ public impl Voice
         }
 
         try .resetNative()
-        .closeData()
+        .closeData(releaseSource: not verifiedStream)
         .destroyCodec()
         .destroyPacketCodec()
         .streamCurSeek     = 0

@@ -50,6 +50,7 @@ struct ViewerReadingState
     pdfPositionGap:         f32
     comicRightToLeft:       bool
     seconds:                f64
+    soundSampleFrame:       u64 = Swag.U64.Max
     playing:                bool
     muted:                  bool
     volume:                 f32  = 1
@@ -180,6 +181,7 @@ impl ViewerReadingState
         .htmlLineFraction    = 0
         .htmlAtStart         = false
         .sourceVersion       = {}
+        .soundSampleFrame    = Swag.U64.Max
         .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
@@ -307,6 +309,12 @@ impl ViewerReadingState
             .hexScrollX      = view.grid.scroll.scrollPosition().x
 
         case Viewers.Sound.Panel as view:
+            .fileIdentity = viewerFileIdentity(view.fileVersion)
+            if view.voice and not .fileIdentity.isEmpty() and view.canGoToSampleFrame()
+            {
+                .soundSampleFrame = view.voice.playbackSampleFrame()
+            }
+
             .soundBackHistory    = view.backHistory
             .soundForwardHistory = view.forwardHistory
             .seconds             = cast(f64, view.playbackPosition())
@@ -554,12 +562,29 @@ impl ViewerReadingState
             .restoreHex(view)
 
         case Viewers.Sound.Panel as view:
+            if not .fileIdentity.isEmpty() and not .matchesFileVersion(view.fileVersion)
+            {
+                restoreScrolls = false
+                break
+            }
+
             view.backHistory    = .soundBackHistory
             view.forwardHistory = .soundForwardHistory
             view.setVolume(.volume)
             view.setMuted(.muted)
             view.setPlaybackRate(.playbackRate)
-            view.seekSeconds(cast(f32, .seconds), remember: false)
+            if .soundSampleFrame != Swag.U64.Max and not .fileIdentity.isEmpty() and view.canGoToSampleFrame()
+            {
+                if not view.goToSampleFrame(.soundSampleFrame, remember: false)
+                {
+                    break
+                }
+            }
+            else
+            {
+                view.seekSeconds(cast(f32, .seconds), remember: false)
+            }
+
             if view.playing != .playing
             {
                 view.togglePlayback()

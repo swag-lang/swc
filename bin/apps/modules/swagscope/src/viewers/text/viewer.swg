@@ -1420,7 +1420,7 @@ impl Panel
 
         if .blanks
         {
-            flags.add(.DrawBlanks)
+            flags.add(.DrawBlanks | .DrawLineEndings)
         }
 
         .editor.tabSize = .tabWidth

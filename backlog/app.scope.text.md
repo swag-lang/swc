@@ -8,15 +8,20 @@ bounded large-file work. Shared viewer search lives in
 Engine work lives in [std.gui.markdown.md](std.gui.markdown.md), [std.gui.html.md](std.gui.html.md),
 and [std.gui.md](std.gui.md).
 
-### app.scope.text.003 — Mark line endings, control characters and BOMs in text
+### app.scope.text.003 — Distinguish newline kinds, control characters and BOMs in text
 
-- Evidence: the information sheet reports aggregate newline counts, but cannot locate each
-  occurrence. `RichEditFlags.DrawBlanks` marks spaces and tabs only.
-  [bat](https://github.com/sharkdp/bat#show-non-printable-characters) offers a separate mode
-  for exposing nonprinting characters.
-- Next: draw line-ending, control-character and BOM marks in the text's own advance.
+- Evidence: Show Whitespace in Text and Code marks spaces, tabs and logical line endings.
+  The glyph appears at the end of the last visual row of a source line, including terminated
+  blank lines. The same glyph serves LF and CRLF, as seen on the VS Code notices and the
+  7-Zip 24.09 Linux readme. The information sheet reports aggregate newline counts.
+  `bat --show-all` distinguishes the original newline units in place.
+  [VS Code 1.99.0 notices](https://github.com/microsoft/vscode/blob/4437686ffebaf200fa4a6e6e67f735f3edf24ada/ThirdPartyNotices.txt) ·
+  [7-Zip 24.09 release](https://github.com/ip7z/7zip/releases/tag/24.09) ·
+  [bat](https://github.com/sharkdp/bat#show-non-printable-characters)
+- Next: derive each newline kind from its source units and add marks for control characters and
+  BOMs while preserving source coordinates.
 - Done when: mixed newline kinds and invalid or control bytes are distinguishable in place, and
-  copying returns only source text.
+  display marks leave selection and copying unchanged.
 
 ### app.scope.text.004 — Character encoding choice is too narrow and cannot explain decoding damage
 

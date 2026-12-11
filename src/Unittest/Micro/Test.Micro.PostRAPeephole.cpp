@@ -2209,6 +2209,161 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsPointerAddIntoNextLoad)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(PostRAPeephole_FoldsTableAddressOverOneIndependentInstruction)
+{
+    enum class Shape
+    {
+        AddCopy,
+        AddReadFlags,
+        AddReadAddress,
+        AddWriteIndex,
+        AddLabel,
+        AddCall,
+        LeaLoad,
+        LeaWriteIndex,
+        LeaVolatile,
+        LeaReadAddress,
+        LeaPartialDefinition,
+        LeaTwoFullDefinitions,
+        LeaOpaqueExit,
+    };
+
+    constexpr std::array shapes = {Shape::AddCopy, Shape::AddReadFlags, Shape::AddReadAddress, Shape::AddWriteIndex, Shape::AddLabel, Shape::AddCall,
+                                   Shape::LeaLoad, Shape::LeaWriteIndex, Shape::LeaVolatile, Shape::LeaReadAddress, Shape::LeaPartialDefinition, Shape::LeaTwoFullDefinitions, Shape::LeaOpaqueExit};
+    constexpr MicroReg table = MicroReg::intReg(11);
+    constexpr MicroReg index = MicroReg::intReg(9);
+    constexpr MicroReg value = MicroReg::intReg(8);
+    const MicroReg     stack = CallConv::get(CallConvKind::Swag).stackPointer;
+    for (const Shape shape : shapes)
+    {
+        MicroBuilder builder(ctx);
+        const bool   subtract = shape >= Shape::LeaLoad;
+        if (subtract)
+        {
+            builder.emitLoadAddressAmcRegMem(table, MicroOpBits::B64, table, index, 4, 0, MicroOpBits::B64);
+            if (shape == Shape::LeaVolatile)
+                builder.emitLoadVolatileRegMem(value, stack, 24, MicroOpBits::B32);
+            else
+                builder.emitLoadRegMem(shape == Shape::LeaWriteIndex ? index : value, stack, 24, MicroOpBits::B32);
+            builder.emitOpBinaryRegMem(value, table, 0, MicroOp::Subtract, MicroOpBits::B32);
+        }
+        else
+        {
+            builder.emitOpBinaryRegReg(table, index, MicroOp::Add, MicroOpBits::B64);
+            if (shape == Shape::AddLabel)
+            {
+                const auto label = builder.createLabel();
+                builder.placeLabel(label);
+            }
+            else if (shape == Shape::AddCall)
+                builder.emitCallReg(value, CallConvKind::Swag);
+            else
+                builder.emitLoadRegReg(shape == Shape::AddWriteIndex ? index : value, shape == Shape::AddReadAddress ? table : stack, MicroOpBits::B64);
+            builder.emitLoadZeroExtendRegMem(table, table, 5, MicroOpBits::B32, MicroOpBits::B8);
+        }
+
+        if (shape == Shape::AddReadFlags)
+            builder.emitSetCondReg(value, MicroCond::Below);
+        if (shape == Shape::LeaReadAddress || shape == Shape::AddReadAddress)
+            builder.emitLoadMemReg(stack, 16, subtract ? table : value, MicroOpBits::B64);
+        if (shape == Shape::LeaPartialDefinition)
+        {
+            builder.emitLoadRegReg(table, value, MicroOpBits::B8);
+            builder.emitLoadMemReg(stack, 16, table, MicroOpBits::B64);
+        }
+        if (shape == Shape::LeaTwoFullDefinitions)
+        {
+            const auto next = builder.createLabel();
+            const auto done = builder.createLabel();
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, next);
+            builder.emitLoadRegImm(table, ApInt(7, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+            builder.placeLabel(next);
+            builder.emitLoadRegImm(table, ApInt(13, 64), MicroOpBits::B64);
+            builder.placeLabel(done);
+            builder.emitLoadMemReg(stack, 16, table, MicroOpBits::B64);
+        }
+        if (shape == Shape::LeaOpaqueExit)
+            builder.emitJumpReg(index);
+        builder.emitLoadMemReg(stack, 32, subtract ? value : table, MicroOpBits::B64);
+        builder.emitRet();
+
+        X64Encoder encoder(ctx);
+        SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+        const auto indexed = subtract ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
+        const bool expected = shape == Shape::AddCopy || shape == Shape::LeaLoad || shape == Shape::LeaTwoFullDefinitions;
+        uint32_t matches = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op != indexed)
+                continue;
+            const auto* ops = inst.ops(builder.operands());
+            if (subtract && (ops[0].reg != value || ops[3].opBits != MicroOpBits::B32 || ops[7].microOp != MicroOp::Subtract))
+                return Result::Error;
+            if (!subtract && (ops[0].reg != table || ops[3].opBits != MicroOpBits::B32 || ops[4].opBits != MicroOpBits::B8))
+                return Result::Error;
+            if (ops[1].reg != table || ops[2].reg != index || ops[5].valueU64 != (subtract ? 4u : 1u) ||
+                ops[6].valueU64 != (subtract ? 0u : 5u))
+                return Result::Error;
+            ++matches;
+        }
+        if (matches != (expected ? 1u : 0u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(PostRAPeephole_IndexedSubtractKeepsWidthAndCarry)
+{
+    const auto&        convention = CallConv::get(CallConvKind::C);
+    const MicroReg     data       = convention.intArgRegs[0];
+    const MicroReg     stack      = convention.stackPointer;
+    constexpr MicroReg table      = MicroReg::intReg(11);
+    constexpr MicroReg index      = MicroReg::intReg(9);
+    constexpr MicroReg result     = MicroReg::intReg(0);
+    constexpr MicroReg carry      = MicroReg::intReg(10);
+    const uint32_t     known[]    = {0, 9, 0x8000'0000u, 0xffff'ffffu};
+    for (const bool optimize : {false, true})
+    {
+        for (size_t offset = 0; offset < std::size(known); ++offset)
+        {
+            for (const uint32_t initial : known)
+            {
+                MicroBuilder builder(ctx);
+                builder.emitOpBinaryRegImm(stack, ApInt(16, 64), MicroOp::Subtract, MicroOpBits::B64);
+                builder.emitLoadRegMem(table, data, 0, MicroOpBits::B64);
+                builder.emitLoadRegMem(index, data, 8, MicroOpBits::B64);
+                builder.emitLoadRegMem(carry, data, 16, MicroOpBits::B32);
+                builder.emitLoadMemReg(stack, 8, carry, MicroOpBits::B32);
+                builder.emitClearReg(carry, MicroOpBits::B32);
+                builder.emitLoadAddressAmcRegMem(table, MicroOpBits::B64, table, index, 4, 0, MicroOpBits::B64);
+                builder.emitLoadRegMem(result, stack, 8, MicroOpBits::B32);
+                builder.emitOpBinaryRegMem(result, table, 0, MicroOp::Subtract, MicroOpBits::B32);
+                builder.emitSetCondReg(carry, MicroCond::Below);
+                builder.emitLoadMemReg(data, 24, result, MicroOpBits::B64);
+                builder.emitLoadMemReg(data, 32, carry, MicroOpBits::B64);
+                builder.emitOpBinaryRegImm(stack, ApInt(16, 64), MicroOp::Add, MicroOpBits::B64);
+                builder.emitRet();
+                if (optimize)
+                {
+                    X64Encoder encoder(ctx);
+                    SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
+                    if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegAmcMem) != 1)
+                        return Result::Error;
+                }
+
+                uint64_t values[] = {reinterpret_cast<uintptr_t>(known), offset, initial, 0, 0};
+                SWC_RESULT(Backend::Unittest::executeMicroCase(ctx, builder, values));
+                if (values[3] != static_cast<uint32_t>(initial - known[offset]) || values[4] != static_cast<uint64_t>(initial < known[offset]))
+                    return Result::Error;
+            }
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(PostRAPeephole_FoldsFrameAddressPlusStackPointerIntoNextLoad)
 {
     constexpr MicroReg table    = MicroReg::intReg(0);

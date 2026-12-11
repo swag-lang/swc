@@ -210,12 +210,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   same frame accesses and compressed bytes. The ELF, rebased PE and near/far JIT models each
   pass 9,540 table combinations. The compiler still emits four addresses when the source
   groups the four arrays in a constant struct, including through an explicit reference.
+- Evidence: guarded folding uses direct indexed operands even when one independent
+  instruction separates the address and read. The Rustdoc control executes 377,754 fewer
+  Fast instructions and 125,918 fewer Balanced instructions with the same stack traffic
+  and compressed bytes. The four bases remain distinct. ORF and ELF controls also execute
+  fewer Fast instructions. Paired encoder and compiler CPU measurements overlap their
+  repeated controls.
 - Next: test a shared relocation base over the existing allocations. The compiler-generated
   Zstandard pool removes 755,508 Fast instructions without spills, but the decoder and
   Balanced still need all four original tables. The extra 448 bytes and the overlapping
-  paired CPU timings leave the pool unselected. Check index provenance, cached ELF/PE,
-  multiple shards and the JIT range fallback before generalizing. Measure a live base
-  across the H.264 clamp call separately.
+  paired CPU timings leave the pool unselected. A disp32 relative to a local code anchor
+  needs non-interposable data in ELF and a JIT range decision before entry publication.
+  Check cached ELF/PE and multiple shards, and measure a live base across the H.264 clamp
+  call separately.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
 ### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification

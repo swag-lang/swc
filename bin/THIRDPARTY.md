@@ -166,6 +166,17 @@ Some redistributions are documented closer to the files they cover:
 transcoder, distributed under the Apache License, Version 2.0, whose text is in
 `std/modules/pixel/src/image/decode/basisu/APACHE-LICENSE.txt`.
 
+## Draco
+
+- Licence: Apache-2.0
+- Copyright: Copyright 2016 The Draco Authors.
+- Origin: <https://github.com/google/draco>
+- Used by: the Draco mesh decoder (bitstream 2.2: rANS entropy coding, sequential and edgebreaker
+  connectivity, attribute decoders and prediction schemes) in `std/modules/prism/src/codec/draco/`.
+
+The decoder is a port of the Draco decoder, distributed under the Apache License, Version 2.0,
+whose text is in `std/modules/prism/src/codec/draco/APACHE-LICENSE.txt`.
+
 ## MPEG-4 Part 2 normative tables
 
 - Licence: MIT

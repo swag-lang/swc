@@ -243,7 +243,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     requireSortOrder(explorer, 0, true)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.SortDescending).checked)
     var files: Array!{String}
-    for index in explorer.shown where not explorer.entries[index].directory
+    for index in explorer.shown where explorer.entries[index].directory
     {
         files.add(explorer.entries[index].name)
     }

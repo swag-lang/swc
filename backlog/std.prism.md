@@ -78,12 +78,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   `KHR_mesh_quantization` attributes decoded to floats; materials with every ratified material
   extension, `KHR_texture_transform` and `KHR_materials_variants`; textures with their samplers.
   Extensions the document uses and the importer does not read are listed in
-  `Scene.ignoredExtensions`; a required one still fails the file. Compressed geometry
-  (`EXT_meshopt_compression`, `KHR_meshopt_compression`, `KHR_draco_mesh_compression`) and other
-  texture sources (`KHR_texture_basisu`, `EXT_texture_avif`) plug in through
-  `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which std.prism.024 fills.
-  Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Import cannot be
-  cancelled, and animations, skins and morph targets are skipped (std.prism.025).
+  `Scene.ignoredExtensions`; a required one still fails the file. Both meshopt extensions are
+  decoded by `Prism.Meshopt`, `KHR_draco_mesh_compression` by `Prism.Draco.GltfDecoder` and
+  `KHR_texture_basisu` by `Pixel.Image.decode` without a registered decoder; `EXT_texture_avif`
+  plugs in through `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which also
+  replaces a built-in decoder, and has none yet.
+  Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
+  skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
+  `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
   read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
@@ -198,7 +200,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   mirroring, generation), plus the local boxes of every mesh and primitive. `extract` fills it
   from a `Prism.Scene` in root and child order; `refresh(scene, nodes)` recomputes only the moved
   nodes and their descendants; `add`, `setTransform` and `remove` change single instances under
-  stable `Prism.InstanceHandle` values (slot and generation). The renderer draws only the world
+  stable `Prism.InstanceHandle` values (slot and generation). A node with `EXT_mesh_gpu_instancing`
+  instances places one slot per instance (`instancesOf`), each drawn as its own instance until
+  std.prism.012 draws them in one call. The renderer draws only the world
   and its own uploaded resources, never the scene. Culling tests instance boxes against the
   frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
   building such as Sponza draws only its parts in view. On the sandbox (4 shared cores, heavily
@@ -272,20 +276,33 @@ modern engine that the first slice must not prevent; they are not part of that s
   | Scene | FLIP | IoU | Likely cause |
   | --- | --- | --- | --- |
   | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
-  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set do not show (std.prism.006). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set did not show. |
   | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
   | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.020, 019). |
   | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.022). |
   | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.019). |
   | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.020). |
   | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.020). |
-  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows fail (std.prism.016). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows failed. |
   | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.019). |
 
   The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
   streaming tier fails at import for every compressed variant.
   This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
   mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Evidence: a run measured before the Sample Viewer material model landed, once the renderer
+  bound each texture's glTF sampler, read the texture coordinate set the material names and
+  applied `KHR_texture_transform`. The TextureSettingsTest rows all showed green
+  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest went from FLIP 0.129 to 0.107 and SSIM 0.944
+  to 0.982; what remains in both is lighting (std.prism.019). Lantern/glTF-Quantized, whose
+  texture coordinates go through texture transforms, goes from 27.3 to 35.2 dB PSNR. The render
+  world places every `EXT_mesh_gpu_instancing` instance: SimpleInstancing goes from FLIP 0.144 and
+  IoU 0.006 to 0.054 and 0.996. The meshopt and BasisU variants of BrainStem, FlightHelmet and
+  ChronographWatch import and score within 0.001 FLIP of their uncompressed twins (FlightHelmet
+  imports in 1.0 s from KTX2 against 0.66 s from PNG). With `Prism.Draco` built in, every scene
+  of the corpus imports: Avocado, ABeautifulGame and CarConcept in their Draco variants score
+  within 0.0015 FLIP of their plain variants, with the same triangle counts (import 175, 1055
+  and 341 ms against 118, 1481 and 79 ms, the latter two with KTX2 textures).
 - Next: give Prism the rest of the reference's lighting so that shading differences measure
   shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
   a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
@@ -299,7 +316,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
-- Related: std.prism.006, std.prism.008, std.prism.016, std.prism.019, std.prism.020,
+- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.020,
   std.prism.022, std.prism.024, std.prism.025
 
 ### std.prism.019 — Shade like the reference glTF renderers
@@ -445,7 +462,8 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 - Evidence: import decodes every buffer and image before the first frame, the whole scene is
   uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
-  texture before showing anything. The decoders exist as standalone components:
+  texture before showing anything. The decoders exist as components that glTF import uses
+  without registration:
   `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
   bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
   MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++
@@ -459,8 +477,18 @@ modern engine that the first slice must not prevent; they are not part of that s
   (a CPU-side `CompressedTextureSource`), about 7.5 ms for 2048x2048 with per-selector cached
   fits and SIMD endpoints, decoding to 43 to 53 dB PSNR of the RGBA8 path. The reader layers
   around both add 1 to 3 ms per image. The ETC1S global codebooks are decoded again for each
-  image read; cache them per file when mip streaming needs it. Missing: UASTC to GPU block
-  formats, BC7 upload through the device contract, and Draco.
+  image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
+  is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
+  (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
+  every attribute prediction of 2.2 (difference, parallelogram, multi- and constrained
+  multi-parallelogram, portable texture coordinates, geometric normals, wrap and octahedron
+  transforms). It decodes all 253 Draco primitives of the 16 glTF-Draco sample models with the
+  same triangles as their plain glTF variant within quantization, at about 2.8 Mtri/s or 29 MB/s
+  of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
+  `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
+  `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
+  unless another decoder is registered. Missing: UASTC to GPU block formats and BC7 upload
+  through the device contract.
 - Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
   RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
   `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
@@ -470,16 +498,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
   within a GPU memory budget that evicts what is least visible, and show the scene as soon as
   its coarsest data is resident.
-- Draco (`KHR_draco_mesh_compression`, Sponza and others of the streaming tier): port the
-  decoder of the Draco bitstream specification as its own `src/codec/draco/` family, not a
-  binding to the C++ library, so it runs in the task graph and stays bounds-checked. Order:
-  the decoder buffer and varint/rANS entropy decoders; sequential connectivity (used by small
-  meshes) then Edgebreaker with the valence and standard traversals; the attribute decoders
-  (sequential integer and quantized, normal octahedron prediction, parallelogram and
-  multi-parallelogram prediction, texture-coordinate portable prediction); dequantization into
-  the importer's vertex layout. Validate per mesh against the uncompressed glTF variant of each
-  sample model (positions within the quantization step, identical triangle sets up to vertex
-  order) and fuzz truncated streams like the meshopt tests.
+- Draco: decode primitives on task-graph jobs. In release-safe, a fixed local `[4] u64` indexed at run time in
+  `Prediction.constrainedMultiParallelogram` read stale values, so it is an `Array` there until
+  the compiler defect is fixed.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears
   within a fixed time from its coarsest data whatever the scene size, and GPU memory stays within
   the configured budget while the camera moves through Sponza.
@@ -487,10 +508,35 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
-- Evidence: the importer ignores animations, skins and morph targets, so the animation tier
-  renders in its bind pose and cannot move.
-- Next: import animation channels with their interpolations, evaluate them as task-graph jobs,
-  skin and morph on the GPU, and expose playback in Swag Scope.
+- Evidence: the importer reads animations (LINEAR, STEP and CUBICSPLINE samplers on
+  translation, rotation, scale and morph weights), skins, morph targets (position, normal and
+  tangent deltas with default weights) and joint influences into `Scene.animations`,
+  `Scene.skins`, `Primitive.targets` and `Primitive.influences`. `src/animation/` evaluates them:
+  an `AnimationRig` is built once per scene, an `AnimationInstance` poses one copy of it from
+  `AnimationPlayer`s (time, speed, loop, pause, weighted blending over the rest pose) and writes
+  node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
+  runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
+  lives in one array of the render world, one range per instance (three columns per joint, then
+  the weights), uploaded once per frame; the forward pass selects a `Deformed` pipeline variant
+  whose vertex shader (`forward.deformed.vert`) skins with four influences and adds morph
+  deltas. On OpenGL 3.3 the array and the morph deltas are RGBA32F textures behind
+  `ElementArray`, the one place a storage buffer replaces them on the explicit device. Bounds are
+  conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
+  morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
+  scene without players draws as the importer saw it. A node placed several times
+  (`EXT_mesh_gpu_instancing`) deforms every placement with the pose of the node, each in its own
+  range, in the render world and in an `AnimationInstance`. `Prism.View.setAnimation` poses the scene of
+  a view, and Swag Scope plays it (app.scope.model.007). Fixtures `animated-morph-cube.glb`,
+  `interpolation-test.glb`, `rigged-figure.glb` and `fox.glb` cover import, interpolation against
+  hand-computed keyframes, OpenGL skinning and morphing equal to the same cube moved by its node,
+  and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
+  RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
+  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
+  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Next: measure the Animator on an idle machine and against the frame budget; move pose and
+  palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
+  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer`; compare
+  frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 - Related: std.prism.009, std.prism.015

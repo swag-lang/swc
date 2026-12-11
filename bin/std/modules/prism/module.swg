@@ -32,6 +32,22 @@ try frame.save("model.png")
 (`.gltf`, `.glb`) is built in; [[Prism.Scene.registerImporter]] adds a format the same way
 `std/pixel` adds an image codec.
 
+## Animate a scene
+
+glTF animations, skins and morph targets import with the scene. [[Prism.View.setAnimation]] poses
+the scene of a view with [[Prism.AnimationPlayer]]s, advanced by their owner:
+
+```swag
+var player = Prism.AnimationPlayer{clip: 0}
+player.advance(elapsedSeconds, scene.animations[0].duration())
+let players: [1] Prism.AnimationPlayer = [player]
+view.setAnimation(players)
+```
+
+To pose many copies of a scene in one [[Prism.RenderWorld]], build one [[Prism.AnimationRig]] from
+it, one [[Prism.AnimationInstance]] per copy, and evaluate them with an [[Prism.Animator]], which
+splits the work into task-graph jobs. Skinning and morphing run in the vertex shader.
+
 [[Prism.EnvironmentBaker]] prefilters an equirectangular HDR image, such as a Radiance `.hdr`
 file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based lighting: a
 specular cube by roughness, spherical harmonics for diffuse light, and a split-sum BRDF table.

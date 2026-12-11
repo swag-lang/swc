@@ -25,7 +25,10 @@ struct Texts
     ui_Clip:                       string = "Clip"
     ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.
     ui_Light:                      string = "Light"
-    ui_Inspection:                 string = "Inspection"
+    ui_Overlays:                   string = "Overlays"        // Page of the drawings laid over the scene.
+    ui_Performance:                string = "Performance"     // Page of what the drawing costs.
+    ui_Off:                        string = "Off"             // Summary of a page whose drawings are all hidden.
+    ui_SwitchesOn:                 string = "% On"            // Summary of a page: how many of its drawings are shown.
     cmd_ShowEnvironmentBackground: string = "Show Environment Background"
     cmd_HideEnvironmentBackground: string = "Hide Environment Background"
     cmd_IncreaseExposure:          string = "Increase Exposure"

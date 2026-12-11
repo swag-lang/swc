@@ -27,14 +27,26 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
 - Queues: the graphics family, plus a compute-only family (`asyncCompute`) and a transfer-only
   family (`transferQueue`) when they exist. A kind without its own queue maps to the graphics
   queue. Each queue has one timeline semaphore; a ticket is a timeline value.
+- Optional features, enabled when present and reported by `features()`:
+  - `storageTextures`: `shaderStorageImageExtendedFormats`, storage image update after bind and
+    non-uniform indexing;
+  - `rayQuery`: `VK_KHR_acceleration_structure`, `VK_KHR_ray_query` and
+    `VK_KHR_deferred_host_operations`, with the acceleration structure update after bind feature
+    and buffer device addresses.
+  - `volumeTextures`, `arrayTextures` and `sampledDepth` are core, and `maxColorImages` is
+    `min(4, maxColorAttachments)`. Mesa 25.2 lavapipe reports all of them.
 - `VulkanDeviceOptions.validation` runs under the Khronos validation layer. Its warnings and errors
   are printed and counted in `stats().validationMessages`; the integration tests fail on any.
 
 ## Shaders
 
-- Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450` and the
-  prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`, `prismTexture2D`, `prismTextureCube`,
-  `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and `prismBuffer` reach the bindless tables.
+- Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450`, or
+  `#version 460` with ray queries, and the prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`,
+  `prismTexture2D`, `prismTextureCube`, `prismTexture3D`, `prismTextureArray`, `prismUTexture2D`,
+  `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and `prismBuffer` reach the bindless tables. With
+  storage textures the prelude adds `PRISM_STORAGE_TEXTURES`, `PRISM_IMAGE` and `prismImage`;
+  with ray queries, `GL_EXT_ray_query`, `PRISM_RAY_QUERY` and `PRISM_ACCELERATION_STRUCTURES`. The
+  prelude, and so every cache key, depends on these features.
 - Sources follow `Shader.Dialect.Implicit`: blocks, samplers and varyings may omit their bindings
   and locations. Each stage is compiled on its own; `Shader.Remap` then gives the uniform blocks
   and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
@@ -68,6 +80,30 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   renderable, with no generated mip levels. `readTexture` returns their depth in red. A sampler
   with `compare` sets `compareEnable` with `VK_COMPARE_OP_LESS_OR_EQUAL`, for `sampler2DShadow`.
   Sampled depth textures rest in `SHADER_READ_ONLY_OPTIMAL`, like color textures.
+- Texture formats of the lighting: `R8` `R8_UNORM`, `R16Float` `R16_SFLOAT`, `R32Float`
+  `R32_SFLOAT`, `Rg32Float` `R32G32_SFLOAT`, `R32Uint` `R32_UINT` (read back as its value),
+  `Rg11B10Float` `B10G11R11_UFLOAT_PACK32`, `Rgb10A2` `A2B10G10R10_UNORM_PACK32`. Creation checks
+  the format features the description needs: storage, color or depth attachment.
+- `Texture3D` is a 3D image with a `3D` view, `Array2D` a 2D image of `layers` layers with a
+  `2D_ARRAY` view. `TextureView.layer` selects the array layer, or the slice of a 3D copy, upload
+  and readback. A texture pass draws into one layer of an array, never into a 3D texture.
+- `storage` adds `STORAGE` usage. A storage image rests in `GENERAL` for both `ShaderRead` and
+  `ShaderWrite`, so loads, stores and samples need no layout change; its sampled descriptor says
+  `GENERAL`. Each storage descriptor is a view of one level: `2D`, `2D_ARRAY` for a cube or an
+  array, `3D`.
+- Targets hold `colorCount` color images (and as many multisampled ones), each resolved by its own
+  attachment; a `Color` barrier moves them all. `createTargetColorDescriptor` names one of them.
+  The depth image is always sampled-capable; `createTargetDepthDescriptor` writes its view in
+  `DEPTH_READ_ONLY_OPTIMAL`, the layout of `DepthRead`, for a single-sample target created with
+  `sampledDepth`.
+- Acceleration structures (`structures.swg`): one buffer of `ACCELERATION_STRUCTURE_STORAGE` usage
+  sized by `vkGetAccelerationStructureBuildSizesKHR`, and a scratch buffer of the larger of the
+  build and update scratch sizes, aligned to `minAccelerationStructureScratchOffsetAlignment`.
+  Geometries are triangles, `OPAQUE` when `opaque`; build flags `PREFER_FAST_TRACE` or
+  `PREFER_FAST_BUILD`, plus `ALLOW_UPDATE`. Input buffers carry
+  `ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY` and `SHADER_DEVICE_ADDRESS`; builds read them by
+  address at record time. `AccelerationInstance` is `VkAccelerationStructureInstanceKHR` byte for
+  byte.
 - Destruction is deferred until every queue has completed the work submitted before it
   (retirement); a destroyed descriptor index is reused after that.
 
@@ -78,10 +114,14 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   - binding 0: `texture2D[]` and `textureCube[]` aliased, so one index names a texture of either
     shape;
   - binding 1: `sampler[]`;
-  - binding 2: storage buffers.
+  - binding 2: storage buffers;
+  - binding 3: `STORAGE_IMAGE[]`, with storage textures;
+  - binding 4: `ACCELERATION_STRUCTURE_KHR[]`, with ray queries, written through
+    `VkWriteDescriptorSetAccelerationStructureKHR`.
 - One push constant range of 128 bytes for every stage.
 - Index 0 of each table holds a null entry: an opaque black 2D texture, a black cube, a repeat
-  sampler and a zeroed 64 KiB buffer.
+  sampler and a zeroed 64 KiB buffer. Index 0 of the storage image and acceleration structure
+  tables stays unwritten.
 - A pipeline that lists uniform blocks or samplers adds set 1: block `i` at binding `i`, sampler
   unit `u` at binding `32 + u`. `setUniforms` data is copied once per list into transient memory.
   Uniform blocks are `UNIFORM_BUFFER_DYNAMIC` (up to `maxDescriptorSetUniformBuffersDynamic`):
@@ -116,6 +156,15 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   variant eagerly. `depthBias` and `slopeBias` set the rasterizer's depth bias.
 - Clip depth runs from -1 to 1 (depth clip control) and the viewport is not flipped, so a
   counter-clockwise front face is `VK_FRONT_FACE_CLOCKWISE`. Row zero of `readTarget` is clip y -1.
+- Several color images: one rendering attachment per image or per view of a texture pass; the
+  pipeline variant is keyed by the formats of every color image.
+- `BuildAccelerationStructure` is `vkCmdBuildAccelerationStructuresKHR`, mode `UPDATE` with the
+  structure as its own source for `updateAccelerationStructure`. The states map to
+  `ACCELERATION_STRUCTURE_BUILD` with `SHADER_READ` (`AccelerationInput`),
+  `ACCELERATION_STRUCTURE_WRITE` (`AccelerationWrite`), and `ACCELERATION_STRUCTURE_READ` at the
+  build stage and the shader stages (`AccelerationRead`), as barriers on the structure's buffer.
+  A tracked list moves the inputs, orders a top level after earlier builds, and leaves every
+  structure in `AccelerationRead`.
 - Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, masked to the
   `timestampValidBits` of the graphics queue and scaled by `timestampPeriod`. A queue without
   valid bits fails the submission that writes one; a copy-only queue cannot reset queries.

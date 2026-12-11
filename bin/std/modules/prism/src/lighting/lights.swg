@@ -21,24 +21,32 @@ impl LightHandle
     mtd const isValid()->bool => .generation != 0
 }
 
-// One punctual light in world space, as the renderer evaluates it.
+// One light in world space, as the renderer evaluates it.
 //
 // Lights are stored as one array of these records, in slot order, so light culling walks them in
 // order and the GPU copy is a direct conversion of the array.
 internal struct RenderLight
 {
-    position:   Vector3             // Origin of a point or spot light.
+    position:   Vector3             // Center of a point, spot or area light.
     range:      f32                 // Authored range, zero for none.
     direction:  Vector3             // Unit direction the light travels, along the node's -Z axis.
     kind:       LightKind
-    radiance:   Vector3             // Color times intensity: lux for a directional light, candela otherwise.
+    radiance:   Vector3             // Color times intensity: lux, candela or nits, by kind.
     spotScale:  f32                 // Scale of the cosine to the axis in the spot falloff.
     spotOffset: f32                 // Offset of the scaled cosine in the spot falloff.
+    axisX:      Vector3             // Unit node X axis: the tube axis, the width of a rectangle.
+    extentX:    f32                 // Sphere or disk radius, half tube length, half rectangle width, or sine of the sun's angular radius.
+    axisY:      Vector3             // Unit node Y axis: the height of a rectangle.
+    extentY:    f32                 // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
+    twoSided:   bool                // Whether a rectangle or disk emits from both faces.
     live:       bool                // Whether the slot holds a light.
 }
 
 internal impl RenderLight
 {
+    // Thinnest tube light, in meters.
+    const MinTubeRadius: f32 = 0.001
+
     // Returns the record of `light`, not yet placed.
     func from(light: Light)->RenderLight
     {
@@ -46,6 +54,7 @@ internal impl RenderLight
         result.kind     = light.kind
         result.range    = Math.max(light.range, 0)
         result.radiance = light.color * Math.max(light.intensity, 0)
+        result.twoSided = light.twoSided
         result.live     = true
 
         // KHR_lights_punctual: the falloff is the square of the cosine to the axis mapped from
@@ -54,13 +63,41 @@ internal impl RenderLight
         let cosInner = Math.cos(Math.min(light.innerConeAngle.radians, light.outerConeAngle.radians))
         result.spotScale  = 1 / Math.max(cosInner - cosOuter, 0.001)
         result.spotOffset = -cosOuter * result.spotScale
+
+        let radius = Math.max(light.radius, 0)
+        switch light.kind
+        {
+        case .Directional:
+            let half = Math.clamp(light.angularDiameter.radians * 0.5, 0, Math.ConstF32.Pi / 4)
+            result.extentX = Math.sin(half)
+            result.extentY = Math.cos(half)
+        case .Point, .Spot:
+            result.extentX = radius
+        case .Tube:
+            // A tube is at least a millimeter thick, so that it has a surface to emit from.
+            result.extentX = Math.max(light.length, 0) * 0.5
+            result.extentY = Math.max(radius, MinTubeRadius)
+        case .Rect:
+            result.extentX = Math.max(light.width, 0) * 0.5
+            result.extentY = Math.max(light.height, 0) * 0.5
+        case .Disk:
+            result.extentX = radius
+            result.extentY = radius
+        }
+
+        // A light without a surface emits nothing.
+        if light.kind == .Rect and (result.extentX == 0 or result.extentY == 0) or light.kind == .Disk and radius == 0
+        {
+            result.radiance = {}
+        }
+
         return result
     }
 
     // Places the light with the node transform `transform`, for row vectors.
     //
-    // As KHR_lights_punctual says, the node's scale moves the light but changes neither its range
-    // nor its intensity.
+    // As KHR_lights_punctual says, the node's scale moves the light but changes neither its range,
+    // its size nor its intensity.
     mtd place(transform: Matrix4x4)
     {
         .position  = transform.transformPoint({0, 0, 0})
@@ -69,6 +106,17 @@ internal impl RenderLight
         {
             .direction = {0, 0, -1}
         }
+
+        // An orthonormal frame around the direction, the node's X axis made orthogonal to it.
+        let x = transform.transformDirection({1, 0, 0})
+        .axisX = (x - .direction * x.dot(.direction)).normalizedOrZero()
+        if .axisX.isZero()
+        {
+            .axisX = Math.abs(.direction.x) < 0.9 ? Vector3{1, 0, 0} : Vector3{0, 1, 0}
+            .axisX = (.axisX - .direction * .axisX.dot(.direction)).normalized()
+        }
+
+        .axisY = (-.direction).cross(.axisX)
     }
 
     // Returns the spot falloff toward the unit direction `toPoint` from the light.
@@ -78,8 +126,46 @@ internal impl RenderLight
         return x * x
     }
 
-    // Returns the distance beyond which the light adds less than `cutoff` to the illuminance, its
-    // range when that is shorter. A directional light reaches everywhere.
+    // Returns the luminous intensity, in candela, of the brightest direction of the light: its
+    // intensity for a point, spot or tube light, and luminance times area for a rect or disk
+    // light, seen across its face.
+    mtd const peakIntensity()->f32
+    {
+        let peak = Math.max(.radiance.x, Math.max(.radiance.y, .radiance.z))
+        switch .kind
+        {
+        case .Rect:
+            return peak * 4 * .extentX * .extentY
+        case .Disk:
+            return peak * Math.ConstF32.Pi * .extentX * .extentX
+        default:
+            return peak
+        }
+    }
+
+    // Returns the distance from the center of the light to its farthest surface point: the
+    // half diagonal of a rectangle, the radius of a sphere or disk, half a tube plus its radius.
+    mtd const extent()->f32
+    {
+        switch .kind
+        {
+        case .Directional:
+            return 0
+        case .Tube:
+            return .extentX + .extentY
+        case .Rect:
+            return Math.sqrt(.extentX * .extentX + .extentY * .extentY)
+        default:
+            return .extentX
+        }
+    }
+
+    // Returns the distance from its center beyond which the light adds less than `cutoff` to the
+    // illuminance, its range when that is shorter. A directional light reaches everywhere.
+    //
+    // Every element of a sized light lies within `extent()` of the center and none is brighter
+    // than the light's peak intensity spread over its surface, so beyond `extent() + d` the
+    // illuminance is at most the peak over `d` squared.
     mtd const reach(cutoff: f32)->f32
     {
         if .kind == .Directional
@@ -87,9 +173,31 @@ internal impl RenderLight
             return Swag.F32.Max
         }
 
-        let peak  = Math.max(.radiance.x, Math.max(.radiance.y, .radiance.z))
-        let fades = Math.sqrt(peak / Math.max(cutoff, 1e-30))
+        let fades = Math.sqrt(.peakIntensity() / Math.max(cutoff, 1e-30)) + .extent()
         return .range > 0 ? Math.min(.range, fades) : fades
+    }
+
+    // Reports whether the light lights only the side of a plane: a one-sided rect or disk, which
+    // faces along its direction.
+    mtd const isOneSided()->bool => (.kind == .Rect or .kind == .Disk) and not .twoSided
+
+    // Returns the radius in meters of the disk that stands for the light's surface in a soft
+    // shadow: the sphere, the disk, a disk of the rectangle's area, the mean of a tube's
+    // half-length and radius. A directional light returns the tangent of its angular radius,
+    // the penumbra it casts per meter between caster and receiver.
+    mtd const shadowRadius()->f32
+    {
+        switch .kind
+        {
+        case .Directional:
+            return .extentY > 0 ? .extentX / .extentY : 0
+        case .Tube:
+            return (.extentX + .extentY) * 0.5
+        case .Rect:
+            return Math.sqrt(4 * .extentX * .extentY / Math.ConstF32.Pi)
+        default:
+            return .extentX
+        }
     }
 }
 
@@ -166,6 +274,20 @@ impl RenderWorld
         .lights.records[light.slot].place(transform)
     }
 
+    // Replaces the kind, color, intensity, shape and range of the live light `light` with those
+    // of `value`, where it stands.
+    mtd setLight(light: LightHandle, value: Light)
+    {
+        Swag.assert(.lights.contains(light), "the light was removed")
+        let record = ref .lights.records[light.slot]
+        var placed = RenderLight.from(value)
+        placed.position  = record.position
+        placed.direction = record.direction
+        placed.axisX     = record.axisX
+        placed.axisY     = record.axisY
+        deref record = placed
+    }
+
     // Removes the light `light`; its handle no longer names anything.
     mtd removeLight(light: LightHandle)
     {
@@ -187,6 +309,14 @@ impl RenderWorld
     {
         Swag.assert(.lights.contains(light), "the light was removed")
         return .lights.records[light.slot].position
+    }
+
+    // Returns the unit world direction of the X axis of the live light `light`: the axis of a
+    // tube, the width of a rectangle.
+    mtd const lightAxis(light: LightHandle)->Vector3
+    {
+        Swag.assert(.lights.contains(light), "the light was removed")
+        return .lights.records[light.slot].axisX
     }
 
     // Returns the unit world direction in which the live light `light` shines.

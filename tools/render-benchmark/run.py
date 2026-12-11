@@ -7,6 +7,7 @@ import html
 import json
 import math
 from pathlib import Path
+import os
 import platform
 import shutil
 import statistics
@@ -27,7 +28,7 @@ import benchimage
 HERE = Path(__file__).parent
 MANIFEST = HERE / "scenes.json"
 REFERENCE_HARNESS = [HERE / "reference" / "render.cjs", HERE / "reference" / "page.html"]
-METRICS = ("flip", "ssim", "psnr", "iou")
+METRICS = ("flip", "flip_covered", "ssim", "psnr", "iou")
 TIMES = ("import_us", "first_frame_us", "frame_median_us")
 
 
@@ -102,6 +103,10 @@ def fetch_checked(manifest, corpus, relative, digest):
 
 def prepare(args, manifest):
     scenes = selected_scenes(manifest, args)
+    if args.fixture:
+        wanted = {fixture["scene"] for fixture in gi_fixtures(manifest, args)}
+        scenes = [scene for scene in (scenes if args.tier or args.scene else manifest["scenes"])
+                  if scene_key(scene) in wanted]
     for index, scene in enumerate(scenes, 1):
         for name, digest in scene["files"].items():
             fetch_checked(manifest, args.corpus, f"{scene_key(scene)}/{name}", digest)
@@ -215,9 +220,31 @@ def scene_bounds(document, folder):
     return points.min(axis=0), points.max(axis=0)
 
 
+def spherical_direction(azimuth, elevation):
+    """Returns the unit vector at `azimuth` degrees around +Y from +Z toward +X and `elevation` degrees above the
+    horizon: the direction from an orbit camera's target to its eye, or toward the sun."""
+    azimuth, elevation = math.radians(azimuth), math.radians(elevation)
+    return np.array([math.cos(elevation) * math.sin(azimuth), math.sin(elevation),
+                     math.cos(elevation) * math.cos(azimuth)])
+
+
+def orbit_from_eye(eye, target):
+    """Returns the distance, yaw and pitch, in degrees, of the orbit camera at `eye` looking at `target`."""
+    offset = np.asarray(eye, np.float64) - np.asarray(target, np.float64)
+    distance = float(np.linalg.norm(offset))
+    if distance <= 0:
+        raise ValueError("the eye and the target of a camera must differ")
+    yaw = math.degrees(math.atan2(offset[0], offset[2]))
+    pitch = math.degrees(math.asin(max(-1.0, min(1.0, offset[1] / distance))))
+    return distance, yaw, pitch
+
+
 def resolve_camera(manifest, scene, corpus):
     spec = dict(manifest["camera"])
     spec.update(scene.get("camera", {}))
+    if "eye" in spec:
+        distance, spec["yaw"], spec["pitch"] = orbit_from_eye(spec["eye"], spec["target"])
+        spec["distance"] = distance
     fov = math.radians(spec["verticalFov"])
     if "target" in spec:
         target, radius = np.array(spec["target"], np.float64), float(spec["radius"])
@@ -231,9 +258,8 @@ def resolve_camera(manifest, scene, corpus):
         else:
             target, radius = (bounds[0] + bounds[1]) / 2, max(float(np.linalg.norm(bounds[1] - bounds[0])) / 2, 1e-4)
     distance = float(spec.get("distance", radius / math.sin(fov / 2) * spec["margin"]))
-    yaw, pitch = spec["yaw"], max(-89.0, min(89.0, spec["pitch"]))
-    direction = np.array([math.cos(math.radians(pitch)) * math.sin(math.radians(yaw)), math.sin(math.radians(pitch)),
-                          math.cos(math.radians(pitch)) * math.cos(math.radians(yaw))])
+    yaw, pitch = round(spec["yaw"], 7), round(max(-89.0, min(89.0, spec["pitch"])), 7)
+    direction = spherical_direction(yaw, pitch)
     far = distance + radius * 2
     return {"target": [round(float(v), 7) for v in target], "radius": round(radius, 7), "distance": round(distance, 7),
             "yaw": yaw, "pitch": pitch, "verticalFov": spec["verticalFov"],
@@ -394,19 +420,52 @@ def parse_result(line):
     return result
 
 
+# The reference renderer's settings, translated to the options of prismbench. The Sample Viewer's
+# `environmentRotation` turns the lookup direction by that angle about +Y, so the environment appears turned the
+# other way; Prism's `environmentRotation` turns the environment itself, counter-clockwise seen from above. The same
+# frame therefore takes the opposite angle: measured on MetalRoughSpheres and DamagedHelmet, the reference at 0 and
+# 90 degrees matches Prism at 0 and -90 (FLIP 0.008 to 0.009), and every other quarter turn scores 0.027 or worse.
+TONE_MAPPERS = {"KHR_PBR_NEUTRAL": "PbrNeutral", "ACES_HILL": "Aces", "NONE": "Clamp"}
+
+
+def lighting_arguments(manifest, environment):
+    """Returns the prismbench options that light a scene as the reference does, with `environment`, the panorama."""
+    settings = manifest["reference"]["settings"]
+    arguments = ["-exposure", repr(float(settings["exposure"])), "-tone-mapper", TONE_MAPPERS[settings["toneMap"]],
+                 "-headlight", "0", "-shadows", "false",
+                 "-animation", "FirstFrame" if settings["animation"] == "first-frame" else "Rest"]
+    if settings["useIBL"] and environment is not None:
+        arguments += ["-environment", str(environment), "-environment-intensity", repr(float(settings["iblIntensity"])),
+                      "-environment-rotation", repr(-float(settings["environmentRotation"]))]
+    return arguments
+
+
 def camera_arguments(camera):
     return ["-target", *(repr(value) for value in camera["target"]), "-distance", repr(camera["distance"]),
             "-radius", repr(camera["radius"]), "-yaw", repr(camera["yaw"]), "-pitch", repr(camera["pitch"]),
             "-fov", repr(camera["verticalFov"])]
 
 
-def measure(args, scene, camera, frame):
-    """Renders one scene with prismbench into `frame`, a PAM image whose alpha is the coverage."""
+def prism_matte(frame):
+    return frame.with_name(frame.stem + ".white" + frame.suffix)
+
+
+def measure(args, scene, camera, frame, lighting):
+    """Renders one scene with prismbench into `frame`, over black, and its matte over white beside it.
+
+    Both renderers are scored from the same two frames: what shows of the clear color through a
+    pixel, including through transmissive surfaces, is what it does not cover.
+    """
     entry = args.corpus / scene_key(scene) / scene["entry"]
     command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
-               *camera_arguments(camera), "-background", "0", "0", "0", "0"]
+               *camera_arguments(camera), "-background", "0", "0", "0", "1", "-matte", str(prism_matte(frame)),
+               *lighting, *(args.prism_option or [])]
+    environment = dict(os.environ)
+    if args.validation:
+        # The device runs under the Khronos validation layer and the driver stops when it reported anything.
+        environment["SWAG_PRISM_VALIDATION"] = "1"
     try:
-        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout, env=environment)
     except subprocess.TimeoutExpired:
         return {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
     lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
@@ -416,8 +475,13 @@ def measure(args, scene, camera, frame):
         result["profile"] = json.loads(profiles[-1])
     if process.returncode != 0 and result["status"] == "ok":
         result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
-    if result["status"] == "error" and not result["message"]:
-        result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
+    if result["status"] == "error":
+        # A panic prints its message on the standard output; validation messages come before it.
+        details = [line for line in process.stdout.splitlines() if line.startswith(("message:", "vulkan validation:"))]
+        if details and result["stage"] == "process":
+            result["message"] += f" ({details[0]})"
+        elif not result["message"]:
+            result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
     return result
 
 
@@ -427,9 +491,9 @@ def score(manifest, result, frame, reference_folder, output):
     stem = f"{result['scene']}.{result['variant']}"
     images = {}
     if frame is not None:
-        rgba = benchimage.read_netpbm(frame)
-        prism_alpha = rgba[:, :, 3]
-        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
+        color, prism_alpha = benchimage.coverage_from_mattes(benchimage.read_netpbm(frame)[:, :, :3],
+                                                             benchimage.read_netpbm(prism_matte(frame))[:, :, :3])
+        images["prism"] = benchimage.composite(color, prism_alpha, background)
     if reference_folder is not None:
         color = benchimage.read_png(reference_folder / "color.png")
         reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]
@@ -437,7 +501,11 @@ def score(manifest, result, frame, reference_folder, output):
     if len(images) == 2:
         errors = benchimage.flip(images["reference"], images["prism"])
         images["flip"] = benchimage.heat_map(errors)
+        # The mean over the whole frame counts the background both frames share; the mean over what
+        # either renderer covers measures the scene alone.
+        covered = (reference_alpha > 0.5 / 255) | (prism_alpha > 0.5 / 255)
         result["metrics"] = {"flip": round(float(errors.mean()), 5),
+                             "flip_covered": round(float(errors[covered].mean()) if covered.any() else 0.0, 5),
                              "ssim": round(benchimage.ssim(images["reference"], images["prism"]), 5),
                              "psnr": round(benchimage.psnr(images["reference"], images["prism"]), 3),
                              "iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
@@ -464,6 +532,12 @@ def run(args, manifest):
         args.cache.mkdir(parents=True, exist_ok=True)
         references = render_references(manifest, scenes, cameras, args)
 
+    # Prism takes the reference's lighting, with the environment of the reference cache.
+    panorama = None
+    if args.cache and manifest["reference"]["settings"]["useIBL"]:
+        panorama = prepare_reference(manifest, args.cache)[1]["environment"]
+    lighting = lighting_arguments(manifest, panorama)
+
     results = []
     with tempfile.TemporaryDirectory(dir=args.output) as scratch:
         for index, scene in enumerate(scenes, 1):
@@ -472,7 +546,7 @@ def run(args, manifest):
             frame = Path(scratch) / f"{scene_stem(scene)}.pam"
             started = time.monotonic()
             if isinstance(camera, dict):
-                result = measure(args, scene, camera, frame)
+                result = measure(args, scene, camera, frame, lighting)
             else:
                 result = {"status": "error", "stage": "camera", "message": camera}
             result.update({"scene": scene["name"], "variant": scene["variant"], "tier": scene["tier"],
@@ -500,6 +574,9 @@ def run(args, manifest):
             break
     report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
               "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST),
+              "prism": {"arguments": [panorama.name if panorama is not None and a == str(panorama) else a
+                                      for a in lighting + (args.prism_option or [])],
+                        "validation": args.validation},
               "camera": manifest["camera"], "background": manifest["background"],
               "reference": {**manifest["reference"], **environment} if args.cache else None,
               "parity": parity, "results": results}
@@ -601,7 +678,7 @@ def write_html(manifest, report, output):
                 + f"<td class='why'>{failure + '<br>' if failure else ''}<small>requires: {html.escape(extensions) or 'core'}"
                 + (f"; uses: {html.escape(used)}" if used else "") + "</small></td></tr>")
         header = ("<tr><th>Scene</th><th>Prism</th><th>Reference</th><th>FLIP map</th>"
-                  "<th class='sort'>FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
+                  "<th class='sort'>FLIP</th><th class='sort'>Covered FLIP</th><th class='sort'>SSIM</th><th class='sort'>PSNR</th><th class='sort'>IoU</th>"
                   "<th class='sort'>Import ms</th><th class='sort'>First frame ms</th><th class='sort'>Median frame ms</th>"
                   "<th class='sort'>Triangles</th><th>Frame cost ms</th><th>Failure and extensions</th></tr>")
         sections.append(f"<h2 id='{tier['name']}'>{html.escape(tier['name'])}</h2><p>{html.escape(tier['description'])} "
@@ -636,9 +713,393 @@ def write_html(manifest, report, output):
             + (", ".join(f"{html.escape(c['scene'])} {html.escape(c['status'])} ({c['iou']})" for c in report["parity"])
                or "not measured") + ".</p>"
             "<table><thead><tr><th>Tier</th><th>Scenes</th><th>Rendered</th><th>Failed</th><th>Scored</th>"
-            "<th>FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
+            "<th>FLIP</th><th>Covered FLIP</th><th>SSIM</th><th>PSNR</th><th>IoU</th><th>Import ms</th><th>First frame ms</th>"
             "<th>Median frame ms</th></tr></thead><tbody>" + "".join(summary_rows) + "</tbody></table>"
             + "".join(sections) +
+            "<script>for (const th of document.querySelectorAll('th.sort')) th.addEventListener('click', () => {"
+            "const table = th.closest('table'), body = table.tBodies[0], column = th.cellIndex;"
+            "const up = th.dataset.up !== '1'; th.dataset.up = up ? '1' : '0';"
+            "const value = (row) => { const v = row.cells[column].dataset.v; return v === '' ? NaN : Number(v); };"
+            "const rows = [...body.rows].sort((a, b) => { const x = value(a), y = value(b);"
+            "if (isNaN(x)) return isNaN(y) ? 0 : 1; if (isNaN(y)) return -1; return up ? x - y : y - x; });"
+            "for (const row of rows) body.appendChild(row); });</script></body></html>")
+    (output / "report.html").write_text(page, encoding="utf-8")
+
+
+# --- Global-illumination fixtures ---------------------------------------------------------------------------------
+#
+# The `gi` entry of the manifest lights a scene of the corpus with a rig it owns (a sun, a constant sky, point
+# lights and an exposure) and pins cameras inside it. The reference is an offline path tracer, `gireference.py`
+# on the pinned Mitsuba 3, run by the interpreter given to `--python`; it writes the linear radiance of the full
+# light transport and of the direct light of the punctual emitters alone. Prism renders the same rig through
+# `prismbench -sky`, which saves its tone-mapped frame and linear brackets of the full and direct frames.
+
+GI_REFERENCE = HERE / "gireference.py"
+
+# The radiance errors are measured on blocks of this many pixels square, so that they weigh the light rather than
+# the noise of the path tracer and the aliasing of textures.
+RADIANCE_BLOCK = 4
+
+
+def gi_fixtures(manifest, args):
+    fixtures = manifest["gi"]["fixtures"]
+    if getattr(args, "fixture", None):
+        known = {fixture["name"] for fixture in fixtures}
+        unknown = set(args.fixture) - known
+        if unknown:
+            raise ValueError(f"unknown fixtures: {', '.join(sorted(unknown))}")
+        fixtures = [fixture for fixture in fixtures if fixture["name"] in args.fixture]
+    return fixtures
+
+
+def fixture_scene(manifest, fixture):
+    scenes = {scene_key(scene): scene for scene in manifest["scenes"]}
+    if fixture["scene"] not in scenes:
+        raise ValueError(f"fixture {fixture['name']}: the scene {fixture['scene']} is not in the manifest")
+    return scenes[fixture["scene"]]
+
+
+def exposure_scale(ev100, compensation=0.0):
+    """Exposure of a camera set to `ev100`, brightened by `compensation` stops, as Prism.Exposure.fromEv100."""
+    return 2.0 ** compensation / (1.2 * 2.0 ** ev100)
+
+
+def resolve_rig(rig):
+    """Returns the rig with explicit numbers: the unit direction toward the sun and the linear colors."""
+    resolved = {"name": rig["name"], "sky": {"radiance": [float(v) for v in rig["sky"]["radiance"]]}, "points": []}
+    sun = rig.get("sun")
+    if sun:
+        if sun.get("angularDiameter", 0) != 0:
+            raise ValueError(f"rig {rig['name']}: Prism draws a punctual sun; its angular diameter must be 0")
+        resolved["sun"] = {"direction": [round(float(v), 7) for v in spherical_direction(sun["azimuth"], sun["elevation"])],
+                           "illuminance": float(sun["illuminance"]), "color": [float(v) for v in sun["color"]]}
+    for light in rig.get("points", []):
+        resolved["points"].append({"position": [float(v) for v in light["position"]],
+                                   "intensity": float(light["intensity"]), "color": [float(v) for v in light["color"]]})
+    return resolved
+
+
+def gi_jobs(manifest, fixture, args):
+    """Returns one job per (rig, camera) of a fixture, with its resolved camera, rig and exposure."""
+    scene = fixture_scene(manifest, fixture)
+    jobs = []
+    for rig in fixture["rigs"]:
+        if args.rig and rig["name"] not in args.rig:
+            continue
+        for camera in fixture["cameras"]:
+            if args.camera and camera["name"] not in args.camera:
+                continue
+            spec = {key: camera[key] for key in ("eye", "target", "verticalFov")}
+            spec["radius"] = fixture["radius"]
+            resolved = resolve_camera({"camera": manifest["camera"]}, {**scene, "camera": spec}, args.corpus)
+            jobs.append({"fixture": fixture["name"], "scene": scene, "rig": resolve_rig(rig), "camera": resolved,
+                         "cameraName": camera["name"],
+                         "exposure": exposure_scale(rig["exposure"]["ev100"], camera.get("exposureCompensation", 0))})
+    return jobs
+
+
+def gi_noise(folder):
+    """Estimates the relative error of the path-traced images of a view as the scores measure it: half the relative
+    difference of its even and odd passes, two independent estimates whose mean has half the variance of one."""
+    halves = {kind: [benchimage.downscale(benchimage.read_pfm(folder / f"{kind}.{half}.pfm"), RADIANCE_BLOCK)
+                     for half in ("even", "odd")] for kind in ("full", "direct")}
+    indirect = [halves["full"][index] - halves["direct"][index] for index in range(2)]
+    return {name: round(benchimage.relative_error(*pair) / 2, 5)
+            for name, pair in (("noise", halves["full"]), ("noiseDirect", halves["direct"]), ("noiseIndirect", indirect))}
+
+
+def gi_reference_key(manifest, job, width, height, spp):
+    source = hashlib.sha256(GI_REFERENCE.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
+    return text_sha256({"scene": {key: job["scene"][key] for key in ("name", "variant", "entry", "files")},
+                        "rig": job["rig"], "camera": job["camera"], "exposure": job["exposure"], "width": width,
+                        "height": height, "spp": spp, "renderer": manifest["gi"]["renderer"], "source": source})
+
+
+def gi_spp(manifest, args):
+    return args.spp or manifest["gi"]["renderer"]["spp"]
+
+
+def render_gi_references(manifest, jobs, args):
+    """Renders the jobs missing from the cache with the path tracer. Returns {job index: cache folder or error}."""
+    spp = gi_spp(manifest, args)
+    outcome, pending = {}, []
+    for index, job in enumerate(jobs):
+        folder = args.cache / "gi" / gi_reference_key(manifest, job, args.width, args.height, spp)
+        outcome[index] = folder
+        if not (folder / "meta.json").exists():
+            pending.append(index)
+    if not pending:
+        return outcome
+    if not args.python:
+        for index in pending:
+            outcome[index] = "not in the cache; give --python to render it"
+        return outcome
+    with tempfile.TemporaryDirectory(dir=args.cache) as scratch:
+        scratch = Path(scratch)
+        by_entry = {}
+        for index in pending:
+            entry = args.corpus / scene_key(jobs[index]["scene"]) / jobs[index]["scene"]["entry"]
+            by_entry.setdefault(str(entry.resolve()), []).append(index)
+        for entry, indices in by_entry.items():
+            plan = {"entry": entry, "renderer": manifest["gi"]["renderer"], "width": args.width, "height": args.height,
+                    "spp": spp, "jobs": [{"id": index, "rig": jobs[index]["rig"], "camera": jobs[index]["camera"],
+                                          "exposure": jobs[index]["exposure"], "prefix": str(scratch / str(index))}
+                                         for index in indices]}
+            (scratch / "jobs.json").write_text(json.dumps(plan), encoding="utf-8")
+            print(f"gi reference: rendering {len(indices)} views at {spp} spp", flush=True)
+            process = subprocess.Popen([str(args.python), str(GI_REFERENCE), str(scratch / "jobs.json")],
+                                       stdout=subprocess.PIPE, text=True)
+            engine = ""
+            for line in process.stdout:
+                words = line.rstrip("\n").split(" ", 2)
+                if words[0] == "engine":
+                    engine = " ".join(words[1:])
+                    continue
+                if words[0] not in ("ok", "error") or len(words) < 3:
+                    continue
+                index = int(words[1])
+                job = jobs[index]
+                name = f"{job['fixture']}/{job['rig']['name']}/{job['cameraName']}"
+                if words[0] == "error":
+                    outcome[index] = words[2]
+                    print(f"gi reference: {name} failed: {words[2]}", flush=True)
+                    continue
+                folder = outcome[index]
+                folder.mkdir(parents=True, exist_ok=True)
+                for kind in ("full", "direct"):
+                    for suffix in ("", ".even", ".odd"):
+                        shutil.move(scratch / f"{index}.{kind}{suffix}.pfm", folder / f"{kind}{suffix}.pfm")
+                    benchimage.write_png(folder / f"{kind}.png", benchimage.tone_map(benchimage.read_pfm(folder / f"{kind}.pfm")))
+                stats = gi_noise(folder)
+                meta = {"fixture": job["fixture"], "rig": job["rig"], "camera": job["camera"],
+                        "cameraName": job["cameraName"], "exposure": job["exposure"], "width": args.width,
+                        "height": args.height, "spp": spp, "engine": engine, "seconds": float(words[2]), **stats}
+                (folder / "meta.json").write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
+                print(f"gi reference: {name} ok in {words[2]} s, noise {stats['noise']:.4f}", flush=True)
+            if process.wait() != 0:
+                raise RuntimeError(f"the path tracer exited with code {process.returncode}")
+    for index in pending:
+        if isinstance(outcome[index], Path) and not (outcome[index] / "meta.json").exists():
+            outcome[index] = "not rendered"
+    return outcome
+
+
+def gi_reference(args, manifest):
+    jobs = [job for fixture in gi_fixtures(manifest, args) for job in gi_jobs(manifest, fixture, args)]
+    outcome = render_gi_references(manifest, jobs, args)
+    failed = {index: value for index, value in outcome.items() if not isinstance(value, Path)}
+    for index, message in failed.items():
+        print(f"gi reference: {jobs[index]['fixture']}/{jobs[index]['rig']['name']}/{jobs[index]['cameraName']} "
+              f"failed: {message}")
+    print(f"gi reference: {len(outcome) - len(failed)} of {len(outcome)} views in {args.cache / 'gi'}")
+
+
+def rig_arguments(job, stops):
+    rig = job["rig"]
+    arguments = ["-sky", *(repr(v) for v in rig["sky"]["radiance"]), "-exposure", repr(job["exposure"]),
+                 "-stops", *(repr(float(v)) for v in stops)]
+    if "sun" in rig:
+        sun = rig["sun"]
+        arguments += ["-sun", *(repr(v) for v in sun["direction"]),
+                      *(repr(c * sun["illuminance"]) for c in sun["color"])]
+    if rig["points"]:
+        arguments.append("-points")
+        for light in rig["points"]:
+            arguments += [*(repr(v) for v in light["position"]), *(repr(c * light["intensity"]) for c in light["color"])]
+    return arguments
+
+
+def measure_rig(args, manifest, job, frame):
+    """Renders one view of a fixture with prismbench; the frame and its brackets are written next to `frame`."""
+    entry = args.corpus / scene_key(job["scene"]) / job["scene"]["entry"]
+    command = [str(args.driver), str(entry), str(frame), str(args.width), str(args.height), str(args.frames),
+               *camera_arguments(job["camera"]), *rig_arguments(job, manifest["gi"]["brackets"])]
+    try:
+        process = subprocess.run(command, capture_output=True, text=True, timeout=args.timeout)
+    except subprocess.TimeoutExpired:
+        return {"status": "error", "stage": "process", "message": f"timeout after {args.timeout} s"}
+    lines = [line for line in process.stdout.splitlines() if line.startswith(("ok", "error"))]
+    result = parse_result(lines[-1] if lines else "")
+    if process.returncode != 0 and result["status"] == "ok":
+        result = {"status": "error", "stage": "process", "message": f"exit code {process.returncode}"}
+    if result["status"] == "error" and not result["message"]:
+        result["message"] = (process.stderr.strip().splitlines() or [""])[-1]
+    return result
+
+
+def prism_radiance(frame, kind, stops):
+    """Rebuilds the linear exposed radiance of a Prism frame from its brackets."""
+    images = [benchimage.read_netpbm(frame.with_name(f"{frame.name}.{kind}.{index}.pam")) for index in range(len(stops))]
+    return benchimage.merge_brackets(images, np.asarray(stops, np.float64))
+
+
+def gi_score(prism, reference):
+    """Scores Prism against the path tracer for one view.
+
+    `prism` and `reference` hold `full` and `direct` linear exposed radiance and the `display` image of the full
+    frame. The indirect light is the full light minus the direct light of the punctual emitters.
+    """
+    errors = benchimage.flip(reference["display"], prism["display"])
+    direct_display = [benchimage.tone_map(image["direct"]) for image in (reference, prism)]
+    full, direct = ([benchimage.downscale(image[kind], RADIANCE_BLOCK) for image in (reference, prism)]
+                    for kind in ("full", "direct"))
+    indirect = [full[index] - direct[index] for index in range(2)]
+    metrics = {"flip": float(errors.mean()), "ssim": benchimage.ssim(reference["display"], prism["display"]),
+               "psnr": benchimage.psnr(reference["display"], prism["display"]),
+               "rel": benchimage.relative_error(*full), "logrmse": benchimage.log_rmse(*full),
+               "ratio": benchimage.energy_ratio(*full),
+               "direct_flip": float(benchimage.flip(*direct_display).mean()),
+               "direct_rel": benchimage.relative_error(*direct, scale=full[0]),
+               "indirect_rel": benchimage.relative_error(*indirect),
+               "indirect_ratio": benchimage.energy_ratio(*indirect)}
+    return {key: round(value, 5) for key, value in metrics.items()}, errors
+
+
+def gi_response(first, second):
+    """Relative error of the change of indirect light between two rigs, in radiance per unit exposure.
+
+    `first` and `second` map "reference" and "prism" to (full, direct, exposure) of the same camera.
+    """
+    change = {}
+    for role in ("reference", "prism"):
+        (full_a, direct_a, exposure_a), (full_b, direct_b, exposure_b) = first[role], second[role]
+        change[role] = benchimage.downscale((full_a - direct_a) / exposure_a - (full_b - direct_b) / exposure_b,
+                                            RADIANCE_BLOCK)
+    expected, observed = benchimage.luminance(change["reference"]), benchimage.luminance(change["prism"])
+    scale = float(np.abs(expected).mean())
+    return round(float(np.abs(observed - expected).mean()) / scale, 5) if scale > 0 else None
+
+
+def gi_run(args, manifest):
+    args.output.mkdir(parents=True, exist_ok=True)
+    stops = manifest["gi"]["brackets"]
+    results, responses = [], []
+    for fixture in gi_fixtures(manifest, args):
+        jobs = gi_jobs(manifest, fixture, args)
+        args.cache.mkdir(parents=True, exist_ok=True)
+        references = render_gi_references(manifest, jobs, args)
+        radiance = {}
+        with tempfile.TemporaryDirectory(dir=args.output) as scratch:
+            for index, job in enumerate(jobs):
+                name = f"{job['fixture']}.{job['rig']['name']}.{job['cameraName']}"
+                frame = Path(scratch) / f"{name}.pam"
+                started = time.monotonic()
+                result = measure_rig(args, manifest, job, frame)
+                result.update({"fixture": job["fixture"], "rig": job["rig"]["name"], "camera": job["cameraName"],
+                               "view": job["camera"], "exposure": job["exposure"],
+                               "wall_s": round(time.monotonic() - started, 3)})
+                folder = references[index]
+                result["reference"] = "ok" if isinstance(folder, Path) else folder
+                files = {}
+                if result["status"] == "ok":
+                    prism = {"display": benchimage.read_netpbm(frame)[:, :, :3],
+                             "full": prism_radiance(frame, "full", stops),
+                             "direct": prism_radiance(frame, "direct", stops)}
+                    files["prism"] = (prism["display"], f"{name}.png")
+                    files["prism_indirect"] = (benchimage.tone_map(prism["full"] - prism["direct"]), f"{name}.indirect.png")
+                if isinstance(folder, Path):
+                    meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+                    reference = {"display": benchimage.read_png(folder / "full.png")[:, :, :3],
+                                 "full": benchimage.read_pfm(folder / "full.pfm"),
+                                 "direct": benchimage.read_pfm(folder / "direct.pfm")}
+                    result["reference_spp"] = meta["spp"]
+                    result["reference_noise"] = meta["noise"]
+                    result["reference_noise_indirect"] = meta["noiseIndirect"]
+                    files["reference"] = (reference["display"], f"{name}.reference.png")
+                    files["reference_indirect"] = (benchimage.tone_map(reference["full"] - reference["direct"]),
+                                                   f"{name}.reference.indirect.png")
+                if "prism" in files and "reference" in files:
+                    result["metrics"], errors = gi_score(prism, reference)
+                    files["flip"] = (benchimage.heat_map(errors), f"{name}.flip.png")
+                    radiance[(job["rig"]["name"], job["cameraName"])] = {
+                        "reference": (reference["full"], reference["direct"], job["exposure"]),
+                        "prism": (prism["full"], prism["direct"], job["exposure"])}
+                (args.output / "thumbs").mkdir(exist_ok=True)
+                for role, (image, file) in files.items():
+                    benchimage.write_png(args.output / file, image)
+                    benchimage.write_png(args.output / "thumbs" / file, benchimage.downscale(image, thumbnail_factor(image)))
+                    result.setdefault("files", {})[role] = file
+                results.append(result)
+                status = result["status"] if result["status"] == "ok" else f"error {result['stage']}: {result['message']}"
+                metrics = result.get("metrics")
+                if metrics:
+                    status += (f" flip={metrics['flip']:.4f} rel={metrics['rel']:.4f} direct_rel={metrics['direct_rel']:.4f}"
+                               f" indirect_rel={metrics['indirect_rel']:.4f} indirect_ratio={metrics['indirect_ratio']:.3f}")
+                elif result["reference"] != "ok":
+                    status += f" (reference: {result['reference']})"
+                print(f"[{index + 1}/{len(jobs)}] {job['fixture']}/{job['rig']['name']}/{job['cameraName']} {status}",
+                      flush=True)
+        for first, second in fixture.get("responses", []):
+            for camera in fixture["cameras"]:
+                pair = radiance.get((first, camera["name"])), radiance.get((second, camera["name"]))
+                if None in pair:
+                    continue
+                value = gi_response(*pair)
+                responses.append({"fixture": fixture["name"], "from": first, "to": second, "camera": camera["name"],
+                                  "response_rel": value})
+                print(f"response {fixture['name']}/{first}->{second}/{camera['name']} indirect change error {value}")
+    report = {"platform": platform.platform(), "width": args.width, "height": args.height, "frames": args.frames,
+              "driver": str(args.driver), "manifest_sha256": file_sha256(MANIFEST), "gi": manifest["gi"],
+              "spp": gi_spp(manifest, args), "results": results, "responses": responses}
+    with (args.output / "results.json").open("w", encoding="utf-8") as stream:
+        json.dump(report, stream, indent=2)
+        stream.write("\n")
+    write_gi_html(report, args.output)
+
+
+GI_METRICS = (("flip", "FLIP", 4), ("ssim", "SSIM", 4), ("psnr", "PSNR", 2), ("rel", "Rel. error", 3),
+              ("logrmse", "Log RMSE", 3), ("ratio", "Energy", 3), ("direct_flip", "Direct FLIP", 4),
+              ("direct_rel", "Direct rel.", 3), ("indirect_rel", "Indirect rel.", 3),
+              ("indirect_ratio", "Indirect energy", 3))
+
+
+def write_gi_html(report, output):
+    rows = []
+    for result in report["results"]:
+        metrics = result.get("metrics") or {}
+        images = result.get("files", {})
+        cells = []
+        for role in ("prism", "reference", "flip", "prism_indirect", "reference_indirect"):
+            name = images.get(role)
+            cells.append(f"<td><a href='{html.escape(name)}'><img src='thumbs/{html.escape(name)}'></a></td>" if name
+                         else "<td><div class='none'>none</div></td>")
+        failure = "" if result["status"] == "ok" else f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
+        if result.get("reference") not in (None, "ok"):
+            failure += f"{'<br>' if failure else ''}reference: {html.escape(str(result['reference']))}"
+        rows.append(f"<tr><td><b>{html.escape(result['camera'])}</b><br><small>{html.escape(result['fixture'])} / "
+                    f"{html.escape(result['rig'])}</small></td>" + "".join(cells)
+                    + "".join(f"<td data-v='{metrics.get(key, '')}'>{format_value(metrics.get(key), digits)}</td>"
+                              for key, _, digits in GI_METRICS)
+                    + "".join(f"<td data-v='{result.get(key, '')}'>{format_value(result.get(key), 4)}</td>"
+                              for key in ("reference_noise", "reference_noise_indirect"))
+                    + f"<td class='why'>{failure}</td></tr>")
+    header = ("<tr><th>View</th><th>Prism</th><th>Path tracer</th><th>FLIP map</th><th>Prism indirect</th>"
+              "<th>Path-traced indirect</th>" + "".join(f"<th class='sort'>{label}</th>" for _, label, _ in GI_METRICS)
+              + "<th class='sort'>Reference noise</th><th class='sort'>Indirect noise</th><th>Failure</th></tr>")
+    response_rows = "".join(f"<tr><td>{html.escape(r['fixture'])}</td><td>{html.escape(r['from'])} to {html.escape(r['to'])}"
+                            f"</td><td>{html.escape(r['camera'])}</td><td>{format_value(r['response_rel'], 3)}</td></tr>"
+                            for r in report["responses"])
+    renderer = report["gi"]["renderer"]
+    page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Prism global illumination</title><style>"
+            "body{font-family:sans-serif;background:#16171a;color:#ddd;margin:2em}a{color:#9bd}"
+            "table{border-collapse:collapse}td,th{border-bottom:1px solid #333;padding:4px 6px;text-align:right;"
+            "vertical-align:middle}th{background:#222;position:sticky;top:0}th.sort{cursor:pointer}"
+            "td:first-child,td.why{text-align:left}td.why{max-width:20em;font-size:90%}"
+            ".views img{width:200px;display:block}.none{width:200px;height:60px;border:1px dashed #555;display:flex;"
+            "align-items:center;justify-content:center;color:#777}small{color:#888}</style></head><body>"
+            "<h1>Prism global illumination</h1>"
+            f"<p>{html.escape(report['platform'])}, {report['width']}x{report['height']}. Reference: "
+            f"{html.escape(renderer['engine'])} {html.escape(renderer['version'])} {html.escape(renderer['variant'])}, "
+            f"{html.escape(renderer['integrator'])}, {renderer['maxDepth']} path vertices, {report['spp']} samples per pixel. "
+            "FLIP, SSIM and PSNR compare the tone-mapped frames. The relative error is the mean absolute luminance "
+            "error over the mean reference luminance, on linear exposed radiance; the energy is the ratio of the mean "
+            "luminances. Direct is the light of the sun and point lights alone; indirect is the rest: sky and bounces. "
+            f"Radiance errors are measured on blocks of {RADIANCE_BLOCK} pixels square. The reference noise estimates the "
+            "relative error of the path tracer itself, on the full and on the indirect light.</p>"
+            "<table class='views'><thead>" + header + "</thead><tbody>" + "".join(rows) + "</tbody></table>"
+            "<h2>Response to the lights moving</h2><p>Relative error of the change of indirect light between two "
+            "rigs, per unit exposure.</p><table><thead><tr><th>Fixture</th><th>Rigs</th><th>Camera</th><th>Error</th>"
+            "</tr></thead><tbody>" + response_rows + "</tbody></table>"
             "<script>for (const th of document.querySelectorAll('th.sort')) th.addEventListener('click', () => {"
             "const table = th.closest('table'), body = table.tBodies[0], column = th.cellIndex;"
             "const up = th.dataset.up !== '1'; th.dataset.up = up ? '1' : '0';"
@@ -652,25 +1113,36 @@ def write_html(manifest, report, output):
 # --- Compare ------------------------------------------------------------------------------------------------------
 
 
+RELATIVE_METRICS = ("rel", "direct_rel", "indirect_rel")
+
+
+def result_key(result):
+    """Names a result: scene and variant for the tiers, fixture, rig and camera for the global-illumination views."""
+    if "fixture" in result:
+        return (result["fixture"], result["rig"], result["camera"])
+    return (result["scene"], result["variant"])
+
+
 def compare(args):
     """Prints the scenes whose quality or time regressed from `old` to `new`; exits with 1 when any did."""
     old, new = (json.loads(path.read_text(encoding="utf-8")) for path in (args.old, args.new))
-    before = {(r["scene"], r["variant"]): r for r in old["results"]}
+    before = {result_key(r): r for r in old["results"]}
     regressions, improvements, compared = [], [], 0
     for result in new["results"]:
-        previous = before.get((result["scene"], result["variant"]))
+        previous = before.get(result_key(result))
         if previous is None:
             continue
         compared += 1
-        name = f"{result['scene']}/{result['variant']}"
+        name = "/".join(result_key(result))
         if previous["status"] == "ok" and result["status"] != "ok":
             regressions.append(f"{name}: now fails at {result['stage']}: {result['message']}")
             continue
         if previous["status"] != "ok" and result["status"] == "ok":
             improvements.append(f"{name}: now renders")
         old_metrics, new_metrics = previous.get("metrics") or {}, result.get("metrics") or {}
-        # Higher is better for every metric but FLIP.
-        limits = {"flip": -args.flip, "ssim": args.ssim, "psnr": args.psnr, "iou": args.iou}
+        # Higher is better for SSIM, PSNR and IoU; lower is better for FLIP and the relative errors.
+        limits = {"flip": -args.flip, "flip_covered": -args.flip_covered, "ssim": args.ssim, "psnr": args.psnr,
+                  "iou": args.iou, "direct_flip": -args.flip, **{key: -args.relative for key in RELATIVE_METRICS}}
         for metric, limit in limits.items():
             if metric not in old_metrics or metric not in new_metrics:
                 continue
@@ -689,26 +1161,50 @@ def compare(args):
                 regressions.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
             elif was - now > max(args.time * was, args.time_floor):
                 improvements.append(f"{name}: {time_name[:-3]} {was:.2f} ms -> {now:.2f} ms")
+    previous_responses = {(r["fixture"], r["from"], r["to"], r["camera"]): r for r in old.get("responses", [])}
+    for response in new.get("responses", []):
+        key = (response["fixture"], response["from"], response["to"], response["camera"])
+        was, now = (previous_responses.get(key) or {}).get("response_rel"), response["response_rel"]
+        if was is None or now is None:
+            continue
+        change = f"{key[0]}/{key[1]}->{key[2]}/{key[3]}: response_rel {was:.4f} -> {now:.4f}"
+        if now - was > args.relative:
+            regressions.append(change)
+        elif was - now > args.relative:
+            improvements.append(change)
     for line in regressions:
         print(f"regressed {line}")
     if args.improvements:
         for line in improvements:
             print(f"improved {line}")
-    print(f"compared {compared} scenes: {len(regressions)} regressions, {len(improvements)} improvements")
+    print(f"compared {compared} scenes or views: {len(regressions)} regressions, {len(improvements)} improvements")
     if old.get("platform") != new.get("platform") or old.get("width") != new.get("width"):
         print("note: the two results come from different platforms or image sizes; times are not comparable")
+    if old.get("prism") != new.get("prism"):
+        print("note: Prism ran with different settings or validation in the two results")
     return 1 if regressions else 0
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in ("prepare", "reference", "run"):
+    for name in ("prepare", "reference", "run", "gi-reference", "gi-run"):
         command = commands.add_parser(name)
         command.add_argument("--corpus", type=Path, required=True, help="external directory holding the scenes")
-        command.add_argument("--tier", action="append", help="select a tier; repeatable")
-        command.add_argument("--scene", action="append", help="select a scene by name; repeatable")
-    for name in ("reference", "run"):
+        if not name.startswith("gi-"):
+            command.add_argument("--tier", action="append", help="select a tier; repeatable")
+            command.add_argument("--scene", action="append", help="select a scene by name; repeatable")
+        if name == "prepare" or name.startswith("gi-"):
+            command.add_argument("--fixture", action="append", help="select a global-illumination fixture; repeatable")
+    for name in ("gi-reference", "gi-run"):
+        command = commands.choices[name]
+        command.add_argument("--rig", action="append", help="select a rig of the fixtures; repeatable")
+        command.add_argument("--camera", action="append", help="select a camera of the fixtures; repeatable")
+        command.add_argument("--cache", type=Path, required=True, help="external directory for the path-traced images")
+        command.add_argument("--python", type=Path,
+                             help="interpreter holding the pinned mitsuba package; renders the views missing from the cache")
+        command.add_argument("--spp", type=int, help="samples per pixel of the path tracer instead of the pinned count")
+    for name in ("reference", "run", "gi-reference", "gi-run"):
         command = commands.choices[name]
         command.add_argument("--width", type=int, default=1280)
         command.add_argument("--height", type=int, default=720)
@@ -720,13 +1216,25 @@ def main():
     run_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
     run_parser.add_argument("--cache", type=Path, help="reference cache; renders missing reference images and scores")
     run_parser.add_argument("--frames", type=int, default=30, help="steady frames measured after the first")
+    run_parser.add_argument("--validation", action="store_true",
+                            help="run Prism under the Khronos validation layer; a scene fails on any message")
+    run_parser.add_argument("--prism-option", action="append",
+                            help="extra prismbench argument after the lighting options, such as -shadows; repeatable")
+    gi_parser = commands.choices["gi-run"]
+    gi_parser.add_argument("--driver", type=Path, required=True, help="the prismbench executable")
+    gi_parser.add_argument("--output", type=Path, required=True, help="directory for images and reports")
+    gi_parser.add_argument("--frames", type=int, default=5, help="steady frames measured after the first")
     compare_parser = commands.add_parser("compare", help="print the scenes that regressed between two results.json")
     compare_parser.add_argument("old", type=Path)
     compare_parser.add_argument("new", type=Path)
     compare_parser.add_argument("--flip", type=float, default=0.01, help="largest accepted rise of the FLIP mean")
+    compare_parser.add_argument("--flip-covered", type=float, default=0.02,
+                                help="largest accepted rise of the FLIP mean over the covered pixels")
     compare_parser.add_argument("--ssim", type=float, default=0.01, help="largest accepted fall of SSIM")
     compare_parser.add_argument("--psnr", type=float, default=0.5, help="largest accepted fall of PSNR, in dB")
     compare_parser.add_argument("--iou", type=float, default=0.005, help="largest accepted fall of the silhouette IoU")
+    compare_parser.add_argument("--relative", type=float, default=0.02,
+                                help="largest accepted rise of a relative radiance error of the global-illumination views")
     compare_parser.add_argument("--time", type=float, default=0.15, help="largest accepted relative rise of a time")
     compare_parser.add_argument("--time-floor", type=float, default=1.0,
                                 help="time changes below this many milliseconds are ignored")
@@ -740,6 +1248,11 @@ def main():
     elif args.command == "reference":
         args.cache.mkdir(parents=True, exist_ok=True)
         reference(args, manifest)
+    elif args.command == "gi-reference":
+        args.cache.mkdir(parents=True, exist_ok=True)
+        gi_reference(args, manifest)
+    elif args.command == "gi-run":
+        gi_run(args, manifest)
     else:
         run(args, manifest)
     return 0

@@ -9,7 +9,7 @@ using Core, Gui, Viewers
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, false)
     defer host.shutdown()
-    let path = scopeTestFixturePath("qualification/dxf/north-basin.dxf")
+    let path = scopeTestFixturePath("dxf/north-basin.dxf")
     window.openFile(path, remember: false)
     completeQueuedViewerFile(ref host, window)
     Swag.require(window.currentView is PlainText.Panel)
@@ -58,7 +58,7 @@ using Core, Gui, Viewers
 // A physical cut retains completed records without publishing a complete fitted drawing.
 #test
 {
-    let data = expect File.readAllText(scopeTestFixturePath("qualification/dxf/north-basin.dxf"))
+    let data = expect File.readAllText(scopeTestFixturePath("dxf/north-basin.dxf"))
     let path = Testing.tempFilePath("scope-dxf-incomplete-", ".dxf")
     defer discard catch File.delete(path)
     discard expect File.writeAllText(path, data[until 621])

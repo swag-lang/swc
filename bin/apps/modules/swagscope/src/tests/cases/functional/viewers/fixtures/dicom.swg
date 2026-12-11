@@ -39,7 +39,7 @@ private func requireFixtureBytes(view: *Hex.Panel, offset: u64, bytes: [..] cons
     let window = createFramedViewerWindow(ref host, false)
     defer host.shutdown()
 
-    let raw = openDicomInHex(ref host, window, scopeTestFixturePath("dicom/dcm/grayscale.dcm"))
+    let raw = openDicomInHex(ref host, window, scopeTestFixturePath("dcm/grayscale.dcm"))
     Swag.require(raw.grid.doc.fileSize == 3932)
     requireFixtureBytes(raw, 128, cast([..] const u8, "DICM"))
     requireFixtureBytes(raw, 252, cast([..] const u8, "1.2.840.10008.1.2.1\0"))
@@ -49,7 +49,7 @@ private func requireFixtureBytes(view: *Hex.Panel, offset: u64, bytes: [..] cons
     requireFixtureBytes(raw, 860, [0, 0])
     requireFixtureBytes(raw, 860 + 2 * 47, [0xFF, 0x0F])
 
-    let deflated = openDicomInHex(ref host, window, scopeTestFixturePath("dicom/dcm/deflated.dcm"))
+    let deflated = openDicomInHex(ref host, window, scopeTestFixturePath("dcm/deflated.dcm"))
     Swag.require(deflated.grid.doc.fileSize == 852)
     requireFixtureBytes(deflated, 128, cast([..] const u8, "DICM"))
     requireFixtureBytes(deflated, 252, cast([..] const u8, "1.2.840.10008.1.2.1.99"))
@@ -58,7 +58,7 @@ private func requireFixtureBytes(view: *Hex.Panel, offset: u64, bytes: [..] cons
 // Truncating only the pixel payload preserves its header and the actual shorter byte range.
 #test
 {
-    let source = expect File.readAllBytes(scopeTestFixturePath("dicom/dcm/grayscale.dcm"))
+    let source = expect File.readAllBytes(scopeTestFixturePath("dcm/grayscale.dcm"))
     let path   = Testing.tempFilePath("scope-dicom-truncated-", ".dcm")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, source.toSlice()[until 860 + 16])

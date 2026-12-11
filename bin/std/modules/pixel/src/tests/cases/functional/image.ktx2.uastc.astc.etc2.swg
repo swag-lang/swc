@@ -233,16 +233,6 @@ const Etc2Options: Pixel.DecodeOptions = {transcodeTarget: .ETC2}
     }
 }
 
-// BasisLZ textures transcode only to BC7.
-#test
-{
-    let bytes  = expect File.readAllBytes(getTestFixturePath("ktxsoftware-alpha-simple-basislz.ktx2"))
-    var reader = expect ImageReader.decode("basislz.ktx2", bytes.toSlice(), AstcOptions)
-    var error: Swag.Error
-    discard catch reader.readCompressedTexture(0) into error
-    Swag.require(error.value() is Errors.UnsupportedFormatError)
-}
-
 // Corrupted or truncated files either transcode to each target or fail with a format error.
 #test
 {

@@ -120,7 +120,7 @@ func scatteredLights(count: u32)->RenderWorld
     Swag.require(grid.directional.count == 4 and grid.header.clusterCounts[3] == 4)
     Swag.require(grid.header.directional[0] == 5 and grid.header.directional[4] == 4)
     Swag.require(grid.gpuLights[5].words[15] == 0 and grid.gpuLights[4].words[15] == 1)
-    Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 28)
+    Swag.require(grid.header.sections[0] == LightGrid.HeaderTexels and grid.header.sections[1] == LightGrid.HeaderTexels + 7 * LightGrid.LightTexels)
 }
 
 // An exposure that brightens the frame lets a light without range reach farther.
@@ -138,4 +138,123 @@ func scatteredLights(count: u32)->RenderWorld
     grid.build(ref world, view)
     Swag.require(Math.abs(grid.bounds[0].radius - dim * 2) < 1e-3)
     Swag.require(grid.lightIndex(light.slot) == 0)
+}
+
+// A world of `count` sized lights of every local kind scattered in front of the camera.
+func scatteredAreaLights(count: u32)->RenderWorld
+{
+    var result: #returntype
+    var noise = TestNoise{4242}
+    let kinds: [5] LightKind = [.Point, .Spot, .Tube, .Rect, .Disk]
+    for index in count
+    {
+        var light = Light{kind: kinds[index % 5],
+                          intensity: noise.range(0.5, 50),
+                          range: index % 4 == 0 ? noise.range(1, 8) : 0,
+                          radius: noise.range(0.05, 1),
+                          length: noise.range(0.5, 4),
+                          width: noise.range(0.2, 3),
+                          height: noise.range(0.2, 3),
+                          twoSided: index % 3 == 0,
+                          outerConeAngle: Angle.fromDegrees(noise.range(10, 80))}
+        light.innerConeAngle = light.outerConeAngle * 0.5
+        let rotation = Quaternion.fromAxisAngle(Vector3{noise.range(-1, 1), noise.range(-1, 1), 0.3}.normalized(), noise.range(0, 6))
+        let place    = Matrix4x4.createTRS({noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}, rotation, {1, 1, 1})
+        discard result.addLight(light, place)
+    }
+
+    return result
+}
+
+// A point a sized light reaches, from its shape and the cutoff, finds that light in the cluster
+// the shaders compute for it, on the lit side of a one-sided light.
+#test
+{
+    var world = scatteredAreaLights(250)
+    let view  = gridView()
+    var grid: LightGrid
+    grid.build(ref world, view)
+
+    let viewProjection = view.view.multiplied(view.projection)
+    var noise = TestNoise{99}
+    var checked = 0
+    for 4000
+    {
+        let point = Vector3{noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}
+        let clip  = viewProjection.transformVector({point.x, point.y, point.z, 1})
+        if clip.w <= view.nearPlane or Math.abs(clip.x) >= clip.w or Math.abs(clip.y) >= clip.w or clip.z >= clip.w
+        {
+            continue
+        }
+
+        let x      = cast(u32, Math.min(Math.floor((clip.x / clip.w + 1) * 0.5 * view.width * grid.header.clusterScale.x), cast(f32, LightGrid.TilesX - 1)))
+        let y      = cast(u32, Math.min(Math.floor((clip.y / clip.w + 1) * 0.5 * view.height * grid.header.clusterScale.y), cast(f32, LightGrid.TilesY - 1)))
+        let listed = grid.clusterLights(x, y, grid.sliceOf(clip.w))
+        for light, slot in world.lights.records
+        {
+            let toPoint = point - light.position
+            if toPoint.length() >= light.reach(grid.cutoff) or (light.isOneSided() and toPoint.dot(light.direction) < 0)
+            {
+                continue
+            }
+
+            if light.kind == .Spot and light.extentX == 0 and light.spotFalloff(toPoint.normalized()) == 0
+            {
+                continue
+            }
+
+            var found = false
+            for index in listed where index == grid.lightIndex(cast(u32, slot))
+            {
+                found = true
+            }
+
+            Swag.require(found, "a sized light reaching a point is missing from its cluster")
+            checked += 1
+        }
+    }
+
+    Swag.require(checked > 100)
+}
+
+// A one-sided rectangle is listed only in clusters in front of its plane: facing the camera, it
+// is missing from every slice beyond the plane, where the same rectangle lighting both ways is
+// still listed.
+#test
+{
+    var world: RenderWorld
+    let facing = Matrix4x4.createTRS({0, 0, 0}, Quaternion.fromAxisAngle({0, 1, 0}, Math.ConstF32.Pi), {1, 1, 1})
+    let one    = world.addLight(Light{kind: .Rect, width: 1, height: 1, intensity: 20, range: 5}, facing)
+    let two    = world.addLight(Light{kind: .Rect, width: 1, height: 1, intensity: 20, range: 5, twoSided: true}, facing)
+    requireVector(world.lightDirection(one), {0, 0, 1})
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+
+    // Seen from (0, 2, 10), the plane Z = 0 within the reach of the light lies at view depths
+    // below 11.2.
+    var oneSided, twoSided, oneBeyond, twoBeyond = 0
+    for slice in LightGrid.Slices
+    {
+        let beyond = grid.sliceDepth(slice) > 11.5
+        for y in LightGrid.TilesY
+        {
+            for x in LightGrid.TilesX
+            {
+                for index in grid.clusterLights(x, y, slice)
+                {
+                    let isOne = index == grid.lightIndex(one.slot)
+                    let isTwo = index == grid.lightIndex(two.slot)
+                    oneSided += isOne ? 1 : 0
+                    twoSided += isTwo ? 1 : 0
+                    oneBeyond += isOne and beyond ? 1 : 0
+                    twoBeyond += isTwo and beyond ? 1 : 0
+                }
+            }
+        }
+    }
+
+    Swag.require(oneSided > 0 and oneSided < twoSided)
+    Swag.require(oneBeyond == 0 and twoBeyond > 0)
+    Swag.require(grid.bounds[0].plane.z != 0 and grid.bounds[1].plane.isZero())
 }

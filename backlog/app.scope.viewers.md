@@ -394,13 +394,13 @@ Archive, which lists members without interpreting document or page order. Compou
 including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
 Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
-Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
-plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
-reader would show the envelope, searchable and selectable plain text, and attachment names,
-types and sizes. Bound part nesting, part count and decoded bytes. Preserve readable parts when
-an encoding or boundary is damaged and identify the affected part. Use explicit local attachment
-preview. Leave message accounts, remote assets, active HTML and automatically opened links
-outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
+Text opens standalone `.eml` by default. The optional Binary report shows the decoded envelope,
+searchable plain-text parts, and attachment names and media types. It shows a byte count when
+the full bounded body decodes. A damaged message retains readable parts and identifies omitted
+or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
+256 KiB of decoded content. Local attachment preview remains a separate explicit action to
+qualify. Account access, remote resources and active HTML are outside this reader.
+Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector

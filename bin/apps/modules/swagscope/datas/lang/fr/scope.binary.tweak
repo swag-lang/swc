@@ -116,6 +116,16 @@ dicom_UndefinedLength L’inspection du jeu de données s’arrête à un élém
 dicom_PixelPayload Données de pixels déclarées
 dicom_FramePreview Aperçu de l’image en niveaux de gris
 dicom_OmittedPreview Aucun aperçu en niveaux de gris pour cette disposition des pixels.
+eml_Envelope Enveloppe du message
+eml_PlainText Texte brut
+eml_Attachment Pièce jointe
+eml_DecodedSize Taille après décodage
+eml_UnreadablePart Impossible de lire cette partie MIME.
+eml_IncompletePart La fin de cette partie MIME est manquante.
+eml_InspectionLimit L’inspection MIME a atteint sa limite de taille.
+eml_TextClipped Ce rapport affiche le début de la partie texte.
+eml_HtmlOmitted La partie HTML a été omise.
+eml_TypeOmitted La partie % est indiquée sans son contenu.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

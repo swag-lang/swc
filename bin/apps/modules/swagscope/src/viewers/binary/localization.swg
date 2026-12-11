@@ -129,6 +129,17 @@ struct Texts
     dicom_FramePreview:         string = "Grayscale frame preview"                              // Caption for an inspection image.
     dicom_OmittedPreview:       string = "No grayscale preview is available for this pixel layout." // Notice after an unsupported or incomplete pixel layout.
 
+    eml_Envelope:        string = "Message envelope"
+    eml_PlainText:       string = "Plain text"
+    eml_Attachment:      string = "Attachment"
+    eml_DecodedSize:     string = "Decoded size"
+    eml_UnreadablePart:  string = "This MIME part could not be read."
+    eml_IncompletePart:  string = "The end of this MIME part is missing."
+    eml_InspectionLimit: string = "MIME inspection reached its size limit."
+    eml_TextClipped:     string = "This report shows the beginning of the text part."
+    eml_HtmlOmitted:     string = "The HTML part was omitted."
+    eml_TypeOmitted:     string = "The % part is listed without its content."
+
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.
     xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.

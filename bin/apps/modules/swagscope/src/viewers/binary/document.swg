@@ -81,7 +81,11 @@ impl Document
         case .Png:        reportPngImage(ref .image, ref .report)
         case .Dicom:      reportDicom(ref .image, ref .report, ref .previews)
         case .Sqlite:     reportSqlite(ref .image, ref .report)
-        case .Unknown:    reportUnknown(ref .image, ref .report)
+        case .Unknown:
+            if not reportEml(fileName, ref .image, ref .report)
+            {
+                reportUnknown(ref .image, ref .report)
+            }
         }
 
         if .kind == .Scc

@@ -107,12 +107,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Evidence: the worker that builds the waveform measures every decoded sample as it goes, and once
   the whole recording has been read the information sheet states its sample peak and RMS level in
   dBFS and how many samples sit at full scale, the top of an 8-bit source counted where widening
-  puts it. The levels are measured on the 16-bit samples the decoder delivers, every channel
-  together, for the whole file only. There is no true peak, LUFS, per-channel balance, clipping
-  run, silence range, DC offset or crest factor, and a reading does not navigate to the waveform.
+  puts it. The levels cover all channels and the full recording at the decoder's PCM16 precision.
+  Scope shows 0.0 dBFS sample peak, −13.9 dBFS RMS and 385 full-scale samples on Melissa
+  Elliott's published *Rhythm Battle*. FFmpeg's EBU R128 filter on the floating-point decode of
+  those same bytes measures +0.3 dBFS sample peak, +0.5 dBTP true peak and −11.0 LUFS integrated.
+  [Published MP3](https://raw.githubusercontent.com/0xabad1dea/glorytales/b11b570de5b3072fc5f409a3e515a28e62ae56be/tracks/006-RhythmBattle-170BPM-noloop.mp3)
+  Per-channel balance, clipping runs, silence ranges, DC offset, crest factor and navigation to
+  signal findings are also missing.
 - Next: make the existing scan cancellable and range-aware, add per-channel peak/RMS/DC and
-  clipping/silence intervals, then implement a BS.1770 true-peak and loudness pass where channel
-  layout is known.
+  clipping/silence intervals, then implement a BS.1770 true-peak and integrated-loudness pass at
+  declared analysis precision where channel layout is known.
 - Done when: units and thresholds are explicit, whole-file versus selection scope is visible,
   findings navigate to waveform ranges, sample peak is distinguished from true peak, and results
   include decoder/conversion provenance.

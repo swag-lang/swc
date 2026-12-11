@@ -84,7 +84,7 @@ using Swag, Core, Gui, Pixel
 
     // With a second monitor, each one can be captured and recorded. Opening a panel takes the
     // previous one off the screen.
-    test-addMonitorAt(main, {1440, 0, 1440, 900})
+    testAddMonitorAt(main, {1440, 0, 1440, 900})
     let previous = panel
     panel = testOpenResidentPanel(ref host, main, .AtPointer)
     Swag.require(main.residentPanel == panel and panel != previous)
@@ -193,7 +193,7 @@ using Swag, Core, Gui, Pixel
         g_Main = null
     }
 
-    test-addMonitorAt(main, {1440, 0, 1440, 900})
+    testAddMonitorAt(main, {1440, 0, 1440, 900})
     let panel   = testOpenResidentPanel(ref host, main, .Centered)
     let choices = unwrap panel.pictureChoices
     let surface = unwrap panel.surface

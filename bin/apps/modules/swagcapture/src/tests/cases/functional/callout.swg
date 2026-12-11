@@ -9,9 +9,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let cf = test-addCallout(f.capture, 10, 10, 40, 20)
+    let cf = testAddCallout(f.capture, 10, 10, 40, 20)
 
-    // Body is 10,10 → 50,30; test-addCallout drops the tail below at (22, 60).
+    // Body is 10,10 → 50,30; testAddCallout drops the tail below at (22, 60).
     Swag.require(cf.tailY == 60)
     let b = cf.IForm.boundRect()
     Swag.require(b.x == 10)
@@ -26,7 +26,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let cf = test-addCallout(f.capture, 0, 0, 40, 20)
+    let cf = testAddCallout(f.capture, 0, 0, 40, 20)
     let tx = cf.tailX
     let ty = cf.tailY
 
@@ -55,7 +55,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let cf = test-addCallout(f.capture, 5, 5, 60, 30)
+    let cf = testAddCallout(f.capture, 5, 5, 60, 30)
     cf.text = "old"
     f.capture.selection.add(0)
 
@@ -77,7 +77,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let cf = test-addCallout(f.capture, 0, 0, 40, 20)
+    let cf = testAddCallout(f.capture, 0, 0, 40, 20)
     Swag.require(MainWnd.formToEditMode(cf) == .Callout)
 
     f.main.updateEditMode(cf)
@@ -92,7 +92,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let text = test-addText(f.capture, 0, 0, 100, 40)
+    let text = testAddText(f.capture, 0, 0, 100, 40)
     text.text    = "old"
     text.isDirty = false
     f.capture.selection.add(0)
@@ -110,7 +110,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let cf = test-addCallout(f.capture, 0, 0, 60, 30)
+    with let cf = testAddCallout(f.capture, 0, 0, 60, 30)
     {
         .fontName  = "old"
         .fontStyle = .Regular
@@ -143,7 +143,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let cf = test-addCallout(f.capture, 20, 20, 120, 60)
+    with let cf = testAddCallout(f.capture, 20, 20, 120, 60)
     {
         .text        = "Hi!"
         .backColor   = ColorBlue
@@ -169,7 +169,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let cf = test-addCallout(f.capture, 0, 0, 40, 20)
+    with let cf = testAddCallout(f.capture, 0, 0, 40, 20)
     {
         .roundSize = 22
         .fontSize  = 30
@@ -195,7 +195,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let cf = test-addCallout(f.capture, 0, 0, 100, 60)
+    let cf = testAddCallout(f.capture, 0, 0, 100, 60)
     cf.roundSize = 20
     let cr = 20.0
 
@@ -207,7 +207,7 @@ using Swag, Core
     Swag.require(bl.p1.x <= 100 - cr + 0.01)
 
     // Tip past the top-right corner picks the right edge; base stays off the corners.
-    let cf2 = test-addCallout(f.capture, 0, 0, 60, 100)
+    let cf2 = testAddCallout(f.capture, 0, 0, 60, 100)
     cf2.roundSize = 20
     let tr = cf2.tailBase({100, -40}, cf2.roundSize)
     Swag.require(tr.edge == .Right)
@@ -222,7 +222,7 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    with let cf = test-addCallout(f.capture, 12, 14, 50, 25)
+    with let cf = testAddCallout(f.capture, 12, 14, 50, 25)
     {
         .text      = "hello"
         .roundSize = 18

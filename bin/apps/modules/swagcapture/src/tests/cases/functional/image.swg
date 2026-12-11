@@ -302,8 +302,8 @@ using Swag, Core
     f.capture.backImg = Image.create(100, 80, .BGRA8)
     f.capture.backImg.fill(Argb.Zero)
 
-    let inside = test-addShape(f.capture, 10, 15, 30, 25)
-    discard test-addShape(f.capture, 150, 150, 20, 20)
+    let inside = testAddShape(f.capture, 10, 15, 30, 25)
+    discard testAddShape(f.capture, 150, 150, 20, 20)
 
     f.main.sendCommandEvent(ActionImage.TrimCapture)
     Swag.require(f.capture.forms.count == 1)
@@ -335,9 +335,9 @@ using Swag, Core
     f.capture.backImg = Image.create(400, 300, .BGRA8)
     f.capture.backImg.fill(Argb.Zero)
 
-    let across = test-addShape(f.capture, -20, 50, 100, 40)
-    let inside = test-addShape(f.capture, 200, 100, 50, 50)
-    discard test-addShape(f.capture, 300, -100, 20, 20)
+    let across = testAddShape(f.capture, -20, 50, 100, 40)
+    let inside = testAddShape(f.capture, 200, 100, 50, 50)
+    discard testAddShape(f.capture, 300, -100, 20, 20)
 
     f.main.sendCommandEvent(ActionImage.TrimCapture)
     Swag.require(f.capture.forms.count == 2)

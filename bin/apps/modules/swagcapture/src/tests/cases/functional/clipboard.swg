@@ -27,7 +27,7 @@ func testResetClipboardToImage()
     testRegisterIoActions(f.main)
     testResetClipboardToImage()
 
-    let shape = test-addShape(f.capture, 10, 20, 30, 40)
+    let shape = testAddShape(f.capture, 10, 20, 30, 40)
     shape.kind = .Rectangle
     f.capture.selection.add(0)
     Swag.require(Swag.kindOf(f.capture.forms[0]) == FormShape)
@@ -70,7 +70,7 @@ func testResetClipboardToImage()
     testRegisterIoActions(f.main)
     testResetClipboardToImage()
 
-    let shape = test-addShape(f.capture, 12, 14, 20, 18)
+    let shape = testAddShape(f.capture, 12, 14, 20, 18)
     shape.kind = .RoundRectangle
     f.capture.selection.add(0)
     f.main.sendCommandEvent(ActionCopyPaste.Copy)
@@ -100,9 +100,9 @@ func testResetClipboardToImage()
     defer f.shutdown()
     testRegisterIoActions(f.main)
 
-    let image = test-addImage(f.capture, 3, 4, 12, 10)
+    let image = testAddImage(f.capture, 3, 4, 12, 10)
     image.image = Gui.Testing.indexedImage(12, 10)
-    discard test-addShape(f.capture, 6, 8, 24, 20)
+    discard testAddShape(f.capture, 6, 8, 24, 20)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
     f.main.sendCommandEvent(ActionCopyPaste.Copy)
@@ -150,7 +150,7 @@ func testResetClipboardToImage()
     f.capture.undo()
     Swag.require(f.capture.forms.count == 0)
 
-    with let target = test-addImage(f.capture, 3, 4, 12, 10)
+    with let target = testAddImage(f.capture, 3, 4, 12, 10)
     {
         .kind  = .Image
         .image = Gui.Testing.indexedImage(2, 2)

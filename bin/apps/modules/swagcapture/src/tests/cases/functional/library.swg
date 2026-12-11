@@ -27,7 +27,7 @@ impl IAllocator for LibraryRejectAllocator
     lib.applyLayout()
     for index in 30
     {
-        discard test-addLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
+        discard testAddLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
     }
 
     let wasDirty = g_DirtyList
@@ -76,7 +76,7 @@ impl IAllocator for LibraryRejectAllocator
 
     for index in 100
     {
-        let item = test-addLibraryItem(view, Format.toString("missing-%.png", index), 1, 1)
+        let item = testAddLibraryItem(view, Format.toString("missing-%.png", index), 1, 1)
         Memory.delete(item.capture)
         item.capture = null
         item.kind    = .Image
@@ -235,7 +235,7 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(evt.disabled)
 
     // With a capture in the grid, the arrows are ready before one is chosen.
-    discard test-addLibraryItem(f.main.libWnd.view, "capture", 10, 1)
+    discard testAddLibraryItem(f.main.libWnd.view, "capture", 10, 1)
     evt = Gui.Testing.commandState(ActionLibSel.Right)
     Swag.require(Gui.Testing.actionUpdate!{ActionLibSel}(libWnd, ActionLibSel.Right, ref evt))
     Swag.require(not evt.disabled)
@@ -252,9 +252,9 @@ impl IAllocator for LibraryRejectAllocator
     let view = lib.view
     let wnd  = cast(*Wnd, lib)
 
-    let old   = test-addLibraryItem(view, "old.scc", 10, 1)
-    let big   = test-addLibraryItem(view, "big-linked.scc", 30, 3, "big.png")
-    let dirty = test-addLibraryItem(view, "dirty-linked.scc", 20, 2, "dirty.png", linkedUpToDate: false)
+    let old   = testAddLibraryItem(view, "old.scc", 10, 1)
+    let big   = testAddLibraryItem(view, "big-linked.scc", 30, 3, "big.png")
+    let dirty = testAddLibraryItem(view, "dirty-linked.scc", 20, 2, "dirty.png", linkedUpToDate: false)
 
     view.filterDay = 2
     view.filter()
@@ -400,7 +400,7 @@ impl IAllocator for LibraryRejectAllocator
         Memory.delete(capture)
 
         g_Library.addFile(path)
-        discard test-addLibraryItem(view, path, size: 8, day: cast(u16, idx + 1))
+        discard testAddLibraryItem(view, path, size: 8, day: cast(u16, idx + 1))
         paths.add(path)
     }
 
@@ -449,7 +449,7 @@ impl IAllocator for LibraryRejectAllocator
 
     for name in ["a.scc", "b.scc", "c.scc", "d.scc"]
     {
-        discard test-addLibraryItem(view, name, 10, 1)
+        discard testAddLibraryItem(view, name, 10, 1)
     }
 
     view.selModel.select(2)
@@ -479,9 +479,9 @@ impl IAllocator for LibraryRejectAllocator
     let lib  = f.main.libWnd
     let view = lib.view
 
-    discard test-addLibraryItem(view, "alpha.scc", 10, 1, title: "Login screen")
-    discard test-addLibraryItem(view, "beta.scc", 10, 2, "report.png", title: "Sales chart")
-    discard test-addLibraryItem(view, "gamma.scc", 10, 3, title: "Login error")
+    discard testAddLibraryItem(view, "alpha.scc", 10, 1, title: "Login screen")
+    discard testAddLibraryItem(view, "beta.scc", 10, 2, "report.png", title: "Sales chart")
+    discard testAddLibraryItem(view, "gamma.scc", 10, 3, title: "Login error")
 
     lib.setSearch("login")
     Swag.require(view.items.count == 2)
@@ -615,7 +615,7 @@ impl IAllocator for LibraryRejectAllocator
     let lib  = f.setupLibraryWnd()
     let view = lib.view
 
-    let chrome = test-addLibraryItem(view, "chrome.scc", 30, 2, title: "Documentation")
+    let chrome = testAddLibraryItem(view, "chrome.scc", 30, 2, title: "Documentation")
     chrome.capture!.sourceKind       = .Screen
     chrome.capture.sourceApplication = "chrome"
     chrome.capture.sourceWindowTitle = "Swag language reference"
@@ -625,7 +625,7 @@ impl IAllocator for LibraryRejectAllocator
     chrome.width            = 1920
     chrome.height           = 1080
 
-    let slack = test-addLibraryItem(view, "slack.scc", 20, 3, title: "Team")
+    let slack = testAddLibraryItem(view, "slack.scc", 20, 3, title: "Team")
     slack.capture!.sourceKind       = .Screen
     slack.capture.sourceApplication = "slack"
     slack.capture.sourceWindowTitle = "Engineering"
@@ -634,7 +634,7 @@ impl IAllocator for LibraryRejectAllocator
     slack.width          = 800
     slack.height         = 600
 
-    let imported = test-addLibraryItem(view, "imported.scc", 10, 1, "photo.png", title: "Photo")
+    let imported = testAddLibraryItem(view, "imported.scc", 10, 1, "photo.png", title: "Photo")
     imported.capture!.sourceKind = .ImageFile
     imported.width  = 400
     imported.height = 300
@@ -875,11 +875,11 @@ impl IAllocator for LibraryRejectAllocator
     lib.setTrashMode(false)
     Swag.require(lib.titleLabel.name == appStrings().act_Library)
 
-    let chrome = test-addLibraryItem(lib.view, "chrome.scc", 10, 1)
+    let chrome = testAddLibraryItem(lib.view, "chrome.scc", 10, 1)
     chrome.capture!.sourceApplication = "Chrome"
     chrome.capture.sourceExecutable   = Env.executablePath()
     chrome.capture.tags.add("docs")
-    let slack = test-addLibraryItem(lib.view, "slack.scc", 10, 2)
+    let slack = testAddLibraryItem(lib.view, "slack.scc", 10, 2)
     slack.capture!.sourceApplication = "Slack"
     slack.capture.tags.add("work")
     lib.refreshAutomaticFilters()
@@ -958,7 +958,7 @@ impl IAllocator for LibraryRejectAllocator
     f.main.libWnd = LibraryWnd.create(f.main)
     let lib = f.main.libWnd
 
-    let item = test-addLibraryItem(lib.view, "tagged.scc", 10, 1)
+    let item = testAddLibraryItem(lib.view, "tagged.scc", 10, 1)
     item.capture!.tags.add("docs")
     g_Library.files.add(item.fi)
 
@@ -984,21 +984,21 @@ impl IAllocator for LibraryRejectAllocator
     f.main.libWnd = LibraryWnd.create(f.main)
     let lib = f.main.libWnd
 
-    let chrome = test-addLibraryItem(lib.view, "chrome.scc", 10, 1)
+    let chrome = testAddLibraryItem(lib.view, "chrome.scc", 10, 1)
     chrome.capture!.sourceApplication = "Chrome"
     chrome.capture.tags.add("docs")
-    let other = test-addLibraryItem(lib.view, "other.scc", 10, 2)
+    let other = testAddLibraryItem(lib.view, "other.scc", 10, 2)
     other.capture!.sourceApplication = "chrome"
     other.capture.tags.add("Docs")
     other.capture.tags.add("work")
     for index in 64
     {
         let name = Format.toString("bulk%.scc", index)
-        let item = test-addLibraryItem(lib.view, name, 10, cast(u16, index + 3))
+        let item = testAddLibraryItem(lib.view, name, 10, cast(u16, index + 3))
         item.capture!.tags.add(Format.toString("tag%", index))
     }
 
-    let duplicate = test-addLibraryItem(lib.view, "duplicate.scc", 10, 68)
+    let duplicate = testAddLibraryItem(lib.view, "duplicate.scc", 10, 68)
     duplicate.capture!.tags.add("DOCS")
 
     let filters = lib.collectNamedFilters()
@@ -1017,7 +1017,7 @@ impl IAllocator for LibraryRejectAllocator
         }
     }
 
-    let slack = test-addLibraryItem(lib.view, "slack.scc", 10, 3)
+    let slack = testAddLibraryItem(lib.view, "slack.scc", 10, 3)
     slack.capture!.sourceApplication = "Slack"
     lib.refreshAutomaticFilters()
     Swag.require(lib.sidebarApplications.count == 2)
@@ -1058,9 +1058,9 @@ impl IAllocator for LibraryRejectAllocator
     expect saved.save()
     Memory.delete(saved)
 
-    let first = test-addLibraryItem(lib.view, path, 10, 1)
+    let first = testAddLibraryItem(lib.view, path, 10, 1)
     first.capture!.rating = 3
-    discard test-addLibraryItem(lib.view, "second.scc", 10, 2)
+    discard testAddLibraryItem(lib.view, "second.scc", 10, 2)
 
     var none: Lens.Results
     lib.describeLensRest(ref none)
@@ -1167,7 +1167,7 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(lib.keyShortcut(.None, .Oem2) == ActionLibSel.Search)
 
     // / reaches the filter field, where the next keys are typed.
-    discard test-addLibraryItem(lib.view, "first.scc", 10, 1)
+    discard testAddLibraryItem(lib.view, "first.scc", 10, 1)
     lib.view.setFocus()
     f.gui.keyPress(.Oem2)
     Swag.require(lib.searchEdit.hasFocus())
@@ -1210,9 +1210,9 @@ impl IAllocator for LibraryRejectAllocator
     }
 
     // Two left-to-right ramps, nearly equal, and one top-to-bottom ramp.
-    let across = test-addLibraryItem(view, "across.scc", 10, 1)
-    let down   = test-addLibraryItem(view, "down.scc", 10, 1)
-    let nearly = test-addLibraryItem(view, "nearly.scc", 10, 1)
+    let across = testAddLibraryItem(view, "across.scc", 10, 1)
+    let down   = testAddLibraryItem(view, "down.scc", 10, 1)
+    let nearly = testAddLibraryItem(view, "nearly.scc", 10, 1)
     let gray   = Color.fromRgb(24, 24, 24)
     across.haar    = features(Argb.Black, Argb.White, Argb.Black, Argb.White)
     down.haar      = features(Argb.Black, Argb.Black, Argb.White, Argb.White)
@@ -1299,7 +1299,7 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     Swag.require(n >= 2)
     for index in n * 2 + 1
     {
-        discard test-addLibraryItem(view, Format.toString("capture-%", index), 10, 1)
+        discard testAddLibraryItem(view, Format.toString("capture-%", index), 10, 1)
     }
 
     let last = n * 2
@@ -1359,7 +1359,7 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     lib.applyLayout()
     for index in 30
     {
-        discard test-addLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
+        discard testAddLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
     }
 
     let wasDirty = g_DirtyList
@@ -1428,8 +1428,8 @@ func testLibraryKey(lib: *Wnd, id: WndId)
     host.keyPress(.F, .Control)
     host.keyPress(.Return)
     Swag.require(view.hasFocus())
-    discard test-addLibraryItem(view, "first.scc", 10, 1)
-    discard test-addLibraryItem(view, "second.scc", 10, 2)
+    discard testAddLibraryItem(view, "first.scc", 10, 1)
+    discard testAddLibraryItem(view, "second.scc", 10, 2)
     main.applyLayout()
     host.paint(main)
     view.setFocusItem(0)

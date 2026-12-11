@@ -17,7 +17,7 @@ using Swag, Core
     }
 
     let capture = unwrap main.getCapture()
-    discard test-addShape(capture, 32, 32, 80, 50)
+    discard testAddShape(capture, 32, 32, 80, 50)
     main.freezeSelection(true)
     host.finishAnimations()
     var image = host.renderSettled(main)

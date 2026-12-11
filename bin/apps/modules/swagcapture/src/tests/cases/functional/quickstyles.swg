@@ -523,7 +523,7 @@ using Swag, Core
     f.main.editMode = .Shape
     quick.setPosition(Math.Rectangle{0, 0, 3 * QuickChipWidth, QuickChipHeight})
 
-    let shape = test-addShape(f.capture, 10, 12, 40, 24)
+    let shape = testAddShape(f.capture, 10, 12, 40, 24)
     shape.borderColor = Argb.Magenta
     f.capture.selection.add(0)
     f.capture.selectionHasChanged()

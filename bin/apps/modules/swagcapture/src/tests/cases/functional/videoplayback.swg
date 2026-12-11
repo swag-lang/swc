@@ -69,7 +69,7 @@ func waitForPlaybackBuffer(timeline: *TimelineBar)
     settleSeek(ref host, timeline)
     Swag.require(not timeline.isPlaying() and capture.playhead == 10)
 
-    let shape = test-addShape(capture, 10, 4, 8, 8)
+    let shape = testAddShape(capture, 10, 4, 8, 8)
     capture.selection.add(0)
     capture.selectionHasChanged()
     host.shortcut(.Right, .None)

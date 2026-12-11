@@ -136,10 +136,10 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     f.setup()
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
-    let text = test-addText(f.capture, 20, 20, 120, 80)
+    let text = testAddText(f.capture, 20, 20, 120, 80)
     text.text     = "Size"
     text.fontSize = 24
-    discard test-addShape(f.capture, 200, 20, 60, 60)
+    discard testAddShape(f.capture, 200, 20, 60, 60)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -187,7 +187,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let oldShape = test-addShape(f.capture, 10, 10, 40, 40)
+    let oldShape = testAddShape(f.capture, 10, 10, 40, 40)
     oldShape.borderSize = 7
     f.capture.selection.add(0)
     f.capture.selectionHasChanged()
@@ -202,7 +202,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     next.width, next.widthOrg   = 120
     next.height, next.heightOrg = 80
     next.backImg = Gui.Testing.indexedImage(120, 80)
-    discard test-addShape(next, 20, 20, 40, 30)
+    discard testAddShape(next, 20, 20, 40, 30)
     let nextPath = testTempCapturePath()
     defer discard catch File.delete(nextPath)
     next.file    = nextPath
@@ -234,7 +234,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let line = test-addLine(f.capture, 10, 10, 100, 10)
+    let line = testAddLine(f.capture, 10, 10, 100, 10)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -250,7 +250,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     Swag.require(testHasStyleTip(prop, appStrings().ui_PropOutline))
 
     f.capture.selection.clear()
-    let arrow = test-addArrow(f.capture, 10, 30, 100, 30)
+    let arrow = testAddArrow(f.capture, 10, 30, 100, 30)
     f.capture.selection.add(1)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -261,7 +261,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     var points: Array!{Math.Vector2}
     points.add({10, 50})
     points.add({100, 50})
-    let draw = test-addDraw(f.capture, points.toSlice())
+    let draw = testAddDraw(f.capture, points.toSlice())
     f.capture.selection.add(2)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -283,7 +283,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let arrow = test-addArrow(f.capture, 10, 30, 100, 30)
+    let arrow = testAddArrow(f.capture, 10, 30, 100, 30)
     arrow.beginCap = .SquareAnchor
     f.capture.selection.add(0)
     prop.selectionHasChanged()
@@ -313,7 +313,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let line = test-addLine(f.capture, 10, 30, 100, 30)
+    let line = testAddLine(f.capture, 10, 30, 100, 30)
     line.dashStyle = .DashDot
     f.capture.selection.add(0)
     prop.selectionHasChanged()
@@ -341,7 +341,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let tf = test-addText(f.capture, 10, 20, 100, 50)
+    let tf = testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -419,7 +419,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    discard test-addText(f.capture, 10, 20, 100, 50)
+    discard testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -472,7 +472,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    let text = test-addText(f.capture, 10, 20, 100, 50)
+    let text = testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -506,7 +506,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    discard test-addStep(f.capture, 10, 20, 100, 50)
+    discard testAddStep(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -533,7 +533,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    discard test-addShape(f.capture, 10, 20, 100, 50, subKind: .PixSel)
+    discard testAddShape(f.capture, 10, 20, 100, 50, subKind: .PixSel)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -557,7 +557,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    with let line = test-addLine(f.capture, 10, 20, 100, 50)
+    with let line = testAddLine(f.capture, 10, 20, 100, 50)
     {
         .beginCap = .Round
         .endCap   = .ArrowAnchor
@@ -595,7 +595,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     // Whatever this test switches to, the next one starts on the reference wording.
     defer discard catch f.gui.app.setLanguage(Gui.ReferenceLanguage)
 
-    discard test-addText(f.capture, 10, 20, 100, 50)
+    discard testAddText(f.capture, 10, 20, 100, 50)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -617,7 +617,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     Swag.require(testFindItem(prop, #nameof(BaseForm.joinStyle))!.comboBox.items[1]!.name.text == "Arrondi")
 
     f.capture.selection.clear()
-    discard test-addShape(f.capture, 20, 20, 80, 40)
+    discard testAddShape(f.capture, 20, 20, 80, 40)
     f.capture.selection.add(1)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -637,8 +637,8 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     f.setup()
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
-    discard test-addCallout(f.capture, 10, 10, 120, 60)
-    discard test-addShape(f.capture, 180, 10, 80, 60)
+    discard testAddCallout(f.capture, 10, 10, 120, 60)
+    discard testAddShape(f.capture, 180, 10, 80, 60)
     f.capture.selection.add(0)
     prop.selectionHasChanged()
     f.gui.pump()
@@ -671,7 +671,7 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     let capture = fixture.capture
     capture.media = .Animation
     capture.timeline.duration = 300_000
-    let shape = test-addShape(capture, 10, 10, 40, 40)
+    let shape = testAddShape(capture, 10, 10, 40, 40)
     capture.selection.add(0)
     prop.selectionHasChanged()
 
@@ -735,8 +735,8 @@ func testFindStyleButtons(prop: *PropWnd, tip: string)->Array!{*IconButton}
     defer f.shutdown()
     let prop = testSetupPropWnd(ref f)
 
-    discard test-addShape(f.capture, 10, 10, 40, 40)
-    let text = test-addText(f.capture, 60, 10, 100, 40)
+    discard testAddShape(f.capture, 10, 10, 40, 40)
+    let text = testAddText(f.capture, 60, 10, 100, 40)
     text.text = "Swag"
 
     f.capture.selection.add(0)

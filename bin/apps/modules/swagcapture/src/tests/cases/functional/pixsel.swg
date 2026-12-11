@@ -14,7 +14,7 @@ using Swag, Core
     f.capture.backImg = Image.create(30, 30, .BGRA8)
     f.capture.backImg.fill(Argb.Zero)
 
-    let pixSel = test-addShape(f.capture, 5, 5, 10, 10, .PixSel)
+    let pixSel = testAddShape(f.capture, 5, 5, 10, 10, .PixSel)
     pixSel.kind = .Rectangle
     f.capture.selection.add(0)
 
@@ -55,7 +55,7 @@ using Swag, Core
     }
 
     let before = f.capture.backImg.pixelColor(12, 12)
-    let pixSel = test-addShape(f.capture, 6, 6, 12, 12, .PixSel)
+    let pixSel = testAddShape(f.capture, 6, 6, 12, 12, .PixSel)
     pixSel.kind = .Rectangle
     f.capture.selection.add(0)
 
@@ -83,7 +83,7 @@ using Swag, Core
     f.capture.backImg = Gui.Testing.indexedImage(24, 24)
 
     let before = f.capture.backImg.pixelColor(12, 12)
-    let pixSel = test-addShape(f.capture, 6, 6, 12, 12, .PixSel)
+    let pixSel = testAddShape(f.capture, 6, 6, 12, 12, .PixSel)
     pixSel.kind = .Rectangle
     f.capture.selection.add(0)
 
@@ -118,9 +118,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    let pixSel = test-addShape(f.capture, 4, 4, 10, 10, .PixSel)
+    let pixSel = testAddShape(f.capture, 4, 4, 10, 10, .PixSel)
     pixSel.kind = .Rectangle
-    discard test-addText(f.capture, 20, 4, 10, 10)
+    discard testAddText(f.capture, 20, 4, 10, 10)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
 

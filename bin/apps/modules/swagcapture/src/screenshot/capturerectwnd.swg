@@ -37,7 +37,7 @@ impl IWnd for CaptureRectWnd
         }
     }
 
-    mtd test-autoGrab()
+    mtd testAutoGrab()
     {
         let pt     = Input.mousePosition()
         let window = getCaptureWindowAtPos(unwrap .surface, pt.x, pt.y)
@@ -70,7 +70,7 @@ impl IWnd for CaptureRectWnd
         if evt.kind == .Pressed and evt.key == .W and evt.modifiers == .None and not .startGrab
         {
             .autoGrab = true
-            .test-autoGrab()
+            .testAutoGrab()
         }
 
         if evt.kind == .Released and evt.key == .W and evt.modifiers == .None and not .startGrab
@@ -201,7 +201,7 @@ impl IWnd for CaptureRectWnd
             // around the desktop during ordinary area selection.
             if .autoGrab and not .startGrab
             {
-                .test-autoGrab()
+                .testAutoGrab()
                 .invalidate()
             }
 

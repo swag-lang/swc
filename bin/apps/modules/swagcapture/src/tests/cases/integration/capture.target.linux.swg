@@ -5,7 +5,7 @@ using Core
 
 impl Recorder
 {
-    mtd test-advance() { .advance() }
+    mtd testAdvance() { .advance() }
 }
 
 func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
@@ -96,23 +96,23 @@ func paintRecordFixtureWindow(window: *Env.Window, pixel: u32)
     recorder.nextFrame = Swag.U64.Max
 
     expect window.setPosition(80, 90)
-    recorder.test-advance()
+    recorder.testAdvance()
     Swag.require(recorder.area == recorder.target.resolve().area)
 
     expect window.hide()
     recorder.nextTargetCheck = 0
-    recorder.test-advance()
+    recorder.testAdvance()
     Swag.require(recorder.state == .Paused and recorder.pausedForTarget)
     let elapsed = recorder.elapsed()
 
     expect window.show()
     recorder.nextTargetCheck = 0
-    recorder.test-advance()
+    recorder.testAdvance()
     Swag.require(recorder.state == .Recording and not recorder.pausedForTarget)
     Swag.require(recorder.elapsed() >= elapsed)
 
     expect window.close()
     recorder.nextTargetCheck = 0
-    recorder.test-advance()
+    recorder.testAdvance()
     Swag.require(recorder.state == .Stopped)
 }

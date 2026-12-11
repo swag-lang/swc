@@ -10,9 +10,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = test-addShape(f.capture, 0, 0, 10, 10)
-    let b = test-addShape(f.capture, 20, 0, 10, 10)
-    let c = test-addShape(f.capture, 40, 0, 10, 10)
+    let a = testAddShape(f.capture, 0, 0, 10, 10)
+    let b = testAddShape(f.capture, 20, 0, 10, 10)
+    let c = testAddShape(f.capture, 40, 0, 10, 10)
 
     f.capture.selection.add(0)
     Swag.require(not f.capture.canGroup())
@@ -69,9 +69,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup(registerHeadlessCommands: true)
     defer f.shutdown()
-    let a = test-addShape(f.capture, 0, 0, 10, 10)
-    let b = test-addShape(f.capture, 20, 0, 10, 10)
-    let c = test-addShape(f.capture, 40, 0, 10, 10)
+    let a = testAddShape(f.capture, 0, 0, 10, 10)
+    let b = testAddShape(f.capture, 20, 0, 10, 10)
+    let c = testAddShape(f.capture, 40, 0, 10, 10)
 
     f.capture.selection.add(0)
     f.capture.selection.add(1)
@@ -128,9 +128,9 @@ using Swag, Core
     f.capture.height, f.capture.heightOrg = 48
     f.capture.backImg = Image.create(64, 48, .BGRA8)
 
-    let a = test-addShape(f.capture, 1, 2, 10, 11)
-    discard test-addShape(f.capture, 20, 2, 10, 11)
-    discard test-addShape(f.capture, 40, 2, 10, 11)
+    let a = testAddShape(f.capture, 1, 2, 10, 11)
+    discard testAddShape(f.capture, 20, 2, 10, 11)
+    discard testAddShape(f.capture, 40, 2, 10, 11)
 
     f.capture.selection.add(0)
     f.capture.selection.add(1)
@@ -167,8 +167,8 @@ using Swag, Core
     defer f.shutdown()
     testRegisterIoActions(f.main)
 
-    let a = test-addShape(f.capture, 10, 20, 30, 40)
-    discard test-addShape(f.capture, 60, 20, 30, 40)
+    let a = testAddShape(f.capture, 10, 20, 30, 40)
+    discard testAddShape(f.capture, 60, 20, 30, 40)
     f.capture.selection.add(0)
     f.capture.selection.add(1)
     f.capture.pushUndo(f.capture.newUndo(.Group))
@@ -197,9 +197,9 @@ using Swag, Core
     var f: HeadlessFixture
     f.setup()
     defer f.shutdown()
-    discard test-addShape(f.capture, 100, 50, 100, 20)
-    discard test-addShape(f.capture, 10, 80, 20, 40)
-    discard test-addShape(f.capture, 300, 200, 10, 10)
+    discard testAddShape(f.capture, 100, 50, 100, 20)
+    discard testAddShape(f.capture, 10, 80, 20, 40)
+    discard testAddShape(f.capture, 300, 200, 10, 10)
 
     f.capture.selection.add(0)
     f.capture.selection.add(1)

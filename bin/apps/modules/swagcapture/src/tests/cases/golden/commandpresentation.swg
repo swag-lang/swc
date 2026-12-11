@@ -50,7 +50,7 @@ using Core
     }
 
     let capture = unwrap main.getCapture()
-    discard test-addShape(capture, 40, 40, 160, 100, .PixSel)
+    discard testAddShape(capture, 40, 40, 160, 100, .PixSel)
     capture.selection.add(0)
     capture.selectionHasChanged()
     main.updateState()

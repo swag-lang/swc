@@ -69,7 +69,7 @@ func testProfileVersion(file: string)->u32
     defer capture.closeMedia()
     main.editWnd.editView.setCapture(capture)
 
-    let shape = test-addArrow(capture, 4, 4, 20, 10)
+    let shape = testAddArrow(capture, 4, 4, 20, 10)
     shape.timeStart = 50_000
     shape.timeEnd   = 250_000
     capture.selection.add(0)
@@ -222,7 +222,7 @@ func testProfileVersion(file: string)->u32
     defer capture.closeMedia()
     fixture.editView.setCapture(capture)
 
-    let shape = test-addShape(capture, 4, 4, 20, 10)
+    let shape = testAddShape(capture, 4, 4, 20, 10)
     shape.timeStart = 100_000
     shape.timeEnd   = 200_000
     capture.selection.add(0)
@@ -289,7 +289,7 @@ func testProfileVersion(file: string)->u32
     Swag.require(testSamePixels(ref capture.backImg, ref first))
 
     let mediaBefore = expect File.readAllBytes(media)
-    discard test-addShape(capture, 4, 4, 20, 10)
+    discard testAddShape(capture, 4, 4, 20, 10)
     capture.changed = true
     expect capture.save()
     expect capture.save()
@@ -514,7 +514,7 @@ func testProfileVersion(file: string)->u32
     f.editView.setCapture(capture)
     f.capture = capture
 
-    let shape = test-addShape(capture, 4, 4, 20, 10)
+    let shape = testAddShape(capture, 4, 4, 20, 10)
     capture.selection.clear()
     capture.selection.add(0)
 

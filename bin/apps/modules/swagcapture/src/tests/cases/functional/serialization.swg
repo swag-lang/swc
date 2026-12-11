@@ -18,13 +18,13 @@ using Swag, Core
     f.capture.backImgOriginal = Image.create(64, 48, .BGRA8)
     f.capture.backImgOriginal.fill(ColorGreen)
 
-    with let shape = test-addShape(f.capture, 1, 2, 10, 11, .Highlight)
+    with let shape = testAddShape(f.capture, 1, 2, 10, 11, .Highlight)
     {
         .kind      = .RoundRectangle
         .roundSize = 18
     }
 
-    with let line = test-addLine(f.capture, 3, 4, 20, 21, .PixSel)
+    with let line = testAddLine(f.capture, 3, 4, 20, 21, .PixSel)
     {
         .bezier      = true
         .xc          = 6
@@ -32,7 +32,7 @@ using Swag, Core
         .paintShadow = false
     }
 
-    let arrow = test-addArrow(f.capture, 5, 6, 30, 31)
+    let arrow = testAddArrow(f.capture, 5, 6, 30, 31)
     arrow.endSize = 9
 
     var points: Array!{Math.Vector2}
@@ -40,36 +40,36 @@ using Swag, Core
     points.add({22, 8})
     points.add({18, 25})
 
-    with let polygon = test-addPolygon(f.capture, points.toSlice(), .Highlight)
+    with let polygon = testAddPolygon(f.capture, points.toSlice(), .Highlight)
     {
         .bezier      = true
         .paintShadow = false
     }
 
-    let draw = test-addDraw(f.capture, points.toSlice(), .PixSel)
+    let draw = testAddDraw(f.capture, points.toSlice(), .PixSel)
     draw.paintShadow = false
 
-    let text = test-addText(f.capture, 9, 10, 30, 12)
+    let text = testAddText(f.capture, 9, 10, 30, 12)
     text.text      = "roundtrip"
     text.fontSize  = 32
     text.alignHorz = .RightBottom
     text.alignVert = .LeftTop
 
-    with let step = test-addStep(f.capture, 11, 12, 20, 20)
+    with let step = testAddStep(f.capture, 11, 12, 20, 20)
     {
         .index     = 5
         .kind      = .Rectangle
         .typeIndex = .LetterUp
     }
 
-    let image = test-addImage(f.capture, 13, 14, 16, 17)
+    let image = testAddImage(f.capture, 13, 14, 16, 17)
     image.kind    = .Image
     image.place   = .Free
     image.freePos = {2, 3, 8, 9}
     image.image   = Image.create(4, 3, .BGRA8)
     image.image.fill(ColorYellow)
 
-    with let callout = test-addCallout(f.capture, 15, 16, 40, 24)
+    with let callout = testAddCallout(f.capture, 15, 16, 40, 24)
     {
         .text      = "hi there"
         .roundSize = 20
@@ -198,7 +198,7 @@ using Swag, Core
     f.capture.preview = Image.create(8, 6, .BGRA8)
     f.capture.preview.fill(ColorBlue)
     f.capture.title = "Preview Title"
-    discard test-addShape(f.capture, 2, 3, 4, 5)
+    discard testAddShape(f.capture, 2, 3, 4, 5)
 
     let path = testTempCapturePath()
     defer discard catch File.delete(path)

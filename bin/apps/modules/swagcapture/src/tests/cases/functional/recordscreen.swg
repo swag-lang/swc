@@ -16,8 +16,8 @@ impl Recorder
     defer f.shutdown()
 
     f.main.monitors.clear()
-    test-addMonitorAt(f.main, {0, 0, 1000, 600})
-    test-addMonitorAt(f.main, {1000, 0, 1000, 600})
+    testAddMonitorAt(f.main, {0, 0, 1000, 600})
+    testAddMonitorAt(f.main, {1000, 0, 1000, 600})
 
     let recorder = Memory.new!{Recorder}()
     defer Memory.delete(recorder)

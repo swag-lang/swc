@@ -28,7 +28,7 @@ using Core, Gui, Pixel
     let capture     = unwrap main.editWnd.getCapture()
     var capturePath = String.from(capture.file)
     Swag.require(capture.linkedImage == picture)
-    discard test-addText(capture, 5, 6, 40, 20)
+    discard testAddText(capture, 5, 6, 40, 20)
     capture.changed = true
     main.saveCapture(capture)
 

@@ -262,10 +262,10 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     f.main.monitors.clear()
     for 4
     {
-        test-addMonitorAt(f.main, {0, 0, 8, 8})
+        testAddMonitorAt(f.main, {0, 0, 8, 8})
     }
 
-    test-addMonitorAt(f.main, {10, 20, 64, 48})
+    testAddMonitorAt(f.main, {10, 20, 64, 48})
 
     Swag.require(Gui.Testing.actionExecute!{ActionCapture}(f.main, ActionCapture.screenId(4)))
     let image = Clipboard.getImage()

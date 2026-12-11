@@ -76,7 +76,9 @@ are separate product capabilities.
   indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
   by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
   Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
-  image request cannot publish into the replacement viewer.
+  image request cannot publish into the replacement viewer. EPUB reports package indexing and
+  measures resource extraction in uncompressed bytes against the package total. Closing or
+  replacing the reader cancels between resources and retires its temporary folder.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -320,8 +322,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Evidence: the shared message distinguishes format errors, unsupported features and limits.
   The PDF loading worker now gives the foreground or embedded host a structured failure with its
-  category and decoder detail. The hexadecimal fallback remains available. Partial content in
-  PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
+  category and decoder detail. EPUB also reports structured failures, including its 512 MiB
+  unpacked package limit. The hexadecimal fallback remains available. Partial content in PDF,
+  Office, RTF and notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,

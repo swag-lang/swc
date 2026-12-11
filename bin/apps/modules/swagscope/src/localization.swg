@@ -338,6 +338,7 @@ struct AppStrings
     ui_SourceChangedForSha256:         string = "The file changed during calculation. Reopen it and try again." // Reason an observed revision has no hash.
     ui_CopyingDocument:                string = "Copying the file…"                                        // Status while the reader copies its source.
     ui_IndexingDocument:               string = "Reading document structure…"                             // Status while the reader indexes the document.
+    ui_ExtractingResources:            string = "Preparing book resources…"                                // Status while the reader extracts local book resources.
     ui_ReadingFirstPage:               string = "Reading the first page…"                                 // Status while the reader decodes the first page.
     ui_ReadingImagePreview:            string = "Reading image preview…"                                  // Status while the reader looks for a small preview.
     ui_DecodingImage:                  string = "Decoding the image…"                                     // Status while the reader decodes the picture.

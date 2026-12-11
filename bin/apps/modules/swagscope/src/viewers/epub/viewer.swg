@@ -197,6 +197,8 @@ struct Panel
 
     book:                  Book
     load:                  Viewer.BackgroundLoad!{Book}
+    loadProgress:          u64     // One atomic publication pairs the phase and its percentage.
+    failure:               Viewer.FailureDiagnostic
     services:              Viewer.HostServices
     fileName:              String
     fileIdentity:          String
@@ -278,10 +280,16 @@ private impl IWnd for Panel
             return
         }
 
-        let failure = .load.finish(ref .book)
-        if not failure.isEmpty()
+        .failure = .load.finishDiagnostic(ref .book)
+        if .failure.kind != .None
         {
-            .services.failed(me, failure)
+            .services.failed(me, ref .failure)
+            return
+        }
+
+        if .book.chapters.isEmpty()
+        {
+            .services.loadingChanged(me)
             return
         }
 
@@ -330,6 +338,23 @@ private impl IWnd for Panel
 
 private impl Panel
 {
+    internal mtd publishLoadingProgress(progress: Viewer.LoadingProgress)
+    {
+        Atomic.set(ref .loadProgress, Math.make64(cast(u32, progress.phase), cast #bit(u32, progress.percent)))
+    }
+
+    mtd readLoadingProgress()->Viewer.LoadingProgress
+    {
+        let snapshot = Atomic.get(ref .loadProgress)
+        let percent  = cast #bit(s32, cast(u32, snapshot))
+        switch cast(u32, snapshot >> 32)
+        {
+        case cast(u32, Viewer.LoadingPhase.IndexingDocument):    return {phase: .IndexingDocument, percent}
+        case cast(u32, Viewer.LoadingPhase.ExtractingResources): return {phase: .ExtractingResources, percent}
+        default: return {}
+        }
+    }
+
     internal mtd prepareResume(chapter, sourceOffset: u64, identity: string, paged: bool, positionVersion: u32, textOffset: u64, lineFraction: f32, atStart: bool)
     {
         .resumeChapter         = chapter
@@ -1623,7 +1648,11 @@ func createViewer(host: Viewer.Host)
     view.outline             = DocumentOutline.create(host)
     view.outline.sigSelected += func|view|(_, target) { view.selectContents(target) }
     view.outline.follow      = func|view|() { view.followReading() }
-    view.load.start(host.fileName(), ref Book.load, view)
+    view.load.start(func|view|()->Book fail
+    {
+        return try Book.load(view.fileName, func|view|(progress) { view.publishLoadingProgress(progress) })
+    },
+                    view)
     with var search: Viewer.SearchApi
     {
         .collectMatches = func|view|(query, options, progress, matches)->bool
@@ -1666,9 +1695,10 @@ func createViewer(host: Viewer.Host)
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
     with var lifecycle: Viewer.LifecycleApi
     {
-        .isLoading = func|view|()->bool => view.load.isPending() or (view.view?.isLoading() orelse false)
+        .isLoading           = func|view|()->bool => view.load.isPending() or (view.view?.isLoading() orelse false)
         .needsLoadingOverlay = func|view|()->bool => view.load.isPending()
-        .retire    = func|view|()->bool => view.retire()
+        .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.readLoadingProgress()
+        .retire              = func|view|()->bool => view.retire()
     }
 
     host.setLifecycle(lifecycle)

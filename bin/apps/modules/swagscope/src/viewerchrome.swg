@@ -510,9 +510,10 @@ impl ViewerLoadingOverlay
         var message: string
         switch #complete .progress.phase
         {
-        case .Opening:          message = strings.ui_Loading
-        case .CopyingDocument:  message = strings.ui_CopyingDocument
-        case .IndexingDocument: message = strings.ui_IndexingDocument
+        case .Opening:             message = strings.ui_Loading
+        case .CopyingDocument:     message = strings.ui_CopyingDocument
+        case .IndexingDocument:    message = strings.ui_IndexingDocument
+        case .ExtractingResources: message = strings.ui_ExtractingResources
         case .ReadingFirstPage:    message = strings.ui_ReadingFirstPage
         case .ReadingImagePreview: message = strings.ui_ReadingImagePreview
         case .DecodingImage:       message = strings.ui_DecodingImage

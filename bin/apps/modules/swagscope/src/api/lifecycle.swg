@@ -15,12 +15,13 @@ alias NeedsLoadingOverlay = func||()->bool
 // Names a phase of a viewer's opening work.
 enum LoadingPhase
 {
-    Opening              // The viewer is preparing to open its content.
-    CopyingDocument      // The source is being copied into a readable snapshot.
-    IndexingDocument     // The document structure is being read.
-    ReadingFirstPage     // The first page is being decoded.
-    ReadingImagePreview  // An early preview is being read.
-    DecodingImage        // The image is being decoded.
+    Opening                 // The viewer is preparing to open its content.
+    CopyingDocument         // The source is being copied into a readable snapshot.
+    IndexingDocument        // The document structure is being read.
+    ReadingFirstPage        // The first page is being decoded.
+    ReadingImagePreview     // An early preview is being read.
+    DecodingImage           // The image is being decoded.
+    ExtractingResources     // The reader is preparing local resources from the document package.
 }
 
 // The current opening phase and its known progress.
@@ -28,8 +29,8 @@ struct LoadingProgress
 {
     public
     {
-        phase:   LoadingPhase    // The operation currently in progress.
-        percent: s32 = -1        // Completed percentage from 0 to 100, or −1 without a known total.
+        phase:   LoadingPhase     // The operation currently in progress.
+        percent: s32 = -1         // Completed percentage from 0 to 100, or −1 without a known total.
     }
 }
 
@@ -52,10 +53,10 @@ struct LifecycleApi
 {
     public
     {
-        isLoading: maybe IsLoading     // Reports unfinished viewer work.
+        isLoading:           maybe IsLoading               // Reports unfinished viewer work.
         needsLoadingOverlay: maybe NeedsLoadingOverlay     // Reports whether useful content is unavailable.
         readLoadingProgress: maybe ReadLoadingProgress     // Reports the phase and progress of the active wait.
-        retire:    maybe Retire        // Releases external resources before destruction.
+        retire:              maybe Retire                  // Releases external resources before destruction.
     }
 }
 

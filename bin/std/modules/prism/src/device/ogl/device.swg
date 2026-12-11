@@ -76,15 +76,18 @@ private struct OglTarget
 
 private struct OglPipeline
 {
-    program:    GLuint
-    attributes: Array!{VertexAttribute}
-    cullMode:   CullMode
-    frontFace:  FrontFace
-    depthTest:  bool
-    depthWrite: bool
-    blend:      BlendMode
-    compute:    bool
-    slots:      Array!{OglSlot}
+    program:         GLuint
+    attributes:      Array!{VertexAttribute}
+    cullMode:        CullMode
+    frontFace:       FrontFace
+    depthTest:       bool
+    depthWrite:      bool
+    depthCompare:    CompareOp
+    colorWrite:      bool
+    alphaToCoverage: bool
+    blend:           BlendMode
+    compute:         bool
+    slots:           Array!{OglSlot}
 }
 
 // One texture and the shape it was created with.
@@ -395,6 +398,17 @@ private impl OglDevice
         case .Repeat:         return cast(GLint, GL_REPEAT)
         case .MirroredRepeat: return cast(GLint, GL_MIRRORED_REPEAT)
         case .ClampToEdge:    return cast(GLint, GL_CLAMP_TO_EDGE)
+        }
+    }
+
+    func compareOp(op: CompareOp)->GLenum
+    {
+        switch op
+        {
+        case .Less:      return GL_LESS
+        case .LessEqual: return GL_LEQUAL
+        case .Equal:     return GL_EQUAL
+        case .Always:    return GL_ALWAYS
         }
     }
 
@@ -717,6 +731,7 @@ private impl OglDevice
                 if not command.keep
                 {
                     glDepthMask(GL_TRUE)
+                    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
                     glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
                     glClearDepth(command.clearDepth)
                     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
@@ -757,6 +772,18 @@ private impl OglDevice
 
                 glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
                 glDepthMask(pipeline.depthWrite ? GL_TRUE : GL_FALSE)
+                glDepthFunc(compareOp(pipeline.depthCompare))
+                let colorMask: GLboolean = pipeline.colorWrite ? GL_TRUE : GL_FALSE
+                glColorMask(colorMask, colorMask, colorMask, colorMask)
+                if pipeline.alphaToCoverage
+                {
+                    glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE)
+                }
+                else
+                {
+                    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE)
+                }
+
                 if pipeline.blend == .Alpha
                 {
                     glEnable(GL_BLEND)
@@ -923,6 +950,7 @@ private impl OglDevice
                 }
 
                 glViewport(0, 0, width, height)
+                glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE)
                 glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
                 glClear(GL_COLOR_BUFFER_BIT)
 
@@ -1384,14 +1412,17 @@ impl IDevice for OglDevice
         let id = allocate(ref .pipelines, func(p: *const OglPipeline)->bool => p.program == 0)
         with let pipeline = ref .pipelines[id - 1]
         {
-            .program    = program
-            .cullMode   = desc.cullMode
-            .frontFace  = desc.frontFace
-            .depthTest  = desc.depthTest
-            .depthWrite = desc.depthWrite
-            .blend      = desc.blend
-            .compute    = false
-            .slots      = #move slots
+            .program         = program
+            .cullMode        = desc.cullMode
+            .frontFace       = desc.frontFace
+            .depthTest       = desc.depthTest
+            .depthWrite      = desc.depthWrite
+            .depthCompare    = desc.depthCompare
+            .colorWrite      = desc.colorWrite
+            .alphaToCoverage = desc.alphaToCoverage
+            .blend           = desc.blend
+            .compute         = false
+            .slots           = #move slots
             .attributes.clear()
             .attributes.add(desc.attributes)
         }

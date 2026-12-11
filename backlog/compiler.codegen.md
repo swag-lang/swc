@@ -34,6 +34,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   two slices in the matched 16-worker build. Its helper takes 3.017 s. The job trace covers
   all 12,096 jobs over 64 s of Pixel module time. The real EOS 40D sample and RGB output match
   exactly, with no resolved difference in paired Release timing.
+- Evidence: splitting the Canon Bayer row start reduces the longest body from 152,338
+  to 77,687 bytes and isolated one-worker DevMode emission CPU from 2,693 to 859 ms.
+  The helper takes up to 557 ms. EOS 350D and 5D Mark II samples match the independent
+  decoder, and the paired Release timings overlap the repeated controls.
 - Next: reduce the largest Bayer jobs, `reconstructCanon` (18.792 s) and the two
   `reconstructSonyBayer` instances (18.203 s and 16.989 s). Compare complete job totals and
   validate the affected cameras. Sixteen jobs still exceed one tenth of module time.

@@ -1000,6 +1000,28 @@ private func openCanonLossless(bytes: [..] const u8, layout: *const CanonSliceLa
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readCanonBayerRowStart!{Components: u32}(target: [*] u16, table0, table1, table2, table3: *const LosslessHuffman,
+                                               first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    {
+        let lane0 = try .entropy.reconstructSample(table0, first0, limit)
+        let lane1 = try .entropy.reconstructSample(table1, first1, limit)
+        target[0] = cast(u16, lane0)
+        target[1] = cast(u16, lane1)
+        #static if Components == 4
+        {
+            let lane2 = try .entropy.reconstructSample(table2, first2, limit)
+            let lane3 = try .entropy.reconstructSample(table3, first3, limit)
+            target[2] = cast(u16, lane2)
+            target[3] = cast(u16, lane3)
+            return {lane0, lane1, lane2, lane3}
+        }
+        else
+        {
+            return {lane0, lane1, first2, first3}
+        }
+    }
+
     mtd reconstructCanon!{Components: u32, SharedTable: bool = false}(destination: [*] u16, layout: *const CanonSliceLayout) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
@@ -1027,20 +1049,18 @@ private impl LosslessFrame
                 var at: u32
                 if not sample
                 {
-                    first0    = try .entropy.reconstructSample(table0, first0, limit)
-                    first1    = try .entropy.reconstructSample(table1, first1, limit)
+                    let first = try .readCanonBayerRowStart!{Components}(target, table0, table1, table2, table3,
+                                                                        first0, first1, first2, first3, limit)
+                    first0    = first.lane0
+                    first1    = first.lane1
                     left0     = first0
                     left1     = first1
-                    target[0] = cast(u16, left0)
-                    target[1] = cast(u16, left1)
                     #static if Components == 4
                     {
-                        first2    = try .entropy.reconstructSample(table2, first2, limit)
-                        first3    = try .entropy.reconstructSample(table3, first3, limit)
-                        left2     = first2
-                        left3     = first3
-                        target[2] = cast(u16, left2)
-                        target[3] = cast(u16, left3)
+                        first2 = first.lane2
+                        first3 = first.lane3
+                        left2  = first2
+                        left3  = first3
                     }
 
                     at = Components

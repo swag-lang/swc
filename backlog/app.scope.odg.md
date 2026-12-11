@@ -9,9 +9,13 @@ Reading and inspecting OpenDocument Drawings.
   arcs and relative commands fall outside this path subset. Bounded groups, rotated or scaled
   shapes and curved or multi-segment connectors can fall back to simplified reading.
   [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg) · [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
-- Next: retain Bézier and arc geometry and compare grouped ODG and FODG drawings for transform
-  order and connector endpoints. Keep paint effects and layer inspection with their respective
-  entries.
+  The GRASS GIS project-structure diagram keeps its four vertical labels in the fitted canvas
+  and preserves their words in the copyable text view. Its open, multi-segment paths still need
+  authored stroke geometry.
+  [Published GRASS GIS drawing](https://github.com/OSGeo/grass/blob/918b69a1a3197b61ecf280b5d109b0466ee8f7b7/doc/help_project_structure.odg).
+- Next: retain Bézier curves, arcs and open polylines. Compare grouped ODG and FODG drawings for
+  transform order, rotation beyond quarter-turn text frames and connector endpoints. Keep paint
+  effects and layer inspection with their respective entries.
 - Done when: nested and transformed geometry lands at its authored bounds, connectors use their
   attachment points, and unsupported transforms preserve readable labels and localized notices.
 - Related: app.scope.odp.001, app.scope.viewers.009

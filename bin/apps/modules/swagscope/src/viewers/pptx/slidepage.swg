@@ -533,7 +533,7 @@ impl SlidePage
         for shape in .shapes
         {
             // Author colors and canvas-relative font sizes belong to the slide, not the text view.
-            let source = shape.html.toString()
+            let source = shape.readingTextHtml.isEmpty() ? shape.html.toString() : shape.readingTextHtml.toString()
             var at     = 0_u64
             while at < source.count
             {
@@ -899,7 +899,7 @@ impl SlidePage
                     result += image
                 }
             }
-            else
+            else if not shape.omissionOnly
             {
                 var html = shape.html
                 if shape.wedgeRectCallout

@@ -9,12 +9,13 @@ public impl HtmlView
     // `viewport` and `region` use CSS pixels. `scale` is the number of output pixels per CSS
     // pixel. The region is clipped to the viewport. The returned image owns its pixels.
     //
-    // Each call uses a separate CPU renderer with light paper defaults. Inline styles and data
+    // Each call uses a separate CPU renderer with light paper defaults and a selectable canvas
+    // ground. Inline styles and data
     // images are supported, and external resources are ignored. The source limit is 48 MiB.
     // Each viewport dimension is limited to 16,384 CSS pixels. The output limit is 24 million
     // pixels and 8,192 pixels per axis. Invalid geometry fails with [[Core.Errors.BadParameterError]].
     // Resource limits fail with [[Core.Errors.OverflowError]]. Cancellation returns an empty image.
-    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32)->Image fail
+    func renderFixedImage(source: string, viewport: Math.Point, region: Math.Rectangle, scale: f32, paper = Color.fromArgb(Argb.White))->Image fail
     {
         if not Math.isFinite(viewport.x) or
            not Math.isFinite(viewport.y) or
@@ -72,7 +73,6 @@ public impl HtmlView
         }
 
         var canvas = try ImageCanvas.create(cast(s32, width), cast(s32, height))
-        let paper  = Color.fromArgb(Argb.White)
         canvas.clear(paper)
         let painter  = ref canvas.painter
         let renderer = painter.renderer()

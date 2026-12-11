@@ -38,9 +38,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   to 77,687 bytes and isolated one-worker DevMode emission CPU from 2,693 to 859 ms.
   The helper takes up to 557 ms. EOS 350D and 5D Mark II samples match the independent
   decoder, and the paired Release timings overlap the repeated controls.
-- Next: reduce the largest Bayer jobs, `reconstructCanon` (18.792 s) and the two
-  `reconstructSonyBayer` instances (18.203 s and 16.989 s). Compare complete job totals and
-  validate the affected cameras. Sixteen jobs still exceed one tenth of module time.
+- Evidence: splitting the Sony Bayer row start reduces the longest body from 148,914
+  to 75,297 bytes and isolated one-worker DevMode emission CPU from 2,592 to 797 ms.
+  The helper takes 595 ms. The 140 Sony A7 IV tiles match an independent decoder,
+  and the distinct-table fixture verifies the other specialization.
+- Next: repeat the complete 16-worker profile with both Bayer splits. Before them, Canon
+  Bayer had the longest job (18.792 s), followed by Sony Bayer at 18.203 s and 16.989 s.
+  Sixteen jobs exceeded one tenth of Pixel module time on that run.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069

@@ -872,6 +872,17 @@ internal func decodeDngLosslessJpeg(bytes: [..] const u8, sampleCount: u64, bits
 
 private impl LosslessFrame
 {
+    #[Swag.NoInline]
+    mtd readSonyBayerRowStart(table0, table1, table2, table3: *const LosslessHuffman,
+                             first0, first1, first2, first3: s32, limit: u32)->{lane0, lane1, lane2, lane3: s32} fail
+    {
+        let lane0 = try .entropy.reconstructSample(table0, first0, limit)
+        let lane1 = try .entropy.reconstructSample(table1, first1, limit)
+        let lane2 = try .entropy.reconstructSample(table2, first2, limit)
+        let lane3 = try .entropy.reconstructSample(table3, first3, limit)
+        return {lane0, lane1, lane2, lane3}
+    }
+
     mtd reconstructSonyBayer!{SharedTable: bool}(destination: [*] u16, pitch: u32) fail
     {
         let table0 = ref .tables[.dcSelectors[0]]
@@ -888,10 +899,11 @@ private impl LosslessFrame
             let bottom = top + pitch
 
             // Predictor one keeps the first spatial sample of each color lane for the next row.
-            first0    = try .entropy.reconstructSample(table0, first0, limit)
-            first1    = try .entropy.reconstructSample(table1, first1, limit)
-            first2    = try .entropy.reconstructSample(table2, first2, limit)
-            first3    = try .entropy.reconstructSample(table3, first3, limit)
+            let first = try .readSonyBayerRowStart(table0, table1, table2, table3, first0, first1, first2, first3, limit)
+            first0    = first.lane0
+            first1    = first.lane1
+            first2    = first.lane2
+            first3    = first.lane3
             top[0]    = cast(u16, first0)
             top[1]    = cast(u16, first1)
             bottom[0] = cast(u16, first2)

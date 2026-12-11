@@ -276,6 +276,47 @@ impl HtmlPainter
         discard .images.paintImage(.painter, source, fitted, .layout.deviceScale, HtmlPainter.withAlpha(Color.fromArgb(0xFFFFFFFF), alpha))
     }
 
+    // Draws only the shadow ink outside the caster, including when its background is transparent.
+    private mtd paintBoxShadow(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32)
+    {
+        if style.boxShadow == HtmlNoNode or style.masked or style.clipPath != HtmlNoNode
+        {
+            return
+        }
+
+        let shadow = ref .layout.pool.boxShadows[style.boxShadow]
+        let color  = HtmlPainter.withAlpha(shadow.hasColor ? shadow.color : style.color, alpha)
+        let bounds = shadow.inkBounds(rect)
+        if not color.a or bounds.isEmpty() or not bounds.intersects(.visible)
+        {
+            return
+        }
+
+        let tl = style.radiusTopLeft
+        let tr = style.radiusTopRight
+        let br = style.radiusBottomRight
+        let bl = style.radiusBottomLeft
+        .painter.startClippingRegion()
+        .painter.fillRect(bounds, Argb.White)
+        .painter.setClippingRegionMode(.Clear)
+        .painter.fillRoundRect(rect, tl, tr, br, bl, Argb.White)
+        .painter.endClippingRegion()
+        defer .painter.resetClippingRegion()
+
+        var shape    = shadow.shape(rect)
+        let distance = shadow.fringe()
+        if not distance
+        {
+            .painter.fillRoundRect(shape, shadow.spreadRadius(tl), shadow.spreadRadius(tr), shadow.spreadRadius(br), shadow.spreadRadius(bl), color)
+            return
+        }
+
+        let inset  = Math.min(distance, Math.min(shape.width, shape.height) * 0.5)
+        let radius = Math.max(shadow.spreadRadius(Math.min(Math.min(tl, tr), Math.min(br, bl))) - inset, 0)
+        shape.inflate(-inset)
+        .painter.fillShadow(shape, radius, distance + inset, HtmlPainter.withAlpha(color, inset / distance))
+    }
+
     // Fills the background and strokes the borders of one box.
     private mtd paintDecorations(rect: Math.Rectangle, style: *const HtmlComputedStyle, alpha: f32, skipBackground = false)
     {
@@ -1400,7 +1441,13 @@ impl HtmlPainter
         let offset = .boxOffset(box, parentOffset)
 
         var rect   = .layout.constBox(box).rect
-        var bounds = .layout.constBox(box).paintBounds
+        let target = .layout.constBox(box)
+        var bounds = target.paintBounds
+        if not target.inkBounds.isEmpty()
+        {
+            bounds.combine(target.inkBounds)
+        }
+
         rect.offset(offset.x, offset.y)
         bounds.offset(offset.x, offset.y)
 
@@ -1421,6 +1468,7 @@ impl HtmlPainter
         let visible = .styleVisible(style)
         if visible
         {
+            .paintBoxShadow(rect, style, combined)
             .paintDecorations(rect, style, combined, box == .canvasBox)
         }
 

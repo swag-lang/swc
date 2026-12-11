@@ -147,16 +147,20 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
 - Related: std.gui.html.028, std.gui.html.029
 
-### std.gui.html.011 — Shadows are not drawn
+### std.gui.html.011 — Complete CSS shadow painting
 
-- Intent: `box-shadow` is not a property the parser resolves, and `text-shadow` is not either.
-  Cards cast no elevation and outlined hero text loses its legibility layer. The generated
-  documentation stylesheet in `src/Doc/DocPage.cpp` now uses `box-shadow`, which this viewer drops.
-- Next: parse and paint outset box-shadow and text-shadow with offset, blur, color, and
-  border-radius behavior.
-- Done when: an outset `box-shadow` with offset, blur and color draws behind the border box
-  (inset may be recorded as a limitation), `text-shadow` draws behind the run, and both respect
-  border radius.
+- Evidence: Scope paints a single outset `box-shadow` on laid-out boxes, including offset,
+  spread, blur and a color or `currentColor`. The original GLM `to_string` reference gains its
+  gray shadow below the function panel. Shadow ink stays outside the caster and the document's
+  scroll extent and hit targets follow its boxes.
+  [GLM 0.9.9.8 API package, `group__gtx__string__cast.html`](https://deb.debian.org/debian/pool/main/g/glm/libglm-doc_0.9.9.8+ds-9_all.deb)
+- Evidence: blurred shadows use the toolkit's uniform-radius falloff. Text shadows, inline
+  boxes, inset shadows, shadow lists, different rounded corners and box masks still need coverage.
+- Next: paint ordered shadow lists and inset shapes, keep rounded corners and clip or mask
+  composition consistent, and reuse the text painter for `text-shadow`.
+- Done when: the browser comparison covers mixed inset and outset shadows, individual corner
+  radii, masked content and blurred text while geometry and selection remain stable.
+- Related: std.gui.html.029
 
 ### std.gui.html.012 — Finish patterned and double CSS border geometry
 

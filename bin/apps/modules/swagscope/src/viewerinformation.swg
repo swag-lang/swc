@@ -268,17 +268,18 @@ impl ViewerInformation
                not .extractionAttempted and
                .entry.archiveIndex < .archive.entries.count
             {
-                .extractionAttempted   = true
-                .preview.path          = .entry.path
-                .preview.archivePath   = .archivePath
-                .preview.generation    = .archiveRevision
-                .preview.index         = .entry.archiveIndex
-                .preview.entry         = .archive.entries[.entry.archiveIndex]
-                .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
-                .preview.opening       = true
-                .preview.online        = false
-                .preview.durationHint  = 0
-                .preview.privacy       = .window.privacy.policy(.archivePath)
+                .extractionAttempted    = true
+                .preview.path           = .entry.path
+                .preview.archivePath    = .archivePath
+                .preview.generation     = .archiveRevision
+                .preview.index          = .entry.archiveIndex
+                .preview.entry          = .archive.entries[.entry.archiveIndex]
+                .preview.archiveBudget  = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
+                .preview.archiveVersion = .archive.sourceVersion
+                .preview.opening        = true
+                .preview.online         = false
+                .preview.durationHint   = 0
+                .preview.privacy        = .window.privacy.policy(.archivePath)
                 .preview.start(me)
             }
 
@@ -909,9 +910,9 @@ impl ViewerInformation
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            let preview = .matchesCurrentFile() ? .window.explorer?.tryFindTemporary(.window.currentFile) : null
-            let member  = preview ? ref preview.archiveMember : ref .archive.entries[entry.archiveIndex]
-            let range   = preview ? preview.archiveRange : .extractedRange
+            let child  = .matchesCurrentFile() ? .window.explorer?.tryFindArchiveChild(.window.currentFile) : null
+            let member = child ? ref child.member : ref .archive.entries[entry.archiveIndex]
+            let range  = child ? child.packedRange : .extractedRange
             Viewers.Archive.describeMember(sheet, member, range, .linkTarget)
         }
 

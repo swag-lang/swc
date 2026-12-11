@@ -23,12 +23,12 @@ enum LinkKind
 struct ZipEntry
 {
     path:             String
-    compressedSize:   u64
-    uncompressedSize: u64
-    localOffset:      u64
-    dataOffset:       u64     // Direct payload position for TAR entries.
-    crc32:            u32
-    method:           u16
+    compressedSize:   u64     // Packed bytes when memberHasPackedSize reports true.
+    uncompressedSize: u64     // Decoded member bytes.
+    localOffset:      u64     // ZIP local header position in the immediate archive.
+    dataOffset:       u64     // Payload position in the decoded TAR stream for TAR entries.
+    crc32:            u32     // Recorded checksum for ZIP and standalone GZIP.
+    method:           u16     // ZIP codec number. TAR and GZIP use the format flags below.
     flags:            u16
     unixMode:         u16     // POSIX mode recorded by the archive, including type bits when supplied.
     unixModeKnown:    bool
@@ -50,6 +50,7 @@ impl ZipEntry
 struct Zip
 {
     entries:          Array!{ZipEntry}
+    sourceVersion:    File.Version
     compressedSize:   u64     // Sum over the file entries; directories do not count
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
@@ -281,7 +282,9 @@ impl Zip
     {
         var result: #returntype
         var file     = try File.MappedFile.open(fileName)
+        let version  = catch file.version() orelse {}
         let fileSize = try file.size()
+        result.sourceVersion = version
 
         if fileSize >= 2
         {
@@ -300,7 +303,10 @@ impl Zip
             let first = try file.map(0, TarBlockSize)
             if isTarHeader(first.bytes())
             {
-                return try loadTar(ref file, fileSize)
+                var tar = try loadTar(ref file, fileSize)
+                try checkArchiveVersion(version, catch file.version() orelse {})
+                tar.sourceVersion = version
+                return tar
             }
         }
 
@@ -385,6 +391,7 @@ impl Zip
         }
 
         result.entries.sort(func(a, b) => Text.compareNames(a.path.toSlice(), b.path.toSlice(), {natural: false}))
+        try checkArchiveVersion(version, catch file.version() orelse {})
         return result
     }
 
@@ -409,7 +416,10 @@ impl Zip
     // Returns a recorded link target independently of the existence or location of its name.
     // TAR has already validated and copied the header metadata. Only ZIP has target bytes in
     // a separate stored or compressed payload, with its own integrity check and source range.
-    func loadLinkTarget(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange = null)->String fail
+    func loadLinkTarget(archiveFileName: string,
+                        entry: *const ZipEntry,
+                        sourceRange: maybe *MemberRange = null,
+                        expectedVersion: File.Version = {})->String fail
     {
         Swag.assert(entry.isLink())
         if entry.isTar
@@ -427,11 +437,14 @@ impl Zip
             fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
         }
 
-        let bytes = try loadEntryBytes(archiveFileName, entry, sourceRange)
+        let bytes = try loadEntryBytes(archiveFileName, entry, sourceRange, expectedVersion)
         return text(bytes.toSlice(), utf8: true)
     }
 
-    private func loadEntryBytes(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
+    private func loadEntryBytes(archiveFileName: string,
+                                entry: *const ZipEntry,
+                                sourceRange: maybe *MemberRange,
+                                expectedVersion: File.Version = {})->Array!{u8} fail
     {
         if entry.isGzip
         {
@@ -442,6 +455,7 @@ impl Zip
                 try checkGzipVersion(entry.gzipVersion, version)
             }
 
+            try checkArchiveVersion(expectedVersion, version)
             let decoded = try decodeGzipFile(ref file, version)
             if entry.isTar
             {
@@ -479,6 +493,7 @@ impl Zip
             return #move decoded.bytes
         }
 
+        let checkVersion = expectedVersion.sameFile(expectedVersion)
         if entry.isTar
         {
             if entry.uncompressedSize > PreviewLimit
@@ -486,7 +501,12 @@ impl Zip
                 fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
             }
 
-            var file   = try File.MappedFile.open(archiveFileName)
+            var file = try File.MappedFile.open(archiveFileName)
+            if checkVersion
+            {
+                try checkArchiveVersion(expectedVersion, catch file.version() orelse {})
+            }
+
             let length = try file.size()
             if entry.dataOffset > length or entry.uncompressedSize > length - entry.dataOffset
             {
@@ -496,6 +516,11 @@ impl Zip
             let region = try file.map(entry.dataOffset, entry.uncompressedSize)
             var result: #returntype
             result.add(region.bytes())
+            if checkVersion
+            {
+                try checkArchiveVersion(expectedVersion, catch file.version() orelse {})
+            }
+
             if sourceRange
             {
                 deref sourceRange = {offset: entry.dataOffset, length: entry.uncompressedSize, known: true}
@@ -524,7 +549,17 @@ impl Zip
             fail Errors.UnsupportedFormatError{Errors.mkString(Format.toString(texts().err_Method, entry.method))}
         }
 
-        var stream   = try File.openReadLive(archiveFileName)
+        var stream: File.FileStream
+        if checkVersion
+        {
+            stream = #move try File.open(archiveFileName, .Open, .Read, .ReadWrite | .Delete)
+            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
+        }
+        else
+        {
+            stream = #move try File.openReadLive(archiveFileName)
+        }
+
         let fileSize = try stream.size()
         if entry.localOffset > fileSize or 30 > fileSize - entry.localOffset
         {
@@ -563,6 +598,12 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_PayloadTruncated}
         }
 
+        if checkVersion
+        {
+            try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
+            stream.close()
+        }
+
         var plain: #returntype
         if entry.method == 0
         {
@@ -598,7 +639,8 @@ impl Zip
                       entry: *const ZipEntry,
                       destination: string,
                       sourceRange: maybe *MemberRange = null,
-                      pool: maybe *PreviewPool = null) fail
+                      pool: maybe *PreviewPool = null,
+                      expectedVersion: File.Version = {}) fail
     {
         if entry.isLink()
         {
@@ -622,6 +664,7 @@ impl Zip
                 if version.sameFile(version)
                 {
                     try checkGzipVersion(entry.gzipVersion, version)
+                    try checkArchiveVersion(expectedVersion, version)
                     cached = try pool.reserveTarMember(destination, version, entry, ref plain)
                 }
             }
@@ -651,7 +694,7 @@ impl Zip
         var checkedRange: MemberRange
         if not cached
         {
-            plain = #move try loadEntry(archiveFileName, entry, ref checkedRange)
+            plain = #move try loadEntryBytes(archiveFileName, entry, ref checkedRange, expectedVersion)
         }
 
         try checkArchiveCancellation()
@@ -1052,6 +1095,14 @@ private impl Zip
         }
     }
 
+    func checkArchiveVersion(expected, current: File.Version) fail
+    {
+        if expected.sameFile(expected) and not expected.sameVersion(current)
+        {
+            fail Errors.InvalidFormatError{texts().err_ArchiveChanged}
+        }
+    }
+
     // Decodes a bounded copy from the open revision. A path replacement cannot mix bytes
     // from its new target with the member offsets obtained from this stream.
     func decodeGzipFile(file: *File.FileStream, version: File.Version)->GzipDocument fail
@@ -1112,6 +1163,7 @@ private impl Zip
             }
 
             result.compressedSize = decoded.fileSize
+            result.sourceVersion  = version
             try checkArchiveCancellation()
             pool?.storeTar(generation, version, ref decoded.bytes, ref result)
             return result
@@ -1142,6 +1194,7 @@ private impl Zip
         var result: #returntype
         result.compressedSize   = decoded.fileSize
         result.uncompressedSize = decoded.bytes.count
+        result.sourceVersion    = version
         result.entries.add(#move entry)
         return result
     }

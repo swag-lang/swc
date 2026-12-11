@@ -703,9 +703,15 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
     for level in 1 until Archive.PreviewBudget.MemberLimit + 1
     {
         Swag.require(explorer.listing.isArchive and explorer.entries[0].name == "inside.zip")
+        let parentPath    = String.from(explorer.logicalPath(explorer.listing.path))
+        let parentVersion = expect File.version(explorer.listing.path)
         openArchiveMember(ref host, explorer, 0)
         completeQueuedViewerFile(ref host, window)
         completeExplorer(ref host, explorer)
+        let child = unwrap explorer.tryFindArchiveChild(explorer.listing.path)
+        Swag.require(child.parentPath == parentPath and child.parentVersion.sameVersion(parentVersion))
+        Swag.require(child.path == Format.toString("%/inside.zip", parentPath) and child.member.path == "inside.zip")
+        Swag.require(child.packedRange.known and child.packedRange.length == child.member.compressedSize)
         Swag.require(explorer.archiveBudgetFor(explorer.listing.path).members == level)
     }
 
@@ -745,4 +751,36 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
     Swag.require(error.value() is Archive.PreviewLimit)
     Swag.require(Archive.previewFailureText(error.value()) == Archive.texts().ui_PreviewBytes)
     Swag.require(not File.exists(blocked))
+}
+
+// An identical replacement invalidates the listed revision and releases the preview reservation.
+#test
+{
+    let zip = writeZipFixture()
+    defer discard catch File.delete(zip)
+    let tar = scopeTestDataPath("viewer.field-kit.tar")
+    for fixture, index in [zip.toString(), tar.toString()]
+    {
+        let source      = Testing.tempFilePath("scope-child-parent-", ".archive")
+        let replacement = Testing.tempFilePath("scope-child-replacement-", ".archive")
+        let output      = Testing.tempFilePath("scope-child-stale-", ".txt")
+        defer discard catch File.delete(source)
+        defer discard catch File.delete(replacement)
+        defer discard catch File.delete(output)
+        expect File.duplicate(source, fixture)
+        expect File.duplicate(replacement, fixture)
+
+        let listing = expect Archive.Zip.load(source)
+        let member  = unwrap listing.tryFindEntry(index ? "notes/README.txt" : "docs/readme.txt")
+        Swag.require(listing.sourceVersion.sameVersion(expect File.version(source)))
+        expect File.move(source, replacement)
+
+        var pool:    Archive.PreviewPool
+        var failure: Swag.Error
+        catch Archive.Zip.extractEntry(source, member, output, pool: ref pool, expectedVersion: listing.sourceVersion) into failure
+        Swag.require(failure.value() is Errors.InvalidFormatError and not File.exists(output))
+        Swag.require(Utf8.contains(Viewer.failureText(failure.value()), Archive.texts().err_ArchiveChanged))
+        expect pool.reserve(output, Archive.PreviewPool.StorageLimit, Archive.PreviewPool.WorkLimit)
+        pool.finish(output, written: false, needsCleanup: false)
+    }
 }

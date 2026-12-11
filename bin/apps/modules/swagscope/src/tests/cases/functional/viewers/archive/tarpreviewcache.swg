@@ -46,6 +46,11 @@ func openTarPreview(host: *Testing.HeadlessHost, window: *ViewerWindow, archive,
     openTarPreview(ref host, window, archive, "notes/", "README.txt")
     Swag.require(window.isArchivePreview())
     Swag.require((expect File.readAllText(window.currentFile)) == "Generated field kit archive.\n")
+    let child = unwrap explorer.tryFindArchiveChild(window.currentFile)
+    Swag.require(Path.equals(child.parentPath, archive) and child.parentVersion.sameVersion(expect File.version(archive)))
+    Swag.require(child.path == Format.toString("%/notes/README.txt", child.parentPath))
+    Swag.require(child.member.isTar and child.member.isGzip and child.member.dataOffset == 1536)
+    Swag.require(child.member.uncompressedSize == 29 and not child.packedRange.known)
     window.closeFile()
     host.pump()
 

@@ -145,13 +145,10 @@ func thumbnailDuration(image: *const Image)->u64
 
 struct ExplorerTemporary
 {
-    file:          String
-    title:         String
-    path:          String
-    archive:       String
-    archiveBudget: Viewers.Archive.PreviewBudget
-    archiveMember: Viewers.Archive.ZipEntry
-    archiveRange:  Viewers.Archive.MemberRange
+    file:    String
+    title:   String
+    archive: String
+    child:   Viewers.Archive.VirtualChild
 }
 
 // Owns exploration independently of the file currently being viewed.
@@ -1446,12 +1443,12 @@ impl Explorer
         return path
     }
 
-    // Returns the archive member that supplied an already materialized preview.
-    mtd const tryFindTemporary(path: string)->maybe *const ExplorerTemporary
+    // Returns the provenance of a retained preview by its materialized file.
+    mtd const tryFindArchiveChild(path: string)->maybe *const Viewers.Archive.VirtualChild
     {
         for file in .temporaryFiles where file.file == path
         {
-            return file
+            return ref file.child
         }
 
         return null
@@ -1459,7 +1456,7 @@ impl Explorer
 
     // Restores the budget for an already materialized archive, or starts a new route.
     mtd archiveBudgetFor(path: string)->Viewers.Archive.PreviewBudget =>
-        .tryFindTemporary(path)?.archiveBudget orelse {}
+        .tryFindArchiveChild(path)?.budget orelse {}
 
     // Goes to a location typed into the address: the folder or archive it names, a folder inside
     // the archive on show, or the file it names, which opens as any other file does.
@@ -2724,7 +2721,7 @@ impl Explorer
     {
         for file in .temporaryFiles where file.file == path
         {
-            return file.path
+            return file.child.path
         }
 
         return path
@@ -3134,8 +3131,9 @@ impl Explorer
         preview.privacy     = .listing.isArchive ? .window.privacy.policy(.listing.path) : {}
         if .listing.isArchive
         {
-            preview.entry         = .listing.archive.entries[entry.archiveIndex]
-            preview.archiveBudget = .archiveBudgetFor(.listing.path)
+            preview.entry          = .listing.archive.entries[entry.archiveIndex]
+            preview.archiveBudget  = .archiveBudgetFor(.listing.path)
+            preview.archiveVersion = .listing.archive.sourceVersion
         }
 
         if not opening and
@@ -3318,17 +3316,21 @@ impl IWnd for Explorer
                 if extracted
                 {
                     let title   = Format.toString("% / %", .displayPath(preview.archivePath), preview.path)
-                    let path    = Format.toString("%/%", .logicalPath(preview.archivePath), preview.path)
+                    let parent  = .logicalPath(preview.archivePath)
+                    let path    = Format.toString("%/%", parent, preview.entry.path)
                     let archive = String.from(.sourceArchivePath(preview.archivePath))
                     .window.privacy.inherit(preview.temporary, preview.archivePath)
                     .temporaryFiles.add({
                         file: #move preview.temporary,
                         title: title,
-                        path: path,
                         archive: archive,
-                        archiveBudget: preview.archiveBudget,
-                        archiveMember: preview.entry,
-                        archiveRange: preview.archiveRange})
+                        child: {
+                            path: path,
+                            parentPath: String.from(parent),
+                            parentVersion: preview.archiveVersion,
+                            member: preview.entry,
+                            packedRange: preview.archiveRange,
+                            budget: preview.archiveBudget}})
                 }
 
                 if current

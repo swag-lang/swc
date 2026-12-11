@@ -332,10 +332,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   reserves at most 32 temporary files, 512 MiB of scratch and 1 GiB of estimated in-flight decode
   work. Explorer reuses one indexed TAR.GZ revision of up to 16 MiB of expanded data within the
   same scratch budget. Device identity and version guard reuse, and clearing caches invalidates
-  pending publication. Abandoned history branches release their reservations. RIFF, SCC and
-  Binary report assets use separate paths.
-- Next: expose the provenance through a virtual child-file contract with a parent identity.
-  Qualify the other container families and incremental TAR.GZ reads above the current cache cap.
+  pending publication. Abandoned history branches release their reservations. Archive previews
+  carry the immediate parent's open-file revision, logical path, member metadata and route
+  budget into the information sheet and nested navigation. Preview extraction checks the listed
+  revision before using source ranges. RIFF, SCC and Binary report assets use separate paths.
+- Next: qualify the other container families and incremental TAR.GZ reads above the cache cap.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.

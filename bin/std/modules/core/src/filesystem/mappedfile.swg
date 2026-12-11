@@ -170,6 +170,12 @@ impl MappedFile
         return try .stream.size()
     }
 
+    // Observes the version of the regular file held open by this mapping.
+    //
+    // For a snapshot mapping the version identifies the owned copy. A closed mapping fails
+    // with [[Core.Errors.BadParameterError]].
+    mtd const version()->Version fail => try .stream.version()
+
     // Changes the file length.
     //
     // The operation requires `ReadWrite` access and may fail while any process retains a mapped

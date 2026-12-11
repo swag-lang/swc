@@ -89,6 +89,7 @@ struct Texts
     err_GzipTooLarge:       string = "GZIP stream is too large to open safely"
     err_GzipChecksum:       string = "GZIP checksum does not match its payload"
     err_GzipEntryChanged:   string = "the GZIP entry changed after the listing was read"
+    err_ArchiveChanged:     string = "the archive changed after the listing was read"
     err_GzipSize:           string = "GZIP payload size does not match its trailer"
     err_TempWrite:          string = "temporary preview file was not written completely"
 }

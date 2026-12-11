@@ -201,9 +201,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
   and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
   parser ran. The proof exercised bounded host reads, file and network denial, process creation
   denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
-  cancellation of one job while a sibling decoded. Scope has yet to use this worker path.
-- Next: implement the contract below for one raster decoder family in a disposable mode of the
-  same executable. Reuse it for desktop previews when the isolation tests pass.
+  cancellation of one job while a sibling decoded. Swag Scope Release for Linux x86-64 now has
+  a private QOI worker mode in the same executable. It accepts bounded byte-range replies and
+  publishes pixels only after checking the versioned result. Native integration tests exercise
+  that mode alongside the normal application startup.
+- Next: supervise this worker from Scope and opt a bounded QOI preview into the isolated route.
+  Verify cancellation and failure publication through the live reader.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and

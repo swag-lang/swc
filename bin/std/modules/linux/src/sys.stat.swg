@@ -10,6 +10,7 @@ const S_IFDIR = 0x4000_u32
 const S_IFLNK = 0xA000_u32
 const S_IFBLK = 0x6000_u32
 const S_IFCHR = 0x2000_u32
+const S_IFIFO = 0x1000_u32
 const S_IWUSR = 0x80_u32
 const S_IWGRP = 0x10_u32
 const S_IWOTH = 0x2_u32

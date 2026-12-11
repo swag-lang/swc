@@ -378,3 +378,23 @@ acting on an entry that proposes a boundary change.
   and successful decoding, with fixed memory and decoded-output limits. Dictionary-free
   decoding continues to work with no dictionary configuration.
 - Related: std.core.062
+
+### std.core.064 — Complete the task graph for frame and streaming work
+
+- Evidence: `Core.Threading.TaskGraph` builds a graph of jobs with edges, lets a running job spawn
+  jobs according to its load (they complete before its successors start), pins a job to a
+  `Swag.Executor`, sets its priority, reports the first failure, rejects cycles when jobs are
+  released, and keeps its storage across `reset` so a rebuilt frame graph does not allocate nodes.
+  `src/tests/cases/functional/thread/taskgraph.swg` and the stress case
+  `src/tests/cases/stress/thread/taskgraph.swg` (20 frames of 2 000 random jobs) cover it. A graph
+  cannot be waited for from a worker without taking that worker away, a job cannot wait for the
+  completion of work outside the graph (a resource load running as another graph), nothing reports
+  where the time of a frame went, and the spawn of a job takes the graph mutex.
+- Next: let a job depend on an external completion (another graph or a `Swag.Task`) without
+  blocking a worker, so a frame can pick up a finished load; record per-job timing on demand; take
+  node storage without the graph mutex once language.parallelism.017 gives the runtime the
+  primitives.
+- Done when: a frame graph consumes the result of a background loading graph the frame it
+  completes, without waiting, and a profile of one frame lists its jobs with their threads and
+  times.
+- Related: language.parallelism.017, std.prism.009

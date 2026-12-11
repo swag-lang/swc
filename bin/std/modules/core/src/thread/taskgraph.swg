@@ -1,0 +1,530 @@
+#global public
+#global namespace Threading
+
+using Swag
+
+/*
+A graph of jobs whose edges say which job must complete before another starts.
+
+A frame of an interactive program is such a graph: culling before recording, animation before
+skinning, physics before the transforms are read. Each job runs on the runtime pool as a
+[[Swag.Task]] once every job before it has completed, so no worker waits on an edge.
+
+The graph is dynamic. A running job can spawn new jobs through its [[Core.Threading.TaskJob]],
+choosing how many from the load it measures, and link them with
+[[Core.Threading.TaskGraph.precede]]. A job completes only when every job it spawned has
+completed, so its successors see all of that work done. A graph is built, run, then reset and
+built again: the storage of nodes and edges is kept, so a frame that rebuilds a graph of the same
+size allocates nothing.
+
+A graph does not have to be waited for at once. [[Core.Threading.TaskGraph.start]] returns
+immediately, and work that spans several frames, such as loading or streaming resources, runs
+as its own graph at `Background` priority beside the frame graphs, while a frame job only checks
+[[Core.Threading.TaskGraph.isDone]].
+
+```swag
+var cullResults: [4] u32
+var graph:       Threading.TaskGraph
+let cull = graph.add(func|ref cullResults|(job)
+{
+    // The number of partitions follows the load.
+    for i in 4
+    {
+        discard job.spawn(func|ref cullResults, i|(_) { cullResults[i] = cast(u32, i) })
+    }
+})
+let record = graph.add(func|ref cullResults|(_) { Swag.assert(cullResults[3] == 3) })
+graph.precede(cull, record)
+try graph.run()
+```
+*/
+#[Swag.NoCopy]
+struct TaskGraph
+{
+    blocks:    Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
+    used:      u32                         // Nodes taken from the blocks.
+    roots:     u32                         // Nodes added to the graph rather than spawned by a job.
+    mutex:     Swag.Mutex                  // Guards node storage, the first failure and completion.
+    finished:  Swag.Condition              // Wakes the thread waiting for the graph.
+    remaining: AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
+    started:   bool                        // Whether the graph was started and not reset since.
+    cancelled: AtomicFlag                  // Raised by a failure or a cancellation request.
+    failure:   Swag.Error                  // The first error a job raised.
+}
+
+// Names one job of a [[Core.Threading.TaskGraph]]; the zero value names nothing.
+struct TaskNode
+{
+    node: maybe *TaskGraphNode
+}
+
+// The job that is running, given to its body.
+//
+// It spawns jobs that belong to this one: they start once the body returns, and the job completes
+// only when they have all completed.
+struct TaskJob
+{
+    node: maybe *TaskGraphNode
+}
+
+// One job of a graph. Its address does not change while the graph lives.
+#[Swag.NoDoc]
+#[Swag.NoCopy]
+struct TaskGraphNode
+{
+    task:         Swag.Task                     // Runs the job on the pool or on its executor.
+    graph:        maybe *TaskGraph
+    parent:       maybe *TaskGraphNode          // The job that spawned this one.
+    body:         maybe func||(TaskJob) fail
+    executor:     maybe *Swag.Executor
+    priority:     Swag.TaskPriority
+    pending:      AtomicValue!{u32}             // Predecessors not completed, plus one while held.
+    unfinished:   AtomicValue!{u32}             // This job and the jobs it spawned, until each completes.
+    lock:         Swag.Mutex                    // Guards `successors` against `completed`.
+    completed:    bool
+    held:         bool                          // Whether the hold is still counted in `pending`.
+    successors:   Array!{*TaskGraphNode}        // Jobs that wait for this one; kept between builds.
+    firstSpawned: maybe *TaskGraphNode          // Jobs spawned by this one, released when its body returns.
+    nextSpawned:  maybe *TaskGraphNode
+    inCheck:      bool                          // Scratch for the cycle check.
+    degree:       u32
+    nextReady:    maybe *TaskGraphNode
+}
+
+// Nodes allocated together, so a node never moves.
+#[Swag.NoDoc]
+struct TaskGraphBlock
+{
+    nodes: [TaskGraph.BlockCapacity] TaskGraphNode
+}
+
+impl TaskNode
+{
+    // Returns whether this names a job.
+    mtd const isValid()->bool => .node != null
+}
+
+impl TaskJob
+{
+    // Returns the running job as a node, to link it with [[Core.Threading.TaskGraph.precede]].
+    mtd const current()->TaskNode => {.node}
+
+    // Returns the graph the job belongs to.
+    mtd const graph()->*TaskGraph => unwrap (unwrap .node).graph
+
+    // Returns whether the graph was cancelled, or a job failed, so the job can return early.
+    mtd const isCancelled()->bool => .graph().cancelled.isRaised()
+
+    // Spawns a job that belongs to the running one.
+    //
+    // It starts after the running body returns and after its own predecessors, and the running
+    // job completes only once it has. It takes the priority of the running job. An error it
+    // raises cancels the graph and is raised by [[Core.Threading.TaskGraph.run]] or
+    // [[Core.Threading.TaskGraph.join]].
+    mtd const spawn(body: func||(TaskJob) fail)->TaskNode
+    {
+        let node = .graph().reserve(.node)
+        node.body = body
+        return {node}
+    }
+}
+
+impl TaskGraph
+{
+    // Nodes per storage block.
+    internal const BlockCapacity = 64_u32
+
+    // Waits for a started graph, then releases its storage.
+    mtd opDrop()
+    {
+        .wait()
+        .clearNodes()
+        for block in .blocks
+        {
+            Memory.delete(block)
+        }
+    }
+
+    // Adds a job to a graph that has not started.
+    //
+    // Jobs added to a running graph come from [[Core.Threading.TaskJob.spawn]]. An error the job
+    // raises cancels the graph; [[Core.Threading.TaskGraph.run]] raises the first one.
+    mtd add(body: func||(TaskJob) fail)->TaskNode
+    {
+        let node = .reserveRoot()
+        node.body = body
+        return {node}
+    }
+
+    // Makes `after` start only once `before` has completed.
+    //
+    // `after` must not have started: it is a job added before the graph started, or one spawned
+    // by the job that is running this call. `before` can be any job of the graph; when it has
+    // already completed, the edge is satisfied. A cycle among jobs that have not started is
+    // reported when they are released.
+    mtd precede(before, after: TaskNode)
+    {
+        let first  = unwrap before.node
+        let second = unwrap after.node
+        Swag.assert(second.held, "a job gets predecessors only before it starts")
+        Swag.assert(first != second, "a job cannot precede itself")
+
+        // A job completes after the jobs it spawned, so none of them can wait for it.
+        var parent = second.parent
+        while parent
+        {
+            Swag.assert(parent != first, "a job cannot precede a job it spawned")
+            parent = parent.parent
+        }
+
+        first.lock.lock()
+        if not first.completed
+        {
+            first.successors.add(second)
+            second.pending.add(1)
+        }
+
+        first.lock.unlock()
+    }
+
+    // Runs `node` on `executor` instead of the pool: for a job that must stay on one thread,
+    // such as one that submits to a graphics device.
+    mtd pin(node: TaskNode, executor: *Swag.Executor)
+    {
+        let target = unwrap node.node
+        Swag.assert(target.held, "a job is pinned before it starts")
+        target.executor = executor
+    }
+
+    // Sets how urgently `node` runs; a spawned job inherits the priority of its parent.
+    mtd setPriority(node: TaskNode, priority: Swag.TaskPriority)
+    {
+        let target = unwrap node.node
+        Swag.assert(target.held, "the priority of a job is set before it starts")
+        target.priority = priority
+    }
+
+    // Starts the graph and returns at once; [[Core.Threading.TaskGraph.wait]] or
+    // [[Core.Threading.TaskGraph.join]] waits for it.
+    //
+    // Panics when the jobs form a cycle.
+    mtd start()
+    {
+        Swag.assert(not .started, "a graph is reset before it starts again")
+        .started = true
+        .checkCycles(null)
+        .remaining.store(.roots)
+        if .roots == 0
+        {
+            return
+        }
+
+        for index in .used
+        {
+            let node = .nodeAt(index)
+            if not node.parent
+            {
+                .releaseHold(node)
+            }
+        }
+    }
+
+    // Returns whether every job of a started graph has completed.
+    mtd const isDone()->bool => .started and .remaining.load() == 0
+
+    // Waits until every job of a started graph has completed.
+    //
+    // The waiting thread does not run jobs itself; call it from a thread that is not a worker of
+    // the pool, or the graph may lack a worker to progress.
+    mtd wait()
+    {
+        if not .started
+        {
+            return
+        }
+
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            while .remaining.load() != 0
+            {
+                .finished.wait(ref .mutex)
+            }
+        }
+
+        // A job publishes its completion just before its task reads as done.
+        for index in .used
+        {
+            .nodeAt(index).task.wait()
+        }
+    }
+
+    // Waits for the graph, then raises the first error a job raised, if any.
+    mtd join() fail
+    {
+        .wait()
+        try .failure.raise()
+    }
+
+    // Starts the graph, waits for it, and raises the first error a job raised.
+    mtd run() fail
+    {
+        .start()
+        try .join()
+    }
+
+    // Asks every job that has not started to be skipped, and running jobs to stop through
+    // [[Core.Threading.TaskJob.isCancelled]].
+    mtd cancel()
+    {
+        discard .cancelled.raise()
+    }
+
+    // Waits for the graph, then forgets its jobs, keeping their storage for the next build.
+    mtd reset()
+    {
+        .wait()
+        .clearNodes()
+        .used    = 0
+        .roots   = 0
+        .started = false
+        .cancelled.reset()
+        .failure.reset()
+    }
+
+    // Returns the number of jobs added or spawned since the last reset.
+    mtd const count()->u32 => .used
+
+    private mtd const nodeAt(index: u32)->*TaskGraphNode => ref .blocks[index / BlockCapacity].nodes[index % BlockCapacity]
+
+    // Returns every node to its unused state, keeping the capacity of its successor list.
+    private mtd clearNodes()
+    {
+        for index in .used
+        {
+            let node = .nodeAt(index)
+            node.parent       = null
+            node.body         = null
+            node.executor     = null
+            node.priority     = .Normal
+            node.completed    = false
+            node.held         = false
+            node.firstSpawned = null
+            node.nextSpawned  = null
+            node.successors.clear()
+        }
+    }
+
+    private mtd reserveRoot()->*TaskGraphNode
+    {
+        Swag.assert(not .started, "a running graph grows through TaskJob.spawn")
+        .roots += 1
+        return .reserve(null)
+    }
+
+    // Takes one node, held until it is released.
+    private mtd reserve(parent: maybe *TaskGraphNode)->*TaskGraphNode
+    {
+        var node: *TaskGraphNode
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            if .used == .blocks.count * BlockCapacity
+            {
+                .blocks.add(Memory.new!{TaskGraphBlock}())
+            }
+
+            node = .nodeAt(.used)
+            .used += 1
+        }
+
+        node.graph = me
+        node.parent = parent
+        node.held   = true
+        node.pending.store(1)
+        node.unfinished.store(1)
+        if parent
+        {
+            node.priority = parent.priority
+            parent.unfinished.add(1)
+            node.nextSpawned    = parent.firstSpawned
+            parent.firstSpawned = node
+        }
+
+        return node
+    }
+
+    // Drops the hold of a node; it starts if no predecessor remains.
+    private mtd releaseHold(node: *TaskGraphNode)
+    {
+        node.held = false
+        .releaseOne(node)
+    }
+
+    // Counts down one reason for `node` to wait, and submits it at zero.
+    private mtd releaseOne(node: *TaskGraphNode)
+    {
+        if node.pending.sub(1) != 1
+        {
+            return
+        }
+
+        let graph = me
+        node.task.submit(func|graph, node|() { graph.runNode(node) }, priority: node.priority, executor: node.executor)
+    }
+
+    private mtd runNode(node: *TaskGraphNode)
+    {
+        if not .cancelled.isRaised()
+        {
+            if let body = node.body
+            {
+                catch body(TaskJob{node}) as e { .recordFailure(e) }
+            }
+        }
+
+        // The jobs the body spawned start now, after the edges it gave them.
+        if node.firstSpawned
+        {
+            .checkCycles(node)
+            var spawned = node.firstSpawned
+            while spawned
+            {
+                let next = spawned.nextSpawned
+                .releaseHold(spawned)
+                spawned = next
+            }
+        }
+
+        .finishOne(node)
+    }
+
+    // Counts down one unfinished part of `node`, and completes it at zero.
+    private mtd finishOne(node: *TaskGraphNode)
+    {
+        if node.unfinished.sub(1) != 1
+        {
+            return
+        }
+
+        node.lock.lock()
+        node.completed = true
+        node.lock.unlock()
+
+        // Nothing is added to the list once the node reads as completed.
+        for successor in node.successors
+        {
+            .releaseOne(successor)
+        }
+
+        if let parent = node.parent
+        {
+            .finishOne(parent)
+        }
+        else if .remaining.sub(1) == 1
+        {
+            .mutex.lock()
+            .finished.wakeAll()
+            .mutex.unlock()
+        }
+    }
+
+    private mtd recordFailure(error: any)
+    {
+        scope
+        {
+            .mutex.lock()
+            defer .mutex.unlock()
+            if .failure.isEmpty()
+            {
+                .failure.capture(error)
+            }
+        }
+
+        .cancel()
+    }
+
+    // Panics when the held jobs about to be released form a cycle: the jobs spawned by `parent`,
+    // or the added jobs when `parent` is null. Only held jobs can be on such a cycle, because an
+    // edge always leads to a held job.
+    private mtd checkCycles(parent: maybe *TaskGraphNode)
+    {
+        var members = 0_u32
+        .forMembers(parent, func|ref members|(node: *TaskGraphNode)
+        {
+            node.inCheck = true
+            node.degree  = 0
+            members += 1
+        })
+
+        // Counts the edges between members, then removes members without predecessors until none
+        // is left, or a cycle remains.
+        .forMembers(parent, func(node: *TaskGraphNode)
+        {
+            for successor in node.successors where successor.inCheck
+            {
+                successor.degree += 1
+            }
+        })
+
+        var ready: maybe *TaskGraphNode
+        .forMembers(parent, func|ref ready|(node: *TaskGraphNode)
+        {
+            if node.degree == 0
+            {
+                node.nextReady = ready
+                ready = node
+            }
+        })
+
+        var removed = 0_u32
+        while ready
+        {
+            let node = ready
+            ready = node.nextReady
+            removed += 1
+            for successor in node.successors where successor.inCheck
+            {
+                successor.degree -= 1
+                if successor.degree == 0
+                {
+                    successor.nextReady = ready
+                    ready = successor
+                }
+            }
+        }
+
+        .forMembers(parent, func(node: *TaskGraphNode) { node.inCheck = false })
+        if removed != members
+        {
+            Swag.panic("the jobs of a task graph form a cycle", #curlocation)
+        }
+    }
+
+    // Calls `visit` on each job spawned by `parent`, or on each added job when `parent` is null.
+    private mtd forMembers(parent: maybe *TaskGraphNode, visit: func||(*TaskGraphNode))
+    {
+        if parent
+        {
+            var node = parent.firstSpawned
+            while node
+            {
+                visit(node)
+                node = node.nextSpawned
+            }
+
+            return
+        }
+
+        for index in .used
+        {
+            let node = .nodeAt(index)
+            if not node.parent
+            {
+                visit(node)
+            }
+        }
+    }
+}

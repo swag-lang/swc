@@ -244,9 +244,16 @@ before relying on them.
 ### compiler.build.027 — Decide how dynamically loaded modules can adopt the host runtime
 
 - Evidence: `runtime_context_dynamic_consumer` faulted at shutdown when its Core import resolved
-  to an archive. Pinning the dependency closure to shared libraries avoids the split.
-- Next: determine whether the loaded module can adopt the host's allocator along with the TLS
-  slot and context handed off by `__swc_rt_stage`. Validate ownership across both image boundaries.
+  to an archive. Pinning the dependency closure to shared libraries avoids the split. On Linux the
+  unpinned consumer links Core in while the loaded library depends on `core.so`, and both copies
+  pass the current consumer cases (shared context, cross-boundary failure, hook counts, last-close
+  drop, reaper, electric allocator block) under JIT and native execution in `devmode` and
+  `release`. Only the TLS slot and process arguments cross `__swc_rt_stage`: each image keeps its
+  own `defaultAllocator`, and the loaded Core can leave context fields pointing into its image
+  when its last dynamic owner closes it.
+- Next: rerun the unpinned consumer on Windows to recover the shutdown fault, then determine
+  whether the loaded module can adopt the host's allocator along with the TLS slot and context.
+  Validate ownership across both image boundaries.
 - Done when: a workspace test with archived dependencies proves that the library shares the host
   allocator and context, or the compiler diagnoses configurations it can prove incompatible and
   the dependency reference states when the shared-library pin is required.
@@ -320,15 +327,6 @@ before relying on them.
 - **An LLVM back end.** The native and Micro back ends are the supported architecture. Reconsider only if a concrete platform or optimization requirement cannot be met within them.
 - **A second language front end.** The compiler architecture is optimized for Swag; a second parser and semantic model would dilute the persisted-state and tooling work above.
 - **A package registry inside the compiler backlog.** Path and workspace dependencies remain compiler responsibilities. Registry identity, trust, lockfiles, acquisition, and publishing need a separate product backlog once their scope and owner are defined.
-
-### compiler.build.104 — Bound JIT state lifetime after an abandoned hook
-
-- Evidence: `runJitTests` skips later hooks after an abandoned frame. Its scope still
-  restores the global data snapshot, while work owned by the failed module may remain live.
-- Next: reduce a JIT hook panic with an active worker to a bounded fixture. Check the worker's
-  lifetime against snapshot restoration and code disposal, including dynamic dependencies.
-- Done when: the fixture proves that work from an abandoned hook cannot observe restored
-  globals or released code. Recoverable failures still release resources in drop-hook order.
 
 ### compiler.build.106 — Resolve nested functions in runtime startup code
 

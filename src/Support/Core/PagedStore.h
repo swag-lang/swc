@@ -53,6 +53,10 @@ public:
     void restoreFromPreserveOffsets(std::span<const std::byte> src) const;
     void fill(std::byte value) const;
 
+    // Give up ownership of every page, so their bytes stay mapped until the process exits.
+    // For storage that running code which cannot be stopped may still read.
+    void retainPagesUntilExit() noexcept;
+
     uint8_t* pushU8(uint8_t v) { return pushPod(v); }
     uint8_t* pushU16(uint16_t v) { return pushPod(v); }
     uint8_t* pushU32(uint32_t v) { return pushPod(v); }
@@ -175,6 +179,7 @@ private:
         std::atomic<uint32_t> used          = 0;
         uint32_t              proximitySize = 0;
         const uint32_t        index;
+        bool                  retained = false;
 
         static std::byte* allocateAligned(uint32_t size);
         static void       deallocateAligned(std::byte* p) noexcept;

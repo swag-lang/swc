@@ -504,6 +504,66 @@ func worker(current: *const Threading.Thread)
 }
 SWC_TEST_END()
 
+// A panic abandons the hook's frame, so nothing can join a thread the hook started. That thread
+// keeps reading the module's globals and running its JIT code until the process ends: neither
+// the test snapshot restore nor compiler teardown may take them away from it.
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_AbandonedJitHookKeepsWorkerStateAlive)
+{
+    const RecoveryTestDirectory directory;
+    const fs::path              module = directory.path() / "abandoned";
+    SWC_RESULT(CompilerTestFile::writeText(module / "module.swg", "#import(\"core\", location: \"swag@std\", link: \"shared-library\")\n"));
+    constexpr std::string_view source = R"(#global private
+using Core
+const Armed = 0xA5_u32
+var armed: Swag.AtomicValue!{u32}
+var thread: Threading.Thread
+var started: Sync.Event
+
+func worker(_: *const Threading.Thread)
+{
+    started.signal()
+    for 100_000_000
+    {
+        if armed.load() != Armed
+        {
+            Swag.print("worker-saw-restored\n")
+            return
+        }
+        Threading.Thread.yield()
+    }
+}
+
+#init
+{
+    started.init(false)
+    armed.store(Armed)
+    expect thread.init(ref worker)
+    expect thread.start()
+    started.wait()
+    Swag.panic("init-abandoned", #curlocation)
+}
+
+#test {}
+)";
+    SWC_RESULT(CompilerTestFile::writeText(module / "src" / "abandoned.swg", source));
+    const std::vector<Utf8> arguments = {
+        "test", "--module", Utf8(module), "--artifact-kind", "export", "--no-test-native", "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx))};
+    for (uint32_t attempt = 0; attempt < 3; ++attempt)
+    {
+        std::string                 output;
+        uint32_t                    exitCode = UINT32_MAX;
+        const Os::ProcessRunOptions options{.capturedOutput = &output, .forwardOutput = false, .timeoutMs = 60'000};
+        const auto                  result = Os::runProcess(exitCode, Os::getExeFullName(), arguments, module, &options);
+        if (result != Os::ProcessRunResult::Ok || exitCode != static_cast<uint32_t>(ExitCode::CompileError) ||
+            !output.contains("init-abandoned") || output.contains("worker-saw-restored") || output.contains("compiler assertion"))
+        {
+            std::println(stderr, "[abandoned JIT hook attempt {}] result={}, exit={}\n{}", attempt, static_cast<uint32_t>(result), exitCode, output);
+            return Result::Error;
+        }
+    }
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_ScriptPanicStopsLifecycleHooks)
 {
     const RecoveryTestDirectory directory;

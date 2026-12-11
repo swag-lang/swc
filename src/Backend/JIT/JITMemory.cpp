@@ -48,16 +48,20 @@ JITMemory& JITMemory::operator=(JITMemory&& other) noexcept
     return *this;
 }
 
-void JITMemory::reset()
+void JITMemory::retainUntilExit() noexcept
 {
-    Os::removeHostJitFunctionTable(*this);
-
     ptr_                 = nullptr;
     size_                = 0;
     allocationSize_      = 0;
     unwindInfoOffset_    = 0;
     unwindInfoSize_      = 0;
     hostRuntimeFunction_ = nullptr;
+}
+
+void JITMemory::reset()
+{
+    Os::removeHostJitFunctionTable(*this);
+    retainUntilExit();
 }
 
 SWC_END_NAMESPACE();

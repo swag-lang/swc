@@ -403,6 +403,12 @@ CompilerInstance::CompilerInstance(const Global& global, const CommandLine& cmdL
 CompilerInstance::~CompilerInstance()
 {
     CompilerCacheStore::flushAll();
+    if (retainJitStateUntilExit_)
+    {
+        retainJitStateForProcess();
+        return;
+    }
+
     // Generated TLS cleanup reads this instance's code and globals, such as the runtime
     // allocator's thread heap. Retire its values and wait for active cleanup before unmapping
     // code; OS worker threads can outlive the compiler instance that registered their callbacks.
@@ -427,6 +433,29 @@ CompilerInstance::~CompilerInstance()
     globalInitSegment_.fill(std::byte{0xCD});
     compilerSegment_.fill(std::byte{0xCD});
 #endif
+}
+
+void CompilerInstance::retainJitStateForProcess() noexcept
+{
+    // An abandoned JIT frame can leave threads running this instance's code. Their TLS cleanup
+    // callbacks, unwind tables, executable pages and global storage all stay registered and
+    // mapped; the member destructors that follow release only compiler-side bookkeeping.
+    for (SymbolFunction* function : jitPreparedFunctionsSnapshot())
+    {
+        if (function)
+            function->retainJitCodeUntilExit();
+    }
+
+    static_cast<void>(jitMemMgr_.release());
+    constantSegment_.retainPayloadUntilExit();
+    globalZeroSegment_.retainPayloadUntilExit();
+    globalInitSegment_.retainPayloadUntilExit();
+    compilerSegment_.retainPayloadUntilExit();
+    if (cstMgr_)
+    {
+        for (uint32_t i = 0; i < ConstantStorageLayout::SHARD_COUNT; ++i)
+            cstMgr_->shardDataSegment(i).retainPayloadUntilExit();
+    }
 }
 
 size_t CompilerInstance::numPerThreadData() const noexcept

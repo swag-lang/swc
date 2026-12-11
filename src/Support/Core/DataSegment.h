@@ -77,6 +77,7 @@ public:
     {
         uint32_t proximitySize = 0;
         uint32_t alignment     = alignof(std::max_align_t);
+        bool     retained      = false;
 
         void operator()(std::byte* ptr) const noexcept;
     };
@@ -150,6 +151,10 @@ public:
     void copyToPreserveOffsets(std::span<std::byte> dst) const;
     void restoreFromPreserveOffsets(std::span<const std::byte> src) const;
     void fill(std::byte value) const;
+
+    // Leave the payload mapped until the process exits, for code that cannot be stopped and
+    // still addresses it. The segment stays readable and writable.
+    void retainPayloadUntilExit() noexcept;
 
     std::vector<DataSegmentRelocation> copyRelocations() const;
     // Copies only targets of function-symbol relocations, in relocation order.

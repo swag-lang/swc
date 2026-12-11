@@ -256,6 +256,10 @@ public:
     void                                invalidateGlobalFunctionBindings();
     Result                              ensurePatchedGlobalFunctionBindings(TaskContext& ctx);
     void                                resetPreparedJitFunctions();
+    // A JIT frame was abandoned: work it started may still run this instance's code and read
+    // its storage, and nothing can join it. Keep both alive until the process exits.
+    void                                retainJitStateUntilExit() noexcept { retainJitStateUntilExit_ = true; }
+    bool                                retainsJitStateUntilExit() const noexcept { return retainJitStateUntilExit_; }
     uint64_t                            nativeGlobalFunctionInitTargetsVersion() const noexcept { return nativeGlobalFunctionInitTargetsVersion_.load(std::memory_order_acquire); }
     std::vector<SymbolFunction*>        nativeGlobalFunctionInitTargetsSnapshot() const;
     std::vector<SymbolVariable*>        nativeGlobalFunctionVariablesSnapshot() const;
@@ -467,6 +471,7 @@ public:
 
 private:
     Arena&                  threadArena();
+    void                    retainJitStateForProcess() noexcept;
     ModuleApiPerThreadData& threadModuleApiData();
     void                    ownJob(std::unique_ptr<Job> job) const;
 
@@ -617,6 +622,7 @@ private:
     std::unique_ptr<IdentifierManager>          idMgr_;
     mutable std::unique_ptr<JITMemoryManager>   jitMemMgr_;
     mutable std::once_flag                      jitMemMgrOnce_;
+    bool                                        retainJitStateUntilExit_ = false;
     std::unique_ptr<ExternalModuleManager>      externalModuleMgr_;
     SymbolModule*                               symModule_           = nullptr;
     SymbolNamespace*                            moduleNamespace_     = nullptr;

@@ -30,15 +30,16 @@ the professional listening and inspection surface; decoder and output-engine wor
   boundaries, start/end/duration are editable in time or frames, and selection survives zoom but
   not an incompatible file replacement.
 
-### app.scope.audio.003 — The waveform cannot zoom, pan, or navigate precisely
+### app.scope.audio.003 — Refine waveform inspection to sample resolution and add panning
 
-- Evidence: one 4,096-column envelope represents the entire file, including when a shared scene
-  supplies a narrower time axis. The time jump accepts source time; it has no sample-frame address
-  or high-resolution redraw.
+- Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
+  bounds and span, and applies the same window to the combined or separate stereo envelopes.
+  The window stays fixed during playback and uses the existing 4,096-column cache. A linked scene
+  takes over the axis while linked. The time jump accepts source time and has no sample-frame address.
   With the published recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
-  Scope can jump to 10 seconds, but its envelope still spans the whole song.
-  Audacity can select and expand 10.000–12.000 seconds, making the transient near 11.6 seconds
-  visible against the surrounding samples.
+  Scope and Audacity can both expand 10.000–12.000 seconds and show the transient near 11.6 seconds.
+  Scope uses about 133 cached peak bins for that interval. Audacity can zoom further to the
+  surrounding samples.
 - Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
   prioritization. Extend the time jump with sample and frame addresses.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
@@ -68,7 +69,7 @@ the professional listening and inspection surface; decoder and output-engine wor
   [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
   exposes the left and right channels also shown by Audacity. The voice still uses its source mix.
   Missing controls include mute, solo, M/S, phase inversion, downmix policy, and a map of other
-  channel layouts. The waveform needs the zoom in app.scope.audio.003 for narrow intervals.
+  channel layouts. Sample-level inspection remains in app.scope.audio.003.
 - Next: extend channel envelopes to other declared layouts and add a diagnostic channel mixer
   that feeds only the viewer voice.
 - Done when: surround layouts have named lanes, mute/solo and common L/R/M/S views are

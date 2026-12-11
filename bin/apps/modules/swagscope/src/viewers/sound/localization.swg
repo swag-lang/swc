@@ -19,7 +19,7 @@ struct Texts
     ui_TipVolume:          string = "Volume"                         // Tooltip of the volume slider.
     cmd_VolumeUp:          string = "Increase Volume"                // Raises volume by one step.
     cmd_VolumeDown:        string = "Decrease Volume"                // Lowers volume by one step.
-    cmd_GoToBeginning:    string = "Go to Beginning"                 // Seeks to the start of the recording.
+    cmd_GoToBeginning:     string = "Go to Beginning"                // Seeks to the start of the recording.
     cmd_GoToTime:          string = "Go to Time…"                    // Lens command opening the numeric time prompt.
     ui_Go:                 string = "Go"                             // Primary action accepting a valid time.
     ui_TimeHelp:           string = "Enter mm:ss or hh:mm:ss, or +30 / -10 seconds."
@@ -48,8 +48,17 @@ struct Texts
     ui_LeftChannel:        string = "Left"
     ui_RightChannel:       string = "Right"
     ui_NumberedChannel:    string = "Channel %"
-    word_Channel:          string = "channel"                          // One audio channel.
-    word_Channels:         string = "channels"                         // Several audio channels.
+    word_Channel:          string = "channel"      // One audio channel.
+    word_Channels:         string = "channels"     // Several audio channels.
+
+    cmd_InspectWaveformRange:  string = "Inspect Waveform Range…"
+    cmd_ShowFullWaveform:      string = "Show Full Waveform"
+    ui_ShowWaveformRange:      string = "Show Range"
+    ui_WaveformRangeStart:     string = "Start"
+    ui_WaveformRangeEnd:       string = "End"
+    ui_WaveformRangeStartHelp: string = "Enter seconds, mm:ss, or hh:mm:ss."
+    ui_WaveformRangeEndHelp:   string = "The end must be after the start and within the recording."
+    ui_WaveformRangeSpan:      string = "Span %"
 
     // Sample rate, channel count and sample width supplement the clock in the transport.
     ui_Details: string = "% Hz · % · % bit"

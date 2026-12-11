@@ -1992,6 +1992,47 @@ private impl RenderCpu
         return Color.fromArgbF32(alpha, sumR / sumA, sumG / sumA, sumB / sumA)
     }
 
+    // Solve the circle equation at the sample. With the start point outside the end
+    // circle, two positive roots can cover a sample; the larger one is painted last.
+    func radialFocalPosition(point: Vector2, radius: f32, focus: Vector3)->f32
+    {
+        let x = point.x / radius - focus.x
+        let y = point.y / radius - focus.y
+        let c = x * x + y * y
+        if c == 0
+        {
+            return 0
+        }
+
+        let a = focus.z
+        let b = x * focus.x + y * focus.y
+        if a <= 0 and b >= 0
+        {
+            return -1
+        }
+
+        if a == 0
+        {
+            return -0.5 * c / b
+        }
+
+        let perpendicular = x * focus.y - y * focus.x
+        let discriminant  = c - perpendicular * perpendicular
+        if discriminant < 0
+        {
+            return -1
+        }
+
+        let root = Math.sqrt(discriminant)
+        if a < 0
+        {
+            return (b - root) / a
+        }
+
+        // Rationalize the positive root when its numerator subtracts nearly equal values.
+        return b < 0 ? c / (root - b) : (b + root) / a
+    }
+
     mtd sampleGradient(batch: *const RasterBatch, paintPos: Vector2)->Color
     {
         let p = unwrap batch.paint
@@ -2021,8 +2062,19 @@ private impl RenderCpu
             let map    = p.radialTransform
             let dx     = offset.x * map.x + offset.y * map.y
             let dy     = offset.x * map.z + offset.y * map.w
-            let radius = Math.max(p.gradientRadius1 - p.gradientRadius0, 0.000001)
-            t = (Math.sqrt(dx * dx + dy * dy) - p.gradientRadius0) / radius
+            if p.radialFocus.x != 0 or p.radialFocus.y != 0
+            {
+                t = radialFocalPosition({dx, dy}, p.gradientRadius1, p.radialFocus)
+                if t < 0
+                {
+                    return Color.fromArgb(Argb.Zero)
+                }
+            }
+            else
+            {
+                let radius = Math.max(p.gradientRadius1 - p.gradientRadius0, 0.000001)
+                t = (Math.sqrt(dx * dx + dy * dy) - p.gradientRadius0) / radius
+            }
 
         case .SweepGradient:
             var span = p.gradientAngle1 - p.gradientAngle0
@@ -3420,7 +3472,8 @@ private impl RenderCpu
         let bias    = Math.Simd.splat(StrokeCoverageBias)
         let thresh  = bias * 0.5
         let paint   = unwrap batch.paint
-        let packed  = paint.gradientStopCount and (paint.type == .LinearGradient or paint.type == .RadialGradient)
+        let centered = paint.type == .RadialGradient and paint.radialFocus.x == 0 and paint.radialFocus.y == 0
+        let packed   = paint.gradientStopCount and (paint.type == .LinearGradient or centered)
         let linear  = paint.type == .LinearGradient
         let start   = paint.gradientStart
         let vecDx   = Math.Simd.splat(paint.gradientEnd.x - start.x)

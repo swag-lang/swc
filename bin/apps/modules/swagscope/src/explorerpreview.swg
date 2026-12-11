@@ -143,7 +143,7 @@ impl ExplorerPreview
             return
         }
 
-        if not .archivePath.isEmpty() and .entry.isSymbolicLink
+        if not .archivePath.isEmpty() and .entry.isLink()
         {
             .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange)
             return

@@ -16,10 +16,14 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 ### app.scope.pptx.004 — Finish inherited PPTX typography and text effects
 
 - Evidence: the Apache POI subtitle renders `#BFBFBF` in Scope and `#8B8B8B` in Impress.
-  Remaining gaps include paragraph/run cascades, arbitrary theme-font faces, text direction,
-  gradient or pattern fills, and additional automatic numbering schemes.
-- Next: isolate inherited tint, paragraph defaults and theme metrics, then test additional
-  numbering and text direction in source decks. Keep the existing autofit case as a control.
+  The lecture title and subtitle take their alignment and ink from the correct slide layout
+  level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a 1194 px
+  canvas width, but Scope places that line 109 px higher. Arbitrary theme-font faces and
+  text direction also remain incomplete.
+  [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
+- Next: isolate DrawingML tint semantics and the inherited vertical anchor and metrics.
+  Then test additional numbering, text direction and gradient or pattern text fills.
+  Keep the existing autofit case as a control.
 - Done when: inherited text hierarchy, fonts and supported numbering/effects appear correctly
   in slide and reading views and unsupported effects are named.
 - Related: app.scope.pptx.002
@@ -93,15 +97,15 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
 - Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016
 
-### app.scope.pptx.013 — Render inherited background fills and master ornaments
+### app.scope.pptx.013 — Render inherited master ornaments and additional background fills
 
-- Evidence: the published OOP lecture's master `bgRef` 1003 selects a stretched theme bitmap
-  with a duotone effect. The master and title layout also use grouped custom-path ornaments.
-  Scope fits the title and subtitle to slide 1 and reports the simplified layout. Impress renders
-  the textured background and ornaments alongside them.
+- Evidence: Scope and Impress render the lecture's stretched, duotone theme bitmap. Scope
+  still omits the blue and gray grouped linear paths in the title layout. The layout explicitly
+  disables the master's separate ornament group. Cropped and tiled bitmap fills, other bitmap
+  effects, and gradient backgrounds remain outside the supported theme-fill path.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: resolve the master background through the theme fill list and its own relationships.
-  Apply the authored color effects and add local details for omitted ornaments.
+- Next: draw closed linear custom paths inside supported groups and honor the layout's
+  master-shape visibility. Then compare a deck with a cropped or tiled theme background.
 - Done when: the lecture's first two slides preserve their content positions and supported
   background styles, and an unavailable ornament stays local to the slide.
-- Related: app.scope.pptx.002, app.scope.pptx.008
+- Related: app.scope.pptx.002, app.scope.pptx.004, app.scope.pptx.008

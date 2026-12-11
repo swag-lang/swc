@@ -1534,16 +1534,54 @@ namespace
                !info.flags.has(MicroInstrFlagsE::IsCallInstruction);
     }
 
+    // A Windows caller can unwind through the guard as a leaf only while the
+    // guard uses no frame register or nonvolatile register. Include the encoder's
+    // implicit operands when an instruction has any.
+    bool usesOnlyWindowsLeafRegisters(const MicroPassContext& context, const MicroInstr& inst, const MicroInstrOperand* ops)
+    {
+        const CallConv& win = CallConv::get(CallConvKind::WindowsX64);
+        if (hasStackPointerOperand(MicroInstr::info(inst.op), ops, win.stackPointer, false) ||
+            MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::WritesMemory))
+            return false;
+        const MicroInstrUseDef useDef = inst.collectUseDef(*context.operands, context.encoder);
+        const auto persistent = [&](const MicroReg reg) {
+            return reg == win.stackPointer || win.isIntPersistentReg(reg) || win.isFloatPersistentReg(reg);
+        };
+        return std::ranges::none_of(useDef.uses, persistent) && std::ranges::none_of(useDef.defs, persistent);
+    }
+
+    bool isWindowsXmmSave(const MicroInstr& inst, const MicroInstrOperand* ops, const uint64_t frameBytes)
+    {
+        const CallConv& win = CallConv::get(CallConvKind::WindowsX64);
+        if (inst.op != MicroInstrOpcode::LoadMemReg || !ops || ops[0].reg != win.stackPointer ||
+            !win.isFloatPersistentReg(ops[1].reg) || ops[2].opBits != MicroOpBits::B128 || frameBytes < 16)
+            return false;
+        const uint64_t offset = ops[3].valueU64;
+        return offset % 16 == 0 && offset <= frameBytes - 16 && offset / 16 <= UINT16_MAX;
+    }
+
+    bool matchesWindowsXmmRestore(const MicroPassContext& context, const MicroInstrRef restoreRef, const MicroInstrRef saveRef)
+    {
+        const MicroInstr*        restore = context.instructions->ptr(restoreRef);
+        const MicroInstrOperand* load    = restore ? restore->ops(*context.operands) : nullptr;
+        const MicroInstrOperand* store   = context.instructions->ptr(saveRef)->ops(*context.operands);
+        return load && restore->op == MicroInstrOpcode::LoadRegMem && load[0].reg == store[1].reg && load[1].reg == store[0].reg &&
+               load[2].opBits == store[2].opBits && load[3].valueU64 == store[3].valueU64;
+    }
+
     struct EntryPrologue
     {
         std::span<const MicroInstrRef> pushes;
         std::span<const MicroReg>      saved;
         MicroInstrRef                  reserveRef;
+        std::span<const MicroInstrRef> xmmSaves;
+        std::span<const MicroReg>      written;
+        bool                           windows = false;
     };
 
     // Reads the early exit that starts at `startRef`: work that needs neither the saved
     // registers nor the stack, then the exact epilogue of the entry prologue, then the return.
-    bool matchEarlyExit(const MicroPassContext& context, const CallConv& conv, std::vector<MicroInstrRef>& outEpilogue, MicroInstrRef startRef, const EntryPrologue& prologue)
+    bool matchEarlyExit(const MicroPassContext& context, const CallConv& conv, std::vector<MicroInstrRef>& outEpilogue, MicroInstrRef startRef, const EntryPrologue& prologue, MicroInstrRef* outReturn = nullptr)
     {
         auto&         storage  = *context.instructions;
         auto&         operands = *context.operands;
@@ -1561,18 +1599,45 @@ namespace
             const MicroInstr& inst         = *storage.ptr(ref);
             const auto*       ops          = inst.ops(operands);
             uint64_t          releaseBytes = 0;
-            if (prologue.reserveRef.isValid() && isStackAdjustWithOp(inst, ops, conv.stackPointer, MicroOp::Add, releaseBytes))
-            {
-                if (releaseBytes != reserveBytes)
-                    return false;
-                outEpilogue.push_back(ref);
-                ref = storage.findNextInstructionRef(ref);
+            if ((!prologue.xmmSaves.empty() && inst.op == MicroInstrOpcode::LoadRegMem && ops && ops[1].reg == conv.stackPointer) ||
+                (prologue.reserveRef.isValid() && isStackAdjustWithOp(inst, ops, conv.stackPointer, MicroOp::Add, releaseBytes)) ||
+                (!prologue.reserveRef.isValid() && inst.op == MicroInstrOpcode::Pop))
                 break;
-            }
-            if (!prologue.reserveRef.isValid() && inst.op == MicroInstrOpcode::Pop)
-                break;
-            if (!isStraightLineBody(inst) || touchesAnyOf(inst, ops, context, conv, prologue.saved))
+            if (!isStraightLineBody(inst) || touchesAnyOf(inst, ops, context, conv, prologue.saved) ||
+                (prologue.windows && !usesOnlyWindowsLeafRegisters(context, inst, ops)))
                 return false;
+        }
+
+        // A return can omit restores for XMM registers it did not write.
+        uint32_t restoredXmm = 0;
+        while (!prologue.xmmSaves.empty() && ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::LoadRegMem)
+        {
+            if (std::ranges::none_of(prologue.xmmSaves, [&](const MicroInstrRef saveRef) { return matchesWindowsXmmRestore(context, ref, saveRef); }))
+                return false;
+            const uint32_t mask = 1u << storage.ptr(ref)->ops(operands)[0].reg.index();
+            if (restoredXmm & mask)
+                return false;
+            restoredXmm |= mask;
+            outEpilogue.push_back(ref);
+            ref = storage.findNextInstructionRef(ref);
+        }
+        if (prologue.windows)
+        {
+            for (const MicroReg reg : prologue.written)
+            {
+                if (reg.isFloat() && !(restoredXmm & (1u << reg.index())))
+                    return false;
+            }
+        }
+
+        if (prologue.reserveRef.isValid())
+        {
+            const MicroInstr* release = storage.ptr(ref);
+            uint64_t          releaseBytes = 0;
+            if (!release || !isStackAdjustWithOp(*release, release->ops(operands), conv.stackPointer, MicroOp::Add, releaseBytes) || releaseBytes != reserveBytes)
+                return false;
+            outEpilogue.push_back(ref);
+            ref = storage.findNextInstructionRef(ref);
         }
 
         for (size_t index = prologue.pushes.size(); index-- > 0;)
@@ -1586,7 +1651,11 @@ namespace
             ref = storage.findNextInstructionRef(ref);
         }
 
-        return ref.isValid() && storage.ptr(ref)->op == MicroInstrOpcode::Ret;
+        if (!ref.isValid() || storage.ptr(ref)->op != MicroInstrOpcode::Ret)
+            return false;
+        if (outReturn)
+            *outReturn = ref;
+        return true;
     }
 
     struct SharedEarlyReturn
@@ -1697,9 +1766,9 @@ namespace
         }
     }
 
-    bool referencesRegister(const MicroPassContext& context, MicroInstrRef ref, MicroReg reg, bool defsOnly)
+    bool referencesRegister(const MicroPassContext& context, MicroInstrRef ref, MicroReg reg, bool defsOnly, const bool windows)
     {
-        const MicroInstrUseDef useDef = context.instructions->ptr(ref)->collectUseDef(*context.operands, nullptr);
+        const MicroInstrUseDef useDef = context.instructions->ptr(ref)->collectUseDef(*context.operands, windows ? context.encoder : nullptr);
         if (std::ranges::find(useDef.defs, reg) != useDef.defs.end())
             return true;
         return !defsOnly && std::ranges::find(useDef.uses, reg) != useDef.uses.end();
@@ -1709,7 +1778,7 @@ namespace
     // writes: a plain copy that nothing after it in the test needs moves to that path, and any
     // other write goes to a scratch register the function never names, copied back after the
     // pushes. A call only clobbers the scratch register, which is dead by then.
-    bool planSavedRegisterWrites(const MicroPassContext& context, const CallConv& conv, std::span<const MicroInstrRef> testRefs, MicroInstrRef branchRef, std::span<const MicroReg> written, std::vector<MicroInstrRef>& outSunkCopies, std::vector<SavedRegRename>& outRenames)
+    bool planSavedRegisterWrites(const MicroPassContext& context, const CallConv& conv, std::span<const MicroInstrRef> testRefs, MicroInstrRef branchRef, std::span<const MicroReg> written, const bool windows, std::vector<MicroInstrRef>& outSunkCopies, std::vector<SavedRegRename>& outRenames)
     {
         auto& storage  = *context.instructions;
         auto& operands = *context.operands;
@@ -1721,16 +1790,20 @@ namespace
             uint32_t      defCount = 0;
             for (size_t index = 0; index < testRefs.size(); ++index)
             {
-                if (!referencesRegister(context, testRefs[index], reg, true))
+                if (!referencesRegister(context, testRefs[index], reg, true, windows))
                     continue;
                 ++defCount;
                 const MicroInstr& inst = *storage.ptr(testRefs[index]);
                 const auto*       ops  = inst.ops(operands);
-                if (inst.op != MicroInstrOpcode::LoadRegReg || ops[0].reg != reg || ops[2].opBits != MicroOpBits::B64 || !ops[1].reg.isInt())
+                if (inst.op != MicroInstrOpcode::LoadRegReg || ops[0].reg != reg)
                     continue;
-                bool movable = !referencesRegister(context, branchRef, reg, false);
+                const bool intCopy = reg.isInt() && ops[1].reg.isInt() && ops[2].opBits == MicroOpBits::B64;
+                const bool xmmCopy = windows && reg.isFloat() && ops[1].reg.isFloat() && ops[2].opBits == MicroOpBits::B128;
+                if (!intCopy && !xmmCopy)
+                    continue;
+                bool movable = !referencesRegister(context, branchRef, reg, false, windows);
                 for (size_t next = index + 1; next < testRefs.size() && movable; ++next)
-                    movable = !referencesRegister(context, testRefs[next], reg, false) && !referencesRegister(context, testRefs[next], ops[1].reg, true);
+                    movable = !referencesRegister(context, testRefs[next], reg, false, windows) && !referencesRegister(context, testRefs[next], ops[1].reg, true, windows);
                 if (movable)
                     copyRef = testRefs[index];
             }
@@ -1741,6 +1814,8 @@ namespace
         }
         if (renamed.empty())
             return true;
+        if (windows)
+            return false;
 
         std::vector<MicroReg> named;
         for (const MicroInstr& inst : storage.view())
@@ -1775,14 +1850,19 @@ namespace
     //     push r12 ; sub rsp, 8 ; test rcx, rcx ; je exit ; ... exit: xor eax, eax ; add rsp, 8 ; pop r12 ; ret
     //  -> test rcx, rcx ; je exit ; push r12 ; sub rsp, 8 ; ... exit: xor eax, eax ; ret
     //
-    // When the early return is the fall-through, the prologue moves in front of the branch
-    // target under a label of its own, which only the branch reaches. The Linux unwind
-    // description follows the pushes wherever they are; Windows wants them at the entry.
+    // Linux describes every stack state. Windows starts one runtime-function range at the
+    // deferred prologue, so the guard and its return must form a contiguous leaf prefix.
     bool sinkPrologueBelowEarlyExit(MicroPassContext& context, const CallConv& conv)
     {
         if (!context.builder || context.forceFramePointer || !context.preservePersistentRegs ||
-            !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo ||
-            context.builder->ctx().cmdLine().targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace)
+            !context.builder->backendBuildCfg().optimizes() || context.builder->backendBuildCfg().debugInfo)
+            return false;
+
+        const Runtime::TargetOs targetOs = context.builder->ctx().cmdLine().targetOs;
+        const bool windows = targetOs == Runtime::TargetOs::Windows;
+        if (windows && (!context.encoder || (context.callConvKind != CallConvKind::Swag && context.callConvKind != CallConvKind::WindowsX64)))
+            return false;
+        if (!windows && (targetOs != Runtime::TargetOs::Linux || conv.stackShadowSpace))
             return false;
 
         auto& storage  = *context.instructions;
@@ -1799,8 +1879,11 @@ namespace
             const MicroInstr& inst = *storage.ptr(ref);
             if (inst.op != MicroInstrOpcode::Push || !inst.ops(operands)[0].reg.isInt())
                 break;
+            const MicroReg reg = inst.ops(operands)[0].reg;
+            if (windows && (!CallConv::get(CallConvKind::WindowsX64).isIntPersistentReg(reg) || std::ranges::find(saved, reg) != saved.end()))
+                return false;
             pushes.push_back(ref);
-            saved.push_back(inst.ops(operands)[0].reg);
+            saved.push_back(reg);
         }
         uint64_t reserveBytes = 0;
         if (ref.isValid() && isStackAdjustWithOp(*storage.ptr(ref), storage.ptr(ref)->ops(operands), conv.stackPointer, MicroOp::Subtract, reserveBytes))
@@ -1810,6 +1893,26 @@ namespace
         }
         if (pushes.empty() && !reserveRef.isValid())
             return false;
+
+        std::vector<MicroInstrRef> xmmSaves;
+        if (windows)
+        {
+            if (reserveRef.isValid() && (reserveBytes < 8 || reserveBytes % 8 != 0 || ABICall::needsStackProbe(targetOs, reserveBytes)))
+                return false;
+            for (; ref.isValid(); ref = storage.findNextInstructionRef(ref))
+            {
+                const MicroInstr&        inst = *storage.ptr(ref);
+                const MicroInstrOperand* ops  = inst.ops(operands);
+                if (!isWindowsXmmSave(inst, ops, reserveBytes))
+                    break;
+                if (std::ranges::find(saved, ops[1].reg) != saved.end() || std::ranges::any_of(xmmSaves, [&](const MicroInstrRef priorRef) {
+                        return storage.ptr(priorRef)->ops(operands)[3].valueU64 == ops[3].valueU64;
+                    }))
+                    return false;
+                xmmSaves.push_back(ref);
+                saved.push_back(ops[1].reg);
+            }
+        }
 
         // The entry test: straight-line work that reads no saved register before writing it.
         // A saved register it writes is set again on the path that keeps the frame.
@@ -1830,12 +1933,14 @@ namespace
             }
             if (inst.op == MicroInstrOpcode::Label)
             {
+                if (windows)
+                    return false;
                 entryLabels.push_back(ref);
                 continue;
             }
             if (!isStraightLineBody(inst) || touchesAnyOf(inst, ops, context, conv, {}))
                 return false;
-            const MicroInstrUseDef useDef = inst.collectUseDef(operands, nullptr);
+            const MicroInstrUseDef useDef = inst.collectUseDef(operands, windows ? context.encoder : nullptr);
             for (const MicroReg use : useDef.uses)
             {
                 if (std::ranges::find(saved, use) != saved.end() && std::ranges::find(written, use) == written.end())
@@ -1853,7 +1958,10 @@ namespace
         }
         if (!branchRef.isValid() || !setsFlags || bodyStart == branchRef || (!entryLabels.empty() && testRefs.size() != 3))
             return false;
-        const MicroControlFlowGraph& graph       = context.builder->controlFlowGraph();
+
+        const MicroControlFlowGraph& graph = context.builder->controlFlowGraph();
+        if (windows && (graph.hasUnsupportedControlFlowForCfgLiveness() || !graph.addressTakenLabelIndices().empty()))
+            return false;
         const uint32_t               branchIndex = graph.indexOf(branchRef);
         const uint64_t               targetId    = storage.ptr(branchRef)->ops(operands)[2].valueU64;
         const uint32_t               targetIndex = graph.indexOfLabel(targetId);
@@ -1864,15 +1972,16 @@ namespace
         if (!fallthroughRef.isValid() || targetRef == fallthroughRef)
             return false;
 
-        const EntryPrologue              prologue{.pushes = pushes, .saved = saved, .reserveRef = reserveRef};
+        const EntryPrologue              prologue{.pushes = pushes, .saved = saved, .reserveRef = reserveRef, .xmmSaves = xmmSaves, .written = written, .windows = windows};
         std::vector<MicroInstrRef>       epilogue;
         std::optional<SharedEarlyReturn> sharedReturn;
-        const bool                       uniqueTarget = hasOnlyPredecessor(graph, targetRef, branchIndex);
-        bool                             exitIsTarget = entryLabels.empty() && uniqueTarget && matchEarlyExit(context, conv, epilogue, targetRef, prologue);
+        MicroInstrRef                   earlyReturn  = MicroInstrRef::invalid();
+        const bool                      uniqueTarget = hasOnlyPredecessor(graph, targetRef, branchIndex);
+        bool                            exitIsTarget = entryLabels.empty() && uniqueTarget && matchEarlyExit(context, conv, epilogue, targetRef, prologue, &earlyReturn);
         if (!exitIsTarget && (!entryLabels.empty() || !hasOnlyPredecessor(graph, fallthroughRef, branchIndex) ||
-                              !matchEarlyExit(context, conv, epilogue, fallthroughRef, prologue)))
+                              !matchEarlyExit(context, conv, epilogue, fallthroughRef, prologue, &earlyReturn)))
         {
-            if (uniqueTarget || targetIndex <= branchIndex || !graph.supportsDeadCodeLiveness() ||
+            if (windows || uniqueTarget || targetIndex <= branchIndex || !graph.supportsDeadCodeLiveness() ||
                 graph.hasUnsupportedControlFlowForCfgLiveness() || !graph.addressTakenLabelIndices().empty())
                 return false;
 
@@ -1889,6 +1998,12 @@ namespace
                 return false;
             exitIsTarget = true;
         }
+
+        MicroCond inverted = MicroCond::Unconditional;
+        if (windows && exitIsTarget && !MicroPassHelpers::invertCondition(inverted, storage.ptr(branchRef)->ops(operands)[0].cpuCond))
+            return false;
+        if (windows && !exitIsTarget && storage.findPreviousInstructionRef(targetRef) != earlyReturn)
+            return false;
 
         // The framed path must replace the flags set by the moved instructions. A
         // prologue placed in front of the branch target needs its own entry edge.
@@ -1929,27 +2044,56 @@ namespace
         }
         else
         {
-            if (!written.empty() && !planSavedRegisterWrites(context, conv, testRefs, branchRef, written, sunkWrites, renames))
+            if (!written.empty() && !planSavedRegisterWrites(context, conv, testRefs, branchRef, written, windows, sunkWrites, renames))
                 return false;
+            if (windows)
+            {
+                for (const MicroInstrRef testRef : testRefs)
+                {
+                    const MicroInstr& test = *storage.ptr(testRef);
+                    if (std::ranges::find(sunkWrites, testRef) == sunkWrites.end() && !usesOnlyWindowsLeafRegisters(context, test, test.ops(operands)))
+                        return false;
+                }
+            }
             for (const MicroInstrRef epilogueRef : epilogue)
                 storage.erase(epilogueRef);
         }
 
+        if (windows && exitIsTarget)
+        {
+            // Swap which arm falls through. Nothing but the entry branch could reach
+            // the moved block, and its own return prevents any fall-through into the frame.
+            MicroInstrRef moveRef = targetRef;
+            for (;;)
+            {
+                const MicroInstrRef next = storage.findNextInstructionRef(moveRef);
+                storage.moveBefore(moveRef, fallthroughRef);
+                if (moveRef == earlyReturn)
+                    break;
+                moveRef = next;
+            }
+            storage.ptr(branchRef)->ops(operands)[0].cpuCond = inverted;
+        }
+
         MicroInstrRef insertBefore = fallthroughRef;
-        if (!exitIsTarget)
+        if (!exitIsTarget || windows)
         {
             const uint64_t    frameId = context.builder->createLabel().get();
             MicroInstrOperand labelOps[1];
             labelOps[0].valueU64 = frameId;
-            storage.insertSyntheticBefore(operands, targetRef, MicroInstrOpcode::Label, labelOps);
+            insertBefore = exitIsTarget ? fallthroughRef : targetRef;
+            storage.insertSyntheticBefore(operands, insertBefore, MicroInstrOpcode::Label, labelOps);
             storage.ptr(branchRef)->ops(operands)[2].valueU64 = frameId;
-            insertBefore                                      = targetRef;
         }
 
         for (const MicroInstrRef pushRef : pushes)
             storage.moveBefore(pushRef, insertBefore);
         if (reserveRef.isValid())
             storage.moveBefore(reserveRef, insertBefore);
+        for (const MicroInstrRef saveRef : xmmSaves)
+            storage.moveBefore(saveRef, insertBefore);
+        if (windows)
+            context.windowsUnwindBeginRef = pushes.empty() ? reserveRef : pushes.front();
         for (const SavedRegRename& rename : renames)
         {
             for (const MicroInstrRef testRef : testRefs)

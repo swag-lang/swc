@@ -94,8 +94,9 @@ impl SlideTheme
     }
 
     // Resolves one DrawingML color element, including its ordered transforms.
-    // Table fills apply tint and shade in linear RGB, with 100% retaining the source color.
-    mtd const transformedColor(source: string, linearTintShade = false)->String
+    // Theme fills apply tint and shade in linear RGB, with 100% retaining the source color.
+    // A theme style's placeholder selects its input RGB and enables the bounded fill effects.
+    mtd const transformedColor(source: string, linearTintShade = false, placeholder: string = "")->String
     {
         var scan    = Package.Scanner.create(source)
         var token: Package.Token
@@ -111,7 +112,8 @@ impl SlideTheme
                 inColor = not token.empty
                 if token.isElement("schemeClr")
                 {
-                    color = .color(token.attribute("val") orelse "")
+                    let name = token.attribute("val") orelse ""
+                    color = name == "phClr" ? String.from(placeholder) : .color(name)
                 }
                 else if token.isElement("sysClr")
                 {
@@ -172,6 +174,22 @@ impl SlideTheme
                 }
 
                 color = Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
+            }
+            else if inColor and token.kind == .Start and placeholder.count
+            {
+                if not token.isElement("satMod") and not token.isElement("lumMod")
+                {
+                    return {}
+                }
+
+                let amount = catch StrConv.toU32(token.attribute("val") orelse "") { return {} }
+                let factor = cast(f32, amount) / 100_000
+                let rgb    = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
+                let hsl    = Color.fromArgb(0xFF000000 | rgb).toHsl()
+                let next   = token.isElement("satMod") ?
+                             Color.fromHsl(hsl.h, hsl.s * factor, hsl.l) :
+                             Color.fromHsl(hsl.h, hsl.s, hsl.l * factor)
+                color = Format.toString("%{X02}%{X02}%{X02}", next.r, next.g, next.b)
             }
             else if token.kind == .End and
                     (token.isElement("srgbClr") or token.isElement("schemeClr") or token.isElement("sysClr"))

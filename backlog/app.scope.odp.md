@@ -26,14 +26,15 @@ Reading and inspecting OpenDocument presentations.
 
 ### app.scope.odp.003 — Show static Impress tables, charts and rich slide objects
 
-- Evidence: positioned text, images and basic shapes work. Embedded charts and objects are
-  simplified, and gradients, advanced shapes and slide media lack a faithful static depiction.
-  On slide 2 of Linux Terminal for Beginners, Scope omits the bitmap background and stacks the
-  two option columns and illustrations in a scrolling flow. Impress keeps their positions on
-  one fitted slide. [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
-- Next: resolve the slide’s named bitmap fill and keep known element bounds when one paint
-  operation is unsupported. Then cover a style-inherited table, an embedded chart and an authored
-  poster image through the same fitted canvas.
-- Done when: representative chart/table content and posters keep their authored placement,
-  unsupported media and animation are named, and the text and notes views remain usable.
+- Evidence: slide 2 of Linux Terminal for Beginners now keeps the named JPEG’s centered crop,
+  its two option columns and illustrations on the fitted canvas, and readable automatic ink.
+  Impress still preserves the centered title, authored paragraph spacing and the thought
+  cloud’s curved outline and tail. Scope simplifies embedded charts, objects and other paint.
+  [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
+- Next: preserve inherited title alignment, paragraph spacing and cloud callout geometry. Add
+  smaller repeating bitmap tiles, authored offsets and automatic ink for other bitmap formats.
+  Cover a style-inherited table, an embedded chart and an authored poster on the fitted canvas.
+- Done when: representative fills, callouts, chart/table content and posters preserve
+  their authored appearance and placement, unsupported media and animation are named, and the
+  text and notes views remain usable.
 - Related: app.scope.odg.002, app.scope.pptx.008, app.scope.pptx.010

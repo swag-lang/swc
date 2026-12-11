@@ -16,7 +16,7 @@ struct Text
     limited: bool
 }
 
-func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false)->Text fail
+func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFormat, width: f32, readerStyle = false, automaticColor: string = "000000")->Text fail
 {
     var result: Text
     var scan        = Package.Scanner.create(source)
@@ -29,7 +29,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
     var skip        = Swag.U64.Max
     var lists:  Array!{bool}
 
-    func flush(result: *Text, text: *String, run: Docx.RunFormat, width: f32, readerStyle: bool)
+    func flush(result: *Text, text: *String, run: Docx.RunFormat, width: f32, readerStyle: bool, automaticColor: string)
     {
         if text.isEmpty()
         {
@@ -54,6 +54,10 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                 inner.family.clear()
                 inner.color.clear()
                 inner.highlight.clear()
+            }
+            else if inner.color == "auto"
+            {
+                inner.color = automaticColor
             }
 
             inner.appendHtml(ref result.html, escaped)
@@ -105,7 +109,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                 {
                     if token.isElement("span")
                     {
-                        flush(ref result, ref text, run, width, readerStyle)
+                        flush(ref result, ref text, run, width, readerStyle, automaticColor)
                         stack.add(Inline{run})
                         let properties = styles.lookup(token.attribute("style-name") orelse "", .Text)
                         properties.applyRun(ref run)
@@ -113,7 +117,7 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
                     }
                     else if token.isElement("line-break")
                     {
-                        flush(ref result, ref text, run, width, readerStyle)
+                        flush(ref result, ref text, run, width, readerStyle, automaticColor)
                         result.html  += "<br>"
                         result.plain += "\n"
                     }
@@ -168,12 +172,12 @@ func readText(source: string, styles: *const Odf.StyleCatalog, base: Docx.RunFor
             {
                 if token.isElement("span") and not stack.isEmpty()
                 {
-                    flush(ref result, ref text, run, width, readerStyle)
+                    flush(ref result, ref text, run, width, readerStyle, automaticColor)
                     run = stack.popBack().run
                 }
                 else if (token.isElement("p") or token.isElement("h")) and inParagraph
                 {
-                    flush(ref result, ref text, run, width, readerStyle)
+                    flush(ref result, ref text, run, width, readerStyle, automaticColor)
                     result.html  += "</p>"
                     result.plain += "\n"
                     inParagraph  = false

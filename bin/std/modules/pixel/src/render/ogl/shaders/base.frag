@@ -12,6 +12,7 @@ uniform float paintType;
 uniform float gradientSpread;
 uniform vec2  gradientStart;
 uniform vec4  radialTransform;
+uniform vec3  radialFocus;
 uniform vec2  gradientEnd;
 uniform vec2  gradientRadius;
 uniform vec2  gradientAngles;
@@ -215,6 +216,33 @@ vec4 sampleTexture(vec2 paintPos, vec2 uv)
     return texture(inTexture0, uv);
 }
 
+float radialFocalPosition(vec2 point)
+{
+    vec2 ray = point / gradientRadius.y - radialFocus.xy;
+    float c  = dot(ray, ray);
+    if(c == 0.0)
+        return 0.0;
+
+    float a = radialFocus.z;
+    float b = dot(ray, radialFocus.xy);
+    if(a <= 0.0 && b >= 0.0)
+        return -1.0;
+
+    if(a == 0.0)
+        return -0.5 * c / b;
+
+    float perpendicular = ray.x * radialFocus.y - ray.y * radialFocus.x;
+    float discriminant  = c - perpendicular * perpendicular;
+    if(discriminant < 0.0)
+        return -1.0;
+
+    float root = sqrt(discriminant);
+    if(a < 0.0)
+        return (b - root) / a;
+
+    return b < 0.0 ? c / (root - b) : (b + root) / a;
+}
+
 vec4 samplePaint(vec2 paintPos, vec2 uv)
 {
     // A solid brush carries all its color in the vertices; its bound white texture is
@@ -235,9 +263,15 @@ vec4 samplePaint(vec2 paintPos, vec2 uv)
 
     if(paintType < 4.5)
     {
-        float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
         vec2  delta  = paintPos - gradientStart;
         vec2  local  = vec2(dot(delta, radialTransform.xy), dot(delta, radialTransform.zw));
+        if(any(notEqual(radialFocus.xy, vec2(0.0))))
+        {
+            float t = radialFocalPosition(local);
+            return t < 0.0 ? vec4(0.0) : sampleGradientStops(t);
+        }
+
+        float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
         float t      = (length(local) - gradientRadius.x) / radius;
         return sampleGradientStops(t);
     }

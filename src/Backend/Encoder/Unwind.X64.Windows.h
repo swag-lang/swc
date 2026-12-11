@@ -9,10 +9,12 @@ public:
     void buildInfo(ByteArray& outUnwindInfo, uint32_t codeSize) const override;
     void onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, uint32_t codeStartOffset, uint32_t codeEndOffset) override;
     void setFrameRegister(MicroReg reg) override { abiFrameRegister_ = reg; }
+    void beginRange(uint32_t offset) override;
 
     void reset() override
     {
         abiFrameRegister_         = MicroReg::invalid();
+        unwindBeginOffset_        = 0;
         unwindPrologClosed_       = false;
         unwindHasStackAllocation_ = false;
         unwindHasFrameRegister_   = false;
@@ -48,6 +50,7 @@ private:
     bool canTrackInstruction(uint32_t codeEndOffset);
 
     MicroReg              abiFrameRegister_         = MicroReg::invalid();
+    uint32_t              unwindBeginOffset_        = 0;
     bool                  unwindPrologClosed_       = false;
     bool                  unwindHasStackAllocation_ = false;
     bool                  unwindHasFrameRegister_   = false;

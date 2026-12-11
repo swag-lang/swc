@@ -11,9 +11,8 @@ SWC_BEGIN_NAMESPACE();
 // indices, and every member repeats the types it uses, so each member is renumbered into the
 // image's type stream, where one copy of every identical record is kept.
 //
-// Only type records travel. A member's id records (function ids, build information) describe that
-// member alone, and the PDB writer produces its own per compiland; a function id is read only for
-// the procedure type it names.
+// Build-information IDs are generated per compiland. Function IDs used by inline sites travel
+// through the image's separate IPI stream, keyed by type and source declaration.
 //
 // Members are grouped into one compiland per archive. An archive holds one object per function, and
 // one compiland each would grow the PDB module table with the size of the library.
@@ -33,6 +32,8 @@ private:
     bool     mergeTypes(ObjectTypes& outTypes, std::span<const std::byte> section);
     void     commitTypes(ObjectTypes& types);
     void     mergeSymbols(ObjectSymbols& symbols, const ObjectTypes& types);
+    void     mergeInlineeLines(ObjectSymbols& symbols, const ObjectTypes& types, std::span<const std::byte> lines);
+    uint32_t mergeInlineSite(LinkDebugFunction& function, ObjectSymbols& symbols, std::span<const std::byte> record, uint32_t parent);
     void     mergeSymbolRecords(ObjectSymbols& symbols, const ObjectTypes& types, std::span<const std::byte> records, uint32_t sectionOffset);
     void     mergeLines(ObjectSymbols& symbols, std::span<const std::byte> lines, uint32_t sectionOffset);
     uint32_t imageFileIndex(ObjectSymbols& symbols, uint32_t checksumOffset);
@@ -40,6 +41,7 @@ private:
 
     LinkDebugInfo*                            debugInfo_ = nullptr;
     std::unordered_map<std::string, uint32_t> typeIndices_;
+    std::map<std::tuple<std::string, uint32_t, uint32_t>, uint32_t> inlineeIds_;
     std::unordered_map<Utf8, uint32_t>        fileIndices_;
     std::unordered_map<Utf8, uint32_t>        compilands_;
     std::set<std::pair<Utf8, uint32_t>>       udts_;

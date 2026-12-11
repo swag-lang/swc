@@ -52,7 +52,7 @@ using Core, Gui, Viewers
     Swag.require(view.failureReason.isEmpty() and view.facts.vector)
     let texture = view.imageView.presentationTexture()
     Swag.require(texture.isValid() and texture.width <= 640 and texture.height <= 420)
-    let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg", Format.toString("fit-%×%", texture.width, texture.height), "svg-overview-v3")
+    let cachePath = expect ViewerDisplayCache.key(fileName, "image", ".svg", Format.toString("fit-%×%", texture.width, texture.height), "svg-overview-v4")
     defer discard catch File.delete(cachePath)
     Swag.require(ViewerDisplayCache.read(cachePath).isValid())
     view.imageView.actualSize()

@@ -11,6 +11,7 @@
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Constant/ConstantValue.h"
 #include "Compiler/Sema/Symbol/Symbol.Enum.h"
+#include "Compiler/Sema/Symbol/Symbol.Function.h"
 #include "Compiler/Sema/Symbol/Symbol.Struct.h"
 #include "Compiler/Sema/Symbol/Symbol.Variable.h"
 #include "Compiler/Sema/Type/TypeInfo.h"
@@ -112,9 +113,33 @@ namespace
         std::vector<LineEntry> entries;
     };
 
+    struct InlineLocation
+    {
+        const SourceFile* file                                    = nullptr;
+        uint32_t          line                                    = 0;
+        bool              operator==(const InlineLocation&) const = default;
+    };
+
+    struct InlineLineRange
+    {
+        uint32_t       start = 0;
+        uint32_t       end   = 0;
+        InlineLocation location;
+    };
+
+    struct InlineSite
+    {
+        const SymbolFunction*        callee = nullptr;
+        InlineLocation               declaration;
+        InlineLocation               call;
+        uint32_t                     parent = 0;
+        std::vector<InlineLineRange> ranges;
+    };
+
     struct FunctionLines
     {
         std::vector<LineBlock> blocks;
+        std::vector<InlineSite> inlineSites;
     };
 
     struct StringTableBuilder
@@ -467,9 +492,59 @@ namespace
         return std::format("{} --build-cfg {} --artifact-kind {} --arch {}", DebugPath::normalizedString(Os::getExeFullName()), ctx.cmdLine().buildCfg, backendKindName(ctx.compiler().buildCfg().backendKind), targetArchName(ctx.cmdLine().targetArch));
     }
 
-    FunctionLines collectFunctionLines(const TaskContext& ctx, const MachineCode& code)
+    InlineLocation resolveInlineLocation(const TaskContext& ctx, const SourceCodeRef& code)
+    {
+        ResolvedDebugSourceInfo resolved;
+        if (!tryResolveDebugSourceInfo(ctx, resolved, {.sourceCodeRef = code}) || !resolved.codeRange.line)
+            return {};
+        return {.file = resolved.sourceFile, .line = std::min(resolved.codeRange.line, 0x00FFFFFFu)};
+    }
+
+    void collectInlineSites(const TaskContext& ctx, FunctionLines& lines, const MachineCode& code)
+    {
+        lines.inlineSites.reserve(code.debugInlineSites.size());
+        for (const DebugInlineSite& site : code.debugInlineSites)
+        {
+            InlineSite& entry = lines.inlineSites.emplace_back();
+            entry.parent      = site.parent;
+            if (entry.parent && !lines.inlineSites[entry.parent - 1].callee)
+                entry.parent = lines.inlineSites[entry.parent - 1].parent;
+            if (!site.callee)
+                continue;
+
+            entry.declaration = resolveInlineLocation(ctx, site.callee->codeRefIfDeclared());
+            entry.call        = resolveInlineLocation(ctx, site.callSite);
+            if (entry.declaration.file && entry.call.file)
+                entry.callee = site.callee;
+        }
+    }
+
+    InlineLocation appendInlineLineRanges(FunctionLines& lines, const EncoderDebugSourceRange& range, InlineLocation location)
+    {
+        // A parent inline frame points to the call site of its immediate child; the
+        // physical caller's line table likewise points to the outermost inline call.
+        for (uint32_t index = range.debugSourceInfo.inlineSite; index;)
+        {
+            SWC_ASSERT(index <= lines.inlineSites.size());
+            InlineSite& site = lines.inlineSites[index - 1];
+            if (site.callee)
+            {
+                auto& ranges = site.ranges;
+                if (!ranges.empty() && ranges.back().end == range.codeStartOffset && ranges.back().location == location)
+                    ranges.back().end = range.codeEndOffset;
+                else
+                    ranges.push_back({range.codeStartOffset, range.codeEndOffset, location});
+                location = site.call;
+            }
+            index = site.parent;
+        }
+        return location;
+    }
+
+    FunctionLines collectFunctionLines(const TaskContext& ctx, const MachineCode& code, const SourceFile* primarySource = nullptr)
     {
         FunctionLines result;
+        collectInlineSites(ctx, result, code);
         size_t        currentBlock = std::numeric_limits<size_t>::max();
         Utf8          currentFileName;
 
@@ -484,16 +559,18 @@ namespace
             if (!resolvedRange.source.sourceFile)
                 continue;
 
-            const auto codeViewFileName = DebugPath::normalizedString(resolvedRange.source.sourceFile->path());
+            const InlineLocation source{resolvedRange.source.sourceFile, std::min(resolvedRange.source.codeRange.line, 0x00FFFFFFu)};
+            const InlineLocation location         = appendInlineLineRanges(result, range, source);
+            const Utf8           codeViewFileName = DebugPath::normalizedString(location.file->path());
             if (currentBlock == std::numeric_limits<size_t>::max() || currentFileName != codeViewFileName)
             {
                 currentBlock = result.blocks.size();
-                result.blocks.push_back({.fileName = codeViewFileName, .sourceFile = resolvedRange.source.sourceFile, .entries = {}});
+                result.blocks.push_back({.fileName = codeViewFileName, .sourceFile = location.file, .entries = {}});
                 currentFileName = codeViewFileName;
             }
 
             auto&          entries = result.blocks[currentBlock].entries;
-            const uint32_t line    = std::min<uint32_t>(resolvedRange.source.codeRange.line, 0x00FFFFFFu);
+            const uint32_t line    = location.line;
             if (!entries.empty() && entries.back().line == line)
                 continue;
 
@@ -507,8 +584,18 @@ namespace
         // range (and hence the first line record) starts past the function entry. That
         // leaves the entry point and prologue without any source mapping. Mirror MSVC by
         // extending the function's first line down to code offset 0.
-        if (!result.blocks.empty() && !result.blocks.front().entries.empty())
-            result.blocks.front().entries.front().codeOffset = 0;
+        if (!result.blocks.empty())
+        {
+            auto first = result.blocks.begin();
+            if (primarySource)
+            {
+                const Utf8 path    = DebugPath::normalizedString(primarySource->path());
+                const auto primary = std::ranges::find(result.blocks, path, &LineBlock::fileName);
+                if (primary != result.blocks.end())
+                    first = primary;
+            }
+            first->entries.front().codeOffset = 0;
+        }
 
         return result;
     }
@@ -679,12 +766,21 @@ namespace
         endRecord(bytes, recordOffset);
     }
 
-    void appendProcSymbols(ByteArray& bytes, NativeSectionData& debugSection, const TaskContext& ctx, const DebugInfoFunctionRecord& function, const uint32_t typeIndex, const std::span<const uint32_t> parameterTypeIndices, const std::span<const uint32_t> localTypeIndices, const std::span<const uint32_t> constantTypeIndices)
+    struct FunctionSymbolTypes
+    {
+        uint32_t                        functionTypeIndex = 0;
+        std::vector<uint32_t>           parameterTypes;
+        std::vector<uint32_t>           localTypes;
+        std::vector<uint32_t>           constantTypes;
+        std::vector<CodeViewInlineSite> inlineSites;
+    };
+
+    void appendProcSymbols(ByteArray& bytes, NativeSectionData& debugSection, const TaskContext& ctx, const DebugInfoFunctionRecord& function, const FunctionSymbolTypes& types, const CodeViewRecords::InlineSymbolWriter& inlineSymbols)
     {
         SWC_ASSERT(function.machineCode != nullptr);
-        SWC_ASSERT(function.parameters.size() == parameterTypeIndices.size());
-        SWC_ASSERT(function.locals.size() == localTypeIndices.size());
-        SWC_ASSERT(function.constants.size() == constantTypeIndices.size());
+        SWC_ASSERT(function.parameters.size() == types.parameterTypes.size());
+        SWC_ASSERT(function.locals.size() == types.localTypes.size());
+        SWC_ASSERT(function.constants.size() == types.constantTypes.size());
 
         const uint32_t codeSize = static_cast<uint32_t>(function.machineCode->bytes.size());
 
@@ -695,7 +791,7 @@ namespace
         bytes.appendLe32(codeSize);
         bytes.appendLe32(0);
         bytes.appendLe32(codeSize ? codeSize - 1 : 0);
-        bytes.appendLe32(typeIndex);
+        bytes.appendLe32(types.functionTypeIndex);
 
         const uint32_t offRelocOffset = static_cast<uint32_t>(bytes.size());
         bytes.appendLe32(0);
@@ -718,13 +814,15 @@ namespace
         endRecord(bytes, frameOffset);
 
         for (size_t i = 0; i < function.parameters.size(); ++i)
-            appendRegRelativeSymbol(bytes, function.parameters[i], parameterTypeIndices[i]);
+            appendRegRelativeSymbol(bytes, function.parameters[i], types.parameterTypes[i]);
 
         for (size_t i = 0; i < function.locals.size(); ++i)
-            appendRegRelativeSymbol(bytes, function.locals[i], localTypeIndices[i]);
+            appendRegRelativeSymbol(bytes, function.locals[i], types.localTypes[i]);
 
         for (size_t i = 0; i < function.constants.size(); ++i)
-            appendConstantSymbol(bytes, ctx, function.constants[i], constantTypeIndices[i]);
+            appendConstantSymbol(bytes, ctx, function.constants[i], types.constantTypes[i]);
+
+        inlineSymbols.append(bytes, types.inlineSites, procOffset);
 
         const uint32_t endOffset = beginRecord(bytes, CodeViewRecords::K_S_PROC_ID_END);
         SWC_UNUSED(endOffset);
@@ -1216,6 +1314,78 @@ namespace
         RecordIndexMap                 recordIndices;
     };
 
+    struct SourceFileIndices
+    {
+        uint32_t insert(const SourceFile* file)
+        {
+            const auto [it, added] = indices.try_emplace(file, static_cast<uint32_t>(files.size()));
+            if (added)
+                files.push_back(file);
+            return it->second;
+        }
+
+        std::vector<const SourceFile*>                  files;
+        std::unordered_map<const SourceFile*, uint32_t> indices;
+    };
+
+    struct InlineSitesBuilder
+    {
+        uint32_t inlineeType(const SymbolFunction& callee, const CodeViewInlineLocation declaration)
+        {
+            uint32_t& typeIndex = typeIndices[&callee];
+            if (typeIndex)
+                return typeIndex;
+
+            std::vector<uint32_t> parameterTypes;
+            parameterTypes.reserve(callee.parameters().size());
+            for (const SymbolVariable* parameter : callee.parameters())
+                parameterTypes.push_back(types->typeIndexFor(parameter->typeRef(), parameter->hasExtraFlag(SymbolVariableFlagsE::Let)));
+            const TypeRef  returnType      = callee.returnTypeRef();
+            const uint32_t returnTypeIndex = returnType.isValid() ? types->typeIndexFor(returnType) : K_T_VOID;
+            const uint32_t procedure       = types->appendProcedureType(returnTypeIndex, parameterTypes);
+            const uint32_t id              = ids->appendFunctionId(callee.getFullScopedName(*ctx), procedure);
+            const auto     it              = definitions.try_emplace(id, declaration).first;
+            if (it->second == declaration)
+                typeIndex = id;
+            return typeIndex;
+        }
+
+        void prepare(std::vector<CodeViewInlineSite>& output, const FunctionLines& function)
+        {
+            if (function.inlineSites.empty())
+                return;
+
+            std::vector<uint32_t> siteIndices(function.inlineSites.size() + 1);
+            for (size_t index = 0; index < function.inlineSites.size(); ++index)
+            {
+                const InlineSite& site = function.inlineSites[index];
+                if (site.ranges.empty() || (site.parent && !siteIndices[site.parent]))
+                    continue;
+
+                const CodeViewInlineLocation declaration{files->insert(site.declaration.file), site.declaration.line};
+                const uint32_t               typeIndex = inlineeType(*site.callee, declaration);
+                if (!typeIndex)
+                    continue;
+
+                CodeViewInlineSite& entry = output.emplace_back();
+                entry.inlinee             = typeIndex;
+                entry.parent              = siteIndices[site.parent];
+                entry.declaration         = declaration;
+                entry.ranges.reserve(site.ranges.size());
+                for (const InlineLineRange& range : site.ranges)
+                    entry.ranges.push_back({range.start, range.end, {files->insert(range.location.file), range.location.line}});
+                siteIndices[index + 1] = static_cast<uint32_t>(output.size());
+            }
+        }
+
+        const TaskContext*                                  ctx   = nullptr;
+        TypeTableBuilder*                                   types = nullptr;
+        TypeTableBuilder*                                   ids   = nullptr;
+        SourceFileIndices*                                  files = nullptr;
+        std::unordered_map<const SymbolFunction*, uint32_t> typeIndices;
+        std::map<uint32_t, CodeViewInlineLocation>          definitions;
+    };
+
     void appendLinesSubsection(ByteArray& bytes, NativeSectionData& debugSection, const DebugInfoFunctionRecord& function, const FunctionLines& functionLines, const FileChecksumBuilder& checksums)
     {
         if (functionLines.blocks.empty())
@@ -1266,14 +1436,6 @@ namespace
 
         debugSection.bytes.appendLe32(CodeViewRecords::K_CV_SIGNATURE_C13);
 
-        struct FunctionSymbolTypes
-        {
-            uint32_t              functionTypeIndex = 0;
-            std::vector<uint32_t> parameterTypes;
-            std::vector<uint32_t> localTypes;
-            std::vector<uint32_t> constantTypes;
-        };
-
         std::vector<FunctionLines> functionLines;
         functionLines.reserve(request.functions.size());
 
@@ -1283,6 +1445,8 @@ namespace
         StringTableBuilder  strings;
         FileChecksumBuilder checksums;
         TypeTableBuilder    types(request.ctx);
+        SourceFileIndices   inlineFiles;
+        InlineSitesBuilder  inlineSites{.ctx = request.ctx, .types = &types, .ids = &types, .files = &inlineFiles};
         types.begin();
 
         std::vector<uint32_t> globalTypeIndices;
@@ -1298,7 +1462,7 @@ namespace
         for (size_t i = 0; i < request.functions.size(); ++i)
         {
             const DebugInfoFunctionRecord& function = request.functions[i];
-            const FunctionLines&           lines    = functionLines.emplace_back(function.machineCode ? collectFunctionLines(*request.ctx, *function.machineCode) : FunctionLines{});
+            FunctionLines&                 lines    = functionLines.emplace_back(function.machineCode ? collectFunctionLines(*request.ctx, *function.machineCode) : FunctionLines{});
             for (const auto& block : lines.blocks)
             {
                 const uint32_t stringOffset = strings.insert(block.fileName);
@@ -1306,6 +1470,7 @@ namespace
             }
 
             FunctionSymbolTypes& symbolTypes = functionSymbolTypes[i];
+            inlineSites.prepare(symbolTypes.inlineSites, lines);
             symbolTypes.parameterTypes.reserve(function.parameters.size());
             symbolTypes.localTypes.reserve(function.locals.size());
             symbolTypes.constantTypes.reserve(function.constants.size());
@@ -1321,6 +1486,15 @@ namespace
             const uint32_t procTypeIndex   = types.appendProcedureType(returnTypeIndex, symbolTypes.parameterTypes);
             symbolTypes.functionTypeIndex  = types.appendFunctionId(function.debugName.empty() ? function.symbolName : function.debugName, procTypeIndex);
         }
+
+        std::vector<uint32_t> inlineFileOffsets;
+        inlineFileOffsets.reserve(inlineFiles.files.size());
+        for (const SourceFile* file : inlineFiles.files)
+        {
+            const Utf8 path = DebugPath::normalizedString(file->path());
+            inlineFileOffsets.push_back(checksums.insert(*request.ctx, path, strings.insert(path), file));
+        }
+        const CodeViewRecords::InlineSymbolWriter inlineSymbols{.checksumOffsets = inlineFileOffsets};
 
         const Utf8 primarySource       = primarySourcePath(functionLines);
         const Utf8 buildCurrentDir     = buildInfoCurrentDirectory(request, primarySource);
@@ -1341,6 +1515,7 @@ namespace
         appendObjNameRecord(debugSection.bytes, request.objectPath);
         appendCompileRecord(debugSection.bytes, request.ctx->compiler().buildCfg().backend);
         endSubsection(debugSection.bytes, symbolsLenOffset);
+        CodeViewRecords::appendInlineeLines(debugSection.bytes, inlineSites.definitions, inlineFileOffsets);
 
         for (size_t i = 0; i < request.functions.size(); ++i)
         {
@@ -1348,7 +1523,7 @@ namespace
             if (function.machineCode)
             {
                 symbolsLenOffset = beginSubsection(debugSection.bytes, CodeViewRecords::K_DEBUG_S_SYMBOLS);
-                appendProcSymbols(debugSection.bytes, debugSection, *request.ctx, function, functionSymbolTypes[i].functionTypeIndex, functionSymbolTypes[i].parameterTypes, functionSymbolTypes[i].localTypes, functionSymbolTypes[i].constantTypes);
+                appendProcSymbols(debugSection.bytes, debugSection, *request.ctx, function, functionSymbolTypes[i], inlineSymbols);
                 endSubsection(debugSection.bytes, symbolsLenOffset);
             }
 
@@ -1441,6 +1616,7 @@ namespace
             NativeSectionRelocation beginReloc;
             beginReloc.offset     = pdataOffset + 0;
             beginReloc.symbolName = function.symbolName;
+            beginReloc.addend     = function.machineCode->unwindBeginOffset;
             beginReloc.kind       = NativeRelocationKind::Rva32;
             pdataSection.relocations.push_back(beginReloc);
 
@@ -1487,6 +1663,10 @@ void DebugInfoCodeView::buildPdbInfo(DebugInfoPdbResult& outResult, const DebugI
 
     TypeTableBuilder types(request.ctx);
     types.begin(); // writes the 4-byte type-stream signature, stripped below for the PDB TPI stream
+    TypeTableBuilder ids(request.ctx);
+    ids.begin();
+    SourceFileIndices  files;
+    InlineSitesBuilder inlineSites{.ctx = request.ctx, .types = &types, .ids = &ids, .files = &files};
 
     outResult.globalTypes.reserve(request.globals.size());
     for (const DebugInfoDataRecord& data : request.globals)
@@ -1497,6 +1677,25 @@ void DebugInfoCodeView::buildPdbInfo(DebugInfoPdbResult& outResult, const DebugI
     {
         const DebugInfoFunctionRecord& function = request.functions[i];
         DebugInfoPdbFunction&          out      = outResult.functions[i];
+
+        if (function.machineCode)
+        {
+            const FunctionLines lines = collectFunctionLines(*request.ctx, *function.machineCode, function.sourceFile);
+            inlineSites.prepare(out.inlineSites, lines);
+            out.lineBlocks.reserve(lines.blocks.size());
+            for (const LineBlock& block : lines.blocks)
+            {
+                CodeViewLineBlock& lineBlock = out.lineBlocks.emplace_back();
+                lineBlock.fileIndex          = files.insert(block.sourceFile);
+                lineBlock.codeOffsets.reserve(block.entries.size());
+                lineBlock.lines.reserve(block.entries.size());
+                for (const LineEntry& entry : block.entries)
+                {
+                    lineBlock.codeOffsets.push_back(entry.codeOffset);
+                    lineBlock.lines.push_back(entry.line);
+                }
+            }
+        }
 
         std::vector<uint32_t> parameterTypeIndices;
         parameterTypeIndices.reserve(function.parameters.size());
@@ -1535,8 +1734,7 @@ void DebugInfoCodeView::buildPdbInfo(DebugInfoPdbResult& outResult, const DebugI
     outResult.tpiRecords.assign(types.bytes.begin() + sizeof(uint32_t), types.bytes.end());
     outResult.tpiIndexEnd = types.nextTypeIndex;
 
-    TypeTableBuilder ids(request.ctx);
-    ids.begin();
+    outResult.sourceFiles = std::move(files.files);
 
     const Utf8 primarySource       = primarySourcePath(request);
     const Utf8 buildCurrentDir     = buildInfoCurrentDirectory(request, primarySource);

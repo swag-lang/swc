@@ -2500,7 +2500,8 @@ namespace InstructionCombine
             return false;
         const MicroSsaState::ReachingDef maskAtXor = ctx.ssa->reachingDef(mask, xorRef);
         if (!maskAtXor.valid() || maskAtXor.valueId != ctx.ssa->reachingValueId(mask, subRef) ||
-            maskAtXor.instRef != shiftRef || !ctx.areCpuFlagsDeadAfter(subRef) ||
+            maskAtXor.instRef != shiftRef || ctx.ssa->transitiveInstructionUseCount(maskAtXor.valueId, 3) != 2 ||
+            !ctx.areCpuFlagsDeadAfter(subRef) ||
             !ctx.claimAll({resultCopyRef, maskCopyRef, shiftRef, xorRef, subRef}))
             return false;
 

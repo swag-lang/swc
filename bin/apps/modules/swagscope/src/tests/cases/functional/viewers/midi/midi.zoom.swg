@@ -115,3 +115,84 @@ internal func midiZoomFixturePath()->String => scopeTestDataPath("viewer.mid")
     host.mouseWheel(roll.surfaceRect().center(), 120, .Control)
     Swag.require(Math.isEqualEpsilon(roll.zoom, smallest * 1.25 * 1.12, 0.0001))
 }
+
+func pitchZoomAction(window: *ViewerWindow, id: string)->maybe *const Lens.Entry
+{
+    for section in window.lens.results.sections where section
+    {
+        for ref entry in section.entries where entry.bindId == id
+        {
+            return entry
+        }
+    }
+
+    return null
+}
+
+// The lens, the score's keys and the wheel agree on the presentation and zoom limits.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, midiZoomFixturePath(), false)
+    let viewer = assume cast(*Midi.Panel, window.currentView)
+    completeViewerBackgroundLoad(ref host, ref viewer.load)
+    let roll = viewer.roll
+    expect host.app.setLanguage(ReferenceLanguage)
+    defer expect host.app.setLanguage(ReferenceLanguage)
+
+    const Actions = [
+        {title: ">Zoom In Vertically", id: "scope.midi.zoomPitchIn",
+         key: Input.Key.OemPlus, alternate: Input.Key.Add, undo: Input.Key.Subtract,
+         zoom: 1.25_f32, limit: 8.0_f32, wheel: 120_s32},
+        {title: ">Zoom Out Vertically", id: "scope.midi.zoomPitchOut",
+         key: Input.Key.OemMinus, alternate: Input.Key.Subtract, undo: Input.Key.Add,
+         zoom: 0.8_f32, limit: 0.5_f32, wheel: -120_s32}]
+
+    Swag.require(roll.showsTrackLanes())
+    for action in Actions
+    {
+        window.lens.open(action.title)
+        Swag.require(pitchZoomAction(window, action.id)!.disabled)
+        window.lens.close()
+        roll.setFocus()
+        host.keyPress(action.key, .CtrlShift)
+        host.mouseWheel(roll.surfaceRect().center(), action.wheel, .CtrlShift)
+        Swag.require(roll.pitchZoom == 1)
+    }
+
+    roll.setMode(.Pitches)
+    roll.applyZoom(1)
+    let timelineZoom = roll.zoom
+    for action in Actions
+    {
+        roll.applyPitchZoom(1)
+        window.lens.open(action.title)
+        let entry = unwrap window.lens.chosenEntry()
+        Swag.require(entry.bindId == action.id and not entry.disabled)
+        Swag.require(entry.defaultKey.key == action.key and entry.defaultKey.modifiers == .CtrlShift)
+        Swag.require(entry.alternateDefaultKey.key == action.alternate and entry.alternateDefaultKey.modifiers == .CtrlShift)
+        window.lens.runChosen()
+        Swag.require(Math.isEqualEpsilon(roll.pitchZoom, action.zoom, 0.0001) and roll.zoom == timelineZoom)
+        roll.setFocus()
+        host.keyPress(action.undo, .CtrlShift)
+        Swag.require(Math.isEqualEpsilon(roll.pitchZoom, 1, 0.0001))
+
+        roll.applyPitchZoom(action.limit)
+        window.lens.open(action.title)
+        Swag.require(pitchZoomAction(window, action.id)!.disabled)
+        window.lens.close()
+        roll.setFocus()
+        host.keyPress(action.key, .CtrlShift)
+        host.mouseWheel(roll.surfaceRect().center(), action.wheel, .CtrlShift)
+        Swag.require(roll.pitchZoom == action.limit and roll.zoom == timelineZoom)
+    }
+
+    roll.applyPitchZoom(1)
+    expect host.app.setLanguage("fr")
+    host.notify(.LanguageChanged)
+    window.lens.open(">Réduire le zoom vertical")
+    let entry = unwrap window.lens.chosenEntry()
+    Swag.require(entry.bindId == "scope.midi.zoomPitchOut" and not entry.disabled)
+    window.lens.runChosen()
+    Swag.require(Math.isEqualEpsilon(roll.pitchZoom, 0.8, 0.0001))
+}

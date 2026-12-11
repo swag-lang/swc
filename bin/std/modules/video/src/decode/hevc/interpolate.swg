@@ -274,7 +274,7 @@ private func filterLumaParityBytes8(source: [*] const u16, stride: u64, out: [*]
 // An output row and the one two below it share three of their four row pairs, so walking one row
 // parity keeps those pairs interleaved and each output costs two loads, not eight. The second
 // stage always shifts by six.
-#[Swag.NoInline]
+#[Swag.Inline]
 private func filterLumaParitySigned8!{Bias: s32}(source: [*] const s16, stride: u64, out: [*] s16, outStride: u64, count: u32, pair0, pair1, pair2, pair3: Simd.S16x8)
 {
     var cursor = source
@@ -318,6 +318,20 @@ private func filterLumaParitySigned8!{Bias: s32}(source: [*] const s16, stride: 
         cursor += 2 * stride
         sink   += 2 * outStride
     }
+}
+
+// Filters both parities of an eight-column strip with the same four coefficients.
+#[Swag.NoInline]
+private func filterLumaSignedBand8!{Bias: s32}(source: [*] const s16, step: u64, out: [*] s16, height, fraction: u32)
+{
+    let taps  = LumaPairWeights.buffer + cast(u64, fraction) * 4
+    let pair0 = taps[0]
+    let pair1 = taps[1]
+    let pair2 = taps[2]
+    let pair3 = taps[3]
+
+    filterLumaParitySigned8!{Bias}(source, step, out, step, (height + 1) >> 1, pair0, pair1, pair2, pair3)
+    filterLumaParitySigned8!{Bias}(source + step, step, out + step, step, height >> 1, pair0, pair1, pair2, pair3)
 }
 
 #[Swag.Inline]
@@ -1016,15 +1030,10 @@ impl Decoder
         let shift1    = Math.min(4_u32, .activeSps!.bitDepthLuma - 8)
         let shift2    = 6_u32
         let lumaTapsX = lumaTaps(xFrac)
-        let lumaTapsY = lumaTaps(yFrac)
         let x0        = lumaTapsX.pair0
         let x1        = lumaTapsX.pair1
         let x2        = lumaTapsX.pair2
         let x3        = lumaTapsX.pair3
-        let y0        = lumaTapsY.pair0
-        let y1        = lumaTapsY.pair1
-        let y2        = lumaTapsY.pair2
-        let y3        = lumaTapsY.pair3
         let step      = cast(u64, width)
         var source    = reference
         var middle    = intermediate
@@ -1090,13 +1099,13 @@ impl Decoder
         var column = 0_u64
         while column + 8 <= step
         {
-            filterLumaParitySigned8!{Bias}(middle + column, step, out + column, step, (height + 1) >> 1, y0, y1, y2, y3)
-            filterLumaParitySigned8!{Bias}(middle + column + step, step, out + column + step, step, height >> 1, y0, y1, y2, y3)
+            filterLumaSignedBand8!{Bias}(middle + column, step, out + column, height, yFrac)
             column += 8
         }
 
         if column + 4 <= step
         {
+            let lumaTapsY = lumaTaps(yFrac)
             middle += column
             out    += column
             for height

@@ -28,11 +28,12 @@ ui_SourceRange        Plage d’octets
 ui_GzipContainer      Conteneur GZIP
 ui_ZipMethod          Méthode ZIP %
 ui_SymbolicLink       Lien symbolique
+ui_HardLink           Lien physique
 ui_LinkTarget         Cible enregistrée
 ui_EmptyLinkTarget    (vide)
 ui_LinkCapabilities   Scope affiche la cible enregistrée sans ouvrir ni extraire le lien.
-ui_SkippedOneLink     % · 1 lien symbolique ignoré
-ui_SkippedLinks       % · % liens symboliques ignorés
+ui_SkippedOneLink     % · 1 lien ignoré
+ui_SkippedLinks       % · % liens ignorés
 
 err_ShortField16       un enregistrement ZIP s'arrête avant un champ de 16 bits
 err_ShortField32       un enregistrement ZIP s'arrête avant un champ de 32 bits
@@ -57,7 +58,7 @@ err_EntryOverflow      une entrée du répertoire central ZIP déborde du réper
 err_MultiDiskEntry     les entrées ZIP sur plusieurs disques ne sont pas prises en charge
 err_EntrySizes         les tailles d'une entrée ZIP dépassent la plage prise en charge
 err_DirectoryContent   un dossier ZIP n'a pas de contenu de fichier
-err_LinkContent        un lien symbolique ZIP ne peut pas être ouvert ou extrait comme fichier
+err_LinkContent        un lien d’archive ne peut pas être ouvert ou extrait comme fichier
 err_Encrypted          les entrées ZIP chiffrées ne sont pas prises en charge
 err_EntryTooLarge      l'entrée ZIP est trop volumineuse pour un aperçu
 err_PackedTooLarge     l'entrée ZIP compressée est trop volumineuse pour un aperçu
@@ -77,6 +78,8 @@ err_TarExtended        l'en-tête étendu TAR est invalide ou dépasse la limite
 err_TarType            le type d'entrée TAR % n'est pas pris en charge
 err_TarPayloadOutside  les données d'une entrée TAR se trouvent hors du fichier
 err_TarEnd             l'archive TAR n'a pas de marqueur de fin valide
+err_TarLinkLimit       les métadonnées des liens TAR dépassent la taille prise en charge
+err_TarLinkPayload     un lien TAR déclare un contenu de fichier
 err_TempWrite          le fichier d'aperçu temporaire n'a pas été écrit entièrement
 err_GzipHeader L'en-tête GZIP est invalide ou tronqué
 err_GzipTooLarge Le flux GZIP est trop volumineux pour être ouvert sans risque

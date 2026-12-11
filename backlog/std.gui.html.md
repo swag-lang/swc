@@ -52,17 +52,17 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   including the pixel-width cell case already supported.
 - Related: std.gui.html.002, std.gui.html.014
 
-### std.gui.html.004 — A grid places items in source order only
+### std.gui.html.004 — Complete grid line placement and track sizing
 
-- Evidence: layout ignores parsed numeric `grid-column` and `grid-row`. Spans, negative and
-  named lines, areas, implicit tracks, `grid-template-rows` and width-dependent repetition are missing.
-  In the Rust 1.90.0 `Vec` reference, Scope confines the `Struct Vec` title and version/source
-  line to a clipped strip at the right edge. Chromium places them below the full-width breadcrumb
-  using the authored `grid-template-areas`. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: apply explicit placement with an occupancy grid, then add declared rows and sizing for
-  `auto-fill` and `auto-fit`.
-- Done when: explicit and implicit positions, spans, named and negative lines and repeat counts
-  produce the documented geometry in browser-checked `html.flex-grid.html` fixtures.
+- Evidence: named rectangular areas place the original Rust 1.90.0 `Vec` breadcrumb, title,
+  and version/source line in three rows, as Chromium does on the same document. The named-area
+  path sizes declared rows and supports gaps and empty-cell placement. Numeric `grid-column` and
+  `grid-row` are parsed and still have no effect on placement. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: resolve explicit line positions, including negative and named lines, and `span` values.
+  Size implicit tracks and declared rows outside named-area templates, include intrinsic
+  contributions from spanning items, and resolve `auto-fill` and `auto-fit` from available width.
+- Done when: browser-checked `html.flex-grid.html` fixtures cover explicit and implicit positions,
+  line-based spans, named and negative lines, and width-dependent repetition alongside named areas.
 
 ### std.gui.html.005 — Flex containers ignore half of their alignment surface
 
@@ -71,12 +71,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
   and stretch. And a column container ignores `justify-content` entirely — `layoutFlexColumn`
   stacks from the top whatever the document asks — and cannot wrap.
+- Evidence: on the original Python 3.13 `pathlib` manual, the sidebar uses `margin-left: -100%`
+  and overlaps the article in Scope. `layoutFlexLine` omits non-auto margins from free-space
+  distribution and resolves the sidebar margin against the item's allocated width. Chromium uses
+  the flex container's inner width and places the sidebar at the left of the article.
+  [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
 - Next: apply order, align-content, baseline alignment, and column justify-content in flex layout
-  and cover each in the flex fixture.
+  and cover each in the flex fixture. Include non-auto margins in line sizing and placement, and
+  resolve percentage margins against the flex container.
 - Done when: items lay out in `order` order, a wrapped container distributes its lines per
   `align-content`, row items align on their first baselines, a column container distributes free
-  main-axis space per `justify-content`, and the flex fixture asserts each against browser
-  geometry.
+  main-axis space per `justify-content`, and positive and negative percentage margins match
+  browser geometry, including the Python sidebar.
 
 ### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
 
@@ -295,17 +301,20 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   document, participates in normal family fallback, and releases its resources on close.
 - Related: std.gui.html.010
 
-### std.gui.html.028 — Apply nested local stylesheets with their own bases
+### std.gui.html.028 — Complete CSS import qualifiers and diagnostics
 
-- Evidence: `HtmlView.appendStyleSheets` reads local linked sheets. `HtmlStyleSheet.parseAtRule`
-  has no `@import` path, so saved pages that split their styles across imports lose those rules.
-  litehtml handles imports through its host's stylesheet callback.
-  [litehtml CSS support](https://github.com/litehtml/litehtml/blob/master/doc/css_support.md).
-- Next: resolve eligible imports under the same offline and resource-root policy as linked sheets,
-  preserving order, media predicates and each source sheet's URL base.
-- Done when: nested relative imports apply in cascade order, their image and font references use
-  the importing file's location, and the resolver reports missing files and bounded import cycles.
-- Related: std.gui.html.010, std.gui.html.026, std.gui.html.027
+- Evidence: Scope loads the versioned local CSS links in the published Python 3.13 `pathlib`
+  manual and applies the nested `basic.css` import. Relative imports use their stylesheet's
+  directory and keep source order and enclosing media conditions. The loader bounds the active
+  import chain and local reads. It skips `layer` and `supports` import qualifiers and gives no
+  diagnostic for missing files, cycles or limits.
+  [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
+  [CSS Cascade Level 5](https://www.w3.org/TR/css-cascade-5/#at-import).
+- Next: resolve `layer` and `supports` qualifiers with the existing media conjunction and expose
+  file-resolution failures in the document's diagnostic surface.
+- Done when: imported rules obey both conditional and layer ordering, and missing files, cycles,
+  and size limits have focused diagnostics.
+- Related: std.gui.html.010, std.gui.html.015, std.gui.html.026, std.gui.html.027
 
 ### std.gui.html.029 — Apply CSS masks to the composed element
 
@@ -341,3 +350,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: vertical right-to-left and left-to-right columns match browser-checked CJK examples,
   and selection geometry and keyboard movement follow the displayed axes.
 - Related: std.gui.html.007, app.scope.epub.005
+
+### std.gui.html.036 — Resolve interaction selectors and keyboard link focus
+
+- Evidence: Scope and Chromium both reveal the GNU Bash manual's heading link through
+  `span:hover a.copiable-link` and preserve its layout and fragment. Scope applies `:hover`
+  to `visibility` at paint and hit-test time. Other hover declarations, `:active`, `:focus`,
+  `:focus-visible`, and `:focus-within` remain unsupported. The HTML view accepts viewport
+  focus and scroll commands, and links receive pointer activation.
+  [GNU Bash manual source package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
+  [Selectors Level 4](https://www.w3.org/TR/selectors-4/#useraction-pseudos).
+- Next: represent link focus and activation with keyboard traversal and a visible focus marker.
+  Apply the remaining interaction selectors with targeted restyling and preserve inherited
+  styles, layout, and hit targets when the pointer or focus moves.
+- Done when: visible links support keyboard focus and activation, hidden links stay out of the
+  tab order, and browser-checked hover and focus fixtures cover inherited paint and geometry.

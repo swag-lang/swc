@@ -360,21 +360,22 @@ namespace
         return Result::Continue;
     }
 
-    void foldWordDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor, bool signedLanes)
+    template<typename Lane>
+    void foldPackedIntegerDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor, bool signedLanes)
     {
         const auto bytes = dividend.cst()->getArray();
-        std::array<uint16_t, 16> values{};
-        SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(uint16_t) == 0);
+        std::array<Lane, 32 / sizeof(Lane)> values{};
+        SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(Lane) == 0);
         std::memcpy(values.data(), bytes.data(), bytes.size());
 
-        const int32_t divisorValue = static_cast<int32_t>(divisor.cst()->getIntLike().asI64());
+        const int64_t divisorValue = divisor.cst()->getIntLike().asI64();
         SWC_ASSERT(divisorValue != 0);
-        const std::span lanes{values.data(), bytes.size() / sizeof(uint16_t)};
+        const std::span lanes{values.data(), bytes.size() / sizeof(Lane)};
         for (auto& lane : lanes)
         {
             // Widen first so Min / -1 can wrap when written back to the lane.
-            const int32_t value = signedLanes ? static_cast<int16_t>(lane) : lane;
-            lane = static_cast<uint16_t>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
+            const int64_t value = signedLanes ? static_cast<int64_t>(static_cast<std::make_signed_t<Lane>>(lane)) : lane;
+            lane = static_cast<Lane>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
         }
 
         const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(sema, dividend.typeRef(), std::as_bytes(lanes));
@@ -471,13 +472,18 @@ namespace
                 }
             }
 
-            const TypeRef laneRef = leftAliasType.isSimd() ? leftAliasType.payloadSimdLaneTypeRef() : TypeRef::invalid();
-            const bool signedWords = laneRef == sema.typeMgr().typeS16();
-            if ((signedWords || laneRef == sema.typeMgr().typeU16()) &&
-                (op == TokenId::SymSlash || op == TokenId::SymPercent) && nodeLeftView.hasConstant() && nodeRightView.hasConstant())
+            if (leftAliasType.isSimd() && (op == TokenId::SymSlash || op == TokenId::SymPercent) &&
+                nodeLeftView.hasConstant() && nodeRightView.hasConstant())
             {
-                foldWordDivision(sema, op, nodeLeftView, nodeRightView, signedWords);
-                return Result::Continue;
+                const TypeInfo& lane = sema.typeMgr().get(leftAliasType.payloadSimdLaneTypeRef());
+                if (lane.isInt())
+                {
+                    if (lane.payloadIntBits() == 16)
+                        foldPackedIntegerDivision<uint16_t>(sema, op, nodeLeftView, nodeRightView, lane.isIntSigned());
+                    else
+                        foldPackedIntegerDivision<uint32_t>(sema, op, nodeLeftView, nodeRightView, lane.isIntSigned());
+                    return Result::Continue;
+                }
             }
 
             sema.setType(sema.curNodeRef(), resultTypeRef);

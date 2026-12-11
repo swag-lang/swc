@@ -41,11 +41,11 @@ enum class JITRuntimeSetupMode : uint8_t
 class JIT final
 {
 public:
-    static Result prepare(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, std::span<const MicroRelocation> relocations = {}, std::span<const X64TlsAccess> tlsAccesses = {});
+    static Result prepare(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, std::span<const MicroRelocation> relocations = {}, std::span<const X64TlsAccess> tlsAccesses = {}, uint32_t unwindBeginOffset = 0);
     static Result patch(TaskContext& ctx, const JITMemory& executableMemory, std::span<const MicroRelocation> relocations, const SymbolFunction* ownerFunction = nullptr);
     static Result patchGlobalFunctionVariables(TaskContext& ctx);
     static void   finalize(JITMemory& executableMemory);
-    static Result emit(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, std::span<const MicroRelocation> relocations, const ByteArray& unwindInfo, const SymbolFunction* ownerFunction = nullptr);
+    static Result emit(TaskContext& ctx, JITMemory& outExecutableMemory, const ByteArray& linearCode, std::span<const MicroRelocation> relocations, const ByteArray& unwindInfo, const SymbolFunction* ownerFunction = nullptr, uint32_t unwindBeginOffset = 0);
     static Result emitForeignTargetGuard(TaskContext& ctx, JITMemory& outExecutableMemory, const SymbolFunction& targetFunction);
     static bool   resolveForeignFunctionAddress(TaskContext& ctx, void*& outFunctionAddress, const SymbolFunction& targetFunction);
 
@@ -64,7 +64,7 @@ public:
     static void releaseThreadStorage(const std::function<bool(const void*)>& ownsCallback);
 
 private:
-    static void  prepare(JITMemoryManager& memoryManager, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, std::span<const MicroRelocation> relocations, std::span<const X64TlsAccess> tlsAccesses = {});
+    static void  prepare(JITMemoryManager& memoryManager, JITMemory& outExecutableMemory, const ByteArray& linearCode, const ByteArray& unwindInfo, std::span<const MicroRelocation> relocations, std::span<const X64TlsAccess> tlsAccesses = {}, uint32_t unwindBeginOffset = 0);
     static void* hostTlsReadAdapter(const X64TlsAccess& access);
 };
 

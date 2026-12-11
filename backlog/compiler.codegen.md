@@ -26,8 +26,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   round at 3–8 s even when scheduled first. Several passes share the cost. Last-call auto-inlining
   expands the `vp8ReconstructMacroblock` chain under a 4,096-token callee limit without a caller
   growth cap, then unrolling duplicates two 4×4 loops.
-- Next: bound caller growth for last-call inlining and loops containing inlined calls. Compare the
-  same WebP fixtures and Pixel builds before and after with isolated caches.
+- Evidence: the current local helpers keep `vp8Predict4` and `vp8ReconstructMacroblock`
+  out of automatic inlining. A scheduler trace with four DevMode workers and cached dependencies
+  completed all 217 WebP jobs during a 90-second Pixel build. The macroblock job took 11.59 ms,
+  the largest WebP job (`vp8ParseResiduals`) took 1.455 s, and the largest Pixel job
+  (`LosslessFrame.reconstructCanon`) took 6.257 s. All 73 native Release WebP cases pass.
+- Next: repeat the job trace with 16 workers on a host with enough memory. Size the current
+  longest jobs and verify the WebP decode controls before changing the inlining budget.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and WebP decoding shows no measurable slowdown.
 - Related: compiler.build.069
@@ -43,16 +48,32 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   reduces its own executed instruction count by 4.24% and 4.38%. The decoded planes match.
 - Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
   `interpolateLumaBothCentered` are mainly tap staging around parity calls.
-  `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Evidence: passing an immutable tap-row pointer in the signed parity path saves 1,686,364
-  instructions and 5,015,996 frame references in the 1080p Main stream. All 5,486,112 SIMD
-  frame references disappear and scalar frame references rise by 470,116. The byte path is
-  unchanged and six decoded planar digests match. The same change adds 1,248 instructions
-  in Main 4:2:2 10 bits and 126 in Main 12. The Main 8- and 10-bit callers share the zero-bias
-  specialization, and the extra tap loads outweigh the staging savings in some streams.
-- Next: look for a tap layout that is profitable across the shared signed path. Attribute the
-  integer staging costs in `H264.mcChroma` and `Hevc.Decoder.filterLumaEdge`, then remeasure on
-  the same streams.
+  `filterLumaVerticalQuad` also uses an explicit transposition buffer.
+- Evidence: the HEVC signed luma filter loads one set of taps for both row parities of an
+  eight-column strip. In the 1080p Main stream its caller and kernel execute 1.76% fewer
+  instructions and make 2,156,480 fewer stack accesses including register saves. The
+  5,486,112 SIMD frame references fall to zero, and four high-depth streams also use fewer
+  instructions and stack accesses. Six decoded plane digests match. A paired kernel benchmark
+  improves 8x8 and 16x8 blocks, with comparable 64x64 timings across 27 pairs per bias.
+- Evidence: the HEVC luma edge now inlines its strong-filter decision and loads far samples
+  after the first threshold. The two decision calls had 24,812,816 stack argument accesses
+  across the caller and callee on 1080p Main. The combined path executes 18.74% fewer
+  instructions and makes 55.03% fewer explicit scalar frame accesses. Register saves and
+  transposition work are unchanged. Four high-depth profiles also improve and six decoded
+  plane digests match.
+- Evidence: outlining the clamped-window path in `H264.mcChroma` keeps the fractional
+  phases in registers on the padded direct path. The CABAC 1080p and CAVLC B-frame controls
+  use 13.47% fewer instructions and 40% fewer explicit frame accesses in the wrapper. Its
+  six remaining explicit accesses per direct call are incoming and outgoing ABI arguments.
+  The decoded planes match for both streams and the original CAVLC and HEVC controls.
+- Evidence: HEVC `filterFlaggedEdge` shares the rounded average QP with the luma and chroma
+  filters before component offsets and threshold mapping. On 1080p Main, the caller and
+  direct filters execute 5.84% fewer instructions, make 15,291,400 fewer explicit scalar
+  frame accesses, and save or restore registers 13,415,216 fewer times. Five other profiles
+  improve and six decoded plane digests match.
+- Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
+  and boundary-strength checks, and compare the ABI cost of the remaining H.264 wrapper
+  and its interpolation call.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -68,6 +89,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
   the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
   The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Evidence: Zstd’s refill guard now reuses its loaded dword on the no-refill path. The refill
+  still reads the slot after possible writes. On two byte-exact 1 MiB short-block inputs,
+  `decodeFour` executes about 1.35 million fewer instructions and makes 1.92–1.93 million
+  fewer frame accesses at the same code size. The default 128 KiB path and `decodePairs`
+  retain their measured instruction counts.
 - Next: prove disjointness for the carried dword through initialization and one inner loop,
   then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
@@ -93,18 +119,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   interval choices. Check the promoted string's implicit multiply separately. Preserve the full
   register pool and packed promotion while correcting local allocation costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
-
-### compiler.codegen.008 — Defer Windows register saves past an early exit
-
-- Evidence: Linux’s `sinkPrologueBelowEarlyExit` keeps the null fast paths of `Core.Memory.free`
-  and `HashTable.tryFind` free of stack traffic. Windows native and JIT unwind metadata describe
-  one range per function, so some early paths still pay for both saved GPRs and saved XMMs.
-  [Windows x64 chained unwind data](https://learn.microsoft.com/en-us/cpp/build/exception-handling-x64#chained-unwind-info-structures) supports a distinct unwind state after deferred saves.
-- Next: preserve separate unwind ranges in `MachineCode` and publish them in native `.pdata`
-  and the JIT function table. Move only saves that the early return does not need, while retaining
-  correct stack slots and restored state on every path. Compare emitted code with MSVC.
-- Done when: eligible Windows fast paths skip unused nonvolatile register saves, nested calls
-  unwind correctly on both arms in native and JIT code, and hot paths gain no spill traffic.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far
 
@@ -183,9 +197,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: for CRC-32 inputs of 1,024–2,047 bytes, the existing resident fold now keeps the
   four ZMM states across each run. Its loop goes from 37 to 15 instructions per 256-byte group.
   The measured sizes take 8–18% less median CPU time and 1,088 paired checksums match.
-- Next: prototype a gated dword masked load and store across Swag modules. Start with indirect
-  64-byte storage using the current language alignment, and qualify loads, spills and masks
-  before exposing a typed feature or selecting a foreign convention.
+- Evidence: a 16-byte-aligned, 64-byte aggregate crosses Swag modules by direct and indirect
+  calls in native and JIT ELF output. The native run with AVX-512 masked passes using four
+  128-bit copies. A separate guarded encoder proof passes every dword mask, overlap and both
+  guard-page edges with a private ZMM and opmask.
+- Next: select a measured consumer for the guarded leaf. Keep ordinary copies, default
+  initialization, spills and cross-module calls on the baseline until typed residency has
+  explicit feature and lifetime rules.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
@@ -207,8 +225,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   below, including for a divisor of one. Math safety reports a zero divisor through the same
   guard as scalar division. The pinned 16-lane signed control uses 51.5% of scalar CPU time
   over 13 pairs, with identical aggregates.
-- Next: define wider-lane and per-lane divisor behavior with measured candidate sequences or
-  explicit fallbacks.
+- Evidence: constant scalar divisors work for signed and unsigned 32-bit lanes. The AVX2
+  lowering assembles the high halves of even and odd widening products and uses the same
+  reciprocal correction as word lanes. For eight signed lanes divided by -7, the packed
+  block-array control uses 13–14% of scalar CPU time. A loop that overwrites one input lane
+  immediately before the vector load measures 105%, so producer layout affects the result.
+- Evidence: a runtime scalar divisor for dwords reuses the bounded reciprocal and quotient
+  correction. With the scalar controls explicitly unrolled, the packed quotient and remainder
+  use 37–62% of scalar CPU time for 128-bit vectors and 19–25% for 256-bit vectors, with
+  identical aggregates. Signed minimum divided by -1 wraps, and Math safety reports zero.
+- Next: define per-lane divisor and 64-bit lane behavior, with explicit fallbacks where a
+  packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.
@@ -239,7 +266,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
   storage and indexes without a range proof keep the memory path.
 - Next: look for a measured consumer of the update and for profitable reads and writes at
-  other widths. Preserve separate rounding for explicit `Swag.mulAdd`.
+  other widths. An AV1 palette experiment selects adjacent word thresholds with one XMM
+  shuffle and removes 45,612 vector stack operations. With the selector folded into the
+  shuffle, whole-decode instructions still rise 0.60% and paired native timings overlap.
+  Preserve separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.
@@ -270,8 +300,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   attributes. Halving all those rows would save 60,448 bytes of row storage before any details,
   alignment or relocation changes. A synthetic 256-entry scan of compact rows took about
   1.33 times the baseline time. Measure typed runtime rows before selecting a layout.
-- Next: evaluate typed enum and function rows, keeping the attribute and name scan benchmarks.
-  Include folded constant indexes and constexpr receivers borrowed by the JIT.
+- Evidence: a 32-byte typed enum model with direct name and value pointers was measured over
+  1,593 values from 204 Capture descriptors. Relative to the 64-byte rows, median CPU time
+  on two pinned CPUs is 1.01–1.02 for name scans, 0.79–0.81 for selected-value scans and
+  0.83–0.86 for name, value and attribute enumeration. The rows use a separate pointer for
+  the optional attributes.
+- Next: compare parameter and enum layouts emitted by the compiler, including folded constant
+  indexes and constexpr receivers borrowed by the JIT.
 - Done when: the chosen rows are implemented across compiler, runtime and consumers and their
   image size, relocation count, serialization, and property-grid costs are measured.
 - Related: compiler.codegen.017.
@@ -294,8 +329,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   at fixed sizes of 65–95 bytes and offsets 0/1 reach 1.42–1.43× Core and 1.11× ISA-L v2.32.1
   dispatched throughput. Mixed sizes in the same interval reach 0.90–0.92× ISA-L. Mixed sizes
   of 65–256 bytes reach 1.00–1.03× Core. Adjacent 63- and 64-byte cases remain within 1.2%.
-- Next: find a production profile with fixed short lengths or improve the mixed-size path.
-  Keep the dedicated instruction path experimental until a relevant workload benefits.
+- Evidence: the 65–95-byte window occurs in five deliberately sized Snappy boundary cases,
+  with no matches among 295 stress chunks. The measured Scope settings, typed clipboard
+  and Capture SCC fixtures also have zero matches.
+- Next: require a production profile with fixed short lengths or a reproducible gain in the
+  mixed-size path before adding a dedicated instruction path.
 - Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
   tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
@@ -328,12 +366,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   control over two passes, `storeMotion` executes 5.44 million fewer instructions and
   `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
   The 12- and 90-picture plane digests match with one and four workers.
+- Evidence: `Frame.reducePlane` converts 32 adjacent samples per AVX2 iteration, preserving
+  the 16-sample and scalar tails. On the 90-picture 1080p Main control it executes 120.53
+  million fewer instructions over two passes (37.5% fewer in the converter and 0.67% fewer
+  overall). All six 8-, 10- and 12-bit outputs match. The paired native runs vary by more
+  than the whole-process instruction change.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
   `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the
-  instruction-count gap function by function (`residualCoding` first). Measure instructions and
-  time with alternating passes after each change.
+  instruction-count gap function by function (`residualCoding` first). A direct DC-only
+  residual path covered 2.15–6.86% of coded blocks in the two short controls and saved less
+  than 0.09% of whole-decode instructions with no reproducible time gain. Measure instructions
+  and time with alternating passes after each change.
 - Done when: the Swag/FFmpeg single-thread ratio is repeatably below 1.2 on both streams with
   decoded planes unchanged, or the remaining gap is attributed to named causes with evidence.
 
@@ -358,21 +403,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   frame accesses, and its body shrinks by 17 bytes. All 80 regexp cases pass in each mode.
   CABAC, CAVLC and HEVC match byte for byte with one and four workers, and the linked codec
   controls retain their instruction sequences.
-- Next: inspect the three remaining latch reloads and the loop-carried position stores.
-  Renaming a short tag-arm temporary may leave the class pointer intact on the common path.
+- Next: inspect the three remaining latch reloads and the loop-carried position stores. A
+  tag-arm rename removed 9.87 million instructions and direct frame accesses in the matched
+  scan. The default placement moved the latch across a second fetch window. Native timings
+  changed direction with the 64-byte alignment phase and overlapped the A/A variation,
+  so require a reproducible gain before retaining the rename.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.
-
-### compiler.codegen.035 — Preserve inline call stacks in native debugger metadata
-
-- Evidence: `DebugInfoFunctionRecord` carries a function’s source, locals and machine code. The
-  DWARF and CodeView writers map instructions to source lines, with no records that identify the
-  call site and callee of an inlined body. [LLVM emits an inline scope and call location in
-  DWARF](https://github.com/llvm/llvm-project/blob/main/llvm/lib/CodeGen/AsmPrinter/DwarfCompileUnit.cpp#L704).
-- Next: retain inline ancestry from semantic expansion to machine ranges. Publish nested inline
-  scopes and call locations in DWARF and CodeView, and preserve the mapping through object and
-  final image emission. Test a callee inlined at two source sites, including a nested inline.
-- Done when: a native debugger can step into an inlined callee and show its caller and call site
-  at both locations, with valid ranges after linking. Ordinary function stepping remains correct.
-- Related: compiler.optimization.111, compiler.optimization.121, platform.portability.045.

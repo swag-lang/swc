@@ -60,6 +60,10 @@ struct ViewerReadingState
     hexTopByte:             u64 = Swag.U64.Max     // First byte of the top visible row.
     hexCaret:               u64
     hexScrollX:             f32
+    htmlSourceOffset:       u64 = Swag.U64.Max
+    htmlTextOffset:         u64 = Swag.U64.Max
+    htmlLineFraction:       f32
+    htmlAtStart:            bool
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -71,7 +75,7 @@ struct ViewerReadingState
     #[Serialization.NoSerialize]
     hexHistoryIndex: u64 = Swag.U64.Max
     #[Serialization.NoSerialize]
-    hexVersion:               File.Version
+    sourceVersion:            File.Version
     textBookmarks:            Array!{Viewers.PlainText.Bookmark}
     textBookmarkIdentity:     String
     textBookmarksPersistable: bool = true
@@ -164,6 +168,11 @@ impl ViewerReadingState
         .epubAtStart         = false
         .epubPaged           = false
         .hexTopByte          = Swag.U64.Max
+        .htmlSourceOffset    = Swag.U64.Max
+        .htmlTextOffset      = Swag.U64.Max
+        .htmlLineFraction    = 0
+        .htmlAtStart         = false
+        .sourceVersion       = {}
         .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
@@ -192,6 +201,19 @@ impl ViewerReadingState
 
         case Viewers.Html.Panel as view:
             .zoom = view.zoomPercent
+            if not view.displaysSourceFile()
+            {
+                .scrolls.clear()
+                break
+            }
+
+            let position = view.view.readingPosition()
+            .fileIdentity     = viewerFileIdentity(view.fileVersion)
+            .sourceVersion    = view.fileVersion
+            .htmlSourceOffset = position.sourceByteOffset()
+            .htmlTextOffset   = position.decodedTextOffset()
+            .htmlLineFraction = position.fractionWithinLine()
+            .htmlAtStart      = position.isAtStart()
 
         case Viewers.PdfDocument.Panel as view:
             let position      = view.pdfView.readingPosition()
@@ -263,7 +285,7 @@ impl ViewerReadingState
 
         case Viewers.Hex.Panel as view:
             .fileIdentity    = viewerFileIdentity(view.fileVersion)
-            .hexVersion      = view.fileVersion
+            .sourceVersion   = view.fileVersion
             .hexHistory      = view.navigationHistory
             .hexHistoryIndex = view.navigationIndex
             .hexTopByte      = view.grid.topRow * view.grid.bytesPerRow
@@ -388,15 +410,17 @@ impl ViewerReadingState
         view.pdfView.showPage(.page)
     }
 
+    private mtd const matchesFileVersion(version: File.Version)->bool =>
+        not .fileIdentity.isEmpty() and .fileIdentity == viewerFileIdentity(version)
+
     mtd const matchesHexVersion(version: File.Version)->bool =>
-        .viewer == "hex" and .hexTopByte != Swag.U64.Max and .fileIdentity.count != 0 and
-        .fileIdentity == viewerFileIdentity(version)
+        .viewer == "hex" and .hexTopByte != Swag.U64.Max and .matchesFileVersion(version)
 
     private mtd const restoreHex(view: *Viewers.Hex.Panel)
     {
         // A live edit can keep its byte position on the same object. Saved positions require
         // the same revision, and replacing the object restarts both kinds of reading.
-        if not .matchesHexVersion(view.fileVersion) and not (.liveReload and .hexVersion.sameFile(view.fileVersion))
+        if not .matchesHexVersion(view.fileVersion) and not (.liveReload and .sourceVersion.sameFile(view.fileVersion))
         {
             return
         }
@@ -444,8 +468,20 @@ impl ViewerReadingState
         // Reapplying an unreachable position interrupts the viewer's own seek and scroll
         // animation on every watch tick, so a shorter replacement can never finish loading.
         .contentSettingsApplied = true
+        var restoreScrolls = .viewer != "pdf" and .viewer != "comic" and .viewer != "hex" and
+                             (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         switch session.view
         {
+        case Viewers.Html.Panel as view:
+            // Live reloads preserve the visible viewport on the same file. A durable position
+            // belongs to the exact source revision and follows the line after layout changes.
+            let matches = .liveReload ? .sourceVersion.sameFile(view.fileVersion) : .matchesFileVersion(view.fileVersion)
+            restoreScrolls = view.displaysSourceFile() and matches
+            if restoreScrolls and not .liveReload
+            {
+                restoreScrolls = not view.view.restoreReadingPosition(.htmlSourceOffset, .htmlTextOffset, .htmlLineFraction, .htmlAtStart)
+            }
+
         case Viewers.PdfDocument.Panel as view:
             .restorePdf(view)
 
@@ -504,10 +540,7 @@ impl ViewerReadingState
 
         session.sidePanelButton?.setChecked(.panelOpen)
 
-        if .viewer != "pdf" and
-           .viewer != "comic" and
-           .viewer != "hex" and
-           (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
+        if restoreScrolls
         {
             for saved in .scrolls
             {

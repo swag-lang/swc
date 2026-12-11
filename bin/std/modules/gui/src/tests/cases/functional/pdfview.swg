@@ -568,14 +568,19 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     // An invalid captured point is rejected before it can change the view.
     var invalidPlace = place
     invalidPlace.point.x = Swag.F32.NaN
+    view.selAnchor       = PdfTextPosition{1, 0}
+    view.selCaret        = PdfTextPosition{1, 6}
+    view.pendingReveal   = true
     let beforeInvalidRestore = view.scroll.scrollPosition()
     Swag.require(not view.restoreReadingPosition(invalidPlace))
     Swag.require(view.pageIndex == 1 and view.effectiveZoom() == 3)
-    Swag.require(view.scroll.scrollPosition() == beforeInvalidRestore)
+    Swag.require(view.scroll.scrollPosition() == beforeInvalidRestore and view.pendingReveal)
 
     view.zoomToFit()
     view.showPage(0)
+    Swag.require(view.pendingReveal)
     Swag.require(view.restoreReadingPosition(place))
+    Swag.require(not view.pendingReveal and view.hasSelection())
     Swag.require(view.zoomMode == .Free and view.effectiveZoom() == 3)
     Swag.require(Math.abs(view.scroll.scrollPosition().x - scrolled.x) < 1)
     Swag.require(Math.abs(view.scroll.scrollPosition().y - scrolled.y) < 1)
@@ -599,6 +604,44 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     // A place belongs to its document: one naming a page the next document lacks is refused.
     view.close()
     Swag.require(not view.restoreReadingPosition(place))
+}
+
+// Zoom presets keep the current page and reading corner in either layout.
+#test
+{
+    let fileName = pdfViewFixture()
+    defer discard catch File.delete(fileName)
+
+    var host: Testing.HeadlessHost
+    host.setup(640, 450)
+    defer host.shutdown()
+
+    let view = PdfView.create(ref host.root)
+    view.resize(640, 420)
+    view.applyLayout()
+    expect view.open(fileName.toString())
+    view.setZoom(3)
+
+    for layout in [PdfPageLayout.Continuous, .Single]
+    {
+        view.setPageLayout(layout)
+        view.showPosition(1, {40, 60})
+        let original = view.readingPosition()
+        Swag.require(original.pageIndex == 1)
+        Swag.require(Math.isEqualEpsilon(original.point.x, 40, 0.5) and Math.isEqualEpsilon(original.point.y, 60, 0.5))
+
+        view.setZoom(4)
+        let larger = view.readingPosition()
+        Swag.require(larger.pageIndex == original.pageIndex and larger.zoom == 4)
+        Swag.require(Math.isEqualEpsilon(larger.point.x, original.point.x, 0.5))
+        Swag.require(Math.isEqualEpsilon(larger.point.y, original.point.y, 0.5))
+
+        view.setZoom(3)
+        let smaller = view.readingPosition()
+        Swag.require(smaller.pageIndex == original.pageIndex and smaller.zoom == 3)
+        Swag.require(Math.isEqualEpsilon(smaller.point.x, original.point.x, 0.5))
+        Swag.require(Math.isEqualEpsilon(smaller.point.y, original.point.y, 0.5))
+    }
 }
 
 // The reading progress runs from the top of the column to the moment its end is on screen, and

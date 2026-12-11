@@ -8999,6 +8999,43 @@ SWC_TEST_BEGIN(InstCombine_SelectOnFloatEquality_StartsFromChosenValue)
 }
 SWC_TEST_END()
 
+// The absolute value can replace the mask arithmetic only when both of the
+// mask's readers belong to the sequence.
+SWC_TEST_BEGIN(InstCombine_AbsoluteValueSignMask_KeepsOtherReaders)
+{
+    constexpr MicroReg base   = MicroReg::intReg(8);
+    constexpr MicroReg source = MicroReg::virtualIntReg(1);
+    constexpr MicroReg result = MicroReg::virtualIntReg(2);
+    constexpr MicroReg mask   = MicroReg::virtualIntReg(3);
+
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool keepMask : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            builder.emitLoadRegMem(source, base, 0, bits);
+            builder.emitLoadRegReg(result, source, bits);
+            builder.emitLoadRegReg(mask, source, bits);
+            builder.emitOpBinaryRegImm(mask, ApInt(getNumBits(bits) - 1, 64), MicroOp::ShiftArithmeticRight, bits);
+            builder.emitOpBinaryRegReg(result, mask, MicroOp::Xor, bits);
+            builder.emitOpBinaryRegReg(result, mask, MicroOp::Subtract, bits);
+            builder.emitLoadMemReg(base, 8, result, bits);
+            if (keepMask)
+                builder.emitLoadMemReg(base, 16, mask, bits);
+            builder.emitRet();
+
+            SWC_RESULT(runInstCombinePass(builder));
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != (keepMask ? 0u : 1u))
+                return Result::Error;
+            if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::OpBinaryRegImm) != (keepMask ? 1u : 0u))
+                return Result::Error;
+        }
+    }
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_END_NAMESPACE();
 
 #endif

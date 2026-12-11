@@ -120,6 +120,7 @@ void JITMemoryManager::allocateWithCodeSize(JITMemory& outExecutableMemory, cons
     outExecutableMemory.size_                 = codeSize;
     outExecutableMemory.allocationSize_       = requestSizeAlign;
     outExecutableMemory.unwindInfoOffset_     = 0;
+    outExecutableMemory.unwindBeginOffset_    = 0;
     outExecutableMemory.unwindInfoSize_       = 0;
     outExecutableMemory.constantIslandOffset_ = 0;
     outExecutableMemory.constantIslandSize_   = 0;
@@ -130,7 +131,7 @@ void JITMemoryManager::allocate(JITMemory& outExecutableMemory, uint32_t size)
     allocateWithCodeSize(outExecutableMemory, size, size);
 }
 
-void JITMemoryManager::copyUnwindInfo(JITMemory& executableMemory, const std::span<const std::byte> bytes)
+void JITMemoryManager::copyUnwindInfo(JITMemory& executableMemory, const std::span<const std::byte> bytes, const uint32_t unwindBeginOffset)
 {
     SWC_ASSERT(!executableMemory.empty() && !executableMemory.hostRuntimeFunction_);
     SWC_ASSERT(executableMemory.size_ <= executableMemory.allocationSize_);
@@ -139,14 +140,17 @@ void JITMemoryManager::copyUnwindInfo(JITMemory& executableMemory, const std::sp
     SWC_ASSERT(offset <= executableMemory.allocationSize_ && bytes.size() <= executableMemory.allocationSize_ - offset);
     if (bytes.empty())
     {
-        executableMemory.unwindInfoOffset_ = 0;
-        executableMemory.unwindInfoSize_   = 0;
+        executableMemory.unwindInfoOffset_  = 0;
+        executableMemory.unwindBeginOffset_ = 0;
+        executableMemory.unwindInfoSize_    = 0;
         return;
     }
+    SWC_ASSERT(unwindBeginOffset < executableMemory.size_);
     auto* destination = static_cast<std::byte*>(executableMemory.ptr_) + offset;
     std::memcpy(destination, bytes.data(), bytes.size());
-    executableMemory.unwindInfoOffset_ = offset;
-    executableMemory.unwindInfoSize_   = static_cast<uint32_t>(bytes.size());
+    executableMemory.unwindInfoOffset_  = offset;
+    executableMemory.unwindBeginOffset_ = unwindBeginOffset;
+    executableMemory.unwindInfoSize_    = static_cast<uint32_t>(bytes.size());
 }
 
 void JITMemoryManager::registerUnwindInfo(JITMemory& executableMemory)

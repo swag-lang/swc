@@ -16,7 +16,8 @@ struct CodeGenNodePayload : CodeGenLoweringPayload
     };
 
     MicroReg      reg;
-    SourceCodeRef sourceCodeRef = SourceCodeRef::invalid();
+    SourceCodeRef sourceCodeRef   = SourceCodeRef::invalid();
+    uint32_t      debugInlineSite = 0;
     // Borrowed from the semantic owner until deferred value materialization completes.
     const WarningPolicy* sourceWarningPolicy = nullptr;
     TypeRef              typeRef             = TypeRef::invalid();

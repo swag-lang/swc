@@ -12,20 +12,15 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.image.008 — Render SVG radial focal points
+### std.pixel.image.008 — Render nonconcentric SVG focal circles
 
-- Evidence: centered radial gradients are sampled in their affine gradient space on CPU and
-  OpenGL, including elliptical object bounds and non-uniform `gradientTransform`.
-  Radial paints still use one center even when the SVG declares distinct `fx` and `fy`.
-- Evidence: on Mozilla's unmodified 512 × 512 Firefox about-logo, the number of fully opaque
-  Inkscape 1.4 reference pixels differing by more than 16 sRGB levels in any channel fell
-  from 68,927 to 1,636 out of 161,333. The globe, orange sweep and right-hand flame use
-  centered radial gradients with non-uniform transforms.
-  [Mozilla Firefox about logo](https://github.com/mozilla/gecko-dev/blob/5836a062726f715fda621338a17b51aff30d0a8c/browser/branding/official/content/about-logo.svg)
-- Next: resolve distinct focus and center in gradient space and implement the two-point conical
-  equation in both samplers.
-- Done when: focal and focal-radius fixtures match browser rendering and CPU/OpenGL parity
-  covers inside, edge and out-of-circle focal points.
+- Evidence: SVG samples offset focal points with zero `fr` and interpolates concentric radial
+  gradients with two radii. A gradient that combines an offset focus with a positive `fr` uses
+  the concentric path. [SVG 2 radial gradients](https://www.w3.org/TR/SVG2/pservers.html#RadialGradients)
+- Next: use both circle centers and both radii to select the covering root, then apply spread
+  and preserve transparency where the gradient cone has no coverage.
+- Done when: nonconcentric focal-radius fixtures match browser rendering on CPU and OpenGL,
+  including nested and intersecting circles, transparent regions, and pad, reflect, and repeat.
 - Related: std.pixel.image.010, std.pixel.001
 
 ### std.pixel.image.010 — Render SVG alpha and luminance masks

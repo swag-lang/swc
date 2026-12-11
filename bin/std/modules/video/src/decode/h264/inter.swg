@@ -695,20 +695,26 @@ func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, 
     let base        = plane == 0 ? reference.cb.storage() : reference.cr.storage()
 
     // The right bound uses the sixteen-byte span of the packed row loads whatever the
-    // block width, so the narrow blends may read wide. As for luma, the window is declared
-    // only where it is used.
+    // block width, so the narrow blends may read wide.
     if x < -FramePadding or
        y < -FramePadding or
        x + 17 > planeWidth + FramePadding or
        y + height + 1 > planeHeight + FramePadding
     {
-        var window: [9 * 19] u8
-        copyClamped(window.buffer, 9, base, reference.strideChroma, x, y, width + 1, height + 1, planeWidth, planeHeight)
-        interpolateChroma(dst, dstStride, window.buffer, 9, fracX, fracY, width, height)
+        interpolateChromaClamped(dst, dstStride, base, reference.strideChroma, x, y, fracX, fracY, width, height, planeWidth, planeHeight)
         return
     }
 
     interpolateChroma(dst, dstStride, base + cast(u64, (y + FramePadding)) * reference.strideChroma + cast(u64, (x + FramePadding)), reference.strideChroma, fracX, fracY, width, height)
+}
+
+// Builds the padded source window only for vectors that reach past the frame padding.
+#[Swag.NoInline]
+private func interpolateChromaClamped(dst: [*] u8, dstStride: u64, base: [*] u8, srcStride: u64, x, y, fracX, fracY, width, height, planeWidth, planeHeight: s32)
+{
+    var window: [9 * 19] u8
+    copyClamped(window.buffer, 9, base, srcStride, x, y, width + 1, height + 1, planeWidth, planeHeight)
+    interpolateChroma(dst, dstStride, window.buffer, 9, fracX, fracY, width, height)
 }
 
 // Motion-compensates the same chroma block of both planes, `dstB` from Cb and `dstR` from Cr.

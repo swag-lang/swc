@@ -1,0 +1,17 @@
+ui_Structure    Structure TOML
+ui_Preparing    Lecture du TOML…
+ui_Empty        Aucune table ni clé.
+ui_Path         Chemin TOML
+ui_CopyPath     Copier le chemin TOML
+ui_CopyValue    Copier la valeur TOML
+ui_Table        Table
+ui_Text         Chaîne
+ui_Boolean      Booléen
+ui_Integer      Entier
+ui_Float        Flottant
+ui_Array        Tableau
+ui_InlineTable  Table en ligne
+ui_Unsupported  La structure est indisponible pour cette syntaxe TOML. Le source reste accessible dans Code.
+ui_ByteLimit    La structure TOML accepte les fichiers de 1 Mio au maximum. Le source reste accessible dans Code.
+ui_EntryLimit   Ce fichier dépasse les limites de la structure TOML. Le source reste accessible dans Code.
+ui_Incomplete   Scope n’a pas pu lire le fichier TOML en entier.

@@ -74,7 +74,7 @@ namespace
 
 void X64UnwindWindows::buildInfo(ByteArray& outUnwindInfo, const uint32_t codeSize) const
 {
-    SWC_ASSERT(codeSize != 0);
+    SWC_ASSERT(codeSize > unwindBeginOffset_);
 
     SWC_UNUSED(codeSize);
     outUnwindInfo.clear();
@@ -162,6 +162,13 @@ void X64UnwindWindows::buildInfo(ByteArray& outUnwindInfo, const uint32_t codeSi
     SWC_ASSERT(cursor == outBytes + 4 + unwindSlotCount * sizeof(uint16_t));
 }
 
+void X64UnwindWindows::beginRange(const uint32_t offset)
+{
+    SWC_ASSERT(unwindOps_.empty() && unwindBeginOffset_ == 0);
+    unwindBeginOffset_  = offset;
+    unwindPrologClosed_ = false;
+}
+
 void X64UnwindWindows::onInstructionEncoded(const MicroInstr& inst, const MicroInstrOperand* ops, const uint32_t codeStartOffset, const uint32_t codeEndOffset)
 {
     if (codeEndOffset <= codeStartOffset)
@@ -170,28 +177,30 @@ void X64UnwindWindows::onInstructionEncoded(const MicroInstr& inst, const MicroI
     if (unwindPrologClosed_)
         return;
 
-    if (!canTrackInstruction(codeEndOffset))
+    SWC_ASSERT(codeStartOffset >= unwindBeginOffset_);
+    const uint32_t endInRange = codeEndOffset - unwindBeginOffset_;
+    if (!canTrackInstruction(endInRange))
         return;
 
-    SWC_ASSERT(unwindOps_.empty() || codeStartOffset >= unwindOps_.back().codeOffset);
+    SWC_ASSERT(unwindOps_.empty() || codeStartOffset - unwindBeginOffset_ >= unwindOps_.back().codeOffset);
     bool didTrack = false;
     switch (inst.op)
     {
         case MicroInstrOpcode::Push:
-            didTrack = tryTrackPush(ops, codeEndOffset);
+            didTrack = tryTrackPush(ops, endInRange);
             break;
 
         case MicroInstrOpcode::LoadRegReg:
         case MicroInstrOpcode::LoadAddrRegMem:
-            didTrack = tryTrackSetFramePointer(inst, ops, codeEndOffset);
+            didTrack = tryTrackSetFramePointer(inst, ops, endInRange);
             break;
 
         case MicroInstrOpcode::OpBinaryRegImm:
-            didTrack = tryTrackAllocateStack(ops, codeEndOffset);
+            didTrack = tryTrackAllocateStack(ops, endInRange);
             break;
 
         case MicroInstrOpcode::LoadMemReg:
-            didTrack = tryTrackSaveXmm128(ops, codeEndOffset);
+            didTrack = tryTrackSaveXmm128(ops, endInRange);
             break;
 
         default:
@@ -201,7 +210,7 @@ void X64UnwindWindows::onInstructionEncoded(const MicroInstr& inst, const MicroI
 
     if (didTrack)
     {
-        unwindPrologSize_ = static_cast<uint8_t>(codeEndOffset);
+        unwindPrologSize_ = static_cast<uint8_t>(endInRange);
         return;
     }
 

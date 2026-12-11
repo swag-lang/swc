@@ -750,10 +750,131 @@ private impl GenericLexer
     }
 }
 
+// Remaining hunk lines fit in the two 15-bit fields of the lexer state.
+const PatchRangeLimit = 0x7FFF_u32
+const PatchMetadata   = ["index ", "old mode ", "new mode ", "new file mode ", "deleted file mode ",
+                         "similarity index ", "dissimilarity index ", "rename from ", "rename to ", "copy from ", "copy to ",
+                         "Binary files ", "GIT binary patch"]
+
+struct PatchRange
+{
+    next:  u64
+    count: u32
+}
+
+func patchRange(line: *RichEditLine, start: u64)->PatchRange
+{
+    var at = start
+    while runeAt(line, at) >= '0' and runeAt(line, at) <= '9'
+    {
+        at += 1
+    }
+
+    if at == start
+    {
+        return {}
+    }
+
+    if runeAt(line, at) != ','
+    {
+        return {at, 1}
+    }
+
+    at += 1
+    let first = at
+    var count = 0_u32
+    while runeAt(line, at) >= '0' and runeAt(line, at) <= '9'
+    {
+        count = Math.min(count * 10 + cast(u32, runeAt(line, at) - '0'), PatchRangeLimit)
+        at += 1
+    }
+
+    return at == first ? PatchRange{} : PatchRange{at, count}
+}
+
+// Colors a unified patch in place, keeping patch line numbers and source text intact.
+func paintPatchLine(line: *RichEditLine, previous: s32)->s32
+{
+    var oldLines = cast(u32, previous) >> 15
+    var newLines = cast(u32, previous) & PatchRangeLimit
+    var style = Style.Default
+    let mark  = runeAt(line, 0)
+    if matches(line, 0, "@@ -")
+    {
+        let oldRange = patchRange(line, 4)
+        if oldRange.next and matches(line, oldRange.next, " +")
+        {
+            let newRange = patchRange(line, oldRange.next + 2)
+            let suffix   = runeAt(line, newRange.next + 3)
+            if newRange.next and matches(line, newRange.next, " @@") and (suffix == 0 or suffix == ' ')
+            {
+                style    = .PatchHunk
+                oldLines = oldRange.count
+                newLines = newRange.count
+            }
+        }
+
+        if style == .Default
+        {
+            oldLines = 0
+            newLines = 0
+        }
+    }
+    else if matches(line, 0, "\\ No newline at end of file")
+    {
+        style = .Comment
+    }
+    else if (mark == '-' and oldLines) or (mark == '+' and newLines) or (mark == ' ' and oldLines and newLines)
+    {
+        if mark != '+'
+        {
+            oldLines -= 1
+        }
+
+        if mark != '-'
+        {
+            newLines -= 1
+        }
+
+        style = mark == '-' ? .PatchRemoved : mark == '+' ? .PatchAdded : .Default
+    }
+    else
+    {
+        oldLines = 0
+        newLines = 0
+        if matches(line, 0, "diff --git ") or matches(line, 0, "diff --no-index ") or
+           matches(line, 0, "--- ") or matches(line, 0, "+++ ")
+        {
+            style = .PatchFile
+        }
+        else if mark == '+' or mark == '-'
+        {
+            // A paged window can start mid-hunk, before a range is available.
+            style = mark == '+' ? .PatchAdded : .PatchRemoved
+        }
+        else
+        {
+            for prefix in PatchMetadata where matches(line, 0, prefix)
+            {
+                style = .Comment
+                break
+            }
+        }
+    }
+
+    paint(line, 0, line.length(), style)
+    return cast(s32, (oldLines << 15) | newLines)
+}
+
 internal impl GenericLexer
 {
     mtd computeLine(line: *RichEditLine, previous: s32)->s32
     {
+        if .language == .Diff
+        {
+            return paintPatchLine(line, previous)
+        }
+
         paint(line, 0, line.length(), .Default)
         let bits  = cast(u32, previous)
         var state = LineState{cast(State, cast(s32, bits & 0xFF)), bits >> 8}

@@ -83,7 +83,7 @@ impl ArchiveExtraction
                 try Directory.create(operation.target, recurse: true)
                 for ref member in operation.members
                 {
-                    if member.isSymbolicLink
+                    if member.isLink()
                     {
                         operation.linksSkipped += 1
                         continue

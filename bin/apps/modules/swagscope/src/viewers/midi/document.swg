@@ -40,6 +40,7 @@ struct Tempo
 {
     tick: u64
     microsPerQuarter: u32
+    elapsedSeconds:   f64 = -1     // Time on a shared score axis, absent for independent format-2 sequences.
 }
 
 // A meter change, such as 3/4, from `tick` on.
@@ -499,23 +500,27 @@ private func parseTrack(document: *Document, bytes: [..] const u8, trackIndex: u
     document.tracks.add(#move track)
 }
 
-// Converts `durationTicks` into seconds, from the SMPTE frame rate or by walking the tempo map from
-// the default of 120 beats per minute.
+// Times the score and its tempo marks from the SMPTE clock or by walking the tempo map from
+// the default of 120 beats per minute. Format 2 has no shared elapsed-time axis for its marks.
 private func computeDuration(document: *Document)
 {
-    if not document.durationTicks
-    {
-        return
-    }
-
+    let shared = document.format != 2
     if document.division & 0x8000
     {
         let encoded = cast(u8, document.division >> 8)
-        let frames  = encoded == 0xE3 ? 29.97 : cast(f64, 256_u32 - encoded)
+        let frames  = encoded == 0xE3 ? 30_000.0 / 1_001.0 : cast(f64, 256_u32 - encoded)
         let ticks   = cast(f64, document.division & 0xFF)
         if frames > 0 and ticks > 0
         {
-            document.durationSeconds = cast(f64, document.durationTicks) / (frames * ticks)
+            let ticksPerSecond = frames * ticks
+            document.durationSeconds = cast(f64, document.durationTicks) / ticksPerSecond
+            if shared
+            {
+                for ref tempo in document.tempos
+                {
+                    tempo.elapsedSeconds = cast(f64, tempo.tick) / ticksPerSecond
+                }
+            }
         }
 
         return
@@ -530,10 +535,15 @@ private func computeDuration(document: *Document)
     document.tempos.sort(func(a, b) => a.tick <=> b.tick)
     var previous: u64
     var micros = 500_000_u64
-    for tempo in document.tempos where tempo.tick <= document.durationTicks
+    for ref tempo in document.tempos where tempo.tick <= document.durationTicks
     {
         document.durationSeconds += cast(f64, tempo.tick - previous) * cast(f64, micros)
                                     / (cast(f64, quarter) * 1_000_000)
+        if shared
+        {
+            tempo.elapsedSeconds = document.durationSeconds
+        }
+
         previous = tempo.tick
         micros   = tempo.microsPerQuarter
     }

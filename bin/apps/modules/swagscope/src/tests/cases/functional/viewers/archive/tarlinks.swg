@@ -1,0 +1,200 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Gui, Viewers
+
+func writeOctal(field: [..] u8, value: u64)
+{
+    var rest = value
+    for index in reversed(field.count)
+    {
+        field[index] = '0'_u8 + cast(u8, rest & 7)
+        rest >>= 3
+    }
+
+    Swag.require(rest == 0)
+}
+
+func writeTarText(header: [..] u8, offset: u64, text: string)
+{
+    for value, index in cast([..] const u8, text)
+    {
+        header[offset + index] = value
+    }
+}
+
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "")
+{
+    Swag.require(name.count <= 100 and target.count <= 100)
+    var header: [512] u8
+    writeTarText(header[0 until header.count], 0, name)
+    writeTarText(header[0 until header.count], 157, target)
+    writeTarText(header[0 until header.count], 257, "ustar")
+    writeTarText(header[0 until header.count], 263, "00")
+    writeOctal(header[100 until 107], kind == '2' ? 0x1FF_u64 : 0x1A4_u64)
+    writeOctal(header[124 until 135], body.count)
+    header[156] = kind
+    for index in 148 until 156
+    {
+        header[index] = ' '
+    }
+
+    var checksum: u64
+    for byte in header
+    {
+        checksum += byte
+    }
+
+    writeOctal(header[148 until 154], checksum)
+    header[154] = 0
+    bytes.add(header[0 until header.count])
+    bytes.add(body)
+    bytes.resize((bytes.count + 511) & ~511_u64)
+}
+
+func paxTarget(target: string)->String
+{
+    let body = Format.toString(" linkpath=%\n", target)
+    var length = body.count + 1
+    while true
+    {
+        let prefix = Format.toString("%", length)
+        let total  = prefix.count + body.count
+        if total == length
+        {
+            var record = prefix
+            record += body
+            return record
+        }
+
+        length = total
+    }
+}
+
+func gzipTar(bytes: [..] const u8)->Array!{u8}
+{
+    var result: #returntype
+    result.add([0x1F_u8, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255])
+    var packed: Array!{u8}
+    var deflater: Compress.Deflate
+    deflater.init(.BestSpeed, flags: .Zero)
+    expect deflater.compress(ref packed, bytes)
+    result.add(packed.toSlice())
+    zipFixtureU32(ref result, Hash.Crc32.compute(bytes))
+    zipFixtureU32(ref result, cast(u32, bytes.count))
+    return result
+}
+
+const Content = "Regular payload after the archive links.\n"
+const Regular = "links/source.txt"
+
+func buildTarLinks(longTarget: string)->Array!{u8}
+{
+    var bytes: #returntype
+    appendTarMember(ref bytes, "pax-global", 'g', paxTarget(Regular))
+    var overrides = paxTarget("earlier.txt")
+    overrides += paxTarget(longTarget)
+    appendTarMember(ref bytes, "pax-local", 'x', overrides)
+    appendTarMember(ref bytes, "links/readme", '2', target: "header.txt")
+    appendTarMember(ref bytes, "links/hard", '1', target: "overridden.txt")
+    appendTarMember(ref bytes, "pax-cleared", 'x', paxTarget(""))
+    appendTarMember(ref bytes, "links/hard-local", '1', target: "source.txt")
+    appendTarMember(ref bytes, Regular, '0', Content)
+    bytes.resize(bytes.count + 1024)
+    return bytes
+}
+
+// Link targets are header metadata in both formats. Neither inspection nor bulk extraction follows them.
+#test
+{
+    var target: String = "archive-description/"
+    for 24
+    {
+        target += "nested/"
+    }
+
+    target += "document.txt"
+    var bytes = buildTarLinks(target)
+    for extension, index in [".tar", ".tar.gz"]
+    {
+        let fileName = Testing.tempFilePath("scope-tar-links-", extension)
+        defer discard catch File.delete(fileName)
+        let data = index ? gzipTar(bytes.toSlice()) : bytes
+        discard expect File.writeAllBytes(fileName, data.toSlice())
+        let archive = expect Archive.Zip.load(fileName)
+        Swag.require(archive.entries.count == 4 and archive.uncompressedSize == Content.count)
+        let sym     = unwrap archive.tryFindEntry("links/readme")
+        let hard    = unwrap archive.tryFindEntry("links/hard")
+        let local   = unwrap archive.tryFindEntry("links/hard-local")
+        let regular = unwrap archive.tryFindEntry(Regular)
+        Swag.require(sym.linkKind == .Symbolic and hard.linkKind == .Hard and local.linkKind == .Hard and not regular.isLink())
+        Swag.require(not sym.isDirectory and not hard.isDirectory and sym.uncompressedSize == 0 and hard.uncompressedSize == 0)
+        Swag.require(sym.isGzip == (index != 0))
+        Swag.require(Archive.memberPermissions(sym) == "lrwxrwxrwx" and Archive.memberPermissions(hard) == "hrw-r--r--")
+        var range = Archive.MemberRange{offset: 10, length: 10, known: true}
+        Swag.require((expect Archive.Zip.loadLinkTarget("unopened", sym, ref range)) == target and not range.known)
+        Swag.require((expect Archive.Zip.loadLinkTarget("unopened", hard)) == Regular)
+        Swag.require((expect Archive.Zip.loadLinkTarget("unopened", local)) == "source.txt")
+        let plain = expect Archive.Zip.loadEntry(fileName, regular, ref range)
+        Swag.require(cast(string, plain.toSlice()) == Content and range.known == (index == 0))
+        var readError: Swag.Error
+        discard catch Archive.Zip.loadEntry(fileName, sym) into readError
+        Swag.require(readError.value() is Errors.UnsupportedFormatError)
+    }
+
+    let fileName = Testing.tempFilePath("scope-tar-link-view-", ".tar.gz")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, gzipTar(bytes.toSlice()).toSlice())
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(fileName)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.activate(0)
+    completeExplorer(ref host, explorer)
+    for ref entry, index in explorer.entries where entry.name == "hard"
+    {
+        explorer.activate(index)
+    }
+
+    completeInformation(ref host, window)
+    let sheet = window.infoSheet.text()
+    Swag.require(window.infoSheet.isLocallyVisible() and Utf8.contains(sheet, Archive.texts().ui_HardLink) and Utf8.contains(sheet, Regular))
+    Swag.require(explorer.temporaryFiles.isEmpty() and window.currentFile.isEmpty())
+
+    let output = Testing.tempFilePath("scope-tar-links-output-", "")
+    defer discard catch Directory.delete(output, recurse: true)
+    explorer.extractTo(output, all: true)
+    explorer.extraction.task.wait()
+    host.pump()
+    Swag.require(explorer.extraction.linksSkipped == 3 and explorer.extraction.written == 1 and explorer.extraction.error.isEmpty())
+    Swag.require((expect File.readAllText(Path.combine(output, Regular))) == Content)
+    Swag.require(not File.exists(Path.combine(output, "links/hard")) and not File.exists(Path.combine(output, "links/readme")))
+}
+
+// Oversized metadata and a missing second end record cannot produce a partial archive listing.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-bounded-tar-links-", ".tar")
+    defer discard catch File.delete(fileName)
+    var longTarget: String
+    for 32 * 1024 + 1
+    {
+        longTarget += 'x'
+    }
+
+    var bytes = buildTarLinks(longTarget)
+    discard expect File.writeAllBytes(fileName, bytes.toSlice())
+    var oversized: Swag.Error
+    discard catch Archive.Zip.load(fileName) into oversized
+    Swag.require(oversized.value() is Errors.UnsupportedFormatError)
+
+    bytes = buildTarLinks("metadata.txt")
+    bytes.resize(bytes.count - 512)
+    discard expect File.writeAllBytes(fileName, bytes.toSlice())
+    var truncated: Swag.Error
+    discard catch Archive.Zip.load(fileName) into truncated
+    Swag.require(truncated.value() is Errors.InvalidFormatError)
+}

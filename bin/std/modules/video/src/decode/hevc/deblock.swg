@@ -95,10 +95,10 @@ const EdgePredictionTop  = 8_u8
 
 // The chroma threshold is shared by both edge directions.
 #[Swag.Inline]
-private func chromaDeblockTc(sps: *const Sps, pps: *const Pps, slice: *const SliceDeblock, qpP, qpQ: s32, component, bitDepth: u32)->s32
+private func chromaDeblockTc(sps: *const Sps, pps: *const Pps, slice: *const SliceDeblock, averageQp: s32, component, bitDepth: u32)->s32
 {
     let offset  = component == 1 ? pps.cbQpOffset : pps.crQpOffset
-    let average = ((qpP + qpQ + 1) >> 1) + offset
+    let average = averageQp + offset
 
     var chromaQp = average
     if sps.chromaArrayType == 1
@@ -292,10 +292,11 @@ impl Decoder
             return
         }
 
-        let qpP   = cast(s32, .qpY[.blockIndex(xP, yP)])
-        let qpQ   = cast(s32, .qpY[index])
-        let slice = ref .sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
-        .filterLumaEdge(x, y, vertical, strength, qpP, qpQ, slice)
+        let qpP       = cast(s32, .qpY[.blockIndex(xP, yP)])
+        let qpQ       = cast(s32, .qpY[index])
+        let averageQp = (qpP + qpQ + 1) >> 1
+        let slice     = ref .sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
+        .filterLumaEdge(x, y, vertical, strength, averageQp, slice)
 
         // Chroma edges are eight samples apart in the chroma grid and require an
         // intra block on one side.
@@ -305,16 +306,16 @@ impl Decoder
             {
                 if (cast(u32, x) & (8 * sps.subWidthC - 1)) == 0
                 {
-                    .filterChromaEdgeVertical(x, y, qpP, qpQ, 1, slice)
-                    .filterChromaEdgeVertical(x, y, qpP, qpQ, 2, slice)
+                    .filterChromaEdgeVertical(x, y, averageQp, 1, slice)
+                    .filterChromaEdgeVertical(x, y, averageQp, 2, slice)
                 }
             }
             else
             {
                 if (cast(u32, y) & (8 * sps.subHeightC - 1)) == 0
                 {
-                    .filterChromaEdgeHorizontal(x, y, qpP, qpQ, 1, slice)
-                    .filterChromaEdgeHorizontal(x, y, qpP, qpQ, 2, slice)
+                    .filterChromaEdgeHorizontal(x, y, averageQp, 1, slice)
+                    .filterChromaEdgeHorizontal(x, y, averageQp, 2, slice)
                 }
             }
         }
@@ -442,7 +443,7 @@ impl Decoder
     // The segment is addressed by two steps rather than by a coordinate pair: one that walks the
     // four lines of the edge and one that crosses it. Both directions then read and write through
     // the same offsets, and the whole filter costs no address arithmetic beyond an index.
-    private mtd filterLumaEdge(x, y: s32, vertical: bool, strength: u32, qpP, qpQ: s32, slice: *const SliceDeblock)
+    private mtd filterLumaEdge(x, y: s32, vertical: bool, strength: u32, averageQp: s32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {
@@ -454,10 +455,9 @@ impl Decoder
         let bitDepth = sps.bitDepthLuma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let average = (qpP + qpQ + 1) >> 1
-        let betaQ   = Math.clamp(average + (cast(s32, slice.betaOffsetDiv2) << 1), 0, 51)
+        let betaQ   = Math.clamp(averageQp + (cast(s32, slice.betaOffsetDiv2) << 1), 0, 51)
         let beta    = cast(s32, DeblockBeta[betaQ]) * (1 << (bitDepth - 8))
-        let tcQ     = Math.clamp(average + 2 * (cast(s32, strength) - 1) + (cast(s32, slice.tcOffsetDiv2) << 1), 0, 53)
+        let tcQ     = Math.clamp(averageQp + 2 * (cast(s32, strength) - 1) + (cast(s32, slice.tcOffsetDiv2) << 1), 0, 53)
         let tc      = cast(s32, DeblockTc[tcQ]) * (1 << (bitDepth - 8))
         if not beta
         {
@@ -476,20 +476,16 @@ impl Decoder
         let p0a = cast(s32, a[-crossStep])
         let p1a = cast(s32, a[-2 * crossStep])
         let p2a = cast(s32, a[-3 * crossStep])
-        let p3a = cast(s32, a[-4 * crossStep])
         let q0a = cast(s32, a[0])
         let q1a = cast(s32, a[crossStep])
         let q2a = cast(s32, a[2 * crossStep])
-        let q3a = cast(s32, a[3 * crossStep])
 
         let p0d = cast(s32, d[-crossStep])
         let p1d = cast(s32, d[-2 * crossStep])
         let p2d = cast(s32, d[-3 * crossStep])
-        let p3d = cast(s32, d[-4 * crossStep])
         let q0d = cast(s32, d[0])
         let q1d = cast(s32, d[crossStep])
         let q2d = cast(s32, d[2 * crossStep])
-        let q3d = cast(s32, d[3 * crossStep])
 
         let dp0  = Math.abs(p2a - 2 * p1a + p0a)
         let dp3  = Math.abs(p2d - 2 * p1d + p0d)
@@ -505,9 +501,8 @@ impl Decoder
             return
         }
 
-        let strong0 = .strongFilterDecision(2 * dpq0, beta, tc, p3a, p0a, q0a, q3a)
-        let strong3 = .strongFilterDecision(2 * dpq3, beta, tc, p3d, p0d, q0d, q3d)
-        let strong  = strong0 and strong3
+        let strong  = .strongFilterDecision(a, crossStep, 2 * dpq0, beta, tc, p0a, q0a) and
+                      .strongFilterDecision(d, crossStep, 2 * dpq3, beta, tc, p0d, q0d)
         let filterP = dp < ((beta + (beta >> 1)) >> 3)
         let filterQ = dq < ((beta + (beta >> 1)) >> 3)
 
@@ -637,13 +632,16 @@ impl Decoder
     }
 
     // Decides whether one line of an edge takes the wide filter, clause 8.7.2.5.6.
-    private mtd const strongFilterDecision(dpq, beta, tc, p3, p0, q0, q3: s32)->bool
+    #[Swag.Inline]
+    private mtd const strongFilterDecision(line: [*] const u16, crossStep: s64, dpq, beta, tc, p0, q0: s32)->bool
     {
         if dpq >= (beta >> 2)
         {
             return false
         }
 
+        let p3 = cast(s32, line[-4 * crossStep])
+        let q3 = cast(s32, line[3 * crossStep])
         if Math.abs(p3 - p0) + Math.abs(q0 - q3) >= (beta >> 3)
         {
             return false
@@ -653,7 +651,7 @@ impl Decoder
     }
 
     // Filters the rows of one vertical chroma edge, clause 8.7.2.5.5.
-    private mtd filterChromaEdgeVertical(x, y: s32, qpP, qpQ: s32, component: u32, slice: *const SliceDeblock)
+    private mtd filterChromaEdgeVertical(x, y, averageQp: s32, component: u32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {
@@ -666,7 +664,7 @@ impl Decoder
         let bitDepth = sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let tc = chromaDeblockTc(sps, pps, slice, qpP, qpQ, component, bitDepth)
+        let tc = chromaDeblockTc(sps, pps, slice, averageQp, component, bitDepth)
         if not tc
         {
             return
@@ -686,7 +684,7 @@ impl Decoder
     }
 
     // Filters the columns of one horizontal chroma edge.
-    private mtd filterChromaEdgeHorizontal(x, y: s32, qpP, qpQ: s32, component: u32, slice: *const SliceDeblock)
+    private mtd filterChromaEdgeHorizontal(x, y, averageQp: s32, component: u32, slice: *const SliceDeblock)
     {
         if slice.disabled
         {
@@ -699,7 +697,7 @@ impl Decoder
         let bitDepth = sps.bitDepthChroma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let tc = chromaDeblockTc(sps, pps, slice, qpP, qpQ, component, bitDepth)
+        let tc = chromaDeblockTc(sps, pps, slice, averageQp, component, bitDepth)
         if not tc
         {
             return

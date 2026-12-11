@@ -321,6 +321,7 @@ namespace
         uint32_t                              primaryFileIndex = std::numeric_limits<uint32_t>::max();
         std::vector<uint32_t>                 fileIndices;
         std::vector<const LinkDebugFunction*> functions;
+        std::map<uint32_t, CodeViewInlineLocation> inlineeDefinitions;
         Bytes                                 stream;
         uint32_t                              symByteSize    = 0;
         uint32_t                              c13ByteSize    = 0;
@@ -661,6 +662,13 @@ void PdbWriter::build(ByteArray&                         outBytes,
         for (const LinkDebugLineBlock& block : fn.lineBlocks)
             if (block.fileIndex < debugInfo.files.size())
                 addFileToModule(module, block.fileIndex);
+        for (const CodeViewInlineSite& site : fn.inlineSites)
+        {
+            module.inlineeDefinitions.try_emplace(site.inlinee, site.declaration);
+            addFileToModule(module, site.declaration.fileIndex);
+            for (const CodeViewInlineRange& range : site.ranges)
+                addFileToModule(module, range.location.fileIndex);
+        }
     }
 
     uint16_t textSegment = 1;
@@ -730,6 +738,21 @@ void PdbWriter::build(ByteArray&                         outBytes,
         PdbModuleBuild& module = modules[i];
         module.streamIndex     = static_cast<uint16_t>(moduleStreamStart + i);
 
+        Bytes       chksmContent;
+        std::vector chksmEntryOffset(debugInfo.files.size(), std::numeric_limits<uint32_t>::max());
+        for (const uint32_t fileIndex : module.fileIndices)
+        {
+            const LinkDebugFile& file   = debugInfo.files[fileIndex];
+            chksmEntryOffset[fileIndex] = static_cast<uint32_t>(chksmContent.size());
+            chksmContent.appendLe32(fileNameOffsets[fileIndex]);
+            chksmContent.pushBack(static_cast<std::byte>(file.checksum.size()));
+            chksmContent.pushBack(static_cast<std::byte>(file.checksumKind));
+            for (const uint8_t b : file.checksum)
+                chksmContent.pushBack(static_cast<std::byte>(b));
+            chksmContent.align(4);
+        }
+
+        const CodeViewRecords::InlineSymbolWriter inlineSymbols{.checksumOffsets = chksmEntryOffset, .symbolStreamBase = symBase};
         Bytes moduleSymbols;
         {
             Bytes payload;
@@ -817,6 +840,7 @@ void PdbWriter::build(ByteArray&                         outBytes,
                 appendSymbol(moduleSymbols, CodeViewRecords::K_S_REGREL32, lp);
             }
 
+            inlineSymbols.append(moduleSymbols, fn->inlineSites, procOffset);
             const uint32_t endOffset = appendSymbol(moduleSymbols, CodeViewRecords::K_S_END, {});
             moduleSymbols.writeLe32(endFieldOffset, symBase + endOffset);
         }
@@ -829,20 +853,6 @@ void PdbWriter::build(ByteArray&                         outBytes,
         }
 
         Bytes       c13;
-        Bytes       chksmContent;
-        std::vector chksmEntryOffset(debugInfo.files.size(), std::numeric_limits<uint32_t>::max());
-        for (const uint32_t fileIndex : module.fileIndices)
-        {
-            const LinkDebugFile& file   = debugInfo.files[fileIndex];
-            chksmEntryOffset[fileIndex] = static_cast<uint32_t>(chksmContent.size());
-            chksmContent.appendLe32(fileNameOffsets[fileIndex]);
-            chksmContent.pushBack(static_cast<std::byte>(file.checksum.size()));
-            chksmContent.pushBack(static_cast<std::byte>(file.checksumKind));
-            for (const uint8_t b : file.checksum)
-                chksmContent.pushBack(static_cast<std::byte>(b));
-            chksmContent.align(4);
-        }
-
         for (const LinkDebugFunction* fn : module.functions)
         {
             if (fn->lineBlocks.empty())
@@ -876,6 +886,8 @@ void PdbWriter::build(ByteArray&                         outBytes,
             c13.append(content);
             c13.align(4);
         }
+
+        CodeViewRecords::appendInlineeLines(c13, module.inlineeDefinitions, chksmEntryOffset);
 
         if (!chksmContent.empty())
         {

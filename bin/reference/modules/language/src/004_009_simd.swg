@@ -104,10 +104,11 @@ connect the two widths without going through memory.
 The arithmetic, bitwise and shift operators compute per lane, and a scalar
 operand broadcasts over the other side's lanes. Lane arithmetic always wraps:
 a vector is machine data, and no overflow guard applies. Signed and unsigned
-16-bit lanes support '/' and '%' with a nonzero integer scalar of the lane
-type. The scalar can be computed at runtime. Division truncates toward zero
-and a nonzero signed remainder has the dividend's sign. For 's16', 'Min / -1' wraps to 'Min' and
-'Min % -1' gives zero. The same divisor rule applies to '/=' and '%='. Integer multiply and shifts without
+16- and 32-bit lanes support '/' and '%' with a nonzero integer scalar that
+fits the lane type. The scalar can be computed at runtime. Division truncates
+toward zero, and a nonzero signed remainder has the dividend's sign. For signed
+lanes, 'Min / -1' wraps to 'Min' and 'Min % -1' gives zero. The same divisor rule
+applies to '/=' and '%='. Integer multiply and shifts without
 a direct packed instruction use register-only portable lowerings. Unary '+' is
 the identity for every vector shape.
 */
@@ -147,6 +148,10 @@ the identity for every vector shape.
     let signedQuotient  = cast([8] s16, signedWords / -255_s16)
     let signedRemainder = cast([8] s16, signedWords % -255_s16)
     Swag.require(signedQuotient[0] == 2 and signedRemainder[7] == -1)
+
+    let dwords = cast(#simd [4] u32, [0, 7, 8, 0xFFFF_FFFF])
+    Swag.require(cast([4] u32, dwords / 7_u32) == [0, 1, 1, 613_566_756])
+    Swag.require(cast([4] u32, dwords % 7_u32) == [0, 0, 1, 3])
 
     // Lanes wrap by definition.
     let big  = Swag.vecSplat(2_147_483_647_s32)

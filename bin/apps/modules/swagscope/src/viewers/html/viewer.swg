@@ -59,12 +59,20 @@ struct Panel
         zoomLabel: *IconButton
     }
 
+    fileName:    String
+    fileVersion: File.Version
     zoomPercent: u32 = 100
     outline:     maybe *DocumentOutline
     services:    Viewer.HostServices
     shownFacts:  HtmlDocumentFacts     // What the information sheet was last told of the page's head.
     factsFinal:  bool     // Whether `shownFacts` was read from a page that had finished loading.
     canvasColor: Color
+}
+
+impl Panel
+{
+    // Local links can replace the displayed source without changing the host's opened file.
+    mtd const displaysSourceFile()->bool => Path.equals(.fileName, .view.sourceFileName())
 }
 
 // The fallback reading measure for a page without its own CSS width.
@@ -205,11 +213,12 @@ func createViewer(host: Viewer.Host)
     with let result = Wnd.create!{Panel}(host.contentParent(), "scope.html")
     {
         .backgroundStyle = .View
+        .fileName        = host.fileName()
     }
 
     // Host air remains separate from authored page margins and responsive CSS.
     let inset = result.themeMetrics().floating_Inset
-    with result.view = HtmlView.createFile(result, host.fileName())
+    with result.view = HtmlView.createFile(result, result.fileName)
     {
         .dockStyle = .Center
         .margin    = {inset, 0, inset, 0}

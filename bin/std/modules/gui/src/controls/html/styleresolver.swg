@@ -12,6 +12,7 @@ struct HtmlCascadeEntry
     key:         u64
     block:       u32
     declaration: u32
+    hoverRule:   u32 = HtmlNoNode
 }
 
 // A style computed for a generated box rather than for an element.
@@ -517,7 +518,15 @@ impl HtmlStyleResolver
                 continue
             }
 
-            if not .sheet.matches(source, element, ref .match)
+            if source.hover and not .sheet.hasHoverVisibility
+            {
+                continue
+            }
+
+            .match.assumeHover = source.hover
+            let matched = .sheet.matches(source, element, ref .match)
+            .match.assumeHover = false
+            if not matched
             {
                 continue
             }
@@ -525,9 +534,15 @@ impl HtmlStyleResolver
             let block = ref .sheet.blocks[source.block]
             for index in block.declarations.count
             {
+                if source.hover and block.declarations[index].property != .Visibility
+                {
+                    continue
+                }
+
                 var entry: HtmlCascadeEntry
                 entry.block       = source.block
                 entry.declaration = cast(u32, index)
+                entry.hoverRule   = source.hover ? rule : HtmlNoNode
                 entry.key         = HtmlStyleResolver.cascadeKey(block.declarations[index].important, source.specificity, source.order, cast(u32, index))
                 .entries.add(entry)
             }
@@ -548,7 +563,7 @@ impl HtmlStyleResolver
 
     // Resolves custom properties first, followed by the font size and direction. The remaining
     // declarations can then apply relative lengths and logical edges in their cascade order.
-    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, inlineBlock: maybe *const HtmlDeclarationBlock, isDocumentRoot = false)->u64
+    private mtd applyEntries(style: *HtmlComputedStyle, context: *HtmlDeclarationContext, element: u32, inlineBlock: maybe *const HtmlDeclarationBlock, isDocumentRoot = false)->u64
     {
         var pushed = 0_u64
         for entry in .entries
@@ -606,6 +621,7 @@ impl HtmlStyleResolver
             let declaration = ref .sheet.blocks[entry.block].declarations[entry.declaration]
             if declaration.property != .FontSize and
                declaration.property != .Direction and
+               declaration.property != .Visibility and
                declaration.property != .Custom
             {
                 .apply(style, context, declaration, .Remaining)
@@ -616,12 +632,14 @@ impl HtmlStyleResolver
         {
             for value in inlineBlock.declarations where value.property != .FontSize and
                                                         value.property != .Direction and
+                                                        value.property != .Visibility and
                                                         value.property != .Custom
             {
                 .apply(style, context, value, .Remaining)
             }
         }
 
+        .applyVisibility(style, element, inlineBlock)
         style.settleCurrentColor()
         return pushed
     }
@@ -658,7 +676,7 @@ impl HtmlStyleResolver
         context.length.viewportWidth  = .viewport.x
         context.length.viewportHeight = .viewport.y
 
-        let pushed = .applyEntries(ref style, ref context, null)
+        let pushed = .applyEntries(ref style, ref context, element, null)
         for pushed
         {
             .customNames.removeBack()
@@ -742,7 +760,7 @@ impl HtmlStyleResolver
 
         .sheet.candidates(.document, element, ref .candidates)
         .collect(element, .None)
-        let pushed = .applyEntries(ref style, ref context, inlineBlock.declarations.isEmpty() ? null : ref inlineBlock, isDocumentRoot)
+        let pushed = .applyEntries(ref style, ref context, element, inlineBlock.declarations.isEmpty() ? null : ref inlineBlock, isDocumentRoot)
 
         // An inline box has no room of its own for vertical margins, so the flow ignores them.
         if style.display == .Inline
@@ -789,7 +807,8 @@ impl HtmlStyleResolver
         .media = sheet.evaluateMedia(state)
 
         .match.prepare(document)
-        .match.mediaOn = .media
+        .match.mediaOn   = .media
+        .match.hoverNode = HtmlNoNode
 
         .customNames.clear()
         .customValues.clear()

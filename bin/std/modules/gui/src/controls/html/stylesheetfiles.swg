@@ -1,0 +1,169 @@
+#global internal
+
+using Core
+
+struct HtmlStyleSource
+{
+    files:     maybe *HtmlStyleFiles
+    directory: string = ""
+    root:      string = ""
+}
+
+struct HtmlStyleFile
+{
+    text:      String
+    directory: String
+    version:   File.Version
+}
+
+// Imported sheets can be repeated after they leave the active chain; CSS source order still
+// matters. A budget shared by the document bounds the depth, open attempts and bytes read.
+struct HtmlStyleFiles
+{
+    active:   Array!{File.Version}
+    attempts: u64
+    bytes:    u64
+}
+
+impl HtmlStyleFiles
+{
+    mtd read(location, directory, root: string)->HtmlStyleFile
+    {
+        const DepthLimit = 8_u64
+        const FileLimit  = 64_u64
+        const SheetBytes = 2 * 1024 * 1024_u64
+        const TotalBytes = 8 * 1024 * 1024_u64
+        if not directory.count or
+           .active.count >= DepthLimit or
+           .attempts >= FileLimit or
+           .bytes >= TotalBytes
+        {
+            return {}
+        }
+
+        // The query and fragment belong to the URL and do not name a local filesystem entry.
+        let query    = Utf8.indexOf(location, '?'_rune)
+        let fragment = Utf8.indexOf(location, '#'_rune)
+        let end      = Math.min(location.count, Math.min(query, fragment))
+        if not end
+        {
+            return {}
+        }
+
+        let fileName = htmlLocalResourcePath(directory, location[until end], root)
+        if fileName.isEmpty()
+        {
+            return {}
+        }
+
+        .attempts += 1
+        var stream = catch File.openReadRegular(fileName.toString()) { return {} }
+        let actual = catch stream.version() { return {} }
+        let size   = actual.size()
+        if not size or size > SheetBytes or size > TotalBytes - .bytes
+        {
+            return {}
+        }
+
+        // Identity checks also catch cycles through dot segments, hard links and symlink aliases.
+        for previous in .active where previous.sameFile(actual)
+        {
+            return {}
+        }
+
+        .bytes += size
+        var bytes: Array!{u8}
+        bytes.resize(size)
+        let read = catch stream.readExact(bytes.toSlice()) { return {} }
+        if not read or not Utf8.isValid(bytes.toSlice())
+        {
+            return {}
+        }
+
+        let skip   = Text.hasBom(bytes.toSlice(), .Utf8) ? Text.bomLength(.Utf8) : 0_u64
+        let parent = Path.directoryName(fileName.toString()) orelse directory
+        return {text: String.from(cast(string, bytes.toSlice()[skip to])), directory: String.from(parent), version: actual}
+    }
+}
+
+struct HtmlImportPrelude
+{
+    location: String
+    media:    string = ""
+}
+
+// Reads a plain CSS import with a quoted string or url(...), followed by an optional media list.
+// Layer and supports clauses stay outside this path until those conditions can be evaluated.
+func htmlImportPrelude(source: string)->HtmlImportPrelude
+{
+    let value = Latin1.trim(source)
+    if not value.count
+    {
+        return {}
+    }
+
+    var result: #returntype
+    let url   = value.count > 4 and Utf8.compare(value[until 4], "url(", .Latin1NoCase) == 0
+    var token = url ? Latin1.trim(value[4 to]) : value
+    if not token.count
+    {
+        return {}
+    }
+
+    if token[0] == '"' or token[0] == '\''
+    {
+        let parsed = htmlScanCssString(token, 0, ref result.location)
+        if not parsed.valid
+        {
+            return {}
+        }
+
+        token = Latin1.trim(token[parsed.next to])
+    }
+    else if url
+    {
+        let end = Utf8.indexOf(token, ')'_rune)
+        if end == Swag.U64.Max
+        {
+            return {}
+        }
+
+        let path = Latin1.trim(token[until end])
+        for byte in path where Latin1.isSpace(byte) or byte == '"' or byte == '\'' or byte == '(' or byte == '\\'
+        {
+            return {}
+        }
+
+        result.location = path
+        token = token[end to]
+    }
+    else
+    {
+        return {}
+    }
+
+    if url
+    {
+        if not token.count or token[0] != ')'
+        {
+            return {}
+        }
+
+        token = Latin1.trim(token[1 to])
+    }
+
+    var keywordEnd = 0_u64
+    while keywordEnd < token.count and Latin1.isLetter(token[keywordEnd])
+    {
+        keywordEnd += 1
+    }
+
+    let keyword = token[until keywordEnd]
+    if Utf8.compare(keyword, "layer", .Latin1NoCase) == 0 or Utf8.compare(keyword, "supports", .Latin1NoCase) == 0
+    {
+        return {}
+    }
+
+    result.media = token
+    return result
+}

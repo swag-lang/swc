@@ -87,6 +87,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   brought the count back to 230.2M. Folding the shared address base removes five guard
   instructions per row (1,159,636 rows), for 224.4M instructions. The scalar tail and the
   18-instruction inner cell are unchanged. Timings on this host did not resolve a difference.
+- Evidence. In a matched Release ELF control at fixed instruction addresses, the
+  dictionary offset stayed in the same integer register through the row latch. Removing
+  its spill pair and retaining the query base in an unused SIMD register together remove
+  2.39M data references at checksum 67441. D1 misses are flat and native CPU falls
+  within the identical-repeat variation. The register fact is specific to this emitted allocation.
 - Next: trace why the query and dictionary bases still reload at the outer row boundary.
   The query base is stored once per pair and reloaded on 994,213 nonfirst row entries.
   Prove the relevant frame identities and lifetimes before forwarding those loads. Hoisting
@@ -131,6 +136,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   storage when every scanned callee has a declared imported write-free effect. The measured
   function uses seven instructions and no snapshot stores on Linux and Windows. Alias writes
   and later argument mutation still require the snapshot. Aggregate returns remain open.
+- Evidence. The actual VP9 lossless residual caller also works with a value-returning
+  transpose imported from a separate static module. Both forms emit 16 interleaves
+  and eight stack references. The value form uses 1,066 bytes versus 1,072 in place.
+  All bytes agree across 193 blocks, including the DC-only branch, and the 4-million-call
+  checksums agree. Paired native CPU differs by about 1%.
 - Next: prove caller storage stays stable for larger bodies, callees with calls and more argument
   expressions, accounting for writes, addresses, captures, evaluation order and copy/drop.
   Revisit `Core.Math.Simd.transpose4x4` using its actual caller.
@@ -190,6 +200,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   bytes and padding shrinks by 45, for one extra byte overall. All 37 native H.264 tests
   agree with the baseline. An added pointer-value use gives each shared base a fifth use
   that cannot be folded as an address.
+- Evidence. A guarded scratch rewrite removes all 81,464 shared-base stores and
+  55,260 restores in the same 37-test native H.264 workload. Net stack references fall by
+  134,024, while CABAC executes 54,363 more instructions and the six code extents gain
+  30 nonpadding bytes. Chroma DC 4:2:2 adds 3,392 stack references by spilling a different
+  context value. A fifth consumer rejects all six rewrites. `parsePartitions` and
+  `parsePartitionsB` retain their instruction and data counts.
 - Next: attribute `parsePartitions`' new spill choice, and consider shared-base substitution
   only when every use preserves the base and removing the address does not extend pressure.
   Keep the late stage so array promotion/vectorization retain their input shape.
@@ -274,6 +290,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: ordinary inlining clones and re-analyzes syntax. Wider aggregates and non-leaf or
   nontrivial lifecycle cases retain their ordinary call. Micro receives concrete ABI slots
   from `ABICall::prepareArgs`.
+- Evidence. A private resolved-body replay uses the shared ABI and native lowering
+  helpers. It preserves delayed global loads across a sibling call and binds same-name
+  overloads by their resolved signatures. Four native and JIT modes pass the guarded
+  fallbacks. Across 14 unmodified Core functions, the complete packet uses 1,946 bytes
+  versus 4,120 for the frozen projection records. Both modes produce the same 5,911,606-byte
+  Core archive, and independently linked consumers pass all 12 public reference tests.
+  Final import identity and debugger stepping still need production coverage.
 - Next: prototype immutable typed bodies above the ABI with calls, parameters, returns, memory
   objects and symbolic globals. Compare frozen resolved bodies with a compact IR on size and
   lowering cost.
@@ -292,6 +315,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: [MicroPassManager.cpp](../src/Backend/Micro/MicroPassManager.cpp) operates on individual
   functions; semantic automatic inlining has a limited call graph; the linker resolves emitted
   symbols. These are not a general selective importer and interprocedural transformation driver.
+- Evidence. A private capture reads resolved direct relocations while the existing
+  code-generation job owns Micro. In a Core consumer it records 469 nodes and 860 direct
+  edges. The readiness graph has 1,216 edges and differs in both directions. A separate
+  282-body fixture produces the same index with one and four workers. Three paired Core
+  builds produce identical code and pass all 12 tests. An edited diamond selects the
+  exact incoming callers.
 - Next: summarize identities, cost, direct edges, possible indirect targets, address uses, visibility,
   and referenced data. Resolve a combined index for the actual link closure and import only selected
   bodies. Analyze recursive strongly connected components with conservative fixed points.
@@ -316,6 +345,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Workspace import mirrors now repair a cached API copy that differs from captured bytes
   even with the original size and timestamp. Importing implementations still creates
   dependencies that public API fingerprints alone cannot describe.
+- Evidence. In a three-module workspace, a private implementation edit relinks both
+  ordinary callers and a public signature edit recompiles both, even with unchanged
+  archive bytes. Replacing an archive at the same size and modification time can reuse
+  the old output. Private generation preflight detects the byte change and rebuilds
+  only the caller that consumed the recorded fact. An absent record clears that fact
+  while leaving the ordinary peer warm. Final artifact ownership still needs integration.
 - Next: define separate immutable caches for typed bodies/summaries and native variants. Key variants
   by body, referenced types/constants, compiler/IR schema, target/CPU, semantic configuration,
   optimization policy, and relevant profile identity.
@@ -425,6 +460,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   kernels, only `murmur` has a hot call with a constant argument.
 - Evidence: a sema clone is the wrong level. Sema never sees murmur's constant, and binding `len`
   to 13 makes `13 * m` raise a compile-time `integer overflow` that the general body never reports.
+- Evidence. A private compiler clone binds the constant to the incoming virtual value
+  before optimizing. Its body matches the 204-byte handwritten clone. The two proven
+  length-13 calls use it while the neighboring length-19 call keeps the canonical target.
+  An extra clobber rejects redirection. Capturing facts only on machine-cache misses
+  loses both specializations after a reconstruction with cache hits.
 - Next: specialize after the caller's Micro passes, within one module. Trigger on a direct call
   that passes an immediate or a function address in an argument register, when the callee's Micro
   feeds that parameter into a compare, branch, loop bound, shift count or switch index. Regenerate
@@ -443,6 +483,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   A parameter-level "constant if known" attribute waits for a case that needs a compile-time
   algorithm choice, such as formatting with a constant format. `Macro` with `#isconstexpr` covers
   this today: `#isconstexpr` of a parameter is true in a macro and false in an `Inline` body.
+- Evidence. The real MurmurHash64A loop already sees length 13 in pre-allocation Micro.
+  Retargeting only its direct call to an ABI-equivalent clone reduces 70.1 to 53.1
+  instructions per hash. Two paired CPU series improve by about 14% and 22%. Retaining
+  the canonical address-taken body and the clone grows `.text` by 256 bytes (0.58%).
+  Dynamic and indirect lengths match the reference. A constant seed retains the same
+  instruction count and callee size.
 - Policy: at most 4 variants a callee and 3% more code a module, charged to the budgets shared
   with inlining and unrolling. Never for the JIT, below `-O2`, or for bodies with `global` or `tls`.
   `MachineCodeCache` keys each variant by its input IR; panic-only paths do not count as gain.
@@ -517,6 +563,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: Micro already has LICM, induction analysis, unrolling, and SLP. Existing leads identify
   lost alias/range facts; imported bodies can expose simpler loops and stronger facts to these passes.
+- Evidence. A 40-product Release matrix over imported Core arrays reloads two descriptors
+  inside the inner loop. Imported `toSlice` retains the descriptor loads. Snapshotting both
+  row buffers before the loop emits AVX2 and reduces paired CPU time to 0.138x with equal
+  result bits. In a formed-row control the two descriptor-overlap checks are independent
+  of declared `ReadOnly`; projecting the buffers removes both and preserves the real
+  data-overlap check. A separate 64-bit row-plus-index form can block vectorization.
 - Next: propagate proven lengths, strides, alignment, disjoint regions, and return ranges through
   calls. Remove repeated enabled guards, hoist stable memory, simplify induction, and expose
   vectorizable work after specialization/inlining.
@@ -652,6 +704,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: Swag already has compile-time execution and purity analysis. Imported resolved bodies
   could extend constant reasoning to ordinary functions with partly static inputs without explicit
   compile-time annotations at every call.
+- Evidence. A scratch build precomputes six real Nikon RAW Huffman tables and keeps
+  codebook choice, predictors, input bytes, and errors at runtime. An independent table
+  generator matches all 24,576 entries and both variants pass the six native checks.
+  This saves 896 bytes of text and adds 98,160 bytes of read-only data. Repeated tiny
+  strips are faster. The 2,048 by 128 strip and 4,096 by 3,072 full-image timings fall
+  within repeat variation.
 - Next: reuse typed-body evaluation for bounded pure computations with known inputs, or residualize
   partly known computations into smaller runtime bodies. Do not replay module setup or execute
   arbitrary effectful dependency code while trying an optimization.
@@ -672,6 +730,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: a final application may target a known CPU or a baseline with optional extensions.
   Source-visible dependency kernels can follow the same target policy as their callers instead of
   being limited to a separately built library's instruction selection.
+- Evidence. The current `--cpu` string reaches both a static provider and its consumer.
+  Switching between two handwritten fixed variants and runtime dispatch rebuilds both modules
+  even though their API bytes match. Warm builds retain their bytes and modification times.
+  The same dispatched executable selects its AVX2 path on emulated Haswell and packed
+  rotates on the native host with equal results. In real Core ChaCha20, masking the existing
+  packed-rotate query takes 1.36x the median CPU across 22 pairs at identical code addresses.
+  The baseline and optional paths both match OpenSSL across all 16,421 output bytes.
 - Next: prove consistent fixed-target propagation through imports/caches/specialized callees,
   then prototype two measured kernel variants behind one baseline-safe dispatcher. Select kernels
   by cost/profile evidence instead of cloning whole dependencies.
@@ -834,6 +899,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   control with only register renaming, but grows the 267-byte loop to 2,505 bytes. The matched
   two-way `spectral` control is within timing noise. An overlapping memory range prevents
   the move in the dependence control.
+- Evidence. On the shipped rolled loop, moving a velocity load and independent
+  multiply into the divide preparation window measures 0.994x baseline CPU across three
+  matched placements. Two-way exposure and exposure with complete-head motion measure
+  0.973x and 0.974x, within the matched repeat intervals. The controls preserve every
+  output byte and the energy. The earlier whole-head move still gains about 3% when
+  both divider chains are already exposed.
 - Next: find an independently profitable way to expose two divider chains in one block,
   then start the next chain as its inputs allow within the register budget. Measure
   scheduling against the same unroll and preserve the original rounding. If no bounded
@@ -911,6 +982,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   register copies per trip and preserved all five output bit patterns with and without FMA.
   Pinned timings overlapped. An exact native register exchange removed the last copy without
   changing the arithmetic order or function footprint.
+- Evidence. In the tracked `particles` benchmark under Linux and Windows Release,
+  the packed and scalar loops keep the accumulation in SIMD registers. The reconstructed
+  f64 loop also retains its accumulator with and without FMA. Its remaining float-to-integer
+  extraction implements the final bitwise checksum. Explicit out-of-line calls can still
+  materialize aggregate returns, which is covered in compiler.optimization.114.
 - Next: run bench3 `vec3` on the current compiler. If it still loses to the earlier compiler,
   find what makes the early `acc.z` value slow on this host (port binding of the `dot` FMAs, or a
   bypass delay between the fast adder and the FMA units) with a standalone assembly loop; if it

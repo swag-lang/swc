@@ -127,7 +127,7 @@ impl ZipEntryExtract
         {
             catch
             {
-                if operation.entry.isSymbolicLink
+                if operation.entry.isLink()
                 {
                     operation.linkTarget = try Zip.loadLinkTarget(operation.archiveFileName, ref operation.entry)
                 }
@@ -307,7 +307,7 @@ private impl Panel
 
     mtd fileIcon(entry: *const ZipEntry)->Icon
     {
-        return entry.isSymbolicLink ? .theme().icon(.Link, themeRowIconSize(.themeMetrics())) :
+        return entry.isLink() ? .theme().icon(.Link, themeRowIconSize(.themeMetrics())) :
                .lineGlyph(entry.path, entry.isDirectory)
     }
 
@@ -525,7 +525,7 @@ private impl Panel
             else
             {
                 let entry = ref .archive.entries[.activePreview]
-                if entry.isSymbolicLink
+                if entry.isLink()
                 {
                     .showLinkTarget()
                     return
@@ -557,7 +557,7 @@ private impl Panel
         .pendingPreview = Swag.U64.Max
         .activePreview  = index
         let entry = ref .archive.entries[index]
-        if entry.isSymbolicLink
+        if entry.isLink()
         {
             .extract.start(.sourceFile, entry, "", me)
             return
@@ -580,7 +580,7 @@ private impl Panel
     {
         let strings = texts()
         .showPreviewStatus(Format.toString("%\n\n%\n%\n\n%",
-                                           strings.ui_SymbolicLink,
+                                           linkKindText(.archive.entries[.activePreview].linkKind),
                                            strings.ui_LinkTarget,
                                            linkTargetText(.extract.linkTarget),
                                            strings.ui_LinkCapabilities))
@@ -687,7 +687,7 @@ private impl Panel
         {
             .showPreviewStatus(.archive.entries.isEmpty() and not .load.isPending() ? texts().ui_Empty : texts().ui_Select)
         }
-        else if .archive.entries[.activePreview].isSymbolicLink
+        else if .archive.entries[.activePreview].isLink()
         {
             .showLinkTarget()
         }

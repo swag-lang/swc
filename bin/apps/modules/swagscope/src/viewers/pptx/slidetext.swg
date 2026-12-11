@@ -160,19 +160,7 @@ impl SlideText
                 else if inParagraph and token.isElement("pPr")
                 {
                     inParagraphProperties = not token.empty
-                    let value = token.attribute("algn") orelse ""
-                    if value == "ctr"
-                    {
-                        alignment = "center"
-                    }
-                    else if value == "r"
-                    {
-                        alignment = "right"
-                    }
-                    else if value == "just" or value == "dist"
-                    {
-                        alignment = "justify"
-                    }
+                    alignment = drawingParagraphAlignment(token.attribute("algn") orelse "")
                 }
                 else if inParagraphProperties and token.isElement("buFont")
                 {

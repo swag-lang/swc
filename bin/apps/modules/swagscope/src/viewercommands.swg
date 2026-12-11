@@ -214,9 +214,8 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().lens_View, ViewerCommands.Boards, inMenu: false)
             .addCommands(func()->string => appStrings().explore_ThumbnailFraming, ViewerCommands.ThumbnailCrops, inMenu: false)
             .addCommands(func()->string => appStrings().lens_Artwork, ViewerCommands.Artwork, inMenu: false)
-            .addCommands(func()->string => appStrings().lens_Find,
-                         [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
-                          ViewerCommands.FindPrevious, ViewerCommands.SearchResults])
+            .addCommands(func()->string => appStrings().lens_Find, [ViewerCommands.GoToLine, ViewerCommands.Find, ViewerCommands.FindNext,
+                                                                    ViewerCommands.FindPrevious, ViewerCommands.SearchResults])
             .addCommands(func()->string => appStrings().lens_Find,
                          [ViewerCommands.SearchMode, ViewerCommands.FilterMode, ViewerCommands.MatchCase,
                           ViewerCommands.WholeWord, ViewerCommands.RegularExpression],
@@ -933,19 +932,23 @@ impl ViewerWindow
 
         case ViewerCommands.CopyFileFacts:
             name   = texts.cmd_CopyFileFacts
+            icon   = .commandGlyph(.Copy)
             hidden = not .information.copyableFileFacts().available
 
         case ViewerCommands.ComputeSha256:
             name     = texts.cmd_ComputeSha256
+            icon     = .commandGlyph(.Histogram)
             hidden   = not .information.canComputeDigest()
             disabled = .information.digest.load.started
 
         case ViewerCommands.CancelSha256:
             name   = texts.cmd_CancelSha256
+            icon   = .commandGlyph(.Stop)
             hidden = not .information.digestMatchesFile() or not .information.digest.load.started
 
         case ViewerCommands.CopySha256:
             name   = texts.cmd_CopySha256
+            icon   = .commandGlyph(.Copy)
             hidden = not .information.digestMatchesFile() or .information.digest.value.text.isEmpty()
 
         case ViewerCommands.GeneralOptions:

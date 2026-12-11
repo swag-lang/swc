@@ -65,6 +65,7 @@ protected:
     void encodeRet() override;
     void encodeVZeroUpper() override;
     void setUnwindFrameRegister(MicroReg reg) override;
+    void beginUnwindRange(uint32_t offset) override;
     void encodeCallRelative(Symbol* targetSymbol, CallConvKind callConv) override;
     void encodeCallExtern(Symbol* targetSymbol, uint64_t targetAddress, CallConvKind callConv) override;
     void encodeCallReg(MicroReg reg, CallConvKind callConv) override;

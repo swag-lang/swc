@@ -61,8 +61,10 @@ are separate product capabilities.
 - Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
   page and reading direction for the same archive revision, independently of viewport size.
   Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
-  and Resume when the opened revision still matches. Other readers still use scroll pixels or
-  child-index paths where logical addresses are absent.
+  and Resume when the opened revision still matches. The HTML reader saves a logical text
+  position for the original file across reflow. A local navigation target or a replacement
+  with a different native version cannot inherit that position from the original file.
+  Other readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -142,7 +144,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
   First and last destinations in presentations, drawings and comic books share availability with
   their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
-  rebinding. Remaining compact-menu and pointer actions still need common applicability.
+  rebinding. MIDI exposes vertical zoom in the Piano Roll with the same bounds as the
+  keyboard and wheel. The commands are unavailable in Tracks view. Remaining compact-menu
+  and pointer actions still need common applicability.
 - Next: connect the remaining operations and their applicability to the named viewer actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
@@ -227,10 +231,15 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
   libraries in an isolated offline run. The [Windows artifact audit](../tools/scope-release-audit.py)
   checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
-  Synthetic PE fixtures verify its accepted and rejected manifests. A clean Windows run is pending.
-- Next: audit the built Windows Release artifact and run it on a clean offline Windows profile.
-  Statically include or embed required Swag runtime, codec, font and viewer assets. Keep any parser
-  worker as a mode of the same executable.
+  Its staging command checks a temporary copy before creating a new release directory.
+  A 27,330,560-byte Windows x64 Release at `f998fe45dc` passed this audit. Its sole
+  `swagscope.exe` opened fixtures for all 26 registered readers under Wine 10 in an isolated
+  network namespace with no prior Scope profile. The test used a virtual audio output.
+  The executable SHA-256 was
+  `eabfffe2527c9afd7dedceeda3231ce7202cb7eb42146d0a5744e5b814cb3477`.
+- Next: repeat the audit and opening checks on clean offline Windows, including after a reboot,
+  and wire the import and single-file checks into the release gate. Keep any parser worker
+  as a mode of the same executable.
 - Done when: one `swagscope.exe` with no adjacent payload opens representative fixtures for all
   registered viewers offline, including after a clean reboot; a release gate checks its
   import closure and installed-file manifest, and no reader calls an external decoder or service.
@@ -261,12 +270,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
-  lists byte offsets and short excerpts beginning at visible matches. It verifies the source
-  revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
-  each side from its source line. The context reports clipping and does not outlive the file revision.
+  lists source line numbers, byte offsets and short excerpts beginning at visible matches. It
+  counts lines on a worker only as far as requested rows need, in chunks of up to 4 MiB,
+  with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
+  occurrences on activation and cancels loading when the pane closes. The selected match
+  can expand up to 24 Unicode code points on each side on the same line and reports clipping.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
+- Next: add bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
@@ -401,20 +411,21 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | HTML | `.html` `.htm` `.xhtml` | rendered, code, and raw text | DOM/source/resource inspection; advanced engine layout | [app.scope.html.002](app.scope.html.md), [HTML roadmap](std.gui.html.md) |
 | Archived HTML | `.mht` `.mhtml` | generic fallbacks | qualify a local page and embedded resources in the format matrix | [app.scope.viewers.009](app.scope.viewers.md), [app.scope.html.004](app.scope.html.md) |
 | JSON and JSON Lines | `.json` `.jsonl` | Code with a foldable outline, source jumps and copied JSON Pointers for bounded strict JSON | tree filtering, pointer jumps into the tree, large and malformed inputs, JSON Lines, schema facts | [app.scope.json.001](app.scope.json.md) |
-| XML | `.xml` `.xsd` `.xsl` `.xslt` | code and raw text | namespace-aware tree and paths | [app.scope.xml.001](app.scope.xml.md) |
-| YAML and TOML | `.yaml` `.yml` `.toml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
-| Diff and patch | `.diff` `.patch` | text | parsed files/hunks, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
+| XML | `.xml` `.xsd` `.xsl` `.xslt` | Code with a bounded namespace-aware UTF-8 element tree, source jumps and path copy | attributes and non-element nodes, bounded path selection, large and damaged inputs | [app.scope.xml.001](app.scope.xml.md) |
+| YAML | `.yaml` `.yml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
+| TOML | `.toml` | Code with bounded table and key paths, typed values, exact source ranges and source fallback | collection expansion, arrays of tables, additional scalar forms, diagnostics and schemas | [app.scope.config.001](app.scope.config.md) |
+| Diff and patch | `.diff` `.patch` | Code with unified-patch highlighting and an alternate raw Text view | file and hunk navigation, old and new line numbers, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |
 | Log | `.log` | streamed text, jump to end | structured entries, live follow, queries, fields, timelines | [app.scope.log.001](app.scope.log.md), [app.scope.log.002](app.scope.log.md) |
 | Subtitles | `.srt` `.vtt` `.ass` `.ssa` `.lrc` `.sub` | searchable cue timeline, overlap markers, cue-aware copy/export with parser-loss counts | source/styled modes, media check | [app.scope.subtitle.002](app.scope.subtitle.md), [app.scope.subtitle.003](app.scope.subtitle.md) |
 | Tabular text | `.csv` `.tsv` `.tab` | table up to 32 MiB with stable single-column sort and cell search, plus raw text | bounded streaming, dialect controls, composable filters and typed columns | [app.scope.table.001](app.scope.table.md), [app.scope.table.002](app.scope.table.md) |
 | PDF | `.pdf` | page rendering, bookmarks, page-label navigation, responsive page thumbnails in the outline, bounded page-range PNG export | partial pages, facing pages, region/table selection, embedded-asset inventory | [app.scope.pdf.001](app.scope.pdf.md), [app.scope.pdf.006](app.scope.pdf.md), [app.scope.pdf.009](app.scope.pdf.md), [std.gui.pdf.038](std.gui.pdf.md) |
 | DOCX | `.docx` | inherited typography, styled headings/outline, paragraphs, tables, pictures, numbered/bulleted lists, bounded default header/footer text, referenced footnotes/endnotes, classic comments, nested tables, vertical merges across grid spans and safe HTTP(S)/mailto hyperlinks | authored section starts and page-number transitions, anchored comments, complex tables/drawings and tracked changes | [app.scope.docx.001](app.scope.docx.md), [app.scope.docx.003](app.scope.docx.md), [app.scope.docx.004](app.scope.docx.md) |
 | XLSX | `.xlsx` | virtual sheets, authored geometry, row/column defaults, common styles, frozen panes, displayed-value search and worker-loaded package facts | styled blank regions, broader chart and worksheet fidelity | [app.scope.xlsx.001](app.scope.xlsx.md) |
-| PPTX | `.pptx`, `.ppsx`, `.pptm` | fitted slides, basic geometry, nested unrotated uniform groups, simple solid connectors, static tables with horizontal and vertical merges, signed bar/column/line/area charts, direct series RGB, positive single-series pies and masters, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, scatter/combo/stacked charts and remaining authored colors, advanced text fidelity, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md) |
+| PPTX | `.pptx`, `.ppsx`, `.pptm` | fitted slides, basic geometry, nested unrotated uniform groups, simple solid connectors, static tables with horizontal and vertical merges, signed bar/column/line/area charts, direct series RGB, positive single-series pies, inherited solid or stretched duotone theme backgrounds, title list, slide gallery in the outline, text and notes modes; VBA remains inert; legacy presentations and templates receive explicit rejection | table style families and legacy `hMerge`, complex grouped geometry and connector arrowheads, scatter/combo/stacked charts and remaining authored colors, advanced text fidelity, remaining backgrounds and master ornaments, omission details, full-screen reading and lazy slides | [app.scope.pptx.002](app.scope.pptx.md), [app.scope.pptx.004](app.scope.pptx.md), [app.scope.pptx.005](app.scope.pptx.md), [app.scope.pptx.006](app.scope.pptx.md), [app.scope.pptx.008](app.scope.pptx.md), [app.scope.pptx.009](app.scope.pptx.md), [app.scope.pptx.010](app.scope.pptx.md), [app.scope.pptx.013](app.scope.pptx.md) |
 | ODT | `.odt` | styled prose, headings and outline, lists, simple tables, pictures and bounded note/comment text | authored pages, drawing anchors and annotations connected to source | [app.scope.odt.001](app.scope.odt.md), [app.scope.odt.002](app.scope.odt.md), [app.scope.odt.003](app.scope.odt.md) |
 | ODG | `.odg` `.fodg` | fitted drawing pages, named outline, unbounded groups with absolute child bounds, nested translations, common vector primitives and freeform polygons, straight connectors, filled regular polygons, standard custom triangles/diamonds/pentagons/hexagons/stars/octagons/parallelograms/trapezoids/crosses/arrows, common flowchart nodes, text frames, solid paint, raster pictures, visible layers and static masters | bounded, rotated or scaled groups and shapes, paths and advanced shapes, stroked or self-intersecting freeform polygons, bitmap backgrounds, curved or multi-segment connectors, complex stroke effects and exact font metrics | [app.scope.odg.001](app.scope.odg.md) |
 | ODS | `.ods` | native sheets, saved formatted values, inherited cell paint, common geometry and displayed-value search | complete number styles, drawings and exact geometry | [app.scope.ods.001](app.scope.ods.md) |
-| ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, title list, text and notes modes | complete drawings, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md) |
+| ODP | `.odp` | fitted slides, basic styles/masters, positioned text/pictures, basic fitted bitmap backgrounds, title list, text and notes modes | complete drawings, remaining background and text styles, master placeholders and lazy slides | [app.scope.odp.001](app.scope.odp.md), [app.scope.odp.003](app.scope.odp.md) |
 | Legacy Office | `.doc` `.xls` `.ppt` | legacy signature, no document projection | container stream inventory and a separate reader decision | [app.scope.binary.016](app.scope.binary.md), [app.scope.viewers.022](app.scope.viewers.md) |
 | EPUB | `.epub` | chapters, EPUB 2/3 contents, landmarks, footnote navigation, book/chapter search, flow and bounded pagination, resume and SMIL Media Overlay audio | fixed-layout spreads, active print-page labels, cue highlighting, lazy extraction, named bookmarks and declared accessibility | [app.scope.epub.001](app.scope.epub.md), [app.scope.epub.002](app.scope.epub.md), [app.scope.epub.004](app.scope.epub.md), [app.scope.epub.006](app.scope.epub.md) |
 | Comic book | `.cbz` | natural-order single image pages, page jump, ComicInfo reading-direction default and revision-checked resume | spreads, continuous scroll and bookmarks | [app.scope.comic.001](app.scope.comic.md), [app.scope.comic.002](app.scope.comic.md) |

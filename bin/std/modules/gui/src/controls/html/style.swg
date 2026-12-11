@@ -258,6 +258,7 @@ struct HtmlComputedStyle
     listStyleType:           HtmlListStyleType = .Disc
     listStyleInside:         bool
     visible                      = true
+    hoverVisibility:         u32 = HtmlNoNode
     cursorPointer:           bool
     textDecoration               = HtmlTextDecoration.None
     textDecorationColor:     Color
@@ -311,6 +312,10 @@ struct HtmlComputedStyle
     // Grid tracks live in the value pool, because their count varies.
     gridColumnFirst: u32
     gridColumnCount: u32
+    gridRowFirst:    u32
+    gridRowCount:    u32
+    gridTemplate:    u32 = HtmlNoNode
+    gridArea:        u32 = HtmlNoNode
     gridColumn:      s32
     gridRow:         s32
 
@@ -379,6 +384,7 @@ impl HtmlComputedStyle
             .listStyleType           = parent.listStyleType
             .listStyleInside         = parent.listStyleInside
             .visible                 = parent.visible
+            .hoverVisibility         = parent.hoverVisibility
             .cursorPointer           = parent.cursorPointer
             .textDecoration          = parent.textDecoration
             .textDecorationColor     = parent.textDecorationColor
@@ -582,6 +588,9 @@ enum HtmlProperty
     ColumnGap
     GridColumnGap
     GridTemplateColumns
+    GridTemplateRows
+    GridTemplateAreas
+    GridArea
     GridColumn
     GridColumnStart
     GridRow
@@ -723,6 +732,9 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "column-gap":                 return .ColumnGap
     case "grid-column-gap":            return .GridColumnGap
     case "grid-template-columns":      return .GridTemplateColumns
+    case "grid-template-rows":         return .GridTemplateRows
+    case "grid-template-areas":        return .GridTemplateAreas
+    case "grid-area":                  return .GridArea
     case "grid-column":                return .GridColumn
     case "grid-column-start":          return .GridColumnStart
     case "grid-row":                   return .GridRow
@@ -1307,15 +1319,11 @@ impl HtmlComputedStyle
     }
 
     // Reads the track list of a grid container into the value pool.
-    private mtd gridTemplate(value: string, context: *HtmlDeclarationContext)
+    private mtd gridTrackList(value: string, context: *HtmlDeclarationContext)->{first: u32, count: u32}
     {
+        const TrackLimit = 1024_u64
         let parts = htmlSplitValue(value)
-        .gridColumnFirst = cast(u32, context.pool.calc.count)
-        .gridColumnCount = 0
-        if parts.isEmpty()
-        {
-            return
-        }
+        let first = cast(u32, context.pool.gridTracks.count)
 
         // `repeat()` is unrolled here so the rest of the engine only ever sees plain tracks. An
         // `auto-fill` or `auto-fit` count depends on the width layout discovers, so it keeps the
@@ -1323,6 +1331,11 @@ impl HtmlComputedStyle
         var tracks: Array!{String}
         for part in parts
         {
+            if tracks.count == TrackLimit
+            {
+                break
+            }
+
             let call = htmlFunctionArguments(part.toString(), "repeat")
             if call.matched and call.arguments.count == 2
             {
@@ -1331,11 +1344,17 @@ impl HtmlComputedStyle
                 if count.eat == countText.count and count.value >= 1
                 {
                     // A count large enough to hit this bound is hostile input, not a layout.
-                    let times = cast(u32, Math.min(count.value, 1024))
+                    let times = cast(u32, Math.min(count.value, cast(f32, TrackLimit)))
                     let inner = htmlSplitValue(call.arguments[1].toString())
                     for times
                     {
-                        for track in inner
+                        let remaining = TrackLimit - tracks.count
+                        if not remaining
+                        {
+                            break
+                        }
+
+                        for track in inner[until Math.min(inner.count, remaining)]
                         {
                             tracks.add(String.from(track.toString()))
                         }
@@ -1348,35 +1367,37 @@ impl HtmlComputedStyle
             tracks.add(String.from(part.toString()))
         }
 
-        // The tracks are stored as `Value` nodes, where the fraction count rides in `percent`
-        // because a flexible track is never a percentage of anything.
         for part in tracks
         {
-            var text  = part.toString()
+            let text  = part.toString()
             let range = htmlFunctionArguments(text, "minmax")
+            var track: HtmlGridTrack
             if range.matched and range.arguments.count == 2
             {
-                text = range.arguments[1].toString()
-            }
+                let min = .length(range.arguments[0].toString(), context)
+                let max = .length(range.arguments[1].toString(), context)
+                if min.matched and min.length.kind != .Fraction
+                {
+                    track.minimum = min.length
+                }
 
-            var node: HtmlCalcNode
-            let parsed = .length(text, context)
-            if parsed.matched and parsed.length.kind == .Fraction
-            {
-                node.percent = parsed.length.value
-            }
-            else if parsed.matched
-            {
-                node.pixels = parsed.length.resolve(context.pool, context.length)
+                track.maximum = max.matched ? max.length : HtmlLength{.Fraction, 1}
             }
             else
             {
-                node.percent = 1
+                let size = .length(text, context)
+                track.maximum = size.matched ? size.length : HtmlLength{.Fraction, 1}
+                if track.maximum.kind != .Fraction
+                {
+                    track.minimum = track.maximum
+                }
             }
 
-            discard context.pool.addCalc(node)
-            .gridColumnCount += 1
+            track.legacyWidth = track.maximum.resolve(context.pool, context.length)
+            context.pool.gridTracks.add(track)
         }
+
+        return {first, cast(u32, tracks.count)}
     }
 
     // Applies one declaration, which the cascade has already ordered and resolved.
@@ -1427,6 +1448,16 @@ impl HtmlComputedStyle
 
         case .TextAlign:
             .textAlign = from.textAlign
+
+        case .GridArea:
+            .gridArea = value == "inherit" ? from.gridArea : HtmlNoNode
+
+        case .GridTemplateAreas:
+            .gridTemplate = value == "inherit" ? from.gridTemplate : HtmlNoNode
+
+        case .GridTemplateRows:
+            .gridRowFirst = from.gridRowFirst
+            .gridRowCount = value == "inherit" ? from.gridRowCount : 0
 
         default:
             return false
@@ -1541,7 +1572,11 @@ impl HtmlComputedStyle
             .clipPath = value == "none" ? HtmlNoNode : context.pool.addString(value)
 
         case .Visibility:
-            .visible = value != "hidden" and value != "collapse"
+            switch value
+            {
+            case "hidden", "collapse": .visible = false
+            case "visible", "initial": .visible = true
+            }
 
         case .FontSize:
             let parent      = context.parent
@@ -2229,7 +2264,53 @@ impl HtmlComputedStyle
             }
 
         case .GridTemplateColumns:
-            .gridTemplate(value, context)
+            if Utf8.compare(value, "none", .Latin1NoCase) == 0
+            {
+                .gridColumnCount = 0
+            }
+            else
+            {
+                let tracks = .gridTrackList(value, context)
+                .gridColumnFirst = tracks.first
+                .gridColumnCount = tracks.count
+            }
+
+        case .GridTemplateRows:
+            if Utf8.compare(value, "none", .Latin1NoCase) == 0
+            {
+                .gridRowCount = 0
+            }
+            else
+            {
+                let tracks = .gridTrackList(value, context)
+                .gridRowFirst = tracks.first
+                .gridRowCount = tracks.count
+            }
+
+        case .GridTemplateAreas:
+            if Utf8.compare(value, "none", .Latin1NoCase) == 0
+            {
+                .gridTemplate = HtmlNoNode
+            }
+            else
+            {
+                let template = htmlGridTemplateAreas(value, context.pool)
+                if template.rows
+                {
+                    .gridTemplate = cast(u32, context.pool.gridTemplates.count)
+                    context.pool.gridTemplates.add(template)
+                }
+            }
+
+        case .GridArea:
+            if Utf8.compare(value, "auto", .Latin1NoCase) == 0
+            {
+                .gridArea = HtmlNoNode
+            }
+            else if htmlGridAreaIdentifier(value)
+            {
+                .gridArea = context.pool.addString(value)
+            }
 
         case .GridColumn, .GridColumnStart:
             let number = htmlParseNumber(value)

@@ -128,8 +128,15 @@ impl ImageCatalog
     }
 }
 
+struct ImageBackdrop
+{
+    intrinsicSize: Math.Vector2
+    jpegPreview:   Image
+}
+
 // Encodes a supported raster only after bounded metadata validation; no external resource is read.
-func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string)->String
+// A backdrop also gets intrinsic lengths in 96-dpi layout pixels and a small JPEG color preview.
+func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u32, description: string, backdrop: maybe *ImageBackdrop = null)->String
 {
     var decoder: ImageFileDecoder
     switch mediaType
@@ -145,7 +152,50 @@ func embeddedImageHtml(bytes: [..] const u8, mediaType: string, width, height: u
     options.maxInputBytes   = 2 * 1024 * 1024
     options.maxPixels       = 16 * 1024 * 1024
     options.maxDecodedBytes = 64 * 1024 * 1024
-    discard catch decoder.decode(bytes, options) { return {} }
+    let image = catch decoder.decode(bytes, options) { return {} }
+    if let info = backdrop
+    {
+        info.intrinsicSize = {cast(f32, image.width), cast(f32, image.height)}
+        if mediaType == "image/jpeg"
+        {
+            for ref metadata in image.metadata where metadata.signature == 0 and metadata.isTag(cast([..] const u8, "JFIF"))
+            {
+                let value = metadata.toSlice()
+                if value.count < 7 or (value[2] != 1 and value[2] != 2)
+                {
+                    continue
+                }
+
+                let x = cast(f32, cast(u32, value[3]) * 256 + value[4])
+                let y = cast(f32, cast(u32, value[5]) * 256 + value[6])
+                if x > 0 and y > 0
+                {
+                    let unitsPerInch = value[2] == 1 ? 1.0_f32 : 2.54_f32
+                    info.intrinsicSize.x *= 96 / (x * unitsPerInch)
+                    info.intrinsicSize.y *= 96 / (y * unitsPerInch)
+                    break
+                }
+            }
+
+            options.decodePixels   = true
+            options.decodeMetadata = false
+            var preview = catch Jpg.decodePreview(bytes, 8, options) orelse Image{}
+            if not preview.isValid()
+            {
+                // The reduced decoder cannot preview progressive input. Bound the full fallback more tightly.
+                options.maxPixels       = 4 * 1024 * 1024
+                options.maxDecodedBytes = 16 * 1024 * 1024
+                preview = catch decoder.decode(bytes, options) orelse Image{}
+                if preview.isValid()
+                {
+                    preview.resize((preview.width + 7) / 8, (preview.height + 7) / 8, .Bilinear)
+                }
+            }
+
+            info.jpegPreview = #move preview
+        }
+    }
+
     var result: String = "<img style=\"max-width:100%;height:auto\""
     if width and height
     {

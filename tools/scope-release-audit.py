@@ -4,8 +4,10 @@ import argparse
 import mmap
 from pathlib import Path
 import re
+import shutil
 import struct
 import sys
+import tempfile
 
 
 # Windows inbox libraries used by the Swag runtime or Scope's standard modules. Keep this
@@ -96,20 +98,42 @@ def imported_libraries(data: mmap.mmap) -> set[str]:
     return libraries
 
 
+def audit_directory(directory: Path) -> set[str]:
+    entries = list(directory.iterdir())
+    if (len(entries) != 1 or entries[0].name != "swagscope.exe" or entries[0].is_symlink()
+            or not entries[0].is_file()):
+        raise ValueError("the release directory must contain only the regular file swagscope.exe")
+    with entries[0].open("rb") as executable, mmap.mmap(executable.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        libraries = imported_libraries(data)
+    unexpected = sorted(name for name in libraries if name not in SYSTEM_LIBRARIES and not API_SET.fullmatch(name))
+    if unexpected:
+        raise ValueError("non-system imports: " + ", ".join(unexpected))
+    return libraries
+
+
+def stage_release(source: Path, destination: Path) -> set[str]:
+    if source.is_symlink() or not source.is_file():
+        raise ValueError("the built executable must be a regular file")
+    with tempfile.TemporaryDirectory(prefix=".scope-release-", dir=destination.parent) as temp:
+        candidate = Path(temp) / "swagscope.exe"
+        shutil.copy(source, candidate)
+        libraries = audit_directory(candidate.parent)
+        destination.mkdir()
+        try:
+            candidate.rename(destination / candidate.name)
+        except OSError:
+            destination.rmdir()
+            raise
+    return libraries
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, help="directory containing only the staged swagscope.exe")
+    parser.add_argument("directory", type=Path, help="release directory containing only swagscope.exe")
+    parser.add_argument("--stage-from", type=Path, help="audit a built executable and stage it in a new directory")
     args = parser.parse_args()
     try:
-        entries = list(args.directory.iterdir())
-        if (len(entries) != 1 or entries[0].name != "swagscope.exe" or entries[0].is_symlink()
-                or not entries[0].is_file()):
-            raise ValueError("the release directory must contain only the regular file swagscope.exe")
-        with entries[0].open("rb") as executable, mmap.mmap(executable.fileno(), 0, access=mmap.ACCESS_READ) as data:
-            libraries = imported_libraries(data)
-        unexpected = sorted(name for name in libraries if name not in SYSTEM_LIBRARIES and not API_SET.fullmatch(name))
-        if unexpected:
-            raise ValueError("non-system imports: " + ", ".join(unexpected))
+        libraries = stage_release(args.stage_from, args.directory) if args.stage_from else audit_directory(args.directory)
     except (OSError, ValueError, struct.error) as error:
         print(f"scope-release-audit: {error}", file=sys.stderr)
         return 1

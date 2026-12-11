@@ -65,11 +65,6 @@ ships; history lives in Git, not here.
   the pages with no photograph on them differ by antialiasing alone. Selecting `Linear` over the
   `Pixel` default took that page from 7.4 and 0.73%, so the remaining half of the gap is the
   missing prefilter rather than the reconstruction.
-- Evidence: at the same 554 × 723 fit, Scope Linux Release shows broken strokes on
-  the heading ornament and speech-balloon lettering of `page-04.jpg` in the same downloaded
-  Pepper&Carrot Book 1 archive. MComix 3.1.0 preserves smoother contours. On 554 × 680
-  unobscured pixels, the mean absolute sRGB channel difference was 2.18.
-  [Downloaded Pepper&Carrot book](https://github.com/vincentarelbundock/pulpit/blob/f9f895850a3344345ad7efa96ee0f4131b2021e5/examples/peppercarrot.cbz)
 - Next: define sampling as a value contract separating reconstruction filter, mip selection, and
   edge behavior; implement one CPU/GPU cubic mode and mipmapped linear minification before
   considering anisotropy.

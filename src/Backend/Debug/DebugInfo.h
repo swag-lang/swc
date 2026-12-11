@@ -1,6 +1,7 @@
 #pragma once
 #include "Backend/Debug/DebugInfoRecords.h"
 #include "Backend/Debug/DebugPdbLocal.h"
+#include "Backend/Debug/Records.CodeView.h"
 #include "Backend/Native/NativeSection.h"
 #include "Backend/RuntimeBase.h"
 #include "Support/Core/ByteArray.h"
@@ -56,6 +57,8 @@ struct DebugInfoPdbFunction
     uint32_t                       procTypeIndex = 0; // TPI LF_PROCEDURE index (0 = T_NOTYPE)
     uint16_t                       frameReg      = 0;
     uint32_t                       frameFlags    = 0;
+    std::vector<CodeViewLineBlock>  lineBlocks;
+    std::vector<CodeViewInlineSite> inlineSites;
     std::vector<DebugInfoPdbLocal> locals;
 };
 
@@ -77,6 +80,7 @@ struct DebugInfoPdbResult
     uint32_t ipiIndexEnd    = 0x1000;
     uint32_t buildInfoIndex = 0;
 
+    std::vector<const SourceFile*>    sourceFiles;
     std::vector<DebugInfoPdbFunction> functions;
     std::vector<uint32_t>             globalTypes;
     std::vector<DebugInfoPdbUdt>      udts;

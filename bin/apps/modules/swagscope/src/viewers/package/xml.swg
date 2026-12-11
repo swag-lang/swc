@@ -26,10 +26,11 @@ enum TokenKind
 // A bounded XML token. Empty elements have no separate end token.
 struct Token
 {
-    kind:  TokenKind
-    name:  String
-    text:  String
-    empty: bool
+    kind:      TokenKind
+    name:      String
+    nameStart: u64       // Source byte offset for the name of an opening or closing tag.
+    text:      String
+    empty:     bool
 
     attributes: Array!{Attribute}
 }
@@ -40,6 +41,7 @@ impl Token
     {
         .kind = .Start
         .name.clear()
+        .nameStart = 0
         .text.clear()
         .empty = false
         .attributes.clear()
@@ -399,7 +401,8 @@ impl Scanner
                 return false
             }
 
-            token.name = .source[start until end]
+            token.name      = .source[start until end]
+            token.nameStart = start
 
             while .offset < .source.count
             {

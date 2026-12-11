@@ -11,6 +11,14 @@ struct MemberRange
     known:  bool
 }
 
+// Link records expose a target as metadata and never supply a file payload to a viewer.
+enum LinkKind
+{
+    None
+    Hard
+    Symbolic
+}
+
 // One browsable member of an archive.
 struct ZipEntry
 {
@@ -25,10 +33,16 @@ struct ZipEntry
     unixMode:         u16     // POSIX mode recorded by the archive, including type bits when supplied.
     unixModeKnown:    bool
     isDirectory:      bool
-    isSymbolicLink:   bool
+    linkKind:         LinkKind
+    tarLinkTarget:    String     // Target already read from the validated TAR header or PAX record.
     isTar:            bool     // Payload is an uncompressed TAR member addressed by dataOffset.
     isGzip:           bool     // Payload must first be decoded from a GZIP stream.
     modified:         Time.DateTime     // Last modification recorded for the entry, in the archive's local time; zero when none.
+}
+
+impl ZipEntry
+{
+    mtd const isLink()->bool => .linkKind != .None
 }
 
 // Archive members sorted by path, ignoring case.
@@ -244,10 +258,14 @@ impl Zip
             entry.unixModeKnown = true
         }
 
-        entry.isSymbolicLink = entry.unixModeKnown and (unixMode & UnixTypeMask) == UnixSymbolicLink
+        if entry.unixModeKnown and (unixMode & UnixTypeMask) == UnixSymbolicLink
+        {
+            entry.linkKind = .Symbolic
+        }
+
         let hasDirectorySuffix = nameBytes.count and
                                  (nameBytes[nameBytes.count - 1] == '/'_u8 or nameBytes[nameBytes.count - 1] == '\\'_u8)
-        entry.isDirectory = not entry.isSymbolicLink and (hasDirectorySuffix or cast(bool, external & 0x10))
+        entry.isDirectory = not entry.isLink() and (hasDirectorySuffix or cast(bool, external & 0x10))
         return result
     }
 
@@ -376,7 +394,7 @@ impl Zip
             fail Errors.BadParameterError{texts().err_DirectoryContent}
         }
 
-        if entry.isSymbolicLink
+        if entry.isLink()
         {
             fail Errors.UnsupportedFormatError{texts().err_LinkContent}
         }
@@ -384,11 +402,22 @@ impl Zip
         return try loadEntryBytes(archiveFileName, entry, sourceRange)
     }
 
-    // Reads the target recorded in a ZIP symbolic link. It is metadata, independent of the
-    // existence or location of the named file.
+    // Returns a recorded link target independently of the existence or location of its name.
+    // TAR has already validated and copied the header metadata. Only ZIP has target bytes in
+    // a separate stored or compressed payload, with its own integrity check and source range.
     func loadLinkTarget(archiveFileName: string, entry: *const ZipEntry, sourceRange: maybe *MemberRange = null)->String fail
     {
-        Swag.assert(entry.isSymbolicLink)
+        Swag.assert(entry.isLink())
+        if entry.isTar
+        {
+            if sourceRange
+            {
+                deref sourceRange = {}
+            }
+
+            return entry.tarLinkTarget
+        }
+
         if entry.uncompressedSize > LinkTargetLimit or entry.compressedSize > 2 * LinkTargetLimit
         {
             fail Errors.UnsupportedFormatError{texts().err_EntryTooLarge}
@@ -560,7 +589,7 @@ impl Zip
                       sourceRange: maybe *MemberRange = null,
                       pool: maybe *PreviewPool = null) fail
     {
-        if entry.isSymbolicLink
+        if entry.isLink()
         {
             fail Errors.UnsupportedFormatError{texts().err_LinkContent}
         }
@@ -619,10 +648,12 @@ private impl Zip
 
     struct TarOverrides
     {
-        path:    String
-        size:    u64
-        hasPath: bool
-        hasSize: bool
+        path:        String
+        linkPath:    String
+        size:        u64
+        hasPath:     bool
+        hasLinkPath: bool
+        hasSize:     bool
     }
 
     // Signatures of the records the reader walks.
@@ -753,7 +784,7 @@ private impl Zip
         return result
     }
 
-    // Reads bounded POSIX PAX records, retaining the path and size overrides used by this reader.
+    // Reads bounded POSIX PAX records, retaining paths, link targets and size overrides.
     func tarPaxOverrides(bytes: [..] const u8)->TarOverrides fail
     {
         var result: #returntype
@@ -815,6 +846,21 @@ private impl Zip
                 }
 
                 result.hasPath = true
+            }
+            else if key == "linkpath"
+            {
+                if value.count > LinkTargetLimit
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TarLinkLimit}
+                }
+
+                if not Utf8.isValid(value)
+                {
+                    fail Errors.InvalidFormatError{texts().err_TarExtended}
+                }
+
+                result.linkPath    = cast(string, value)
+                result.hasLinkPath = true
             }
             else if key == "size"
             {
@@ -1045,6 +1091,7 @@ private impl Zip
         var result:     #returntype
         var at          = 0_u64
         var entryCount  = 0_u64
+        var linkBytes   = 0_u64
         var zeroHeaders = 0_u8
         var globalPax:  TarOverrides
         var pendingPax: TarOverrides
@@ -1083,8 +1130,9 @@ private impl Zip
                 path = Format.toString("%/%", prefix, name)
             }
 
-            let kind = header[156]
-            if kind != 0 and kind != '0' and kind != '5' and kind != 'x' and kind != 'g'
+            let kind     = header[156]
+            let linkKind = kind == '1' ? LinkKind.Hard : (kind == '2' ? LinkKind.Symbolic : LinkKind.None)
+            if kind != 0 and kind != '0' and kind != '5' and kind != 'x' and kind != 'g' and linkKind == .None
             {
                 fail Errors.UnsupportedFormatError{Errors.mkString(Format.toString(texts().err_TarType, kind))}
             }
@@ -1119,6 +1167,11 @@ private impl Zip
                         globalPax.hasPath = true
                     }
 
+                    if overrides.hasLinkPath
+                    {
+                        globalPax.linkPath = #move overrides.linkPath
+                    }
+
                     if overrides.hasSize
                     {
                         globalPax.size    = overrides.size
@@ -1131,6 +1184,12 @@ private impl Zip
                     {
                         pendingPax.path    = #move overrides.path
                         pendingPax.hasPath = true
+                    }
+
+                    if overrides.hasLinkPath
+                    {
+                        pendingPax.linkPath    = #move overrides.linkPath
+                        pendingPax.hasLinkPath = true
                     }
 
                     if overrides.hasSize
@@ -1160,6 +1219,25 @@ private impl Zip
             }
 
             var size = pendingPax.hasSize ? pendingPax.size : globalPax.hasSize ? globalPax.size : headerSize
+            var target: String
+            if linkKind != .None
+            {
+                if headerSize or size
+                {
+                    fail Errors.InvalidFormatError{texts().err_TarLinkPayload}
+                }
+
+                let override = pendingPax.hasLinkPath ? pendingPax.linkPath.toString() : globalPax.linkPath.toString()
+                if override.count
+                {
+                    target = override
+                }
+                else
+                {
+                    target = text(cast([..] const u8, tarField(header[157 until 257])), utf8: true)
+                }
+            }
+
             pendingPax = {}
             if kind == '5'
             {
@@ -1181,6 +1259,13 @@ private impl Zip
             path = cleanPath(path)
             if not path.isEmpty()
             {
+                // Entries own their targets, including repeated uses of a global PAX value.
+                if target.count > DirectoryLimit - linkBytes
+                {
+                    fail Errors.UnsupportedFormatError{texts().err_TarLinkLimit}
+                }
+
+                linkBytes += target.count
                 var entry: ZipEntry
                 entry.path             = path
                 entry.localOffset      = at
@@ -1189,6 +1274,8 @@ private impl Zip
                 entry.uncompressedSize = kind == '5' ? 0 : size
                 entry.isDirectory      = kind == '5' or Utf8.endsWith(path, "/")
                 entry.isTar            = true
+                entry.linkKind         = linkKind
+                entry.tarLinkTarget    = #move target
                 let mode = tarMode(header[100 until 108])
                 entry.unixMode      = mode.mode
                 entry.unixModeKnown = mode.known

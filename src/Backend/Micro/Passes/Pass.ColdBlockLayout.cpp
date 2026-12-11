@@ -225,6 +225,7 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
     auto                   it          = view.begin();
     const auto             endIt       = view.end();
     uint32_t               ordinal     = 0;
+    bool                   inLeafPrefix = context.windowsUnwindBeginRef.isValid();
     while (it != endIt)
     {
         const MicroInstrRef      ref  = it.current;
@@ -232,6 +233,16 @@ Result MicroColdBlockLayoutPass::run(MicroPassContext& context)
         const MicroInstrOperand* ops  = inst->ops(operands);
         ColdBlock                block;
         bool                     matched = false;
+
+        // The Windows runtime-function range can start only after the leaf return.
+        inLeafPrefix &= ref != context.windowsUnwindBeginRef;
+        if (inLeafPrefix)
+        {
+            previousRef = ref;
+            ++it;
+            ++ordinal;
+            continue;
+        }
 
         uint32_t targetId = 0;
         if (tryGetJumpTargetLabelId(targetId, *inst, ops) && ops[0].cpuCond != MicroCond::Unconditional)

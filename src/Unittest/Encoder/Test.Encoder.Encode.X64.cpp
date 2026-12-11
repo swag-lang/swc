@@ -604,6 +604,7 @@ namespace
         ENCODE_CASE("vec_mulwideu32_256_vex", "C4 41 2D F4 CB", b.emitOpBinaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecMulU32Wide, MicroOpBits::B256););
         ENCODE_CASE("vec_permd_vex", "C4 42 2D 36 CB", b.emitOpBinaryRegRegReg(XMM9, XMM10, XMM11, MicroOp::VecPermD32, MicroOpBits::B256););
         ENCODE_CASE("vec_perm128_vex", "C4 43 2D 46 CB 31", b.emitOpTernaryRegRegRegImm(XMM9, XMM10, XMM11, 0x31, MicroOp::VecPermute128, MicroOpBits::B256););
+        ENCODE_CASE("vec_blend32_vex_128", "C4 43 29 02 CB 0A", b.emitOpTernaryRegRegRegImm(XMM9, XMM10, XMM11, 0x0A, MicroOp::VecBlend32, MicroOpBits::B128););
         ENCODE_CASE("vec_blend32_vex", "C4 43 2D 02 CB A5", b.emitOpTernaryRegRegRegImm(XMM9, XMM10, XMM11, 0xA5, MicroOp::VecBlend32, MicroOpBits::B256););
         ENCODE_CASE("vec_broadcast32_256_vex", "C4 42 7D 58 CA", b.emitVecUnaryRegReg(XMM9, XMM10, MicroOp::VecBroadcast32, MicroOpBits::B256););
         ENCODE_CASE("vec_broadcast64_256_vex", "C4 42 7D 59 CA", b.emitVecUnaryRegReg(XMM9, XMM10, MicroOp::VecBroadcast64, MicroOpBits::B256););

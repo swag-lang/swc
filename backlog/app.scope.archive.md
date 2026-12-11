@@ -71,15 +71,14 @@ Shared provenance and resource budgets for nested previews live in
   explicitly identified in the listing.
 - Related: app.scope.archive.001, app.scope.archive.002
 
-### app.scope.archive.006 — List TAR links and preview their recorded targets
+### app.scope.archive.006 — Read legacy GNU TAR long-link records
 
-- Evidence: the TAR and TAR.GZ reader rejects a complete archive as soon as it encounters a
-  ustar hard link or symbolic link. Its PAX reader preserves path and size overrides but ignores
-  `linkpath`, which can carry the full recorded target.
-- Next: accept both link record types, retain their recorded targets and apply PAX `linkpath`
-  overrides. Use the existing archive metadata preview for these records and distinguish the
-  two kinds in the listing and the information sheet.
-- Done when: both kinds can be listed and inspected alongside their original member paths, and
-  ordinary files remain readable and extractable. Link targets stay inert and extraction reports
-  skipped links.
+- Evidence: the TAR reader accepts ustar symbolic and hard links and PAX `linkpath` overrides.
+  The Libexpat 2.7.3 TAR.GZ records `README.md` as a symbolic link to `expat/README.md`.
+  Legacy GNU TAR `K` records carry a long target before the link header and remain unsupported.
+  [Libexpat 2.7.3 TAR.GZ](https://codeload.github.com/libexpat/libexpat/tar.gz/refs/tags/R_2_7_3) · [GNU tar archive format](https://www.gnu.org/software/tar/manual/html_node/Standard.html)
+- Next: read a bounded GNU long-link record as metadata of the next link header. Check its
+  precedence against PAX overrides and retain the existing record and archive end checks.
+- Done when: GNU-format long targets appear in the same inert link preview, ordinary member
+  boundaries stay correct, and extraction reports skipped links.
 - Related: app.scope.archive.004, app.scope.viewers.020

@@ -3,11 +3,14 @@
 #if SWC_HAS_UNITTEST
 
 #include "Backend/ABI/CallConv.h"
+#include "Backend/Debug/DebugInfo.h"
 #include "Backend/Encoder/Encoder.X64.h"
+#include "Backend/Micro/MachineCode.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroControlFlowGraph.h"
 #include "Backend/Micro/MicroPassContext.h"
 #include "Backend/Micro/MicroPassManager.h"
+#include "Backend/Micro/Passes/Pass.ColdBlockLayout.h"
 #include "Backend/Micro/Passes/Pass.Emit.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilog.h"
 #include "Backend/Micro/Passes/Pass.PrologEpilogSanitize.h"
@@ -17,6 +20,12 @@
 #include "Main/TaskContext.h"
 #include "Unittest/Unittest.h"
 #include "Unittest/UnittestHelpers.h"
+
+#ifdef _WIN32
+#include "Backend/JIT/JIT.h"
+#include "Backend/JIT/JITMemory.h"
+#include <windows.h>
+#endif
 
 SWC_BEGIN_NAMESPACE();
 
@@ -451,6 +460,195 @@ namespace
         return Result::Continue;
     }
 }
+
+#ifdef _WIN32
+namespace
+{
+    Result checkWindowsLeafPrefixJit(TaskContext& ctx, const MachineCode& code)
+    {
+        JITMemory memory;
+        SWC_RESULT(JIT::emit(ctx, memory, code.bytes, {}, code.unwindInfo, nullptr, code.unwindBeginOffset));
+        const auto address = reinterpret_cast<DWORD64>(memory.entryPoint());
+        DWORD64    image   = 0;
+        if (RtlLookupFunctionEntry(address, &image, nullptr) || RtlLookupFunctionEntry(address + code.unwindBeginOffset - 1, &image, nullptr))
+            return Result::Error;
+        const auto entry = RtlLookupFunctionEntry(address + code.unwindBeginOffset, &image, nullptr);
+        if (!entry || image != address || entry->BeginAddress != code.unwindBeginOffset || entry->EndAddress != code.bytes.size())
+            return Result::Error;
+
+        // The pushed RBX is at [RSP + 64] after the allocation. The leaf
+        // prefix has no entry and the partial prologue describes only its push.
+        constexpr DWORD64 savedRbx = 0x1122334455667788;
+        constexpr DWORD64 savedXmm = 0x8877665544332211;
+        DWORD64          callerStack[16] = {};
+        callerStack[4] = savedXmm;
+        callerStack[8] = savedRbx;
+        callerStack[9] = address;
+        const auto prologSize = std::to_integer<uint32_t>(code.unwindInfo[1]);
+        for (const bool complete : {false, true})
+        {
+            CONTEXT registers = {};
+            registers.Rip = address + code.unwindBeginOffset + (complete ? prologSize : 1);
+            registers.Rsp = reinterpret_cast<DWORD64>(complete ? callerStack : callerStack + 8);
+            PVOID   handlerData = nullptr;
+            DWORD64 establisher = 0;
+            RtlVirtualUnwind(UNW_FLAG_NHANDLER, image, registers.Rip, entry, &registers, &handlerData, &establisher, nullptr);
+            if (registers.Rip != address || registers.Rsp != reinterpret_cast<DWORD64>(callerStack + 10) ||
+                registers.Rbx != savedRbx || registers.Xmm6.Low != (complete ? savedXmm : 0))
+                return Result::Error;
+        }
+
+        using Nested = uint64_t (*)();
+        using Guard  = uint64_t (*)(uint64_t, Nested);
+        const auto run      = reinterpret_cast<Guard>(memory.entryPoint());
+        const auto callback = +[]() -> uint64_t { return 53; };
+        return run(0, callback) == 37 && run(1, callback) == 53 ? Result::Continue : Result::Error;
+    }
+}
+#endif
+
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_WindowsLeafPrefixHasNoFrameOperations)
+{
+    enum class Shape
+    {
+        ExitTaken,
+        ExitFallthrough,
+        MovesArgumentCopies,
+        ReadsSavedCopy,
+        GuardReadsFrame,
+        DifferentXmmRestore,
+        InterleavedBody,
+    };
+    for (const Shape shape : {Shape::ExitTaken, Shape::ExitFallthrough, Shape::MovesArgumentCopies, Shape::ReadsSavedCopy,
+                             Shape::GuardReadsFrame, Shape::DifferentXmmRestore, Shape::InterleavedBody})
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Windows;
+        CompilerInstance compiler(ctx.global(), command);
+        TaskContext      targetContext(compiler);
+        MicroBuilder     builder(targetContext);
+        auto             backend    = Runtime::BuildCfgBackend{};
+        backend.optimLevel           = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        const auto&        conv = CallConv::get(CallConvKind::WindowsX64);
+        const MicroReg     rsp  = conv.stackPointer;
+        constexpr MicroReg rbx  = MicroReg::intReg(1);
+        constexpr MicroReg xmm6 = MicroReg::floatReg(6);
+        constexpr MicroReg xmm7 = MicroReg::floatReg(7);
+        const auto         exit = builder.createLabel();
+        const auto         body = builder.createLabel();
+        const auto         gap  = builder.createLabel();
+        builder.emitPush(rbx);
+        const auto pushRef = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsp, ApInt(64, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadMemReg(rsp, 32, xmm6, MicroOpBits::B128);
+        const bool hasCopies = shape == Shape::MovesArgumentCopies || shape == Shape::ReadsSavedCopy;
+        if (hasCopies)
+        {
+            builder.emitLoadMemReg(rsp, 48, xmm7, MicroOpBits::B128);
+            builder.emitLoadRegReg(xmm6, conv.floatArgRegs[0], MicroOpBits::B128);
+            builder.emitLoadRegReg(rbx, conv.intArgRegs[1], MicroOpBits::B64);
+        }
+        auto condition = shape == Shape::ReadsSavedCopy ? rbx : conv.intArgRegs[0];
+        if (shape == Shape::GuardReadsFrame)
+        {
+            condition = conv.intReturn;
+            builder.emitLoadRegMem(condition, rsp, 32, MicroOpBits::B64);
+        }
+        builder.emitCmpRegImm(condition, ApInt(0, 64), MicroOpBits::B64);
+        const bool exitIsTaken = shape == Shape::ExitTaken;
+        builder.emitJumpToLabel(exitIsTaken ? MicroCond::Equal : MicroCond::NotEqual, MicroOpBits::B32, exitIsTaken ? exit : body);
+
+        const auto emitExit = [&] {
+            builder.emitLoadRegImm(conv.intReturn, ApInt(37, 64), MicroOpBits::B64);
+            builder.emitLoadRegMem(xmm6, rsp, shape == Shape::DifferentXmmRestore ? 48 : 32, MicroOpBits::B128);
+            builder.emitOpBinaryRegImm(rsp, ApInt(64, 64), MicroOp::Add, MicroOpBits::B64);
+            builder.emitPop(rbx);
+            builder.emitRet();
+        };
+        if (!exitIsTaken)
+            emitExit();
+        if (shape == Shape::InterleavedBody)
+        {
+            builder.placeLabel(gap);
+            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, body);
+        }
+        if (!exitIsTaken)
+            builder.placeLabel(body);
+        builder.emitCmpRegImm(conv.intArgRegs[0], ApInt(2, 64), MicroOpBits::B64);
+        if (hasCopies)
+        {
+            builder.emitLoadRegReg(xmm7, xmm6, MicroOpBits::B128);
+            builder.emitCallReg(rbx, CallConvKind::WindowsX64);
+            builder.emitLoadRegMem(xmm7, rsp, 48, MicroOpBits::B128);
+        }
+        else
+        {
+            builder.emitLoadRegReg(rbx, conv.intArgRegs[0], MicroOpBits::B64);
+            builder.emitLoadRegReg(xmm6, conv.floatArgRegs[0], MicroOpBits::B128);
+            builder.emitCallReg(conv.intArgRegs[1], CallConvKind::WindowsX64);
+        }
+        builder.emitLoadRegMem(xmm6, rsp, 32, MicroOpBits::B128);
+        builder.emitOpBinaryRegImm(rsp, ApInt(64, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitPop(rbx);
+        builder.emitRet();
+        if (exitIsTaken)
+        {
+            builder.placeLabel(exit);
+            emitExit();
+        }
+
+        X64Encoder                    encoder(targetContext);
+        MicroPrologEpilogSanitizePass sanitize;
+        MicroColdBlockLayoutPass      layout;
+        MicroEmitPass                 emit;
+        MicroPassManager              manager;
+        manager.addStartPass(sanitize);
+        manager.addStartPass(layout);
+        manager.addStartPass(emit);
+        MicroPassContext context;
+        context.callConvKind           = CallConvKind::WindowsX64;
+        context.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(manager, &encoder, context));
+
+        const bool deferred = exitIsTaken || shape == Shape::ExitFallthrough || shape == Shape::MovesArgumentCopies;
+        if (context.windowsUnwindBeginRef.isValid() != deferred || (context.windowsUnwindBeginOffset != 0) != deferred)
+            return Result::Error;
+        if (deferred && context.windowsUnwindBeginRef != pushRef)
+            return Result::Error;
+
+        MachineCode code;
+        code.unwindBeginOffset = context.windowsUnwindBeginOffset;
+        code.bytes.resize(encoder.size());
+        encoder.copyTo(code.bytes);
+        encoder.buildUnwindInfo(code.unwindInfo);
+        if (code.bytes[code.unwindBeginOffset] != std::byte{0x53} || code.unwindInfo.size() != (hasCopies ? 16 : 12) ||
+            code.unwindInfo[2] != (hasCopies ? std::byte{6} : std::byte{4}) || code.unwindInfo[4] != code.unwindInfo[1] ||
+            code.unwindInfo[code.unwindInfo.size() - 2] != std::byte{1})
+            return Result::Error;
+        if (code.unwindBeginOffset && code.bytes[code.unwindBeginOffset - 1] != std::byte{0xC3})
+            return Result::Error;
+        uint32_t xmmMask = 0;
+        const uint32_t expectedXmm = (1u << xmm6.index()) | (hasCopies ? (1u << xmm7.index()) : 0u);
+        if (!collectUnwindXmmSaves(code.unwindInfo, xmmMask) || xmmMask != expectedXmm)
+            return Result::Error;
+
+        const DebugInfoFunctionRecord function{.symbolName = "guard", .machineCode = &code};
+        const DebugInfoObjectRequest  request{.ctx = &targetContext, .functions = std::span{&function, 1}};
+        DebugInfoObjectResult         metadata;
+        SWC_RESULT(DebugInfo::buildObject(request, metadata));
+        const auto pdata = std::ranges::find(metadata.sections, ".pdata", &NativeSectionData::name);
+        if (pdata == metadata.sections.end() || pdata->relocations.size() != 3 || pdata->relocations[0].addend != code.unwindBeginOffset)
+            return Result::Error;
+#ifdef _WIN32
+        if (deferred)
+            SWC_RESULT(checkWindowsLeafPrefixJit(targetContext, code));
+#endif
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
 
 SWC_TEST_BEGIN(MicroPrologEpilog_WindowsVectorSavesStayUnwindableUnderCallAlignment)
 {

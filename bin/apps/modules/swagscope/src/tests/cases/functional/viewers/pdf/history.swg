@@ -150,3 +150,70 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(back != null and forward != null)
     Swag.require(not back.disabled and forward.disabled)
 }
+
+// A search jump carries the reading corner and zoom in both directions. Rejected hits and
+// repeated reveals on the current page leave the history alone.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-pdf-search-history-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Pdf.Document.create()
+    var first    = Pdf.Page.create(760, 1400)
+    var second   = Pdf.Page.create(760, 1400)
+    first.addText("Origin", 48, 80, 20, Color.fromArgb(Argb.Black))
+    second.addText("Destination", 50, 900, 20, Color.fromArgb(Argb.Black))
+    document.addPage(#move first)
+    document.addPage(#move second)
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(640, 360)
+    defer host.shutdown()
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName)
+    let view    = assume cast(*PdfDocument.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    view.resize(640, 360)
+    view.applyLayout()
+
+    let pdf = view.pdfView
+    pdf.setPageLayout(.Single)
+    pdf.setZoom(1.25)
+    let reveal  = unwrap session.revealMatch
+    let collect = unwrap session.collectMatches
+    Swag.require(not reveal(Viewer.SearchMatch{2, 0, 0, 1}, "missing"))
+    var matches: Array!{Viewer.SearchMatch}
+    collectViewerMatches(collect, "Origin", ref matches)
+    Swag.require(matches.count == 1 and reveal(matches[0], "Origin"))
+    Swag.require(not view.history.canGoBack())
+
+    pdf.showPosition(0, {48, 410})
+    let origin = pdf.readingPosition()
+    Swag.require(origin.pageIndex == 0 and origin.point.x > 0 and origin.point.y > 0)
+    matches.clear()
+    collectViewerMatches(collect, "Destination", ref matches)
+    Swag.require(matches.count == 1 and reveal(matches[0], "Destination"))
+    Swag.require(pdf.pageIndex == 1 and view.history.canGoBack())
+
+    // Return before the viewer is pumped to publish any deferred search rendering.
+    view.goBack()
+    host.fireTimers()
+    let returned = pdf.readingPosition()
+    Swag.require(returned.pageIndex == 0 and returned.zoom == origin.zoom)
+    Swag.require(Math.isEqualEpsilon(returned.point.x, origin.point.x, 0.5))
+    Swag.require(Math.isEqualEpsilon(returned.point.y, origin.point.y, 0.5))
+    Swag.require(not view.history.canGoBack() and view.history.canGoForward())
+
+    view.goForward()
+    Swag.require(pdf.pageIndex == 1 and pdf.selectedText() == "Destination")
+    Swag.require(reveal(matches[0], "Destination"))
+    pdf.setZoom(1.7)
+    pdf.showPosition(1, {42, 500})
+    let destination = pdf.readingPosition()
+    view.goBack()
+    Swag.require(pdf.pageIndex == 0 and pdf.effectiveZoom() == origin.zoom and not view.history.canGoBack())
+    view.goForward()
+    let forwarded = pdf.readingPosition()
+    Swag.require(forwarded.pageIndex == 1 and forwarded.zoom == destination.zoom)
+    Swag.require(Math.isEqualEpsilon(forwarded.point.x, destination.point.x, 0.5))
+    Swag.require(Math.isEqualEpsilon(forwarded.point.y, destination.point.y, 0.5))
+}

@@ -66,10 +66,11 @@ namespace
         SourceFile*                       source   = nullptr;
         SymbolFunction*                   function = nullptr;
 
-        ModuleCacheFixture(const TaskContext& ctx, const std::string_view name)
+        ModuleCacheFixture(const TaskContext& ctx, const std::string_view name, const Runtime::TargetOs targetOs = hostTargetOs())
         {
             command.command  = CommandKind::Build;
             command.numCores = Unittest::compilerWorkerCount(ctx);
+            command.targetOs = targetOs;
             CommandLineParser::refreshBuildCfg(command);
             compiler = std::make_unique<CompilerInstance>(ctx.global(), command);
             context  = std::make_unique<TaskContext>(*compiler);
@@ -102,6 +103,29 @@ SWC_FILESYSTEM_TEST_BEGIN(MachineCodeCache_PreservesIndirectFunctionAddressReloc
         return Result::Error;
     const auto& relocation = restored.codeRelocations.front();
     if (relocation.form != MicroRelocation::Form::IndirectRelative32 || relocation.codeOffset != 3 || relocation.relativeEndOffset != 7 || relocation.targetSymbol != target)
+        return Result::Error;
+}
+SWC_TEST_END()
+
+SWC_FILESYSTEM_TEST_BEGIN(MachineCodeCache_PreservesWindowsUnwindRangeBegin)
+{
+    ModuleCacheFixture fixture(ctx, "cacheWindowsUnwindRange", Runtime::TargetOs::Windows);
+    TaskContext&       localCtx = *fixture.context;
+    MicroBuilder       input(localCtx);
+    input.emitRet();
+
+    MachineCode expected;
+    const std::array code = {std::byte{0xC3}, std::byte{0x53}, std::byte{0x5B}, std::byte{0xC3}};
+    expected.bytes.append(code);
+    expected.unwindInfo.appendLe32(0x00010101);
+    expected.unwindInfo.appendLe32(0x00003001);
+    expected.unwindBeginOffset = 1;
+    MachineCodeCache cache(localCtx, *fixture.function, input);
+    cache.write(expected);
+
+    MachineCode restored;
+    if (!cache.read(restored) || restored.bytes != expected.bytes || restored.unwindInfo != expected.unwindInfo ||
+        restored.unwindBeginOffset != expected.unwindBeginOffset)
         return Result::Error;
 }
 SWC_TEST_END()

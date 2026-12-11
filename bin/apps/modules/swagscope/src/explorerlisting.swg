@@ -450,7 +450,7 @@ impl ExplorerListing
             else
             {
                 result.add({name: relative, path: entry.path, size: entry.uncompressedSize,
-                            archiveLink: entry.isSymbolicLink, archiveIndex: index})
+                            archiveLink: entry.isLink(), archiveIndex: index})
                 latest.add(entry.modified)
             }
         }

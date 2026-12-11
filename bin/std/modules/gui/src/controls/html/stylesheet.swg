@@ -50,6 +50,7 @@ enum HtmlPseudoClass
     Disabled
     Nth
     NthOfType
+    Hover
     Never
 }
 
@@ -110,6 +111,7 @@ struct HtmlRule
     media = HtmlNoNode
     specificity: u32
     order:       u32
+    hover:       bool
 }
 
 // What the surroundings answer when a media query asks.
@@ -135,15 +137,16 @@ struct HtmlMediaCondition
 // costs a handful of comparisons per element instead of a thousand.
 struct HtmlStyleSheet
 {
-    blocks:     Array!{HtmlDeclarationBlock}
-    rules:      Array!{HtmlRule}
-    subParts:   Array!{HtmlSelectorPart}
-    media:      Array!{HtmlMediaCondition}
-    idIndex:    HashTable!{String, Array!{u32}}
-    classIndex: HashTable!{String, Array!{u32}}
-    tagIndex:   HashTable!{String, Array!{u32}}
-    universal:  Array!{u32}
-    order:      u32
+    blocks:             Array!{HtmlDeclarationBlock}
+    rules:              Array!{HtmlRule}
+    subParts:           Array!{HtmlSelectorPart}
+    media:              Array!{HtmlMediaCondition}
+    idIndex:            HashTable!{String, Array!{u32}}
+    classIndex:         HashTable!{String, Array!{u32}}
+    tagIndex:           HashTable!{String, Array!{u32}}
+    universal:          Array!{u32}
+    order:              u32
+    hasHoverVisibility: bool
 
     // Lifetime count used to verify that cached source sheets are not parsed again.
     parseCount: u64
@@ -154,8 +157,10 @@ struct HtmlMatchContext
 {
     late document: *HtmlDocument
 
-    target:  String
-    mediaOn: Array!{bool}
+    target:      String
+    mediaOn:     Array!{bool}
+    hoverNode:   u32 = HtmlNoNode
+    assumeHover: bool
 
     elementIndex:    Array!{u32}
     elementCount:    Array!{u32}
@@ -167,6 +172,27 @@ struct HtmlMatchContext
 
 impl HtmlMatchContext
 {
+    mtd const isHovered(element: u32)->bool
+    {
+        if .assumeHover
+        {
+            return true
+        }
+
+        var node = .hoverNode
+        while node != HtmlNoNode
+        {
+            if node == element
+            {
+                return true
+            }
+
+            node = .document.constNode(node).parent
+        }
+
+        return false
+    }
+
     // Records sibling relationships once so structural pseudo-classes do not repeatedly scan a
     // large parent's children. Stored previous-element indices are offset by one, leaving zero as
     // the sentinel for nodes without a previous element.
@@ -306,6 +332,7 @@ impl HtmlStyleSheet
         .tagIndex.clear()
         .universal.clear()
         .order = 0
+        .hasHoverVisibility = false
     }
 
     // Registers a rule under the most selective key its subject offers.
@@ -471,6 +498,11 @@ impl HtmlStyleSheet
         let document = context.document
         let pseudo   = part.pseudo
         if pseudo.has(.Never)
+        {
+            return false
+        }
+
+        if pseudo.has(.Hover) and not context.isHovered(element)
         {
             return false
         }
@@ -818,13 +850,39 @@ private func htmlStripCssComments(source: string)->String
 impl HtmlStyleSheet
 {
     // Appends a stylesheet's rules under its optional media condition.
-    mtd parse(source: string, mediaQuery: string = "")
+    mtd parse(source: string, mediaQuery: string = "", origin: HtmlStyleSource = {})
+    {
+        .parseSource(source, mediaQuery, HtmlNoNode, origin)
+    }
+
+    // Reads a linked or imported sheet in place, before following rules enter the cascade.
+    mtd appendStyleResource(location, query: string, origin: HtmlStyleSource, parent = HtmlNoNode)
+    {
+        let attached = origin.files
+        if not attached
+        {
+            return
+        }
+
+        let files: *HtmlStyleFiles = attached
+        let resource = files.read(location, origin.directory, origin.root)
+        if resource.text.isEmpty()
+        {
+            return
+        }
+
+        files.active.add(resource.version)
+        defer discard files.active.popBack()
+        .parseSource(resource.text.toString(), query, parent, HtmlStyleSource{files, resource.directory.toString(), origin.root})
+    }
+
+    private mtd parseSource(source, mediaQuery: string, parent: u32, origin: HtmlStyleSource)
     {
         .parseCount += 1
         let stripped = htmlStripCssComments(source)
         let query    = Latin1.trim(mediaQuery)
-        let media    = query.count ? .addMediaCondition(query, HtmlNoNode) : HtmlNoNode
-        .parseRules(stripped.toString(), media, topLevel: true)
+        let media    = query.count ? .addMediaCondition(query, parent) : parent
+        .parseRules(stripped.toString(), media, topLevel: true, origin: origin)
     }
 
     private mtd addMediaCondition(query: string, parent: u32)->u32
@@ -834,9 +892,10 @@ impl HtmlStyleSheet
         return index
     }
 
-    private mtd parseRules(source: string, media: u32, topLevel = false)
+    private mtd parseRules(source: string, media: u32, topLevel = false, origin: HtmlStyleSource = {})
     {
         var index = 0_u64
+        var importsAllowed = topLevel
         while index < source.count
         {
             while index < source.count and Latin1.isSpace(source[index])
@@ -864,12 +923,13 @@ impl HtmlStyleSheet
 
             if source[index] == '@'
             {
-                index = .parseAtRule(source, index, media)
+                index = .parseAtRule(source, index, media, origin, ref importsAllowed)
                 continue
             }
 
-            let brace = HtmlStyleSheet.findBlockStart(source, index)
-            if brace == Swag.U64.Max
+            importsAllowed = false
+            let brace = HtmlStyleSheet.findRuleDelimiter(source, index)
+            if brace == Swag.U64.Max or source[brace] != '{'
             {
                 return
             }
@@ -881,8 +941,8 @@ impl HtmlStyleSheet
         }
     }
 
-    // Finds the `{` that opens a rule body, ignoring the ones inside quotes and parentheses.
-    private func findBlockStart(source: string, from: u64)->u64
+    // Finds the first rule terminator or block opening outside quotes and parentheses.
+    private func findRuleDelimiter(source: string, from: u64)->u64
     {
         var index = from
         var depth = 0_u32
@@ -904,16 +964,10 @@ impl HtmlStyleSheet
                     depth -= 1
                 }
 
-            case '{':
+            case '{', ';', '}':
                 if not depth
                 {
                     return index
-                }
-
-            case ';', '}':
-                if not depth
-                {
-                    return Swag.U64.Max
                 }
             }
 
@@ -923,7 +977,7 @@ impl HtmlStyleSheet
         return Swag.U64.Max
     }
 
-    private mtd parseAtRule(source: string, from: u64, media: u32)->u64
+    private mtd parseAtRule(source: string, from: u64, media: u32, origin: HtmlStyleSource, importsAllowed: *bool)->u64
     {
         var nameEnd = from + 1
         while nameEnd < source.count and (Latin1.isLetter(source[nameEnd]) or source[nameEnd] == '-')
@@ -931,20 +985,39 @@ impl HtmlStyleSheet
             nameEnd += 1
         }
 
-        let name      = String.from(source[from + 1 until nameEnd]).toLower()
-        let brace     = HtmlStyleSheet.findBlockStart(source, nameEnd)
-        let semicolon = Utf8.indexOf(source, ';'_rune, nameEnd)
-        if brace == Swag.U64.Max
+        let name = String.from(source[from + 1 until nameEnd]).toLower()
+        let end  = HtmlStyleSheet.findRuleDelimiter(source, nameEnd)
+        if end == Swag.U64.Max
         {
-            return semicolon == Swag.U64.Max ? source.count : semicolon + 1
+            return source.count
         }
 
-        var scan = brace
+        if source[end] != '{'
+        {
+            let keyword = name.toString()
+            if keyword == "import" and source[end] == ';' and deref importsAllowed and origin.files
+            {
+                let prelude = htmlImportPrelude(source[nameEnd until end])
+                if not prelude.location.isEmpty()
+                {
+                    .appendStyleResource(prelude.location.toString(), prelude.media, origin, media)
+                }
+            }
+            else if keyword != "import" and keyword != "charset" and keyword != "layer"
+            {
+                deref importsAllowed = false
+            }
+
+            return end + 1
+        }
+
+        deref importsAllowed = false
+        var scan = end
         let body = htmlReadBalancedBrace(source, ref scan)
         switch name.toString()
         {
         case "media":
-            let query = .addMediaCondition(Latin1.trim(source[nameEnd until brace]), media)
+            let query = .addMediaCondition(Latin1.trim(source[nameEnd until end]), media)
             .parseRules(body, query)
 
         case "supports", "layer", "scope", "container":
@@ -987,6 +1060,16 @@ impl HtmlStyleSheet
             for ref part in rule.parts
             {
                 part.addSpecificity(ref rule.specificity)
+                rule.hover = rule.hover or part.pseudo.has(.Hover)
+            }
+
+            if rule.hover
+            {
+                for declaration in declarations.declarations where declaration.property == .Visibility
+                {
+                    .hasHoverVisibility = true
+                    break
+                }
             }
 
             let index = cast(u32, .rules.count)
@@ -1337,11 +1420,10 @@ impl HtmlStyleSheet
         case "disabled":
             part.pseudo.add(.Disabled)
 
-        // A pointer or keyboard state would have to restyle the document on every mouse move to
-        // be honoured, and a document of twenty thousand elements cannot pay that per frame. The
-        // viewer answers the pointer where it costs nothing instead: it lights the link under it
-        // while painting, and it changes the cursor.
-        case "hover", "focus", "focus-visible", "focus-within", "active":
+        case "hover":
+            part.pseudo.add(.Hover)
+
+        case "focus", "focus-visible", "focus-within", "active":
             part.pseudo.add(.Never)
 
         case "before":

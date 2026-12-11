@@ -54,7 +54,7 @@ impl Properties
         .limited = .limited or other.limited or .run.limited or .paragraph.limited
     }
 
-    mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String})
+    mtd readText(token: *const Package.Token, fonts: *const HashTable!{String, String}, automaticColors: bool)
     {
         if let value = token.attribute("font-weight")
         {
@@ -132,6 +132,10 @@ impl Properties
             {
                 .limited = true
             }
+        }
+        else if automaticColors and token.attribute("use-window-font-color") == "true"
+        {
+            .run.color = "auto"
         }
 
         if let value = token.attribute("background-color")

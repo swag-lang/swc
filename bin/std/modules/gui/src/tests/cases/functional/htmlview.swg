@@ -1852,7 +1852,7 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(hit.found)
     host.click(hit.point)
 
-    Swag.require(Path.fileName(view.fileName) == "html.local-target.html")
+    Swag.require(Path.fileName(view.sourceFileName()) == "html.local-target.html")
     let target = view.layout.constBox(view.boxOfNode(view.elementById("local-target")))
     Swag.require(Math.abs(target.rect.y - view.scroll.scrollPosition().y - 68) <= 1)
 }

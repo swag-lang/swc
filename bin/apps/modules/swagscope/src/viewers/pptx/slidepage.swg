@@ -6,16 +6,21 @@ using Core
 // One slide and its safely decoded objects, before viewport fitting.
 struct SlidePage
 {
-    shapes:              Array!{SlideShape}
-    notesHtml:           String
-    title:               String
-    background:          String
-    hidden:              bool
-    simplified:          bool
-    inheritedOmissions:  bool
-    omittedImages:       u64
-    bodyParagraphStyles: SlideParagraphStyles
-    showMasterShapes:    bool = true
+    shapes:                     Array!{SlideShape}
+    notesHtml:                  String
+    title:                      String
+    background:                 String
+    backgroundHtml:             String
+    themeBackgroundHtml:        SharedBytes
+    hidden:                     bool
+    simplified:                 bool
+    fittedWithOmissions:        bool
+    omittedImages:              u64
+    bodyParagraphStyles:        SlideParagraphStyles
+    showMasterShapes:           bool = true
+    private hasBackground:      bool
+    private backgroundRefIndex: u64
+    private backgroundRef:      String
 }
 
 impl SlidePage
@@ -31,6 +36,7 @@ impl SlidePage
         var groupName: String
         var groupDepth                = 0_u32
         var inBackground              = false
+        var backgroundRefStart        = Swag.U64.Max
         var inBodyStyle               = false
         var inBodyParagraphProperties = false
         var inBulletColor             = false
@@ -187,7 +193,17 @@ impl SlidePage
 
                 if token.isElement("bgPr")
                 {
-                    inBackground = not token.empty
+                    result.hasBackground = true
+                    inBackground         = not token.empty
+                }
+                else if token.isElement("bgRef")
+                {
+                    result.hasBackground      = true
+                    result.backgroundRefIndex = catch StrConv.toU64(token.attribute("idx") orelse "") orelse 0
+                    if not token.empty
+                    {
+                        backgroundRefStart = at
+                    }
                 }
                 else if inBackground and (token.isElement("srgbClr") or token.isElement("schemeClr"))
                 {
@@ -203,6 +219,15 @@ impl SlidePage
             if token.kind == .End and token.isElement("bgPr")
             {
                 inBackground = false
+            }
+            else if token.kind == .End and token.isElement("bgRef") and backgroundRefStart != Swag.U64.Max
+            {
+                if scan.offset - backgroundRefStart <= 4096
+                {
+                    result.backgroundRef = source[backgroundRefStart until scan.offset]
+                }
+
+                backgroundRefStart = Swag.U64.Max
             }
             else if token.kind == .End and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
             {
@@ -298,13 +323,15 @@ impl SlidePage
     }
 
     // Resolves inherited placeholder bounds without copying a layout's sample text into the slide.
-    func load(parts: *const Package.PartReader, path: string, pageWidth: f32)->SlidePage fail
+    func load(parts: *const Package.PartReader, path: string, pageWidth: f32, backgroundCache: maybe *ThemeBackgroundCache = null)->SlidePage fail
     {
         let relations  = try parts.relationships(path)
         let layoutPath = Package.relationshipPath(relations.toSlice(), "/slideLayout")
         var layoutSource: String
         var masterSource: String
         var masterPath:   String
+        var themePath:    String
+        var themeSource:  String
         var theme      = SlideTheme.defaults()
         if not layoutPath.isEmpty()
         {
@@ -316,10 +343,11 @@ impl SlidePage
                 masterSource = try parts.text(masterPath, required: false)
                 theme.read(masterSource)
                 let masterRelations = try parts.relationships(masterPath)
-                let themePath       = Package.relationshipPath(masterRelations.toSlice(), "/theme")
+                themePath = Package.relationshipPath(masterRelations.toSlice(), "/theme")
                 if not themePath.isEmpty()
                 {
-                    theme.read(try parts.text(themePath, required: false))
+                    themeSource = try parts.text(themePath, required: false)
+                    theme.read(themeSource)
                 }
             }
         }
@@ -367,9 +395,24 @@ impl SlidePage
             result.notesHtml = try readSpeakerNotes(try parts.text(notesPath), ref theme)
         }
 
-        if result.background.isEmpty()
+        if not result.hasBackground
         {
-            result.background = layout.background.isEmpty() ? master.background : layout.background
+            let inherited = layout.hasBackground ? ref layout : ref master
+            result.background         = inherited.background
+            result.backgroundRefIndex = inherited.backgroundRefIndex
+            result.backgroundRef      = inherited.backgroundRef
+        }
+
+        var backgroundOmitted = false
+        if result.backgroundRefIndex and result.backgroundRefIndex != 1000
+        {
+            var localCache: ThemeBackgroundCache
+            let cache = backgroundCache orelse ref localCache
+            let input = theme.transformedColor(result.backgroundRef, linearTintShade: true)
+            let fill  = cache.resolve(parts, themePath, themeSource, result.backgroundRefIndex, input, ref theme)
+            result.background = fill.color
+            result.themeBackgroundHtml = fill.picture
+            backgroundOmitted = fill.color.isEmpty() and not fill.picture.toSlice().count
         }
 
         if result.background.isEmpty()
@@ -389,11 +432,6 @@ impl SlidePage
                 shape.inherit(parent)
             }
 
-            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
-            {
-                shape.inheritParagraphStyles(ref bodyParagraphStyles, pageWidth, ref theme)
-            }
-
             if not shape.fontSize
             {
                 shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
@@ -404,6 +442,9 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
+            let styles = shape.placeholderKind == "obj" and shape.placeholderIndex == 1 ? ref bodyParagraphStyles : null
+            shape.applyParagraphStyles(styles, pageWidth, ref theme)
+
             if (not shape.positioned and not shape.html.isEmpty()) or
                (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
             {
@@ -412,7 +453,10 @@ impl SlidePage
         }
 
         let slideSimplified = result.simplified
-        result.simplified = result.simplified or layout.simplified or (master.simplified and result.showMasterShapes)
+        result.simplified = result.simplified or
+                            backgroundOmitted or
+                            layout.simplified or
+                            (master.simplified and result.showMasterShapes)
 
         // Static master/layout shapes form the back of the slide; placeholder sample text does not.
         var inherited: Array!{SlideShape}
@@ -439,6 +483,8 @@ impl SlidePage
                 shape.textColor = theme.color("tx1")
             }
 
+            shape.applyParagraphStyles(null, pageWidth, ref theme)
+
             if (not shape.positioned and not shape.html.isEmpty()) or
                (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
             {
@@ -451,7 +497,7 @@ impl SlidePage
             }
         }
 
-        result.inheritedOmissions = result.simplified and not slideSimplified
+        result.fittedWithOmissions = result.simplified and not slideSimplified
         result.shapes.insertAt(0, inherited.toSlice())
         if result.shapes.count > 2048
         {
@@ -514,7 +560,7 @@ impl SlidePage
     }
 
     // Missing decorations from a layout or master do not displace supported slide content.
-    mtd const usesFittedCanvas()->bool => not .simplified or .inheritedOmissions
+    mtd const usesFittedCanvas()->bool => not .simplified or .fittedWithOmissions
 
     // Percent geometry and viewport-relative type scale together as the canvas is fitted.
     mtd const canvasHtml(width, height: f32)->String
@@ -532,6 +578,8 @@ impl SlidePage
         result += "p{margin:0;line-height:var(--swag-line-height,1.15)}"
         result += "</style></head>"
         result += Format.toString("<body style=\"background-color:#%;color:#000000\">", .background)
+        result += .backgroundHtml.toString()
+        result += cast(string, .themeBackgroundHtml.toSlice())
         for shape in .shapes where shape.positioned
         {
             var bounds = shape.bounds

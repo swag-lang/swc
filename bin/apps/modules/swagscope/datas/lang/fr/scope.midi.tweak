@@ -5,6 +5,8 @@ ui_AllTracks     Toutes les pistes
 ui_TrackName     Piste %
 ui_ZoomOut       Réduire le zoom
 ui_ZoomIn        Agrandir le zoom
+cmd_ZoomPitchIn Augmenter le zoom vertical
+cmd_ZoomPitchOut Réduire le zoom vertical
 ui_Fit           Ajuster la partition complète
 ui_ZoomMenu Zoom…
 ui_PitchLabels   Noms des notes
@@ -26,6 +28,7 @@ cmd_PreviousTempoMark Repère de tempo précédent
 cmd_NextTempoMark Repère de tempo suivant
 ui_Tempo         Tempo
 ui_TempoMark     %{f3} BPM · Tick %
+ui_TimedTempoMark %{f3} BPM · Tick % · %{f6} s
 ui_NoNotes       Aucun événement de note
 ui_OneTrack      1 piste
 ui_Tracks        % pistes

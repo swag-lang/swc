@@ -13,6 +13,7 @@ JITMemory::JITMemory(JITMemory&& other) noexcept :
     size_(other.size_),
     allocationSize_(other.allocationSize_),
     unwindInfoOffset_(other.unwindInfoOffset_),
+    unwindBeginOffset_(other.unwindBeginOffset_),
     unwindInfoSize_(other.unwindInfoSize_),
     hostRuntimeFunction_(other.hostRuntimeFunction_)
 {
@@ -20,6 +21,7 @@ JITMemory::JITMemory(JITMemory&& other) noexcept :
     other.size_                = 0;
     other.allocationSize_      = 0;
     other.unwindInfoOffset_    = 0;
+    other.unwindBeginOffset_   = 0;
     other.unwindInfoSize_      = 0;
     other.hostRuntimeFunction_ = nullptr;
 }
@@ -34,6 +36,7 @@ JITMemory& JITMemory::operator=(JITMemory&& other) noexcept
         size_                = other.size_;
         allocationSize_      = other.allocationSize_;
         unwindInfoOffset_    = other.unwindInfoOffset_;
+        unwindBeginOffset_   = other.unwindBeginOffset_;
         unwindInfoSize_      = other.unwindInfoSize_;
         hostRuntimeFunction_ = other.hostRuntimeFunction_;
 
@@ -41,6 +44,7 @@ JITMemory& JITMemory::operator=(JITMemory&& other) noexcept
         other.size_                = 0;
         other.allocationSize_      = 0;
         other.unwindInfoOffset_    = 0;
+        other.unwindBeginOffset_   = 0;
         other.unwindInfoSize_      = 0;
         other.hostRuntimeFunction_ = nullptr;
     }
@@ -54,6 +58,7 @@ void JITMemory::retainUntilExit() noexcept
     size_                = 0;
     allocationSize_      = 0;
     unwindInfoOffset_    = 0;
+    unwindBeginOffset_   = 0;
     unwindInfoSize_      = 0;
     hostRuntimeFunction_ = nullptr;
 }

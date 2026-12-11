@@ -1451,6 +1451,134 @@ SWC_TEST_BEGIN(PostRALoopHoist_SpillReloadSinksToReturnEdge)
 }
 SWC_TEST_END()
 
+// Only the bypass may replace its frame read. The refill still needs the
+// guard flags and must read the frame slot after a potentially aliasing store.
+SWC_TEST_BEGIN(PostRALoopHoist_GuardedDwordSubtractKeepsRefillEffects)
+{
+    enum class Case
+    {
+        Refill,
+        WidePosition,
+        DifferentSlot,
+        NoRefillStore,
+        OtherMergeEntry,
+        OtherRefillEntry,
+        RefillJumpsToMerge,
+    };
+
+    constexpr uint64_t slot     = 0x80;
+    const CallConv&     conv     = CallConv::get(CallConvKind::Swag);
+    const MicroReg      sp       = conv.stackPointer;
+    constexpr MicroReg position = MicroReg::intReg(10);
+    constexpr MicroReg start    = MicroReg::intReg(11);
+    constexpr MicroReg alias    = MicroReg::intReg(12);
+    constexpr MicroReg step     = MicroReg::intReg(13);
+    constexpr MicroReg flags    = MicroReg::intReg(14);
+
+    for (const Case variant : {Case::Refill, Case::WidePosition, Case::DifferentSlot, Case::NoRefillStore,
+                               Case::OtherMergeEntry, Case::OtherRefillEntry, Case::RefillJumpsToMerge})
+    {
+        MicroBuilder builder(ctx);
+        const auto   top    = builder.createLabel();
+        const auto   refill = builder.createLabel();
+        const auto   join   = builder.createLabel();
+
+        builder.emitLoadAddressRegMem(alias, sp, slot, MicroOpBits::B64);
+        builder.placeLabel(top);
+        if (variant == Case::OtherMergeEntry || variant == Case::OtherRefillEntry)
+        {
+            builder.emitCmpRegImm(step, ApInt(5, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, variant == Case::OtherMergeEntry ? join : refill);
+        }
+
+        builder.emitOpBinaryRegReg(position, step, MicroOp::Subtract, variant == Case::WidePosition ? MicroOpBits::B64 : MicroOpBits::B32);
+        builder.emitLoadRegMem(start, sp, slot, MicroOpBits::B32);
+        const auto load = builder.instructions().lastInstructionRef();
+        builder.emitCmpRegReg(position, start, MicroOpBits::B32);
+        const auto compare = builder.instructions().lastInstructionRef();
+        builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, join);
+        const auto guard = builder.instructions().lastInstructionRef();
+
+        if (variant == Case::OtherRefillEntry)
+            builder.placeLabel(refill);
+        builder.emitSetCondReg(flags, MicroCond::Overflow);
+        const auto flagsRead = builder.instructions().lastInstructionRef();
+        if (variant != Case::NoRefillStore)
+            builder.emitLoadMemReg(sp, slot, step, MicroOpBits::B32);
+        builder.emitLoadMemReg(alias, 0, flags, MicroOpBits::B32);
+        const auto aliasedStore = builder.instructions().lastInstructionRef();
+        if (variant == Case::RefillJumpsToMerge)
+            builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+        builder.placeLabel(join);
+        const auto merge = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegMem(position, sp, variant == Case::DifferentSlot ? slot + 4 : slot, MicroOp::Subtract, MicroOpBits::B32);
+        const auto folded = builder.instructions().lastInstructionRef();
+        MicroInstrRef nearbyCompare;
+        if (variant == Case::Refill)
+        {
+            // The neighboring guard's prefix includes the first subtraction,
+            // which is no longer present when the first guard is folded.
+            const auto nearbyMerge = builder.createLabel();
+            builder.emitCmpRegReg(position, start, MicroOpBits::B32);
+            nearbyCompare = builder.instructions().lastInstructionRef();
+            builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, nearbyMerge);
+            builder.emitLoadMemReg(sp, slot, step, MicroOpBits::B32);
+            builder.placeLabel(nearbyMerge);
+            builder.emitOpBinaryRegMem(position, sp, slot, MicroOp::Subtract, MicroOpBits::B32);
+        }
+        builder.emitOpBinaryRegImm(step, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, top);
+        builder.emitLoadRegReg(conv.intReturn, position, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaLoopHoistPass(builder));
+
+        const auto& storage   = builder.instructions();
+        const auto& operands  = builder.operands();
+        const auto* oldCmp    = storage.ptr(compare);
+        const auto* oldFolded = storage.ptr(folded);
+        if (variant != Case::Refill)
+        {
+            if (!oldCmp || oldCmp->op != MicroInstrOpcode::CmpRegReg || !oldFolded || oldFolded->op != MicroInstrOpcode::OpBinaryRegMem)
+                return Result::Error;
+            continue;
+        }
+
+        const auto* nearby = storage.ptr(nearbyCompare);
+        if (!nearby || nearby->op != MicroInstrOpcode::CmpRegReg)
+            return Result::Error;
+        if ((oldCmp && oldCmp->op == MicroInstrOpcode::CmpRegReg) || (oldFolded && oldFolded->op == MicroInstrOpcode::OpBinaryRegMem))
+            return Result::Error;
+        const auto hotSub = storage.findNextInstructionRef(load);
+        if (storage.findNextInstructionRef(hotSub) != guard)
+            return Result::Error;
+        const auto* hot    = storage.ptr(hotSub);
+        const auto* hotOps = hot && hot->op == MicroInstrOpcode::OpBinaryRegReg ? hot->ops(operands) : nullptr;
+        if (!hotOps || hotOps[0].reg != position || hotOps[1].reg != start || hotOps[2].opBits != MicroOpBits::B32 || hotOps[3].microOp != MicroOp::Subtract)
+            return Result::Error;
+
+        const auto recovery = storage.findNextInstructionRef(guard);
+        if (storage.findNextInstructionRef(recovery) != flagsRead)
+            return Result::Error;
+        const auto* lea    = storage.ptr(recovery);
+        const auto* leaOps = lea && lea->op == MicroInstrOpcode::LoadAddrAmcRegMem ? lea->ops(operands) : nullptr;
+        if (!leaOps || leaOps[0].reg != position || leaOps[1].reg != position || leaOps[2].reg != start ||
+            leaOps[3].opBits != MicroOpBits::B32 || leaOps[4].opBits != MicroOpBits::B64 || leaOps[5].valueU64 != 1 || leaOps[6].valueU64 != 0)
+            return Result::Error;
+
+        const auto coldSub = storage.findNextInstructionRef(aliasedStore);
+        if (storage.findNextInstructionRef(coldSub) != merge)
+            return Result::Error;
+        const auto* cold    = storage.ptr(coldSub);
+        const auto* coldOps = cold && cold->op == MicroInstrOpcode::OpBinaryRegMem ? cold->ops(operands) : nullptr;
+        if (!coldOps || coldOps[0].reg != position || coldOps[1].reg != sp || coldOps[2].opBits != MicroOpBits::B32 ||
+            coldOps[3].microOp != MicroOp::Subtract || coldOps[4].valueU64 != slot)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A copied stack base and the stack pointer can address the same slot.
 SWC_TEST_BEGIN(PostRALoopHoist_CopiedStackBaseMustAliasStackPointer)
 {

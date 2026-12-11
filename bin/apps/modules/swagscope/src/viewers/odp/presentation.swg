@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Odp
 
-using Core
+using Core, Pixel
 
 private struct DrawPoint
 {
@@ -135,19 +135,57 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
 
 private struct Reader
 {
-    fileName:     string = ""
-    archive:      maybe *const Archive.Zip
-    late styles:  *const Styles
-    width:        f32    = 960
-    height:       f32    = 720
-    encodedBytes: u64
-    textBytes:    u64
-    textPreview:  bool
+    fileName:       string = ""
+    archive:        maybe *const Archive.Zip
+    late styles:    *const Styles
+    width:          f32    = 960
+    height:         f32    = 720
+    encodedBytes:   u64
+    textBytes:      u64
+    textPreview:    bool
+    backdrop:       Package.ImageBackdrop
+    backdropBounds: Math.Rectangle
 }
 
 private impl Reader
 {
-    mtd shape(source: string)->Pptx.SlideShape fail
+    // Resolve only automatic ink against the sampled image under the visible transparent frame.
+    mtd const automaticTextColor(shape: *const Pptx.SlideShape, group: GroupTransform)->string
+    {
+        let preview = ref .backdrop.jpegPreview
+        if not preview.isValid() or not shape.positioned or not group.supported or shape.fill.count
+        {
+            return "000000"
+        }
+
+        var area = shape.bounds
+        area.x += group.x
+        area.y += group.y
+        area.intersect({0, 0, .width, .height})
+        let bounds = .backdropBounds
+        if area.isEmpty() or not bounds.contains(area)
+        {
+            return "000000"
+        }
+
+        var luminance = 0.0_f32
+        for vertical in 4
+        {
+            let y   = area.y + area.height * (cast(f32, vertical) + 0.5) / 4
+            let row = Math.clamp(cast(s32, (y - bounds.y) / bounds.height * cast(f32, preview.height)), 0, preview.height - 1)
+            for horizontal in 4
+            {
+                let x      = area.x + area.width * (cast(f32, horizontal) + 0.5) / 4
+                let column = Math.clamp(cast(s32, (x - bounds.x) / bounds.width * cast(f32, preview.width)), 0, preview.width - 1)
+                luminance += preview.pixelColor(column, row).relativeLuminance()
+            }
+        }
+
+        // This is where the WCAG contrast ratios for white and black meet.
+        return luminance / 16 < 0.179 ? "FFFFFF" : "000000"
+    }
+
+    mtd shape(source: string, group: GroupTransform)->Pptx.SlideShape fail
     {
         var result: Pptx.SlideShape
         var scan = Package.Scanner.create(source)
@@ -436,7 +474,13 @@ private impl Reader
             result.unsupported = true
         }
 
-        let text = try readText(source, ref .styles.typography, base, .width)
+        let automatic = .automaticTextColor(ref result, group)
+        if result.textColor == "auto"
+        {
+            result.textColor = automatic
+        }
+
+        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic)
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
@@ -677,10 +721,82 @@ private impl Reader
         return result
     }
 
-    mtd page(source: string, masterMode = false)->Pptx.SlidePage fail
+    mtd applyBackground(page: *Pptx.SlidePage, paint: *const Paint) fail
+    {
+        .backdrop       = {}
+        .backdropBounds = {}
+        if paint.showBackground == .Off or paint.fillEnabled == .Off
+        {
+            return
+        }
+
+        if paint.fill.count
+        {
+            page.background = paint.fill
+        }
+
+        if not paint.fillBitmap or .textPreview
+        {
+            return
+        }
+
+        let path = .styles.bitmaps.tryFind(String.from(paint.bitmap.value(.Name)))
+        var image: String
+        if path and .archive
+        {
+            image = Odf.imageHtml(.fileName, .archive, path.value, 0, 0, "", ref .encodedBytes, backdrop: ref .backdrop)
+        }
+
+        let bounds = paint.bitmap.bounds({.width, .height}, .backdrop.intrinsicSize)
+        if image.isEmpty() or bounds.isEmpty()
+        {
+            page.simplified    = true
+            page.omittedImages += 1
+            return
+        }
+
+        .backdropBounds = bounds
+        let width  = bounds.width / .width * 100
+        let height = bounds.height / .height * 100
+        image.replace("max-width:100%;height:auto", Format.toString("width:%{f4}vw;height:%{f4}vh;max-width:none", width, height))
+        page.backgroundHtml = Format.toString("<div style=\"position:absolute;left:%{f4}vw;top:%{f4}vh;width:%{f4}vw;height:%{f4}vh;pointer-events:none\">%</div>",
+                                              bounds.x / .width * 100,
+                                              bounds.y / .height * 100,
+                                              width,
+                                              height,
+                                              image)
+        .textBytes += page.backgroundHtml.count
+        if .textBytes > 32 * 1024 * 1024
+        {
+            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+        }
+    }
+
+    // A simplified drawing with saved bounds can still stay on its authored canvas.
+    mtd preserveFittedCanvas(page: *Pptx.SlidePage, knownPageSize: bool)
+    {
+        if not knownPageSize or page.backgroundHtml.isEmpty()
+        {
+            return
+        }
+
+        for ref shape in page.shapes where not shape.positioned and (shape.html.count or shape.plainText.count)
+        {
+            return
+        }
+
+        page.fittedWithOmissions = true
+    }
+
+    mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null)->Pptx.SlidePage fail
     {
         var result: Pptx.SlidePage
         result.background = "FFFFFF"
+        if let paint = backdrop
+        {
+            try .applyBackground(ref result, paint)
+        }
+
         var scan       = Package.Scanner.create(source)
         var token:  Package.Token
         var depth      = 0_u64
@@ -815,10 +931,10 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
-                    let shape = try .shape(source[shapeAt until scan.offset])
+                    let group = groups.isEmpty() ? GroupTransform{supported: true} : groups[groups.count - 1]
+                    let shape = try .shape(source[shapeAt until scan.offset], group)
                     if not groups.isEmpty()
                     {
-                        let group = groups[groups.count - 1]
                         if group.supported and shape.positioned
                         {
                             shape.bounds.x += group.x
@@ -967,10 +1083,17 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
         {
             if depth == pageDepth
             {
-                var page  = try reader.page(content[pageAt until scan.offset])
-                var background: String
-                let paint = styles.paint(pageStyle, "drawing-page")
-                if let master = styles.masters.tryFind(masterName)
+                var background: Paint
+                let paint  = styles.paint(pageStyle, "drawing-page")
+                let master = styles.masters.tryFind(masterName)
+                if master
+                {
+                    background = styles.paint(master.value.style, "drawing-page")
+                }
+
+                background.overlay(ref paint)
+                var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
+                if master
                 {
                     if not textPreview and paint.showMaster != .Off
                     {
@@ -980,32 +1103,15 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                         page.omittedImages += inherited.omittedImages
                     }
 
-                    let masterPaint = styles.paint(master.value.style, "drawing-page")
-                    if masterPaint.fillEnabled != .Off
-                    {
-                        background = masterPaint.fill
-                    }
-                }
-
-                if paint.fillEnabled == .Off
-                {
-                    background.clear()
-                }
-                else if paint.mask & 1
-                {
-                    background = paint.fill
-                }
-
-                if paint.showBackground != .Off and not background.isEmpty()
-                {
-                    page.background = background
-                }
-
-                page.simplified = page.simplified or pageGeometryLimited or paint.limited or masterName.count > 0 and not styles.masters.tryFind(masterName)
-                if let master = styles.masters.tryFind(masterName)
-                {
                     page.simplified = page.simplified or master.value.limited
                 }
+
+                let knownPageSize = not pageGeometryLimited and (not masterName.count or (master and styles.layouts.tryFind(master.value.layout)))
+                reader.preserveFittedCanvas(ref page, knownPageSize)
+                page.simplified = page.simplified or
+                                  pageGeometryLimited or
+                                  paint.limited or
+                                  (masterName.count > 0 and not master)
 
                 page.title = pageTitle.isEmpty() ? Format.toString(Pptx.texts().ui_Page, result.slides.count + 1) : pageTitle
                 for shape in page.shapes where not shape.plainText.isEmpty()
@@ -1227,10 +1333,18 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
         {
             if depth == pageDepth
             {
-                var page  = try reader.page(content[pageAt until scan.offset])
-                var background: String
-                let paint = styles.paint(pageStyle, "drawing-page")
-                if let master = styles.masters.tryFind(masterName)
+                var background: Paint
+                var knownPageSize = not masterName.count
+                let paint         = styles.paint(pageStyle, "drawing-page")
+                let master        = styles.masters.tryFind(masterName)
+                if master
+                {
+                    background = styles.paint(master.value.style, "drawing-page")
+                }
+
+                background.overlay(ref paint)
+                var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
+                if master
                 {
                     if paint.showMaster != .Off
                     {
@@ -1240,35 +1354,14 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                         page.omittedImages += inherited.omittedImages
                     }
 
-                    let masterPaint = styles.paint(master.value.style, "drawing-page")
-                    if masterPaint.fillEnabled != .Off
-                    {
-                        background = masterPaint.fill
-                    }
-
                     if let layout = styles.layouts.tryFind(master.value.layout)
                     {
-                        if Math.abs(layout.value.x - reader.width) > 0.1 or Math.abs(layout.value.y - reader.height) > 0.1
-                        {
-                            page.simplified = true
-                        }
+                        knownPageSize   = Math.abs(layout.value.x - reader.width) <= 0.1 and Math.abs(layout.value.y - reader.height) <= 0.1
+                        page.simplified = page.simplified or not knownPageSize
                     }
                 }
 
-                if paint.fillEnabled == .Off
-                {
-                    background.clear()
-                }
-                else if paint.mask & 1
-                {
-                    background = paint.fill
-                }
-
-                if paint.showBackground != .Off and not background.isEmpty()
-                {
-                    page.background = background
-                }
-
+                reader.preserveFittedCanvas(ref page, knownPageSize)
                 page.simplified = page.simplified or paint.limited
                 if not masterName.isEmpty()
                 {

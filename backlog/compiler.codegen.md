@@ -95,8 +95,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the two affected functions. With both variants built at the same path, simulated L1
   instruction misses decrease on the 8-, 10- and 12-bit controls. The decoded planes match
   across all checked profiles, and paired CPU timings overlap the repeated control.
+- Evidence: H.264 inlines chroma motion compensation into the list prediction path.
+  The caller and wrapper execute 16.37% fewer instructions on the CABAC and CAVLC B-frame
+  controls. Whole-decode instructions fall by 0.24% and 0.59%, respectively. Both chroma
+  layouts decode to the same planes on four streams. The affected bodies grow by 496 bytes.
+  In CAVLC B, simulated L1 instruction misses rise 0.51% and last-level misses are stable.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  check, and compare the ABI cost of the remaining H.264 wrapper and its interpolation call.
+  check and the remaining H.264 argument transfers at the interpolation kernel.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.

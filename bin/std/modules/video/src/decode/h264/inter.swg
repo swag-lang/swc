@@ -688,7 +688,14 @@ func copyPlane(dst: [*] u8, dstStride: u64, src: [*] u8, srcStride: u64, width, 
 // Motion-compensates one chroma block into `dst`, section 8.4.2.2.2.
 //
 // `x`, `y` is the full-sample chroma position, `fracX`, `fracY` the eighth-sample phase.
+#[Swag.NoInline]
 func mcChroma(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
+{
+    mcChromaPlane(dst, dstStride, reference, plane, x, y, fracX, fracY, width, height)
+}
+
+#[Swag.Inline]
+func mcChromaPlane(dst: [*] u8, dstStride: u64, reference: *Frame, plane: u32, x, y, fracX, fracY, width, height: s32)
 {
     let planeWidth  = reference.mbWidth * 8
     let planeHeight = reference.mbHeight * (16 >> reference.chromaShiftY)

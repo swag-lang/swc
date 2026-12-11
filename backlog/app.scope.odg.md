@@ -2,18 +2,18 @@
 
 Reading and inspecting OpenDocument Drawings.
 
-### app.scope.odg.001 — Preserve Draw group transforms and connector geometry
+### app.scope.odg.001 — Preserve Draw group transforms, curved paths and connectors
 
-- Evidence: unbounded groups with absolute child bounds and nested translations work. Supported
-  straight connectors retain placement, while bounded groups, rotated/scaled shapes and curved or
-  multi-segment connectors can fall back to simplified reading. [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
-  document the authored attachment semantics. The ODG Atlas map of France has 13 `draw:path`
-  regions. Draw renders their outlines and fills. Scope replaces all 13 with omission labels.
-  [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg).
-- Next: render the atlas paths with their view boxes, winding, fills and strokes in stacking
-  order. Compare grouped ODG and FODG drawings for transform order and connector endpoints.
-- Done when: valid nested and transformed geometry lands at its authored bounds, connectors use
-  their correct points and unsupported transforms preserve readable labels and localized notices.
+- Evidence: unbounded groups with absolute child bounds and nested translations work. The ODG
+  Atlas map of France uses absolute linear contours, solid fills and strokes. Bézier curves,
+  arcs and relative commands fall outside this path subset. Bounded groups, rotated or scaled
+  shapes and curved or multi-segment connectors can fall back to simplified reading.
+  [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg) · [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
+- Next: retain Bézier and arc geometry and compare grouped ODG and FODG drawings for transform
+  order and connector endpoints. Keep paint effects and layer inspection with their respective
+  entries.
+- Done when: nested and transformed geometry lands at its authored bounds, connectors use their
+  attachment points, and unsupported transforms preserve readable labels and localized notices.
 - Related: app.scope.odp.001, app.scope.viewers.009
 
 ### app.scope.odg.002 — Preserve per-page canvas, backgrounds and vector paint

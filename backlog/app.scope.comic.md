@@ -13,6 +13,10 @@ Read-only comic book navigation over image archive members. Archive format suppo
   `Manga` value of `YesAndRightToLeft` starts the book in right-to-left order. There is still no
   thumbnail index or multi-page reading layout. [OpenComic](https://github.com/ollm/OpenComic#features)
   offers double-page spreads and continuous webtoon scroll.
+- Evidence: on page 4 of the same downloaded 73-page Pepper&Carrot book, Scope and
+  MComix 3.1.0 both reach the intended artwork. MComix also shows surrounding page thumbnails
+  with page 4 selected. Scope shows the current page and page-turn controls without that index.
+  [Downloaded Pepper&Carrot book](https://github.com/vincentarelbundock/pulpit/blob/f9f895850a3344345ad7efa96ee0f4131b2021e5/examples/peppercarrot.cbz)
 - Next: add a bounded page index with thumbnails and stable positions, then single/spread/continuous
   layouts, right-to-left spreads, cover alignment and per-page fit/zoom. Reuse the same index for
   CBR once Archive can read RAR members.

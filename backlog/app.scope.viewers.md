@@ -280,7 +280,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
   drawing page when it contains text. These previews omit authored layout and images.
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
-  retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
+  retain empty positions between cells. Markdown thumbnails use decoded text from up to 16 KiB
+  of source. Notebooks use the first suitable text or code cell in a bounded 512 KiB input,
+  at up to 16 KiB per cell. Subtitle thumbnails show the first cue the track decoder
   can read from a bounded source prefix. Explorer can scroll through the first four pages of a
   selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
   cancel old work, and a damaged PDF retains its opening actions and diagnostic.

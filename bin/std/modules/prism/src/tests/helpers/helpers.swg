@@ -109,3 +109,91 @@ func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->b
     discard catch device.submit(commands) into error
     return error.value() != null
 }
+
+// A deterministic stream of numbers from zero to one.
+struct TestNoise
+{
+    state: u32 = 12345
+}
+
+impl TestNoise
+{
+    mtd next()->f32
+    {
+        .state = .state * 1664525 + 1013904223
+        return cast(f32, .state >> 8) / cast(f32, 1 << 24)
+    }
+
+    mtd range(low, high: f32)->f32 => low + (high - low) * .next()
+}
+
+// A camera at (0, 2, 10) looking at the origin, 1280 by 720 pixels.
+func gridView()->LightView
+{
+    var result: #returntype
+    result.view       = Matrix4x4.createLookAt({0, 2, 10}, {0, 0, 0}, {0, 1, 0})
+    result.nearPlane  = 0.1
+    result.farPlane   = 60
+    result.projection = Matrix4x4.createPerspective(Math.toRadians(cast(f32, 50)), 16.0 / 9.0, result.nearPlane, result.farPlane)
+    result.width      = 1280
+    result.height     = 720
+    return result
+}
+
+// Returns the lights that reach cluster (`x`, `y`, `slice`), testing every light against the
+// cluster box, in GPU order.
+func bruteCluster(grid: *const LightGrid, x, y, slice: u32)->Array!{u32}
+{
+    let near = grid.sliceDepth(slice)
+    let far  = grid.sliceDepth(slice + 1)
+    func edge(tile, count: u32, tangent, depth: f32)->f32 => (cast(f32, tile) / count * 2 - 1) * tangent * depth
+
+    let minX = Math.min(edge(x, LightGrid.TilesX, grid.tanX, near), edge(x, LightGrid.TilesX, grid.tanX, far))
+    let maxX = Math.max(edge(x + 1, LightGrid.TilesX, grid.tanX, near), edge(x + 1, LightGrid.TilesX, grid.tanX, far))
+    let minY = Math.min(edge(y, LightGrid.TilesY, grid.tanY, near), edge(y, LightGrid.TilesY, grid.tanY, far))
+    let maxY = Math.max(edge(y + 1, LightGrid.TilesY, grid.tanY, near), edge(y + 1, LightGrid.TilesY, grid.tanY, far))
+
+    var result: #returntype
+    for bound, index in grid.bounds where bound.visible
+    {
+        let c  = bound.center
+        let dx = Math.max(Math.max(minX - c.x, c.x - maxX), 0)
+        let dy = Math.max(Math.max(minY - c.y, c.y - maxY), 0)
+        let dz = Math.max(Math.max(near - c.z, c.z - far), 0)
+        if dx * dx + dy * dy + dz * dz <= bound.radius * bound.radius
+        {
+            result.add(grid.localLights[index])
+        }
+    }
+
+    return result
+}
+
+// Requires every cluster of `grid` to list only lights whose bound touches its box, in order.
+//
+// The grid may list fewer: it also clips each bound to its screen rectangle, which is tighter
+// than the box around the cluster's frustum.
+func requireClustersWithin(grid: *const LightGrid)
+{
+    for slice in LightGrid.Slices
+    {
+        for y in LightGrid.TilesY
+        {
+            for x in LightGrid.TilesX
+            {
+                let expected = bruteCluster(grid, x, y, slice)
+                var next     = 0_u64
+                for light in grid.clusterLights(x, y, slice)
+                {
+                    while next < expected.count and expected[next] != light
+                    {
+                        next += 1
+                    }
+
+                    Swag.require(next < expected.count, "a cluster lists a light whose bound misses it")
+                    next += 1
+                }
+            }
+        }
+    }
+}

@@ -63,6 +63,29 @@ using Swag, Core
     Swag.require(view.blocks[1].searchText.toString() == "After the long paragraph.")
 }
 
+// A paired delimiter with trailing prose lets the stream publish the first window before EOF.
+#test
+{
+    let fileName = Testing.tempFilePath("markdown-math-tail-", ".md")
+    defer discard catch File.delete(fileName)
+    var source = String.from("$$a+b$$ The explanation follows.\n\n")
+    for index in 600
+    {
+        source += Format.toString("Paragraph % follows the expression and explains its terms.\n\n", index)
+    }
+
+    discard expect File.writeAllBytes(fileName, cast([..] const u8, source.toString()))
+    var host: Testing.HeadlessHost
+    host.setup(720, 480)
+    let view = Markdown.View.createFile(ref host.root, fileName)
+    view.resize(720, 480)
+    view.applyLayout()
+    host.fireTimer(view.loadTimer)
+    Swag.require(view.bytesRead < view.fileSize and view.blocks.count >= 2)
+    Swag.require(view.blocks[0].kind == .Math and view.blocks[1].kind == .Paragraph)
+    Swag.require(view.blocks[1].inline!.text() == "The explanation follows.")
+}
+
 // A fence longer than the source carry keeps its closing fence and all code in one block.
 #test
 {

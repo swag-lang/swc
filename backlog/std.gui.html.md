@@ -38,22 +38,24 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   overflow handling, and the existing widths and heights of ordinary spans.
 - Related: std.gui.html.003
 
-### std.gui.html.003 — A table has no column model
+### std.gui.html.003 — Complete table sizing, spacing and borders
 
-- Intent: columns are sized from cell content. A definite pixel `width` on a cell replaces that
-  cell's content measure in `intrinsicWidths` (`controls/html/layout.swg`), and `layoutTable`
-  folds it into its column's minimum and maximum, so it is one input rather than a declared
-  column width. A percentage width, a `<col>` width, the HTML `width` attribute on a cell,
-  `table-layout: fixed`, `border-spacing`, `border-collapse` and `caption-side` are all unread
-  (`border-collapse` is not even a property the parser resolves). Every browser default separates
-  cell borders by 2px; here cells touch, and a bordered table draws doubled walls where a
-  collapsed one means single lines.
-- Next: add declared column sizing and table-layout handling, then border spacing and
-  collapsed-border geometry to the tables fixture.
-- Done when: an author-declared column width wins over content sizing, `table-layout: fixed`
-  sizes from the first row, border spacing separates and `border-collapse: collapse` merges
-  adjacent cell borders, and the tables fixture compares those against browser geometry,
-  including the pixel-width cell case already supported.
+- Evidence: Scope honors absolute and percentage widths on `col` and `colgroup` in
+  auto-layout tables, including `span` and a group width for columns without their own
+  width. The original IPython table declares 30.8%, 23.1%, 23.1% and 23.1%. Scope and
+  Chromium render those column proportions, and the GUI tests preserve intrinsic
+  widths and merged-cell sizing.
+  [IPython 9.11.0 documentation package](https://deb.debian.org/debian/pool/main/i/ipython/python-ipython-doc_9.11.0-4_all.deb).
+  [CSS table width algorithms](https://www.w3.org/TR/CSS22/tables.html#width-layout).
+- Evidence: definite pixel widths on cells contribute to intrinsic sizing. Percentage
+  widths and HTML `width` hints on cells still do not size the column. Table layout is
+  still automatic, caption placement is always above the rows, and cell borders meet
+  without `border-spacing` or collapsed-border conflict resolution.
+- Next: apply percentage and presentational cell widths, support `table-layout: fixed`,
+  and add separated and collapsed border geometry plus `caption-side`.
+- Done when: fixed layout sizes columns from the first row and declarations, horizontal
+  and vertical spacing separate borders as authored, collapsed borders resolve a shared
+  edge once, and caption placement agrees with browser fixtures above and below the grid.
 - Related: std.gui.html.002, std.gui.html.014
 
 ### std.gui.html.004 — Complete grid line placement and track sizing

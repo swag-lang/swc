@@ -359,11 +359,10 @@ private func streamBoundary(source: string)->u64
     var lineStart    = 0_u64
     var fenceMarker  = 0_u8
     var fenceLength  = 0_u32
-    var displayMath: bool
-    var bracketMath: bool
-    var html:        bool
+    var mathDelimiter: string = ""
+    var html:          bool
     var htmlDocument = HtmlDocument.create()
-    var htmlParser:  HtmlParser
+    var htmlParser:    HtmlParser
 
     for value, index in source where value == '\n'
     {
@@ -372,8 +371,7 @@ private func streamBoundary(source: string)->u64
         let fence   = parseFence(line)
         if not html and
            not fenceMarker and
-           not displayMath and
-           not bracketMath and
+           not mathDelimiter.count and
            isHtmlBlockStart(line)
         {
             htmlDocument = HtmlDocument.create()
@@ -393,6 +391,13 @@ private func streamBoundary(source: string)->u64
                 htmlParser.feed("\n")
             }
         }
+        else if mathDelimiter.count
+        {
+            if displayMathEnd(trimmed, mathDelimiter) != Swag.U64.Max
+            {
+                mathDelimiter = ""
+            }
+        }
         else if fence.found and not fenceMarker
         {
             fenceMarker = fence.marker
@@ -405,24 +410,16 @@ private func streamBoundary(source: string)->u64
         {
             fenceMarker = 0
         }
-        else if not fenceMarker and Utf8.startsWith(trimmed, "$$")
+        else if not fenceMarker
         {
-            let rest = trimmed[2 to]
-            if not (rest.count >= 2 and Utf8.endsWith(rest, "$$"))
+            let delimiter = displayMathDelimiter(trimmed)
+            if delimiter.count and displayMathEnd(trimmed[delimiter.count to], delimiter) == Swag.U64.Max
             {
-                displayMath = not displayMath
+                mathDelimiter = delimiter
             }
         }
-        else if not fenceMarker and Utf8.startsWith(trimmed, "\\[")
-        {
-            bracketMath = true
-        }
-        else if not fenceMarker and Utf8.startsWith(trimmed, "\\]")
-        {
-            bracketMath = false
-        }
 
-        if not html and not fenceMarker and not displayMath and not bracketMath and not trimmed.count
+        if not html and not fenceMarker and not mathDelimiter.count and not trimmed.count
         {
             result = index + 1
         }

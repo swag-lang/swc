@@ -680,8 +680,14 @@ namespace
             const MachineCode& code = function->loweredCode();
             if (code.bytes.empty())
             {
-                // Incremental objects have no in-memory relocation stream. Preserve their
-                // recorded dependencies until their archive members resolve at link time.
+                // The ELF cache verifies that every relocation target is in the cached object.
+                // Use that closed reference set in place of dependencies left by inlined calls.
+                const NativeFunctionCacheRecord* record = builder.functionCacheRecord(*function);
+                if (record && record->hit && builder.ctx().cmdLine().targetOs == Runtime::TargetOs::Linux)
+                    continue;
+
+                // Other incremental objects have no in-memory relocation stream. Preserve their
+                // dependencies until their archive members resolve at link time.
                 SmallVector<SymbolFunction*> dependencies;
                 function->appendCallDependencies(dependencies);
                 for (SymbolFunction* target : dependencies)

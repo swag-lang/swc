@@ -626,10 +626,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the COFF per-function cache now verifies that every relocation target belongs to
   its saved member. A warm Windows rebuild had reused offsets into discarded read-only data
   and returned `inf` for a finite sum. Old self-contained cache entries remain eligible.
-- Next: extend the emitted-reference reachability boundary to incremental objects and library
-  binding. Cached functions without an in-memory relocation stream still retain their semantic
-  dependency sets. Global initialization scans also root every recorded constant/function target,
-  even when its allocation is not emitted. Recover precise roots without dropping initializer
+- Evidence. The ELF cache now follows self-contained member relocations and preserves
+  only the final native roots of a warm executable. The regression fixture keeps 182
+  functions on both builds and reuses the unaffected caller immediately, with identical
+  output. The old warm build emitted an additional function that the caller had inlined.
+- Next: extend precise emitted-reference reachability to remaining library and data roots.
+  Global initialization scans root every recorded constant/function target even when its
+  allocation is not emitted. Recover precise roots without dropping initializer
   effects, exports, address uses, callback registrations, interface tables, runtime type
   information, TLS, or explicitly retained symbols.
 - Expansion: omit unreachable bodies, data, and metadata edges; remove initialization only when

@@ -230,6 +230,24 @@ struct HtmlDocument
 
 impl HtmlDocument
 {
+    // Collect the raw text of one style element in document order.
+    mtd const appendInlineStyleSheet(node: u32, sheet: *HtmlStyleSheet, origin: HtmlStyleSource = {})->bool
+    {
+        var css: String
+        for child in .children(node) where .constNode(child).kind == .Text
+        {
+            css += .textOf(child)
+        }
+
+        if css.isEmpty()
+        {
+            return false
+        }
+
+        sheet.parse(css.toString(), origin: origin)
+        return true
+    }
+
     // Resolves an element name to its interned tag.
     //
     // The names are grouped by length first: a `switch` over strings tests its cases in order, so

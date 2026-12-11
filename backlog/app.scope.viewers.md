@@ -48,10 +48,13 @@ are separate product capabilities.
 
 - Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
   worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
-  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
-  still submit a raster of their visible viewport.
-- Next: use the application-defined page source for the remaining viewers and offer page ranges
-  with their own layout rules.
+  Workbook-authored print settings remain in app.scope.xlsx.028. PPTX and ODP slides and ODG pages
+  print at their authored size or fit to the selected paper, with ranges shared by preview and PDF
+  export. DOCX, ODT and the displayed HTML file reflow across the selected paper using inline
+  styles and embedded images. The shared PDF export stores raster pages. A local link followed in
+  HTML prints the file being viewed, with Reader View applied when enabled.
+- Next: paginate Markdown and the remaining reader formats. Qualify authored Word and Writer page
+  settings and bounded local resources and print styles for HTML.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086

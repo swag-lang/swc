@@ -73,17 +73,19 @@ enum ContentKind
     Image
     Pages
     Text
+    Html
 }
 
 struct Document
 {
-    kind:     ContentKind
-    name:     String
-    image:    Image
-    imageDpi: f32 = 96
-    pages:    maybe IPageSource
-    text:     String
-    tabWidth: u32 = 4
+    kind:       ContentKind
+    name:       String
+    image:      Image
+    imageDpi:   f32 = 96
+    pages:      maybe IPageSource
+    text:       String
+    tabWidth:   u32 = 4
+    readerMode: bool
 }
 
 struct TextRow
@@ -92,6 +94,7 @@ struct TextRow
     end:   u64
 }
 
+#[Swag.NoCopy]
 struct Layout
 {
     late document: *Document
@@ -103,6 +106,8 @@ struct Layout
     rowHeight:     f32
     rowsPerPage:   u64
     pageCount:     u64
+    #[Swag.Owns]
+    html: maybe *HtmlPrintLayout
 }
 
 const PointsPerInch      = 72.0_f32
@@ -177,6 +182,11 @@ func prepare(document: *Document, sheet: Sheet, setup: PageSetup)->Layout fail
 
     case .Text:
         try result.paginateText()
+
+    case .Html:
+        result.html = Memory.new!{HtmlPrintLayout}()
+        try result.html.prepare(document.text, {content.width, content.height}, document.readerMode)
+        result.pageCount = result.html.pages.count
     }
 
     if not result.pageCount
@@ -189,6 +199,11 @@ func prepare(document: *Document, sheet: Sheet, setup: PageSetup)->Layout fail
 
 impl Layout
 {
+    mtd opDrop()
+    {
+        Memory.delete(.html)
+    }
+
     // Print drivers round paper dimensions to device pixels. Reuse a preview for that
     // paper when the hardware can draw the preview's entire content rectangle.
     mtd const fitsPrinter(sheet: Sheet)->bool
@@ -233,7 +248,7 @@ impl Layout
 
     mtd const clips(first, end: u64)->bool fail
     {
-        if .document.kind == .Text or .placement != .Actual
+        if .document.kind == .Text or .document.kind == .Html or .placement != .Actual
         {
             return false
         }
@@ -348,12 +363,13 @@ impl Layout
 
         try checkCancelled()
 
-        let scale  = dpi / PointsPerInch
-        let width  = cast(s32, Math.ceil(.sheet.size.x * scale))
-        let height = cast(s32, Math.ceil(.sheet.size.y * scale))
+        let scale   = dpi / PointsPerInch
+        let width   = cast(s32, Math.ceil(.sheet.size.x * scale))
+        let height  = cast(s32, Math.ceil(.sheet.size.y * scale))
+        let isImage = .document.kind == .Image or .document.kind == .Pages
         var picture: Image
         var place:   Rectangle
-        if .document.kind != .Text
+        if isImage
         {
             let size = try .sourceSize(index)
             if size.x <= 0 or size.y <= 0
@@ -390,6 +406,10 @@ impl Layout
         }
 
         defer renderer.deleteRenderTarget(ref target)
+        defer if .html
+        {
+            .html.images.release()
+        }
 
         var texture: Texture
         if .document.kind == .Image
@@ -406,7 +426,7 @@ impl Layout
             renderer.removeTexture(ref texture)
         }
 
-        if .document.kind != .Text and not texture.isValid()
+        if isImage and not texture.isValid()
         {
             fail PrintError{.InvalidPage}
         }
@@ -424,6 +444,10 @@ impl Layout
         if .document.kind == .Text
         {
             try .drawText(ref painter, index)
+        }
+        else if .html
+        {
+            .html.draw(ref painter, .content, index)
         }
         else if texture.isValid()
         {

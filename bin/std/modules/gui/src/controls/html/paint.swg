@@ -17,13 +17,14 @@ struct HtmlPainter
     loadingWnd:   maybe *Wnd
     hoverStyle:   maybe *const HtmlStyleResolver
 
-    visible:              Math.Rectangle
-    canvasVisible:        Math.Rectangle
-    documentTransform:    Math.Transform2
-    hasDocumentTransform: bool
-    scrollY:              f32
-    pageSlotX:            f32
-    pageBottom:           f32
+    visible:                Math.Rectangle
+    canvasVisible:          Math.Rectangle
+    documentTransform:      Math.Transform2
+    hasDocumentTransform:   bool
+    transformOverflowClips: bool
+    scrollY:                f32
+    pageSlotX:              f32
+    pageBottom:             f32
 
     // The link under the pointer and the theme colour it takes when painted.
     hoverLink = HtmlNoNode
@@ -1435,7 +1436,15 @@ impl HtmlPainter
             clip.y      += style.borderTop.width
             clip.width  -= style.borderLeft.width + style.borderRight.width
             clip.height -= style.borderTop.width + style.borderBottom.width
-            .painter.pushClippingRect(clip)
+            if .transformOverflowClips
+            {
+                .painter.pushClippingSurfaceRect(.painter.transform().transformBounds(clip))
+            }
+            else
+            {
+                .painter.pushClippingRect(clip)
+            }
+
             defer .painter.popClippingRect()
             inner.y -= .layout.constBox(box).scrollTop
             .paintContents(box, inner, combined)

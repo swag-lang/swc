@@ -355,7 +355,7 @@ private func settings(from: *Surface, kind: ContentKind, devices: [..] const Pri
     margin.setUnit("mm")
 
     var placement: maybe *ComboBox
-    if kind != .Text
+    if kind == .Image or kind == .Pages
     {
         let scale = dlg.form.addChoiceField(tr.print_Placement)
         scale.updateFlags(.Segmented)

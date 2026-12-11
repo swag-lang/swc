@@ -1,4 +1,5 @@
 #pragma once
+#include "Compiler/Lexer/SourceCodeRange.h"
 #include "Compiler/Sema/Core/Sema.h"
 #include "Support/Core/RefTypes.h"
 #include "Support/Thread/Job.h"
@@ -15,11 +16,15 @@ class SemaJob : public Job
     SymbolNamespace*      moduleNamespace_          = nullptr;
     SymbolFunction*       lazyFunction_             = nullptr;
     bool                  enqueueFullPassAfterDecl_ = false;
+    // Where the walk stood when it returned an error, kept after the Sema is released.
+    SourceCodeRange failureRange_;
 
 #if SWC_DEV_MODE
     // Survives the release of the Sema, for scheduler statistics.
     const SourceFile* file_ = nullptr;
 #endif
+
+    void recordFailure();
 
 public:
     static constexpr auto K = JobKind::Sema;
@@ -34,6 +39,7 @@ public:
     SemaJob(const TaskContext& ctx, NodePayload& nodePayloadContext, SymbolFunction& function);
 
     JobResult exec() override;
+    void      describeSilentFailure(Diagnostic& diag) const override;
 
 #if SWC_DEV_MODE
     Utf8 statsLabel() const override;

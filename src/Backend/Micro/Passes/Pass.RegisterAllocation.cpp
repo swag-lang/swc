@@ -2515,9 +2515,14 @@ void MicroRegisterAllocationPass::analyzeLiveness()
     // must preserve its contents. Keep the same geometric capacity and reuse policy.
     // Without growth, the acyclic sweep overwrites retained rows before predecessors
     // read them. Only dense register indices are set, preserving zero padding bits.
-    const bool compactVirtual = !functionHasLoop_ && virtualWordCount > 2 &&
-                                virtualBitCount * sizeof(uint64_t) >= MicroOptimizationLimits::RegisterAllocation::K_COMPACT_LIVENESS_MIN_BYTES;
-    liveInVirtualBits_.reset(instructionCount_, virtualWordCount, compactVirtual, functionHasLoop_);
+    // A cyclic function reaches the same compact rows through a block-level fixed point,
+    // provided its block rows stay a small fraction of the dense matrix they replace.
+    namespace Limits = MicroOptimizationLimits::RegisterAllocation;
+    MicroBlockLiveness blockLiveness;
+    const bool         compactCandidate = virtualWordCount > 2 && virtualBitCount * sizeof(uint64_t) >= Limits::K_COMPACT_LIVENESS_MIN_BYTES;
+    const uint32_t     maxCyclicBlocks  = instructionCount_ / Limits::K_COMPACT_CYCLIC_LIVENESS_INSTRUCTIONS_PER_BLOCK;
+    const bool         compactVirtual   = compactCandidate && (!functionHasLoop_ || blockLiveness.partition(controlFlowGraph.successors(), predecessors_, maxCyclicBlocks));
+    liveInVirtualBits_.reset(instructionCount_, virtualWordCount, compactVirtual, functionHasLoop_ && !compactVirtual);
 
     if (functionHasLoop_ || concreteBitCount > liveInConcreteBits_.capacity())
         liveInConcreteBits_.assign(concreteBitCount, 0);
@@ -2619,6 +2624,28 @@ void MicroRegisterAllocationPass::analyzeLiveness()
     {
         for (uint32_t idx = instructionCount_; idx != 0;)
             computeAcyclicLiveIn(--idx);
+        liveInVirtualBits_.finishRows();
+    }
+    else if (compactVirtual)
+    {
+        // Block rows join virtual and concrete words; concrete bits follow the virtual words.
+        const uint32_t concreteBitOffset = virtualWordCount * 64u;
+        const auto     transfer          = [&](const uint32_t instructionIndex, const std::span<uint64_t> row) {
+            for (const uint32_t bitIndex : defVirtualIndices_[instructionIndex])
+                DenseBits::clear(row, bitIndex);
+            for (const uint32_t bitIndex : useVirtualIndices_[instructionIndex])
+                DenseBits::set(row, bitIndex);
+            for (const uint32_t bitIndex : defConcreteIndices_[instructionIndex])
+                DenseBits::clear(row, concreteBitOffset + bitIndex);
+            for (const uint32_t bitIndex : useConcreteIndices_[instructionIndex])
+                DenseBits::set(row, concreteBitOffset + bitIndex);
+        };
+        const auto publish = [&](const uint32_t instructionIndex, const std::span<const uint64_t> row) {
+            liveInVirtualBits_.assignRow(instructionIndex, 0, row.first(virtualWordCount));
+            std::ranges::copy(row.subspan(virtualWordCount), DenseBits::row(liveInConcreteBits_, instructionIndex, concreteWordCount).begin());
+        };
+        blockLiveness.solve(virtualWordCount + concreteWordCount, transfer);
+        blockLiveness.publish(transfer, publish);
         liveInVirtualBits_.finishRows();
     }
     else

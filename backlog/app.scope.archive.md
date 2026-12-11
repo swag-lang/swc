@@ -143,3 +143,25 @@ Shared provenance and resource budgets for nested previews live in
   agree with the extended time in the selected zone. An absent or malformed
   extra field leaves the DOS date usable.
 - Related: app.scope.archive.004, app.scope.archive.007
+
+### app.scope.archive.010 — Browse Alpine APK v2 control and data sections
+
+- Evidence: the publisher's chezmoi 2.75.0 Alpine package has two complete GZIP
+  members. The control section holds `.PKGINFO` at source range `[0, 320)`.
+  The data section occupies `[320, 17535173)` and begins with `usr/`.
+  GNU tar lists the four TAR records. Scope rejects the original with a GZIP
+  checksum mismatch. `gzip -t` checks the GZIP members' CRCs and sizes.
+  The apk-tools v2 format describes the control and data sections and an
+  additional signature section in signed packages.
+  [chezmoi 2.75.0 Alpine package](https://github.com/twpayne/chezmoi/releases/download/v2.75.0/chezmoi_2.75.0_linux_amd64.apk) ·
+  [apk-tools v2 format](https://github.com/alpinelinux/apk-tools/blob/7ebb2372048358b5a5580de5ae0f59f0644ec8e4/doc/apk-v2.5.scd)
+- To reproduce, open the original package in Archive, run `gzip -t` on it,
+  and pipe `gzip -dc` into `tar --ignore-zeros -tvf -`.
+- Next: after app.scope.archive.003, recognize Alpine v2 packaging from the
+  GZIP/TAR sections and present the control and data entries with their
+  source provenance. Preserve the Android APK ZIP route. Show any recorded
+  signature and package checks as distinct metadata.
+- Done when: the original package's control and data sections browse as shown
+  by the independent reader, and Archive distinguishes GZIP integrity from
+  any package-level check it actually performs.
+- Related: app.scope.archive.002, app.scope.archive.003, app.scope.archive.005

@@ -463,3 +463,18 @@ ships; history lives in Git, not here.
   without Windows font files. A caller-provided face still wins and a fontless environment
   preserves drawable geometry with a diagnostic identifying the font limitation.
 - Related: std.pixel.image.072, platform.portability.016
+
+### std.pixel.image.078 — Render passive XHTML labels inside SVG
+
+- Evidence: the published Tauri architecture diagram carries eleven visible labels in
+  SVG `foreignObject` elements with XHTML children. Chromium renders all eleven. Scope
+  omits every label. A diagnostic copy that gives the vector shapes explicit presentation
+  attributes restores the boxes and arrows in Scope while the unchanged XHTML remains absent.
+  [Original Tauri architecture diagram](https://raw.githubusercontent.com/tauri-apps/tauri-docs/710afc1ba7ebe552701c6a5c37320ec0b879436c/src/assets/concept/architecture.svg)
+- Next: retain bounded `foreignObject` content and its viewport in SVG paint order. Let the
+  caller supply a passive HTML rasterizer for XHTML labels and compose its result through the
+  object's transform and clip. Keep embedded scripts and remote resources passive.
+- Done when: all eleven authored labels appear in their original boxes, including inherited
+  text style, coordinates and clipping. A missing rasterizer or invalid viewport leaves
+  the remaining vector drawing visible.
+- Related: std.gui.html.009, std.pixel.image.077

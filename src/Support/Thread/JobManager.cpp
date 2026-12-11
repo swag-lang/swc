@@ -914,6 +914,7 @@ namespace
 
         auto diagnostic = Diagnostic::get(DiagnosticId::cmd_err_job_failed_silently);
         diagnostic.addArgument(Diagnostic::ARG_WHAT, Job::kindName(job.kind()));
+        job.describeSilentFailure(diagnostic);
         diagnostic.report(ctx);
     }
 

@@ -198,3 +198,23 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   report names which metadata CRC checks ran and labels stored block checks separately.
   Malformed or incomplete indexes retain the signature and a bounded diagnostic.
 - Related: app.scope.binary.006, app.scope.archive.001
+
+### app.scope.binary.019 — Decode BSD AR member names and object byte ranges
+
+- Evidence: the macOS arm64 NumPy 2.3.2 wheel contains `numpy/_core/lib/libnpymath.a`.
+  Scope shows BSD markers such as `#1/36` as member names. GNU ar lists
+  `meson-generated_ieee754.c.o` at a payload size of 2,424 bytes. The Scope group
+  starts at `0x11FC`, the start of the stored name, while the object starts
+  36 bytes later at `0x1220`. GNU ar lists four objects; the fifth AR record is
+  the BSD `__.SYMDEF SORTED` symbol directory.
+  [NumPy 2.3.2 macOS arm64 wheel](https://files.pythonhosted.org/packages/c4/2b/792b341463fa93fc7e55abbdbe87dac316c5b8cb5e94fb7a59fb6fa0cda5/numpy-2.3.2-cp311-cp311-macosx_11_0_arm64.whl) ·
+  [GNU ar](https://sourceware.org/binutils/docs/binutils/ar.html)
+- To reproduce, write the wheel's published library member with `unzip -p`, open
+  those bytes in Binary, and compare the named object sizes with `ar tv`.
+- Next: decode a bounded BSD name prefix, preserve its own byte range, and use the
+  following payload range for object metadata. Label BSD symbol directory records
+  as archive metadata. This work applies to the Binary report and byte inspection.
+- Done when: the four names and object payload lengths agree with GNU ar, the
+  reported offsets locate the same bytes, and malformed name lengths cannot shift
+  the next member boundary.
+- Related: app.scope.binary.003, app.scope.binary.005, app.scope.binary.006

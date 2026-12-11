@@ -446,3 +446,34 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
   OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, app.scope.model.008
+
+### std.prism.028 — Render opaque and transparent surfaces through separate paths
+
+- Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
+  surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
+  iridescence, anisotropy, transmission, volume) carry too many parameters for a G-buffer, and
+  a G-buffer rules out MSAA at a sane cost. The micro-polygon goal makes per-triangle overdraw
+  and material cost the limit at scale.
+- Decision for opaque and alpha-masked surfaces: no classic G-buffer deferred path. The target
+  is a visibility buffer, as Nanite and the meshlet renderers use. Geometry rasterizes instance
+  and triangle identifiers, then a compute resolve shades each pixel once per material. Shading
+  cost then no longer depends on triangle count or overdraw, which is the step toward meshlets
+  and virtualized geometry. Until compute exists (OpenGL 3.3 today), the opaque path is
+  clustered forward behind a depth prepass. Both share the same pass-independent material
+  functions and the same cluster light lists (std.prism.022), so moving to the visibility buffer
+  changes the pass, not the shading. Alpha mask stays in this path, with alpha-to-coverage under
+  MSAA.
+- Decision for transparent surfaces: a separate forward pass after the opaque passes, shaded
+  with the same material functions and cluster lights. Draws are sorted back to front, which is
+  what the glTF reference does. Sorting and compositing are separate steps, so order-independent
+  modes can replace them without touching shading. Weighted blended OIT comes first, for
+  particles and large counts. Multi-layer alpha blending or a k-buffer follows once compute
+  exists. Stochastic transparency is kept for later, behind temporal anti-aliasing.
+- Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
+  color into a mip chain, and transmissive surfaces sample it with roughness-based level of
+  detail in the transparent pass, as the glTF Sample Viewer does.
+- Next: depth prepass and transparent pass in the render graph, pass-independent material
+  functions (std.prism.020), and the scene color copy for transmission.
+- Done when: the transparency and transmission scenes of the benchmark match the reference
+  within the benchmark thresholds, and the opaque pass shades each covered sample once.
+- Related: std.prism.009, std.prism.020, std.prism.022

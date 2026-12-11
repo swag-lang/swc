@@ -7,14 +7,17 @@ Reading and inspecting OpenDocument presentations.
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted
   canvas and speaker notes work. Master placeholder samples stay hidden. The reader simplifies
   unresolved placeholder geometry, groups, transforms and non-uniform authored page sizes.
-  Slide 2 of Open Decision Framework Community now keeps its turquoise master banner, footer
-  rule and logo in place. Its `text:page-number` shows the saved text `1`, while Impress resolves
-  the field to `2`.
+  Slide 2 of Open Decision Framework Community keeps its master banner, footer rule and logo
+  and resolves the slide-local decimal field to `2`, as Impress does.
   [Published presentation](https://github.com/open-organization/open-decision-framework/blob/b825bc97a3788dabbb796c23f52e69c2720b04b5/ODF-community.odp).
+  The mapsforge barcamp droidcon deck's Agenda slide now also resolves `2` from its visible
+  master field. Unsupported decorations still put this deck in the reading layout, which
+  places the number in the text flow.
+  [Conference presentation](https://github.com/mapsforge/mapsforge/blob/071132dfce3b75e19af7efda4caf15be2ed9a02c/docs/presentations/barcamp%20droidcon%202010.odp).
   [LibreOffice's master-page guide](https://help.libreoffice.org/latest/en-US/text/simpress/guide/masterpage.html).
 - Next: compare a deck with inherited placeholders, slide overrides and nested transformed groups;
-  preserve read order and use the shared ODF drawing path for object placement. Resolve slide
-  number fields using presentation order and the authored numbering and visibility settings.
+  preserve read order and use the shared ODF drawing path for object placement. Compare and
+  resolve alternate number formats, adjusted and relative page fields, and stale page counts.
 - Done when: placeholder geometry and common grouped objects follow their slide and master
   properties, slide fields agree with Impress and omitted geometry is named.
 - Related: app.scope.odg.001, app.scope.viewers.009

@@ -135,16 +135,18 @@ private func polygonClipPath(pointsText, viewBoxText: string)->String
 
 private struct Reader
 {
-    fileName:       string = ""
-    archive:        maybe *const Archive.Zip
-    late styles:    *const Styles
-    width:          f32    = 960
-    height:         f32    = 720
-    encodedBytes:   u64
-    textBytes:      u64
-    textPreview:    bool
-    backdrop:       Package.ImageBackdrop
-    backdropBounds: Math.Rectangle
+    fileName:         string = ""
+    archive:          maybe *const Archive.Zip
+    late styles:      *const Styles
+    width:            f32    = 960
+    height:           f32    = 720
+    encodedBytes:     u64
+    textBytes:        u64
+    textPreview:      bool
+    slideNumber:      u64
+    decimalNumbering: bool   = true
+    backdrop:         Package.ImageBackdrop
+    backdropBounds:   Math.Rectangle
 }
 
 private impl Reader
@@ -185,7 +187,7 @@ private impl Reader
         return luminance / 16 < 0.179 ? "FFFFFF" : "000000"
     }
 
-    mtd shape(source: string, group: GroupTransform)->Pptx.SlideShape fail
+    mtd shape(source: string, group: GroupTransform, masterPageNumber: bool)->Pptx.SlideShape fail
     {
         var result: Pptx.SlideShape
         var scan = Package.Scanner.create(source)
@@ -196,7 +198,7 @@ private impl Reader
         }
 
         let isPath = root.isElement("path")
-        result.hidden = root.attribute("placeholder") == "true" or root.attribute("visibility") == "hidden"
+        result.hidden = (not masterPageNumber and root.attribute("placeholder") == "true") or root.attribute("visibility") == "hidden"
         result.placeholderKind = root.attribute("class") orelse ""
         let x           = Odf.canvasPoints(root.attribute("x") orelse "0pt")
         let y           = Odf.canvasPoints(root.attribute("y") orelse "0pt")
@@ -494,10 +496,11 @@ private impl Reader
             result.textColor = automatic
         }
 
-        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic)
+        let text = try readText(source, ref .styles.typography, base, .width, automaticColor: automatic, slideNumber: .slideNumber, decimalNumbering: .decimalNumbering)
         result.html        = text.html
         result.plainText   = text.plain
         result.unsupported = result.unsupported or text.limited
+        result.hidden      = result.hidden or (masterPageNumber and not text.hasPageNumber)
         var plainText = result.plainText
         plainText.trim()
         result.unsupported = result.unsupported or (presetLine and not plainText.isEmpty())
@@ -810,7 +813,7 @@ private impl Reader
         page.fittedWithOmissions = true
     }
 
-    mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null)->Pptx.SlidePage fail
+    mtd page(source: string, masterMode = false, backdrop: maybe *const Paint = null, showPageNumber = false)->Pptx.SlidePage fail
     {
         var result: Pptx.SlidePage
         result.background = "FFFFFF"
@@ -819,14 +822,15 @@ private impl Reader
             try .applyBackground(ref result, paint)
         }
 
-        var scan       = Package.Scanner.create(source)
+        var scan             = Package.Scanner.create(source)
         var token:  Package.Token
-        var depth      = 0_u64
-        var skip       = Swag.U64.Max
-        var shapeAt    = Swag.U64.Max
-        var shapeDepth = Swag.U64.Max
+        var depth            = 0_u64
+        var skip             = Swag.U64.Max
+        var shapeAt          = Swag.U64.Max
+        var shapeDepth       = Swag.U64.Max
+        var masterPageNumber = false
         var groups: Array!{GroupTransform}
-        var notesAt    = Swag.U64.Max
+        var notesAt          = Swag.U64.Max
         while true
         {
             let at = scan.offset
@@ -910,7 +914,11 @@ private impl Reader
                                 token.isElement("line") or
                                 token.isElement("connector")
                         {
-                            if masterMode and (token.attribute("placeholder") == "true" or token.attribute("class") != null)
+                            let kind = token.attribute("class")
+                            masterPageNumber = masterMode and showPageNumber and kind == "page-number"
+                            if masterMode and
+                               not masterPageNumber and
+                               (token.attribute("placeholder") == "true" or kind != null)
                             {
                                 skip = depth
                             }
@@ -954,7 +962,7 @@ private impl Reader
                 else if skip == Swag.U64.Max and shapeDepth == depth
                 {
                     let group = groups.isEmpty() ? GroupTransform{supported: true} : groups[groups.count - 1]
-                    let shape = try .shape(source[shapeAt until scan.offset], group)
+                    let shape = try .shape(source[shapeAt until scan.offset], group, masterPageNumber)
                     if not groups.isEmpty()
                     {
                         if group.supported and shape.positioned
@@ -1087,12 +1095,12 @@ private func loadGraphicsSource(fileName, content, styleSource: string, archive:
                     {
                         if result.slides.isEmpty()
                         {
-                            reader.width  = layout.value.x
-                            reader.height = layout.value.y
+                            reader.width  = layout.value.size.x
+                            reader.height = layout.value.size.y
                             result.width  = reader.width
                             result.height = reader.height
                         }
-                        else if Math.abs(layout.value.x - reader.width) > 0.01 or Math.abs(layout.value.y - reader.height) > 0.01
+                        else if Math.abs(layout.value.size.x - reader.width) > 0.01 or Math.abs(layout.value.size.y - reader.height) > 0.01
                         {
                             pageGeometryLimited = true
                         }
@@ -1336,14 +1344,16 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 hidden     = token.attribute("visibility") == "hidden"
                 masterName = token.attribute("master-page-name") orelse ""
                 pageStyle  = token.attribute("style-name") orelse ""
+                reader.decimalNumbering = true
                 if let master = styles.masters.tryFind(masterName)
                 {
                     if let layout = styles.layouts.tryFind(master.value.layout)
                     {
+                        reader.decimalNumbering = layout.value.decimalNumbering
                         if result.slides.isEmpty()
                         {
-                            reader.width  = layout.value.x
-                            reader.height = layout.value.y
+                            reader.width  = layout.value.size.x
+                            reader.height = layout.value.size.y
                             result.width  = reader.width
                             result.height = reader.height
                         }
@@ -1366,12 +1376,13 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 }
 
                 background.overlay(ref paint)
+                reader.slideNumber = result.slides.count + 1
                 var page = try reader.page(content[pageAt until scan.offset], backdrop: ref background)
                 if master
                 {
                     if paint.showMaster != .Off
                     {
-                        let inherited = try reader.page(master.value.source, true)
+                        let inherited = try reader.page(master.value.source, true, showPageNumber: background.showPageNumber == .On)
                         page.shapes.insertAt(0, inherited.shapes.toSlice())
                         page.simplified    = page.simplified or inherited.simplified
                         page.omittedImages += inherited.omittedImages
@@ -1379,7 +1390,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
 
                     if let layout = styles.layouts.tryFind(master.value.layout)
                     {
-                        knownPageSize   = Math.abs(layout.value.x - reader.width) <= 0.1 and Math.abs(layout.value.y - reader.height) <= 0.1
+                        knownPageSize   = Math.abs(layout.value.size.x - reader.width) <= 0.1 and Math.abs(layout.value.size.y - reader.height) <= 0.1
                         page.simplified = page.simplified or not knownPageSize
                     }
                 }
@@ -1400,7 +1411,7 @@ func loadPresentation(fileName: string, textPreview: bool)->Pptx.Presentation fa
                 }
 
                 page.title = title
-                for shape in page.shapes where not shape.plainText.isEmpty()
+                for shape in page.shapes where not shape.plainText.isEmpty() and shape.placeholderKind != "page-number"
                 {
                     if shape.isTitle() or page.title.isEmpty()
                     {

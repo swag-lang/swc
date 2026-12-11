@@ -1812,15 +1812,21 @@ impl Part
 
         if .tiled
         {
-            var seenTiles: Array!{bool}
-            var scratch:   ScanlineScratch = {}
-            // Level (0, 0) occupies the first slots in both mipmap and ripmap offset tables.
-            for chunkIndex in .chunkCount
+            #[Swag.NoInline]
+            func decodeTileChunks(part: *const Part, buffer: [..] const u8, index: u32, multipart: bool,
+                                  maxDecodedBytes: u64, image: *Image, layout: *const ScanlineLayout) fail
             {
-                let chunk = try .readTileChunk(buffer, chunkIndex, index, multipart, ref seenTiles, options.maxDecodedBytes)
-                try .writeScanlineChunk(ref result, chunk, layout, ref scratch)
+                var seenTiles: Array!{bool}
+                var scratch:   ScanlineScratch = {}
+                // Level (0, 0) occupies the first slots in both mipmap and ripmap offset tables.
+                for chunkIndex in part.chunkCount
+                {
+                    let chunk = try part.readTileChunk(buffer, chunkIndex, index, multipart, ref seenTiles, maxDecodedBytes)
+                    try part.writeScanlineChunk(image, chunk, deref layout, ref scratch)
+                }
             }
 
+            try decodeTileChunks(me, buffer, index, multipart, options.maxDecodedBytes, ref result, ref layout)
             return result
         }
 

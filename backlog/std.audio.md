@@ -199,16 +199,19 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   the media into memory; a native long recording reopens after a flush or interruption and its
   frame count and end samples agree with a reference reader.
 
-### std.audio.021 — Load AIFF and uncompressed AIFF-C
+### std.audio.021 — Extend AIFF and AIFF-C PCM sample widths
 
-- Evidence: `SoundFile` registers RIFF WAVE but no AIFF loader. libsndfile exposes AIFF PCM,
-  including byte order and sample width variants.
-  [libsndfile format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
-- Next: add bounded `FORM`, `COMM` and `SSND` parsing and stream the supported integer and
-  floating-point PCM variants through the existing conversion contract.
-- Done when: 16- and 24-bit AIFF and a little-endian AIFF-C fixture have reference-exact samples
-  and frame counts with direct seek, and malformed chunk sizes and unsupported codecs fail clearly.
-- Related: app.scope.audio.008
+- Evidence: `SoundFile` opens 16- and 24-bit AIFF and uncompressed AIFF-C `NONE` and `sowt`.
+  Other integer widths and AIFF-C floating-point PCM are unavailable. The published
+  [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
+  is 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)
+  includes signed PCM8, PCM32 and floating-point variants.
+- Next: extend the fixed-width conversion and playback paths to signed 8-bit, big-endian
+  32-bit integer, and AIFF-C Float32 and Float64 samples. Keep marker and loop metadata in
+  std.audio.026.
+- Done when: each added encoding reports its source bit width, matches reference PCM16 after
+  conversion, and supports direct seek in preloaded and streamed operation.
+- Related: app.scope.audio.008, std.audio.026
 
 ### std.audio.022 — Decode HE-AAC spectral band replication and parametric stereo
 

@@ -5,16 +5,6 @@ builds a bounded 4,096-column waveform, seeks, stops, mutes, and controls volume
 the professional listening and inspection surface; decoder and output-engine work remains in
 [std.audio.md](std.audio.md).
 
-### app.scope.audio.003 — The waveform cannot zoom, pan, or navigate precisely
-
-- Evidence: one 4,096-column envelope represents the entire file. The time jump has no sample or
-  frame address, and there is no navigator or high-resolution redraw.
-- Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
-  prioritization. Extend the time jump with sample and frame addresses.
-- Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
-  synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
-  independent of recording duration.
-
 ### app.scope.audio.001 — Audio playback has no rate above 2x or pitch-preserving mode
 
 - Evidence: a recording plays at the film rates, 0.25x to 2x, stepped with Shift and the arrows
@@ -27,7 +17,7 @@ the professional listening and inspection surface; decoder and output-engine wor
   based, A/V-independent sound playback stays stable at supported rates, and unsupported pitch
   preservation is never implied.
 
-### app.scope.audio.002 — Audio cannot loop a selection or mark an A/B region
+### app.scope.audio.002 — Choose and audition an exact audio selection
 
 - Evidence: `[` and `]`, or the lens, mark where a looped passage starts and ends while listening
   (an end alone loops from the beginning); playback past its end goes back to its start, the
@@ -40,7 +30,18 @@ the professional listening and inspection surface; decoder and output-engine wor
   boundaries, start/end/duration are editable in time or frames, and selection survives zoom but
   not an incompatible file replacement.
 
-### app.scope.audio.004 — Audio has no markers, chapters, cue-sheet, or navigation history
+### app.scope.audio.003 — The waveform cannot zoom, pan, or navigate precisely
+
+- Evidence: one 4,096-column envelope represents the entire file, including when a shared scene
+  supplies a narrower time axis. The time jump accepts source time; it has no sample-frame address
+  or high-resolution redraw.
+- Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
+  prioritization. Extend the time jump with sample and frame addresses.
+- Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
+  synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
+  independent of recording duration.
+
+### app.scope.audio.004 — Show embedded audio landmarks and export session markers
 
 - Evidence: an adjacent `.cue` sidecar is read without changing the media; matching `FILE` records
   contribute validated `INDEX 01` landmarks, and malformed, out-of-order, or out-of-duration times
@@ -49,11 +50,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   back/forward seek history. Sidecar and session origins remain distinct. Markers and history last
   only for this viewer session. The audio engine and current `SoundTags` reader expose no embedded
   chapters or cue sheet, so embedded landmarks are not yet available.
-- Next: add a read-only embedded-chapter/cue API to `std.audio` for ID3 CHAP/CTOC and FLAC CUESHEET,
-  then export temporary markers as a standalone sidecar without writing the source media.
+- Next: display embedded markers delivered by std.audio.026, then add a temporary marker export
+  that preserves timebase and labels.
 - Done when: embedded and sidecar landmarks show labels and times, previous/next and filtered list
   navigation work, temporary bookmarks can be exported without modifying media, back/forward
   history remains bounded to the session, and invalid cue timing warns.
+- Related: std.audio.026
 
 ### app.scope.audio.005 — Audio channels cannot be isolated, mixed, or compared
 
@@ -68,15 +70,15 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 ### app.scope.audio.006 — Audio has no spectrogram or frequency probe
 
-- Evidence: the only signal view is a time-domain peak/body waveform. Pitch, noise bands, codec
-  cutoffs, harmonics, and transient frequency content cannot be inspected.
+- Evidence: the only signal view is a time-domain peak/body waveform. [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme)
+  offers a spectrogram with interactive display controls, exposing pitch, noise bands and harmonics.
 - Next: add cancellable multiresolution STFT tiles for the visible range with documented window,
   overlap, FFT size, scale, and magnitude units.
 - Done when: linear/log frequency and amplitude scales are selectable, time/frequency probes
   report exact coordinates, settings and color map are visible, zoom refines tiles, and processing
   remains bounded and cancellable.
 
-### app.scope.audio.007 — Audio has no loudness, peak, clipping, silence, or DC analysis
+### app.scope.audio.007 — Locate signal-level findings and measure true peak and loudness
 
 - Evidence: the worker that builds the waveform measures every decoded sample as it goes, and once
   the whole recording has been read the information sheet states its sample peak and RMS level in
@@ -84,21 +86,22 @@ the professional listening and inspection surface; decoder and output-engine wor
   puts it. The levels are measured on the 16-bit samples the decoder delivers, every channel
   together, for the whole file only. There is no true peak, LUFS, per-channel balance, clipping
   run, silence range, DC offset or crest factor, and a reading does not navigate to the waveform.
-- Next: implement cancellable exact peak/RMS/DC and clipping scans, then add a standards-based
-  integrated/short-term loudness pass where channel layout is known.
+- Next: make the existing scan cancellable and range-aware, add per-channel peak/RMS/DC and
+  clipping/silence intervals, then implement a BS.1770 true-peak and loudness pass where channel
+  layout is known.
 - Done when: units and thresholds are explicit, whole-file versus selection scope is visible,
   findings navigate to waveform ranges, sample peak is distinguished from true peak, and results
   include decoder/conversion provenance.
 
-### app.scope.audio.008 — Tags, artwork, codec/container facts, and ReplayGain are hidden
+### app.scope.audio.008 — Show original audio tags and technical stream facts
 
 - Evidence: the summary carries sample rate, channels, storage bits, and duration only; the
   information sheet adds the payload encoding (PCM, MP3, FLAC…) and its approximate bitrate over
   the length. The page
   writes the title, artist, album and year of ID3v2 and FLAC tags, and shows the picture they
   embed (the front cover first) as the sleeve, ahead of one stored beside the file. The
-  information sheet lists those tags with the track, the disc and a genre named in words (a bare
-  numeric ID3v1 genre is left out rather than looked up). Comments, Ogg and MP4 tags, codec
+  information sheet lists those tags with the track, disc and genre. `SoundTags` does not read
+  ID3v1 trailers. Comments, Ogg and MP4 tags, codec
   profile, container, delay, padding, ReplayGain/R128, and custom tags are not
   inspectable. The explorer thumbnail shows the embedded picture too,
   after a sleeve stored in the folder.
@@ -111,15 +114,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.
-- Related: app.scope.viewers.006, app.scope.viewers.009
+- Related: app.scope.viewers.006, app.scope.viewers.009, std.audio.025
 
-### app.scope.audio.009 — Lossy codec delay and gapless playback cannot be verified
+### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 
-- Evidence: elapsed time starts at decoded frame zero, but encoder delay, padding, priming, source
-  duration, decoded duration, and container edit lists are not shown. Adjacent sibling tracks cannot
-  be auditioned gaplessly.
-- Next: expose timing provenance from container and codec, then add an optional gapless transition
-  between compatible adjacent files.
+- Evidence: `SoundFile` uses audible frame zero. The MP3 reader applies its decoder delay and
+  recognized encoder padding, and the Ogg Opus reader supplies pre-skip. The viewer omits the
+  coded duration, applied trim and provenance, and continues to siblings without pre-queuing the
+  next compatible track.
+- Next: expose the engine's existing trim fields and test displayed durations against fixtures,
+  then prebuffer compatible adjacent files for an optional gapless transition.
 - Done when: delay/padding are visible and excluded according to declared policy, duration
   disagreements warn, gapless albums transition without duplicate/missing samples, and seek uses the
   same logical timeline.
@@ -144,3 +148,29 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Done when: output states source range, sample rate, channel map, sample format, conversions,
   and decoder; selection export is cancellable; clipping is never introduced silently; and source
   media remains unchanged.
+
+### app.scope.audio.012 — Audition track and album gain with clipping control
+
+- Evidence: the Sound transport applies volume and mute to its voice. File loudness is measured
+  for display, and `SoundTags` does not supply track/album gain. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
+  supports track and album ReplayGain, preamp, clipping control and missing-tag fallback.
+- Next: add an opt-in gain stage for supported ReplayGain and R128 tags with named input and
+  limiter policy. Keep file measurement on the source signal.
+- Done when: equivalent tracks audition at the requested gain policy, album mode retains
+  inter-track differences, missing or malformed tags explain the chosen behavior, and the applied
+  gain and any clipping protection are visible and reversible.
+- Related: app.scope.audio.007, app.scope.audio.008, app.scope.audio.009
+
+### app.scope.audio.013 — Probe aligned recordings and move annotations between time axes
+
+- Evidence: a shared media scene already has relative alignment, a common waveform axis and solo
+  monitoring. It has no numeric recording offset editor, paired value probe, or shared annotation
+  interchange.
+  [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme) aligns listening
+  with annotation layers and imports or exports time-point and region records.
+- Next: add a paired time and value probe to the existing shared axis, then support a bounded
+  marker/range overlay in those coordinates.
+- Done when: the applied offset can be entered directly and the probe shows both source addresses
+  at a shared position. Recording annotations import or export with their timebase and offset.
+  Durations outside either recording remain visible as gaps.
+- Related: app.scope.audio.002, app.scope.audio.003, app.scope.audio.004

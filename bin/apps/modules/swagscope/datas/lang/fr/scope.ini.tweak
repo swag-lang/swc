@@ -1,0 +1,12 @@
+ui_Reading      Lecture de l’INI…
+ui_Empty        Aucune section ni clé.
+ui_Section      Section INI
+ui_Key          Clé INI
+ui_Value        Valeur enregistrée
+ui_EmptyValue   (vide)
+ui_CopyKey      Copier la clé INI
+ui_CopyValue    Copier la valeur INI
+ui_Unsupported  Le plan est indisponible pour cette syntaxe INI. Le source reste accessible dans Code.
+ui_ByteLimit    Le plan INI accepte les fichiers de 1 Mio au maximum.
+ui_RowLimit     Ce fichier INI dépasse la limite du plan.
+ui_Changed      Le fichier INI a changé. Rouvrez-le pour inspecter le source actuel.

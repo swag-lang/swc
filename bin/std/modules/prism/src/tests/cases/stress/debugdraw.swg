@@ -92,3 +92,93 @@ using Core, Core.Math
 
     Swag.require(draws == 1)
 }
+
+// Eight writers add a million shapes in parallel, boxes and spheres, and the overlay draws them
+// with one indirect draw a kind of shape: a draw a block, an instance a shape.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Jobs   = 8_u32
+    const Shapes = 125_000_u32
+
+    let overlay                = Memory.new!{DebugDraw.Overlay}()
+    let drawn:  IRenderOverlay = overlay
+    var device: RecordingDevice
+    let gpu:    IDevice        = ref device
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    // Each writer leaves its last block of each shape partly filled.
+    overlay.setBudget({maxRecords: Jobs * Shapes * 2 + Jobs * 2 * DebugDraw.BlockRecords})
+    var watch: Time.Stopwatch
+    watch.start()
+    let frame = overlay.begin()
+    var jobs: Threading.TaskGraph
+    for job in Jobs
+    {
+        discard jobs.add(func|frame, job|(_)
+        {
+            var writer = frame.writer()
+            for i in Shapes
+            {
+                let x = cast(f32, job * Shapes + i) * 0.01
+                if i & 1
+                {
+                    writer.sphere({x, 0, 0}, 0.5, {0.2, 0.6, 1, 1}, .Solid)
+                }
+                else
+                {
+                    writer.shape(DebugDraw.Shape.Box, Matrix4x4.createTranslation({x, 1, 0}), {1, 0.8, 0.2, 1})
+                }
+            }
+        })
+    }
+
+    expect jobs.run()
+    let written = cast(f64, watch.elapsedMicroseconds()) / 1000
+    Swag.require(frame.recordCount() == Jobs * Shapes * 2 and frame.droppedCount() == 0)
+    overlay.publish()
+
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let first = device.submissions.count
+    let overlays: [1] IRenderOverlay = [drawn]
+    watch.restart()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let uploaded = cast(f64, watch.elapsedMicroseconds()) / 1000
+    Console.printf("debug draw of % shapes: % ms to write with % writers, % ms for a frame that uploads them\n", Jobs * Shapes, written, Jobs, uploaded)
+    let stats = overlay.stats()
+    Swag.require(stats.wires == Jobs * Shapes / 2 and stats.solids == Jobs * Shapes / 2)
+
+    var draws = 0_u32
+    for i in first until device.submissions.count
+    {
+        for command in device.submissions[i].commands where command.kind == .DrawIndirect
+        {
+            draws += 1
+        }
+    }
+
+    Swag.require(draws == 2)
+}

@@ -1,26 +1,24 @@
 # Swag Scope XML Viewer Backlog
 
-This backlog covers the planned namespace-aware XML viewer and its synchronized source
-and structural views.
+This backlog covers namespace-aware XML inspection, validation and comparison in Scope.
 
-### app.scope.xml.001 — XML has no namespace-aware structural reader
+### app.scope.xml.001 — Navigate XML beyond the bounded element tree
 
-- Evidence: XML, project files, manifests, and XML logs open as colored code; SVG files go to the
-  Image viewer, which offers no source view. Elements, attributes, namespaces, text nodes,
-  comments, CDATA, processing instructions, and entity damage cannot be explored as a tree or
-  addressed by a stable path. Scope already has a bounded tokenizer for package internals in
-  `viewers/package/xml.swg`; it does not build a whole-document, source-linked tree.
-  [XMLStarlet](https://github.com/fishjam/xmlstarlet/blob/master/doc/xmlstarlet.txt) documents
-  namespace bindings and XPath selection. On the Apache Commons CSV project descriptor,
-  Scope colors the XML source. XMLStarlet lists its nested element paths and selects the
-  project's `artifactId` by namespace-qualified XPath.
-  [Source](https://github.com/apache/commons-csv/blob/master/pom.xml)
-- Next: build a bounded token/range index and synchronized source/tree view with namespace-aware
-  paths, without resolving external entities or fetching schemas.
-- Done when: every node retains its exact source range and qualified name, tree and source
-  selection synchronize, namespaces and entity policy are inspectable, XPath-like navigation is
-  local and bounded, malformed documents publish safe partial structure, and external resource
-  access remains disabled.
+- Evidence: Code offers an element tree for recognized UTF-8 XML source files. It resolves
+  inherited and rebound namespaces, distinguishes repeated expanded names by sibling position,
+  reveals the original element name in Code and copies the original element text or an XPath
+  3.1 URI-qualified path. In the Apache Commons CSV project descriptor the root `artifactId`
+  remains in the Maven namespace. XMLStarlet can also evaluate user-entered namespace-qualified
+  XPath. The Scope tree is limited to 1 MiB, 8,192 elements and 64 levels. Documents with DTDs
+  remain source-only, and the structure opens no external resources.
+  [Apache Commons CSV descriptor](https://github.com/apache/commons-csv/blob/master/pom.xml),
+  [XMLStarlet user guide](https://github.com/fishjam/xmlstarlet/blob/master/doc/xmlstarlet.txt).
+- Next: include attributes, text, comments, CDATA and processing instructions in the index, then
+  add bounded path selection, synchronized source-to-tree navigation and safe partial results.
+  Offer the same source inspection alongside SVG's Image view.
+- Done when: each supported node exposes its original source range and expanded name where
+  applicable. Local path queries have bounded cost, large inputs remain navigable, malformed
+  regions are reported precisely, and the reader never opens document-provided resources.
 
 ### app.scope.xml.002 — Validate tagged documents against an explicit local schema
 

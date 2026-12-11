@@ -230,6 +230,7 @@ struct Panel
 
     info:              maybe *Wnd
     jsonStructure:     maybe *JsonTree.Panel
+    xmlStructure:      maybe *XmlTree.Panel
     optionsButton:     maybe *IconButton
     zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
@@ -542,7 +543,7 @@ impl Panel
             flags.add(.DrawBlanks)
         }
 
-        if .jsonStructure
+        if .jsonStructure or .xmlStructure
         {
             flags.add(.ShowFocusSel)
         }
@@ -679,7 +680,8 @@ impl Panel
         .statisticsTask.cancel()
         let lineCountStopped = .windowLineCount.retire()
         let jsonStopped      = .jsonStructure?.retire() orelse true
-        return lineCountStopped and jsonStopped and not .statisticsTask.isPending()
+        let xmlStopped       = .xmlStructure?.retire() orelse true
+        return lineCountStopped and jsonStopped and xmlStopped and not .statisticsTask.isPending()
     }
 
     // Returns where the delimiter at the caret stands — the one after it, or else the one before
@@ -808,6 +810,7 @@ impl Panel
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         .jsonStructure?.describeLens(entries)
+        .xmlStructure?.describeLens(entries)
         entries.addZoom(.In, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Out, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Out, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Reset, me.zoomPercent)|() { view.setZoom(percent) })
@@ -1347,15 +1350,27 @@ func createViewer(host: Viewer.Host)
 
     host.attachView(view)
     host.setDetails(view.languageDetails())
-    if Path.hasExtension(host.fileName(), ".json")
+    let json = Path.hasExtension(host.fileName(), ".json")
+    let xml  = not json and detectLanguage(host.fileName()) == .Xml
+    if json or xml
     {
-        view.jsonStructure = JsonTree.Panel.create(host, func|view|(offset, length)
+        let reveal = func|view|(offset: u64, length: u64)
         {
             if view.encoding == .Utf8
             {
                 discard view.revealOffset(offset, "", caret: true, matchLength: length)
             }
-        })
+        }
+
+        if json
+        {
+            view.jsonStructure = JsonTree.Panel.create(host, reveal)
+        }
+        else
+        {
+            view.xmlStructure = XmlTree.Panel.create(host, reveal)
+        }
+
         view.numberWindow()
     }
 

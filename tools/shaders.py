@@ -53,9 +53,14 @@ def stage_of(path):
     return stage
 
 
-def shader_key(text, stage, entry, defines, compiler=''):
-    """Mirror of Shader.Source.key: keep both in step, and change KEY_FORMAT with any change."""
+def shader_key(text, stage, entry, defines, compiler='', dialect='vulkan'):
+    """Mirror of Shader.Source.key: keep both in step, and change KEY_FORMAT with any change.
+
+    Only the Vulkan dialect is precompiled: glslangValidator has no relaxed rules for OpenGL GLSL.
+    """
     lines = [KEY_FORMAT, f'stage={stage}', f'entry={entry}', f'target={TARGET}']
+    if dialect != 'vulkan':
+        lines.append(f'dialect={dialect}')
     for name, value in sorted(defines, key=lambda item: item[0].encode('latin-1')):
         lines.append(f'define={name}={value}')
     source = hashlib.sha256(text.replace(b'\r\n', b'\n')).hexdigest()

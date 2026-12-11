@@ -39,3 +39,67 @@ using Core
     let error = failure.value()
     Swag.require(error != null)
 }
+
+// OpenGL GLSL compiles under the relaxed rules: each stage numbers its blocks, samplers and
+// varyings on its own, and a remap by name gives both stages the numbers of one pipeline.
+#[Swag.TestTag("integration.shader.compiler")]
+#test
+{
+    var compiler = expect Shader.Compiler.load()
+    const Vertex = """
+                   #version 330 core
+                   layout(std140) uniform Draw { mat4 model; };
+                   layout(std140) uniform Frame { mat4 viewProjection; };
+                   out vec2 uv;
+                   out vec3 normal;
+                   void main()
+                   {
+                       uv          = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+                       normal      = vec3(0.0, 0.0, 1.0);
+                       gl_Position = viewProjection * model * vec4(uv, 0.0, 1.0);
+                   }
+                   """
+    const Fragment = """
+                     #version 330 core
+                     layout(std140) uniform Frame { mat4 viewProjection; };
+                     layout(std140) uniform Material { vec4 color; };
+                     uniform sampler2D colorMap;
+                     in vec3 normal;
+                     in vec2 uv;
+                     out vec4 fragment;
+                     void main() { fragment = color * texture(colorMap, uv) * viewProjection[0] * normal.z; }
+                     """
+
+    var vertex   = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .OpenGl})
+    var fragment = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .OpenGl})
+    let bindings: [4] Shader.BindingAssignment = [{"Frame", 0, 0}, {"Material", 0, 1}, {"Draw", 0, 2}, {"colorMap", 0, 16}]
+    let vertexStage = expect Shader.Reflection.parse(vertex.toSlice())
+    var locations: Array!{Shader.LocationAssignment}
+    for output in vertexStage.outputs
+    {
+        locations.add({output.name, output.location})
+    }
+
+    expect Shader.Remap{bindings: bindings, outputs: locations.toSlice()}.apply(vertex.toSlice())
+    expect Shader.Remap{bindings: bindings, inputs: locations.toSlice()}.apply(fragment.toSlice())
+
+    let vertexLayout   = expect Shader.Reflection.parse(vertex.toSlice())
+    let fragmentLayout = expect Shader.Reflection.parse(fragment.toSlice())
+    let layout = expect Shader.Layout.merge([vertexLayout, fragmentLayout])
+    Swag.require(layout.setCount == 1 and layout.bindings.count == 4)
+    Swag.require(layout.bindings[0].name == "Frame" and layout.bindings[0].stages == (.Vertex | .Fragment))
+    Swag.require(layout.bindings[1].name == "Material" and layout.bindings[2].name == "Draw")
+    Swag.require(layout.bindings[3].binding == 16 and layout.bindings[3].kind == .CombinedImageSampler)
+    for input in fragmentLayout.inputs
+    {
+        for output in vertexLayout.outputs where output.name == input.name
+        {
+            Swag.require(output.location == input.location)
+        }
+    }
+
+    // The dialect is part of the cache key.
+    let vulkanKey = Shader.Source{text: Vertex, stage: .Vertex}.key("")
+    let openGlKey = Shader.Source{text: Vertex, stage: .Vertex, dialect: .OpenGl}.key("")
+    Swag.require(vulkanKey != openGlKey)
+}

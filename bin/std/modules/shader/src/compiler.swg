@@ -33,21 +33,24 @@ struct Compiler
     library: NativeLibrary
     handle:  maybe *void
 
-    late initialize:     Shaderc.shaderc_compiler_initialize_fn
-    late release:        Shaderc.shaderc_compiler_release_fn
-    late createOptions:  Shaderc.shaderc_compile_options_initialize_fn
-    late releaseOptions: Shaderc.shaderc_compile_options_release_fn
-    late addDefine:      Shaderc.shaderc_compile_options_add_macro_definition_fn
-    late setLanguage:    Shaderc.shaderc_compile_options_set_source_language_fn
-    late setTarget:      Shaderc.shaderc_compile_options_set_target_env_fn
-    late setSpirv:       Shaderc.shaderc_compile_options_set_target_spirv_fn
-    late setOptimization: Shaderc.shaderc_compile_options_set_optimization_level_fn
-    late compileToSpirv: Shaderc.shaderc_compile_into_spv_fn
-    late releaseResult:  Shaderc.shaderc_result_release_fn
-    late resultLength:   Shaderc.shaderc_result_get_length_fn
-    late resultBytes:    Shaderc.shaderc_result_get_bytes_fn
-    late resultStatus:   Shaderc.shaderc_result_get_compilation_status_fn
-    late resultMessage:  Shaderc.shaderc_result_get_error_message_fn
+    late initialize:       Shaderc.shaderc_compiler_initialize_fn
+    late release:          Shaderc.shaderc_compiler_release_fn
+    late createOptions:    Shaderc.shaderc_compile_options_initialize_fn
+    late releaseOptions:   Shaderc.shaderc_compile_options_release_fn
+    late addDefine:        Shaderc.shaderc_compile_options_add_macro_definition_fn
+    late setLanguage:      Shaderc.shaderc_compile_options_set_source_language_fn
+    late setTarget:        Shaderc.shaderc_compile_options_set_target_env_fn
+    late setSpirv:         Shaderc.shaderc_compile_options_set_target_spirv_fn
+    late setOptimization:  Shaderc.shaderc_compile_options_set_optimization_level_fn
+    setRelaxedRules:       maybe Shaderc.shaderc_compile_options_set_bool_fn     // Missing before shaderc 2021.1.
+    late setAutoBind:      Shaderc.shaderc_compile_options_set_bool_fn
+    late setAutoLocations: Shaderc.shaderc_compile_options_set_bool_fn
+    late compileToSpirv:   Shaderc.shaderc_compile_into_spv_fn
+    late releaseResult:    Shaderc.shaderc_result_release_fn
+    late resultLength:     Shaderc.shaderc_result_get_length_fn
+    late resultBytes:      Shaderc.shaderc_result_get_bytes_fn
+    late resultStatus:     Shaderc.shaderc_result_get_compilation_status_fn
+    late resultMessage:    Shaderc.shaderc_result_get_error_message_fn
 
     public readonly identity: String     // Names the compiler and its code generation in cache keys.
 }
@@ -89,21 +92,24 @@ impl Compiler
         var result: #returntype
         result.library = try NativeLibrary.load(path)
         let library = ref result.library
-        result.initialize      = try symbol!{Shaderc.shaderc_compiler_initialize_fn}(library, "shaderc_compiler_initialize")
-        result.release         = try symbol!{Shaderc.shaderc_compiler_release_fn}(library, "shaderc_compiler_release")
-        result.createOptions   = try symbol!{Shaderc.shaderc_compile_options_initialize_fn}(library, "shaderc_compile_options_initialize")
-        result.releaseOptions  = try symbol!{Shaderc.shaderc_compile_options_release_fn}(library, "shaderc_compile_options_release")
-        result.addDefine       = try symbol!{Shaderc.shaderc_compile_options_add_macro_definition_fn}(library, "shaderc_compile_options_add_macro_definition")
-        result.setLanguage     = try symbol!{Shaderc.shaderc_compile_options_set_source_language_fn}(library, "shaderc_compile_options_set_source_language")
-        result.setTarget       = try symbol!{Shaderc.shaderc_compile_options_set_target_env_fn}(library, "shaderc_compile_options_set_target_env")
-        result.setSpirv        = try symbol!{Shaderc.shaderc_compile_options_set_target_spirv_fn}(library, "shaderc_compile_options_set_target_spirv")
-        result.setOptimization = try symbol!{Shaderc.shaderc_compile_options_set_optimization_level_fn}(library, "shaderc_compile_options_set_optimization_level")
-        result.compileToSpirv  = try symbol!{Shaderc.shaderc_compile_into_spv_fn}(library, "shaderc_compile_into_spv")
-        result.releaseResult   = try symbol!{Shaderc.shaderc_result_release_fn}(library, "shaderc_result_release")
-        result.resultLength    = try symbol!{Shaderc.shaderc_result_get_length_fn}(library, "shaderc_result_get_length")
-        result.resultBytes     = try symbol!{Shaderc.shaderc_result_get_bytes_fn}(library, "shaderc_result_get_bytes")
-        result.resultStatus    = try symbol!{Shaderc.shaderc_result_get_compilation_status_fn}(library, "shaderc_result_get_compilation_status")
-        result.resultMessage   = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(library, "shaderc_result_get_error_message")
+        result.initialize       = try symbol!{Shaderc.shaderc_compiler_initialize_fn}(library, "shaderc_compiler_initialize")
+        result.release          = try symbol!{Shaderc.shaderc_compiler_release_fn}(library, "shaderc_compiler_release")
+        result.createOptions    = try symbol!{Shaderc.shaderc_compile_options_initialize_fn}(library, "shaderc_compile_options_initialize")
+        result.releaseOptions   = try symbol!{Shaderc.shaderc_compile_options_release_fn}(library, "shaderc_compile_options_release")
+        result.addDefine        = try symbol!{Shaderc.shaderc_compile_options_add_macro_definition_fn}(library, "shaderc_compile_options_add_macro_definition")
+        result.setLanguage      = try symbol!{Shaderc.shaderc_compile_options_set_source_language_fn}(library, "shaderc_compile_options_set_source_language")
+        result.setTarget        = try symbol!{Shaderc.shaderc_compile_options_set_target_env_fn}(library, "shaderc_compile_options_set_target_env")
+        result.setSpirv         = try symbol!{Shaderc.shaderc_compile_options_set_target_spirv_fn}(library, "shaderc_compile_options_set_target_spirv")
+        result.setOptimization  = try symbol!{Shaderc.shaderc_compile_options_set_optimization_level_fn}(library, "shaderc_compile_options_set_optimization_level")
+        result.setAutoBind      = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_bind_uniforms")
+        result.setAutoLocations = try symbol!{Shaderc.shaderc_compile_options_set_bool_fn}(library, "shaderc_compile_options_set_auto_map_locations")
+        result.setRelaxedRules  = cast(maybe Shaderc.shaderc_compile_options_set_bool_fn, library.symbol("shaderc_compile_options_set_vulkan_rules_relaxed"))
+        result.compileToSpirv   = try symbol!{Shaderc.shaderc_compile_into_spv_fn}(library, "shaderc_compile_into_spv")
+        result.releaseResult    = try symbol!{Shaderc.shaderc_result_release_fn}(library, "shaderc_result_release")
+        result.resultLength     = try symbol!{Shaderc.shaderc_result_get_length_fn}(library, "shaderc_result_get_length")
+        result.resultBytes      = try symbol!{Shaderc.shaderc_result_get_bytes_fn}(library, "shaderc_result_get_bytes")
+        result.resultStatus     = try symbol!{Shaderc.shaderc_result_get_compilation_status_fn}(library, "shaderc_result_get_compilation_status")
+        result.resultMessage    = try symbol!{Shaderc.shaderc_result_get_error_message_fn}(library, "shaderc_result_get_error_message")
         let spirvVersion       = try symbol!{Shaderc.shaderc_get_spv_version_fn}(library, "shaderc_get_spv_version")
 
         result.handle = result.initialize()
@@ -130,9 +136,15 @@ impl Compiler
     // Compiles `source` to SPIR-V words for Vulkan 1.3 (SPIR-V 1.6).
     //
     // Fails with a [[Shader.CompileError]] whose message holds the diagnostics when the source
-    // does not compile.
+    // does not compile, and when the source is OpenGL GLSL and this shaderc has no relaxed
+    // Vulkan rules.
     mtd compile(source: Source)->Array!{u32} fail
     {
+        if source.dialect == .OpenGl and not .setRelaxedRules
+        {
+            fail CompileError{"this shaderc has no relaxed Vulkan rules to compile OpenGL GLSL"}
+        }
+
         let options = .createOptions()
         if not options
         {
@@ -143,7 +155,19 @@ impl Compiler
         .setLanguage(options, Shaderc.shaderc_source_language_glsl)
         .setTarget(options, Shaderc.shaderc_target_env_vulkan, Shaderc.shaderc_env_version_vulkan_1_3)
         .setSpirv(options, Shaderc.shaderc_spirv_version_1_6)
-        .setOptimization(options, Shaderc.shaderc_optimization_level_performance)
+        if source.dialect == .OpenGl
+        {
+            // Names must survive: a remap matches resources and varyings by name.
+            .setOptimization(options, Shaderc.shaderc_optimization_level_zero)
+            .setRelaxedRules!(options, true)
+            .setAutoBind(options, true)
+            .setAutoLocations(options, true)
+        }
+        else
+        {
+            .setOptimization(options, Shaderc.shaderc_optimization_level_performance)
+        }
+
         for define in source.defines
         {
             .addDefine(options, define.name.buffer, define.name.count, define.value.buffer, define.value.count)

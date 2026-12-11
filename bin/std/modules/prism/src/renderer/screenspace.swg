@@ -49,7 +49,7 @@ struct GtaoConstants
 }
 
 // Push constants of `shaders/bilateral.comp`.
-struct BilateralConstants
+struct ScreenBilateralConstants
 {
     view:        u32
     depth:       u32
@@ -64,7 +64,7 @@ struct BilateralConstants
 }
 
 // Push constants of `shaders/temporal.comp`.
-struct TemporalConstants
+struct ScreenTemporalConstants
 {
     view:           u32
     depth:          u32
@@ -83,7 +83,7 @@ struct TemporalConstants
 }
 
 // Push constants of `shaders/trace.comp`.
-struct TraceConstants
+struct ScreenTraceConstants
 {
     view:         u32
     depth:        u32
@@ -100,7 +100,7 @@ struct TraceConstants
 }
 
 // Push constants of `shaders/resolve.comp`.
-struct ResolveConstants
+struct ScreenResolveConstants
 {
     view:        u32
     depth:       u32
@@ -405,14 +405,14 @@ impl ScreenSpaceLighting
         if litValid and settings.reflections.enabled
         {
             let traced = settings.reflections
-            let trace  = TraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
+            let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
             result.reflections = .declareTraced(graph, settings, "reflections", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, false)
         }
 
         if litValid and settings.diffuse.enabled
         {
             let traced = settings.diffuse
-            let trace  = TraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
+            let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
             result.diffuse = .declareTraced(graph, settings, "indirect diffuse", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, true)
         }
 
@@ -501,12 +501,12 @@ private impl ScreenSpaceLighting
     mtd declareBlur(graph: *RenderGraph, name: string, source: GraphResource, size: {width: u32, height: u32, scale: u32}, stride: u32, depthSigma, normalPower: f32)->GraphResource
     {
         let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let constants = BilateralConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height], stride: stride, depthSigma: depthSigma, normalPower: normalPower}
+        let constants = ScreenBilateralConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height], stride: stride, depthSigma: depthSigma, normalPower: normalPower}
         var dispatch  = ScreenDispatch.of(.bilateralPipeline, constants, size.width, size.height)
-        dispatch.bind(#offsetof(BilateralConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(BilateralConstants.normals), .gbuffer, .Color, 0)
-        dispatch.bind(#offsetof(BilateralConstants.source), source, .Texture)
-        dispatch.bind(#offsetof(BilateralConstants.destination), result, .Storage)
+        dispatch.bind(#offsetof(ScreenBilateralConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(ScreenBilateralConstants.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(ScreenBilateralConstants.source), source, .Texture)
+        dispatch.bind(#offsetof(ScreenBilateralConstants.destination), result, .Storage)
         let pass = graph.addPass(name, .Compute)
         .readGBuffer(graph, pass)
         graph.read(pass, source)
@@ -521,7 +521,7 @@ private impl ScreenSpaceLighting
     {
         let history   = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let valid     = depthValid and graph.isHistoryValid(history.previous)
-        let constants = TemporalConstants{view: .viewDescriptor.index,
+        let constants = ScreenTemporalConstants{view: .viewDescriptor.index,
                                           scale: size.scale,
                                           signalSize: [size.width, size.height],
                                           historyValid: valid ? 1 : 0,
@@ -530,17 +530,17 @@ private impl ScreenSpaceLighting
                                           depthTolerance: settings.temporal.depthTolerance,
                                           clipGamma: settings.temporal.clipGamma}
         var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
-        dispatch.bind(#offsetof(TemporalConstants.depth), .gbuffer, .Depth)
-        dispatch.bind(#offsetof(TemporalConstants.motion), .gbuffer, .Color, 1)
-        dispatch.bind(#offsetof(TemporalConstants.current), signal, .Texture)
-        dispatch.bind(#offsetof(TemporalConstants.destination), history.current, .Storage)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.motion), .gbuffer, .Color, 1)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.current), signal, .Texture)
+        dispatch.bind(#offsetof(ScreenTemporalConstants.destination), history.current, .Storage)
         let pass = graph.addPass(name, .Compute)
         .readGBuffer(graph, pass)
         graph.read(pass, signal)
         if valid
         {
-            dispatch.bind(#offsetof(TemporalConstants.history), history.previous, .Texture)
-            dispatch.bind(#offsetof(TemporalConstants.previousDepth), previousDepth, .Texture)
+            dispatch.bind(#offsetof(ScreenTemporalConstants.history), history.previous, .Texture)
+            dispatch.bind(#offsetof(ScreenTemporalConstants.previousDepth), previousDepth, .Texture)
             graph.read(pass, history.previous)
             graph.read(pass, previousDepth)
         }
@@ -579,7 +579,7 @@ private impl ScreenSpaceLighting
 
     // Declares a traced signal: the rays, their resolve at full resolution, for diffuse light a
     // blur, then the accumulation. `variant` is zero for reflections, one for diffuse light.
-    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, variant: u32, trace: TraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
+    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, variant: u32, trace: ScreenTraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
     {
         let size = signalSize(resolution, width, height)
         let rays = graph.createTexture(diffuse ? "diffuse rays" : "reflection rays", {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
@@ -588,10 +588,10 @@ private impl ScreenSpaceLighting
         traceConstants.scale  = size.scale
         traceConstants.size   = [size.width, size.height]
         var traced = ScreenDispatch.of(.tracePipelines[variant], traceConstants, size.width, size.height)
-        traced.bind(#offsetof(TraceConstants.depth), .gbuffer, .Depth)
-        traced.bind(#offsetof(TraceConstants.normals), .gbuffer, .Color, 0)
-        traced.bind(#offsetof(TraceConstants.hzb), hzb, .Texture)
-        traced.bind(#offsetof(TraceConstants.destination), rays, .Storage)
+        traced.bind(#offsetof(ScreenTraceConstants.depth), .gbuffer, .Depth)
+        traced.bind(#offsetof(ScreenTraceConstants.normals), .gbuffer, .Color, 0)
+        traced.bind(#offsetof(ScreenTraceConstants.hzb), hzb, .Texture)
+        traced.bind(#offsetof(ScreenTraceConstants.destination), rays, .Storage)
         let tracing = graph.addPass(diffuse ? "diffuse trace" : "reflection trace", .Compute)
         .readGBuffer(graph, tracing)
         graph.read(tracing, hzb)
@@ -599,18 +599,18 @@ private impl ScreenSpaceLighting
         .dispatches.add(traced)
 
         let resolved  = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let constants = ResolveConstants{view: .viewDescriptor.index,
+        let constants = ScreenResolveConstants{view: .viewDescriptor.index,
                                          scale: size.scale,
                                          raySize: [size.width, size.height],
                                          samples: Math.clamp(samples, 1, 8),
                                          spread: diffuse ? 2 : 1}
         var resolve = ScreenDispatch.of(.resolvePipelines[variant], constants, width, height)
-        resolve.bind(#offsetof(ResolveConstants.depth), .gbuffer, .Depth)
-        resolve.bind(#offsetof(ResolveConstants.normals), .gbuffer, .Color, 0)
-        resolve.bind(#offsetof(ResolveConstants.motion), .gbuffer, .Color, 1)
-        resolve.bind(#offsetof(ResolveConstants.rays), rays, .Texture)
-        resolve.bind(#offsetof(ResolveConstants.lit), lit, .Texture)
-        resolve.bind(#offsetof(ResolveConstants.destination), resolved, .Storage)
+        resolve.bind(#offsetof(ScreenResolveConstants.depth), .gbuffer, .Depth)
+        resolve.bind(#offsetof(ScreenResolveConstants.normals), .gbuffer, .Color, 0)
+        resolve.bind(#offsetof(ScreenResolveConstants.motion), .gbuffer, .Color, 1)
+        resolve.bind(#offsetof(ScreenResolveConstants.rays), rays, .Texture)
+        resolve.bind(#offsetof(ScreenResolveConstants.lit), lit, .Texture)
+        resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
         .readGBuffer(graph, resolving)
         graph.read(resolving, rays)

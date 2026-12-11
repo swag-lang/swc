@@ -1,0 +1,60 @@
+#version 450
+
+// Turns the exposure histogram into the exposure of the frame, then clears the histogram for the
+// next frame. Mirrors `AutoExposure.meter` and `AutoExposure.adapt` of the renderer, which test it.
+layout(local_size_x = 64) in;
+
+PRISM_PUSH_CONSTANTS
+{
+    uvec4 tables;     // Histogram and state buffer entries, then 1 to take the metered value at once.
+    vec4  range;      // Lowest log2 luminance, width of the range in stops, manual exposure scale, compensation.
+    vec4  limits;     // Lowest and highest EV100, share of the change applied this frame, low percentile.
+    vec4  extra;      // High percentile.
+};
+
+PRISM_BUFFER(Histogram) { uint bins[]; } PRISM_BUFFER_INSTANCE(histograms);
+PRISM_BUFFER(ExposureState) { vec4 state; } PRISM_BUFFER_INSTANCE(exposureStates);    // EV100, factor on exposed radiance.
+
+shared uint counts[64];
+
+void main()
+{
+    uint index    = gl_LocalInvocationIndex;
+    counts[index] = prismBuffer(histograms, tables.x).bins[index];
+    prismBuffer(histograms, tables.x).bins[index] = 0u;
+    barrier();
+    if (index != 0u)
+        return;
+
+    float total = 0.0;
+    for (uint i = 1u; i < 64u; i++)
+        total += float(counts[i]);
+
+    vec4 state = prismBuffer(exposureStates, tables.y).state;
+    float ev   = state.x;
+    if (total > 0.0)
+    {
+        float low  = total * limits.w;
+        float high = total * extra.x;
+        float seen = 0.0;
+        float sumWeight = 0.0;
+        float sumLog    = 0.0;
+        for (uint i = 1u; i < 64u; i++)
+        {
+            float count  = float(counts[i]);
+            float weight = clamp(seen + count, low, high) - clamp(seen, low, high);
+            sumWeight += weight;
+            sumLog    += weight * (range.x + (float(i) - 0.5) / 63.0 * range.y);
+            seen      += count;
+        }
+
+        // The histogram holds exposed luminance: remove the manual scale, then the saturation
+        // based EV100 of the average, log2(L * 100 / 12.5).
+        float average = sumWeight > 0.0 ? sumLog / sumWeight : range.x;
+        float target  = clamp(average - log2(range.z) + 3.0, limits.x, limits.y) - range.w;
+        ev = tables.z != 0u ? target : ev + (target - ev) * limits.z;
+    }
+
+    float scale = 1.0 / (1.2 * exp2(ev));
+    prismBuffer(exposureStates, tables.y).state = vec4(ev, scale / range.z, 0.0, 0.0);
+}

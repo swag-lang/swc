@@ -4,11 +4,6 @@ This domain owns the native concurrency model: structured tasks, checked memory 
 computation, suspension, cancellation, and the runtime contract that connects them. It covers
 both simultaneous CPU execution and concurrent operations that mostly wait.
 
-The first stage has shipped: `parallel for` is a language statement, and `bin/runtime` owns the
-worker pool, tasks, groups, locks, conditions, and atomics that every module and application now
-uses. What remains here is the part that is still design plus implementation. Shipped behavior is
-documented in the language reference and in the runtime sources, not here.
-
 All new Swag types of this concurrency system belong to `bin/runtime`. Library algorithms and
 consumer migration stay in [std.core.md](std.core.md), general memory-safety prerequisites in
 [compiler.safety.md](compiler.safety.md), and operating-system adapters in
@@ -34,8 +29,9 @@ consumer migration stay in [std.core.md](std.core.md), general memory-safety pre
 
 - Evidence: waiting still occupies its worker, late submissions during teardown lack an
   admission protocol, and concurrent captures can race without a diagnostic.
-- Next: settle suspension and results (.002), executors and affinity (.003), disjoint partitions
-  (.004), then checked captures (.005). Define late submission behavior as part of executor
+- Next: settle suspension and results (language.parallelism.002), executors and affinity
+  (language.parallelism.003), disjoint partitions (language.parallelism.014), then checked captures
+  (language.parallelism.015). Define late submission behavior as part of executor
   shutdown and state the enforced guarantees in the language and runtime references.
 - Done when: those four entries close under a single contract for ownership, suspension,
   cancellation, failure and memory access.
@@ -108,106 +104,6 @@ of simplicity when every useful helper needs an unchecked contract.
   completion, suspension, cancelled waiters with outstanding loans and exactly-once destruction.
 - Related: std.core.025, std.core.028, language.parallelism.001.
 
-### language.parallelism.010 — Nothing detects a data race while the program runs
-
-- Evidence: .005 states that a capture list is written rather than proved, and names the two cases
-  that still compile: two partitions writing the same element, and a captured pointer whose
-  pointee is mutated elsewhere. Neither is caught at run time either. The `devmode` configuration
-  checks allocation lifetime and bounds, and the sanity pass reasons inside one function's flow,
-  but no configuration records happens-before edges between threads. A race in a partitioned loop
-  therefore surfaces as an occasional wrong pixel or an intermittent crash somewhere unrelated,
-  which is the shape of several intermittent defects already recorded in this repository.
-- Next: choose the instrument before writing it. Only a checker that knows the runtime's own
-  synchronization points -- lock, unlock, atomic operation, submission, completion, join, and
-  partition boundary -- can see the edges this runtime creates, so the shadow state belongs
-  beside the scheduler rather than in a foreign tool. The edges to record are the ones the
-  memory model of the language reference lists. Scope it to one build configuration with a
-  stated slowdown budget, start from the accesses the compiler already instruments for bounds and
-  lifetime, and decide what it does with a foreign call, which is opaque to it for the same reason
-  it is opaque to compiler.safety.007.
-- Done when: a test writing one element from two partitions fails deterministically in that
-  configuration, naming both accesses and the edge that is missing between them, and a correct
-  partitioned loop reports nothing.
-- Elsewhere: Go ships `-race`, C++ and Rust use ThreadSanitizer, and Rust adds `loom` for
-  exhaustive interleavings of a small structure. A language that claims checked memory access
-  without a dynamic detector claims it only as far as its static analysis reaches.
-- Related: language.parallelism.015, compiler.safety.007, compiler.safety.034
-
-### language.parallelism.009 — Cancellation has no deadline and wakes no wait
-
-- Evidence: the request is ambient: `Swag.isCancelled` answers for the running task, task-group
-  child or `parallel for` partition, and a group or loop started inside cancelled work inherits
-  the request. A `Swag.Task` deliberately does not inherit it, because it can outlive the work that
-  submitted it; dropping it cancels it instead. A request wakes a task parked in
-  `Task.waitUnlessCancelled`. Swag Vault's progress still keeps a cancellation flag of its own. No
-  task, group or loop carries a deadline: a program that wants to stop after a duration polls a
-  clock it wrote itself. The request is also invisible to the waiting primitives:
-  `Swag.Condition.waitFor` expires on its own timeout without consulting it, and
-  `Swag.Semaphore.acquire` and `Swag.Barrier.arrive` cannot be woken by it.
-- Next: make a deadline one more source of the same request rather than a second mechanism, then
-  migrate Swag Vault's flag to `Swag.isCancelled`. State the boundary at the waiting
-  primitives instead of implying it: today `acquire` has no cancellation input or wake path.
-  A cancellation-aware blocking wait can return early without async suspension; define its
-  wake registration, permit-consumption race, and cleanup independently of .002.
-- Done when: a deadline produces the same observable request, a cancelled wait returns early, and
-  no consumer keeps a cancellation flag of its own.
-- Elsewhere: Swift propagates cancellation to every child task and exposes it as task-local
-  state; Kotlin cancels a `Job` together with its children; Java's `StructuredTaskScope` and
-  .NET's linked `CancellationTokenSource` both build the tree explicitly. All four are
-  cooperative, and none of them stops at one level.
-- Related: language.parallelism.001, language.parallelism.002, language.parallelism.003
-
-### language.parallelism.011 — No channel abstraction
-
-- Evidence: no typed channel defines transfer, capacity, close, cancellation, and selection
-  together. A producer and a consumer that need one build it from `Swag.Mutex` and
-  `Swag.Condition` by hand, which is what the Swag Scope video queue does.
-- Next: define the bounded, rendezvous, and one-shot forms in `bin/runtime`, with their endpoint,
-  selection, and rejected-message types. Settle endpoint clone and drop behavior, draining after
-  close, ownership of a moved message rejected before acceptance, and the single commit point of a
-  selection before adding any Core convenience function.
-- Done when: focused channel and selection tests cover backpressure, closure, cancellation,
-  simultaneous readiness, and withdrawal without a lost message or a duplicate consumption.
-- Related: language.parallelism.002, std.core.025
-
-### language.parallelism.006 — One locked ready stack, so fine-grained work does not scale
-
-- Evidence: every `submitWork` takes one process-wide mutex to push, and every `popWork`
-  takes it to claim (`bin/runtime/scheduler.swg`). In a focused fork/join comparison over
-  64-element leaves costs 115 ms on 22 workers against 13.7 ms on one, and spawn throughput
-  falls from 2.1 to 0.5 children per microsecond over the same range. The pool does not know
-  which class of hybrid core a worker runs on.
-- Constraints: the worker cap stays at 64, because a parallel range reserves one runner per
-  worker in its dispatch frame. Nesting stays unrestricted, because one process has one
-  pool.
-- Next: shard the ready list so that a submission and a claim do not serialize on one lock.
-  Give each shard its own list and lock, choose the shard from the node's address so that a
-  targeted claim still finds it in constant time, and let an idle worker scan the other
-  shards. Keep the change only if it wins under alternating runs with the same inputs on a quiet
-  machine. Settle in the same change whether a worker spins before parking, and
-  whether the pool should know its core class.
-- Done when: fork/join over 64-element leaves stops getting slower as workers are added, and
-  spawn throughput stops falling between one worker and every worker.
-- Elsewhere: Rayon, Intel TBB, Java's `ForkJoinPool`, .NET's thread pool and the Go runtime
-  all give each worker its own deque and steal from the others.
-- Related: language.parallelism.001, language.parallelism.003, language.parallelism.015
-
-### language.parallelism.012 — Extend pressure admission to nested work and dedicated decoders
-
-- Evidence: pool admission counts `Background` task bodies, but a body can submit normal children
-  or enter `parallel for`, and dedicated executors sit outside that admission. Video's AVC/HEVC
-  streams still size fixed arrays for sixteen/eight frame lanes with separate 640 MiB budgets;
-  both deblock passes cap their lanes at eight. These are implementation budgets, not format limits.
-- Evidence: the Windows CPU sampler declines `GetSystemTimes` above 64 processors because its
-  group-local totals cannot be subtracted from process-wide CPU time. Admission then retains a
-  conservative budget and still responds to memory pressure.
-- Next: carry resource accounting through nested work without blocking dependency joins, expose
-  decoder working-set estimates to shared admission while preserving executor affinity, and use
-  processor-group-aware CPU counters. Keep reference-picture and reorder bounds separate.
-- Done when: nested workloads and simultaneous streams share a measured CPU/memory budget without
-  local concurrency ceilings or dependency starvation, including hosts with several processor groups.
-- Related: language.parallelism.001, language.parallelism.003, language.parallelism.006, std.video.013
-
 ### language.parallelism.003 — A dedicated executor, but no UI or blocking executor
 
 - Evidence: a `Swag.Barrier` with four participants, entered by four `Swag.TaskGroup` children,
@@ -231,6 +127,105 @@ of simplicity when every useful helper needs an unchecked contract.
   under a shutdown that races its last callback, and the UI executor keeps servicing completion
   and destruction while it drains.
 - Related: platform.portability.035.
+
+### language.parallelism.006 — One locked ready stack, so fine-grained work does not scale
+
+- Evidence: every `submitWork` takes one process-wide mutex to push, and every `popWork`
+  takes it to claim (`bin/runtime/scheduler.swg`). In a focused fork/join comparison over
+  64-element leaves costs 115 ms on 22 workers against 13.7 ms on one, and spawn throughput
+  falls from 2.1 to 0.5 children per microsecond over the same range. The pool does not know
+  which class of hybrid core a worker runs on.
+- Constraints: the worker cap stays at 64, because a parallel range reserves one runner per
+  worker in its dispatch frame. Nesting stays unrestricted, because one process has one
+  pool.
+- Next: shard the ready list so that a submission and a claim do not serialize on one lock.
+  Give each shard its own list and lock, choose the shard from the node's address so that a
+  targeted claim still finds it in constant time, and let an idle worker scan the other
+  shards. Keep the change only if it wins under alternating runs with the same inputs on a quiet
+  machine. Settle in the same change whether a worker spins before parking, and
+  whether the pool should know its core class.
+- Done when: fork/join over 64-element leaves stops getting slower as workers are added, and
+  spawn throughput stops falling between one worker and every worker.
+- Elsewhere: [Rayon’s registry](https://github.com/rayon-rs/rayon/blob/main/rayon-core/src/registry.rs)
+  maintains per-worker deques with stealing and a shared queue for injected work.
+- Related: language.parallelism.001, language.parallelism.003, language.parallelism.015
+
+### language.parallelism.009 — Add cancellation deadlines and cancellation-aware blocking waits
+
+- Evidence: the request is ambient: `Swag.isCancelled` answers for the running task, task-group
+  child or `parallel for` partition, and a group or loop started inside cancelled work inherits
+  the request. A `Swag.Task` deliberately does not inherit it, because it can outlive the work that
+  submitted it; dropping it cancels it instead. A request wakes a task parked in
+  `Task.waitUnlessCancelled`. Swag Vault's progress still keeps a cancellation flag of its own. No
+  task, group or loop carries a deadline: a program that wants to stop after a duration polls a
+  clock it wrote itself. The request is also invisible to the waiting primitives:
+  `Swag.Condition.waitFor` expires on its own timeout without consulting it, and
+  `Swag.Semaphore.acquire` and `Swag.Barrier.arrive` cannot be woken by it.
+- Next: make a deadline one more source of the same request rather than a second mechanism, then
+  migrate Swag Vault's flag to `Swag.isCancelled`. State the boundary at the waiting
+  primitives instead of implying it: today `acquire` has no cancellation input or wake path.
+  A cancellation-aware blocking wait can return early without async suspension; define its
+  wake registration, permit-consumption race, and cleanup independently of language.parallelism.002.
+- Done when: a deadline produces the same observable request, a cancelled wait returns early, and
+  no consumer keeps a cancellation flag of its own.
+- Elsewhere: Swift propagates cancellation to every child task and exposes it as task-local
+  state; Kotlin cancels a `Job` together with its children; Java's `StructuredTaskScope` and
+  .NET's linked `CancellationTokenSource` both build the tree explicitly. All four are
+  cooperative, and none of them stops at one level.
+- Related: language.parallelism.001, language.parallelism.002, language.parallelism.003
+
+### language.parallelism.010 — Nothing detects a data race while the program runs
+
+- Evidence: language.parallelism.015 tracks two accepted program shapes: two partitions writing the same element, and a captured pointer whose
+  pointee is mutated elsewhere. Neither is caught at run time either. The `devmode` configuration
+  checks allocation lifetime and bounds, and the sanity pass reasons inside one function's flow,
+  but no configuration records happens-before edges between threads. A race in a partitioned loop
+  therefore surfaces as an occasional wrong pixel or an intermittent crash somewhere unrelated,
+  which is the shape of several intermittent defects already recorded in this repository.
+- Next: choose the instrument before writing it. Only a checker that knows the runtime's own
+  synchronization points -- lock, unlock, atomic operation, submission, completion, join, and
+  partition boundary -- can see the edges this runtime creates, so the shadow state belongs
+  beside the scheduler rather than in a foreign tool. The edges to record are the ones the
+  memory model of the language reference lists. Scope it to one build configuration with a
+  stated slowdown budget, start from the accesses the compiler already instruments for bounds and
+  lifetime, and decide what it does with a foreign call, which is opaque to it for the same reason
+  it is opaque to compiler.safety.007.
+- Done when: a test writing one element from two partitions fails deterministically in that
+  configuration, naming both accesses and the edge that is missing between them, and a correct
+  partitioned loop reports nothing.
+- Elsewhere: [Go’s race detector](https://go.dev/doc/articles/race_detector) reports both
+  conflicting accesses and where the involved goroutines started.
+- Related: language.parallelism.015, compiler.safety.007, compiler.safety.034
+
+### language.parallelism.011 — No channel abstraction
+
+- Evidence: no typed channel defines transfer, capacity, close, cancellation, and selection
+  together. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
+  `Swag.Condition`. [Tokio’s bounded channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
+  documents backpressure, endpoint ownership and draining after closure.
+- Next: define the bounded, rendezvous, and one-shot forms in `bin/runtime`, with their endpoint,
+  selection, and rejected-message types. Settle endpoint clone and drop behavior, draining after
+  close, ownership of a moved message rejected before acceptance, and the single commit point of a
+  selection before adding any Core convenience function.
+- Done when: focused channel and selection tests cover backpressure, closure, cancellation,
+  simultaneous readiness, and withdrawal without a lost message or a duplicate consumption.
+- Related: language.parallelism.002, std.core.025
+
+### language.parallelism.012 — Extend pressure admission to nested work and dedicated decoders
+
+- Evidence: pool admission counts `Background` task bodies, but a body can submit normal children
+  or enter `parallel for`, and dedicated executors sit outside that admission. Video's AVC/HEVC
+  streams still size fixed arrays for sixteen/eight frame lanes with separate 640 MiB budgets;
+  both deblock passes cap their lanes at eight. These are implementation budgets, not format limits.
+- Evidence: the Windows CPU sampler declines `GetSystemTimes` above 64 processors because its
+  group-local totals cannot be subtracted from process-wide CPU time. Admission then retains a
+  conservative budget and still responds to memory pressure.
+- Next: carry resource accounting through nested work without blocking dependency joins, expose
+  decoder working-set estimates to shared admission while preserving executor affinity, and use
+  processor-group-aware CPU counters. Keep reference-picture and reorder bounds separate.
+- Done when: nested workloads and simultaneous streams share a measured CPU/memory budget without
+  local concurrency ceilings or dependency starvation, including hosts with several processor groups.
+- Related: language.parallelism.001, language.parallelism.003, language.parallelism.006, std.video.013
 
 ### language.parallelism.013 — A parallel loop cannot combine per-partition results
 
@@ -283,10 +278,9 @@ of simplicity when every useful helper needs an unchecked contract.
   borrows returned in a closure or stored in a task from an outer lexical scope. Local destructor
   ordering also matters: a task declared before its captured source joins after that source is
   destroyed. Borrow merges retain the shortest local lifetime across captures, fields and flow
-  alternatives. The unexecuted regression cases are in
-  `bin/unittests/sanity/borrow_escape_drop_order.swg`. This does not
-  establish race freedom: two partitions writing the same element and a captured pointer whose
-  pointee is mutated elsewhere still compile.
+  alternatives. `bin/unittests/sanity/borrow_escape_drop_order.swg` exercises these cases. Two
+  partitions writing the same element and a captured pointer whose pointee is mutated elsewhere
+  are still accepted.
 - Linked-storage gap: the group no longer demonstrates it. `Swag.TaskGroup` holds its first
   children itself, so `reserveChild` can return a pointer into the group, `spawn` feeds a
   stores-into-group summary, and `groupBeforeCapture` in
@@ -313,7 +307,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.016 — Lock order is a convention the compiler does not check
 
-- Evidence: the progression table in language.parallelism.001 lists ranked locks as preventing
+- Evidence: the progress table in language.parallelism.001 lists ranked locks as preventing
   acquisition cycles "only while all acquisitions obey the declared order", and notes that
   nothing declares one yet.
 - Proposed contract: a lock declares a rank as part of its type or declaration. A function's

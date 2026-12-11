@@ -237,6 +237,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`.output/...` or `/tmp/swag-0/dep/...` today). Optional imported bodies never emit diagnostics.
   The JIT keeps calling canonical symbols, and importing a body never replays module setup or
   compile-time side effects.
+- Evidence: scratch ELF and COFF links can consume pinned archive bytes in their original
+  search order. Generated producer and consumer objects resolve the selected symbol and
+  its read-only data after the mirror moves. The COFF control rejects both mixed API/archive
+  generations with preserved sizes and timestamps. Publication and warm caller invalidation
+  still need a production boundary.
 - Next: record a joint publication identity for the API body and its static artifact. The
   current API capture and native mirror have independent freshness stamps. Confirm that the
   linker consumes the artifact whose identity authorized the body, even if a rebuild replaces
@@ -734,9 +739,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   never-taken branch control regressed from 39.0 to 46.4 ms with the same code shape. The pass
   already keeps the branch for a provably loop-invariant condition. Whole-struct selects would
   add writes on paths where an original field was only read.
-- Next: use branch bias from compiler.optimization.120 when available, and choose a deterministic
-  unprofiled policy. Preserve the current memory proof and compare a random-phase loop, a
-  predictable clamp, an invariant condition and the same function on different data.
+  A matched Release ELF control replaced the selects with conditional arithmetic in the same
+  two-way unrolled loop. Clustered and shuffled inputs had the same values and a 50% taken
+  fraction at each branch site. Across 11 interleaved pairs on one Xeon Platinum 8573C core,
+  median CPU times for select and branch were 46.8 and 123.1 ms on shuffled input, and 47.0
+  and 30.9 ms on clustered input. Cachegrind modeled 8.44M branch mispredictions on shuffled
+  input and 4.99K on clustered input. The identical-code invariant control took 31.7 ms in
+  both artifacts. The runtime order changes predictability at a fixed taken fraction.
+- Next: use branch predictability from compiler.optimization.120 when available. Evaluate
+  an unprofiled rule where analysis can prove predictability. Preserve the memory proof
+  and compare shuffled and clustered input, a predictable clamp, and an invariant condition.
 - Done when: profitable measured paths use the select, predictable controls keep the branch, and
   no transformation changes which fields are stored.
 - Related: compiler.optimization.120, compiler.optimization.138.

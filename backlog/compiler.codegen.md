@@ -61,12 +61,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   remain unmeasured.
 - Evidence: extracting DNG's first RGB triplet reduces its Micro family by 23.7% and passes
   the two-row LinearTile oracle in JIT and native, but the existing synthetic fixture takes
-  8.3% longer per row in 12 native A/A/B triplets. No real DNG sample is available, so keep
-  the extra call out of the default path until a representative workload or lower-overhead
+  8.3% longer per row in 12 native A/A/B triplets. No real-DNG timing has been collected, so
+  keep the extra call out of the default path until a representative workload or lower-overhead
   form changes that result.
+- Evidence: a real CC0 iPhone 12 Pro DNG (29,195,592 bytes, SHA-256
+  `e91e77a4533ed7cce551d83330676ea5c47dd5e55fb38adda7819366afdbdfc2`) passes two native
+  `Raw.loadPreview` cases. The original selects its JPEG preview; a copy with only the two
+  IFD0 preview references removed decodes all 64 12-bit LinearRaw RGB tiles into a 2016×1512
+  RGB8 image with pixel SHA-256 `d8975f1f700d78d7bf43dae5e4074aee60bcb09b608e33108d5bd3f99821b6f1`.
+  This profile uses `ColorMatrix1/2` and Bradford D50 adaptation, with no `ForwardMatrix`; it
+  validates a real LinearRaw path but does not cover the `.025` forward-matrix issue.
 - Next: profile the row-filter guard at 16 workers when its memory working set fits safely;
-  revisit DNG row generation only with a real DNG workload or a design that avoids the measured
-  per-row slowdown.
+  benchmark the DNG row-generation candidate on the available real LinearRaw sample if it
+  exercises the same path, and retain it only if the per-row slowdown disappears.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
@@ -131,6 +138,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   A/A/B runs show
   no repeatable CPU gain on either stream; the CAVLC no-B control also adds stack references
   in the caller, so keep the candidate unretained.
+- Evidence: a local `motionDiffers` variant replaced two `[2]s32` arrays with prediction masks
+  and scalar POCs. It removes 3,311,376 explicit stack accesses on Main8 and shrinks the body
+  from 671 to 615 bytes; nine JIT and nine native cases pass, with 13 plane digests matching.
+  Whole-decode instructions fall 0.082% on Main8, 0.052% on 4:2:2 10-bit and 0.026% on
+  4:4:4 12-bit. Eight paired Main8 trials show a 3.0% decode-time regression (95% CI
+  +1.46% to +5.77%); the noisy stream is inconclusive, so keep the variant out of the default
+  path. Evidence and patch: `/var/tmp/swc-hevc-motion-poc005.06Hi0h4f/`.
 - Next: inspect the remaining luma/chroma staging accesses after the crossing decision for
   unnecessary reloads without increasing spills. Keep the H.264 and HEVC transfer candidates
   out of the default path without a stable consumer gain.
@@ -165,6 +179,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   frame traffic and slows the weighted control.
 - Evidence: the current borrow summary treats the real initializer as opaque and marks its
   indexed frame address escaped. The shared loop exit also has an outside predecessor.
+- Evidence: a local Huffman length-repair variant batches consecutive depth-10 corrections.
+  Stock and candidate each pass 22 JIT and 22 native tests, including seven direct Huffman
+  byte comparisons. Fast, Balanced and Best produce 24 byte-exact frame pairs across seven
+  fixtures and the 1 MiB Rustdoc input; Swag and libzstd decode every frame exactly. No
+  performance measurement was run, so the patch remains in scratch pending measured benefit.
 - Next: prove per-object initialization and width disjointness for the carried dword, then
   establish a unique write-back edge for one inner loop while preserving that outside path.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
@@ -459,10 +478,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   three output bytes by ±1. Independent float32 evaluation confirms that difference comes from
   source grouping (`forward * (balance * scale)` versus `(forward * balance) * scale`). It does
   not reproduce the historical 1.0 corruption. The existing synthetic test does not cover a
-  dual-matrix real DNG or assert this ULP difference, and the archived affected Release compiler
-  has not been tested with the real input.
-- Next: run the real fixture with the archived affected Release compiler and capture the first
-  differing coefficient if the 1.0 corruption recurs; otherwise establish the historical build
+  dual-matrix real DNG or assert this ULP difference.
+- Evidence: the archived Release compiler at `f837f59a148f8d6445327326cba89c862f07f50c` also
+  completes `Raw.loadPreview` on that Canon fixture with both the historical nested loop and the
+  explicit matrix builder, producing 960×409 images. Its synthetic RGB comparator still fails,
+  but prints no differing bytes; sandbox cleanup prevented capturing the real RGB output or
+  coefficient bits. This does not confirm the historical 1.0 corruption.
+- Next: make the isolated real-DNG test emit its RGB hash and exact forward/camera matrix float
+  bits under the archived compiler. If it does not reproduce 1.0, establish the historical build
   explanation and remove this entry.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.

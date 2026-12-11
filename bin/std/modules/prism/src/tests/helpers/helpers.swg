@@ -52,3 +52,44 @@ func decodeFailure(json: string, options: ImportOptions = {}, baseDirectory: may
 {
     return decodeBytesFailure(json, options, baseDirectory)
 }
+
+// Returns the bytes of the values of `values`.
+func bytesOf(values: [..] const f32)->[..] const u8
+{
+    return Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(f32))
+}
+
+// Returns texel `x` of row `row` of an RGBAF32 image read from a texture, row zero being the
+// first row of the texture.
+func texelAt(image: Pixel.Image, x, row: s32)->Vector4
+{
+    Swag.require(image.pixelFormat == .RGBAF32 and x < image.width and row < image.height)
+    let texels = cast([*] const f32, image.pixels.toSlice().buffer)
+    let index  = cast(u64, (image.height - 1 - row) * image.width + x) * 4
+    return {texels[index], texels[index + 1], texels[index + 2], texels[index + 3]}
+}
+
+// Requires texel `x` of row `row` of `image` to equal `expected` within [[Tolerance]], relative
+// to the magnitude of each channel above one.
+func requireTexel(image: Pixel.Image, x, row: s32, expected: Vector4, tolerance: f32 = cast(f32, Tolerance))
+{
+    let actual = texelAt(image, x, row)
+    let values: [4] f32 = [actual.x - expected.x, actual.y - expected.y, actual.z - expected.z, actual.w - expected.w]
+    let scales: [4] f32 = [expected.x, expected.y, expected.z, expected.w]
+    for index in 4
+    {
+        if Math.abs(values[index]) > tolerance * Math.max(Math.abs(scales[index]), 1)
+        {
+            Console.printf("texel (%, %): % % % % expected % % % %\n", x, row, actual.x, actual.y, actual.z, actual.w, expected.x, expected.y, expected.z, expected.w)
+            Swag.require(false, "a texel differs from its expected value")
+        }
+    }
+}
+
+// Reports whether submitting `commands` to `device` fails.
+func failsToSubmit(device: Prism.IDevice, commands: *const Prism.CommandList)->bool
+{
+    var error: Swag.Error
+    discard catch device.submit(commands) into error
+    return error.value() != null
+}

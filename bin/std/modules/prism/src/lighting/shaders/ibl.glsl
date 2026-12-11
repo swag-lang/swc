@@ -1,0 +1,92 @@
+// Image-based lighting from a Prism.Environment, after the Khronos glTF Sample Viewer
+// (source/shaders/ibl.glsl and pbr.frag). Insert after the #version line of a GLSL 3.30 stage,
+// list the `Environment` block and the three samplers in the pipeline, and bind them with
+// Prism.EnvironmentBaker.bind.
+
+layout(std140) uniform Environment
+{
+    mat4 environmentRotation;     // Turns world directions into environment directions.
+    vec4 environmentParams;       // Intensity, number of levels of the specular cube.
+};
+
+uniform samplerCube environmentSpecularMap;       // GGX-prefiltered radiance, roughness growing with the level.
+uniform sampler2D   environmentIrradianceMap;     // Nine spherical-harmonic coefficients in one row.
+uniform sampler2D   environmentBrdfTable;         // Split-sum scale and bias of F0.
+
+// Returns real spherical harmonic `index`, in band order, at unit direction `d`.
+float iblShBasis(int index, vec3 d)
+{
+    if (index == 0)
+        return 0.282095;
+    if (index == 1)
+        return 0.488603 * d.y;
+    if (index == 2)
+        return 0.488603 * d.z;
+    if (index == 3)
+        return 0.488603 * d.x;
+    if (index == 4)
+        return 1.092548 * d.x * d.y;
+    if (index == 5)
+        return 1.092548 * d.y * d.z;
+    if (index == 6)
+        return 0.315392 * (3.0 * d.z * d.z - 1.0);
+    if (index == 7)
+        return 1.092548 * d.x * d.z;
+    return 0.546274 * (d.x * d.x - d.y * d.y);
+}
+
+vec3 iblEnvironmentDirection(vec3 direction)
+{
+    return (environmentRotation * vec4(direction, 0.0)).xyz;
+}
+
+// Returns the radiance a white Lambertian surface of normal `n` reflects: the glTF Sample
+// Viewer's `getDiffuseLight`.
+vec3 iblDiffuseLight(vec3 n)
+{
+    vec3 d      = iblEnvironmentDirection(n);
+    vec3 result = vec3(0.0);
+    for (int i = 0; i < 9; ++i)
+        result += texelFetch(environmentIrradianceMap, ivec2(i, 0), 0).rgb * iblShBasis(i, d);
+    return max(result, vec3(0.0)) * environmentParams.x;
+}
+
+// Returns the prefiltered radiance reflected around normal `n` toward `v`, for a perceptual
+// roughness: the glTF Sample Viewer's `getIBLRadianceGGX`.
+vec3 iblSpecularLight(vec3 n, vec3 v, float perceptualRoughness)
+{
+    float lod        = perceptualRoughness * (environmentParams.y - 1.0);
+    vec3  reflection = normalize(reflect(-v, n));
+    return textureLod(environmentSpecularMap, iblEnvironmentDirection(reflection), lod).rgb * environmentParams.x;
+}
+
+// Returns the split-sum reflectance of the GGX lobe with multiple-scattering energy compensation
+// (Fdez-Aguera): the glTF Sample Viewer's `getIBLGGXFresnel`.
+vec3 iblGgxFresnel(vec3 n, vec3 v, float perceptualRoughness, vec3 f0, float specularWeight)
+{
+    float nv  = clamp(dot(n, v), 0.0, 1.0);
+    vec2  fab = texture(environmentBrdfTable, clamp(vec2(nv, perceptualRoughness), 0.0, 1.0)).rg;
+
+    // Roughness-dependent Fresnel.
+    vec3 fr      = max(vec3(1.0 - perceptualRoughness), f0) - f0;
+    vec3 kS      = f0 + fr * pow(1.0 - nv, 5.0);
+    vec3 fssEss  = specularWeight * (kS * fab.x + fab.y);
+
+    // Energy lost to single scattering, returned by multiple scattering.
+    float ems    = 1.0 - (fab.x + fab.y);
+    vec3  fAvg   = specularWeight * (f0 + (1.0 - f0) / 21.0);
+    vec3  fmsEms = ems * fssEss * fAvg / (1.0 - fAvg * ems);
+    return fssEss + fmsEms;
+}
+
+// Returns the image-based lighting of a metallic-roughness surface, before occlusion, as the
+// glTF Sample Viewer composes it: the dielectric blends diffuse and specular by its Fresnel term,
+// the metal tints the specular by its base color, and metalness mixes the two.
+vec3 iblMetallicRoughness(vec3 n, vec3 v, vec3 baseColor, float metallic, float perceptualRoughness, vec3 f0Dielectric, float specularWeight)
+{
+    vec3 diffuse    = iblDiffuseLight(n) * baseColor;
+    vec3 specular   = iblSpecularLight(n, v, perceptualRoughness);
+    vec3 metal      = iblGgxFresnel(n, v, perceptualRoughness, baseColor, 1.0) * specular;
+    vec3 dielectric = mix(diffuse, specular, iblGgxFresnel(n, v, perceptualRoughness, f0Dielectric, specularWeight));
+    return mix(dielectric, metal, metallic);
+}

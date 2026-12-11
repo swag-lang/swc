@@ -35,6 +35,18 @@ private struct OglPipeline
     depthTest:  bool
 }
 
+// One texture and the shape it was created with.
+private struct OglTexture
+{
+    name:       GLuint
+    target:     GLenum     // GL_TEXTURE_2D or GL_TEXTURE_CUBE_MAP.
+    format:     TextureFormat
+    width:      u32
+    height:     u32
+    levels:     u32
+    renderable: bool
+}
+
 private struct OglVertexBinding
 {
     buffer: GLuint
@@ -57,9 +69,12 @@ struct OglDevice
     uniforms:      GLuint
     maxSamples:    s32
     buffers:       Array!{OglBuffer}
-    textures:      Array!{GLuint}
+    textures:      Array!{OglTexture}
     targets:       Array!{OglTarget}
     pipelines:     Array!{OglPipeline}
+    samplers:      Array!{GLuint}
+    texturePass:   GLuint     // Framebuffer of texture passes, attached to one view per pass.
+    maxAnisotropy: f32        // Largest anisotropy the driver filters, one without the extension.
 }
 
 impl OglDevice
@@ -86,6 +101,16 @@ impl OglDevice
         glGetIntegerv(GL_MAX_SAMPLES, ref result.maxSamples)
         glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
         glPixelStorei(GL_PACK_ALIGNMENT, 1)
+
+        // Cube maps filter across face edges, as Vulkan and Direct3D always do.
+        glEnable(GL_TEXTURE_CUBE_MAP_SEAMLESS)
+        glGenFramebuffers(1, ref result.texturePass)
+        result.maxAnisotropy = 1
+        if hasExtension("GL_ARB_texture_filter_anisotropic") or hasExtension("GL_EXT_texture_filter_anisotropic")
+        {
+            glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY, ref result.maxAnisotropy)
+        }
+
         return result
     }
 
@@ -125,6 +150,12 @@ impl OglDevice
             device.destroyPipeline({cast(u32, index + 1)})
         }
 
+        for index in .samplers.count
+        {
+            device.destroySampler({cast(u32, index + 1)})
+        }
+
+        glDeleteFramebuffers(1, ref .texturePass)
         glDeleteBuffers(1, ref .uniforms)
         glDeleteVertexArrays(1, ref .vertexArray)
         gpu.deleteContext(ref .context)
@@ -175,14 +206,95 @@ private impl OglDevice
         return ref .pipelines[handle.id - 1]
     }
 
-    mtd texture(handle: TextureHandle)->GLuint fail
+    mtd texture(handle: TextureHandle)->*OglTexture fail
     {
-        if not handle.id or handle.id > .textures.count or not .textures[handle.id - 1]
+        if not handle.id or handle.id > .textures.count or not .textures[handle.id - 1].name
         {
             fail Errors.BadParameterError{"the command list names a texture this device does not own"}
         }
 
-        return .textures[handle.id - 1]
+        return ref .textures[handle.id - 1]
+    }
+
+    mtd sampler(handle: SamplerHandle)->GLuint fail
+    {
+        if handle.id > .samplers.count or (handle.id and not .samplers[handle.id - 1])
+        {
+            fail Errors.BadParameterError{"the command list names a sampler this device does not own"}
+        }
+
+        return handle.id ? .samplers[handle.id - 1] : 0
+    }
+
+    // Returns the texture of `view` once its level and face are checked, and the size of that level.
+    mtd textureView(view: TextureView)->(*OglTexture, s32, s32) fail
+    {
+        let texture = try .texture(view.texture)
+        let faces   = texture.target == GL_TEXTURE_CUBE_MAP ? 6_u32 : 1_u32
+        if view.level >= texture.levels or view.face >= faces
+        {
+            fail Errors.BadParameterError{"the texture view names a level or a face the texture does not have"}
+        }
+
+        let width  = cast(s32, Math.max(texture.width >> view.level, 1))
+        let height = cast(s32, Math.max(texture.height >> view.level, 1))
+        return (texture, width, height)
+    }
+
+    // Returns the target that uploads, reads or draws face `face` of `texture`.
+    func faceTarget(texture: *const OglTexture, face: u32)->GLenum
+    {
+        return texture.target == GL_TEXTURE_CUBE_MAP ? GL_TEXTURE_CUBE_MAP_POSITIVE_X + face : GL_TEXTURE_2D
+    }
+
+    // Returns the internal format, the pixel format and the pixel type of `format`.
+    func textureFormat(format: TextureFormat)->(GLenum, GLenum, GLenum)
+    {
+        switch format
+        {
+        case .Rgba8:       return (GL_RGBA8, GL_RGBA, GL_UNSIGNED_BYTE)
+        case .Rgba8Srgb:   return (GL_SRGB8_ALPHA8, GL_RGBA, GL_UNSIGNED_BYTE)
+        case .Rgba16Float: return (GL_RGBA16F, GL_RGBA, GL_HALF_FLOAT)
+        case .Rgba32Float: return (GL_RGBA32F, GL_RGBA, GL_FLOAT)
+        case .Rg16Float:   return (GL_RG16F, GL_RG, GL_HALF_FLOAT)
+        }
+    }
+
+    func addressMode(mode: AddressMode)->GLint
+    {
+        switch mode
+        {
+        case .Repeat:         return cast(GLint, GL_REPEAT)
+        case .MirroredRepeat: return cast(GLint, GL_MIRRORED_REPEAT)
+        case .ClampToEdge:    return cast(GLint, GL_CLAMP_TO_EDGE)
+        }
+    }
+
+    func minFilter(filter: FilterMode, mipFilter: MipFilterMode)->GLint
+    {
+        let linear = filter == .Linear
+        switch mipFilter
+        {
+        case .None:    return cast(GLint, linear ? GL_LINEAR : GL_NEAREST)
+        case .Nearest: return cast(GLint, linear ? GL_LINEAR_MIPMAP_NEAREST : GL_NEAREST_MIPMAP_NEAREST)
+        case .Linear:  return cast(GLint, linear ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST_MIPMAP_LINEAR)
+        }
+    }
+
+    func hasExtension(name: string)->bool
+    {
+        var count: GLint
+        glGetIntegerv(GL_NUM_EXTENSIONS, ref count)
+        for index in count
+        {
+            let value = glGetStringi(GL_EXTENSIONS, cast(GLuint, index))
+            if value and cast(string, cast(const cstring, value)) == name
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Fails with the driver's log when `shader` did not compile.
@@ -289,29 +401,64 @@ impl IDevice for OglDevice
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {
-        if not desc.width or not desc.height or pixels.count != cast(u64, desc.width) * desc.height * 4
+        let cube  = desc.dimension == .Cube
+        let faces = cube ? 6_u32 : 1_u32
+        if not desc.width or not desc.height or (cube and desc.width != desc.height)
+        {
+            fail Errors.BadParameterError{"texture dimensions must be positive, and equal for a cube"}
+        }
+
+        let faceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
+        if pixels.count and pixels.count != faceBytes * faces
         {
             fail Errors.BadParameterError{"texture pixels do not match the texture size"}
         }
 
-        let id = allocate(ref .textures, func(t: *const GLuint)->bool => deref t == 0)
-        let name = ref .textures[id - 1]
-        glGenTextures(1, name)
-        glBindTexture(GL_TEXTURE_2D, deref name)
-
-        let internalFormat = desc.format == .Rgba8Srgb ? GL_SRGB8_ALPHA8 : GL_RGBA8
-        glTexImage2D(GL_TEXTURE_2D, 0, cast(GLint, internalFormat), cast(GLsizei, desc.width), cast(GLsizei, desc.height), 0, GL_RGBA, GL_UNSIGNED_BYTE, pixels.buffer)
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, cast(GLint, GL_REPEAT))
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, cast(GLint, GL_REPEAT))
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
-        if desc.mipmaps
+        // The full chain ends at one texel along the larger side.
+        var fullChain = 1_u32
+        while (Math.max(desc.width, desc.height) >> fullChain) != 0
         {
-            glGenerateMipmap(GL_TEXTURE_2D)
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR_MIPMAP_LINEAR))
+            fullChain += 1
         }
-        else
+
+        var levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
+        let id = allocate(ref .textures, func(t: *const OglTexture)->bool => t.name == 0)
+        with let texture = ref .textures[id - 1]
         {
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, cast(GLint, GL_LINEAR))
+            .target     = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D
+            .format     = desc.format
+            .width      = desc.width
+            .height     = desc.height
+            .levels     = levels
+            .renderable = desc.renderable
+            glGenTextures(1, ref .name)
+            glBindTexture(.target, .name)
+        }
+
+        // Every level is allocated, so that a partial chain is complete and a level can be drawn.
+        let (internalFormat, pixelFormat, pixelType) = textureFormat(desc.format)
+        for level in levels
+        {
+            let width  = cast(GLsizei, Math.max(desc.width >> level, 1))
+            let height = cast(GLsizei, Math.max(desc.height >> level, 1))
+            for face in faces
+            {
+                let data = level == 0 and pixels.count ? pixels.buffer + face * faceBytes : null
+                glTexImage2D(faceTarget(texture, face), cast(GLint, level), cast(GLint, internalFormat), width, height, 0, pixelFormat, pixelType, data)
+            }
+        }
+
+        let wrap = cast(GLint, cube ? GL_CLAMP_TO_EDGE : GL_REPEAT)
+        glTexParameteri(texture.target, GL_TEXTURE_BASE_LEVEL, 0)
+        glTexParameteri(texture.target, GL_TEXTURE_MAX_LEVEL, cast(GLint, levels - 1))
+        glTexParameteri(texture.target, GL_TEXTURE_WRAP_S, wrap)
+        glTexParameteri(texture.target, GL_TEXTURE_WRAP_T, wrap)
+        glTexParameteri(texture.target, GL_TEXTURE_WRAP_R, wrap)
+        glTexParameteri(texture.target, GL_TEXTURE_MAG_FILTER, cast(GLint, GL_LINEAR))
+        glTexParameteri(texture.target, GL_TEXTURE_MIN_FILTER, minFilter(.Linear, levels > 1 ? .Linear : .None))
+        if desc.mipmaps and pixels.count and levels > 1
+        {
+            glGenerateMipmap(texture.target)
         }
 
         return {id}
@@ -319,9 +466,64 @@ impl IDevice for OglDevice
 
     mtd impl destroyTexture(texture: TextureHandle)
     {
-        let name = catch .texture(texture) { return; }
-        glDeleteTextures(1, ref name)
-        .textures[texture.id - 1] = 0
+        let owned = catch .texture(texture) { return; }
+        glDeleteTextures(1, ref owned.name)
+        deref owned = {}
+    }
+
+    mtd impl writeTexture(view: TextureView, pixels: [..] const u8) fail
+    {
+        let (texture, width, height) = try .textureView(view)
+        if pixels.count != cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
+        {
+            fail Errors.BadParameterError{"texture pixels do not match the size of the level"}
+        }
+
+        let (_, pixelFormat, pixelType) = textureFormat(texture.format)
+        glBindTexture(texture.target, texture.name)
+        glTexSubImage2D(faceTarget(texture, view.face), cast(GLint, view.level), 0, 0, width, height, pixelFormat, pixelType, pixels.buffer)
+    }
+
+    mtd impl readTexture(view: TextureView)->Pixel.Image fail
+    {
+        let (texture, width, height) = try .textureView(view)
+
+        // OpenGL returns the first row first; Pixel.Image stores the bottom row first.
+        var result = Pixel.Image.create(width, height, .RGBAF32)
+        glBindTexture(texture.target, texture.name)
+        glGetTexImage(faceTarget(texture, view.face), cast(GLint, view.level), GL_RGBA, GL_FLOAT, result.pixels.storage())
+        result.flip()
+        return result
+    }
+
+    mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
+    {
+        let id = allocate(ref .samplers, func(s: *const GLuint)->bool => deref s == 0)
+        let name = ref .samplers[id - 1]
+        glGenSamplers(1, name)
+        glSamplerParameteri(deref name, GL_TEXTURE_WRAP_S, addressMode(desc.addressU))
+        glSamplerParameteri(deref name, GL_TEXTURE_WRAP_T, addressMode(desc.addressV))
+        glSamplerParameteri(deref name, GL_TEXTURE_WRAP_R, addressMode(desc.addressW))
+        glSamplerParameteri(deref name, GL_TEXTURE_MAG_FILTER, cast(GLint, desc.magFilter == .Linear ? GL_LINEAR : GL_NEAREST))
+        glSamplerParameteri(deref name, GL_TEXTURE_MIN_FILTER, minFilter(desc.minFilter, desc.mipFilter))
+        if .maxAnisotropy > 1
+        {
+            glSamplerParameterf(deref name, GL_TEXTURE_MAX_ANISOTROPY, Math.clamp(desc.maxAnisotropy, 1, .maxAnisotropy))
+        }
+
+        return {id}
+    }
+
+    mtd impl destroySampler(sampler: SamplerHandle)
+    {
+        if not sampler.id
+        {
+            return
+        }
+
+        let name = catch .sampler(sampler) { return; }
+        glDeleteSamplers(1, ref name)
+        .samplers[sampler.id - 1] = 0
     }
 
     mtd impl createTarget(desc: TargetDesc)->TargetHandle fail
@@ -524,8 +726,10 @@ impl IDevice for OglDevice
                 glBindBufferRange(GL_UNIFORM_BUFFER, command.slot, .uniforms, cast(GLintptr, command.dataOffset), cast(GLsizeiptr, command.dataSize))
 
             case .SetTexture:
+                let texture = try .texture(command.texture)
                 glActiveTexture(GL_TEXTURE0 + command.slot)
-                glBindTexture(GL_TEXTURE_2D, try .texture(command.texture))
+                glBindTexture(texture.target, texture.name)
+                glBindSampler(command.slot, try .sampler(command.sampler))
 
             case .Draw:
                 if not pipeline
@@ -545,6 +749,30 @@ impl IDevice for OglDevice
                 applyAttributes(pipeline, bindings, ref enabled)
                 let offset = indexBase + command.first * indexWidth
                 glDrawElementsBaseVertex(GL_TRIANGLES, cast(GLsizei, command.count), indexType, cast(maybe *const void, offset), command.baseVertex)
+
+            case .BeginTexturePass:
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                if not texture.renderable
+                {
+                    fail Errors.BadParameterError{"a texture pass draws into a texture that is not renderable"}
+                }
+
+                glBindFramebuffer(GL_FRAMEBUFFER, .texturePass)
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, faceTarget(texture, command.face), texture.name, cast(GLint, command.level))
+                if glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE
+                {
+                    glBindFramebuffer(GL_FRAMEBUFFER, 0)
+                    fail Swag.SystemError{"the OpenGL driver cannot render to this texture format"}
+                }
+
+                glViewport(0, 0, width, height)
+                glClearColor(command.clearColor.x, command.clearColor.y, command.clearColor.z, command.clearColor.w)
+                glClear(GL_COLOR_BUFFER_BIT)
+
+            case .GenerateMipmaps:
+                let texture = try .texture(command.texture)
+                glBindTexture(texture.target, texture.name)
+                glGenerateMipmap(texture.target)
             }
         }
     }

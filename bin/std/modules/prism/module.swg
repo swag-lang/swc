@@ -27,6 +27,11 @@ try frame.save("model.png")
 (`.gltf`, `.glb`) is built in; [[Prism.Scene.registerImporter]] adds a format the same way
 `std/pixel` adds an image codec.
 
+[[Prism.EnvironmentBaker]] prefilters an equirectangular HDR image, such as a Radiance `.hdr`
+file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based lighting: a
+specular cube by roughness, spherical harmonics for diffuse light, and a split-sum BRDF table.
+Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glTF Sample Viewer.
+
 Coordinates follow glTF: right-handed, Y up, distances in meters. Colors in materials are
 linear. A [[Prism.View]] owns its graphics context and must be used from one thread at a time.
 Importers and backends report malformed input and driver failures through `fail`.

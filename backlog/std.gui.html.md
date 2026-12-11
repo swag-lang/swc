@@ -56,6 +56,9 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 - Evidence: layout ignores parsed numeric `grid-column` and `grid-row`. Spans, negative and
   named lines, areas, implicit tracks, `grid-template-rows` and width-dependent repetition are missing.
+  In the Rust 1.90.0 `Vec` reference, Scope confines the `Struct Vec` title and version/source
+  line to a clipped strip at the right edge. Chromium places them below the full-width breadcrumb
+  using the authored `grid-template-areas`. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
 - Next: apply explicit placement with an occupancy grid, then add declared rows and sizing for
   `auto-fill` and `auto-fit`.
 - Done when: explicit and implicit positions, spans, named and negative lines and repeat counts
@@ -312,3 +315,49 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: a mask clips text, background and child content consistently, simple CSS icon masks
   retain their pixels, and unsupported or missing mask sources have a documented result.
 - Related: std.gui.html.010
+
+### std.gui.html.030 — Respect media conditions on linked style sheets
+
+- Evidence: Scope hides the title strip and chapter arrows of the Rust 1.90.0 ownership chapter.
+  Chromium shows those controls with JavaScript disabled and hides them when the existing
+  `media="print"` link is applied to screen. `HtmlView.appendStyleSheets` passes only `href` to
+  its external sheet parser. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: preserve each stylesheet link's media predicate and combine it with the sheet's own rules
+  using the document viewport's current media state.
+- Done when: a local print-only stylesheet can change print layout while leaving screen navigation
+  intact, and supported width and theme conditions re-evaluate after a relevant view change.
+- Related: std.gui.html.026, app.scope.html.007
+
+### std.gui.html.031 — Lay out logical CSS box margins and padding
+
+- Evidence: the Rust 1.90.0 ownership chapter is left-aligned in Scope at 100%. Chromium centers
+  the same 750 px `main` using `margin-inline-start: auto` and `margin-inline-end: auto`.
+  `HtmlComputedStyle` resolves physical margin and padding properties only.
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: map the logical margin and padding longhands and shorthands to physical edges using the
+  computed direction. Preserve source order and specificity when logical and physical rules meet.
+- Done when: the chapter centers at the same viewport width, LTR and RTL fixtures place logical
+  edges correctly, and the engine documents the writing modes it supports.
+- Related: std.gui.html.007
+
+### std.gui.html.032 — Resolve CSS rem values against the computed root font size
+
+- Evidence: the Rust 1.90.0 ownership chapter uses `html { font-size: 62.5% }` and
+  `body { font-size: 1.6rem }`. At 100% in Scope its reading text is visibly enlarged and wraps
+  into more lines than in Chromium. `HtmlStyleResolver` and `HtmlLayout.lengthContext` use the
+  engine default as `rootFontSize` instead of the computed root value.
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: carry the computed root size into descendant cascade and layout while resolving root-level
+  `rem` in `font-size` against the initial size. Recheck implicit roots and media-query units.
+- Done when: font, offset, box and `calc()` values agree with the reference at authored root
+  sizes and still scale with viewer zoom.
+
+### std.gui.html.033 — Preserve the first CSS rule after a legacy style wrapper
+
+- Evidence: Scope shows a large `¶` beside the Bash 5.2 manual heading at rest. Chromium hides it.
+  The first stylesheet rule hides `.copiable-link` and immediately follows the top-level `<!--`
+  token emitted by Texinfo. `HtmlStyleSheet.parseRules` includes that token in the selector.
+  [Bash 5.2 documentation package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
+- Next: consume top-level CSS CDO and CDC tokens as delimiters before parsing ordinary rules.
+- Done when: a wrapped sheet applies the same first and last rules as an unwrapped sheet, and
+  the manual’s heading link stays hidden at rest while adjacent rules still apply.

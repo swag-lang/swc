@@ -30,20 +30,24 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 - Done when: returning through search and link history restores the selection saved at each
   position, and invalid or blocked annotation targets can be inspected without running actions.
 
-### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
+### app.scope.pdf.004 — Rotate PDF pages and inspect page geometry on the canvas
 
-- Evidence: the viewer has no clockwise/counter-clockwise rotation. The shared `PdfView` lays out
-  pages in a vector tile grid and reports page-space bounds for text selection and search; a
-  rotation must keep each of those coordinate paths aligned without slowing the unrotated view.
-  Crop/media/bleed box display, page-size readout, coordinate probe, and temporary crop-to-content
-  view are also absent. [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
-  exposes both directions of non-destructive rotation in its viewer.
+- Evidence: Information follows the current page and distinguishes its displayed size from the
+  resolved `MediaBox` and authored or inherited `CropBox`. On the first page of Adobe's PDF
+  Reference Manual, Scope and Poppler's `pdfinfo -box` report a 549 × 671 pt display,
+  `MediaBox [0 0 612 792]`, and `CropBox [39 46 588 717]`. Scope still lacks interactive
+  clockwise/counter-clockwise rotation, a coordinate probe, on-page box overlays, readouts for the
+  `BleedBox`, `TrimBox`, and `ArtBox`, and a temporary crop-to-content view. PDF.js exposes both
+  directions of non-destructive rotation.
+  [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
+  · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
 - Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
   page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print
   behavior; keep the page-geometry overlays as a later step.
 - Done when: rotation affects rendering, search bounds, selection, thumbnails, and print
-  consistently, the unrotated view retains its current performance, and no command rewrites the
-  PDF. A later geometry-overlay extension can expose page boxes and dimensions.
+  consistently, and the unrotated view retains its current performance. Inspection can identify the
+  effective page boxes, show their bounds and page-space coordinates on the canvas, and reset a
+  temporary crop. These operations leave the PDF bytes intact.
 
 ### app.scope.pdf.006 — PDF annotations, attachments, forms, layers, and signatures are hidden
 

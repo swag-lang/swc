@@ -12,6 +12,18 @@ internal struct PageSource
     rotate:      s64
 }
 
+// Stores the PDF page's source boxes and displayed dimensions.
+struct PageGeometry
+{
+    public
+    {
+        mediaBox:    Math.Rectangle // Resolved MediaBox in the PDF's bottom-left user coordinates.
+        cropBox:     Math.Rectangle // Explicit or inherited CropBox in the same coordinates when hasCropBox is true.
+        hasCropBox:  bool           // Whether the page contains or inherits a valid CropBox.
+        displaySize: Math.Point     // Width and height in points after intersecting the boxes and applying page rotation.
+    }
+}
+
 // Owns a mapped PDF snapshot and decodes its pages on demand.
 //
 // Opening indexes the object and page trees but does not decompress page content, images, or
@@ -186,13 +198,29 @@ impl Reader
     // [[Core.Errors.BadParameterError]].
     mtd pageSize(index: u64)->Math.Point fail
     {
+        let region = try .pageRegion(index)
+        return region.displayedSize()
+    }
+
+    // Returns the source boxes and displayed dimensions of the page at zero-based `index`.
+    //
+    // The query reads only the page attributes and keeps the authored box coordinates. An
+    // out-of-range index reports [[Core.Errors.BadParameterError]].
+    mtd pageGeometry(index: u64)->PageGeometry fail
+    {
+        let region = try .pageRegion(index)
+        return {mediaBox: region.mediaBox, cropBox: region.cropBox, hasCropBox: region.hasCropBox, displaySize: region.displayedSize()}
+    }
+
+    private mtd pageRegion(index: u64)->PageRegion fail
+    {
         if index >= .sources.count
         {
             fail Errors.BadParameterError{"PDF page index exceeds the document page count"}
         }
 
         let source = .sources[index]
-        return try pageBoxSize(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
+        return try pageBox(ref .parser, source.objectId, source.mediaBoxId, source.cropBoxId, source.rotate)
     }
 
     // Returns the text of the page at zero-based `index`, in reading order.

@@ -1292,6 +1292,7 @@ private impl Panel
             .sigPageChanged += func|view = me|(_)
             {
                 view.refreshNavigation()
+                view.services.informationChanged(view)
             }
 
             .sigLocalLinkActivated += func|view = me|(_, index, point)
@@ -1339,9 +1340,24 @@ impl Panel
         var data: MediaInfoData
         let pages = .facts.pageCount == 1 ? String.from(texts().ui_OnePage) : Format.toString(texts().ui_Pages, .facts.pageCount)
         data.addFigure(.Pages, pages)
-        if .facts.pageSize.x > 0 and .facts.pageSize.y > 0
+        let geometry    = catch .pdfView.currentPageGeometry() orelse {}
+        let hasGeometry = geometry.displaySize.x > 0 and geometry.displaySize.y > 0
+        let size        = hasGeometry ? geometry.displaySize : .facts.pageSize
+        if size.x > 0 and size.y > 0
         {
-            data.addFigure(.Dimensions, paperText(.facts.pageSize))
+            data.addFigure(.Dimensions, paperText(size))
+        }
+
+        if hasGeometry
+        {
+            sheet.addSection(texts().ui_PageGeometry)
+            sheet.addReading(texts().ui_GeometryPage, .pageReadout())
+            sheet.addReading(texts().ui_DisplayedSize, Format.toString("% × % pt", size.x, size.y))
+            sheet.addReading("MediaBox", pageBoxText(geometry.mediaBox))
+            if geometry.hasCropBox
+            {
+                sheet.addReading("CropBox", pageBoxText(geometry.cropBox))
+            }
         }
 
         data.add(.Document, group: true)
@@ -1372,6 +1388,9 @@ impl Panel
         data.describe(sheet)
     }
 }
+
+// PDF boxes use lower-left and upper-right user-space coordinates.
+private func pageBoxText(box: Math.Rectangle)->String => Format.toString("[% % % %]", box.x, box.y, box.right(), box.bottom())
 
 func createViewer(host: Viewer.Host)
 {

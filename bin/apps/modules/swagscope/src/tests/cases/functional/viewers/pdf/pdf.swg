@@ -607,6 +607,36 @@ func recordPdfFailure(view: *Wnd, reason: string)
     }
 }
 
+// An open Information panel follows the actual PDF page when its dimensions change.
+#test
+{
+    let fileName = createMultipagePdfFixture(2)
+    defer discard catch File.delete(fileName)
+    var host: HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.resize(960, 680)
+    window.openFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    window.applyLayout()
+
+    let view = assume cast(*PdfDocument.Panel, window.currentView)
+    view.pdfView.setPageLayout(.Single)
+    window.toggleInformation()
+    window.infoSheet.selectPage(1)
+    let first = window.infoSheet.text()
+    Swag.require(Utf8.contains(first, "Displayed size\n300 × 420 pt"), first)
+    Swag.require(Utf8.contains(first, "MediaBox\n[0 0 300 420]"), first)
+
+    view.pdfView.showPage(1)
+    host.pump()
+    window.infoSheet.selectPage(1)
+    let second = window.infoSheet.text()
+    Swag.require(Utf8.contains(second, "Displayed size\n305 × 420 pt"), second)
+    Swag.require(Utf8.contains(second, "MediaBox\n[0 0 305 420]"), second)
+}
+
 // The page controls float over the document like a video's transport: the document keeps its
 // whole area, the pointer brings the controls back, and they leave once it rests.
 #test

@@ -77,15 +77,3 @@ streamed selection and per-file state have shared viewer entries `app.scope.view
 - Done when: cached values remain readable, supported internal cross-references target their
   bookmarks, absent or unsupported values are explicit and field instructions remain inert.
 - Related: app.scope.docx.001, app.scope.docx.004
-
-### app.scope.docx.007 — Align margin-relative DOCX footer tabs
-
-- Evidence: Scope places the page-one copyright and page number together at the left of the
-  footer. Writer centers the copyright and aligns the page number to the right. The default
-  footer contains separate center and right `w:ptab` stops relative to the margin.
-  [Microsoft Power BI Performance Analyzer specification](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/Performance%20Analyzer/Power%20BI%20Performance%20Analyzer%20Export%20File%20Format.docx).
-- Next: carry `w:ptab` alignment and reference box into the repeated page-element layout,
-  reusing the existing dynamic page-number result.
-- Done when: both footer positions match the declared margin box on the first and later pages,
-  including different widths and per-section variants.
-- Related: app.scope.docx.001

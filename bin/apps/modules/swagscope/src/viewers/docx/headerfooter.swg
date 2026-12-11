@@ -3,6 +3,8 @@
 
 using Core
 
+private const HeaderTabMarker = "<span data-docx-header-tab=\"true\"></span>"
+
 // Converts a simple Word header or footer part into readable paragraphs.
 struct HeaderFooterContent
 {
@@ -14,6 +16,8 @@ struct HeaderFooterReader
 {
     html:                  String
     paragraph:             String
+    marginCenter:          u64 = Swag.U64.Max
+    marginRight:           u64 = Swag.U64.Max
     paragraphFormat:       ParagraphFormat
     runFormat:             RunFormat
     styles:                *const StyleCatalog
@@ -30,18 +34,48 @@ struct HeaderFooterReader
     limited:               bool
 }
 
+// Word commonly saves the decimal page number with its formatting switches.
+// Keep the cached result for field formats the reader cannot produce.
+private func pageFieldMarker(instruction: string)->string
+{
+    let name = Tokenize.prefixToWhitespace(instruction)
+    let page = Utf8.compare(name, "PAGE", .Latin1NoCase) == 0
+    if not page and Utf8.compare(name, "NUMPAGES", .Latin1NoCase) != 0
+    {
+        return ""
+    }
+
+    var switches = Latin1.trim(instruction[name.count to])
+    while switches.count
+    {
+        let flag = Tokenize.prefixToWhitespace(switches)
+        if flag != "\\*"
+        {
+            return ""
+        }
+
+        let argument = Latin1.trim(switches[flag.count to])
+        let format   = Tokenize.prefixToWhitespace(argument)
+        if Utf8.compare(format, "Arabic", .Latin1NoCase) != 0 and
+           Utf8.compare(format, "MERGEFORMAT", .Latin1NoCase) != 0
+        {
+            return ""
+        }
+
+        switches = Latin1.trim(argument[format.count to])
+    }
+
+    return page ? "{{SWAGSCOPE_PAGE}}" : "{{SWAGSCOPE_NUMPAGES}}"
+}
+
 impl HeaderFooterReader
 {
     mtd finishField()
     {
-        let instruction = Latin1.trim(.fieldInstruction.toString())
-        if instruction == "PAGE"
+        let marker = pageFieldMarker(Latin1.trim(.fieldInstruction.toString()))
+        if marker.count
         {
-            .appendField("{{SWAGSCOPE_PAGE}}")
-        }
-        else if instruction == "NUMPAGES"
-        {
-            .appendField("{{SWAGSCOPE_NUMPAGES}}")
+            .appendField(marker)
         }
         else
         {
@@ -67,6 +101,45 @@ impl HeaderFooterReader
         }
     }
 
+    private mtd readMarginTab(token: *const Package.Token)
+    {
+        let relativeTo = token.attribute("relativeTo") orelse ""
+        let leader     = token.attribute("leader") orelse "none"
+        if relativeTo == "margin" and leader == "none"
+        {
+            switch token.attribute("alignment") orelse ""
+            {
+            case "center" where .marginCenter == Swag.U64.Max and .marginRight == Swag.U64.Max:
+                .marginCenter = .paragraph.count
+                return
+
+            case "right" where .marginRight == Swag.U64.Max:
+                .marginRight = .paragraph.count
+                return
+            }
+        }
+
+        .paragraph += "&emsp;"
+        .limited   = true
+    }
+
+    private mtd appendMarginSegment(value, alignment: string)
+    {
+        var content = String.from(value)
+        content.replace(HeaderTabMarker, "&emsp;")
+        .html += Format.toString("<span style=\"text-align:%;\">%</span>", alignment, content)
+    }
+
+    private mtd appendMarginTabRow()
+    {
+        let content = .paragraph.toString()
+        let right   = Math.min(.marginRight, content.count)
+        let center  = Math.min(.marginCenter, right)
+        .appendMarginSegment(content[until center], "left")
+        .appendMarginSegment(content[center until right], "center")
+        .appendMarginSegment(content[right to], "right")
+    }
+
     mtd finishParagraph()
     {
         if not .inParagraph
@@ -75,9 +148,20 @@ impl HeaderFooterReader
         }
 
         .html += "<p"
-        let hasTabs = .paragraphFormat.tabCount and Utf8.contains(.paragraph, "<span data-docx-header-tab=\"true\"></span>")
-        var css     = .paragraphFormat.css()
-        if hasTabs
+        let hasMarginTabs = .marginCenter != Swag.U64.Max or .marginRight != Swag.U64.Max
+        let hasTabs       = .paragraphFormat.tabCount and Utf8.contains(.paragraph, HeaderTabMarker)
+        if hasMarginTabs
+        {
+            // Position against the page's padded content box, including when it narrows.
+            .paragraphFormat.indentMask = 0
+        }
+
+        var css = .paragraphFormat.css()
+        if hasMarginTabs
+        {
+            css += "display:grid;grid-template-columns:repeat(3,minmax(0,1fr));overflow-wrap:anywhere;"
+        }
+        else if hasTabs
         {
             css += "display:flex;justify-content:space-between;"
         }
@@ -90,16 +174,18 @@ impl HeaderFooterReader
         }
 
         .html += ">"
-        var content = String.from(.paragraph)
-        if hasTabs
+        if hasMarginTabs
         {
-            var tabbed: String
-            var offset = 0_u64
-            let marker = "<span data-docx-header-tab=\"true\"></span>"
-            tabbed += "<span>"
+            .appendMarginTabRow()
+        }
+        else if hasTabs
+        {
+            let content        = .paragraph.toString()
+            var tabbed: String = "<span>"
+            var offset         = 0_u64
             while offset < content.count
             {
-                let found = Utf8.indexOf(content[offset to], marker)
+                let found = Utf8.indexOf(content[offset to], HeaderTabMarker)
                 if found == Swag.U64.Max
                 {
                     tabbed += content[offset to]
@@ -114,7 +200,7 @@ impl HeaderFooterReader
                 }
 
                 tabbed += "</span><span>"
-                offset = at + marker.count
+                offset = at + HeaderTabMarker.count
                 if offset == content.count
                 {
                     tabbed += "</span>"
@@ -122,17 +208,19 @@ impl HeaderFooterReader
                 }
             }
 
-            content = #move tabbed
+            .html += tabbed
         }
         else
         {
-            content.replace("<span data-docx-header-tab=\"true\"></span>", "&emsp;")
+            .paragraph.replace(HeaderTabMarker, "&emsp;")
+            .html += .paragraph
         }
 
-        .html += content
         .html += "</p>"
         .paragraph.clear()
-        .inParagraph = false
+        .inParagraph  = false
+        .marginCenter = Swag.U64.Max
+        .marginRight  = Swag.U64.Max
     }
 
     // Reads text-only paragraph content without interpreting fields or embedded objects.
@@ -253,7 +341,11 @@ impl HeaderFooterReader
                 }
                 else if token.isElement("tab") and reader.inParagraph
                 {
-                    reader.paragraph += "<span data-docx-header-tab=\"true\"></span>"
+                    reader.paragraph += HeaderTabMarker
+                }
+                else if token.isElement("ptab") and reader.inParagraph
+                {
+                    reader.readMarginTab(ref token)
                 }
                 else if token.isElement("br") and reader.inParagraph
                 {

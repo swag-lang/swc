@@ -2,10 +2,10 @@
 
 using Core, Pixel
 
-private const ThumbnailWidth      = 256
-private const ThumbnailHeight     = 320
-private const ThumbnailSourceSize = 16 * 1024_u64
-private const ThumbnailTextLines  = 18
+private const ThumbnailWidth     = 256
+private const ThumbnailHeight    = 320
+const ThumbnailSourceSize        = 16 * 1024_u64
+private const ThumbnailTextLines = 18
 
 const RichThumbnailPackageLimit   = 16 * 1024 * 1024_u64
 const RichThumbnailXmlLimit       = 1024 * 1024_u64
@@ -96,11 +96,26 @@ impl ThumbnailRenderer
     }
 
     // Draws decoded document text through the same bounded card used by source previews.
-    mtd renderContent(viewerName: string, source: string)->Image fail
+    mtd renderContent(viewerName, source: string, maxSide = Swag.U32.Max)->Image fail
     {
+        if not maxSide
+        {
+            return {}
+        }
+
         .prepareCard(viewerName)
         .drawText(source)
-        return try .canvas.toImage()
+        var image   = try .canvas.toImage()
+        let largest = Math.max(image.width, image.height)
+        if largest > maxSide
+        {
+            let scale = cast(f32, maxSide) / cast(f32, largest)
+            image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
+                         Math.max(1, cast(s32, cast(f32, image.height) * scale)),
+                         .Bilinear)
+        }
+
+        return image
     }
 
     private mtd prepareCard(viewerName: string)

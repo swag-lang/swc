@@ -712,11 +712,71 @@ private impl Panel
         .services.informationChanged(me)
     }
 
+    func fontTableTag(tag: u32)->String
+    {
+        var text: #returntype
+        for shift in [24_u32, 16, 8, 0]
+        {
+            let byte = (tag >> shift) & 0xFF
+            if byte < 0x20 or byte > 0x7E
+            {
+                return Format.toString("0x%{X08}", tag)
+            }
+
+            text.append(cast(rune, byte))
+        }
+
+        return text
+    }
+
+    mtd showFontTables()
+    {
+        let document = .document
+        let records  = catch document.fontSource.sfntTableDirectory(.faceIndices[.faceIndex]) orelse {}
+        let strings  = texts()
+        if records.isEmpty()
+        {
+            MessageDlg.ok(unwrap .surface, strings.ui_NoFontTables, {title: strings.ui_FontTables})
+            return
+        }
+
+        const VisibleLimit = 128_u64
+        var message: String
+        for table, index in records where index < VisibleLimit
+        {
+            message += Format.toString(strings.ui_FontTableRecord, fontTableTag(table.tag), table.offset, table.length, table.checksum)
+            message += "\n"
+        }
+
+        if records.count > VisibleLimit
+        {
+            message += Format.toString(strings.ui_FontTablesLimited, VisibleLimit, records.count)
+        }
+
+        const CopyTablesAction = "scope.font.tables.copy"
+        let face   = unwrap document.face
+        let title  = Format.toString("% · %", strings.ui_FontTables, face.familyName)
+        let dialog = MessageDlg.create(unwrap .surface, message, {title: title})
+        dialog.addButton(strings.ui_CopyFontTables, CopyTablesAction)
+        dialog.surface!.cancelButton = dialog.addButton(Gui.strings().dlg_Close, Dialog.BtnOk, true)
+        if dialog.doModal() == CopyTablesAction
+        {
+            var report = String.from(strings.ui_FontTableHeaders)
+            for table in records
+            {
+                report += Format.toString("\n%\t%\t%\t0x%{X08}", fontTableTag(table.tag), table.offset, table.length, table.checksum)
+            }
+
+            Clipboard.setString(report)
+        }
+    }
+
     // Gives the lens the sample, the pages of the glyph grid and the blocks it can jump to.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
         let strings = texts()
         .steps.addPageJump(entries, "scope.font.goToPage")
+        entries.add(strings.ui_FontTables, .File, func|view = me|() { view.showFontTables() }, disabled: .document == null)
         entries.add(strings.ui_CharacterRange, .GoTo, func|view = me|() { view.showRangeMenu() }, disabled: .document == null, bindId: "scope.font.range")
         entries.add(strings.ui_EditSample,
                     .Edit,

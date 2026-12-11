@@ -49,6 +49,12 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.size() == 8 and source.position() == 0 and source.remaining() == 8)
     Swag.require(not source.isAtEnd())
 
+    var versionError: Swag.Error
+    discard catch source.fileVersion() into versionError
+    Swag.require(versionError.value() is BadParameterError)
+    var mapError: Swag.Error
+    discard catch source.mapFile() into mapError
+    Swag.require(mapError.value() is BadParameterError)
     Swag.require(expect source.readByte() == 1)
     expect source.skip(2)
     var pair: [2] u8
@@ -217,6 +223,11 @@ func writeSourceFixture(name: string, count: u64)->String
     Swag.require(source.isOpen())
     Swag.require(source.path() == fileName.toString())
     Swag.require(source.size() == Count)
+    let version = expect source.fileVersion()
+    Swag.require(version.sameVersion(expect File.version(fileName)) and not source.position())
+    let region = expect source.mapFile()
+    Swag.require(region.length == Count and region.access == .Read and not source.position())
+    Swag.require(sourceMatches(region.bytes(), 0))
 
     // Small reads walk across the first window boundary one hundred bytes at a time.
     var small: [100] u8
@@ -268,6 +279,7 @@ func writeSourceFixture(name: string, count: u64)->String
 
     source.close()
     Swag.require(not source.isOpen())
+    Swag.require(sourceMatches(region.bytes()[Count - 10 until Count], Count - 10))
 }
 
 // A peek on a file source answers at least what was asked for and reads ahead as far as the

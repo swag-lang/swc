@@ -147,17 +147,23 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: the MSF superblock, the stream directory, the named streams and the GUID/age that
   must match the image's CodeView record are reported by the `Binary` viewer.
 
-### app.scope.binary.016 — Inspect Compound File Binary directories and streams
+### app.scope.binary.016 — Open compound file streams and extend directory allocation coverage
 
-- Evidence: `.doc`, `.xls`, `.ppt` and `.msi` are Binary selectors and `document.swg` recognizes
-  the OLE signature, but has no Compound File Binary reader. [olefile](https://github.com/decalage2/olefile#features)
-  lists storages, opens their streams and reads property streams.
-- Next: parse the header, FAT, mini-FAT and directory within sector and chain limits, then expose
-  the stream tree and known property streams.
-- Done when: both regular and mini-streams are listed by path and source sector ranges, a selected
-  stream can use the appropriate read-only viewer, and invalid or cyclic allocation yields bounded
-  diagnostics. MSI stream inspection preserves the distinction between installer tables and CAB
-  payloads.
+- Evidence: Binary reads v3 and v4 Compound File Binary directories whose FAT references fit in
+  the header and loaded prefix. It reports storage hierarchy, stored names, declared stream sizes
+  and directory record offsets. The official 7-Zip 25.01 x64 MSI has 38 matching stream records
+  in Scope and olefile, including the 496-byte SummaryInformation record at `0x001E7300`.
+  The copied report retains the stored packed names whose glyphs are blank in the Binary grid.
+  The catalog leaves stream payloads untouched. Extended DIFAT and directories outside the bounded
+  prefix report a limit. Olefile can also open streams and read property sets.
+  [7-Zip 25.01 release](https://github.com/ip7z/7zip/releases/tag/25.01) ·
+  [olefile](https://github.com/decalage2/olefile#features) ·
+  [Microsoft Compound File Binary specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/)
+- Next: traverse extended DIFAT, FAT and mini-FAT chains with explicit budgets and add bounded
+  stream previews and property sets. Decode MSI table and cabinet stream names for display.
+- Done when: the catalog supports wider allocation layouts and a selected stream exposes the
+  source sector ranges and an appropriate read-only viewer. Invalid or cyclic allocation remains
+  bounded, and MSI inspection distinguishes installer tables from CAB payloads.
 - Related: app.scope.archive.005, app.scope.binary.006, app.scope.binary.009
 
 ### app.scope.binary.017 — Inspect managed bytecode metadata in Java class and Android DEX files

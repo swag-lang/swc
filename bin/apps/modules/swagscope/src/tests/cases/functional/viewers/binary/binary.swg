@@ -283,7 +283,7 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     var options: Scc.ChunkOptions
     options.roleId  = fixtureGuid("9b5e375d-e615-4a80-8680-6c7c37f94ceb")
     options.codecId = Scc.deflateCodecId()
-    discard expect writer.addChunk(png.toSlice(), options)
+    let id = expect writer.addChunk(png.toSlice(), options)
     expect writer.saveAtomic(fileName)
 
     var doc: Binary.Document
@@ -291,6 +291,14 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(documentOpened)
     Swag.require(doc.kind == .Scc and doc.previews.count == 1)
     Swag.require(doc.previews[0].label == "Preview" and doc.previews[0].image.isValid())
+
+    var reader: Scc.Reader
+    expect reader.initialize(fileName)
+    let chunk = unwrap reader.findChunk(id)
+    let group = unwrap findRow(ref doc.report, id.toString())
+    Swag.require(group.offset == chunk.offset and group.length == chunk.storedSize)
+    Swag.require(chunk.decodedSize == png.count and chunk.storedSize != chunk.decodedSize)
+    Swag.require(doc.report.rows[doc.report.rowAt(chunk.offset)].label == id.toString())
 }
 
 // A byte anywhere in the file maps back onto the innermost structure that covers it.
@@ -451,8 +459,21 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     }
 
     Swag.require(foundKnown and foundUnknown)
-    Swag.require(findRow(ref doc.report, knownId.toString()) != null)
-    Swag.require(findRow(ref doc.report, unknownId.toString()) != null)
+    var reader: Scc.Reader
+    expect reader.initialize(fileName)
+    for id in [knownId, unknownId]
+    {
+        let chunk = unwrap reader.findChunk(id)
+        let group = unwrap findRow(ref doc.report, id.toString())
+        Swag.require(group.offset == chunk.offset and group.length == chunk.storedSize)
+        Swag.require(doc.report.rows[doc.report.rowAt(chunk.offset)].label == group.label)
+        Swag.require(doc.report.rows[doc.report.rowAt(chunk.offset + chunk.storedSize - 1)].label == group.label)
+    }
+
+    for row in doc.report.rows where row.label == "Offset" or row.label == "StoredSize" or row.label == "DecodedSize"
+    {
+        Swag.require(row.offset == Swag.U64.Max and row.length == 0)
+    }
 }
 
 // A Mach-O image is read down to the segment it maps and the library it needs.
@@ -713,6 +734,69 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(rowValue(ref doc.report, "LIST") == StrConv.toDisplaySize(2))
     let data = findRow(ref doc.report, "data")
     Swag.require(data != null and data.offset == 30 and data.length == 2)
+}
+
+// A chunk can claim only bytes inside its RIFF parent in either byte order.
+#test
+{
+    for signature in ["RIFF", "RIFX"]
+    {
+        var bytes: Array!{u8}
+        bytes.resize(52)
+        pokeText(ref bytes, 0, signature)
+        pokeText(ref bytes, 8, "WAVE")
+        pokeText(ref bytes, 12, "LIST")
+        pokeText(ref bytes, 20, "INFO")
+        pokeText(ref bytes, 24, "INAM")
+        pokeText(ref bytes, 32, "abc")
+        pokeText(ref bytes, 36, "data")
+        let sizeOffsets = [4_u64, 16, 28, 40]
+        for size, index in [40_u64, 16, 3, 8]
+        {
+            if signature == "RIFX"
+            {
+                pokeBig(ref bytes, sizeOffsets[index], size, 4)
+            }
+            else
+            {
+                poke(ref bytes, sizeOffsets[index], size, 4)
+            }
+        }
+
+        let fileName = writeFixture("riff_parent_range", bytes.toSlice())
+        defer discard catch File.delete(fileName)
+        var doc: Binary.Document
+        Swag.require(doc.open(fileName))
+
+        let container = unwrap findRow(ref doc.report, Binary.texts().riff_Container)
+        let list      = unwrap findRow(ref doc.report, "LIST")
+        let name      = unwrap findRow(ref doc.report, "INAM")
+        Swag.require(container.offset == 0 and container.length == 48, signature)
+        Swag.require(list.offset == 20 and list.length == 16)
+        Swag.require(name.offset == 32 and name.length == 3)
+        Swag.require(doc.report.rows[doc.report.rowAt(34)].label == Binary.texts().fld_Text)
+        Swag.require(doc.report.rows[doc.report.rowAt(35)].label == Binary.texts().riff_Chunks)
+        Swag.require(findRow(ref doc.report, "data") == null)
+        Swag.require(doc.report.rows[doc.report.rowAt(50)].label == Binary.texts().rep_File)
+    }
+}
+
+// The form has a range only when the complete identifier lies in the declared parent.
+#test
+{
+    var bytes: Array!{u8}
+    bytes.resize(12)
+    pokeText(ref bytes, 0, "RIFF")
+    poke(ref bytes, 4, 2, 4)
+    pokeText(ref bytes, 8, "WAVE")
+
+    let fileName = writeFixture("riff_short_parent", bytes.toSlice())
+    defer discard catch File.delete(fileName)
+    var doc: Binary.Document
+    Swag.require(doc.open(fileName))
+    let container = unwrap findRow(ref doc.report, Binary.texts().riff_Container)
+    Swag.require(container.length == 10)
+    Swag.require(findRow(ref doc.report, Binary.texts().riff_Form) == null)
 }
 
 // A Standard MIDI File exposes its timing, track metadata, and running-status channel events.

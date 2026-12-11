@@ -37,11 +37,15 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   Reference Manual, Scope and Poppler's `pdfinfo -box` report a 549 × 671 pt display,
   `MediaBox [0 0 612 792]`, and `CropBox [39 46 588 717]`. Fractional coordinates remain
   readable and copyable on the RISC-V ABI specification's 595.28 × 841.89 pt first page.
-  Scope still lacks interactive
-  clockwise/counter-clockwise rotation, a coordinate probe, on-page box overlays, readouts for the
-  `BleedBox`, `TrimBox`, and `ArtBox`, and a temporary crop-to-content view. PDF.js exposes both
-  directions of non-destructive rotation.
+  Information also lists copyable `BleedBox`, `TrimBox`, and `ArtBox` when the page declares
+  them. On physical page 1020 of the Adobe PDF Reference 1.5, Scope shows both authored boxes
+  and retains `ArtBox [17.198 30.125002 405.802032 495.636017]` when copying. Poppler rounds those
+  coordinates for display and also prints the `CropBox` fallback for the absent `BleedBox`.
+  Scope still lacks interactive clockwise/counter-clockwise rotation, a coordinate probe,
+  on-page box overlays, and a temporary crop-to-content view. PDF.js exposes both directions
+  of non-destructive rotation.
   [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
+  · [Adobe PDF Reference 1.5](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.5_v6.pdf)
   · [RISC-V ABI Specification v1.0](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/releases/download/v1.0/riscv-abi.pdf)
   · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
 - Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its

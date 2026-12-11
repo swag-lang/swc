@@ -1,7 +1,7 @@
 //! Format: GPU block-compression reconstruction shared by texture containers.
-//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, and BC7 blocks.
-//! Not supported: Signed BC4/BC5, BC6H, ETC, ASTC, or encoder-side compression.
-//! Role: This file turns independently stored 4x4 GPU blocks into displayable RGBA pixels.
+//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, and BC7 blocks.
+//! Not supported: Signed BC4/BC5, ETC, ASTC, or encoder-side compression.
+//! Role: This file turns independently stored 4x4 GPU blocks into packed raster samples.
 //
 #global namespace TextureBlocks
 
@@ -15,6 +15,8 @@ internal enum Format
     BC3
     BC4
     BC5
+    BC6HUnsigned
+    BC6HSigned
     BC7
 }
 
@@ -24,8 +26,13 @@ internal func blockBytes(format: Format)->u64
     {
     case .None:      unreachable
     case .BC1, .BC4: return 8
-    case .BC2, .BC3, .BC5, .BC7: return 16
+    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7: return 16
     }
+}
+
+internal func decodedFormat(format: Format)->PixelFormat
+{
+    return format == .BC6HUnsigned or format == .BC6HSigned ? .RGBF16 : .RGBA8
 }
 
 #[Swag.Inline]
@@ -168,7 +175,7 @@ private func explicitAlphaBlock(indices: u64)->Simd.U8x16
     return nibbles | cast #bit(Simd.U8x16, (cast #bit(Simd.U16x8, nibbles) << 4))
 }
 
-private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
+private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
 {
     let width     = cast(u64, image.width)
     let height    = cast(u64, image.height)
@@ -380,7 +387,7 @@ private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u
 private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const u8, blockSize: u64, sourceTopDown: bool)
 {
     var tile = Image.create(4, 4, .RGBA8)
-    decodeBlockRange!{FMT}(ref tile, source, 1, 0, 1, blockSize, false)
+    decodeRgbaBlockRange!{FMT}(ref tile, source, 1, 0, 1, blockSize, false)
     let width     = cast(u64, image.width)
     let height    = cast(u64, image.height)
     let rowBytes  = cast(u64, image.rowStride)
@@ -428,13 +435,28 @@ private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const 
     }
 }
 
+private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
+{
+    #static if FMT == .BC6HUnsigned or FMT == .BC6HSigned
+    {
+        decodeBc6hRange!{FMT == .BC6HSigned}(image, source, columns, first, end, sourceTopDown)
+    }
+    else
+    {
+        decodeRgbaBlockRange!{FMT}(image, source, columns, first, end, oneBlock, sourceTopDown)
+    }
+}
+
 private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool)
 {
-    // Scanning encoded blocks costs much less than reconstructing identical rows.
-    if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, columns * rows, oneBlock)
+    #static if FMT != .BC6HUnsigned and FMT != .BC6HSigned
     {
-        fillRepeatedTexture!{FMT}(image, source, oneBlock, sourceTopDown)
-        return
+        // Scanning encoded blocks costs much less than reconstructing identical rows.
+        if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, columns * rows, oneBlock)
+        {
+            fillRepeatedTexture!{FMT}(image, source, oneBlock, sourceTopDown)
+            return
+        }
     }
 
     if image.byteCount >= ParallelOutputBytes and rows >= 8
@@ -471,12 +493,14 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
 
     switch #complete format
     {
-    case .None: unreachable
-    case .BC1:  decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC2:  decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC3:  decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC4:  decodeBlocks!{.BC4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC5:  decodeBlocks!{.BC5}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC7:  decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .None:         unreachable
+    case .BC1:          decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC2:          decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC3:          decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC4:          decodeBlocks!{.BC4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC5:          decodeBlocks!{.BC5}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HUnsigned: decodeBlocks!{.BC6HUnsigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HSigned:   decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .BC7:          decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     }
 }

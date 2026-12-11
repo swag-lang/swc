@@ -33,6 +33,11 @@ impl ViewerResumePoint
         switch session.view
         {
         case Viewers.Film.Panel as view:
+            if not view.hasFrame or not view.fileVersion.size()
+            {
+                return false
+            }
+
             .length  = view.video.durationInSeconds()
             .seconds = Math.clamp(view.currentSeconds(), 0, .length)
             if .length > 0

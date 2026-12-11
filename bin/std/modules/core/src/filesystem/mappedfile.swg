@@ -203,31 +203,35 @@ impl MappedFile
     mtd map(offset, length: u64)->MappedRegion fail
     {
         Swag.assert(.isOpen())
-
-        let fileSize = try .size()
-        if offset > fileSize or length > fileSize - offset
-        {
-            fail Errors.BadParameterError{}
-        }
-
-        with var result: #returntype
-        {
-            .offset = offset
-            .length = length
-            .access = me.access
-            if length
-            {
-                try .mapNative(me.stream.handle, offset, length, me.access)
-            }
-
-            .valid = true
-        }
-
-        return result
+        return try mapStream(ref .stream, offset, length, .access)
     }
 
     // Maps the complete current file.
     mtd mapAll()->MappedRegion fail => try .map(0, try .size())
+}
+
+internal func mapStream(stream: *FileStream, offset, length: u64, access: MapAccess)->MappedRegion fail
+{
+    let fileSize = try stream.size()
+    if offset > fileSize or length > fileSize - offset
+    {
+        fail Errors.BadParameterError{}
+    }
+
+    with var result: #returntype
+    {
+        .offset = offset
+        .length = length
+        .access = access
+        if length
+        {
+            try .mapNative(stream.handle, offset, length, access)
+        }
+
+        .valid = true
+    }
+
+    return result
 }
 
 // Owns one contiguous view into a [[Core.File.MappedFile]].

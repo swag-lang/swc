@@ -18,20 +18,26 @@ INI, properties, and environment files.
   duplicate/conflicting keys and type damage are diagnosed, YAML alias expansion is cycle- and
   budget-safe, schemas are never fetched implicitly, and huge collections remain virtualized.
 
-### app.scope.config.002 — Extend key/value inspection to properties and environment files
+### app.scope.config.002 — Extend the configuration outline beyond the supported INI and Java Properties syntax
 
-- Evidence: Code offers a filterable outline for bounded UTF-8 `.ini` files with explicit
-  sections and case-sensitive keys. In Flask 3.1.0's tox configuration, the outline preserves
-  `{toxworkdir}/tmp/{envname}` and indented dependency lines as original source. Ambiguous,
-  duplicate, and default records retain the source view. `.cfg`, `.conf`, `.properties`, and
-  `.env` still open as code or text. [Flask tox configuration](https://github.com/pallets/flask/blob/3.1.0/tox.ini)
-- Next: add declared properties and environment-file dialects, support more INI variants, and
-  add presentation-only masking disabled by default. Make INI sections collapsible and identify
-  the section of a repeated key in filtered results.
-- Done when: the supported dialects have filterable key inspection, duplicates and malformed
-  records link to source, and dialect and encoding decisions are visible. Inspection reads only
-  the selected source and displays interpolation literally. Masking affects presentation, with
-  an explicit choice for copied values.
+- Evidence: bounded UTF-8 INI outlines retain literal values within explicit sections. Code
+  also filters single-line UTF-8 Java Properties keys, selects their original byte ranges,
+  and copies decoded or source values. Spring Boot's Gradle wrapper URL loses its authored
+  backslash only in the decoded value. Maven's logger registry accepts whitespace-separated
+  keys. Both match Java's Properties reader. Java Properties continuations, duplicate keys,
+  legacy encodings and malformed records retain the Code source view. `.cfg`, `.conf` and
+  `.env` still open as code or text.
+  [Flask tox configuration](https://github.com/pallets/flask/blob/3.1.0/tox.ini) ·
+  [Spring Boot wrapper](https://github.com/spring-projects/spring-boot/blob/v3.5.0/gradle/wrapper/gradle-wrapper.properties) ·
+  [Maven logger registry](https://github.com/apache/maven/blob/maven-3.9.11/maven-embedder/src/main/resources/META-INF/maven/slf4j-configuration.properties)
+- Next: support Java Properties continuations and explicit legacy encodings, add declared
+  environment-file dialects, and support more INI variants. Make INI sections collapsible and
+  identify the section of a repeated key in filtered results. Add presentation-only masking
+  disabled by default.
+- Done when: supported dialects have filterable key inspection, duplicates and malformed
+  records link to source, and dialect and encoding decisions are visible. Inspection reads
+  the selected source and displays interpolation literally. Masking affects presentation,
+  with an explicit choice for copied values.
 
 ### app.scope.config.003 — Inspect configuration against explicit local schemas
 

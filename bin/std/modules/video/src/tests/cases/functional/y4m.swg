@@ -653,6 +653,8 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
 
     var loaded = expect Reader.open(fileName)
     Swag.require(loaded.sourcePath() == fileName.toString())
+    let version = expect loaded.sourceVersion()
+    Swag.require(version.sameVersion(expect File.version(fileName)))
     Swag.require(loaded.frameCount() == 1)
     let frame = expect loaded.decodeFrame(0)
     videoAssertColor(frame.pixelColor(0, 0), 40, 120, 220)
@@ -660,6 +662,9 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
     // Closing releases the file while the reader value is still alive.
     loaded.close()
     Swag.require(not loaded.isOpen())
+    var closedOutcome: Swag.Error
+    discard catch loaded.sourceVersion() into closedOutcome
+    Swag.require(closedOutcome.value() is BadParameterError)
 }
 
 #test

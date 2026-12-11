@@ -161,10 +161,12 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 
 ### app.scope.video.012 — Media identity and track choices are not resumed safely
 
-- Evidence: `ViewerReadingState` resume points use paths and omit the selected audio/subtitle
-  tracks and manual attachments. A replacement can inherit the previous file's state.
-- Next: add stable stream matching, attachment ownership and media identity checks while
-  preserving the completion threshold and privacy controls.
+- Evidence: saved transport settings apply only to the file version the video reader opened.
+  Audio voices reopen their packet payloads by path. Saved state omits selected audio and subtitle
+  tracks and manual attachments.
+- Next: bind reopened sound to the file version that supplied its packet index. Match tracks by
+  stable container IDs and preserve attachment ownership, the completion threshold and privacy
+  controls.
 - Done when: opted-in resume restores compatible track choices and attachments, replacements
   invalidate obsolete state, and one action forgets the saved history.
 - Related: app.scope.viewers.003

@@ -225,9 +225,11 @@ private func reportSccChunks(report: *Report, chunks: [..] const Scc.ChunkInfo)
         let names  = sccChunkFlagsText(chunk.flags)
         report.derived("SchemaVersion", schema)
         report.derived("Flags", names)
-        report.hexField(chunk.offset, 8, "Offset", chunk.offset)
-        report.sizeField(chunk.offset, 8, "StoredSize", chunk.storedSize)
-        report.sizeField(chunk.offset, 8, "DecodedSize", chunk.decodedSize)
+
+        // These values come from the directory. The payload range belongs to the group.
+        report.derived("Offset", hexText(chunk.offset, 16))
+        report.derived("StoredSize", hexAndDecimalText(chunk.storedSize, 16))
+        report.derived("DecodedSize", hexAndDecimalText(chunk.decodedSize, 16))
 
         let storedCrc  = hexText(cast(u64, chunk.storedChecksum), 8)
         let decodedCrc = hexText(cast(u64, chunk.decodedChecksum), 8)

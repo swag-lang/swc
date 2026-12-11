@@ -10,3 +10,16 @@ ui_Unsupported  Le plan est indisponible pour cette syntaxe INI. Le source reste
 ui_ByteLimit    Le plan INI accepte les fichiers de 1 Mio au maximum.
 ui_RowLimit     Ce fichier INI dépasse la limite du plan.
 ui_Changed      Le fichier INI a changé. Rouvrez-le pour inspecter le source actuel.
+
+ui_PropReading Lecture des propriétés Java…
+ui_PropEmpty Aucune propriété.
+ui_PropKey Clé de propriété
+ui_PropValue Valeur décodée
+ui_PropSource Valeur dans le source
+ui_PropCopyKey Copier la clé de propriété
+ui_PropCopyValue Copier la valeur décodée
+ui_PropCopySource Copier la valeur dans le source
+ui_PropUnsupported Le plan accepte les propriétés Java UTF-8 avec des clés uniques et un enregistrement par ligne. Le source reste accessible dans Code.
+ui_PropByteLimit Le plan des propriétés Java accepte les fichiers de 1 Mio au maximum.
+ui_PropRowLimit Ce fichier de propriétés Java dépasse la limite du plan.
+ui_PropChanged Le fichier de propriétés Java a changé. Rouvrez-le pour inspecter le source actuel.

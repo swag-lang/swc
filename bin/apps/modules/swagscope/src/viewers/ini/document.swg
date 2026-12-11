@@ -4,7 +4,13 @@
 using Core
 
 private const ByteLimit = 1024 * 1024_u64
-private const RowLimit  = 8192_u64
+const RowLimit = 8192_u64
+
+enum Dialect
+{
+    Ini
+    Properties
+}
 
 // Offsets name the original UTF-8 bytes, including continuation indentation and line endings.
 struct Entry
@@ -16,56 +22,84 @@ struct Entry
     section:    u64 = Swag.U64.Max
 }
 
+struct Property
+{
+    name:  String
+    value: String
+}
+
 struct Document
 {
-    bytes:   Array!{u8}
-    entries: Array!{Entry}
+    bytes:      Array!{u8}
+    entries:    Array!{Entry}
+    properties: Array!{Property}
+    dialect:    Dialect
 }
 
 private func horizontal(value: u8)->bool => value == ' ' or value == '\t'
 
 impl Document
 {
-    func load(fileName, identity: string)->Document fail
+    func load(fileName, identity: string, dialect: Dialect = .Ini)->Document fail
     {
         var file    = try File.openReadRegular(fileName)
         let version = try file.version()
         let size    = version.size()
+        let changed = dialect == .Properties ? texts().ui_PropChanged : texts().ui_Changed
         if viewerFileIdentity(version) != identity
         {
-            fail Errors.InvalidFormatError{texts().ui_Changed}
+            fail Errors.InvalidFormatError{changed}
         }
 
         if size > ByteLimit
         {
-            fail Errors.UnsupportedFormatError{texts().ui_ByteLimit}
+            fail Errors.UnsupportedFormatError{dialect == .Properties ? texts().ui_PropByteLimit : texts().ui_ByteLimit}
         }
 
         var result: #returntype
+        result.dialect = dialect
         result.bytes.resize(size)
         if size and not try file.readExactAt(0, result.bytes.toSlice()) or not version.sameVersion(try file.version())
         {
-            fail Errors.InvalidFormatError{texts().ui_Changed}
+            fail Errors.InvalidFormatError{changed}
         }
 
         if not Utf8.isValid(result.bytes.toSlice())
         {
-            fail Errors.UnsupportedFormatError{texts().ui_Unsupported}
+            fail Errors.UnsupportedFormatError{dialect == .Properties ? texts().ui_PropUnsupported : texts().ui_Unsupported}
         }
 
-        try result.read()
+        if dialect == .Properties
+        {
+            try result.readProperties()
+        }
+        else
+        {
+            try result.read()
+        }
         return result
     }
 
     mtd const spelling(start, end: u64)->string => cast(string, .bytes[start until end])
 
+    mtd const isKey(index: u64)->bool =>
+        index < .entries.count and (.dialect == .Properties or .entries[index].section != Swag.U64.Max)
+
     mtd const name(index: u64)->string
     {
+        if .dialect == .Properties
+        {
+            return .properties[index].name.toString()
+        }
+
         let entry = ref .entries[index]
         return .spelling(entry.nameStart, entry.nameEnd)
     }
 
-    mtd const value(index: u64)->string
+    mtd const value(index: u64)->string =>
+        .dialect == .Properties ? .properties[index].value.toString() : .sourceValue(index)
+
+    mtd const sourceValue(index: u64)->string
     {
         let entry = ref .entries[index]
         return .spelling(entry.valueStart, entry.valueEnd)

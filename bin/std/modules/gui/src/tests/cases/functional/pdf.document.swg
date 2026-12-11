@@ -464,10 +464,10 @@ private func sampleDocument()->Document
     var bytes: Array!{u8}
     bytes.add(cast([..] const u8, "%PDF-1.7\n"))
     addObject(ref bytes, 1, "<< /Type /Catalog /Pages 2 0 R >>")
-    addObject(ref bytes, 2, "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 200 100] /CropBox [10 20 110 70] /Rotate 90 >>")
+    addObject(ref bytes, 2, "<< /Type /Pages /Count 3 /Kids [3 0 R 4 0 R 5 0 R] /MediaBox [0 0 200 100] /CropBox [10 20 110 70] /ArtBox [20 30 80 90] /Rotate 90 >>")
     addObject(ref bytes, 3, "<< /Type /Page /Parent 2 0 R >>")
-    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [-20 -10 100 100] /CropBox [-20 -15 120 80] /Rotate 0 >>")
-    addObject(ref bytes, 5, "<< /Type /Page /Parent 2 0 R /CropBox [0 0 0 0] >>")
+    addObject(ref bytes, 4, "<< /Type /Page /Parent 2 0 R /MediaBox [-20 -10 100 100] /CropBox [-20 -15 120 80] /BleedBox [-10 -8 95 99] /TrimBox [75 99 -3 0] /ArtBox [17.198 30.125002 405.80204 495.63603] /Rotate 0 >>")
+    addObject(ref bytes, 5, "<< /Type /Page /Parent 2 0 R /CropBox [0 0 0 0] /TrimBox [0 0 0 0] /ArtBox [0 null 100 100] /BleedBox [0 0 80 80 80] >>")
     bytes.add(cast([..] const u8, "trailer\n<< /Root 1 0 R >>\n%%EOF\n"))
 
     let fileName = Testing.tempFilePath("gui-pdf-page-geometry-", ".pdf")
@@ -479,14 +479,20 @@ private func sampleDocument()->Document
     Swag.require(inherited.mediaBox == Math.Rectangle{0, 0, 200, 100})
     Swag.require(inherited.hasCropBox and inherited.cropBox == Math.Rectangle{10, 20, 100, 50})
     Swag.require(inherited.displaySize == Math.Point{50, 100})
+    Swag.require(inherited.artBox.isEmpty())
 
     let cropped = expect reader.pageGeometry(1)
     Swag.require(cropped.mediaBox == Math.Rectangle{-20, -10, 120, 110})
     Swag.require(cropped.hasCropBox and cropped.cropBox == Math.Rectangle{-20, -15, 140, 95})
     Swag.require(cropped.displaySize == Math.Point{120, 90})
+    Swag.require(cropped.bleedBox.left == -10 and cropped.bleedBox.bottom == -8 and cropped.bleedBox.right == 95 and cropped.bleedBox.top == 99)
+    Swag.require(cropped.trimBox.left == -3 and cropped.trimBox.bottom == 0 and cropped.trimBox.right == 75 and cropped.trimBox.top == 99)
+    Swag.require(cropped.artBox.left == 17.198 and cropped.artBox.bottom == 30.125002 and
+                 cropped.artBox.right == 405.80204 and cropped.artBox.top == 495.63603)
 
     let malformed = expect reader.pageGeometry(2)
     Swag.require(not malformed.hasCropBox and malformed.displaySize == Math.Point{100, 200})
+    Swag.require(malformed.bleedBox.isEmpty() and malformed.trimBox.isEmpty() and malformed.artBox.isEmpty())
     var error: Swag.Error
     discard catch reader.pageGeometry(3) into error
     Swag.require(error.value() is Errors.BadParameterError)

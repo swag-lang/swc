@@ -6,11 +6,17 @@ Reading and inspecting OpenDocument spreadsheets.
 
 - Evidence: saved display strings win, and the number-style fixture already reconstructs common
   missing display strings. Unsupported styles retain raw values with a limitation notice.
-  Repeated ranges stay sparse, and inherited rows, columns and merges survive. The ODS adapter
-  retains the active sheet and grid visibility but omits more detailed per-sheet view settings.
+  Repeated ranges stay sparse, and inherited rows, columns and merges survive. The shared grid
+  uses saved per-sheet cursors and unsplit origins within its scroll bounds. On Bahrain's
+  FY1999–2000 budget, General Expenditure now opens with D248 active and row 1 still at the top,
+  as in Calc. The FY2013–2014 summary restores B3; C13:D13 and C16:D16 still show `#####` in
+  Scope while Calc displays their saved amounts. In FY1997–1998 Revenue, Calc starts at row 21
+  with D33 in the blank tail after the last populated row.
+  [FY1999–2000 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1999-2000/state-budget-FY1999-2000.ods) · [FY2013–2014 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/2013-2014/state-budget-FY2013-2014.ods) · [FY1997–1998 budget](https://github.com/bahrainwatch/bahrain-budgets/blob/5ed3fd811b7c81b36ed5d1386e3a5c2bbb6989ac/1997-1998/state-budget-FY1997-1998.ods).
   [LibreOffice Calc Guide](https://books.libreoffice.org/en/CG75/CG75-CalcGuide.pdf).
-- Next: isolate a locale-dependent format, condition-dependent style and missing cached label;
-  then bind saved freeze/split and viewport settings to the shared workbook view.
+- Next: compare the saved number widths in the FY2013–2014 summary and isolate locale-dependent
+  formats, condition-dependent styles and missing cached labels. Extend the shared workbook view
+  to saved blank-tail positions, freeze/split and zoom settings.
 - Done when: supported number formats and viewport settings agree with the producer, raw
   stored values and logical addresses stay reachable, and unhandled styles are named.
 - Related: app.scope.xlsx.001, app.scope.viewers.009

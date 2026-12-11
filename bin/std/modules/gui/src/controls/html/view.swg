@@ -524,8 +524,35 @@ public impl HtmlView
 
 internal impl HtmlView
 {
+    // Selects the first base href in the document's head. In-memory fragments have a host
+    // resource path and keep that path; unsupported URL forms retain the local document path.
+    private mtd updateResourceBase()->bool
+    {
+        if .fileName.isEmpty() or .parser.headElement == HtmlNoNode
+        {
+            return false
+        }
+
+        for child in .document.children(.parser.headElement) where .document.constNode(child).tag == .Base and
+                                                                   .document.hasAttribute(child, "href")
+        {
+            let directory = Path.directoryName(.fileName.toString()) orelse ""
+            let base      = htmlLocalBaseDirectory(directory, .document.attribute(child, "href"), .localResourceRoot.toString())
+            if base.isEmpty() or base == .images.basePath
+            {
+                return false
+            }
+
+            .images.clear()
+            .images.basePath = base
+            return true
+        }
+
+        return false
+    }
+
     // Appends stylesheets that became complete since the previous streaming rebuild.
-    mtd collectStyleSheets()
+    mtd collectStyleSheets(baseChanged = false)
     {
         .pool.clear()
 
@@ -534,7 +561,8 @@ internal impl HtmlView
         // its columns, centering and margins, and narrowing its body would pin it to the left of a
         // wide viewport, which a browser never does.
         let authored = .hasAuthoredStyleSheet()
-        if .styleSheetWidth != .documentStyle.maxContentWidth or
+        if baseChanged or
+           .styleSheetWidth != .documentStyle.maxContentWidth or
            .styleSheetReaderMode != .readerMode or
            .styleSheetAuthored != authored
         {
@@ -646,7 +674,7 @@ internal impl HtmlView
         return false
     }
 
-    // Reads a linked stylesheet from the folder the document was read from.
+    // Reads a linked stylesheet relative to the document's resource base.
     //
     // Only a relative or absolute local path is followed; a document is displayed without
     // reaching the network, whatever it links to.
@@ -678,7 +706,8 @@ internal impl HtmlView
             .layout.deviceScale = surface.dpiScale
         }
 
-        .collectStyleSheets()
+        let baseChanged = .updateResourceBase()
+        .collectStyleSheets(baseChanged)
         .resolver.resolve(ref .document, ref .sheet, ref .pool, .styleDefaults(), viewport, .darkScheme(), .parser.htmlElement)
         .resolver.match.hoverNode = .hoverElement(.hovered)
         let fitPackagedSvg = .documentStyle.fitPackagedSvg and not .localResourceRoot.isEmpty()

@@ -150,7 +150,7 @@ Some redistributions are documented closer to the files they cover:
 - Licence: MIT
 - Copyright: Copyright (c) 2022 Sergii Kudlai
 - Origin: <https://github.com/iOrange/bcdec>
-- Used by: partition and fix-up tables for the BC7 decoder in Pixel.
+- Used by: partition and fix-up tables shared by the BC6H and BC7 decoders, and BC6H endpoint layout tables in Pixel.
 
 ## MPEG-4 Part 2 normative tables
 

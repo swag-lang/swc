@@ -3275,9 +3275,9 @@ impl IDecoder for Decoder
         let path = source.path()
         if path.count
         {
-            var mapped = try File.MappedFile.open(path)
+            var region             = try source.mapFile()
             .fileIndex             = Memory.new!{FileIndex}()
-            .fileIndex.region      = try mapped.mapAll()
+            .fileIndex.region      = #move region
             .fileIndex.progressive = Memory.new!{Layout}()
             try .fileIndex.progressive.parseMetadata(.fileIndex.region.bytes())
             .fileIndex.path = path

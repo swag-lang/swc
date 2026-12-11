@@ -496,6 +496,12 @@ impl Reader
     // Returns the file the reader streams, or an empty string for a memory stream.
     mtd const sourcePath()->string => .source.path()
 
+    // Observes the version of the file this reader opened.
+    //
+    // The query uses the open source handle and leaves decoding at its current position.
+    // Memory and closed readers fail with [[Core.Errors.BadParameterError]].
+    mtd const sourceVersion()->File.Version fail => try .source.fileVersion()
+
     // Returns the encoded stream size in bytes, including its container and every track.
     mtd const sourceSizeBytes()->u64 => .source.size()
 

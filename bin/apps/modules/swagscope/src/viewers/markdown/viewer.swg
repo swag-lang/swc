@@ -40,6 +40,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Markdown)
         .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .options      = ref addViewerOptions
         .textual      = true
         .smokeFixture = "comprehensive.md"

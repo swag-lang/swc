@@ -42,9 +42,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   to 75,297 bytes and isolated one-worker DevMode emission CPU from 2,592 to 797 ms.
   The helper takes 595 ms. The 140 Sony A7 IV tiles match an independent decoder,
   and the distinct-table fixture verifies the other specialization.
-- Next: repeat the complete 16-worker profile with both Bayer splits. Before them, Canon
-  Bayer had the longest job (18.792 s), followed by Sony Bayer at 18.203 s and 16.989 s.
-  Sixteen jobs exceeded one tenth of Pixel module time on that run.
+- Evidence: the combined 16-worker trace closes all 12,099 Pixel jobs and 15,934 worker
+  slices in 61 s of displayed module time. The longest job drops from 18.792 to 9.871 s.
+  The longest Canon and Sony Bayer bodies take 5.930 and 6.095 s. Total active slices for
+  their bodies and new helpers fall from 48.352 to 19.902 s and from 35.192 to 15.878 s,
+  respectively. Jobs exceeding one tenth of module time fall from sixteen to nine.
+  Both runs use the same four-CPU quota and have no new memory limit events.
+- Next: reduce the seven remaining `RenderCpu.drawTextureSpan` jobs above one tenth of Pixel
+  module time, then measure OpenEXR `Part.decode` (8.478 s) and DNG `reconstructRgbRow`
+  (8.189 s including both slices) under the same trace.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and the affected codec fixtures show no measurable slowdown.
 - Related: compiler.build.069
@@ -147,8 +153,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   from 46 to 43 in CABAC and from 54 to 47 in CAVLC. It keeps the CAVLC scale pointer in R15
   across two calls. The two builds decode both streams to the Linux reference bytes under
   Wine. Seven native timing pairs per stream vary too much to distinguish the builds.
-- Next: retain the full pool and evaluate targeted call-carried intervals in the two
-  residual walkers. Preserve packed promotion when adjusting local costs.
+- Evidence: Linux CABAC parks a neighbor count across `Slice.blockNz` 341,596 times.
+  All five saved registers still have assigned values when the allocator places this
+  spill. RBX and R15 become available after argument-copy resolution. The guarded
+  allocation trial emits identical CABAC and CAVLC bodies and the decoded planes match.
+- Next: retain the full pool and track the compiler-owned spill through copy resolution
+  before trying a late register substitution. Preserve packed promotion when adjusting
+  local costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.009 — General value-web normalization still extends live ranges too far
@@ -346,6 +357,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   the index is masked or dominated by an unsigned range check. The isolated native leaf is
   about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
   storage and indexes without a range proof keep the memory path.
+- Evidence: a shared dynamic qword selector takes 123% and 142% of the indexed memory
+  time in the two- and four-word AES key-wrap controls. In DTS, selecting from a published
+  DCT pair in XMM takes 98–100% of the indexed scalar time over nine measurement pairs.
+  The 16 native DTS tests execute 521,984 scalar history conversions. Folding each load
+  into its conversion saves at most 0.38% of their instructions and reaches timing parity
+  in the isolated control.
 - Next: look for a measured consumer of the update and for profitable reads and writes at
   other widths. An AV1 palette experiment selects adjacent word thresholds with one XMM
   shuffle and removes 45,612 vector stack operations. With the selector folded into the

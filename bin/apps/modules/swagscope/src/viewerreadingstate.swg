@@ -316,6 +316,11 @@ impl ViewerReadingState
             .playbackRate        = view.playbackRate
 
         case Viewers.Film.Panel as view:
+            if view.hasFrame
+            {
+                .fileIdentity = viewerFileIdentity(view.fileVersion)
+            }
+
             .seconds       = view.currentSeconds()
             .playing       = view.playing
             .volume        = view.volume
@@ -561,6 +566,12 @@ impl ViewerReadingState
             }
 
         case Viewers.Film.Panel as view:
+            restoreScrolls = false
+            if not view.hasFrame or not .matchesFileVersion(view.fileVersion)
+            {
+                break
+            }
+
             view.setVolume(.volume)
             view.setMuted(.muted)
             view.setPlaybackRate(.playbackRate)

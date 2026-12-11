@@ -26,6 +26,7 @@ enum FormatKind
     Png            // A PNG image, read as its chunk chain.
     Dicom          // A DICOM Part 10 file, read as metadata and image properties.
     Sqlite         // A SQLite 3 database, read as an on-disk header.
+    Cfb            // An OLE compound file, read as a directory catalog.
 }
 
 // One opened file and everything that could be extracted from it.
@@ -81,7 +82,12 @@ impl Document
         case .Png:        reportPngImage(ref .image, ref .report)
         case .Dicom:      reportDicom(ref .image, ref .report, ref .previews)
         case .Sqlite:     reportSqlite(ref .image, ref .report)
-        case .Unknown:    reportUnknown(ref .image, ref .report)
+        case .Cfb:        reportCompoundFile(ref .image, ref .report)
+        case .Unknown:
+            if not reportEml(fileName, ref .image, ref .report)
+            {
+                reportUnknown(ref .image, ref .report)
+            }
         }
 
         if .kind == .Scc
@@ -336,6 +342,11 @@ func detectFormat(image: *BinaryImage)->FormatKind
     if isSqliteDatabase(image.bytes)
     {
         return .Sqlite
+    }
+
+    if isCompoundFile(image)
+    {
+        return .Cfb
     }
 
     // A ZIP is recognized by the record at its end as well as by the one at its start, so it is

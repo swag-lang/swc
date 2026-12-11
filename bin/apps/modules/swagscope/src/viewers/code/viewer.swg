@@ -1359,9 +1359,10 @@ func createViewer(host: Viewer.Host)
     host.setDetails(view.languageDetails())
     let json = Path.hasExtension(host.fileName(), ".json")
     let toml = Path.hasExtension(host.fileName(), ".toml")
-    let ini  = Path.hasExtension(host.fileName(), ".ini")
-    let xml  = not json and not toml and not ini and detectLanguage(host.fileName()) == .Xml
-    if json or xml or toml or ini
+    let properties = Path.hasExtension(host.fileName(), ".properties")
+    let config = properties or Path.hasExtension(host.fileName(), ".ini")
+    let xml = not json and not toml and not config and detectLanguage(host.fileName()) == .Xml
+    if json or xml or toml or config
     {
         let reveal = func|view|(offset: u64, length: u64)
         {
@@ -1385,7 +1386,7 @@ func createViewer(host: Viewer.Host)
         }
         else
         {
-            view.iniStructure = IniTree.Panel.create(host, reveal)
+            view.iniStructure = IniTree.Panel.create(host, reveal, properties ? IniTree.Dialect.Properties : .Ini)
         }
 
         view.numberWindow()

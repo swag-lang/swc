@@ -1387,6 +1387,10 @@ impl Panel
                 let crop = pageBoxText(geometry.cropBox)
                 sheet.addReading("CropBox", crop, copyValue: crop)
             }
+
+            addPageBoxReading(sheet, "BleedBox", geometry.bleedBox)
+            addPageBoxReading(sheet, "TrimBox", geometry.trimBox)
+            addPageBoxReading(sheet, "ArtBox", geometry.artBox)
         }
 
         data.add(.Document, group: true)
@@ -1472,6 +1476,30 @@ private func pagePointText(value: f32)->String
 // PDF boxes use lower-left and upper-right user-space coordinates.
 private func pageBoxText(box: Math.Rectangle)->String
     => Format.toString("[% % % %]", pagePointText(box.x), pagePointText(box.y), pagePointText(box.right()), pagePointText(box.bottom()))
+
+private func addPageBoxReading(sheet: *InfoSheet, label: string, box: Pdf.PageBox)
+{
+    if box.isEmpty()
+    {
+        return
+    }
+
+    var buffer: ConcatBuffer
+    buffer.addBytes("[")
+    for point, index in [box.left, box.bottom, box.right, box.top]
+    {
+        if index
+        {
+            buffer.addBytes(" ")
+        }
+
+        StrConv.convertFloatInvariant(ref buffer, point, {})
+    }
+
+    buffer.addBytes("]")
+    let value = buffer.toString()
+    sheet.addReading(label, value, copyValue: value)
+}
 
 // Formats the date at its authored precision and offset; unfamiliar syntax stays visible.
 private func pdfDateText(value: string)->String

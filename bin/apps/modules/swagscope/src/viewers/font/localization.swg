@@ -45,6 +45,12 @@ struct Texts
     ui_Description:       string = "Description"
     ui_License:           string = "License"
     ui_LicenseUrl:        string = "License URL"
+    ui_FontTables:        string = "Inspect Font Tables"
+    ui_CopyFontTables:    string = "Copy Table Directory"
+    ui_NoFontTables:      string = "The original table directory is unavailable."
+    ui_FontTableRecord:   string = "% · offset % · % bytes · checksum 0x%{X08}"
+    ui_FontTablesLimited: string = "Showing % of % records. Copy the directory for all records."
+    ui_FontTableHeaders:  string = "Tag\tOffset\tBytes\tStored checksum"
 
     // Weight classes of the OS/2 table, by hundreds from 100; 400 is `ui_Regular`.
     ui_WeightThin:       string = "Thin"

@@ -13,15 +13,15 @@ func ktx2AddU64(result: *ConcatBuffer, value: u64)
     result.addNative(value)
 }
 
-func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, compression: u32 = 0)->ConcatBuffer
+func ktx2BcFixture(vkFormat: u32, blocks: [..] const u8, premultiplied = false, compression: u32 = 0, width: u32 = 4, height: u32 = 4)->ConcatBuffer
 {
     const DataOffset = 136_u64
     var result: #returntype
     result.addBytes([171_u8, 75, 84, 88, 32, 50, 48, 187, 13, 10, 26, 10])
     ktx2AddU32(ref result, vkFormat)
     ktx2AddU32(ref result, 1)     // Type size.
-    ktx2AddU32(ref result, 4)     // Width.
-    ktx2AddU32(ref result, 4)     // Height.
+    ktx2AddU32(ref result, width)
+    ktx2AddU32(ref result, height)
     ktx2AddU32(ref result, 0)     // Depth.
     ktx2AddU32(ref result, 0)     // Layer count.
     ktx2AddU32(ref result, 1)     // Face count.
@@ -517,6 +517,23 @@ func ktx2Roundtrip(source: Image)->Image
     deref entry -= 1
     let image = expect Image.decode(Name, fixture.toSlice())
     Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == 6821568150130671602_u64)
+}
+
+// The two KTX2 BC6H formats decode to opaque RGB half samples without changing signed magnitudes.
+#test
+{
+    const Block: [16] u8 = [0x03, 0xD0, 0x9B, 0x66, 0x31, 0xFC, 0xC7, 0x92,
+                           0x5D, 0x28, 0xF3, 0xBE, 0x89, 0x54, 0x1F, 0xEA]
+    for variant in 2_u32
+    {
+        let fixture = ktx2BcFixture(143 + variant, Block, premultiplied: true, width: 3, height: 2)
+        var reader  = expect ImageReader.decode("hdr.ktx2", nnBytes(fixture.toSlice()))
+        let image   = expect reader.read(0)
+        assertImage(image, 3, 2, .RGBF16)
+        Swag.require(image.alphaMode == .Straight)
+        let checksum = variant == 0 ? 1807017390709737559_u64 : 4281836507071679184_u64
+        Swag.require(Hash.Crc64.compute(image.pixels.toSlice()) == checksum)
+    }
 }
 
 // BC7 sRGB retains its stored values and clips both edges of its last block row.

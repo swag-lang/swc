@@ -18,6 +18,30 @@ func metadataTableRecord(bytes: *Array!{u8}, tag: u32)->u64
     return 0
 }
 
+// Collection record offsets refer to the original file and the stored checksum stays exact.
+#test
+{
+    var bytes      = buildFontCollection(["arial.ttf", "arialbd.ttf"])
+    let faceOffset = cast(u64, readBigU32(ref bytes, 16))
+    let collection = FontSource.copy(bytes.toSlice())
+    let dir        = expect collection.sfntTableDirectory(1)
+    Swag.require(dir.count and dir.count == readBigU16(ref bytes, faceOffset + 4))
+    for record, index in dir
+    {
+        let position = faceOffset + 12 + index * 16
+        Swag.require(record.tag == readBigU32(ref bytes, position))
+        Swag.require(record.offset == readBigU32(ref bytes, position + 8))
+        Swag.require(record.length == readBigU32(ref bytes, position + 12))
+        Swag.require(record.checksum == readBigU32(ref bytes, position + 4))
+    }
+
+    writeBigU32(ref bytes, faceOffset + 20, Swag.U32.Max)
+    let broken = FontSource.copy(bytes.toSlice())
+    var error: Swag.Error
+    catch { discard try broken.sfntTableDirectory(1) } into error
+    Swag.require(error.value() != null)
+}
+
 func writeMetadataU16(bytes: *Array!{u8}, offset: u64, value: u16)
 {
     bytes[offset]     = cast(u8, value >> 8)

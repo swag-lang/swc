@@ -1,10 +1,11 @@
 #global internal
 #global namespace Viewers.Notebook
 
-using Core, Gui
+using Core, Gui, Pixel
 
 private const FileLimit     = 16 * 1024 * 1024_u64
 private const CellTextLimit = 64 * 1024_u64
+const PreviewFileLimit      = 512 * 1024_u64
 private alias NotebookDecoder = Serialization.Decoder!{Serialization.Read.Json}
 
 // The supported, inert subset of a Jupyter notebook. Unknown JSON properties, including widget
@@ -339,6 +340,73 @@ private func joinLines(lines: Array!{String})->String
     return result
 }
 
+// Reads the first cell with meaningful text from a small, complete notebook.
+func loadPreviewText(fileName: string)->String fail
+{
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var stream = try File.openRead(fileName)
+    let size   = try stream.size()
+    if size > PreviewFileLimit
+    {
+        return {}
+    }
+
+    let input = try stream.readUtf8Chunk(PreviewFileLimit + 4)
+    if input.count != size or (try stream.size()) != size or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let json     = Utf8.startsWith(input, "\uFEFF") ? input.toString()[3 to] : input.toString()
+    let document = try parseNotebook(json)
+    for ref cell in document.cells where cell.cellType == "markdown" or cell.cellType == "code" or cell.cellType == "raw"
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        let source = joinLines(cell.source)
+        var end    = Math.min(source.count, ThumbnailSourceSize)
+        while end and end < source.count and (source[end] & 0xC0) == 0x80
+        {
+            end -= 1
+        }
+
+        let prefix  = source.toString()[until end]
+        var content = cell.cellType == "markdown" ? Gui.Markdown.extractText(prefix) : String.from(prefix)
+        content.trim()
+        if not content.isEmpty()
+        {
+            return content
+        }
+    }
+
+    return {}
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide
+    {
+        return {}
+    }
+
+    let text = catch loadPreviewText(fileName) { return {} }
+    if text.isEmpty() or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var renderer = try ThumbnailRenderer.create()
+    var image    = try renderer.renderContent("Notebook", text, maxSide)
+    return Swag.isCancelled() ? Image{} : #move image
+}
+
 // Keeps Markdown shaping and the document model bounded even when a single cell/output is huge.
 private func boundedText(source: string)->String
 {
@@ -634,6 +702,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Notebook)
         .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .probe        = ref pluginProbe
         .textual      = true
         .smokeFixture = "viewer.field-notes.ipynb"

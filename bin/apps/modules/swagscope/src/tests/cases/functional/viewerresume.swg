@@ -542,3 +542,57 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     Swag.require(assume cast(*PdfDocument.Panel, window.currentView).pdfView.pageIndex == 3)
 }
+
+// A saved film resumes the opened revision; a bit-identical replacement starts from its own beginning.
+#test
+{
+    let fileName    = expect videoPreviewFileAt(Testing.tempFilePath("scope-resume-film-", ".avi"))
+    let replacement = Testing.tempFilePath("scope-resume-film-replacement-", ".avi")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(replacement)
+    let original = expect File.version(fileName)
+    let bytes    = expect File.readAllBytes(fileName)
+    discard expect File.writeAllBytes(replacement, bytes.toSlice())
+
+    var saved: String
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(960, 680)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.openFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        let view = assume cast(*Film.Panel, window.currentView)
+        pinVideoFrame(view, 2)
+        view.setPlaybackRate(1.5)
+        window.captureResume()
+        let point = unwrap window.resumePoint(fileName)
+        Swag.require(point.seconds == view.frameSeconds(2) and point.reading.fileIdentity.count != 0)
+        saved = saveViewerState(window)
+    }
+
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(720, 520)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        loadViewerState(window, saved.toSlice())
+        window.resumeFile(fileName, fromHistory: false)
+        completeQueuedViewerFile(ref host, window)
+        let view = assume cast(*Film.Panel, window.currentView)
+        Swag.require(view.frameIndex == 2 and view.playbackRate == 1.5 and not window.readingState.restoring)
+    }
+
+    expect File.move(fileName, replacement)
+    let current = expect File.version(fileName)
+    Swag.require(current.size() == original.size() and not current.sameFile(original))
+
+    var host: Testing.HeadlessHost
+    host.setup(720, 520)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    loadViewerState(window, saved.toSlice())
+    window.resumeFile(fileName, fromHistory: false)
+    completeQueuedViewerFile(ref host, window)
+    let view = assume cast(*Film.Panel, window.currentView)
+    Swag.require(view.frameIndex == 0 and view.playbackRate == 1 and not window.readingState.restoring)
+}

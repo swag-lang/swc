@@ -4,8 +4,8 @@ using Core.Errors
 
 // Reads the bytes of a stream held in a file or in memory, through one cursor and one window.
 //
-// A decoder receives one of these and never learns which backing it has: the same reads,
-// seeks, and peeks work on both. A file source keeps one read window alive and nothing else,
+// Reads, seeks and peeks have the same cursor contract for both kinds of source.
+// A file source keeps one read window alive and nothing else,
 // so decoding costs the same memory whether the file holds ten frames or ten hours of them,
 // and a read larger than the window goes straight to its destination rather than through it.
 //
@@ -82,6 +82,27 @@ impl ByteSource
 
     // Returns the file this source reads, or an empty string for a memory source.
     mtd const path()->string => .fileName
+
+    // Observes the version of the regular file held by this source.
+    //
+    // The query uses the open file handle and leaves the cursor and read window unchanged.
+    // Memory and closed sources fail with [[Core.Errors.BadParameterError]].
+    mtd const fileVersion()->File.Version fail => try .stream.version()
+
+    // Maps the file source as one read-only region.
+    //
+    // The region covers the length recorded at open and leaves the cursor and read window
+    // unchanged. It owns its file resources and remains valid after this source is closed.
+    // Memory and closed sources fail with [[Core.Errors.BadParameterError]].
+    mtd mapFile()->File.MappedRegion fail
+    {
+        if not .isFile
+        {
+            fail BadParameterError{}
+        }
+
+        return try File.mapStream(ref .stream, 0, .length, .Read)
+    }
 
     // Returns the total size of the stream, in bytes.
     mtd const size()->u64 => .length

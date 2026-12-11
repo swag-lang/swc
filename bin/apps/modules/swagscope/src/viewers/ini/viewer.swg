@@ -16,6 +16,7 @@ struct Panel
 
     load:      Viewer.BackgroundLoad!{Document}
     document:  Document
+    dialect:   Dialect
     fileName:  String
     identity:  String
     selected:  u64 = Swag.U64.Max
@@ -49,14 +50,14 @@ private impl IWnd for Panel
         headings.reserve(.document.entries.count)
         for entry, index in .document.entries
         {
-            let level = entry.section == Swag.U64.Max ? 1_u32 : 2_u32
+            let level = .dialect == .Properties or entry.section == Swag.U64.Max ? 1_u32 : 2_u32
             headings.add({title: safeMediaText(.document.name(index)), level: level, sourceOffset: entry.nameStart})
         }
 
         .outline.publish(headings.toSlice())
         if headings.isEmpty()
         {
-            .outline.status.setText(texts().ui_Empty)
+            .outline.status.setText(.dialect == .Properties ? texts().ui_PropEmpty : texts().ui_Empty)
         }
     }
 
@@ -73,7 +74,7 @@ private impl IWnd for Panel
 
 impl Panel
 {
-    func create(host: Viewer.Host, reveal: func||(u64, u64))->*Panel
+    func create(host: Viewer.Host, reveal: func||(u64, u64), dialect: Dialect = .Ini)->*Panel
     {
         registerTexts(host.application())
         let outline = DocumentOutline.create(host)
@@ -81,6 +82,7 @@ impl Panel
         {
             .outline  = outline
             .reveal   = reveal
+            .dialect  = dialect
             .fileName = host.fileName()
             .identity = viewerFileIdentity(.fileName)
         }
@@ -89,6 +91,12 @@ impl Panel
         {
             .dockStyle = .Top
             .margin.y  = 8
+            if dialect == .Properties
+            {
+                .setTextAlignment(.Left, .Top)
+                .updateFlags(.WordWrap | .AutoHeight | .SecondaryText | .Ellipsis)
+            }
+
             .hide()
         }
 
@@ -97,9 +105,9 @@ impl Panel
             if button.isChecked and not panel.requested
             {
                 panel.requested = true
-                panel.outline.status.setText(texts().ui_Reading)
+                panel.outline.status.setText(panel.dialect == .Properties ? texts().ui_PropReading : texts().ui_Reading)
                 panel.outline.status.show()
-                panel.load.start(func|panel|()->Document fail => try Document.load(panel.fileName, panel.identity), panel)
+                panel.load.start(func|panel|()->Document fail => try Document.load(panel.fileName, panel.identity, panel.dialect), panel)
             }
         }
         outline.sigSelected += func|panel = result|(_, offset) { panel.selectKey(offset) }
@@ -115,17 +123,26 @@ impl Panel
             return
         }
 
-        let hasKey = .selected < .document.entries.count and .document.entries[.selected].section != Swag.U64.Max
-        entries.add(texts().ui_CopyKey,
+        let hasKey = .document.isKey(.selected)
+        let properties = .dialect == .Properties
+        entries.add(properties ? texts().ui_PropCopyKey : texts().ui_CopyKey,
                     .Copy,
                     func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.name(panel.selected)) } },
                     disabled: not hasKey,
-                    bindId: "scope.ini.copyKey")
-        entries.add(texts().ui_CopyValue,
+                    bindId: properties ? "scope.properties.copyKey" : "scope.ini.copyKey")
+        entries.add(properties ? texts().ui_PropCopyValue : texts().ui_CopyValue,
                     .Copy,
                     func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.value(panel.selected)) } },
                     disabled: not hasKey,
-                    bindId: "scope.ini.copyValue")
+                    bindId: properties ? "scope.properties.copyValue" : "scope.ini.copyValue")
+        if properties
+        {
+            entries.add(texts().ui_PropCopySource,
+                        .Copy,
+                        func|panel = me|() { if panel.verifySource() { Clipboard.setString(panel.document.sourceValue(panel.selected)) } },
+                        disabled: not hasKey,
+                        bindId: "scope.properties.copySourceValue")
+        }
     }
 
     private mtd verifySource()->bool
@@ -137,7 +154,7 @@ impl Panel
 
         .selected = Swag.U64.Max
         .detail.hide()
-        .outline.failure = texts().ui_Changed
+        .outline.failure = .dialect == .Properties ? texts().ui_PropChanged : texts().ui_Changed
         let empty: [..] const DocumentHeading = []
         .outline.publish(empty)
         return false
@@ -167,6 +184,23 @@ impl Panel
         if .selected >= .document.entries.count
         {
             .detail.hide()
+            return
+        }
+
+        if .dialect == .Properties
+        {
+            let value = .document.value(.selected)
+            let source = .document.sourceValue(.selected)
+            var label = Format.toString("%\n%\n%\n%",
+                                        texts().ui_PropKey, previewText(.document.name(.selected)),
+                                        texts().ui_PropValue, value.count ? previewText(value) : String.from(texts().ui_EmptyValue))
+            if value != source
+            {
+                label += Format.toString("\n%\n%", texts().ui_PropSource, previewText(source))
+            }
+
+            .detail.setText(label)
+            .detail.show()
             return
         }
 

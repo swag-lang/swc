@@ -1,0 +1,301 @@
+#global internal
+#global namespace Viewers.Binary
+
+using Core
+
+private const CfbMagic:          [8] u8 = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1]
+private const CfbHeaderSize      = 512_u64
+private const CfbEntrySize       = 128_u64
+private const CfbInlineFatLimit  = 109_u64
+private const CfbDirectoryLimit  = 4096_u64
+private const CfbTreeDepthLimit  = 64_u64
+private const CfbMiniCutoff      = 4096_u64
+private const CfbEndOfChain      = 0xFFFF_FFFE_u32
+private const CfbNoStream        = 0xFFFF_FFFF_u32
+private const CfbFatSector       = 0xFFFF_FFFD_u32
+
+func isCompoundFile(image: *BinaryImage)->bool => image.matches(0, CfbMagic)
+
+private struct CfbDirectory
+{
+    image:           *BinaryImage
+    sectorSize:      u64
+    physicalSectors: u64
+    version:        u16
+    fat:            Array!{u32}
+    directory:      Array!{u32}
+    visited:        HashSet!{u32}
+}
+
+private impl CfbDirectory
+{
+    mtd const sectorOffset(sector: u32)->u64 fail
+    {
+        if sector >= .physicalSectors or sector > 0xFFFF_FFFA_u32
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+        }
+
+        let offset = (cast(u64, sector) + 1) * .sectorSize
+        if not .image.has(offset, .sectorSize)
+        {
+            fail Errors.UnsupportedFormatError{texts().cfb_OutsidePrefix}
+        }
+
+        return offset
+    }
+
+    mtd const successor(sector: u32)->u32 fail
+    {
+        let perSector = .sectorSize / 4
+        let slot = cast(u64, sector) / perSector
+        if slot >= .fat.count
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+        }
+
+        let offset = try .sectorOffset(.fat[slot])
+        return .image.u32At(offset + (cast(u64, sector) % perSector) * 4)
+    }
+
+    mtd load(fatCount, directoryCount, firstDirectory: u32) fail
+    {
+        if not fatCount or not .physicalSectors
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+        }
+
+        if fatCount > CfbInlineFatLimit or .image.u32At(72)
+        {
+            fail Errors.UnsupportedFormatError{texts().cfb_ExtendedFat}
+        }
+
+        var seen: HashSet!{u32}
+        for index in cast(u64, fatCount)
+        {
+            let sector = .image.u32At(76 + index * 4)
+            discard try .sectorOffset(sector)
+            if seen.contains(sector)
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+            }
+
+            seen.add(sector)
+            .fat.add(sector)
+        }
+
+        for sector in .fat
+        {
+            if try .successor(sector) != CfbFatSector
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+            }
+        }
+
+        let limit = CfbDirectoryLimit / (.sectorSize / CfbEntrySize)
+        var sector = firstDirectory
+        while sector != CfbEndOfChain
+        {
+            if seen.contains(sector)
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+            }
+
+            if .directory.count == limit
+            {
+                fail Errors.UnsupportedFormatError{texts().cfb_Limit}
+            }
+
+            discard try .sectorOffset(sector)
+            seen.add(sector)
+            .directory.add(sector)
+            sector = try .successor(sector)
+        }
+
+        if .directory.isEmpty() or (.version == 4 and directoryCount != .directory.count)
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidAllocation}
+        }
+    }
+
+    mtd const entryOffset(id: u32)->u64 fail
+    {
+        let perSector = .sectorSize / CfbEntrySize
+        let slot = cast(u64, id) / perSector
+        if slot >= .directory.count
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        let offset = try .sectorOffset(.directory[slot])
+        return offset + (cast(u64, id) % perSector) * CfbEntrySize
+    }
+
+    mtd const entryName(offset: u64)->String fail
+    {
+        let size = cast(u64, .image.u16At(offset + 64))
+        if size < 4 or size > 64 or size % 2 or .image.u16At(offset + size - 2)
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        var units: [31] u16
+        let count = size / 2 - 1
+        for index in count
+        {
+            units[index] = .image.u16At(offset + index * 2)
+        }
+
+        var result: #returntype
+        var index = 0_u64
+        while index < count
+        {
+            let {c, eat} = Utf16.decodeRune(units[index until count])
+            if not c or (units[index] >= Utf16.Surr1 and units[index] < Utf16.Surr3 and eat == 1)
+            {
+                fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+            }
+
+            // Reserved control prefixes distinguish property streams. Keep their identity
+            // visible without putting control characters into the report or its clipboard.
+            if c < 0x20 or (c >= 0x7F and c <= 0x9F) or (c >= 0x202A and c <= 0x202E) or (c >= 0x2066 and c <= 0x2069)
+            {
+                let hex = hexText(cast(u64, c), 4)
+                result += Format.toString("\\u%", hex.toString()[2 to])
+            }
+            else
+            {
+                result.append(c)
+            }
+
+            index += eat
+        }
+
+        return result
+    }
+
+    // Sibling links form a tree within each storage. A directory ID can occur only once
+    // across all storages, independently of the ordering or balance of their sibling trees.
+    mtd visit(report: *Report, id: u32, depth: u64) fail
+    {
+        if id == CfbNoStream
+        {
+            return
+        }
+
+        if .visited.contains(id)
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        if depth == CfbTreeDepthLimit or .visited.count == ListLimit + 1
+        {
+            fail Errors.UnsupportedFormatError{texts().cfb_Limit}
+        }
+
+        let offset = try .entryOffset(id)
+        let kind   = .image.u8At(offset + 66)
+        let child  = .image.u32At(offset + 76)
+        if (kind != 1 and kind != 2) or (kind == 2 and child != CfbNoStream)
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        .visited.add(id)
+        try .visit(report, .image.u32At(offset + 68), depth + 1)
+        let name = try .entryName(offset)
+        if kind == 1
+        {
+            report.beginGroup(name, "", texts().cfb_Storage, offset: offset, length: CfbEntrySize)
+            try .visit(report, child, depth + 1)
+            report.endGroup()
+        }
+        else
+        {
+            let size = .version == 3 ? cast(u64, .image.u32At(offset + 120)) : .image.u64At(offset + 120)
+            let storage = size and size < CfbMiniCutoff ? texts().cfb_MiniStream : texts().cfb_Stream
+            report.numField(offset, CfbEntrySize, name, size, storage)
+        }
+
+        try .visit(report, .image.u32At(offset + 72), depth + 1)
+    }
+
+    mtd catalog()->Report fail
+    {
+        let root = try .entryOffset(0)
+        if .image.u8At(root + 66) != 5 or .image.u32At(root + 68) != CfbNoStream or .image.u32At(root + 72) != CfbNoStream
+        {
+            fail Errors.InvalidFormatError{texts().cfb_InvalidDirectory}
+        }
+
+        let name = try .entryName(root)
+        var report: #returntype
+        report.beginGroup(texts().cfb_Directory, open: true)
+        report.beginGroup(name, "", texts().cfb_Storage, offset: root, length: CfbEntrySize, open: true)
+        .visited.add(0)
+        try .visit(ref report, .image.u32At(root + 76), 0)
+        report.endGroup()
+        report.endGroup()
+        report.rows[0].value = Format.toString("%", .visited.count - 1)
+        return report
+    }
+}
+
+// The directory is a catalog of authored sizes and record locations; it does not open streams.
+func reportCompoundFile(image: *BinaryImage, report: *Report)
+{
+    let strings = texts()
+    image.bigEndian = false
+    report.formatName = strings.sig_Ole
+    report.summary = strings.sig_Ole
+    report.beginGroup(strings.cfb_Header, offset: 0, length: Math.min(CfbHeaderSize, image.bytes.count), open: true)
+    report.field(0, CfbMagic.count, strings.fld_Signature, "D0 CF 11 E0 A1 B1 1A E1")
+    if not image.has(0, CfbHeaderSize)
+    {
+        image.truncated = true
+        report.note(strings.cfb_ShortHeader)
+        report.endGroup()
+        return
+    }
+
+    let version     = image.u16At(26)
+    let sectorShift = image.u16At(30)
+    let fatCount    = image.u32At(44)
+    let first       = image.u32At(48)
+    let cutoff      = image.u32At(56)
+    report.numField(26, 2, strings.cfb_Version, version)
+    report.numField(44, 4, strings.cfb_FatCount, fatCount)
+    report.numField(48, 4, strings.cfb_FirstDirectory, first)
+    report.numField(56, 4, strings.cfb_MiniCutoff, cutoff)
+    if image.u16At(28) != 0xFFFE or image.u16At(32) != 6 or cutoff != CfbMiniCutoff or
+       not ((version == 3 and sectorShift == 9) or (version == 4 and sectorShift == 12))
+    {
+        report.note(strings.cfb_UnsupportedHeader)
+        report.endGroup()
+        return
+    }
+
+    let sectorSize = 1_u64 << sectorShift
+    report.numField(30, 2, strings.cfb_SectorSize, sectorSize)
+    report.endGroup()
+    if image.fileSize < sectorSize or image.fileSize % sectorSize
+    {
+        report.note(strings.cfb_InvalidAllocation)
+        return
+    }
+
+    var directory = CfbDirectory{image, sectorSize, physicalSectors: image.fileSize / sectorSize - 1, version}
+    catch directory.load(fatCount, image.u32At(40), first) as err
+    {
+        report.note(Viewer.FailureDiagnostic.fromError(err).detail)
+        return
+    }
+
+    let catalog = catch directory.catalog() as err
+    {
+        report.note(Viewer.FailureDiagnostic.fromError(err).detail)
+        return
+    }
+
+    report.rows.insertAt(report.rows.count, catalog.rows.toSlice())
+}

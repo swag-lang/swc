@@ -72,6 +72,8 @@ are separate product capabilities.
   with a different native version cannot inherit that position from the original file.
   PPTX, ODP and ODG restore the current page across viewport changes and resume it for the same
   file revision. A package changed during decoding cannot acquire a saved reading position.
+  Video applies its saved timeline position and playback speed after the decoder opens the
+  original native revision. A byte-identical replacement starts without that saved position.
   Other readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
@@ -278,7 +280,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
   drawing page when it contains text. These previews omit authored layout and images.
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
-  retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
+  retain empty positions between cells. Markdown thumbnails use decoded text from up to 16 KiB
+  of source. Notebooks use the first suitable text or code cell in a bounded 512 KiB input,
+  at up to 16 KiB per cell. Subtitle thumbnails show the first cue the track decoder
   can read from a bounded source prefix. Explorer can scroll through the first four pages of a
   selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
   cancel old work, and a damaged PDF retains its opening actions and diagnostic.
@@ -343,8 +347,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   pending publication. Abandoned history branches release their reservations. Archive previews
   carry the immediate parent's open-file revision, logical path, member metadata and route
   budget into the information sheet and nested navigation. Preview extraction checks the listed
-  revision before using source ranges. RIFF, SCC and Binary report assets use separate paths.
-- Next: qualify the other container families and incremental TAR.GZ reads above the cache cap.
+  revision before using source ranges. Binary bounds RIFF and RIFX records by the declared
+  parent range. Its SCC records lead to the stored bytes, including when the preview decompresses
+  those bytes.
+- Next: qualify reconstructed Binary report assets and the remaining container families. Extend
+  incremental TAR.GZ reads above the cache cap.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.
@@ -387,13 +394,13 @@ Archive, which lists members without interpreting document or page order. Compou
 including files identified by their contents. DjVu, DWG and binary DXF have generic Binary and
 Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
 
-Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
-plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
-reader would show the envelope, searchable and selectable plain text, and attachment names,
-types and sizes. Bound part nesting, part count and decoded bytes. Preserve readable parts when
-an encoding or boundary is damaged and identify the affected part. Use explicit local attachment
-preview. Leave message accounts, remote assets, active HTML and automatically opened links
-outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
+Text opens standalone `.eml` by default. The optional Binary report shows the decoded envelope,
+searchable plain-text parts, and attachment names and media types. It shows a byte count when
+the full bounded body decodes. A damaged message retains readable parts and identifies omitted
+or limited content. It reads up to 2 MiB of source, 64 parts, 8 levels of MIME nesting and
+256 KiB of decoded content. Local attachment preview remains a separate explicit action to
+qualify. Account access, remote resources and active HTML are outside this reader.
+Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
 and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
 
 The XPS and OpenXPS fixtures have two authored pages with different dimensions and vector

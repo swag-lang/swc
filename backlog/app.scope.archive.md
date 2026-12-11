@@ -45,12 +45,15 @@ Shared provenance and resource budgets for nested previews live in
 
 ### app.scope.archive.004 — Show archive metadata and member capabilities before extraction
 
-- Evidence: `Viewers.Archive.Panel` shows Name and Size and can search member paths. `ZipEntry`
-  already carries packed size, method, CRC and flags, but users cannot filter or sort the list by
-  these facts or see why a selected member is not previewable until they try it.
+- Evidence: the embedded Archive panel shows Name and Size. Explorer's Details view already
+  adds modified dates and compression bars. On the Libexpat 2.7.3 release ZIP, Xarchiver shows
+  each member's exact original and compressed sizes, savings, method and permissions in the
+  listing. `ZipEntry` also carries the sizes, method and flags that Scope can expose.
+  [Release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
 - Next: publish the existing metadata through the member listing used by Archive and Explorer.
-- Done when: members expose packed/raw size, method, encryption and verification status where
-  known, with filterable failures and unavailable facts marked explicitly. Repeated paths retain
+- Done when: members expose exact packed/raw sizes, method, permissions where recorded,
+  encryption and verification status, with filterable failures and unavailable facts marked
+  explicitly. Repeated paths retain
   distinct member identities during selection, preview and explicit extraction.
 - Related: app.scope.archive.002, app.scope.viewers.020
 
@@ -66,3 +69,17 @@ Shared provenance and resource budgets for nested previews live in
   reporting, and linked, sparse or installation-specific records that cannot be materialized are
   explicitly identified in the listing.
 - Related: app.scope.archive.001, app.scope.archive.002
+
+### app.scope.archive.006 — Identify link members and preview their targets as metadata
+
+- Evidence: the Libexpat 2.7.3 release ZIP marks `README.md` as a symbolic link. Xarchiver
+  shows the link type in its permission column. Scope gives the member a Markdown icon and opens
+  the 15-byte link target `expat/README.md` as if it were the document body. The ZIP reader
+  recognizes directories from flags and suffixes, and the TAR reader rejects link records.
+  [Release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
+- Next: retain member kinds and target text from the ZIP and TAR readers and show them in the
+  listing and preview alongside the original member path.
+- Done when: ordinary files, directories and link kinds are visually distinct. A link preview
+  explains its recorded target and open/extract capabilities without resolving host paths or
+  quietly substituting an ordinary file for the archived link.
+- Related: app.scope.archive.004, app.scope.viewers.020

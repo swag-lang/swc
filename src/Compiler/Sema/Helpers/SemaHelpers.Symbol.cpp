@@ -583,9 +583,20 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
                 }
 
                 const bool scalarInt = leftSimd && !rightSimd && rightAliasType.isIntLike();
-                legal = scalarInt && packedDivision;
-                if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
-                    return SemaError::raiseDivZero(sema, nodeRef, rightRef);
+                const bool constantQwordDivision = scalarInt && laneType.isInt() && laneType.payloadIntBits() == 64 && rightView.hasConstant();
+                legal = (scalarInt && packedDivision) || constantQwordDivision;
+                if (legal && rightView.hasConstant())
+                {
+                    const ApsInt divisor = rightView.cst()->getIntLike();
+                    if (divisor.isZero())
+                        return SemaError::raiseDivZero(sema, nodeRef, rightRef);
+                    if (constantQwordDivision)
+                    {
+                        const bool negative = !divisor.isUnsigned() && divisor.isNegative();
+                        legal = negative ? divisor.fits64() && std::has_single_bit(uint64_t{0} - static_cast<uint64_t>(divisor.asI64()))
+                                         : divisor.fit64() && std::has_single_bit(divisor.as64());
+                    }
+                }
                 break;
             }
             case TokenId::SymAsterisk:

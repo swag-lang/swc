@@ -106,12 +106,14 @@ operand broadcasts over the other side's lanes. Lane arithmetic always wraps:
 a vector is machine data, and no overflow guard applies. Signed and unsigned
 16- and 32-bit lanes support '/' and '%' with a nonzero integer scalar that
 fits the lane type, or with a matching constant vector of nonzero divisors.
-The scalar can be computed at runtime. Division truncates toward zero, and a
-nonzero signed remainder has the dividend's sign. For signed lanes, 'Min / -1'
-wraps to 'Min' and 'Min % -1' gives zero. The same divisor rules apply to '/='
-and '%='. Integer multiply and shifts without
-a direct packed instruction use register-only portable lowerings. Unary '+' is
-the identity for every vector shape.
+The scalar for 16- and 32-bit lanes can be computed at runtime. With 64-bit
+lanes, the divisor must be a constant scalar that fits the lane type and
+whose magnitude is a power of two. Division truncates toward zero, and a
+nonzero signed remainder has the dividend's sign. For signed lanes,
+'Min / -1' wraps to 'Min' and 'Min % -1' gives zero. The same divisor rules
+apply to '/=' and '%='. Integer multiply and shifts without a direct packed
+instruction use register-only portable lowerings. Unary '+' is the identity
+for every vector shape.
 */
 #test
 {

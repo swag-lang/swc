@@ -248,8 +248,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   Precomputed odd-lane multipliers keep the AVX2 widening sequence free of a multiplier
   shuffle. Across sixteen paired quotient and remainder controls, the packed versions use
   40–77% of scalar CPU time at 128 bits and 22–48% at 256 bits, with identical aggregates.
-- Next: define runtime per-lane and 64-bit lane behavior, with explicit fallbacks where a
-  packed sequence loses to scalar code.
+- Evidence: signed and unsigned 64-bit lanes support constant scalar divisors with a
+  power-of-two magnitude. On arrays of 1,024 vectors, packed division and remainder by 8
+  use 41–71% of scalar CPU time in 128 bits and 35–54% in 256 bits. A signed division by
+  7 with the observed widening multiply-high sequence uses 141% and 145%, respectively.
+- Next: define runtime per-lane and general 64-bit division, with explicit fallbacks where
+  a packed sequence loses to scalar code.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

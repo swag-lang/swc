@@ -614,10 +614,28 @@ private func describeMarkdown(sheet: *InfoSheet, zoomButton: *ZoomButton)
     data.describe(sheet)
 }
 
+// Routes the Markdown language aliases to the same lexical styles as the code viewer.
+internal func highlightFence(language, source: string)->Array!{Markdown.FenceHighlight}
+{
+    var syntax: Code.SourceLanguage
+    switch String.toLower(language).toString()
+    {
+    case "javascript", "js": syntax = .JavaScript
+    case "css":              syntax = .Css
+    case "html":             syntax = .Html
+    default:                  return {}
+    }
+
+    var lexer: Code.GenericLexer
+    lexer.configure(syntax)
+    let colors = Code.genericSyntaxColors()
+    return Markdown.highlightWithLexer(source, ref lexer, colors)
+}
+
 // Creates the integrated Markdown view.
 func createViewer(host: Viewer.Host)
 {
-    let view = Markdown.View.createFile(host.contentParent(), host.fileName(), Markdown.Style.theme())
+    let view = Markdown.View.createFile(host.contentParent(), host.fileName(), Markdown.Style.theme(), ref highlightFence)
     if not view.failureReason.isEmpty()
     {
         host.reject(view.failureReason)

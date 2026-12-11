@@ -170,11 +170,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 ### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 
 - Evidence: `SoundFile` uses audible frame zero. The MP3 reader applies its decoder delay and
-  recognized encoder padding, and the Ogg Opus reader supplies pre-skip. The viewer omits the
-  coded duration, applied trim and provenance, and continues to siblings without pre-queuing the
-  next compatible track.
-- Next: expose the engine's existing trim fields and test displayed durations against fixtures,
-  then prebuffer compatible adjacent files for an optional gapless transition.
+  recognized encoder padding. The Ogg Opus reader passes through `OpusHead` pre-skip and caps
+  the final indexed run at the Ogg granule position. On Jitsi's published French recording-start
+  notification, Scope shows the correctly rounded 1.76-second audible duration. FFprobe exposes
+  312 leading and 421 trailing frames removed from 85,440 coded frames at 48 kHz. Audacity shows
+  the resulting 84,707 audible frames. Scope's Technical sheet omits these counts and their
+  provenance. Playback continues to siblings without pre-queuing the next compatible track.
+  [Published Ogg Opus notification](https://raw.githubusercontent.com/jitsi/jitsi-meet/44a47696f5904555130bcd196766518c8ae41d6e/sounds/recordingOn_fr.opus)
+- Next: retain coded and audible counts plus trim provenance through Ogg indexing and expose
+  the available fields in Technical. Validate both endpoints on published media and prebuffer
+  compatible adjacent files for an optional gapless transition.
 - Done when: delay/padding are visible and excluded according to declared policy, duration
   disagreements warn, gapless albums transition without duplicate/missing samples, and seek uses the
   same logical timeline.

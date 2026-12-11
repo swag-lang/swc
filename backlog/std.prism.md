@@ -666,16 +666,17 @@ modern engine that the first slice must not prevent; they are not part of that s
   CPU-written arguments and draws every block; `Overlay.setCulling(false)` does the same.
 - Progress: step 4, culling. `cull.comp` compiles to SPIR-V for Vulkan 1.2; tests cover the block
   bounds, the shape radii, the culling pass, its dispatches and the draws reading its output,
-  the bounds in the upload, and the fallback without compute. The culling shader has not run:
-  only its declaration through the render graph is tested.
+  the bounds in the upload, and the fallback without compute. On Vulkan (lavapipe, under the
+  validation layer), an integration test checks that a sphere centered out of view and a point
+  anchored past an edge still draw, and that the image is the same with culling and without.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
   so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
   the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Run the
-  culling shader on the Vulkan backend and test it against blocks inside, across and outside the
-  view; cull per shape instance as well when blocks of shapes spread wide. Icons (screen-space
+  has no transform of its own yet, so geometry that moves as one is written again. Measure what
+  culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
+  blocks of shapes spread wide. Icons (screen-space
   images from an atlas) are not done yet. Step 5: Swag Scope views (bounds, normals, wireframe) and
   the stats on screen, in debug text. The per-record write cost and the single-threaded upload
   copy are the first things to measure again at scale.

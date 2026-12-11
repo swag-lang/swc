@@ -13,6 +13,7 @@ enum RecordedKind
     Pipeline
     Sampler
     QueryPool
+    AccelerationStructure
 }
 
 // States of the resource named by one id: its only state, or the color image of a target, and
@@ -29,6 +30,8 @@ struct RecordedEntry
 {
     id:     u32
     target: bool
+    depth:  bool     // Whether a texture entry names the depth image of a target.
+    level:  u32      // Level of a storage texture entry.
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
@@ -48,7 +51,7 @@ struct RecordingDevice
     submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
     batches:        Array!{RecordedBatch}         // Every submission of several lists, in order.
     states:         Array!{RecordedState}         // States of each resource, at index id - 1.
-    tables:         [3] Array!{RecordedEntry}     // Bindless tables, by descriptor kind; entry zero is null.
+    tables:         [Prism.DescriptorTableCount] Array!{RecordedEntry}     // Bindless tables, by descriptor kind; entry zero is null.
     descriptorUses: Array!{Prism.Descriptor}      // Every entry a draw or dispatch indexed, in order.
     bufferDescs:    Array!{Prism.BufferDesc}      // Description of each buffer, at index id - 1.
     flushes:        u32                           // Upload ranges flushed.
@@ -62,7 +65,10 @@ struct RecordingDevice
     featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
                                             storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
                                             transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
-                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024, maxDescriptorSlots: 16}
+                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024, maxDescriptorSlots: 16,
+                                            storageTextures: true, rayQuery: true, volumeTextures: true, arrayTextures: true,
+                                            sampledDepth: true, maxColorImages: 4, maxBindlessStorageTextures: 1024,
+                                            maxBindlessAccelerationStructures: 16}
     cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
     pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
     textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
@@ -73,6 +79,20 @@ struct RecordingDevice
     writes:         Array!{Prism.TextureView}     // Every texture view written, in order.
     targetsCreated: u32                           // Number of targets created.
     bufferQuota:    u32 = Swag.U32.Max            // Buffers created before creation starts to fail.
+    structures:     Array!{RecordedStructure}     // Every created acceleration structure, in creation order.
+    builds:         u32                           // Acceleration structure builds and updates recorded.
+}
+
+// One acceleration structure created by a [[RecordingDevice]].
+struct RecordedStructure
+{
+    id:          u32                                   // Id of its handle.
+    level:       Prism.AccelerationLevel
+    geometries:  Array!{Prism.AccelerationGeometry}    // Copy of the geometries of a bottom level.
+    instances:   Prism.BufferHandle                    // Instance buffer of a top level.
+    maxInstances: u32
+    allowUpdate: bool
+    built:       bool                                  // Whether a build ran, which an update needs.
 }
 
 // One command list submitted to a [[RecordingDevice]].
@@ -115,6 +135,9 @@ struct RecordedPipeline
     colorWrite:      bool                    // Whether it writes color.
     alphaToCoverage: bool                    // Whether alpha selects the covered samples.
     fragment:        String                  // Source of its fragment stage.
+    vulkanFragment:  String                  // GLSL 4.50 source of its fragment stage.
+    vulkanCompute:   String                  // GLSL 4.50 source of its compute stage.
+    attachments:     Prism.AttachmentLayout  // Formats of the images it draws into.
     compute:         bool                    // Whether it is a compute pipeline.
     slots:           Array!{RecordedSlot}    // Where it reads descriptor indices.
 }
@@ -145,6 +168,7 @@ impl RecordingDevice
         case .Texture: .states.add(RecordedState{main: .ShaderRead})
         case .Target:  .states.add(RecordedState{main: .ColorTarget, depth: .DepthWrite})
         case .Buffer:  .states.add(RecordedState{main: .AnyRead})
+        case .AccelerationStructure: .states.add(RecordedState{main: .AccelerationRead})
         default:       .states.add(RecordedState{})
         }
 
@@ -243,7 +267,15 @@ impl RecordingDevice
     // Checks a barrier against the state of its resource, then applies it.
     mtd applyBarrier(barrier: Prism.Barrier, queue: Prism.QueueKind)
     {
-        let kind: RecordedKind = barrier.resource == .Buffer ? .Buffer : (barrier.resource == .Texture ? .Texture : .Target)
+        var kind: RecordedKind
+        switch barrier.resource
+        {
+        case .Buffer:                kind = .Buffer
+        case .Texture:               kind = .Texture
+        case .Target:                kind = .Target
+        case .AccelerationStructure: kind = .AccelerationStructure
+        }
+
         let id = barrier.resourceId()
         Swag.require(.owns(id, kind), "a barrier names a resource the device does not own")
         Swag.require(barrier.after != .Undefined, "a barrier moves a resource to the undefined state")
@@ -287,14 +319,24 @@ impl RecordingDevice
                 let table = .table(slot.kind)
                 Swag.require(index < table.count and table[index].id, "a draw indexes a free descriptor")
                 let entry = table[index]
-                if slot.kind == .Buffer
+                let state = .states[entry.id - 1].main
+                switch slot.kind
                 {
-                    let state = .states[entry.id - 1].main
+                case .Buffer:
                     .check(not explicit or state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
-                }
-                else
-                {
-                    .use(explicit, entry.id, .Color, .ShaderRead, "a texture is sampled in another state")
+                case .StorageTexture:
+                    .check(not explicit or state == .ShaderRead or state == .ShaderWrite, "a storage texture is used in another state")
+                case .AccelerationStructure:
+                    .use(explicit, entry.id, .Color, .AccelerationRead, "an acceleration structure is traced in another state")
+                default:
+                    if entry.depth
+                    {
+                        .use(explicit, entry.id, .Depth, .DepthRead, "a depth image is sampled in another state")
+                    }
+                    else
+                    {
+                        .use(explicit, entry.id, .Color, .ShaderRead, "a texture is sampled in another state")
+                    }
                 }
             }
         }
@@ -347,12 +389,24 @@ impl RecordingDevice
                 Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
                 .use(explicit, command.texture.id, .Color, .ShaderRead, "a texture is sampled in another state")
             case .BeginTexturePass:
-                discard .viewSize({command.texture, command.level, command.face})
+                let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
                 .use(explicit, command.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
+                if command.count
+                {
+                    Swag.require(command.count <= .featureSet.maxColorImages, "a texture pass draws into more color images than the device has")
+                    for view in list.viewsOf(command)
+                    {
+                        let (viewWidth, viewHeight) = .viewSize(view)
+                        Swag.require(viewWidth == width and viewHeight == height, "the color images of a texture pass differ in size")
+                        Swag.require(.texture(view.texture.id).renderable, "a pass draws into a texture that is not renderable")
+                        .use(explicit, view.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
+                    }
+                }
+
                 pass = {Swag.U32.Max}
             case .BeginDepthPass:
-                let (width, height) = .viewSize({command.texture, command.level, command.face})
+                let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 let region = command.region
                 Swag.require(.texture(command.texture.id).renderable and .texture(command.texture.id).format == .Depth32Float, "a depth pass draws into a texture that is not a renderable depth texture")
                 Swag.require(region.x + region.width <= width and region.y + region.height <= height, "a depth pass region passes the edge of its level")
@@ -392,11 +446,28 @@ impl RecordingDevice
                 .use(explicit, command.destination.id, .Color, .CopyDest, "a copy writes a buffer in another state")
             case .CopyBufferToTexture:
                 Swag.require(.owns(command.buffer.id, .Buffer), "a copy names an unknown buffer")
-                let (width, height) = .viewSize({command.texture, command.level, command.face})
+                let (width, height) = .viewSize({command.texture, command.level, command.face, command.layer})
                 let bytes = cast(u64, width) * height * .texture(command.texture.id).format.bytesPerTexel()
                 Swag.require(command.offset + bytes <= .bufferDescs[command.buffer.id - 1].size, "a copy to a texture reads past its buffer")
                 .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
+            case .BuildAccelerationStructure:
+                Swag.require(not pass.isValid(), "an acceleration structure is built inside a pass")
+                Swag.require(.owns(command.structure.id, .AccelerationStructure), "an unknown acceleration structure is built")
+                let structure = .structure(command.structure.id)
+                Swag.require(not command.keep or (structure.allowUpdate and structure.built), "an acceleration structure is updated without a build that allows it")
+                Swag.require(structure.level == .Top or command.count == 0, "a bottom level is built with an instance count")
+                Swag.require(command.count <= structure.maxInstances, "a top level is built with more instances than it holds")
+                .use(explicit, command.structure.id, .Color, .AccelerationWrite, "an acceleration structure is built in another state")
+                for geometry in structure.geometries
+                {
+                    .useInput(explicit, geometry.vertexBuffer)
+                    .useInput(explicit, geometry.indexBuffer)
+                }
+
+                .useInput(explicit, structure.instances)
+                structure.built = true
+                .builds += 1
             case .WriteTimestamp, .ResetQueries:
                 Swag.require(.owns(command.pool.id, .QueryPool), "an unknown query pool is used")
                 if command.kind == .WriteTimestamp
@@ -410,6 +481,29 @@ impl RecordingDevice
 
         Swag.require(not pass.isValid(), "a list ends inside a pass")
         .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, explicit: explicit, queue: queue})
+    }
+
+    // Makes a buffer read by an acceleration structure build meet its state; ignores no buffer.
+    mtd useInput(explicit: bool, buffer: Prism.BufferHandle)
+    {
+        if buffer.isValid()
+        {
+            Swag.require(.owns(buffer.id, .Buffer), "an acceleration structure reads an unknown buffer")
+            .use(explicit, buffer.id, .Color, .AccelerationInput, "an acceleration structure build reads a buffer in another state")
+        }
+    }
+
+    // Returns the acceleration structure named by `id`.
+    mtd structure(id: u32)->*RecordedStructure
+    {
+        var index = 0_u64
+        while index < .structures.count and .structures[index].id != id
+        {
+            index += 1
+        }
+
+        Swag.require(index < .structures.count, "no acceleration structure has this id")
+        return ref .structures[index]
     }
 
     // Reports whether the pipeline `pipeline` is a compute pipeline.
@@ -524,9 +618,10 @@ impl RecordingDevice
     mtd const viewSize(view: Prism.TextureView)->(u32, u32)
     {
         Swag.require(.owns(view.texture.id, .Texture), "an unknown texture is viewed")
-        let desc  = .texture(view.texture.id)
-        let faces = desc.dimension == .Cube ? 6_u32 : 1_u32
-        Swag.require(view.level < Math.max(desc.levels, 1) and view.face < faces, "a view names a missing level or face")
+        let desc   = .texture(view.texture.id)
+        let faces  = desc.dimension == .Cube ? 6_u32 : 1_u32
+        let layers = desc.dimension == .Array2D ? desc.layers : (desc.dimension == .Texture3D ? Math.max(desc.depth >> view.level, 1) : 1)
+        Swag.require(view.level < Math.max(desc.levels, 1) and view.face < faces and view.layer < layers, "a view names a missing level, face or layer")
         return (Math.max(desc.width >> view.level, 1), Math.max(desc.height >> view.level, 1))
     }
 
@@ -614,9 +709,9 @@ impl Prism.IDevice for RecordingDevice
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0, "a compute pipeline has no shader")
+        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0 or desc.shaders.glsl450Compute.count > 0, "a compute pipeline has no shader")
         let id = .add(.Pipeline)
-        var recorded = RecordedPipeline{id: id, compute: true}
+        var recorded = RecordedPipeline{id: id, compute: true, vulkanCompute: String.from(desc.shaders.glsl450Compute)}
         for slot in desc.descriptorSlots
         {
             recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
@@ -636,6 +731,100 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(.owns(target.id, .Target) and .targetDescs[target.id - 1].sampled, "a descriptor names a target that is not sampled")
         return .addEntry(.Texture, {id: target.id, target: true})
+    }
+
+    mtd impl createTargetColorDescriptor(target: Prism.TargetHandle, color: u32)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(target.id, .Target) and .targetDescs[target.id - 1].sampled, "a descriptor names a target that is not sampled")
+        Swag.require(color < .targetDescs[target.id - 1].colorCount, "a descriptor names a color image the target does not have")
+        return .addEntry(.Texture, {id: target.id, target: true, level: color})
+    }
+
+    mtd impl createTargetDepthDescriptor(target: Prism.TargetHandle)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(target.id, .Target) and .targetDescs[target.id - 1].sampledDepth, "a depth descriptor names a target without sampled depth")
+        return .addEntry(.Texture, {id: target.id, target: true, depth: true})
+    }
+
+    mtd impl createStorageTextureDescriptor(texture: Prism.TextureHandle, level: u32)->Prism.Descriptor fail
+    {
+        if not .featureSet.storageTextures
+        {
+            fail Swag.SystemError{"the recording device has no storage textures"}
+        }
+
+        Swag.require(.owns(texture.id, .Texture), "a descriptor names an unknown texture")
+        let desc = .texture(texture.id)
+        Swag.require(desc.storage, "a storage descriptor names a texture created without storage")
+        Swag.require(level < desc.levels, "a storage descriptor names a missing level")
+        return .addEntry(.StorageTexture, {id: texture.id, level: level})
+    }
+
+    mtd impl createAccelerationStructureDescriptor(structure: Prism.AccelerationStructureHandle)->Prism.Descriptor fail
+    {
+        if not .featureSet.rayQuery
+        {
+            fail Swag.SystemError{"the recording device has no ray queries"}
+        }
+
+        Swag.require(.owns(structure.id, .AccelerationStructure), "a descriptor names an unknown acceleration structure")
+        Swag.require(.structure(structure.id).level == .Top, "a descriptor names a bottom level")
+        return .addEntry(.AccelerationStructure, {id: structure.id})
+    }
+
+    mtd impl createAccelerationStructure(desc: Prism.AccelerationStructureDesc)->Prism.AccelerationStructureHandle fail
+    {
+        if not .featureSet.rayQuery
+        {
+            fail Swag.SystemError{"the recording device has no ray queries"}
+        }
+
+        func requireInput(device: *RecordingDevice, buffer: Prism.BufferHandle)
+        {
+            Swag.require(device.owns(buffer.id, .Buffer), "an acceleration structure reads an unknown buffer")
+            Swag.require(device.bufferDescs[buffer.id - 1].usage.has(.AccelerationInput), "an acceleration structure reads a buffer without the usage AccelerationInput")
+        }
+
+        var recorded = RecordedStructure{level: desc.level, instances: desc.instanceBuffer, maxInstances: desc.maxInstances, allowUpdate: desc.allowUpdate}
+        if desc.level == .Bottom
+        {
+            Swag.require(desc.geometries.count > 0 and not desc.instanceBuffer.isValid(), "a bottom level has no geometry")
+            for geometry in desc.geometries
+            {
+                requireInput(me, geometry.vertexBuffer)
+                Swag.require(geometry.vertexCount > 0 and geometry.vertexStride >= 12, "a geometry has no vertices")
+                if geometry.indexBuffer.isValid()
+                {
+                    requireInput(me, geometry.indexBuffer)
+                    Swag.require(geometry.indexCount > 0 and geometry.indexCount % 3 == 0, "a geometry has no whole triangles")
+                }
+
+                recorded.geometries.add(geometry)
+            }
+        }
+        else
+        {
+            Swag.require(desc.geometries.count == 0 and desc.maxInstances > 0, "a top level has no instances")
+            requireInput(me, desc.instanceBuffer)
+            Swag.require(desc.instanceOffset % 16 == 0, "the instances of a top level are not aligned on 16 bytes")
+            Swag.require(desc.instanceOffset + cast(u64, desc.maxInstances) * #sizeof(Prism.AccelerationInstance) <= .bufferDescs[desc.instanceBuffer.id - 1].size, "the instances of a top level pass the end of their buffer")
+        }
+
+        recorded.id = .add(.AccelerationStructure)
+        let id = recorded.id
+        .structures.add(#move recorded)
+        return {id}
+    }
+
+    mtd impl destroyAccelerationStructure(structure: Prism.AccelerationStructureHandle)
+    {
+        .remove(structure.id, .AccelerationStructure)
+    }
+
+    mtd impl accelerationStructureAddress(structure: Prism.AccelerationStructureHandle)->u64
+    {
+        Swag.require(.owns(structure.id, .AccelerationStructure), "the address of an unknown acceleration structure is read")
+        return (cast(u64, structure.id) << 32) | 0x100
     }
 
     mtd impl createSamplerDescriptor(sampler: Prism.SamplerHandle)->Prism.Descriptor fail
@@ -734,14 +923,25 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createTexture(desc: Prism.TextureDesc, pixels: [..] const u8)->Prism.TextureHandle fail
     {
-        let faces = desc.dimension == .Cube ? 6_u64 : 1_u64
+        if (desc.dimension == .Texture3D and not .featureSet.volumeTextures) or
+           (desc.dimension == .Array2D and not .featureSet.arrayTextures) or
+           (desc.storage and not .featureSet.storageTextures)
+        {
+            fail Swag.SystemError{"the recording device lacks a feature of the texture"}
+        }
+
+        let images = cast(u64, desc.imageCount()) * (desc.dimension == .Texture3D ? desc.depth : 1)
+        Swag.require(desc.depth > 0 and desc.layers > 0, "a texture has no slice or no layer")
+        Swag.require(desc.dimension == .Texture3D or desc.depth == 1, "a texture that is not 3D has slices")
+        Swag.require(desc.dimension == .Array2D or desc.layers == 1, "a texture that is not an array has layers")
+        Swag.require(not desc.storage or desc.format.supportsStorage(), "a storage texture has a format shaders cannot store")
         Swag.require(desc.dimension != .Cube or desc.width == desc.height, "a cube has faces that are not square")
-        Swag.require(pixels.count == 0 or pixels.count == cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel() * faces,
+        Swag.require(pixels.count == 0 or pixels.count == cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel() * images,
                      "texture pixels do not match the size")
 
         // Levels are recorded resolved, as the device allocates them.
         var full = 1_u32
-        while (Math.max(desc.width, desc.height) >> full) != 0
+        while (Math.max(Math.max(desc.width, desc.height), desc.dimension == .Texture3D ? desc.depth : 1) >> full) != 0
         {
             full += 1
         }
@@ -788,6 +988,13 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createTarget(desc: Prism.TargetDesc)->Prism.TargetHandle fail
     {
         Swag.require(desc.width > 0 and desc.height > 0, "an empty target is created")
+        Swag.require(desc.colorCount > 0 and desc.colorCount <= Prism.MaxColorImages, "a target has no color image, or too many")
+        if desc.colorCount > .featureSet.maxColorImages or (desc.sampledDepth and not .featureSet.sampledDepth)
+        {
+            fail Swag.SystemError{"the recording device lacks a feature of the target"}
+        }
+
+        Swag.require(not desc.sampledDepth or desc.samples <= 1, "a target with several samples has a sampled depth image")
         let id = .add(.Target)
         .targetDescs.resize(id)
         .targetDescs[id - 1] = desc
@@ -812,14 +1019,20 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
-        Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
+        let glsl   = desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0
+        let vulkan = (desc.shaders.glsl450Vertex.count > 0 or desc.shaders.spirvVertex.count > 0) and
+                     (desc.shaders.glsl450Fragment.count > 0 or desc.shaders.spirvFragment.count > 0 or desc.attachments.noColor)
+        Swag.require(glsl or vulkan, "a pipeline has no shader")
+        Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
+                     "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
         .cullModes.add(desc.cullMode)
         let id = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.glslFragment)}
+                                        fragment: String.from(desc.shaders.glslFragment),
+                                        vulkanFragment: String.from(desc.shaders.glsl450Fragment), attachments: desc.attachments}
         for slot in desc.descriptorSlots
         {
             recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})

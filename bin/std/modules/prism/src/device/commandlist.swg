@@ -29,6 +29,7 @@ enum CommandKind
     WriteTimestamp
     ResetQueries
     BeginDepthPass
+    BuildAccelerationStructure
 }
 
 // One recorded command; only the fields of its kind are meaningful.
@@ -54,12 +55,14 @@ struct Command
     sampler:     SamplerHandle
     level:       u32
     face:        u32
-    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it.
+    keep:        bool       // Whether a pass keeps the content of its target instead of clearing it, or a build updates its structure.
     destination: BufferHandle
     size:        u64
     groups:      [3] u32
     pool:        QueryPoolHandle
     region:      PassRegion
+    layer:       u32
+    structure:   AccelerationStructureHandle
 }
 
 // Records GPU work for [[Prism.IDevice.submit]], independently of any backend.
@@ -71,7 +74,8 @@ struct Command
 // can encode several lists of one submission in parallel.
 //
 // Draws happen between [[Prism.CommandList.beginPass]], or [[Prism.CommandList.beginTexturePass]],
-// and [[Prism.CommandList.endPass]]; dispatches and copies happen outside passes. Uniform data and
+// and [[Prism.CommandList.endPass]]; dispatches, copies and acceleration structure builds happen
+// outside passes. Uniform data and
 // push constants are copied when recorded, so the source may change afterwards. A list can be
 // submitted several times and recorded again after [[Prism.CommandList.clear]].
 //
@@ -83,6 +87,7 @@ struct CommandList
     commands:    Array!{Command}
     data:        Array!{u8}
     barrierData: Array!{Barrier}     // Barriers of the `Barrier` commands, which give their range.
+    viewData:    Array!{TextureView} // Color images of the texture passes that draw into several, which give their range.
     explicit:    bool                // Whether the recorder states every barrier.
 }
 
@@ -97,6 +102,7 @@ impl CommandList
         .commands.clear()
         .data.clear()
         .barrierData.clear()
+        .viewData.clear()
         .explicit = false
     }
 
@@ -112,6 +118,18 @@ impl CommandList
     // Returns the barriers of a `Barrier` command.
     #[Swag.NoDoc]
     mtd const barriersOf(command: Command)->[..] const Barrier => .barrierData.toSlice()[command.first until command.first + command.count]
+
+    // Returns the color images of a `BeginTexturePass` command: several, or the one it names.
+    #[Swag.NoDoc]
+    mtd const viewsOf(command: Command)->[..] const TextureView
+    {
+        if command.count
+        {
+            return .viewData.toSlice()[command.first until command.first + command.count]
+        }
+
+        return .viewData.toSlice()[0 until 0]
+    }
 
     // Starts drawing into `target` after clearing its color and depth.
     mtd beginPass(target: TargetHandle, clearColor: Vector4, clearDepth: f32 = 1)
@@ -212,7 +230,21 @@ impl CommandList
     // must not sample the texture they draw into.
     mtd beginTexturePass(view: TextureView, clearColor: Vector4)
     {
-        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, clearColor: clearColor})
+        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, clearColor: clearColor})
+    }
+
+    // Starts drawing into several color images at once, after clearing each to `clearColor`.
+    //
+    // Fragment output `i` goes to `views[i]`; the views name renderable textures of one size, at
+    // most [[Prism.DeviceFeatures.maxColorImages]] of them, and the pipelines of the pass state
+    // their formats in [[Prism.AttachmentLayout]]. The pass has no depth image.
+    mtd beginTexturePass(views: [..] const TextureView, clearColor: Vector4)
+    {
+        Swag.assert(views.count > 0 and views.count <= MaxColorImages, "a texture pass draws into one to four color images")
+        let view = views[0]
+        .commands.add(Command{kind: .BeginTexturePass, texture: view.texture, level: view.level, face: view.face, layer: view.layer,
+                              clearColor: clearColor, first: cast(u32, .viewData.count), count: cast(u32, views.count)})
+        .viewData.add(views)
     }
 
     // Starts drawing depth only into `region` of one level of a renderable `Depth32Float`
@@ -223,7 +255,7 @@ impl CommandList
     // color.
     mtd beginDepthPass(view: TextureView, region: PassRegion = {}, clearDepth: f32 = 1)
     {
-        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, region: region, clearDepth: clearDepth})
+        .commands.add(Command{kind: .BeginDepthPass, texture: view.texture, level: view.level, face: view.face, layer: view.layer, region: region, clearDepth: clearDepth})
     }
 
     // Rebuilds every mip level of `texture` below the first by downsampling the first.
@@ -315,7 +347,7 @@ impl CommandList
     // [[Prism.IDevice.writeTexture]] takes them, and `sourceOffset` is a multiple of 16.
     mtd copyBufferToTexture(source: BufferHandle, sourceOffset: u64, view: TextureView)
     {
-        .commands.add(Command{kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture, level: view.level, face: view.face})
+        .commands.add(Command{kind: .CopyBufferToTexture, buffer: source, offset: sourceOffset, texture: view.texture, level: view.level, face: view.face, layer: view.layer})
     }
 
     // Writes the GPU time into query `index` of `pool` once every earlier command has run.
@@ -324,6 +356,25 @@ impl CommandList
     mtd writeTimestamp(pool: QueryPoolHandle, index: u32)
     {
         .commands.add(Command{kind: .WriteTimestamp, pool: pool, first: index})
+    }
+
+    // Builds `structure` from the geometries or the instances its description names.
+    //
+    // Recorded outside a pass. The structure is in the `AccelerationWrite` state, and the buffers
+    // it reads in `AccelerationInput`; a top level reads its bottom levels in `AccelerationRead`.
+    // A top level builds from its first `instanceCount` instances, zero for its `maxInstances`.
+    mtd buildAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
+    {
+        .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount})
+    }
+
+    // Refits `structure`, created with `allowUpdate` and built once, to the new content of the
+    // buffers it reads, keeping its triangles or its instance count.
+    //
+    // Recorded outside a pass, in the states of [[Prism.CommandList.buildAccelerationStructure]].
+    mtd updateAccelerationStructure(structure: AccelerationStructureHandle, instanceCount: u32 = 0)
+    {
+        .commands.add(Command{kind: .BuildAccelerationStructure, structure: structure, count: instanceCount, keep: true})
     }
 
     // Clears `count` queries of `pool` from `first` before they are written again.

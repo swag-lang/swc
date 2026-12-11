@@ -4,16 +4,21 @@ using Core
 
 // Bindless table of a device.
 //
-// Vulkan holds the three tables as arrays of one descriptor set with partially bound, update
-// after bind arrays; Direct3D 12 holds textures and buffers in its shader-visible resource heap
-// and samplers in its sampler heap. Shaders index them with the values of
-// [[Prism.Descriptor.index]].
+// Vulkan holds the tables as arrays of one descriptor set with partially bound, update after bind
+// arrays, at the bindings of `bindless.glsl`; Direct3D 12 holds textures, buffers, storage
+// textures and acceleration structures in its shader-visible resource heap and samplers in its
+// sampler heap. Shaders index them with the values of [[Prism.Descriptor.index]].
 enum DescriptorKind
 {
-    Texture     // Sampled images: textures and the color images of sampled targets.
-    Sampler     // Sampler states.
-    Buffer      // Storage buffer ranges.
+    Texture                 // Sampled images: textures, and the color and depth images of sampled targets.
+    Sampler                 // Sampler states.
+    Buffer                  // Storage buffer ranges.
+    StorageTexture          // Storage images: one level of a texture that shaders load and store.
+    AccelerationStructure   // Top level acceleration structures that ray queries trace.
 }
+
+// Number of [[Prism.DescriptorKind]] values: the bindless tables of a device.
+const DescriptorTableCount = 5_u32
 
 // One entry of a bindless table, created by [[Prism.IDevice.createTextureDescriptor]] and its
 // siblings.
@@ -48,7 +53,7 @@ struct DescriptorSlot
     public
     {
         name:          string                     // Sampler or storage block the GLSL source declares for the slot.
-        kind:          DescriptorKind = .Texture  // Table indexed: `Texture` or `Buffer`.
+        kind:          DescriptorKind = .Texture  // Table indexed: `Texture`, `Buffer`, `StorageTexture` or `AccelerationStructure`.
         offset:        u32                        // Byte offset of the index in the push constants.
         samplerOffset: u32 = Swag.U32.Max         // Byte offset of the sampler index of a texture slot.
     }

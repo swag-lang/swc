@@ -126,6 +126,10 @@ private struct OglVertexBinding
 // buffer slots from storage binding 0. When the driver offers OpenGL 4.3, as Mesa and every
 // desktop driver of the last decade do, the device adds compute pipelines, storage buffers and
 // indirect draws and dispatches; it never needs more than 3.3 for the rest.
+//
+// The device has none of the features of the lighting of the explicit backends: storage
+// textures, ray queries, 3D and array textures, sampled depth images and targets of several color
+// images. Creating one fails, and so does submitting a command that needs one.
 #[Swag.Opaque, Swag.NoCopy]
 struct OglDevice
 {
@@ -146,7 +150,7 @@ struct OglDevice
     caps:          DeviceFeatures
     version:       s32        // OpenGL version as major * 10 + minor.
     name:          String     // Name reported in the features.
-    tables:        [3] Array!{OglTableEntry}     // Emulated bindless tables, by descriptor kind.
+    tables:        [DescriptorTableCount] Array!{OglTableEntry}     // Emulated bindless tables, by descriptor kind; storage textures and acceleration structures stay empty.
     queryPools:    Array!{Array!{GLuint}}        // Query objects of each pool; an empty pool is free.
     fences:        Array!{OglFence}              // Submissions not known to be complete, oldest first.
     submitted:     u64        // Value of the last submission.
@@ -292,6 +296,7 @@ private impl OglDevice
             .maxBindlessSamplers  = MaxTableEntries
             .maxBindlessBuffers   = modern ? MaxTableEntries : 0
             .maxDescriptorSlots   = MaxDescriptorSlots
+            .maxColorImages       = 1
         }
 
         if modern
@@ -367,7 +372,7 @@ private impl OglDevice
     {
         let texture = try .texture(view.texture)
         let faces   = texture.target == GL_TEXTURE_CUBE_MAP ? 6_u32 : 1_u32
-        if view.level >= texture.levels or view.face >= faces
+        if view.level >= texture.levels or view.face >= faces or view.layer != 0
         {
             fail Errors.BadParameterError{"the texture view names a level or a face the texture does not have"}
         }
@@ -394,6 +399,13 @@ private impl OglDevice
         case .Rgba32Float: return (GL_RGBA32F, GL_RGBA, GL_FLOAT)
         case .Rg16Float:   return (GL_RG16F, GL_RG, GL_HALF_FLOAT)
         case .Depth32Float: return (GL_DEPTH_COMPONENT32F, GL_DEPTH_COMPONENT, GL_FLOAT)
+        case .R8:           return (GL_R8, GL_RED, GL_UNSIGNED_BYTE)
+        case .R16Float:     return (GL_R16F, GL_RED, GL_HALF_FLOAT)
+        case .R32Float:     return (GL_R32F, GL_RED, GL_FLOAT)
+        case .Rg32Float:    return (GL_RG32F, GL_RG, GL_FLOAT)
+        case .R32Uint:      return (GL_R32UI, GL_RED_INTEGER, GL_UNSIGNED_INT)
+        case .Rg11B10Float: return (GL_R11F_G11F_B10F, GL_RGB, GL_UNSIGNED_INT_10F_11F_11F_REV)
+        case .Rgb10A2:      return (GL_RGB10_A2, GL_RGBA, GL_UNSIGNED_INT_2_10_10_10_REV)
         }
     }
 
@@ -594,6 +606,10 @@ private impl OglDevice
 
             case .Sampler:
                 fail Errors.BadParameterError{"a descriptor slot indexes the sampler table; samplers go with a texture slot"}
+            case .StorageTexture:
+                fail Swag.SystemError{"the OpenGL device has no storage textures"}
+            case .AccelerationStructure:
+                fail Swag.SystemError{"the OpenGL device has no ray queries"}
             }
         }
     }
@@ -684,7 +700,7 @@ private impl OglDevice
             return GL_FRAMEBUFFER_BARRIER_BIT
         case .CopySource, .CopyDest:
             return GL_BUFFER_UPDATE_BARRIER_BIT | GL_PIXEL_BUFFER_BARRIER_BIT | GL_TEXTURE_UPDATE_BARRIER_BIT
-        case .AnyRead, .Undefined:
+        case .AnyRead, .Undefined, .AccelerationInput, .AccelerationWrite, .AccelerationRead:
             return GL_ALL_BARRIER_BITS
         }
     }
@@ -908,9 +924,17 @@ private impl OglDevice
                 // OpenGL orders every access but those of shaders to storage, which only a memory
                 // barrier makes visible; layouts and queues do not exist.
                 var bits: GLbitfield
-                for barrier in commands.barriersOf(command) where barrier.before == .ShaderWrite
+                for barrier in commands.barriersOf(command)
                 {
-                    bits |= barrierBits(barrier.after)
+                    if barrier.resource == .AccelerationStructure
+                    {
+                        fail Swag.SystemError{"the OpenGL device has no acceleration structures"}
+                    }
+
+                    if barrier.before == .ShaderWrite
+                    {
+                        bits |= barrierBits(barrier.after)
+                    }
                 }
 
                 if bits and .caps.storageBuffers
@@ -927,7 +951,7 @@ private impl OglDevice
 
             case .CopyBufferToTexture:
                 let source = try .buffer(command.buffer)
-                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face, command.layer})
                 let bytes = cast(u64, width) * cast(u64, height) * texture.format.bytesPerTexel()
                 if command.offset + bytes > source.size
                 {
@@ -952,8 +976,16 @@ private impl OglDevice
             case .ResetQueries:
                 discard try .queryPool(command.pool)
 
+            case .BuildAccelerationStructure:
+                fail Swag.SystemError{"the OpenGL device has no acceleration structures"}
+
             case .BeginTexturePass:
-                let (texture, width, height) = try .textureView({command.texture, command.level, command.face})
+                if command.count > 1
+                {
+                    fail Swag.SystemError{"the OpenGL device draws into one color image per pass"}
+                }
+
+                let (texture, width, height) = try .textureView({command.texture, command.level, command.face, command.layer})
                 if not texture.renderable
                 {
                     fail Errors.BadParameterError{"a texture pass draws into a texture that is not renderable"}
@@ -1183,6 +1215,16 @@ impl IDevice for OglDevice
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {
+        if desc.dimension == .Texture3D or desc.dimension == .Array2D
+        {
+            fail Swag.SystemError{"the OpenGL device has no 3D or array textures"}
+        }
+
+        if desc.storage
+        {
+            fail Swag.SystemError{"the OpenGL device has no storage textures"}
+        }
+
         let cube  = desc.dimension == .Cube
         let faces = cube ? 6_u32 : 1_u32
         if not desc.width or not desc.height or (cube and desc.width != desc.height)
@@ -1273,7 +1315,20 @@ impl IDevice for OglDevice
         // OpenGL returns the first row first; Pixel.Image stores the bottom row first.
         var result = Pixel.Image.create(width, height, .RGBAF32)
         glBindTexture(texture.target, texture.name)
-        if texture.format == .Depth32Float
+        if texture.format == .R32Uint
+        {
+            // Integer texels cannot convert to floats on the way out; red takes their value.
+            var values: Array!{u32}
+            values.resize(cast(u64, width) * cast(u64, height))
+            glGetTexImage(faceTarget(texture, view.face), cast(GLint, view.level), GL_RED_INTEGER, GL_UNSIGNED_INT, values.storage())
+            let texels = cast([*] f32, result.pixels.storage())
+            for value, index in values
+            {
+                texels[index * 4]     = cast(f32, value)
+                texels[index * 4 + 3] = 1
+            }
+        }
+        else if texture.format == .Depth32Float
         {
             // Depth goes to red, as for the other formats without green, blue and alpha.
             var depths: Array!{f32}
@@ -1336,6 +1391,11 @@ impl IDevice for OglDevice
         if not desc.width or not desc.height
         {
             fail Errors.BadParameterError{"target dimensions must be positive"}
+        }
+
+        if desc.colorCount != 1 or desc.sampledDepth
+        {
+            fail Swag.SystemError{"the OpenGL device has targets of one color image, and no sampled depth"}
         }
 
         let id = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
@@ -1557,6 +1617,40 @@ impl IDevice for OglDevice
 
         return try .addEntry(.Texture, {id: target.id, target: true})
     }
+
+    mtd impl createTargetColorDescriptor(target: TargetHandle, color: u32)->Descriptor fail
+    {
+        if color != 0
+        {
+            fail Errors.BadParameterError{"the target has no such color image"}
+        }
+
+        return try .createTargetDescriptor(target)
+    }
+
+    mtd impl createTargetDepthDescriptor(_: TargetHandle)->Descriptor fail
+    {
+        fail Swag.SystemError{"the OpenGL device has no sampled depth images"}
+    }
+
+    mtd impl createStorageTextureDescriptor(_: TextureHandle, _: u32)->Descriptor fail
+    {
+        fail Swag.SystemError{"the OpenGL device has no storage textures"}
+    }
+
+    mtd impl createAccelerationStructureDescriptor(_: AccelerationStructureHandle)->Descriptor fail
+    {
+        fail Swag.SystemError{"the OpenGL device has no acceleration structures"}
+    }
+
+    mtd impl createAccelerationStructure(_: AccelerationStructureDesc)->AccelerationStructureHandle fail
+    {
+        fail Swag.SystemError{"the OpenGL device has no acceleration structures"}
+    }
+
+    mtd impl destroyAccelerationStructure(_: AccelerationStructureHandle) {}
+
+    mtd impl accelerationStructureAddress(_: AccelerationStructureHandle)->u64 => 0
 
     mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
     {

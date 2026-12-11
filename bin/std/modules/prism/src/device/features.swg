@@ -46,5 +46,13 @@ struct DeviceFeatures
         maxBindlessSamplers:  u32                     // Entries of the sampler table.
         maxBindlessBuffers:   u32                     // Entries of the buffer table.
         maxDescriptorSlots:   u32                     // Slots of one pipeline under the emulated model.
+        storageTextures:      bool                    // Textures that shaders write as storage images, and their descriptors.
+        rayQuery:             bool                    // Acceleration structures, their builds, and ray queries in shaders.
+        volumeTextures:       bool                    // 3D textures.
+        arrayTextures:        bool                    // 2D array textures.
+        sampledDepth:         bool                    // Depth images of targets that shaders read.
+        maxColorImages:       u32 = 1                 // Color images of one target or pass, at most [[Prism.MaxColorImages]].
+        maxBindlessStorageTextures:      u32          // Entries of the storage texture table.
+        maxBindlessAccelerationStructures: u32        // Entries of the acceleration structure table.
     }
 }

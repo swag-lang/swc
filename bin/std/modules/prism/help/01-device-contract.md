@@ -59,11 +59,13 @@ frame to frame, and their first barrier of a frame discards their content.
 
 ## Binding model
 
-Shaders reach resources through five bindless tables ([[Prism.DescriptorKind]]): sampled
-textures, samplers, storage buffers, storage textures and acceleration structures. They index the tables with the [[Prism.Descriptor.index]] values that their push
-constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push constant blocks
-hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the same way. Index
-zero of each table is a null entry.
+Shaders reach resources through up to five bindless tables ([[Prism.DescriptorKind]]): sampled
+textures, samplers, storage buffers, and on the devices that have them, storage textures and
+acceleration structures. They index the tables with the [[Prism.Descriptor.index]] values that
+their push constants carry ([[Prism.CommandList.setPushConstants]], at most 128 bytes). Push
+constant blocks hold only 32-bit scalars, `vec4` and `mat4`, which std140 and std430 lay out the
+same way. Index zero of the first three tables is a null entry; index zero of the storage texture
+and acceleration structure tables is empty and must not be read.
 
 Shaders are GLSL 4.50 written against the Prism prelude, which the device inserts after the
 `#version` line:
@@ -72,7 +74,19 @@ Shaders are GLSL 4.50 written against the Prism prelude, which the device insert
 - `prismTexture2D(name, texture, sampler)` and `prismTextureCube(name, texture, sampler)` combine
   a texture index and a sampler index into a sampler of that shape;
 - `PRISM_BUFFER(Block) { ... } PRISM_BUFFER_INSTANCE(name);` declares the storage buffer table,
-  and `prismBuffer(name, index)` selects one entry.
+  and `prismBuffer(name, index)` selects one entry;
+- `prismTexture3D(texture, sampler)` and `prismTextureArray(texture, sampler)` sample a 3D
+  texture and a 2D array, and `prismUTexture2D(texture)` is an `R32Uint` texture for
+  `texelFetch`; `prismTextures2D[index]` and its siblings are the raw arrays, for `texelFetch`
+  without a sampler.
+
+A device with [[Prism.DeviceFeatures.storageTextures]] defines `PRISM_STORAGE_TEXTURES`:
+`PRISM_IMAGE(format, type, name);` declares the storage textures of one format and shape, as
+`PRISM_IMAGE(rgba16f, image2D, lighting);`, and `prismImage(name, index)` selects one. A device
+with [[Prism.DeviceFeatures.rayQuery]] compiles every stage as GLSL 4.60 and defines
+`PRISM_RAY_QUERY`, with `GL_EXT_ray_query` enabled: `PRISM_ACCELERATION_STRUCTURES(name);`
+declares the acceleration structure table, indexed with a dynamically uniform index. A shader
+written for one of these features tests its macro, or is only created when the feature is there.
 
 Passes written before the tables still list uniform blocks and samplers in
 [[Prism.PipelineDesc]] and bind them per draw with [[Prism.CommandList.setUniforms]] and
@@ -174,32 +188,24 @@ A compute pass that writes a texture writes it as storage. The usages `StorageRe
 `StorageWrite` apply to textures as to buffers, and `AccelerationInput`, `AccelerationBuild` and
 `AccelerationRead` order the builds of acceleration structures and the rays that read them.
 
-## Shaders for Vulkan
+## Shaders of the lighting
 
-Techniques that only the explicit backends run are written once, in GLSL 4.60 (4.50 without ray
-queries) for Vulkan 1.3, and given to a pipeline as [[Prism.ShaderSources.glslVulkanCompute]] and
-its siblings; a SPIR-V device compiles them through `std/shader`. Each source includes
-`bindless.glsl` (`src/renderer/shaders/`), which declares the five tables in set 3:
+Techniques that only the explicit backends run are written as every other Prism shader: GLSL 4.50
+against the prelude, given to a pipeline as [[Prism.ShaderSources]]. On Vulkan the prelude
+places the tables in set 0:
 
-| Binding | Table | GLSL arrays |
+| Binding | Table | Prelude names |
 |---|---|---|
 | 0 | sampled textures | `prismTextures2D`, `prismTexturesCube`, `prismTextures3D`, `prismTextures2DArray`, `prismUTextures2D` |
-| 1 | samplers | `prismSamplers`, `prismShadowSamplers` |
-| 2 | storage buffers | blocks declared with `PRISM_BUFFER_TABLE`; `prismWords`, `prismTexels` |
-| 3 | storage textures | `prismImages2D<Format>`, `prismImages2DArray<Format>`, `prismImages3D<Format>` |
-| 4 | acceleration structures | `prismAccelerationStructures`, with `PRISM_RAY_QUERY` |
+| 1 | samplers | `prismSamplers` |
+| 2 | storage buffers | `PRISM_BUFFER`, `prismBuffer` |
+| 3 | storage textures | `PRISM_IMAGE`, `prismImage`, with `PRISM_STORAGE_TEXTURES` |
+| 4 | acceleration structures | `PRISM_ACCELERATION_STRUCTURES`, with `PRISM_RAY_QUERY` |
 
-Push constants are declared with `PRISM_PUSH_CONSTANTS`. Helpers sample each kind of texture by
-descriptor index (`prismSampleLod`, `prismSampleCube`, `prismSample3D`, `prismSampleArray`,
-`prismSampleShadow`, `prismFetch`, `prismFetchUint`) and trace rays (`prismTraceAny`,
-`prismTraceClosest`). A source names its headers with `#include`; the renderer expands them before
-handing the text to the device. `tools/prism-shaders.py` compiles every such source of the module,
-and each variant its `// variant:` lines name, to SPIR-V with `glslangValidator` and `spirv-val`:
-
-```
-python3 tools/prism-shaders.py
-python3 tools/prism-shaders.py path/to/gtao.comp --define TAPS=8
-```
+The device compiles each stage through `Shader.Cache`, so a shader that does not compile fails
+the creation of its pipeline with the compiler log. The integration tests tagged
+`integration.renderer.vulkan` create these pipelines on the device, under the validation layer;
+`tools/shaders.py compile` precompiles the sources a run wrote with `SWAG_PRISM_SHADER_SOURCES`.
 
 ## Mapping
 

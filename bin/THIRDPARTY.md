@@ -204,6 +204,14 @@ no source code, graphics, or fonts from that repository are redistributed.
 - `explosion.wav` and `laser.wav`: CC0-1.0, by SubspaceAudio, from
   <https://opengameart.org/content/512-sound-effects-8-bit-style>.
 
+## Khronos Vulkan registry
+
+- Licence: Apache-2.0 OR MIT; used here under MIT.
+- Copyright: Copyright 2015-2025 The Khronos Group Inc.
+- Origin: <https://github.com/KhronosGroup/Vulkan-Docs/blob/v1.4.309/xml/vk.xml>
+- Used by: the Vulkan bindings in `std/modules/vulkan`, generated from `vk.xml` by
+  `tools/vulkan-bindings.py`.
+
 ## Licence texts
 
 ### BSD-3-Clause

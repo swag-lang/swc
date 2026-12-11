@@ -115,9 +115,18 @@ before relying on them.
 - Evidence: a publication racing a wait registration still falls back to `Sema::waitDone` and
   drains the client. Compiler-defined names, layouts completed after `setSemaCompleted`,
   new `using` visibility and abandoned lazy-body ownership also depend on a barrier wake.
-- Next: count rounds, re-parked jobs and lazy-body handoffs by wait kind on a standard module
-  using compiler.build.069. Give the dominant kind a publication it can recheck at registration,
-  such as a per-name generation for identifier waits.
+- Measured: `--dev-sched-stats` now splits barrier wakes and re-parks by wait kind and counts
+  rounds by cause. On 4-worker `core` and `gui` rebuilds (`-bc release`), every barrier wake
+  comes from the generic `changed` flag (14 of 27 rounds for `core`, 54 of 101 for `gui`, plus one
+  compiler-message round); no round is caused by lazy bodies, type-info generation or
+  compiler-defined names. Per build there are 47-117 barrier wakes. `Wait type completed`
+  (33-48) and `Wait symbol sema completed` (10-28) dominate, and nearly all re-park on the same
+  kind. `Wait symbol declared` wakes (1-43) never re-park. Identifier waits take 2-3 barrier
+  wakes per build, so a per-name generation alone saves little.
+- Next: find out whether a type-completed or sema-completed waiter still needs the `changed`
+  wake. Layouts completed after `setSemaCompleted` are the suspect. Publish that completion
+  through the symbol flag the waiter rechecks at registration, then let the `changed` round
+  skip keyed sleepers whose kind is rechecked.
 - Done when: forward identifier and type completion no longer require a barrier round for a
   representative module and the sema, C++ scheduler and std Release checks pass with both compilers.
 - Related: compiler.build.069, compiler.build.007

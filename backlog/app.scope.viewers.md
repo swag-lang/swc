@@ -323,7 +323,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   8,192 stack entries, 8 MiB of source and 100,000 results. A background task reads the
   extracted XHTML through regular-file handles in chunks of up to 64 KiB. XHTML offsets remain
   stable. New queries and cancellation discard obsolete results. The extraction folder stays
-  available until its search task has retired.
+  available until its search task has retired. SubRip and WebVTT search carries the same matcher
+  across decoded cues, with one 8 MiB source budget, 512-byte pattern, bounded engine work and
+  stack, and the shared result cap. Batches publish only after completion, so cancellation or a
+  late work limit discards tentative matches and leaves no partial result visible.
 - Next: apply bounded evaluation to the other viewer-owned paths and measure cancellation from
   the user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement

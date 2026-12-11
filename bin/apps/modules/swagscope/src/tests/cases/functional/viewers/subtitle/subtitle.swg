@@ -42,6 +42,90 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     Swag.require(view.identity() == "Sous-titre 1 / 2 · SubRip")
 }
 
+// A replacement or cancellation discards already matched cues before they reach shared Find.
+#test
+{
+    let path = Testing.tempFilePath("scope-subtitle-regex-", ".srt")
+    defer discard catch File.delete(path)
+    var source: String
+    for index in 48_u64
+    {
+        let text = index == 47 ? "é new caption" : "old caption"
+        source += Format.toString("%\n00:00:%{02},000 --> 00:00:%{02},000\n%\n\n", index + 1, index, index + 1, text)
+    }
+
+    discard expect File.writeAllText(path, source)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let view   = assume cast(*Captions.Panel, window.currentView)
+    Swag.require(view.track!.cueCount() == 48)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("(old)")
+    Swag.require(window.searchTimer != null and window.searchProgress > 0 and window.searchProgress < 48)
+    Swag.require(window.searchMatches.isEmpty() and not window.searchComplete)
+    window.cancelSearch()
+    Swag.require(window.searchComplete and window.searchCancelled and window.searchMatches.isEmpty())
+
+    window.searchBox.setText("old")
+    Swag.require(window.searchTimer != null and window.searchMatches.isEmpty())
+    window.searchBox.setText("(new)")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchComplete and not window.searchCancelled and window.searchMatches.count == 1)
+    let match = window.searchMatches[0]
+    Swag.require(match.major == 47 and match.minor == 0 and match.offset == 3 and match.length == 3)
+    Swag.require(view.currentCue == 47 and view.match.offset == 3 and view.match.length == 3)
+
+    window.searchBox.setText("(")
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and not window.searchBox.isValid())
+    Swag.require(window.searchBox.toolTip == appStrings().ui_SearchInvalidRegularExpression)
+    var pattern: String
+    for 513
+    {
+        pattern += 'a'_u8
+    }
+
+    window.searchBox.setText(pattern)
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and window.searchBox.isValid())
+    Swag.require(window.searchBox.toolTip == appStrings().ui_SearchRegexPatternLimit)
+    window.searchBox.setText("(new)")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 1 and window.searchError.isEmpty())
+}
+
+// Multiple cues spend one work budget. A late limit removes earlier tentative matches.
+#test
+{
+    let path = Testing.tempFilePath("scope-subtitle-regex-budget-", ".srt")
+    defer discard catch File.delete(path)
+    var words: String
+    for 40_000
+    {
+        words += 'x'_u8
+    }
+
+    var source: String
+    for index in 4_u64
+    {
+        source += Format.toString("%\n00:00:%{02},000 --> 00:00:%{02},000\nneedle %\n\n", index + 1, index, index + 1, words)
+    }
+
+    discard expect File.writeAllText(path, source)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("needle")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchComplete and window.searchMatches.isEmpty() and window.searchBox.isValid())
+    Swag.require(window.searchCountLabel.text() == "!" and window.searchBox.toolTip == appStrings().ui_SearchRegexWorkLimit)
+
+    window.searchBox.setText("^needle")
+    completeViewerSearch(ref host, window)
+    Swag.require(window.searchMatches.count == 4 and window.searchError.isEmpty())
+    Swag.require(window.searchMatches[3].major == 3 and window.searchMatches[3].offset == 0)
+}
+
 // A generated field report exercises an entire WebVTT transcript, metadata blocks and speaker tags.
 #test
 {

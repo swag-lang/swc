@@ -21,6 +21,7 @@ ui_NormalizationLoss La source % devient % sous-titres décodés au format SubRi
 ui_NormalizationQuestion Continuer avec cette transcription normalisée ?
 ui_NormalizationFile Sous-titres SubRip
 ui_ExportTooLarge La transcription normalisée dépasse la limite d’export de 64 Mio.
+ui_SearchSourceLimit La recherche par expression régulière peut lire jusqu’à % de texte de sous-titres.
 ui_CuePosition Sous-titre % / %
 ui_CueRange Entrez un numéro de sous-titre entre 1 et %.
 ui_GoToTime Aller au temps

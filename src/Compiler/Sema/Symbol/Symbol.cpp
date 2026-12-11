@@ -346,10 +346,9 @@ void Symbol::setAttributes(TaskContext& ctx, const AttributeList& attrs)
     const bool changesJitOrder = isFunction() && (current && current->hasMacroOrMixin()) != attrs.hasMacroOrMixin();
 
     // Signature preparation and later contextual walks may publish different attributes.
-    // Arena ownership keeps every earlier snapshot alive for concurrent readers.
-    auto* published = ctx.compiler().allocate<AttributeList>();
-    *published      = attrs;
-    attributes_.store(published, std::memory_order_release);
+    // Arena ownership keeps every earlier snapshot alive for concurrent readers, and the
+    // snapshots are immutable, so symbols with equal attributes share one.
+    attributes_.store(ctx.compiler().internAttributes(attrs), std::memory_order_release);
 
     if (changesJitOrder)
     {

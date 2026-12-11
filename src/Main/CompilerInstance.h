@@ -30,6 +30,7 @@ class TypeManager;
 class TypeGen;
 class ConstantManager;
 class IdentifierManager;
+struct AttributeList;
 class Symbol;
 class SymbolModule;
 class SymbolNamespace;
@@ -463,6 +464,10 @@ public:
     {
         return threadArena().makeArray<T>(count);
     }
+
+    // Returns an immutable arena snapshot equal to 'attrs'. Symbols declared under the
+    // same scope attributes publish equal lists, so each worker keeps one copy of each.
+    const AttributeList* internAttributes(const AttributeList& attrs);
 
     static bool dbgDevStop;
 

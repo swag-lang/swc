@@ -52,7 +52,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">58</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">59</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Video_Avi_EncodeOptions">Avi.EncodeOptions</a></li>
@@ -101,6 +101,7 @@
 <li><a href="#Video_IEncoder">Video.IEncoder</a></li>
 <li><a href="#Video_IKeyPictureDecoder">Video.IKeyPictureDecoder</a></li>
 <li><a href="#Video_IPlanarDecoder">Video.IPlanarDecoder</a></li>
+<li><a href="#Video_IsoBmffColorDescription">Video.IsoBmffColorDescription</a></li>
 <li><a href="#Video_IsoBmffFileType">Video.IsoBmffFileType</a></li>
 <li><a href="#Video_ISubtitleDecoder">Video.ISubtitleDecoder</a></li>
 <li><a href="#Video_ITimedDecoder">Video.ITimedDecoder</a></li>
@@ -116,12 +117,13 @@
 </ul>
 </details>
 <details class="toc-group" open>
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">5</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">6</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Video_Heif_UncompressedCompressionMode">Heif.UncompressedCompressionMode</a></li>
 <li><a href="#Video_Subtitle_Format">Subtitle.Format</a></li>
 <li><a href="#Video_FrameSyncStatus">Video.FrameSyncStatus</a></li>
+<li><a href="#Video_IsoBmffColorKind">Video.IsoBmffColorKind</a></li>
 <li><a href="#Video_VideoSampleRange">Video.VideoSampleRange</a></li>
 <li><a href="#Video_Y4m_EncodeChromaMode">Y4m.EncodeChromaMode</a></li>
 </ul>
@@ -788,6 +790,8 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_IPlanarDecoder">Video.IPlanarDecoder</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Optional decoder capability handing pictures over without converting them to RGB.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Video_IsoBmffColorDescription">Video.IsoBmffColorDescription</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Source colour values declared by the selected visual sample entry's <span class="code-inline">colr</span> box.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Video_IsoBmffFileType">Video.IsoBmffFileType</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>File-type declaration from the ISO-BMFF <span class="code-inline">ftyp</span> box.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_ISubtitleDecoder">Video.ISubtitleDecoder</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Optional decoder capability exposing timed text tracks carried by a video container.</p>
@@ -823,6 +827,8 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <tr><td class="code-type"><a href="#Video_Subtitle_Format">Subtitle.Format</a></td><td><p>Text subtitle syntax decoded into timed cues.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_FrameSyncStatus">Video.FrameSyncStatus</a></td><td><p>The sync status recorded by a container for one picture.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_IsoBmffColorKind">Video.IsoBmffColorKind</a></td><td><p>Numeric colour description carried by an ISO-BMFF visual sample entry.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_VideoSampleRange">Video.VideoSampleRange</a></td><td><p>Declared range of the coded picture samples.</p>
 </td></tr>
@@ -1351,6 +1357,8 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_IPlanarDecoder">Video.IPlanarDecoder</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Optional decoder capability handing pictures over without converting them to RGB.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Video_IsoBmffColorDescription">Video.IsoBmffColorDescription</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Source colour values declared by the selected visual sample entry's <span class="code-inline">colr</span> box.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Video_IsoBmffFileType">Video.IsoBmffFileType</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>File-type declaration from the ISO-BMFF <span class="code-inline">ftyp</span> box.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_ISubtitleDecoder">Video.ISubtitleDecoder</a></td><td><span class="kind-chip kind-interface">interface</span></td><td><p>Optional decoder capability exposing timed text tracks carried by a video container.</p>
@@ -1380,6 +1388,8 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Video_FrameSyncStatus">Video.FrameSyncStatus</a></td><td><p>The sync status recorded by a container for one picture.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Video_IsoBmffColorKind">Video.IsoBmffColorKind</a></td><td><p>Numeric colour description carried by an ISO-BMFF visual sample entry.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Video_VideoSampleRange">Video.VideoSampleRange</a></td><td><p>Declared range of the coded picture samples.</p>
 </td></tr>
@@ -2679,7 +2689,29 @@ src/encode/mp4/mp4.swg   Mp4.Encoder</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Video_IsoBmffFileType" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Video.IsoBmffFileType</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L33">src</a></div>
+<div class="api-item api-item-struct"><span id="Video_IsoBmffColorDescription" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Video.IsoBmffColorDescription</span> <a class="api-item-permalink" href="#Video_IsoBmffColorDescription" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L38">src</a></div>
+<p>Source colour values declared by the selected visual sample entry's <span class="code-inline">colr</span> box.</p>
+<p>These values describe the container declaration independently of codec headers and rendering.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IsoBmffColorDescription</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Video_IsoBmffColorDescription_kind" class="code-type">kind</td><td class="code-type"><a href="#Video_IsoBmffColorKind">Video.IsoBmffColorKind</a></td><td><p>Encoding of the numeric fields, or <span class="code-inline">.None</span> when absent.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorDescription_matrix" class="code-type">matrix</td><td class="code-type">u16</td><td><p>Original 16-bit matrix coefficients code.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorDescription_primaries" class="code-type">primaries</td><td class="code-type">u16</td><td><p>Original 16-bit colour primaries code.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorDescription_range" class="code-type">range</td><td class="code-type"><a href="#Video_VideoSampleRange">Video.VideoSampleRange</a></td><td><p>Sample-range flag when the format contains one.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorDescription_transfer" class="code-type">transfer</td><td class="code-type">u16</td><td><p>Original 16-bit transfer characteristics code.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Video_IsoBmffFileType" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Video.IsoBmffFileType</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L56">src</a></div>
 <p>File-type declaration from the ISO-BMFF <span class="code-inline">ftyp</span> box.</p>
 <p>Brand codes keep the four original bytes as big-endian integers. The first sixteen compatible brands are retained in the order in which they appear.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IsoBmffFileType</span></span></div>
@@ -2965,7 +2997,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Video_StreamInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Video.StreamInfo</span> <a class="api-item-permalink" href="#Video_StreamInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L59">src</a></div>
+<div class="api-item api-item-struct"><span id="Video_StreamInfo" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Video.StreamInfo</span> <a class="api-item-permalink" href="#Video_StreamInfo" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L82">src</a></div>
 <p>Describes the video stream a codec opened or is about to write.</p>
 <p>It is what a decoder reports from the header of a stream, and what an encoder is handed before its first frame, so the two sides of a format describe a stream the same way.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">StreamInfo</span></span></div>
@@ -2989,6 +3021,8 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <tr><td id="Video_StreamInfo_frameRate" class="code-type">frameRate</td><td class="code-type"><a href="#Video_FrameRate">Video.FrameRate</a></td><td><p>Exact playback rate.</p>
 </td></tr>
 <tr><td id="Video_StreamInfo_height" class="code-type">height</td><td class="code-type">s32</td><td><p>Frame height, in pixels.</p>
+</td></tr>
+<tr><td id="Video_StreamInfo_isoBmffColor" class="code-type">isoBmffColor</td><td class="code-type"><a href="#Video_IsoBmffColorDescription">Video.IsoBmffColorDescription</a></td><td><p>Numeric colour declaration of the selected ISO-BMFF visual sample entry.</p>
 </td></tr>
 <tr><td id="Video_StreamInfo_isoBmffFileType" class="code-type">isoBmffFileType</td><td class="code-type"><a href="#Video_IsoBmffFileType">Video.IsoBmffFileType</a></td><td><p>File-type declaration when the ISO-BMFF source supplies one.</p>
 </td></tr>
@@ -3136,6 +3170,23 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <tr><td id="Video_FrameSyncStatus_Sync" class="code-type">Sync</td><td><p>The source sync-sample table includes this sample.</p>
 </td></tr>
 <tr><td id="Video_FrameSyncStatus_Unavailable" class="code-type">Unavailable</td><td><p>The reader has no source sync status for this picture.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Video_IsoBmffColorKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Video.IsoBmffColorKind</span> <a class="api-item-permalink" href="#Video_IsoBmffColorKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L28">src</a></div>
+<p>Numeric colour description carried by an ISO-BMFF visual sample entry.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">IsoBmffColorKind</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Video_IsoBmffColorKind_Nclc" class="code-type">Nclc</td><td><p>A QuickTime <span class="code-inline">nclc</span> declaration without a sample-range field.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorKind_Nclx" class="code-type">Nclx</td><td><p>An ISO-BMFF <span class="code-inline">nclx</span> declaration with an explicit sample range.</p>
+</td></tr>
+<tr><td id="Video_IsoBmffColorKind_None" class="code-type">None</td><td><p>No supported numeric colour description was read.</p>
 </td></tr>
 </tbody>
 </table>
@@ -3750,12 +3801,12 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">hasPlanarFrames</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_IsoBmffFileType_compatibleBrand" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IsoBmffFileType.compatibleBrand</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType_compatibleBrand" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L52">src</a></div>
+<div class="api-item api-item-func"><span id="Video_IsoBmffFileType_compatibleBrand" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IsoBmffFileType.compatibleBrand</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType_compatibleBrand" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L75">src</a></div>
 <p>Returns a retained compatible brand in source order, or zero outside that range.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">compatibleBrand</span>(index: <span class="STpe">u64</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_IsoBmffFileType_retainedBrandCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IsoBmffFileType.retainedBrandCount</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType_retainedBrandCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L49">src</a></div>
+<div class="api-item api-item-func"><span id="Video_IsoBmffFileType_retainedBrandCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IsoBmffFileType.retainedBrandCount</span> <a class="api-item-permalink" href="#Video_IsoBmffFileType_retainedBrandCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/streaminfo.swg#L72">src</a></div>
 <p>Returns how many compatible brands were retained for inspection.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">retainedBrandCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -3797,7 +3848,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">copyVideoRanges</span>(sourceFileName, targetFileName: <span class="STpe">string</span>, ranges: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Video_Mp4_VideoPacketRange">VideoPacketRange</a></span>, options: <span class="SCst"><a href="#Video_Mp4_FragmentedOptions">FragmentedOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Video_Mp4_openReader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.openReader</span> <a class="api-item-permalink" href="#Video_Mp4_openReader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/mp4/mp4.swg#L2029">src</a></div>
+<div class="api-item api-item-func"><span id="Video_Mp4_openReader" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Mp4.openReader</span> <a class="api-item-permalink" href="#Video_Mp4_openReader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/video/src/decode/mp4/mp4.swg#L2062">src</a></div>
 <p>Opens an ISO Base Media File Format stream directly, independent of the filename extension.</p>
 <p>The returned <a href="#Video_Reader">Video.Reader</a> owns the file. File access, malformed data, and unsupported codecs report <span class="code-inline">fail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openReader</span>(fileName: <span class="STpe">string</span>, pictureOnly = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Video_Reader">Reader</a></span> <span class="SKwd">fail</span></span></div>
@@ -4781,6 +4832,12 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "v|Video.FrameSlot.duration|Video_FrameSlot_duration|Positive length in video timescale ticks.",
 "v|Video.FrameSlot.index|Video_FrameSlot_index|Zero-based frame position since the first accepted picture.",
 "v|Video.FrameSlot.skippedFrames|Video_FrameSlot_skippedFrames|Frame positions missed since the previous accepted picture.",
+"s|Video.IsoBmffColorDescription|Video_IsoBmffColorDescription|Source colour values declared by the selected visual sample entry's colr box.",
+"v|Video.IsoBmffColorDescription.kind|Video_IsoBmffColorDescription_kind|Encoding of the numeric fields, or .None when absent.",
+"v|Video.IsoBmffColorDescription.matrix|Video_IsoBmffColorDescription_matrix|Original 16-bit matrix coefficients code.",
+"v|Video.IsoBmffColorDescription.primaries|Video_IsoBmffColorDescription_primaries|Original 16-bit colour primaries code.",
+"v|Video.IsoBmffColorDescription.range|Video_IsoBmffColorDescription_range|Sample-range flag when the format contains one.",
+"v|Video.IsoBmffColorDescription.transfer|Video_IsoBmffColorDescription_transfer|Original 16-bit transfer characteristics code.",
 "s|Video.IsoBmffFileType|Video_IsoBmffFileType|File-type declaration from the ISO-BMFF ftyp box.",
 "v|Video.IsoBmffFileType.compatibleBrandCount|Video_IsoBmffFileType_compatibleBrandCount|Total compatible brands declared in the box.",
 "v|Video.IsoBmffFileType.majorBrand|Video_IsoBmffFileType_majorBrand|FourCC of the file's major brand.",
@@ -4814,6 +4871,7 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "v|Video.StreamInfo.frameCount|Video_StreamInfo_frameCount|Number of frames in the stream, or zero when the format cannot report it without decoding the whole stream.",
 "v|Video.StreamInfo.frameRate|Video_StreamInfo_frameRate|Exact playback rate.",
 "v|Video.StreamInfo.height|Video_StreamInfo_height|Frame height, in pixels.",
+"v|Video.StreamInfo.isoBmffColor|Video_StreamInfo_isoBmffColor|Numeric colour declaration of the selected ISO-BMFF visual sample entry.",
 "v|Video.StreamInfo.isoBmffFileType|Video_StreamInfo_isoBmffFileType|File-type declaration when the ISO-BMFF source supplies one.",
 "v|Video.StreamInfo.sampleAspectHeight|Video_StreamInfo_sampleAspectHeight|Declared vertical sample spacing, or zero when unavailable.",
 "v|Video.StreamInfo.sampleAspectWidth|Video_StreamInfo_sampleAspectWidth|Declared horizontal sample spacing, or zero when unavailable.",
@@ -4952,6 +5010,10 @@ painter.<span class="SFct">drawTexture</span>(rectangle, texture)</span></div>
 "i|Video.ITimedDecoder|Video_ITimedDecoder|Optional decoder capability exposing exact presentation timestamps.",
 "i|Video.IVideoSignatureProbe|Video_IVideoSignatureProbe|Optional discovery for a decoder whose stream can be identified from a bounded prefix.",
 "i|Video.IEncoder|Video_IEncoder|Encodes one video format, one frame at a time, into a byte sink.",
+"e|Video.IsoBmffColorKind|Video_IsoBmffColorKind|Numeric colour description carried by an ISO-BMFF visual sample entry.",
+"k|Video.IsoBmffColorKind.Nclc|Video_IsoBmffColorKind_Nclc|A QuickTime nclc declaration without a sample-range field.",
+"k|Video.IsoBmffColorKind.Nclx|Video_IsoBmffColorKind_Nclx|An ISO-BMFF nclx declaration with an explicit sample range.",
+"k|Video.IsoBmffColorKind.None|Video_IsoBmffColorKind_None|No supported numeric colour description was read.",
 "e|Video.VideoSampleRange|Video_VideoSampleRange|Declared range of the coded picture samples.",
 "k|Video.VideoSampleRange.Full|Video_VideoSampleRange_Full|The coded samples use full-range levels.",
 "k|Video.VideoSampleRange.Limited|Video_VideoSampleRange_Limited|The coded samples use video-range levels.",

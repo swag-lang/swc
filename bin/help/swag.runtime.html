@@ -181,7 +181,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">76</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">77</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#AllocatorHostCommitGranularity">AllocatorHostCommitGranularity</a></li>
@@ -247,6 +247,7 @@
 <li><a href="#Swag_MaxObservers">Swag.MaxObservers</a></li>
 <li><a href="#Swag_MaxTraces">Swag.MaxTraces</a></li>
 <li><a href="#Swag_MaxWorkers">Swag.MaxWorkers</a></li>
+<li><a href="#Swag_WorkerSpins">Swag.WorkerSpins</a></li>
 <li><a href="#Swag_WorkStateDedicated">Swag.WorkStateDedicated</a></li>
 <li><a href="#Swag_WorkStateDone">Swag.WorkStateDone</a></li>
 <li><a href="#Swag_WorkStateIdle">Swag.WorkStateIdle</a></li>
@@ -263,7 +264,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">432</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">431</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Swag_Allocator_acquireBlock">Allocator.acquireBlock</a></li>
@@ -577,7 +578,6 @@
 <li><a href="#Swag_ror">Swag.ror</a></li>
 <li><a href="#Swag_round">Swag.round</a></li>
 <li><a href="#Swag_runPendingWork">Swag.runPendingWork</a></li>
-<li><a href="#Swag_runTaskBody">Swag.runTaskBody</a></li>
 <li><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></li>
 <li><a href="#Swag_Safety">Swag.Safety</a></li>
 <li><a href="#Swag_safetyPanic">Swag.safetyPanic</a></li>
@@ -1022,6 +1022,8 @@
 <tr><td class="code-type"><a href="#Swag_MaxTraces">Swag.MaxTraces</a></td><td><p>Maximum error traces</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_MaxWorkers">Swag.MaxWorkers</a></td><td><p>The largest number of worker threads the runtime starts.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Swag_WorkerSpins">Swag.WorkerSpins</a></td><td><p>Reads of the ready count an idle worker makes before it parks.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_WorkStateDedicated">Swag.WorkStateDedicated</a></td><td><p>The work is queued on an <a href="#Swag_Executor">Swag.Executor</a>, which alone may start it: no join claims it.</p>
 </td></tr>
@@ -1598,8 +1600,6 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Swag_runTaskBody">Swag.runTaskBody</a></td><td><p>A helped child is a separate computation, even when its caller is handling or unwinding an</p>
-</td></tr>
 <tr><td class="code-type"><a href="#Swag_runtimeFlags">Swag.runtimeFlags</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 </td></tr>
@@ -2053,6 +2053,8 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_MaxWorkers">Swag.MaxWorkers</a></td><td><p>The largest number of worker threads the runtime starts.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Swag_WorkerSpins">Swag.WorkerSpins</a></td><td><p>Reads of the ready count an idle worker makes before it parks.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Swag_WorkStateDedicated">Swag.WorkStateDedicated</a></td><td><p>The work is queued on an <a href="#Swag_Executor">Swag.Executor</a>, which alone may start it: no join claims it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_WorkStateDone">Swag.WorkStateDone</a></td><td><p>The work finished. The owner may reuse or destroy the node.</p>
@@ -2205,8 +2207,6 @@
 <tr><td class="code-type"><a href="#Swag_releaseWorkAllocatorThreadCache">Swag.releaseWorkAllocatorThreadCache</a></td><td><p>A job can borrow a short-lived allocator. Drop its thread cache before the caller can</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_runPendingWork">Swag.runPendingWork</a></td><td><p>Runs one ready node if there is one, and returns whether it ran anything.</p>
-</td></tr>
-<tr><td class="code-type"><a href="#Swag_runTaskBody">Swag.runTaskBody</a></td><td><p>A helped child is a separate computation, even when its caller is handling or unwinding an</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Swag_Safety">Swag.Safety</a></td><td><p>Enables or disables runtime safety checks in a declaration, a block, or a file.</p>
 </td></tr>
@@ -3834,7 +3834,7 @@ task.<span class="SFct">submit</span>(<span class="SKwd">func</span>() =&gt; <sp
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Swag_TaskGroup" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TaskGroup</span> <a class="api-item-permalink" href="#Swag_TaskGroup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L465">src</a></div>
+<div class="api-item api-item-struct"><span id="Swag_TaskGroup" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Swag.TaskGroup</span> <a class="api-item-permalink" href="#Swag_TaskGroup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L466">src</a></div>
 <p>Owns a set of child tasks and joins every one of them before it is released.</p>
 <p>The group is the lifetime that makes a spawn safe: a child can borrow anything that outlives the group, because the group cannot be released while a child is still running. Leaving the scope of a group joins its children, whether the scope ends normally, by an early return, or by a raised error. Children use the same isolated error state as <a href="#Swag_Task">Swag.Task</a>, including when the joining caller executes them during cleanup.</p>
 <p>A child can fail. The first error a child raises asks every other child to stop, and <a href="#Swag_TaskGroup_join">Swag.TaskGroup.join</a> raises it once every child has finished. Leaving the group's scope joins the children too, but drops an error nobody joined.</p>
@@ -5154,7 +5154,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">InfiniteWait</span> = <span class="SNum">0xFFFF_FFFF_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_MaxObservers" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.MaxObservers</span> <a class="api-item-permalink" href="#Swag_MaxObservers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L16">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_MaxObservers" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.MaxObservers</span> <a class="api-item-permalink" href="#Swag_MaxObservers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L19">src</a></div>
 <p>The number of parked observers a completion can single out.</p>
 <p>It must be a power of two, because a node picks its first candidate slot by masking its own address. A process with more parked observers than slots keeps the correct but unselective behaviour: completions wake every one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxObservers</span> = <span class="SNum">64_</span><span class="STpe">u32</span></span></div>
@@ -5171,27 +5171,32 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">MaxWorkers</span> = <span class="SNum">64_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_WorkStateDedicated" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateDedicated</span> <a class="api-item-permalink" href="#Swag_WorkStateDedicated" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L47">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_WorkerSpins" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkerSpins</span> <a class="api-item-permalink" href="#Swag_WorkerSpins" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L12">src</a></div>
+<p>Reads of the ready count an idle worker makes before it parks.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">WorkerSpins</span> = <span class="SNum">4096_</span><span class="STpe">u32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Swag_WorkStateDedicated" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateDedicated</span> <a class="api-item-permalink" href="#Swag_WorkStateDedicated" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L51">src</a></div>
 <p>The work is queued on an <a href="#Swag_Executor">Swag.Executor</a>, which alone may start it: no join claims it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">const</span> <span class="SCst">WorkStateDedicated</span> = <span class="SNum">4_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_WorkStateDone" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateDone</span> <a class="api-item-permalink" href="#Swag_WorkStateDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L44">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_WorkStateDone" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateDone</span> <a class="api-item-permalink" href="#Swag_WorkStateDone" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L48">src</a></div>
 <p>The work finished. The owner may reuse or destroy the node.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">const</span> <span class="SCst">WorkStateDone</span> = <span class="SNum">3_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_WorkStateIdle" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateIdle</span> <a class="api-item-permalink" href="#Swag_WorkStateIdle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L35">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_WorkStateIdle" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateIdle</span> <a class="api-item-permalink" href="#Swag_WorkStateIdle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L39">src</a></div>
 <p>The work has never been submitted, or its last run was collected.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">const</span> <span class="SCst">WorkStateIdle</span> = <span class="SNum">0_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_WorkStateQueued" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateQueued</span> <a class="api-item-permalink" href="#Swag_WorkStateQueued" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L38">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_WorkStateQueued" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateQueued</span> <a class="api-item-permalink" href="#Swag_WorkStateQueued" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L42">src</a></div>
 <p>The work is submitted and not started.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">const</span> <span class="SCst">WorkStateQueued</span> = <span class="SNum">1_</span><span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Swag_WorkStateRunning" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateRunning</span> <a class="api-item-permalink" href="#Swag_WorkStateRunning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L41">src</a></div>
+<div class="api-item api-item-const"><span id="Swag_WorkStateRunning" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Swag.WorkStateRunning</span> <a class="api-item-permalink" href="#Swag_WorkStateRunning" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L45">src</a></div>
 <p>A thread is running the work.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">const</span> <span class="SCst">WorkStateRunning</span> = <span class="SNum">2_</span><span class="STpe">u32</span></span></div>
 </section>
@@ -6685,7 +6690,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">Discardable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_drainWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.drainWork</span> <a class="api-item-permalink" href="#Swag_drainWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L950">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_drainWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.drainWork</span> <a class="api-item-permalink" href="#Swag_drainWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L1160">src</a></div>
 <p>Runs ready work until every unit submitted to the process has finished.</p>
 <p>This is a shutdown and test convenience over the whole process, not a structured join: it cannot tell one owner's work from another's. Prefer waiting on the <a href="#Swag_Task">Swag.Task</a> or <a href="#Swag_TaskGroup">Swag.TaskGroup</a> that owns the work.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">drainWork</span>()</span></div>
@@ -6698,7 +6703,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">DynCast</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_enterWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.enterWorkerContext</span> <a class="api-item-permalink" href="#Swag_enterWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L371">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_enterWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.enterWorkerContext</span> <a class="api-item-permalink" href="#Swag_enterWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L404">src</a></div>
 <p>Installs a prepared context on the calling thread and gives its scratch allocators their capacity.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">enterWorkerContext</span>(context: *<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
 </section>
@@ -6774,14 +6779,14 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">func</span> <span class="SFct">hasCpuFeature</span>(feature: <span class="SCst"><a href="#Swag_CpuFeature">CpuFeature</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_hasSerialWorkerPool" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.hasSerialWorkerPool</span> <a class="api-item-permalink" href="#Swag_hasSerialWorkerPool" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L106">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_hasSerialWorkerPool" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.hasSerialWorkerPool</span> <a class="api-item-permalink" href="#Swag_hasSerialWorkerPool" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L129">src</a></div>
 <p>Observe an existing roster without creating a scheduler or starting workers.</p>
 <p>A concurrent growth can leave this call serial; the next call observes the larger pool. Before startup completes, a zero count says nothing about the requested roster.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">hasSerialWorkerPool</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_helpUntil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.helpUntil</span> <a class="api-item-permalink" href="#Swag_helpUntil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L915">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_helpUntil" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.helpUntil</span> <a class="api-item-permalink" href="#Swag_helpUntil" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L1125">src</a></div>
 <p>Runs ready work of the process until <span class="code-inline">done</span> answers true.</p>
 <p>The calling thread works instead of sleeping while it waits, which is how a thread waiting for a graph of many small units helps the pool finish it. It takes any ready unit, not only the ones <span class="code-inline">done</span> depends on, so it must not hold a lock such a unit may need. When nothing is ready it parks until a unit finishes. <span class="code-inline">done</span> must only read state that finishing work publishes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">helpUntil</span>(done: <span class="SKwd">func</span>||()-&gt;<span class="STpe">bool</span>)</span></div>
@@ -6824,7 +6829,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_isWorkPending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.isWorkPending</span> <a class="api-item-permalink" href="#Swag_isWorkPending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L51">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_isWorkPending" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.isWorkPending</span> <a class="api-item-permalink" href="#Swag_isWorkPending" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L55">src</a></div>
 <p>Returns whether a node in <span class="code-inline">state</span> still has work to start or finish.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">isWorkPending</span>(state: <span class="STpe">u32</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -6850,7 +6855,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">leadingZeros</span>(value: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span>)-&gt;<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_leaveWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.leaveWorkerContext</span> <a class="api-item-permalink" href="#Swag_leaveWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L379">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_leaveWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.leaveWorkerContext</span> <a class="api-item-permalink" href="#Swag_leaveWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L412">src</a></div>
 <p>Releases what a worker context owns before its thread ends.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">leaveWorkerContext</span>(context: *<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
 </section>
@@ -7129,7 +7134,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">prefetch</span>(addr: <span class="SKwd">maybe</span> [*] <span class="SKwd">const</span> <span class="STpe">void</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_prepareWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.prepareWorkerContext</span> <a class="api-item-permalink" href="#Swag_prepareWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L360">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_prepareWorkerContext" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.prepareWorkerContext</span> <a class="api-item-permalink" href="#Swag_prepareWorkerContext" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L393">src</a></div>
 <p>Gives a thread the runtime is about to start a context of its own, copied from this thread's.</p>
 <p>The copy keeps the settings but still points at this thread's scratch blocks; resetting it lets the new thread own its storage instead of releasing the creator's. The thread serves every later task, whatever allocator was active where it started, so it starts from the default one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">prepareWorkerContext</span>(context: *<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
@@ -7238,14 +7243,9 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">round</span>(value: <span class="STpe">f64</span>)-&gt;<span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_runPendingWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runPendingWork</span> <a class="api-item-permalink" href="#Swag_runPendingWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L644">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_runPendingWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runPendingWork</span> <a class="api-item-permalink" href="#Swag_runPendingWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L837">src</a></div>
 <p>Runs one ready node if there is one, and returns whether it ran anything.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runPendingWork</span>()-&gt;<span class="STpe">bool</span></span></div>
-</section>
-<section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_runTaskBody" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runTaskBody</span> <a class="api-item-permalink" href="#Swag_runTaskBody" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L375">src</a></div>
-<p>A helped child is a separate computation, even when its caller is handling or unwinding an error. Park the caller's error frame and hide its pending-failure marker from child defers. Completion restores the caller before the scheduler publishes the task as done.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">runTaskBody</span>(body: <span class="SKwd">func</span>||())</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Swag_runtimeFlags" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.runtimeFlags</span> <a class="api-item-permalink" href="#Swag_runtimeFlags" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/core.swg#L949">src</a></div>
@@ -7270,7 +7270,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">Sanity</span>(what: <span class="SCst"><a href="#Swag_SafetyWhat">SafetyWhat</a></span>, value: <span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_schedulerInstance" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.schedulerInstance</span> <a class="api-item-permalink" href="#Swag_schedulerInstance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L122">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_schedulerInstance" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.schedulerInstance</span> <a class="api-item-permalink" href="#Swag_schedulerInstance" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L145">src</a></div>
 <p>Returns the process scheduler, creating it on first use.</p>
 <p>Creating it starts no thread and reserves no execution resource: a program that never submits work only pays for one small allocation.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">schedulerInstance</span>()-&gt;*<span class="SCst">Scheduler</span></span></div>
@@ -7294,7 +7294,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setContext</span>(context: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="#Swag_Context">Context</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_setWorkerCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.setWorkerCount</span> <a class="api-item-permalink" href="#Swag_setWorkerCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L204">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_setWorkerCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.setWorkerCount</span> <a class="api-item-permalink" href="#Swag_setWorkerCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L227">src</a></div>
 <p>Sets how many worker threads the process runs.</p>
 <p>Zero, the default, lets the runtime choose from the host processor count. Asking for more than the pool currently runs starts the missing threads, up to one per host processor; asking for fewer never stops a running one. One process has one budget, whichever artifact sets it.</p>
 <p>The <span class="code-inline">SWAG_RUNTIME_THREADS</span> environment variable caps every request, including zero. It is read once when the process pool starts. An unset, empty, or zero value keeps the normal hardware policy; otherwise it accepts up to ten decimal digits from 1 through 4294967295. Other values stop the program when the pool starts. This ceiling applies to the shared task and parallel-range pool, not the submitting thread or dedicated executors.</p>
@@ -7335,7 +7335,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sqrt</span>(value: <span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">f64</span>)-&gt;<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">f64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_startWorkers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.startWorkers</span> <a class="api-item-permalink" href="#Swag_startWorkers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L169">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_startWorkers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.startWorkers</span> <a class="api-item-permalink" href="#Swag_startWorkers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L192">src</a></div>
 <p>Starts the process worker pool now, if it is not running yet.</p>
 <p>The pool starts on its own at the first submission, so this is only useful to move that cost out of the first parallel section -- a program whose first parallel work is also its most latency-sensitive can pay for the threads earlier.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">startWorkers</span>()</span></div>
@@ -7352,7 +7352,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">stringCmp</span>(str1: <span class="SKwd">maybe</span> <span class="STpe">string</span>, str2: <span class="SKwd">maybe</span> <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_submitWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.submitWork</span> <a class="api-item-permalink" href="#Swag_submitWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L709">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_submitWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.submitWork</span> <a class="api-item-permalink" href="#Swag_submitWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L926">src</a></div>
 <p>Submits <span class="code-inline">node</span> for one execution.</p>
 <p>The node and everything its entry reads must stay alive until the work is observed finished. With no worker thread the work runs here, so a submitted unit always completes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">submitWork</span>(node: *<span class="SCst">WorkNode</span>, background = <span class="SKwd">false</span>)</span></div>
@@ -8068,25 +8068,25 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">vecWidenLo</span>(value: <span class="SItr">#simd</span> [<span class="SNum">8</span>] <span class="STpe">s32</span>)-&gt;<span class="SItr">#simd</span> [<span class="SNum">4</span>] <span class="STpe">s64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_waitWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWork</span> <a class="api-item-permalink" href="#Swag_waitWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L762">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_waitWork" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWork</span> <a class="api-item-permalink" href="#Swag_waitWork" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L972">src</a></div>
 <p>Runs <span class="code-inline">node</span> if it is still queued, or waits for the thread that already claimed it.</p>
 <p>Helping stays on this join's dependency path. Running an unrelated queue entry here could reenter code that needs a lock held by the caller. Descendant-only joins still progress when every worker is busy: each joining thread can claim the specific child it needs.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">waitWork</span>(node: *<span class="SCst">WorkNode</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_waitWorkChange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWorkChange</span> <a class="api-item-permalink" href="#Swag_waitWorkChange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L829">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_waitWorkChange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWorkChange</span> <a class="api-item-permalink" href="#Swag_waitWorkChange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L1039">src</a></div>
 <p>Parks until <span class="code-inline">check</span> answers true, which is how a thread waits on several nodes at once.</p>
 <p>While it waits, every completion and every cancellation request wakes it to ask again, so <span class="code-inline">check</span> must only read state those publish. The caller counts as an observer without a slot before asking, and a completion publishes Done before reading that count: one of the two always sees the other. It never runs the nodes itself.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">waitWorkChange</span>(check: <span class="SKwd">func</span>||()-&gt;<span class="STpe">bool</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_waitWorkUnlessCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWorkUnlessCancelled</span> <a class="api-item-permalink" href="#Swag_waitWorkUnlessCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L798">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_waitWorkUnlessCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.waitWorkUnlessCancelled</span> <a class="api-item-permalink" href="#Swag_waitWorkUnlessCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L1008">src</a></div>
 <p>Waits like <span class="code-inline">waitWork</span>, but returns false as soon as the work running on this thread is asked to stop, and true once <span class="code-inline">node</span> has finished.</p>
 <p>It never runs <span class="code-inline">node</span> itself: a thread running the work it waits for could not notice the request until that work ends. A worker runs it instead; with no worker, it already ran when submitted.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">waitWorkUnlessCancelled</span>(node: *<span class="SCst">WorkNode</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_wakeCancelledObservers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.wakeCancelledObservers</span> <a class="api-item-permalink" href="#Swag_wakeCancelledObservers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L858">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_wakeCancelledObservers" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.wakeCancelledObservers</span> <a class="api-item-permalink" href="#Swag_wakeCancelledObservers" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L1068">src</a></div>
 <p>Wakes the parked observers so a cancellable one can notice that its work was asked to stop.</p>
 <p>A request names no node, and requests are rare, so every parked observer wakes and rechecks. The request is raised before this reads the parked count, and an observer counts itself before reading the request, so one of the two always sees the other.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">internal</span> <span class="SKwd">func</span> <span class="SFct">wakeCancelledObservers</span>()</span></div>
@@ -8103,19 +8103,19 @@ work.<span class="SFct">wait</span>()</span></div>
 <span class="SKwd">attr</span> <span class="SFct">Warning</span>(what: <span class="STpe">string</span>, level: <span class="SCst"><a href="#Swag_WarningLevel">WarningLevel</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_whenAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.whenAll</span> <a class="api-item-permalink" href="#Swag_whenAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L700">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_whenAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.whenAll</span> <a class="api-item-permalink" href="#Swag_whenAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L701">src</a></div>
 <p>Waits for every task of <span class="code-inline">tasks</span>. As soon as one of them fails, the others are asked to stop; once they have all finished, the error of the first failed task, in the order of <span class="code-inline">tasks</span>, is raised.</p>
 <p>The tasks keep their outcomes: take each value with <a href="#Swag_Task_take">Swag.Task.take</a>, which raises a failed task's error again. Every task must be submitted, and its outcome not taken yet.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> whenAll!{<span class="SCst">T</span>}(tasks: [..] <span class="SCst">Task</span>!{<span class="SCst">T</span>}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_whenAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.whenAny</span> <a class="api-item-permalink" href="#Swag_whenAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L748">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_whenAny" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.whenAny</span> <a class="api-item-permalink" href="#Swag_whenAny" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L749">src</a></div>
 <p>Waits until one task of <span class="code-inline">tasks</span> succeeds, asks the others to stop, and returns its index. When every task fails, raises the error of the first one, in the order of <span class="code-inline">tasks</span>.</p>
 <p>The winner keeps its value for <a href="#Swag_Task_take">Swag.Task.take</a>. The others still have to be waited for, or destroyed, before what they borrow is released. Every task must be submitted, and its outcome not taken yet.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> whenAny!{<span class="SCst">T</span>}(tasks: [..] <span class="SCst">Task</span>!{<span class="SCst">T</span>})-&gt;<span class="STpe">u64</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_workerCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.workerCount</span> <a class="api-item-permalink" href="#Swag_workerCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L185">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_workerCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Swag.workerCount</span> <a class="api-item-permalink" href="#Swag_workerCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/scheduler.swg#L208">src</a></div>
 <p>Returns the number of worker threads that run submitted work.</p>
 <p>Asking starts the pool, because asking is how a program sizes the partitioning it is about to submit. The answer is zero under compile-time execution, where work runs on the submitting thread.</p>
 <p><span class="code-inline">SWAG_RUNTIME_THREADS</span> limits this count when set before the process starts. The submitting thread and dedicated executors are separate from this pool.</p>
@@ -8188,29 +8188,29 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">waitUnlessCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.cancel</span> <a class="api-item-permalink" href="#Swag_TaskGroup_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L565">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.cancel</span> <a class="api-item-permalink" href="#Swag_TaskGroup_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L566">src</a></div>
 <p>Requests that every child stop.</p>
 <p>The request is idempotent and stays raised until <a href="#Swag_TaskGroup_join">Swag.TaskGroup.join</a> completes. It stops nothing by itself: a child observes it through <a href="#Swag_isCancelled">Swag.isCancelled</a> and returns early on its own.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cancel</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_isCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.isCancelled</span> <a class="api-item-permalink" href="#Swag_TaskGroup_isCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L572">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_isCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.isCancelled</span> <a class="api-item-permalink" href="#Swag_TaskGroup_isCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L573">src</a></div>
 <p>Returns whether cancellation was requested for this group, or for the work that spawned it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.join</span> <a class="api-item-permalink" href="#Swag_TaskGroup_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L527">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_join" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.join</span> <a class="api-item-permalink" href="#Swag_TaskGroup_join" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L528">src</a></div>
 <p>Waits for every child, then raises the first error a child raised, if any.</p>
 <p>The group is then empty again: it can take new children, and the stop request a failure or <a href="#Swag_TaskGroup_cancel">Swag.TaskGroup.cancel</a> made is withdrawn.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">join</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.opDrop</span> <a class="api-item-permalink" href="#Swag_TaskGroup_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L493">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.opDrop</span> <a class="api-item-permalink" href="#Swag_TaskGroup_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L494">src</a></div>
 <p>Joins every child, then releases the group's storage. An error nobody joined is dropped.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_spawn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.spawn</span> <a class="api-item-permalink" href="#Swag_TaskGroup_spawn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L503">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_spawn" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.spawn</span> <a class="api-item-permalink" href="#Swag_TaskGroup_spawn" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L504">src</a></div>
 <p>Creates a child task running <span class="code-inline">body</span> and submits it.</p>
 <p>The child belongs to this group until the group joins it. <span class="code-inline">body</span> reads the group's cancellation state, and that of the work spawning it, through <a href="#Swag_isCancelled">Swag.isCancelled</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">spawn</span>(body: <span class="SKwd">func</span>||())</span></div>
@@ -8219,7 +8219,7 @@ work.<span class="SFct">wait</span>()</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">spawn</span>(body: <span class="SKwd">func</span>||() <span class="SKwd">fail</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Swag_TaskGroup_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.wait</span> <a class="api-item-permalink" href="#Swag_TaskGroup_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L541">src</a></div>
+<div class="api-item api-item-func"><span id="Swag_TaskGroup_wait" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TaskGroup.wait</span> <a class="api-item-permalink" href="#Swag_TaskGroup_wait" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/runtime/task.swg#L542">src</a></div>
 <p>Waits until every child spawned so far has finished.</p>
 <p>The waiting thread can run the child it is joining, but does not run unrelated ready tasks. Children spawned after this call are not covered by it; leaving the group's scope joins those too.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">wait</span>()</span></div>
@@ -9224,6 +9224,7 @@ work.<span class="SFct">wait</span>()</span></div>
 "c|Swag.U64.Min|Swag_U64_Min|",
 "c|Swag.U8.Max|Swag_U8_Max|Max 'u8' value",
 "c|Swag.U8.Min|Swag_U8_Min|Min 'u8' value",
+"c|Swag.WorkerSpins|Swag_WorkerSpins|Reads of the ready count an idle worker makes before it parks.",
 "c|Swag.WorkStateDedicated|Swag_WorkStateDedicated|The work is queued on an Swag.Executor, which alone may start it: no join claims it.",
 "c|Swag.WorkStateDone|Swag_WorkStateDone|The work finished. The owner may reuse or destroy the node.",
 "c|Swag.WorkStateIdle|Swag_WorkStateIdle|The work has never been submitted, or its last run was collected.",
@@ -9532,7 +9533,6 @@ work.<span class="SFct">wait</span>()</span></div>
 "f|Swag.ror|Swag_ror|Rotates the bits of value right by num positions.",
 "f|Swag.round|Swag_round|Rounds to the nearest integer, halfway cases away from zero.",
 "f|Swag.runPendingWork|Swag_runPendingWork|Runs one ready node if there is one, and returns whether it ran anything.",
-"f|Swag.runTaskBody|Swag_runTaskBody|A helped child is a separate computation, even when its caller is handling or unwinding an",
 "f|Swag.runtimeFlags|Swag_runtimeFlags|",
 "f|Swag.RWLock.lock|Swag_RWLock_lock|Acquires exclusive access, waiting until no reader or writer holds the lock.",
 "f|Swag.RWLock.lockShared|Swag_RWLock_lockShared|Acquires shared access, waiting until no writer holds the lock.",

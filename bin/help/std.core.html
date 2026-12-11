@@ -14247,9 +14247,10 @@ environment.<span class="SFct">set</span>(<span class="SStr">"SWAG_PATH"</span>,
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Core_File_TweakFile" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">File.TweakFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L25">src</a></div>
+<div class="api-item api-item-struct"><span id="Core_File_TweakFile" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">File.TweakFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L31">src</a></div>
 <p>Fills registered struct instances from a line-oriented tweak text.</p>
 <p>A line <span class="code-inline">/Name</span> selects the folder whose struct is named <span class="code-inline">Name</span>, with or without its namespace. Every other line assigns one field, <span class="code-inline">name value</span>, where <span class="code-inline">name</span> reaches into a nested struct through <span class="code-inline">.</span> and <span class="code-inline">value</span> can be <span class="code-inline">$other</span> to copy another field of the same folder once the whole text is read. Empty lines and lines starting with <span class="code-inline">#</span> are ignored, and a <span class="code-inline">#</span> after a value starts a comment. Lines that precede any folder line fill the last registered folder.</p>
+<p>A <span class="code-inline">string</span> or <a href="#Core_String">Core.String</a> field takes a text: the rest of the line as written, leading blanks excluded, so <span class="code-inline">#</span> is part of it and starts no comment. A text that starts with <span class="code-inline">"</span> is a quoted literal instead, which keeps leading blanks, decodes <span class="code-inline">\t</span>, <span class="code-inline">\n</span> and <span class="code-inline">\"</span>, and may be followed by a comment; quote a text that starts with <span class="code-inline">"</span> or <span class="code-inline">$</span>. A <span class="code-inline">string</span> field views text the tweak file keeps, so it stays valid only as long as the tweak file.</p>
 <p>The registered instances are borrowed and must outlive the parsing calls.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TweakFile</span></span></div>
 </section>
@@ -14257,6 +14258,8 @@ environment.<span class="SFct">set</span>(<span class="SStr">"SWAG_PATH"</span>,
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td id="Core_File_TweakFile_assigned" class="code-type">assigned</td><td class="code-type"><a href="#Core_Array">Core.Array</a>!{*void}</td><td><p>Address of every value a parsed line assigned, once each, <span class="code-inline">$</span> copies included</p>
+</td></tr>
 <tr><td id="Core_File_TweakFile_folders" class="code-type">folders</td><td class="code-type"><a href="#Core_Array">Core.Array</a>!{<a href="#Core_File_Folder">Core.File.Folder</a>}</td><td><p>Registered struct instances, in registration order</p>
 </td></tr>
 </tbody>
@@ -32499,7 +32502,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">transformPoint</span>(point: <span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span>)-&gt;<span class="SCst"><a href="#Core_Math_Vector3">Vector3</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parse</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L107">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_parse" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parse</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L164">src</a></div>
 <p>Fills the registered folders from the tweak text <span class="code-inline">content</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">parse</span>(content: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 <p>Fills the registered folders from tweak <span class="code-inline">lines</span>.</p>
@@ -32507,15 +32510,18 @@ graph.<span class="SFct">precede</span>(cull, record)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">parse</span>(lines: <span class="SCst"><a href="#Core_Array">Array</a></span>!{<span class="STpe">string</span>}) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_parseFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parseFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parseFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L100">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_parseFile" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.parseFile</span> <a class="api-item-permalink" href="#Core_File_TweakFile_parseFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L157">src</a></div>
 <p>Reads the tweak file <span class="code-inline">fileName</span> and fills the registered folders from it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">parseFile</span>(fileName: <span class="STpe">string</span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Core_File_TweakFile_registerFolder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.registerFolder</span> <a class="api-item-permalink" href="#Core_File_TweakFile_registerFolder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L89">src</a></div>
+<div class="api-item api-item-func"><span id="Core_File_TweakFile_registerFolder" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">TweakFile.registerFolder</span> <a class="api-item-permalink" href="#Core_File_TweakFile_registerFolder" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/filesystem/tweakfile.swg#L101">src</a></div>
 <p>Registers the struct instance <span class="code-inline">folder</span> so tweak lines can fill its fields.</p>
 <p><span class="code-inline">folder</span> is borrowed and must outlive every later parsing call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> registerFolder!{<span class="SCst">T</span>}(folder: *<span class="SCst">T</span>)</span></div>
+<p>Registers the struct instance at <span class="code-inline">folder</span>, described by <span class="code-inline">type</span>; prefer the typed overload.</p>
+<p><span class="code-inline">type</span> must be a struct type. <span class="code-inline">folder</span> is borrowed and must outlive every later parsing call.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">registerFolder</span>(type: <span class="STpe">typeinfo</span>, folder: *<span class="STpe">void</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Core_Unicode_fromUtf8" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Unicode.fromUtf8</span> <a class="api-item-permalink" href="#Core_Unicode_fromUtf8" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/core/src/text/unicode.swg#L215">src</a></div>
@@ -34821,6 +34827,7 @@ graph.<span class="SFct">precede</span>(cull, record)
 "v|Core.File.SnapshotCopyCancelledError.base|Core_File_SnapshotCopyCancelledError_base|Embedded base state.",
 "s|Core.File.TextReader|Core_File_TextReader|Reads and validates a UTF-8 text file through an owned, buffered Core.File.FileStream.",
 "s|Core.File.TweakFile|Core_File_TweakFile|Fills registered struct instances from a line-oriented tweak text.",
+"v|Core.File.TweakFile.assigned|Core_File_TweakFile_assigned|Address of every value a parsed line assigned, once each, $ copies included",
 "v|Core.File.TweakFile.folders|Core_File_TweakFile_folders|Registered struct instances, in registration order",
 "s|Core.File.Version|Core_File_Version|Identifies a file and its observed revision on the local host.",
 "s|Core.Scc.ChunkInfo|Core_Scc_ChunkInfo|Describes one independently addressable payload.",

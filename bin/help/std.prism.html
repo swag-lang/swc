@@ -1515,7 +1515,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L215">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L214">src</a></div>
 <p>Draws the uploaded <span class="code-inline">scene</span> seen from <span class="code-inline">camera</span> into <span class="code-inline">target</span>, after clearing it to <span class="code-inline">background</span>.</p>
 <p><span class="code-inline">background</span> is a display color, written as is. <span class="code-inline">aspect</span> is the target width divided by its height.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">render</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>, camera: <span class="SCst"><a href="#Prism_OrbitCamera">OrbitCamera</a></span>, target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, aspect: <span class="STpe">f32</span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>) <span class="SKwd">fail</span></span></div>
@@ -1527,7 +1527,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upload</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_bounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.bounds</span> <a class="api-item-permalink" href="#Prism_Scene_bounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L55">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_bounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.bounds</span> <a class="api-item-permalink" href="#Prism_Scene_bounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L72">src</a></div>
 <p>Returns the world-space box of every mesh the hierarchy places.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">bounds</span>()-&gt;<span class="SCst"><a href="#Prism_Bounds">Bounds</a></span></span></div>
 </section>
@@ -1564,7 +1564,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">registerImporter</span>(type: *<span class="SKwd">const</span> <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TypeInfoStruct">TypeInfoStruct</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_triangleCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.triangleCount</span> <a class="api-item-permalink" href="#Prism_Scene_triangleCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L68">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_triangleCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.triangleCount</span> <a class="api-item-permalink" href="#Prism_Scene_triangleCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/scene/scene.swg#L86">src</a></div>
 <p>Returns the number of triangles drawn, counting a mesh once per node that places it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">triangleCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>

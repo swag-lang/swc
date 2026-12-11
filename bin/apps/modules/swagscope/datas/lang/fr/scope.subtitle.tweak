@@ -2,6 +2,7 @@
 
 ui_OneCue  1 sous-titre
 ui_Cues    % sous-titres
+ui_SkippedCueRecords Entrées de sous-titres ignorées
 ui_GoToCue Aller au sous-titre
 ui_GoToCueNumber Aller au sous-titre %
 ui_CopyCue Copier le sous-titre

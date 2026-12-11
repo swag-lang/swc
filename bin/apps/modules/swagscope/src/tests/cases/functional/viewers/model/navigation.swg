@@ -27,7 +27,7 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
 // Opens the scene fixture in the framed window and waits for its first frame.
 func openModel(host: *Testing.HeadlessHost)->{window: *ViewerWindow, view: *Viewers.Model.ModelView, frame: Image}
 {
-    let window = openFramedViewerWindow(host, scopeTestDataPath("viewer.glb"), false)
+    let window = openFramedViewerWindow(host, scopeTestFixturePath("glb/scene.glb"), false)
     let view   = assume cast(*Viewers.Model.ModelView, window.currentView)
     return {window, view, awaitRequestedFrame(host, window, view)}
 }
@@ -158,7 +158,7 @@ func coveredPoints(view: *Viewers.Model.ModelView, frame: Image)->u32
 {
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, scopeTestDataPath("viewer.glb"))
+    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, scopeTestFixturePath("glb/scene.glb"))
     let view   = assume cast(*Viewers.Model.ModelView, result.view)
     let before = view.camera.distance
 

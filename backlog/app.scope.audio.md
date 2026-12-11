@@ -34,10 +34,11 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback. Narrow mono or stereo PCM16 and little-endian PCM24
+  The window stays fixed during playback. Narrow mono or stereo little-endian PCM16 and PCM24
   ranges show signed samples at source precision from one background-decoded window of at most
-  1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak cache. The 64-frame view of
-  the original VSCO snare at 44.1 kHz shows the same changes of sign as Audacity.
+  1,024 frames when the viewport has room for them. The wider overview uses the 4,096-column peak
+  cache. The 64-frame view of the original VSCO snare at 44.1 kHz shows the same changes of sign
+  as Audacity.
   [Published WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/drums/snare/OldSnare/snare_f.wav)
   **Go to Sample Frame** seeks by the zero-based decoded sample frame on a local voice and
   shows the current frame when reopened. Scope and Audacity locate sample frame 480123 at 48 kHz on the published
@@ -50,9 +51,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   the negative excursion at frame 59 in Scope and Audacity. FFmpeg and the WAV bytes agree on
   the source value −1,521,099.
   [Published PCM24 WAV](https://raw.githubusercontent.com/zs-sz/MFB-Tanzbar-Sample-Pack-For-Elektron-Digitakt/a2291787bd8add49c0fcf6bc875059d903eb2dd7/samples/bd1/bd1_B.wav)
+  For the published Processing Sound sampler AIFF, Scope still shows a symmetric peak envelope
+  over the first 64 mono big-endian PCM16 frames. Audacity shows separate signed samples. FFmpeg
+  and the AIFF bytes agree on the extrema −12,417 at frame 22 and +13,522 at frame 41.
+  [Published PCM16 AIFF](https://raw.githubusercontent.com/processing/processing-sound/26e6146c3a3f4f3dc266322f14016bf4b14c369b/examples/Soundfile/Sampler/data/2.aif)
 - Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend the
-  signed-sample view to other sample formats, including big-endian PCM24, and indexed decoders
-  where practical.
+  signed-sample view to big-endian PCM16 and PCM24, then to indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.
@@ -103,12 +107,16 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Evidence: the worker that builds the waveform measures every decoded sample as it goes, and once
   the whole recording has been read the information sheet states its sample peak and RMS level in
   dBFS and how many samples sit at full scale, the top of an 8-bit source counted where widening
-  puts it. The levels are measured on the 16-bit samples the decoder delivers, every channel
-  together, for the whole file only. There is no true peak, LUFS, per-channel balance, clipping
-  run, silence range, DC offset or crest factor, and a reading does not navigate to the waveform.
+  puts it. The levels cover all channels and the full recording at the decoder's PCM16 precision.
+  Scope shows 0.0 dBFS sample peak, −13.9 dBFS RMS and 385 full-scale samples on Melissa
+  Elliott's published *Rhythm Battle*. FFmpeg's EBU R128 filter on the floating-point decode of
+  those same bytes measures +0.3 dBFS sample peak, +0.5 dBTP true peak and −11.0 LUFS integrated.
+  [Published MP3](https://raw.githubusercontent.com/0xabad1dea/glorytales/b11b570de5b3072fc5f409a3e515a28e62ae56be/tracks/006-RhythmBattle-170BPM-noloop.mp3)
+  Per-channel balance, clipping runs, silence ranges, DC offset, crest factor and navigation to
+  signal findings are also missing.
 - Next: make the existing scan cancellable and range-aware, add per-channel peak/RMS/DC and
-  clipping/silence intervals, then implement a BS.1770 true-peak and loudness pass where channel
-  layout is known.
+  clipping/silence intervals, then implement a BS.1770 true-peak and integrated-loudness pass at
+  declared analysis precision where channel layout is known.
 - Done when: units and thresholds are explicit, whole-file versus selection scope is visible,
   findings navigate to waveform ranges, sample peak is distinguished from true peak, and results
   include decoder/conversion provenance.

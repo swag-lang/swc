@@ -4,7 +4,7 @@
 using Core, Core.Math
 
 // Returns the directory of the test fixtures.
-func dataDirectory()->String => unwrap Path.directoryName(testDataPath("nodes.bin"))
+func fixtureDirectory()->String => unwrap Path.directoryName(testFixturePath("nodes.bin"))
 
 // Returns a glTF document of version 2.0 with the top-level properties `properties`.
 func document(properties: string)->String => Format.toString(#raw """{"asset": {"version": "2.0"}, %}""", properties)
@@ -103,7 +103,7 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 
     // An image beyond the pixel limit is refused while it decodes.
     var error: Swag.Error
-    discard catch Scene.load(testDataPath("cube.glb"), {maxImagePixels: 3}) into error
+    discard catch Scene.load(testFixturePath("cube.glb"), {maxImagePixels: 3}) into error
     Swag.require(Utf8.startsWith(Errors.message(error.value()), "glTF image 0 cannot be decoded: "))
 }
 

@@ -102,8 +102,14 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   codes when declared. The original Sony A7M3 clip identifies limited range, BT.709 primaries
   and matrix, and IEC 61966-2-4 transfer, matching the FFmpeg header trace.
   [Published camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Sony%20ILCE-7M3%20%28A7M3%29.mp4)
-  The sheet still lacks per-frame and other codec/container color information, chroma location,
-  bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
+  The selected ISO-BMFF visual sample entry has a separate `colr` section. The published
+  [seascape MP4](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/uuid540.mp4)
+  declares `nclx` BT.709 codes and limited range in the container. The published
+  [QuickTime rendition](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mov/xmp480qt.mov)
+  declares `nclc` codes 6, 1 and 6 without a range field. MediaInfo attributes the QuickTime
+  range to the AVC stream alone and the three codes to both the stream and container.
+  The sheet still lacks ICC declarations, per-frame and other codec/container color information,
+  chroma location, bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
 - Next: extend source and effective color inspection to other codecs and to changing declarations
   within a clip. Add temporary override and deinterlace controls as the video and pixel pipelines
   support them.
@@ -145,14 +151,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   `ftyp`. On the published *Sintel* excerpt the values are `isom`, `512` and `isom`, `iso2`, `avc1`,
   `mp41`, matching the file and mpv.
   [Published Sintel excerpt](https://raw.githubusercontent.com/mdn/shared-assets/37a0345c926d16c18525f739d20f1361b48c2f39/videos/sintel-short.mp4)
+  On the [published Echo clip](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/echo-hereweare.mp4),
+  mpv and FFprobe identify the native AAC and AVC track IDs as 1 and 2 and their authored
+  language as `eng`. Scope shows the audio viewer ordinal `Track 1` with its codec, rate and
+  channels and gives no native ID or language for either stream. Both native viewers showed
+  presentation frame 31 at 1.000 s.
   Duration provenance, per-stream bitrate and time base, frame-rate mode, codec profiles, native
-  stream IDs/dispositions, tags, attachments and decoder warnings remain incomplete.
+  stream IDs, languages, dispositions, tags, attachments and decoder warnings remain incomplete.
   Scope labels MP4's duration-derived rate as an average and lists a distinct presentation
   cadence after verifying uniform intervals across indexes of up to 65,536 frames. The published
   Big Buck Bunny excerpt has a sample-duration average of `288000/12019` and a 24 fps
   presentation cadence. Its 1/600 time base remains unavailable in the sheet.
-- Next: extend the existing panel with a container and stream tree independent of transport
-  widgets. Start with a multi-track file and verify the source and ownership of each fact.
+- Next: expose the `tkhd` ID and authored `mdhd` language by playable ISO-BMFF track, preserving
+  the distinction between native IDs and viewer ordinals. Use the same stream grouping for the
+  remaining facts and verify their ownership on files with several audio or picture tracks.
 - Done when: the missing facts and original tags are inspectable by stream, rate provenance and
   variable cadence can be inspected across containers and long indexes, attachments open safely,
   warnings can link to track/time, and the report can be copied or exported.

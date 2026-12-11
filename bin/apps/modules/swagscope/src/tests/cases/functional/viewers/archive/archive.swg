@@ -446,7 +446,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     var host: Testing.HeadlessHost
     let window = createFramedViewerWindow(ref host, true)
     defer host.shutdown()
-    let path = scopeTestDataPath("viewer.zip-damaged-directory.zip")
+    let path = scopeTestFixturePath("zip/zip-damaged-directory.zip")
     var session: ViewerSession = {}
     with var pluginHost: ViewerPluginHost
     {

@@ -284,6 +284,21 @@ font-viewer path as TrueType outlines.
   License: SIL Open Font License 1.1, reproduced in `txt/emoji-font-license.txt`.
   Original provenance is recorded in `bin/std/modules/gui/src/tests/README.md`.
 
+## Khronos glTF sample models
+
+`glb/avocado.glb` is the unmodified `glTF-Binary` variant of the *Avocado* sample model from
+the Khronos [glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) repository:
+one node, one mesh of 682 triangles, and base color, metallic-roughness and normal maps. Other
+glTF viewers load the same file, so it serves as a shared reference for the 3D model viewer.
+
+- Source: [`Models/Avocado/glTF-Binary/Avocado.glb`](https://github.com/KhronosGroup/glTF-Sample-Assets/blob/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models/Avocado/glTF-Binary/Avocado.glb).
+- Author: Microsoft (2017).
+- Retrieved: 2026-12-11.
+- License: [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/), as stated by
+  the model's `metadata.json` and `LICENSE.md`.
+- Changes: renamed from `Avocado.glb` and placed under `fixtures/glb/`; content not altered.
+- SHA-256: `ccc9c3ce56423720b09399c2351537207cd5a65f859f9e6e2f30922762f3abd4`.
+
 ## Licensed comic pages
 
 `cbz/peppercarrot-ep01.cbz` and `cbz/peppercarrot-ep36.cbz` contain the 3 story pages of

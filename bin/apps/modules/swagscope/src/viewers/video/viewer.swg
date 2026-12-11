@@ -498,7 +498,7 @@ private func describeIsoBmffFileType(sheet: *InfoSheet, fileType: IsoBmffFileTyp
     }
 }
 
-private func avcColorCodeText(code: u8, name: string)->String
+private func sourceColorCodeText(code: u16, name: string)->String
 {
     let strings = texts()
     if code == 2
@@ -514,6 +514,33 @@ private func avcColorCodeText(code: u8, name: string)->String
     return Format.toString(strings.ui_AvcColorCode, code)
 }
 
+private func describeSourceColorCodes(sheet: *InfoSheet, primaries, transfer, matrix: u16)
+{
+    let strings = texts()
+    let primariesName = primaries == 1 ? "BT.709" : (primaries == 6 ? "SMPTE 170M" : (primaries == 9 ? "BT.2020" : ""))
+    let transferName  = transfer == 1 ? "BT.709" : (transfer == 11 ? "IEC 61966-2-4" : "")
+    let matrixName    = matrix == 1 ? "BT.709" : (matrix == 6 ? "SMPTE 170M" : (matrix == 9 ? "BT.2020 NCL" : ""))
+    sheet.addReading(strings.ui_AvcColorPrimaries, sourceColorCodeText(primaries, primariesName), mono: false)
+    sheet.addReading(strings.ui_AvcColorTransfer, sourceColorCodeText(transfer, transferName), mono: false)
+    sheet.addReading(strings.ui_AvcColorMatrix, sourceColorCodeText(matrix, matrixName), mono: false)
+}
+
+internal func describeIsoBmffColor(sheet: *InfoSheet, color: IsoBmffColorDescription)
+{
+    if color.kind == .None
+    {
+        return
+    }
+
+    let strings = texts()
+    sheet.addSection(strings.ui_IsoBmffColor)
+    sheet.addReading(strings.ui_IsoBmffColorKind, color.kind == .Nclx ? "nclx" : "nclc")
+    let range = color.range == .Unspecified ? strings.ui_AvcColorUnspecified :
+                (color.range == .Full ? strings.ui_AvcColorFull : strings.ui_AvcColorLimited)
+    sheet.addReading(strings.ui_AvcColorRange, range, mono: false)
+    describeSourceColorCodes(sheet, color.primaries, color.transfer, color.matrix)
+}
+
 impl Panel
 {
     mtd describeInformation(sheet: *InfoSheet)
@@ -522,6 +549,7 @@ impl Panel
 
         let info = .video.streamInfo()
         describeIsoBmffFileType(sheet, info.isoBmffFileType)
+        describeIsoBmffColor(sheet, info.isoBmffColor)
 
         let color = info.avcColor
         if color.range == .Unspecified
@@ -534,12 +562,7 @@ impl Panel
         sheet.addReading(strings.ui_AvcColorRange, color.range == .Full ? strings.ui_AvcColorFull : strings.ui_AvcColorLimited, mono: false)
         if color.hasColorDescription
         {
-            let primaries = color.primaries == 1 ? "BT.709" : (color.primaries == 9 ? "BT.2020" : "")
-            let transfer  = color.transfer == 1 ? "BT.709" : (color.transfer == 11 ? "IEC 61966-2-4" : "")
-            let matrix    = color.matrix == 1 ? "BT.709" : (color.matrix == 9 ? "BT.2020 NCL" : "")
-            sheet.addReading(strings.ui_AvcColorPrimaries, avcColorCodeText(color.primaries, primaries), mono: false)
-            sheet.addReading(strings.ui_AvcColorTransfer, avcColorCodeText(color.transfer, transfer), mono: false)
-            sheet.addReading(strings.ui_AvcColorMatrix, avcColorCodeText(color.matrix, matrix), mono: false)
+            describeSourceColorCodes(sheet, cast(u16, color.primaries), cast(u16, color.transfer), cast(u16, color.matrix))
         }
     }
 

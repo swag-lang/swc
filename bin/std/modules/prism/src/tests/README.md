@@ -5,8 +5,9 @@ Test fixtures live under `fixtures/<extension>/`; file names use lowercase kebab
 
 # Prism fixture sources and licences
 
-Every fixture in this directory is generated for this repository and contains no third-party
-asset. They use the same license as this repository.
+The fixtures at the top of this directory are generated for this repository and use its license.
+The fixtures in `khronos/` are unmodified sample models published by the Khronos Group; their
+sources and licenses follow.
 
 ## Repository-generated fixtures
 
@@ -31,3 +32,29 @@ without interlacing:
 | 4 | `emissiveTexture` | 0, 160, 0 | sRGB green, times an emissive factor of 0.5 |
 
 The base color and metallic and roughness factors keep their glTF defaults of one.
+
+## Khronos glTF sample models
+
+The files in `khronos/` are unmodified `glTF-Binary` variants from the Khronos
+[glTF-Sample-Assets](https://github.com/KhronosGroup/glTF-Sample-Assets) repository. Each is a
+reference scene that other glTF viewers load too, which makes them a common yardstick for the
+importer and the renderer. Only models that use the core specification and no extension were
+taken.
+
+- Source: `Models/<name>/glTF-Binary/<name>.glb` at commit
+  [`e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea`](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/e124e8d8d7330a5372bc2b4d00d39a4a9d7997ea/Models).
+- Retrieved: 2026-12-11.
+
+| File | Tests | Author, owner | License | SHA-256 |
+| --- | --- | --- | --- | --- |
+| `khronos/box-interleaved.glb` | Interleaved vertex attributes | Cesium | CC BY 4.0 | `b2ae631f118f1d13f829cdf9d9dc0fe7cb582de20b8c51d17f81f77a1cbf290c` |
+| `khronos/metal-rough-spheres-no-textures.glb` | Metalness and roughness factors | Krill Gavrilov; CAD model generated with Open CASCADE Technology | CC0 1.0 | `5e677f260ec0f366967a6e9545de2f3dab2a160e307b9bcb9d050cd2028f63f8` |
+| `khronos/negative-scale-test.glb` | Mirroring by negative scale | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `ea8c41fd0630f03adcf7a5c06bf86d7b850fa510b6f07cc51eb1fccc205a50f2` |
+| `khronos/normal-tangent-mirror-test.glb` | Normal maps on mirrored texture coordinates | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `31ce5f3c873fc55531a17ccacf001e3d1d482a508695aa826fa79cc196e0ce78` |
+| `khronos/orientation-test.glb` | Node rotations | Khronos | CC BY 4.0 | `a91cf448f37de06ab61bc615e123692dd29ac185e6c69e1fdbf1cf53e41045b2` |
+| `khronos/texture-coordinate-test.glb` | Texture coordinate origin | Ed Mackey, Analytical Graphics, Inc. | CC0 1.0 | `fe75a63a0423c9a682bf46c3045b6328ae9c55abefc9a50adf3ec1d6dc6ea3b9` |
+| `khronos/texture-settings-test.glb` | Sampler wrap modes and double-sided materials | Ed Mackey, Analytical Graphics, Inc. | CC BY 4.0 | `44013a0602cbbdcaf703905ed47cc6b6fb49f067d7de0e1a0a568a5bbfa9d769` |
+
+Licenses: [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/)
+and [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/). Each model's
+`metadata.json` and `LICENSE.md` in the source repository state the same terms.

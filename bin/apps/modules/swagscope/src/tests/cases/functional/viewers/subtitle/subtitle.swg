@@ -250,6 +250,9 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     Swag.require(view.revealCue(0) and
                  view.track!.cueSourceLine(0) == 7 and
                  view.track!.cueSourceBlock(0) == CueSource)
+    let information = InfoSheet.create(ref host.root)
+    view.describeInformation(information)
+    Swag.require(Utf8.contains(information.text(), "Cue Records Skipped\n1"), information.text())
     let details = view.cueDetails(0)
     Swag.require(Utf8.contains(details, "Cue 1 · 00:00:01,000–00:00:02,500") and
                  Utf8.contains(details, "Reading speed · 14.00 characters/s\nUnicode code points · 21 in 1.500 s, excluding controls.") and
@@ -281,6 +284,9 @@ func subtitleViewerFixturePath()->String => scopeTestFixturePath("srt/sample.srt
     Swag.require(Utf8.contains(frenchDetails, "Vitesse de lecture · 14.00 caractères/s"), frenchDetails)
     let frenchLoss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(frenchLoss, "identifiants") and Utf8.contains(frenchLoss, "a ignoré 1 entrées malformées ou vides"), frenchLoss)
+    let frenchInformation = InfoSheet.create(ref host.root)
+    view.describeInformation(frenchInformation)
+    Swag.require(Utf8.contains(frenchInformation.text(), "Entrées de sous-titres ignorées\n1"), frenchInformation.text())
 }
 
 // Go-to-time reads the time as the lens does, from the start of the track and without an end: it

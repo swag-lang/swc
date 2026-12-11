@@ -169,9 +169,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   command (`--num-cores 0`, 4 vCPU) passed, with that compiler and its predecessor.
   A second Linux Release `swc` hit it the same way after 1239 files; two complete reruns of
   the stage passed.
+  A third Release run of the native stage hit it once; twenty direct reruns of the same
+  command passed. The report now carries the node where the Sema job stopped.
 - Next: run the stage in a loop with the DevMode compiler, which checks more invariants, and
-  have the job report which node and function returned the error, so one failure names its
-  source.
+  reduce the next failure from the node its report names.
 - Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
   reports its origin and a long loop shows no failure.
 

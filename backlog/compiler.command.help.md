@@ -26,18 +26,10 @@ This file owns command help, the first-project path, and discovery and reuse of 
   below `bin/examples` and `bin/reference`, but their discovery depends on the repository tree and
   GitHub. Names alone do not tell a beginner whether an example writes files, opens a window,
   requires assets, imports native libraries, or is the right minimum for one concept.
-- Intent: turn the repository examples into a local catalogue with `list`, `show`, `copy`, `run`, and
-  `test` operations. Each example names its learning goal, difficulty, required modules and host
-  capabilities, source/assets, expected output, runtime bound, and exact verification command.
-- Constraints:
-  - The catalogue supplies all assets each example needs and runs without accessing
-    temporary developer paths or the network.
-  - `copy` creates a user-owned project and refuses collisions; `show` is read-only; `run` makes
-    its execution and output location explicit.
-  - The catalogue begins with small composable examples before games and applications. Every
-    advertised example is built or tested with the matching compiler.
-- Next: turn the repository examples into a local catalogue with list, show, copy, run, and test operations
-  and the stated provenance and limits.
+- Next: expose local `list`, `show`, `copy`, `run`, and `test` operations over an offline example
+  catalogue. Package each example’s assets and declare its learning goal, prerequisites, file and
+  process effects, expected result and verification command. Use the same embedded example as the
+  command input and release test fixture. Keep `show` read-only and `copy` collision-safe.
 - Done when: a user can find, inspect, copy, run, and test one example for scripts, workspaces,
   imports, tests, errors, compile-time execution, core collections, and GUI from the same catalogue. The catalogue gives a useful prerequisite report rather than attempting an impossible
   native or GUI example.

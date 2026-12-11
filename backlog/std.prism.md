@@ -485,7 +485,16 @@ modern engine that the first slice must not prevent; they are not part of that s
   2048x2048 texture of random blocks takes about 16 ms (260 Mtexel/s, one thread), against 17 ms
   to decode it to RGBA8, with table-driven p-bit searches, indices packed as one word, and the
   fused rounding of the release build reproduced exactly so every configuration writes the same
-  blocks. The ETC1S global codebooks are decoded again for each
+  blocks. `DecodeOptions.transcodeTarget` also sends UASTC to ASTC 4x4
+  (`uastc.astc.swg`: the coded endpoints, weights and partition seeds rewritten under each mode's
+  ASTC block mode, subsets that would trip blue contraction swapped, solid blocks as void
+  extents), which decodes to exactly the UASTC texels for every mode and for the FlightHelmet
+  crop, and to ETC2 RGB or RGBA (`uastc.etc2.swg`: ETC1 colors from the encoder's flip,
+  intensity and bias hints, EAC alpha from its table hint), about 28 dB on that crop, 2 dB under a
+  search of every flip and intensity. The 2048x2048 random texture takes about 27 ms to ASTC
+  (153 Mtexel/s), 61 ms to ETC2 RGB and 75 ms to ETC2 RGBA, not yet optimized. `std/pixel` decodes
+  ASTC 4x4 LDR and ETC2 RGB/RGBA (ETC1, T, H, planar and EAC) blocks on the CPU, also read from
+  KTX2 Vulkan formats 147/148, 151/152 and 157/158; BasisLZ still transcodes only to BC7. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -497,11 +506,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7
+  unless another decoder is registered. Missing: ETC1S to ASTC and ETC2, and BC7, ASTC and ETC2
   upload through the device contract.
-- Next: transcode UASTC to ASTC 4x4 and ETC2 for other devices, behind one
-  `transcode(target block format)` entry next to `Uastc.transcodeBc7`, which the ETC1S to BC7
-  path can join. Speed up the meshopt attribute codec with the byte-shuffle group
+- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD, then let ETC1S join the
+  ASTC and ETC2 targets. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
@@ -550,13 +558,53 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.026 — Report the cost of every pass and job
 
-- Evidence: the benchmark measures whole frames from the CPU side, including the read-back of the
-  image, so it cannot tell which part of a frame a change moved.
-- Next: time each GPU pass with timestamp queries and each CPU job of the frame graph, and add the
-  breakdown to the benchmark report and to a debug overlay in Swag Scope.
-- Done when: a benchmark report gives, per scene, the time of each pass and job, and the sum
-  matches the measured frame.
-- Related: std.prism.009, std.prism.018
+- Evidence: `Prism.FrameProfiler` (`src/profile/`, guide `help/02-frame-profiling.md`) measures
+  every frame of a `Prism.Renderer`. CPU jobs are scoped marks (`beginJob`, `beginWait`, `endJob`)
+  that cost one atomic increment, no lock and no allocation, from any worker, with thread, start
+  and end, into a fixed table of 512 per frame. The renderer marks `cull` (and its `cull batch`
+  jobs), `sort`, `deformation upload`, `lights` (`light grid`, `shadow culling`), the wait
+  `frame wait` and `declare passes`; the render graph marks `compile graph`, `record` with one
+  child per pass on the task-graph workers, and `submit`; `Prism.View` marks `extract`, `upload`,
+  `animation` and the wait `readback`. GPU passes are timed by two timestamps the graph writes
+  around each live pass, the first before the barriers that precede it, the second after those
+  that follow it, so the passes of a queue partition its time. Queries live in one pool per
+  frame-ring slot and are read when the slot's submissions are complete, which `FrameRing.begin`
+  guarantees: the profiler never waits, and a frame is published one or two frames later.
+  `VulkanDevice` masks timestamps to `timestampValidBits`, and refuses a timestamp on a queue
+  without them and a reset on the copy queue; devices without timestamps report CPU jobs only.
+  `Prism.FrameStats` gives per pass GPU ms, per job CPU ms, the frame period, the CPU span, the
+  sums of working and waiting frame jobs, the GPU span, the sum of the passes and the critical
+  path (working frame jobs through their longest child, then the GPU time), each with min,
+  median, p95, max and mean over 120 frames (`Prism.TimingStats`). `Renderer.frameStats`,
+  `View.frameStats` (a copy under the view's lock, for a UI) and `View.setProfiling` expose them;
+  `Prism.FrameTrace` writes frames as a Chrome trace for `chrome://tracing` and Perfetto.
+  `prismbench` prints them as a `profile` line, which `run.py` stores per scene in `results.json`
+  and summarizes in the report.
+- Evidence: on the sandbox (lavapipe, 4 shared cores), 640x360: DamagedHelmet passes 7.4 ms depth
+  prepass, 31.7 ms forward, 1.8 ms output; CPU work 0.2 ms per frame (submit 0.12, record 0.05,
+  cull and sort under 0.01), the rest of the frame is the readback wait. Sponza: depth prepass
+  45 ms, forward 96 ms, submit 1.3 ms. In a 10-frame benchmark run, the passes of the last frame
+  add up to 28.17 ms of a 28.30 ms GPU span (Avocado), and its frame period of 30.25 ms is 0.21 ms
+  of work, 29.71 ms of wait and 0.33 ms between marks. Profiling on against off, median frame of
+  40 frames, three alternated runs: DamagedHelmet 46.1, 31.2 and 31.3 ms against 55.6, 32.3 and
+  31.3 ms, Sponza 167, 136 and 144 ms against 145, 139 and 145 ms; the cost is below the noise of
+  the machine.
+- Decision: jobs are scoped marks, not `Core.Threading.TaskGraph` hooks. Task-graph nodes have no
+  names, and several jobs worth measuring (view extraction, readback) are not task-graph jobs; a
+  mark is cheaper than a hook on every node and leaves `std/core` unchanged. When the frame becomes
+  one task graph (std.prism.009), each job body marks itself.
+- Decision: GPU and CPU clocks are not calibrated; a trace places a frame's passes from its
+  submission. Calibrated timestamps (`VK_KHR_calibrated_timestamps`, D3D12
+  `GetClockCalibration`) would place them on the CPU timeline.
+- Next: a panel in Swag Scope's model viewer (lead, app.scope.model) drawing `View.frameStats`:
+  one bar per pass and frame job with its median and p95, frame, CPU, GPU and critical-path
+  medians, and a switch over `View.setProfiling`. Add a `compare` of per-pass times to `run.py`
+  and run the benchmark on a GPU machine. Calibrate timestamps; time copy-queue passes (the copy
+  queue cannot reset queries: reset them from the host instead); add pipeline statistics queries
+  per pass.
+- Done when: a benchmark report on a GPU machine gives, per scene, the time of each pass and job,
+  and Swag Scope shows them live.
+- Related: std.prism.009, std.prism.018, std.prism.029
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
@@ -654,16 +702,40 @@ modern engine that the first slice must not prevent; they are not part of that s
   deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
   million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
   the next ones 0.4 ms and 250 KB of indirect arguments.
+- Decision: blocks are culled on the GPU. Each block keeps, as it is written, the box around the
+  anchors of its records (or the origins of its shapes), how far its records reach on screen in
+  pixels, and the largest scale of its shapes; the shape buffer carries each shape's radius. A
+  compute pass, one dispatch for the frame and one per batch, one invocation per block, writes
+  every indirect argument into a device buffer of the frame slot, with no instance for a block
+  whose grown box lies wholly past one side of the view (each side a half-space of the clip
+  coordinates, moved out by the pixel reach) or behind the clip depth. Blocks placed on the view
+  are never culled. The draws read that buffer, so the CPU writes no argument for the batches: a
+  frame that only draws batches uploads nothing. A device without compute pipelines keeps the
+  CPU-written arguments and draws every block; `Overlay.setCulling(false)` does the same.
+- Progress: step 4, culling. `cull.comp` compiles to SPIR-V for Vulkan 1.2; tests cover the block
+  bounds, the shape radii, the culling pass, its dispatches and the draws reading its output,
+  the bounds in the upload, and the fallback without compute. On Vulkan (lavapipe, under the
+  validation layer), an integration test checks that a sphere centered out of view and a point
+  anchored past an edge still draw, and that the image is the same with culling and without.
+- Progress: step 5, Swag Scope (app.scope.model.004). The model viewer writes the bounds of
+  each placed mesh and of the scene, the vertex normals (at most 65536, one vertex out of every
+  so many) and the wireframe (one registered shape a primitive of a placed mesh) into three
+  retained batches when a scene shows, removes them and releases the shapes when another shows,
+  and shows or hides each batch from its options; an emitter writes `Overlay.stats` in debug
+  text at the bottom left of the view. Tests cover the records, the budget of the normals, the
+  batches replaced and released, and the statistics text; the pictures are not checked on a
+  GPU yet.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
   so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
   the whole shape buffer again; past a few large meshes, append them in place instead. A batch
-  has no transform of its own yet, so geometry that moves as one is written again. Step 4: GPU
-  culling of blocks in a compute pass before the draws, which would also replace the arguments
-  batches write each frame, and icons. Step 5: Swag Scope views (bounds, normals, wireframe) and
-  the stats on screen, in debug text. The per-record write cost and the single-threaded upload
-  copy are the first things to measure again at scale.
+  has no transform of its own yet, so geometry that moves as one is written again. Measure what
+  culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
+  blocks of shapes spread wide. Icons (screen-space images from an atlas) are not done yet.
+  `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
+  after; a visibility argument would close that gap. The per-record write cost and the
+  single-threaded upload copy are the first things to measure again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008
@@ -745,8 +817,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Next: move the forward, background, tone mapping and environment passes from `setUniforms` and
   `setTexture` to push constants and the tables, then remove the name-bound blocks and samplers,
   the old `createBuffer(usage, data)` and `submit(commands)` in their own commits. Stream textures
-  and meshes through `UploadRing` on the transfer queue (std.prism.024). Time passes with the
-  query pools (std.prism.026).
+  and meshes through `UploadRing` on the transfer queue (std.prism.024).
 - Done when: the renderer runs through this contract with push constants and the tables only,
   and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,

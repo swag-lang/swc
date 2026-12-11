@@ -115,10 +115,51 @@ func firstFramePlayers(scene: Prism.Scene)->Array!{Prism.AnimationPlayer}
     return result
 }
 
+// Returns the cost of the recent frames of `stats` as one line of JSON: the frame, CPU, GPU and
+// critical path times, then each GPU pass and each CPU job by name, as their median and 95th
+// percentile in milliseconds, and the totals of the last frame measured.
+//
+// A job that belongs to another is named `parent/job`. Passes or jobs of one name in a frame,
+// such as the shadow views or the culling batches, count as one, their sum.
+func profileJson(stats: Prism.FrameStats)->String
+{
+    func timing(recent: Prism.TimingStats)->String => Format.toString("{\"median\":%{f4},\"p95\":%{f4}}", recent.median, recent.p95)
+
+    var result = Format.toString("{\"gpu_timed\":%,\"frame\":%,\"cpu\":%,\"gpu\":%,\"critical_path\":%,",
+                                 stats.gpuTimed ? "true" : "false", timing(stats.recentFrame), timing(stats.recentCpu),
+                                 timing(stats.recentGpu), timing(stats.recentCriticalPath))
+    result += Format.toString("\"last\":{\"frame_ms\":%{f4},\"cpu_ms\":%{f4},\"jobs_ms\":%{f4},\"wait_ms\":%{f4},\"gpu_ms\":%{f4},\"passes_ms\":%{f4}},",
+                              stats.frameMs, stats.cpuMs, stats.jobsMs, stats.waitMs, stats.gpuMs, stats.passesMs)
+
+    var names: Array!{String}
+    result += "\"passes\":{"
+    for pass in stats.passes where not names.contains(String.from(pass.name))
+    {
+        result += Format.toString("%\"%\":%", names.isEmpty() ? "" : ",", pass.name, timing(pass.recent))
+        names.add(String.from(pass.name))
+    }
+
+    names.clear()
+    result += "},\"jobs\":{"
+    for job in stats.jobs
+    {
+        let name = job.parent ? Format.toString("%/%", stats.jobs[job.parent - 1].name, job.name) : String.from(job.name)
+        if not names.contains(name)
+        {
+            result += Format.toString("%\"%\":%", names.isEmpty() ? "" : ",", name, timing(job.recent))
+            names.add(name)
+        }
+    }
+
+    result += "}}"
+    return result
+}
+
 // Measures one scene: import, environment bake, first frame, then steady frames, and saves the
 // last frame.
 //
-// Prints one line: `ok` followed by `key=value` pairs, or `error <stage> <message>`.
+// Prints a line `profile` followed by [[profileJson]], then one line: `ok` followed by
+// `key=value` pairs, or `error <stage> <message>`.
 func measureScene(path, output: string, width, height, frames: u32, options: Options, stage: *string) fail
 {
     var watch: Time.Stopwatch
@@ -196,6 +237,9 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "save"
     try image.save(output)
+
+    // The profile covers the measured frames, before the matte adds one.
+    Console.println("profile ", profileJson(view.frameStats()))
 
     // A frame over white beside a frame over black gives the coverage of every pixel, as the
     // background shows through it: transmissive surfaces show the background they refract.

@@ -131,3 +131,72 @@ func outOfView()->Scene
     let hidden = (expect gpu.readTarget(target)).pixelColor(lineX, lineY)
     Swag.require(hidden.b == 0, "a hidden batch is drawn")
 }
+
+// Culling keeps what reaches into the view from outside it: a sphere whose center is out of
+// view, and a point whose anchor is past the left edge but whose size reaches in; the image is
+// the same with culling and without.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+
+    var scene    = outOfView()
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.toneMapper = .Clamp
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: DebugSize, height: DebugSize})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.distance    = 8
+    camera.sceneRadius = 10
+
+    let overlay = Memory.new!{DebugDraw.Overlay}()
+    let drawn: IRenderOverlay = overlay
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    // Where a point of the plane Z = 0 lands, in pixels: linear along X on a row.
+    let viewProjection = camera.viewMatrix().multiplied(camera.projectionMatrix(1))
+    func column(viewProjection: Matrix4x4, x: f32)->f32 => (viewProjection.transformPoint({x, -1, 0}).x + 1) * 0.5 * cast(f32, DebugSize)
+    let origin = column(viewProjection, 0)
+    let unit   = column(viewProjection, 1) - origin
+    let left   = (-6 - origin) / unit
+    Swag.require(column(viewProjection, 20) > cast(f32, DebugSize) + 4, "the sphere's center is in view")
+
+    let frame  = overlay.begin()
+    var writer = frame.writer()
+    writer.sphere({20, 1.5, 0}, 19, {1, 0, 1, 1}, .Solid)
+    writer.point({left, -1, 0}, {0, 1, 1, 1}, 24)
+    overlay.publish()
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let culled = expect gpu.readTarget(target)
+    let (sphereX, sphereY) = pixelOf(camera, {1.5, 1.5, 0})
+    let sphere = culled.pixelColor(sphereX, sphereY)
+    Swag.require(sphere.r > 60 and sphere.b > 60 and sphere.g < 8, "a sphere reaching into the view is culled")
+    let (_, pointY) = pixelOf(camera, {0, -1, 0})
+    let point       = culled.pixelColor(2, pointY)
+    Swag.require(point.g > 60 and point.b > 60 and point.r < 8, "a point reaching into the view is culled")
+
+    overlay.setCulling(false)
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let full = expect gpu.readTarget(target)
+    for y in DebugSize
+    {
+        for x in DebugSize
+        {
+            let a = culled.pixelColor(cast(s32, x), cast(s32, y))
+            let b = full.pixelColor(cast(s32, x), cast(s32, y))
+            Swag.require(a.r == b.r and a.g == b.g and a.b == b.b, "culling changes the image")
+        }
+    }
+}

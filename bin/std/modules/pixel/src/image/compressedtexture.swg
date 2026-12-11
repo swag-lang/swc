@@ -5,12 +5,15 @@ using Core, Core.Errors
 // GPU block format preserved by a compressed texture source.
 public enum CompressedTextureFormat
 {
-    BC1     // Four-by-four DXT1 blocks with optional one-bit alpha.
-    BC2     // Four-by-four DXT3 blocks with explicit alpha.
-    BC3     // Four-by-four DXT5 blocks with interpolated alpha.
-    BC4     // Four-by-four unsigned single-channel blocks.
-    BC5     // Four-by-four unsigned two-channel blocks.
-    BC7     // Four-by-four mode-coded RGBA blocks.
+    BC1          // Four-by-four DXT1 blocks with optional one-bit alpha.
+    BC2          // Four-by-four DXT3 blocks with explicit alpha.
+    BC3          // Four-by-four DXT5 blocks with interpolated alpha.
+    BC4          // Four-by-four unsigned single-channel blocks.
+    BC5          // Four-by-four unsigned two-channel blocks.
+    BC7          // Four-by-four mode-coded RGBA blocks.
+    ASTC4x4      // Four-by-four 16-byte ASTC LDR blocks.
+    ETC2RGB      // Four-by-four 8-byte ETC2 RGB blocks, which include ETC1 blocks.
+    ETC2RGBA     // Four-by-four 16-byte blocks: an 8-byte EAC alpha block, then an 8-byte ETC2 RGB block.
 }
 
 // Owns one validated compressed texture subresource extracted from a container.
@@ -22,7 +25,7 @@ public struct CompressedTextureSource
 {
     public readonly
     {
-        format:     CompressedTextureFormat = .BC3     // Block encoding used by the owned payload; BC4, BC5, and BC7 decode to grayscale, RG color, and RGBA.
+        format:     CompressedTextureFormat = .BC3     // Block encoding used by the owned payload; BC4 and BC5 decode to grayscale and RG color, the other formats to RGBA.
         width:      s32           // Subresource width in texels.
         height:     s32           // Subresource height in texels.
         level:      u32           // Zero-based mip level in the source container.
@@ -38,7 +41,17 @@ public struct CompressedTextureSource
     internal sourceTopDown: bool
 }
 
-// Number of bytes in a supported BC image with positive texel dimensions.
+// Number of bytes in one four-by-four block of `format`.
+private func compressedBlockSize(format: CompressedTextureFormat)->u64
+{
+    switch #complete format
+    {
+    case .BC1, .BC4, .ETC2RGB:                       return 8
+    case .BC2, .BC3, .BC5, .BC7, .ASTC4x4, .ETC2RGBA: return 16
+    }
+}
+
+// Number of bytes in a supported block-compressed image with positive texel dimensions.
 internal func compressedBlockByteCount(format: CompressedTextureFormat, width, height: s32)->u64 fail
 {
     if width <= 0 or height <= 0
@@ -48,8 +61,7 @@ internal func compressedBlockByteCount(format: CompressedTextureFormat, width, h
 
     let columns = (cast(u64, width) + 3) / 4
     let rows    = (cast(u64, height) + 3) / 4
-    let bytes   = format == .BC1 or format == .BC4 ? 8_u64 : 16_u64
-    return columns * rows * bytes
+    return columns * rows * compressedBlockSize(format)
 }
 
 private func flipBcColorRows(block: [*] u8)
@@ -81,7 +93,7 @@ private func flipBcChannelRows(block: [*] u8)
     }
 }
 
-// Maximum supported payload size for an image with these dimensions; BC2/BC3/BC5 use 16 bytes per block.
+// Maximum supported payload size for an image with these dimensions; BC2/BC3/BC5/BC7, ASTC, and ETC2 RGBA use 16 bytes per block.
 internal func compressedTextureMaxByteCount(width, height: s32)->u64 fail
 {
     return try compressedBlockByteCount(.BC3, width, height)
@@ -89,7 +101,7 @@ internal func compressedTextureMaxByteCount(width, height: s32)->u64 fail
 
 impl CompressedTextureSource
 {
-    // Returns a read-only view of the owned BC1, BC2, BC3, BC4, BC5, or BC7 block payload.
+    // Returns a read-only view of the owned block payload in [[Pixel.CompressedTextureSource.format]].
     //
     // The view remains valid while this source stays alive and unchanged.
     mtd const data()->[..] const u8 => .blocks.toSlice()
@@ -117,12 +129,15 @@ impl CompressedTextureSource
         .blocks.add(data)
 
         // The CPU decoder returns bottom-up pixels. Convert complete block rows so direct GPU
-        // upload has the same orientation; partial final block rows require CPU decoding.
-        if sourceTopDown and .height % 4 == 0 and .format != .BC7
+        // upload has the same orientation; partial final block rows require CPU decoding. BC7,
+        // ASTC, and ETC2 blocks cannot reverse their rows in place, so they keep the source
+        // orientation for the CPU decoder.
+        let flippable = .format != .BC7 and .format != .ASTC4x4 and .format != .ETC2RGB and .format != .ETC2RGBA
+        if sourceTopDown and .height % 4 == 0 and flippable
         {
             let columns   = (cast(u64, .width) + 3) / 4
             let rows      = cast(u64, .height) / 4
-            let blockSize = .format == .BC1 or .format == .BC4 ? 8_u64 : 16_u64
+            let blockSize = compressedBlockSize(.format)
             let bytes     = .blocks.storage()
             for row in 0 until rows / 2
             {
@@ -193,11 +208,15 @@ impl CompressedTextureSource
         }
     }
 
-    // Decodes the owned BC1, BC2, BC3, BC4, BC5, or BC7 blocks into an RGBA8 image.
+    // Decodes the owned blocks into an RGBA8 image.
     //
     // BC4 replicates its unsigned red-channel samples to RGB and sets alpha to 255.
     // BC5 preserves unsigned red and green samples, sets blue to 0, and sets alpha to 255.
     // BC7 decodes its mode-coded color and alpha samples to RGBA.
+    // ASTC4x4 decodes LDR blocks as the LDR profile defines for UNORM8 output, ignoring an sRGB
+    // label. Illegal blocks, HDR endpoint modes, and HDR void-extent blocks decode to opaque magenta.
+    // ETC2RGB decodes the ETC1, T, H, and planar modes with alpha 255. ETC2RGBA adds the
+    // samples of its EAC alpha block.
     mtd const decode()->Image fail
     {
         var image: #returntype
@@ -206,12 +225,15 @@ impl CompressedTextureSource
         var format: TextureBlocks.Format
         switch #complete .format
         {
-        case .BC1: format = .BC1
-        case .BC2: format = .BC2
-        case .BC3: format = .BC3
-        case .BC4: format = .BC4
-        case .BC5: format = .BC5
-        case .BC7: format = .BC7
+        case .BC1:      format = .BC1
+        case .BC2:      format = .BC2
+        case .BC3:      format = .BC3
+        case .BC4:      format = .BC4
+        case .BC5:      format = .BC5
+        case .BC7:      format = .BC7
+        case .ASTC4x4:  format = .ASTC4x4
+        case .ETC2RGB:  format = .ETC2RGB
+        case .ETC2RGBA: format = .ETC2RGBA
         }
 
         try TextureBlocks.decode(ref image, .blocks.toSlice(), format, .sourceTopDown)
@@ -231,7 +253,8 @@ impl CompressedTextureSource
     // Creates a renderer-owned texture, uploading BC1, BC2, or BC3 directly when the backend supports it.
     //
     // Backends without the optional compressed-texture capability decode the blocks to an image
-    // and use [[Pixel.IRenderer.addImage]]. BC4/BC5/BC7, sRGB-labelled, premultiplied, top-down, and
+    // and use [[Pixel.IRenderer.addImage]]. ASTC and ETC2 sources always use that fallback.
+    // BC4/BC5/BC7, sRGB-labelled, premultiplied, top-down, and
     // opaque RGB BC1 sources also use that fallback to preserve the current [[Pixel.Texture]] sampling
     // and alpha contract. The returned texture belongs to `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail

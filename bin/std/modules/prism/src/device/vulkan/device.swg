@@ -445,8 +445,9 @@ internal impl VulkanDevice
         {
             .queues.add(VulkanQueue{family: queueInfos[index].queueFamilyIndex})
             let queue = .queues.backPtr()
-            queue.graphics       = index == 0
-            queue.timestampValid = families[queue.family].timestampValidBits != 0
+            let validBits = families[queue.family].timestampValidBits
+            queue.graphics      = index == 0
+            queue.timestampMask = validBits >= 64 ? Swag.U64.Max : (1_u64 << validBits) - 1
             .vkd.vkGetDeviceQueue(.device, queue.family, 0, ref queue.queue)
 
             var timelineInfo = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
@@ -552,7 +553,7 @@ internal impl VulkanDevice
             .compute              = true
             .storageBuffers       = true
             .indirect             = true
-            .timestamps           = me.queues[0].timestampValid and me.limits.timestampComputeAndGraphics
+            .timestamps           = me.queues[0].timestampMask != 0
             .deviceAddress        = me.deviceAddress
             .asyncCompute         = me.kindQueue[1] != 0
             .transferQueue        = me.kindQueue[2] != 0

@@ -214,7 +214,8 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
 // The overlay draws each block of shapes as one draw of its shape, an instance a shape: faces
 // first, then edges. A registered mesh joins the shape buffer, read as storage by the pass, and
-// the buffer it replaces is destroyed once no frame in flight reads it.
+// the buffer it replaces is destroyed once no frame in flight reads it. Culling is off, so the
+// upload holds the arguments.
 #test
 {
     var scene:     Scene
@@ -247,6 +248,8 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
         drawn.release(gpu)
         Memory.delete(overlay)
     }
+
+    overlay.setCulling(false)
 
     let quad:  [4] Vector3 = [{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}]
     let faces: [6] u32     = [0, 1, 2, 0, 2, 3]

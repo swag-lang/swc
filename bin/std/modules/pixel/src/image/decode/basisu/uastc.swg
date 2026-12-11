@@ -260,6 +260,7 @@ struct Unpacked
     planeSelector: u32             // Component with its own weights in a dual-plane mode, or 4.
     color:         u32             // RGBA8 color of a solid block.
     endpoints:     [24] u8         // Low and high value of each component, component by component, subset by subset.
+    codes:         [24] u8         // The same endpoints as coded, before unquantization.
     weights:       [32] u8         // One weight per texel, two interleaved planes in a dual-plane mode.
     packedWeights: [2] u64         // The same weights at the mode's precision each, the first one lowest.
     subsetOf:      [*] const u8    // Subset of each texel.
@@ -397,6 +398,7 @@ func unpackPacked(block: [*] const u8)->Unpacked
     for i in valueCount
     {
         let value = ((plain >> (i * plainBits)) & plainMask) | (((digits >> (i * 3)) & 7) << plainBits)
+        result.codes[i]     = cast(u8, value)
         result.endpoints[i] = unquantized[value]
     }
 

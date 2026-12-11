@@ -17,3 +17,27 @@ ui_Degrees        %°
 ui_Animation      Animation
 ui_Clip           Séquence
 ui_ClipNumber     Séquence %
+ui_Bounds         Boîtes englobantes
+ui_Normals        Normales
+ui_Wireframe      Fil de fer
+ui_Statistics     Statistiques
+cmd_ShowBounds    Afficher les boîtes englobantes
+cmd_HideBounds    Masquer les boîtes englobantes
+cmd_ShowNormals   Afficher les normales
+cmd_HideNormals   Masquer les normales
+cmd_ShowWireframe Afficher le fil de fer
+cmd_HideWireframe Masquer le fil de fer
+cmd_ShowStatistics Afficher les statistiques de débogage
+cmd_HideStatistics Masquer les statistiques de débogage
+ui_Play           Lecture
+ui_Light          Lumière
+ui_Inspection     Inspection
+cmd_ShowEnvironmentBackground Afficher l'environnement en fond
+cmd_HideEnvironmentBackground Masquer l'environnement en fond
+cmd_IncreaseExposure Augmenter l'exposition
+cmd_DecreaseExposure Diminuer l'exposition
+cmd_TurnEnvironmentLeft Tourner l'environnement vers la gauche
+cmd_TurnEnvironmentRight Tourner l'environnement vers la droite
+ui_FrameRate      Images par seconde
+cmd_ShowFrameRate Afficher les images par seconde
+cmd_HideFrameRate Masquer les images par seconde

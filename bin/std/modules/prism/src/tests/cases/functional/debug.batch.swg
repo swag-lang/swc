@@ -32,7 +32,7 @@ using Core, Core.Math
                  retained.stats.wires == 1 and
                  retained.stats.solids == 1 and
                  retained.stats.blocks == 5)
-    Swag.require(retained.blockCount() == 5 and retained.data.count == 5 * (DebugDraw.UploadSlot.BlockBytes + 16))
+    Swag.require(retained.blockCount() == 5 and retained.data.count == DebugDraw.RetainedBatch.byteCount(5))
 
     // Lines first, then the point, the wire sphere and the solid one, as their groups order them.
     let groups = retained.layout.groups
@@ -55,7 +55,7 @@ using Core, Core.Math
 
 // A batch uploads once to a buffer of its own, and draws every frame after the frame's records,
 // with its own indirect arguments, until hidden or removed; a removed batch's buffer outlives
-// the frames in flight.
+// the frames in flight. Without culling, the upload holds the arguments.
 #test
 {
     var scene:     Scene
@@ -88,6 +88,8 @@ using Core, Core.Math
         drawn.release(gpu)
         Memory.delete(overlay)
     }
+
+    overlay.setCulling(false)
 
     // Batch lines: two blocks. Batch boxes: one block of solid boxes.
     var built: DebugDraw.Frame

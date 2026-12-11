@@ -821,7 +821,7 @@ internal impl HtmlView
 
         let previous  = .horizontalPagination ? .readingPosition() : HtmlReadingPosition{}
         let sourceTop = .horizontalPagination and not .layout.pages.isEmpty() ? .layout.pages[.pageIndex].top : .scroll.scrollPosition().y
-        .layout.layout(layoutViewport.x, layoutViewport.y)
+        .layout.layout(layoutViewport.x, layoutViewport.y, anchorFixed: not .embedded and not .hasFixedViewport)
 
         if .hasFixedViewport
         {
@@ -1462,6 +1462,11 @@ internal impl HtmlView
         if box == HtmlNoNode
         {
             return false
+        }
+
+        if .layout.isViewportFixed(box)
+        {
+            return true
         }
 
         // Find the line a run or an inline fragment belongs to, rather than using the start of

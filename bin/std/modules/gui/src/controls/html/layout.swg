@@ -122,6 +122,24 @@ impl HtmlLayout
 
     mtd const inlineText(item: *const HtmlInlineItem)->string => .textPool.toString()[item.textStart until item.textStart + item.textCount]
 
+    // Reports whether a box is drawn in the coordinates of a viewport-fixed ancestor.
+    mtd const isViewportFixed(box: u32)->bool
+    {
+        var walk = box
+        while walk != HtmlNoNode
+        {
+            let target = .constBox(walk)
+            if target.viewportFixed
+            {
+                return true
+            }
+
+            walk = target.parent
+        }
+
+        return false
+    }
+
     // Breaks ordinary flow at laid-out line boundaries; complex or oversized content stays in flow.
     mtd paginate(pageWidth, pageHeight: f32)->bool
     {
@@ -1695,7 +1713,7 @@ impl HtmlLayout
 impl HtmlLayout
 {
     // Lays the whole document out inside a viewport.
-    mtd layout(width, height: f32)
+    mtd layout(width, height: f32, anchorFixed = false)
     {
         if .root == HtmlNoNode
         {
@@ -1742,36 +1760,46 @@ impl HtmlLayout
         // Everything that left the flow is placed here, against boxes whose rectangles are final.
         .placeOutOfFlow()
 
-        let paintBounds = .computePaintBounds(.root)
+        let paintBounds = .computePaintBounds(.root, anchorFixed)
         .documentWidth  = Math.max(.viewport.x, Math.ceil(paintBounds.right()))
         .documentHeight = Math.max(contentHeight, paintBounds.bottom())
     }
 
     // Records the complete visible extent of every subtree. A parent with visible overflow can
     // leave the viewport before a tall image or positioned descendant that escapes it does.
-    private mtd computePaintBounds(box: u32)->Math.Rectangle
+    private mtd computePaintBounds(box: u32, anchorFixed: bool)->Math.Rectangle
     {
-        var result  = .boxes[box].rect
-        let style   = ref .styles[.boxes[box].style]
+        let target  = ref .boxes[box]
+        var result  = target.rect
+        let style   = ref .styles[target.style]
         let expands = style.overflowX == .Visible and style.overflowY == .Visible
 
-        let children = .boxes[box].children
-        for child in children
+        target.viewportFixed      = anchorFixed and style.position == .Fixed
+        target.hasFixedDescendant = false
+
+        // A fixed box can reset the coordinates through unclipped ancestors. Escaping an
+        // ancestor's clip needs a separate painting pass and is kept outside this path.
+        let anchorChildren = anchorFixed and expands
+        for child in target.children
         {
-            let childBounds = .computePaintBounds(child)
-            if expands
+            let childBounds = .computePaintBounds(child, anchorChildren)
+            let placed      = ref .boxes[child]
+            target.hasFixedDescendant = target.hasFixedDescendant or placed.viewportFixed or placed.hasFixedDescendant
+            if expands and not placed.viewportFixed
             {
                 result.combine(childBounds)
             }
         }
 
         var inlineRight = result.right()
-        for ref item in .boxes[box].items
+        for ref item in target.items
         {
             if item.box != HtmlNoNode
             {
-                let childBounds = .computePaintBounds(item.box)
-                if expands
+                let childBounds = .computePaintBounds(item.box, anchorChildren)
+                let placed      = ref .boxes[item.box]
+                target.hasFixedDescendant = target.hasFixedDescendant or placed.viewportFixed or placed.hasFixedDescendant
+                if expands and not placed.viewportFixed
                 {
                     result.combine(childBounds)
                 }

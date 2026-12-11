@@ -107,6 +107,11 @@ struct HtmlBox
     // Complete subtree extent used to prune painting without losing visible overflow.
     paintBounds: Math.Rectangle
 
+    // Viewport-fixed boxes keep their existing paint order. Their ancestors cannot use only
+    // the bounds of the scrolling contents to discard the branch.
+    viewportFixed:      bool
+    hasFixedDescendant: bool
+
     // A list item draws its own marker, which sits outside the content box.
     marker:      String
     markerKind:  HtmlMarkerKind

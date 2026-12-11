@@ -162,6 +162,17 @@ impl HtmlPainter
         return Math.clamp(wanted, 0, Math.max(limit - target.rect.bottom(), 0))
     }
 
+    // Fixed content shares viewport coordinates across painting and hit testing.
+    private mtd const boxOffset(box: u32, parentOffset: Math.Point)->Math.Point
+    {
+        if .layout.constBox(box).viewportFixed
+        {
+            return {}
+        }
+
+        return Math.Point{parentOffset.x, parentOffset.y + .stickyOffset(box, parentOffset)}
+    }
+
     // Returns the stacking level a child contributes to its parent's paint order. CSS ignores
     // `z-index` on statically positioned boxes, so they stay in the ordinary level-zero flow.
     private mtd const stackingLevel(box: u32)->s32
@@ -1093,7 +1104,7 @@ impl HtmlPainter
         }
 
         var found: bool
-        for box in .layout.boxes
+        for box, boxIndex in .layout.boxes
         {
             for item in box.items where item.visible and
                                         item.node == .searchNode and
@@ -1112,9 +1123,11 @@ impl HtmlPainter
                     continue
                 }
 
+                let fixed     = .layout.isViewportFixed(cast(u32, boxIndex))
+                let pan       = fixed ? Math.Point{} : Math.Point{.offsetX, -.scrollY}
                 let padTop    = item.ascent * 0.28
                 let padBottom = item.descent * 0.4
-                let rect      = Math.Rectangle{span.left + .offsetX, item.y - .scrollY - padTop, span.width,
+                let rect      = Math.Rectangle{span.left + pan.x, item.y + pan.y - padTop, span.width,
                                                item.ascent + item.descent + padTop + padBottom}
                 if not found
                 {
@@ -1384,8 +1397,7 @@ impl HtmlPainter
             return
         }
 
-        var offset = parentOffset
-        offset.y += .stickyOffset(box, parentOffset)
+        let offset = .boxOffset(box, parentOffset)
 
         var rect   = .layout.constBox(box).rect
         var bounds = .layout.constBox(box).paintBounds
@@ -1400,7 +1412,7 @@ impl HtmlPainter
 
         // Visible overflow can outlive the parent's own rectangle, so prune by the complete
         // subtree extent rather than clipping an image or positioned descendant too early.
-        if not bounds.intersects(.visible)
+        if not bounds.intersects(.visible) and not .layout.constBox(box).hasFixedDescendant
         {
             return
         }
@@ -1693,14 +1705,13 @@ impl HtmlPainter
             return {}
         }
 
-        var offset = parentOffset
-        offset.y += .stickyOffset(box, parentOffset)
+        let offset = .boxOffset(box, parentOffset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)
         if not rect.contains(point)
         {
-            return {}
+            return .layout.constBox(box).hasFixedDescendant ? .scrollBarAtChildren(box, point, offset) : HtmlRegionScrollBar{}
         }
 
         // A region paints its own bar after its contents, so that bar also wins hit testing over
@@ -1819,14 +1830,13 @@ impl HtmlPainter
             return HtmlNoNode
         }
 
-        var offset = parentOffset
-        offset.y += .stickyOffset(box, parentOffset)
+        let offset = .boxOffset(box, parentOffset)
 
         var rect   = .layout.constBox(box).rect
         var bounds = .layout.constBox(box).paintBounds
         rect.offset(offset.x, offset.y)
         bounds.offset(offset.x, offset.y)
-        if not bounds.contains(point)
+        if not bounds.contains(point) and not .layout.constBox(box).hasFixedDescendant
         {
             return HtmlNoNode
         }
@@ -2009,14 +2019,13 @@ impl HtmlPainter
 
     private mtd const scrollableAtBox(box: u32, point: Math.Point, parentOffset: Math.Point)->u32
     {
-        var offset = parentOffset
-        offset.y += .stickyOffset(box, parentOffset)
+        let offset = .boxOffset(box, parentOffset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)
         if not rect.contains(point)
         {
-            return HtmlNoNode
+            return .layout.constBox(box).hasFixedDescendant ? .scrollableAtChildren(box, point, offset) : HtmlNoNode
         }
 
         var inner = offset
@@ -2070,8 +2079,7 @@ impl HtmlPainter
             return
         }
 
-        var offset = parentOffset
-        offset.y += .stickyOffset(box, parentOffset)
+        let offset = .boxOffset(box, parentOffset)
 
         var rect = .layout.constBox(box).rect
         rect.offset(offset.x, offset.y)

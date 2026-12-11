@@ -44,8 +44,8 @@ impl ShaderKey
         var features = material.features()
         if features & .Unlit
         {
-            // An unlit surface reads its base color alone.
-            features = .Unlit
+            // An unlit surface reads its base color alone, through its texture transform.
+            features &= .Unlit | .TextureTransform
         }
 
         var result = cast(u64, textureMask) & ((1_u64 << TextureMaskBits) - 1)

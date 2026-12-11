@@ -425,3 +425,146 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(mapper == cast(u32, ToneMapper.Aces))
     Swag.require(device.targetDescs[output.commands[0].target.id - 1].format == .Rgba8)
 }
+
+// Opaque and masked surfaces lay depth in the prepass and shade at equal depth without writing
+// it; masked ones resolve coverage from alpha in the prepass, with alpha to coverage when the
+// scene color is multisampled. Blended surfaces shade after them in a pass of their own.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{alphaMode: .Mask})
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    place(ref scene, triangle(2))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    // Prepass, forward, transparent, and output.
+    let passes = device.framePasses()
+    Swag.require(passes.count == 4)
+
+    let depth = drawsOf(passes[0])
+    Swag.require(depth.count == 2)
+    let laid   = device.pipeline(depth[0].pipeline)
+    let masked = device.pipeline(depth[1].pipeline)
+    Swag.require(laid.depthCompare == .Less and laid.depthWrite and not laid.colorWrite and not laid.alphaToCoverage)
+    Swag.require(masked.depthCompare == .Less and masked.depthWrite and not masked.colorWrite and masked.alphaToCoverage)
+    Swag.require(masked.fragment.contains("#define ALPHA_MASK\n"))
+
+    let shaded = drawsOf(passes[1])
+    Swag.require(shaded.count == 2)
+    for draw in shaded
+    {
+        let pipeline = device.pipeline(draw.pipeline)
+        Swag.require(pipeline.depthCompare == .Equal and not pipeline.depthWrite and pipeline.colorWrite and pipeline.blend == .Opaque)
+    }
+
+    let blended = drawsOf(passes[2])
+    Swag.require(blended.count == 1)
+    let over = device.pipeline(blended[0].pipeline)
+    Swag.require(over.blend == .Alpha and over.depthTest and not over.depthWrite)
+    Swag.require(over.fragment.contains("#define ALPHA_BLEND\n"))
+
+    // Without multisampling, a mask discards below the cutoff instead.
+    renderer.settings.samples = 1
+    render(ref device, ref renderer, ref scene)
+    let single = drawsOf(device.framePasses()[0])
+    Swag.require(single.count == 2 and not device.pipeline(single[1].pipeline).alphaToCoverage)
+}
+
+// Blended surfaces draw from the farthest to the nearest.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{alphaMode: .Blend})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(0))
+    scene.nodes[0].translation = {0, 0, 1}
+    scene.nodes[1].translation = {0, 0, -1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let eye          = camera.position()
+    let firstFarther = (eye - Vector3{0, 0, 1}).length() > (eye - Vector3{0, 0, -1}).length()
+
+    let draws = drawsOf(device.framePasses()[2])
+    Swag.require(draws.count == 2)
+    Swag.require((draws[0].vertices < draws[1].vertices) == firstFarther)
+}
+
+// A transmissive surface reads the opaque scene behind it: a copy pass fills a mip-chained
+// texture from the scene color after the opaque passes, and the transparent pass binds it.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{})
+    scene.materials.add(Material{metallic: 0, transmission: 1})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    scene.nodes[0].translation = {0, 0, -1}
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    // Prepass, forward, copy, transparent, and output.
+    let passes = device.framePasses()
+    Swag.require(passes.count == 5)
+    Swag.require(drawsOf(passes[0]).count == 1 and drawsOf(passes[1]).count == 1)
+
+    let copy = passes[2].commands
+    Swag.require(copy[0].kind == .BeginTexturePass and copy.back().kind == .GenerateMipmaps)
+    Swag.require(device.texture(copy[0].texture.id).mipmaps)
+
+    var bound = false
+    for command in passes[3].commands where command.kind == .SetTexture and command.texture.id == copy[0].texture.id
+    {
+        bound = true
+    }
+
+    let refracted = drawsOf(passes[3])
+    Swag.require(bound and refracted.count == 1)
+    Swag.require(device.pipeline(refracted[0].pipeline).fragment.contains("#define MATERIAL_TRANSMISSION\n"))
+
+    // Without a transmissive surface, no copy is made.
+    scene.materials[1].transmission = 0
+    render(ref device, ref renderer, ref scene)
+    Swag.require(device.framePasses().count == 3)
+}
+
+// Pipelines compile once per shader key: materials that differ only in their factors share one,
+// a layer the shader evaluates gets its own, and later frames compile nothing.
+#test
+{
+    var scene: Scene
+    scene.materials.add(Material{baseColor: {1, 0, 0, 1}, roughness: 0.2})
+    scene.materials.add(Material{baseColor: {0, 1, 0, 1}, roughness: 0.8})
+    scene.materials.add(Material{clearcoat: {factor: 1}})
+    place(ref scene, triangle(0))
+    place(ref scene, triangle(1))
+    place(ref scene, triangle(2))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+    let created = device.liveCount()
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 3)
+    let plain  = device.pipeline(draws[0].pipeline)
+    let coated = device.pipeline(draws[2].pipeline)
+    Swag.require(draws[1].pipeline == plain.id and coated.id != plain.id)
+    Swag.require(coated.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
+    Swag.require(not plain.fragment.contains("#define MATERIAL_CLEARCOAT\n"))
+
+    render(ref device, ref renderer, ref scene)
+    Swag.require(device.liveCount() == created)
+}

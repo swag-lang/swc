@@ -131,6 +131,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: reconstructing value groups from SSA phi nodes and read-modify-write operations
   lengthened live ranges and increased frame traffic in floating-point code. Splitting a reused
   register at a specific store-to-load use enabled forwarding with a smaller change to liveness.
+- Evidence: a matching straight-line store and reload now gate the existing SSA lookup.
+  A one-worker Release Core build drops from 9,938 to 29 SSA builds attributed to this pass
+  and from 788 to 72 ms in the pass. The optimizer suite retains its one rewrite and four
+  floating-point kernels emit identical machine code.
 - Next: attribute the extra floating interference and improve residency before expanding
   eligibility beyond a concrete store-to-load forwarding opportunity. Recheck deblocking
   and another floating-point consumer under any broader rule, including instruction counts

@@ -850,13 +850,39 @@ private func htmlStripCssComments(source: string)->String
 impl HtmlStyleSheet
 {
     // Appends a stylesheet's rules under its optional media condition.
-    mtd parse(source: string, mediaQuery: string = "")
+    mtd parse(source: string, mediaQuery: string = "", origin: HtmlStyleSource = {})
+    {
+        .parseSource(source, mediaQuery, HtmlNoNode, origin)
+    }
+
+    // Reads a linked or imported sheet in place, before following rules enter the cascade.
+    mtd appendStyleResource(location, query: string, origin: HtmlStyleSource, parent = HtmlNoNode)
+    {
+        let attached = origin.files
+        if not attached
+        {
+            return
+        }
+
+        let files: *HtmlStyleFiles = attached
+        let resource = files.read(location, origin.directory, origin.root)
+        if resource.text.isEmpty()
+        {
+            return
+        }
+
+        files.active.add(resource.version)
+        defer discard files.active.popBack()
+        .parseSource(resource.text.toString(), query, parent, HtmlStyleSource{files, resource.directory.toString(), origin.root})
+    }
+
+    private mtd parseSource(source, mediaQuery: string, parent: u32, origin: HtmlStyleSource)
     {
         .parseCount += 1
         let stripped = htmlStripCssComments(source)
         let query    = Latin1.trim(mediaQuery)
-        let media    = query.count ? .addMediaCondition(query, HtmlNoNode) : HtmlNoNode
-        .parseRules(stripped.toString(), media, topLevel: true)
+        let media    = query.count ? .addMediaCondition(query, parent) : parent
+        .parseRules(stripped.toString(), media, topLevel: true, origin: origin)
     }
 
     private mtd addMediaCondition(query: string, parent: u32)->u32
@@ -866,9 +892,10 @@ impl HtmlStyleSheet
         return index
     }
 
-    private mtd parseRules(source: string, media: u32, topLevel = false)
+    private mtd parseRules(source: string, media: u32, topLevel = false, origin: HtmlStyleSource = {})
     {
         var index = 0_u64
+        var importsAllowed = topLevel
         while index < source.count
         {
             while index < source.count and Latin1.isSpace(source[index])
@@ -896,12 +923,13 @@ impl HtmlStyleSheet
 
             if source[index] == '@'
             {
-                index = .parseAtRule(source, index, media)
+                index = .parseAtRule(source, index, media, origin, ref importsAllowed)
                 continue
             }
 
-            let brace = HtmlStyleSheet.findBlockStart(source, index)
-            if brace == Swag.U64.Max
+            importsAllowed = false
+            let brace = HtmlStyleSheet.findRuleDelimiter(source, index)
+            if brace == Swag.U64.Max or source[brace] != '{'
             {
                 return
             }
@@ -913,8 +941,8 @@ impl HtmlStyleSheet
         }
     }
 
-    // Finds the `{` that opens a rule body, ignoring the ones inside quotes and parentheses.
-    private func findBlockStart(source: string, from: u64)->u64
+    // Finds the first rule terminator or block opening outside quotes and parentheses.
+    private func findRuleDelimiter(source: string, from: u64)->u64
     {
         var index = from
         var depth = 0_u32
@@ -936,16 +964,10 @@ impl HtmlStyleSheet
                     depth -= 1
                 }
 
-            case '{':
+            case '{', ';', '}':
                 if not depth
                 {
                     return index
-                }
-
-            case ';', '}':
-                if not depth
-                {
-                    return Swag.U64.Max
                 }
             }
 
@@ -955,7 +977,7 @@ impl HtmlStyleSheet
         return Swag.U64.Max
     }
 
-    private mtd parseAtRule(source: string, from: u64, media: u32)->u64
+    private mtd parseAtRule(source: string, from: u64, media: u32, origin: HtmlStyleSource, importsAllowed: *bool)->u64
     {
         var nameEnd = from + 1
         while nameEnd < source.count and (Latin1.isLetter(source[nameEnd]) or source[nameEnd] == '-')
@@ -963,20 +985,39 @@ impl HtmlStyleSheet
             nameEnd += 1
         }
 
-        let name      = String.from(source[from + 1 until nameEnd]).toLower()
-        let brace     = HtmlStyleSheet.findBlockStart(source, nameEnd)
-        let semicolon = Utf8.indexOf(source, ';'_rune, nameEnd)
-        if brace == Swag.U64.Max
+        let name = String.from(source[from + 1 until nameEnd]).toLower()
+        let end  = HtmlStyleSheet.findRuleDelimiter(source, nameEnd)
+        if end == Swag.U64.Max
         {
-            return semicolon == Swag.U64.Max ? source.count : semicolon + 1
+            return source.count
         }
 
-        var scan = brace
+        if source[end] != '{'
+        {
+            let keyword = name.toString()
+            if keyword == "import" and source[end] == ';' and deref importsAllowed and origin.files
+            {
+                let prelude = htmlImportPrelude(source[nameEnd until end])
+                if not prelude.location.isEmpty()
+                {
+                    .appendStyleResource(prelude.location.toString(), prelude.media, origin, media)
+                }
+            }
+            else if keyword != "import" and keyword != "charset" and keyword != "layer"
+            {
+                deref importsAllowed = false
+            }
+
+            return end + 1
+        }
+
+        deref importsAllowed = false
+        var scan = end
         let body = htmlReadBalancedBrace(source, ref scan)
         switch name.toString()
         {
         case "media":
-            let query = .addMediaCondition(Latin1.trim(source[nameEnd until brace]), media)
+            let query = .addMediaCondition(Latin1.trim(source[nameEnd until end]), media)
             .parseRules(body, query)
 
         case "supports", "layer", "scope", "container":

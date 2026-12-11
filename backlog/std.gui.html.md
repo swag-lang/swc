@@ -71,12 +71,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   baseline` falls through to start alignment because `layoutFlexLine` only handles center, end
   and stretch. And a column container ignores `justify-content` entirely — `layoutFlexColumn`
   stacks from the top whatever the document asks — and cannot wrap.
+- Evidence: on the original Python 3.13 `pathlib` manual, the sidebar uses `margin-left: -100%`
+  and overlaps the article in Scope. `layoutFlexLine` omits non-auto margins from free-space
+  distribution and resolves the sidebar margin against the item's allocated width. Chromium uses
+  the flex container's inner width and places the sidebar at the left of the article.
+  [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
 - Next: apply order, align-content, baseline alignment, and column justify-content in flex layout
-  and cover each in the flex fixture.
+  and cover each in the flex fixture. Include non-auto margins in line sizing and placement, and
+  resolve percentage margins against the flex container.
 - Done when: items lay out in `order` order, a wrapped container distributes its lines per
   `align-content`, row items align on their first baselines, a column container distributes free
-  main-axis space per `justify-content`, and the flex fixture asserts each against browser
-  geometry.
+  main-axis space per `justify-content`, and positive and negative percentage margins match
+  browser geometry, including the Python sidebar.
 
 ### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
 
@@ -295,17 +301,20 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   document, participates in normal family fallback, and releases its resources on close.
 - Related: std.gui.html.010
 
-### std.gui.html.028 — Apply nested local stylesheets with their own bases
+### std.gui.html.028 — Complete CSS import qualifiers and diagnostics
 
-- Evidence: `HtmlView.appendStyleSheets` reads local linked sheets. `HtmlStyleSheet.parseAtRule`
-  has no `@import` path, so saved pages that split their styles across imports lose those rules.
-  litehtml handles imports through its host's stylesheet callback.
-  [litehtml CSS support](https://github.com/litehtml/litehtml/blob/master/doc/css_support.md).
-- Next: resolve eligible imports under the same offline and resource-root policy as linked sheets,
-  preserving order, media predicates and each source sheet's URL base.
-- Done when: nested relative imports apply in cascade order, their image and font references use
-  the importing file's location, and the resolver reports missing files and bounded import cycles.
-- Related: std.gui.html.010, std.gui.html.026, std.gui.html.027
+- Evidence: Scope loads the versioned local CSS links in the published Python 3.13 `pathlib`
+  manual and applies the nested `basic.css` import. Relative imports use their stylesheet's
+  directory and keep source order and enclosing media conditions. The loader bounds the active
+  import chain and local reads. It skips `layer` and `supports` import qualifiers and gives no
+  diagnostic for missing files, cycles or limits.
+  [Python 3.13 documentation package](https://deb.debian.org/debian/pool/main/p/python3.13/python3.13-doc_3.13.5-2+deb13u5_all.deb).
+  [CSS Cascade Level 5](https://www.w3.org/TR/css-cascade-5/#at-import).
+- Next: resolve `layer` and `supports` qualifiers with the existing media conjunction and expose
+  file-resolution failures in the document's diagnostic surface.
+- Done when: imported rules obey both conditional and layer ordering, and missing files, cycles,
+  and size limits have focused diagnostics.
+- Related: std.gui.html.010, std.gui.html.015, std.gui.html.026, std.gui.html.027
 
 ### std.gui.html.029 — Apply CSS masks to the composed element
 

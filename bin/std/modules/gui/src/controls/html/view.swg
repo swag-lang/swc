@@ -233,13 +233,14 @@ struct HtmlView
             canvas: *HtmlCanvas
         }
 
-        document: HtmlDocument
-        parser:   HtmlParser
-        sheet:    HtmlStyleSheet
-        pool:     HtmlValuePool
-        resolver: HtmlStyleResolver
-        layout:   HtmlLayout
-        images:   HtmlImageCache
+        document:   HtmlDocument
+        parser:     HtmlParser
+        sheet:      HtmlStyleSheet
+        styleFiles: HtmlStyleFiles
+        pool:       HtmlValuePool
+        resolver:   HtmlStyleResolver
+        layout:     HtmlLayout
+        images:     HtmlImageCache
 
         // A completed style node is immutable while the streaming parser appends the rest of
         // the document, so its rules remain in the sheet until a new document or host width.
@@ -530,6 +531,7 @@ internal impl HtmlView
            .styleSheetAuthored != authored
         {
             .sheet.clear()
+            .styleFiles = {}
             .parsedStyleNodes.clear()
             .styleSheetWidth      = .documentStyle.maxContentWidth
             .styleSheetReaderMode = .readerMode
@@ -611,7 +613,7 @@ img, video, table { max-width: 100% !important; }
                     return
                 }
 
-                .sheet.parse(css.toString())
+                .sheet.parse(css.toString(), origin: .styleSource())
                 .parsedStyleNodes.add(node, true)
                 return
             }
@@ -657,19 +659,10 @@ img, video, table { max-width: 100% !important; }
             return
         }
 
-        let fileName = htmlLocalResourcePath(.images.basePath.toString(), href, .localResourceRoot.toString())
-        if fileName.isEmpty()
-        {
-            return
-        }
-
-        let content = catch File.readAllText(fileName.toString())
-        {
-            return
-        }
-
-        .sheet.parse(content.toString(), .document.attribute(node, "media"))
+        .sheet.appendStyleResource(href, .document.attribute(node, "media"), .styleSource())
     }
+
+    private mtd styleSource()->HtmlStyleSource => {files: ref .styleFiles, directory: .images.basePath.toString(), root: .localResourceRoot.toString()}
 
     // Recomputes styles and boxes, then places them.
     mtd rebuild()

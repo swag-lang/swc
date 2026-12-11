@@ -12,22 +12,20 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.image.008 — Radial gradients lose their focus and elliptical space
+### std.pixel.image.008 — Render SVG radial focal points
 
-- Evidence: the parser reads `fx`, `fy`, and `fr`, but resolves radial paints with equal
-  `gradientStart` and `gradientEnd`. The radial sampler uses only `gradientStart` and scalar radii. Object-bounding-box gradients over non-square bounds are consequently sampled as circles.
-- Evidence: at 512 × 512 in Scope Linux Release and Inkscape 1.4, Mozilla's production
-  Firefox about-logo keeps the same silhouette, but its lower orange sweep and central
-  globe have visibly different gradients. Among the 161,333 fully opaque reference pixels,
-  68,927 differed by more than 16 levels in at least one sRGB channel. The file uses
-  non-uniform radial gradient transforms, including the globe and right-hand flame.
+- Evidence: centered radial gradients are sampled in their affine gradient space on CPU and
+  OpenGL, including elliptical object bounds and non-uniform `gradientTransform`.
+  Radial paints still use one center even when the SVG declares distinct `fx` and `fy`.
+- Evidence: on Mozilla's unmodified 512 × 512 Firefox about-logo, the number of fully opaque
+  Inkscape 1.4 reference pixels differing by more than 16 sRGB levels in any channel fell
+  from 68,927 to 1,636 out of 161,333. The globe, orange sweep and right-hand flame use
+  centered radial gradients with non-uniform transforms.
   [Mozilla Firefox about logo](https://github.com/mozilla/gecko-dev/blob/5836a062726f715fda621338a17b51aff30d0a8c/browser/branding/official/content/about-logo.svg)
-- Next: define distinct focus/center semantics for the existing gradient endpoints and add a
-  gradient-space transform, then implement the two-point
-  conical equation in both samplers.
-- Done when: focal and focal-radius fixtures match browser rendering, a wide
-  object-bounding-box radial is elliptical, and CPU/OpenGL parity covers inside, edge, and
-  out-of-circle focal points.
+- Next: resolve distinct focus and center in gradient space and implement the two-point conical
+  equation in both samplers.
+- Done when: focal and focal-radius fixtures match browser rendering and CPU/OpenGL parity
+  covers inside, edge and out-of-circle focal points.
 - Related: std.pixel.image.010, std.pixel.001
 
 ### std.pixel.image.010 — Render SVG alpha and luminance masks

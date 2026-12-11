@@ -356,6 +356,48 @@ private const ManyStopSvg = """\
     Swag.require(center.a < edge.a)
 }
 
+// Distances that cover the same fraction of each box axis use the same gradient stop.
+#test
+{
+    const Source = """\
+        <svg width='100' height='60'>\
+        <defs><radialGradient id='g'><stop offset='0' stop-color='red'/>\
+        <stop offset='1' stop-color='blue'/></radialGradient></defs>\
+        <rect x='10' y='10' width='80' height='40' fill='url(#g)'/></svg>"""
+    let drawing    = expect Svg.Drawing.parse(Source)
+    let image      = drawing.rasterize(100, 60, 1)
+    let horizontal = image.pixelColor(70, 30)
+    let vertical   = image.pixelColor(50, 40)
+    Swag.require(horizontal.a == 255 and vertical.a == 255)
+    Swag.require(horizontal.r > 115 and horizontal.r < 140)
+    Swag.require(Math.abs(cast(s32, horizontal.r) - cast(s32, vertical.r)) <= 4)
+}
+
+// A transformed object box and its equivalent explicit user-space transform agree.
+#test
+{
+    const Source   = """\
+        <svg width='112' height='90'>\
+        <defs><radialGradient id='g' %><stop offset='0' stop-color='red'/>\
+        <stop offset='1' stop-color='blue'/></radialGradient></defs>\
+        <path d='M10 10 H90 V50 H10 Z' transform='matrix(1 .25 .18 1 4 3)' fill='url(#g)'/></svg>"""
+    const Explicit = "gradientUnits='userSpaceOnUse' cx='.5' cy='.5' r='.5' gradientTransform='matrix(80 0 0 40 10 10)'"
+    let relative = expect Svg.Drawing.parse(Format.toString(Source, ""))
+    let absolute = expect Svg.Drawing.parse(Format.toString(Source, Explicit))
+    let image    = relative.rasterize(112, 90, 1)
+    let expected = absolute.rasterize(112, 90, 1)
+    for y in 35 until 55
+    {
+        for x in 35 until 80
+        {
+            let a = image.pixelColor(x, y)
+            let b = expected.pixelColor(x, y)
+            Swag.require(a.a == 255 and b.a == 255)
+            Swag.require(Math.abs(cast(s32, a.r) - cast(s32, b.r)) <= 1)
+        }
+    }
+}
+
 // Public WPT files form a small compatibility corpus, including metadata and
 // unsupported subtrees that must be skipped without losing following geometry.
 #test

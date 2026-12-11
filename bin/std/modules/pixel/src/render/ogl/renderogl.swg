@@ -2958,6 +2958,8 @@ impl RenderOgl
                 glUniform1f(cast(GLint, curShader.gradientSpread), cast(GLfloat, cast(u32, params.gradientSpread)))
                 glUniform2f(cast(GLint, curShader.gradientStart), cast(GLfloat, params.gradientStart.x), cast(GLfloat, params.gradientStart.y))
                 glUniform2f(cast(GLint, curShader.gradientEnd), cast(GLfloat, params.gradientEnd.x), cast(GLfloat, params.gradientEnd.y))
+                let radial = params.radialTransform
+                glUniform4f(cast(GLint, curShader.radialTransform), cast(GLfloat, radial.x), cast(GLfloat, radial.y), cast(GLfloat, radial.z), cast(GLfloat, radial.w))
                 glUniform2f(cast(GLint, curShader.gradientRadius), cast(GLfloat, params.gradientRadius0), cast(GLfloat, params.gradientRadius1))
                 glUniform2f(cast(GLint, curShader.gradientAngles), cast(GLfloat, params.gradientAngle0), cast(GLfloat, params.gradientAngle1))
                 glUniform1i(cast(GLint, curShader.gradientCount), cast(GLint, params.gradientStopCount))
@@ -3800,6 +3802,7 @@ impl RenderOgl
         base.gradientSpread         = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientSpread").buffer))
         base.gradientStart          = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientStart").buffer))
         base.gradientEnd            = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientEnd").buffer))
+        base.radialTransform        = cast(ShaderParamHandle, glGetUniformLocation(progID, ("radialTransform").buffer))
         base.gradientRadius         = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientRadius").buffer))
         base.gradientAngles         = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientAngles").buffer))
         base.gradientCount          = cast(ShaderParamHandle, glGetUniformLocation(progID, ("gradientCount").buffer))

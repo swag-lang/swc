@@ -1,10 +1,11 @@
 //! Format: OpenEXR scanline and tiled decoder.
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
-//!            B44/B44A decode half and float channels with the standard half-channel mapping.
+//!            PXR24 and B44/B44A decode half and float channels with the standard half-channel mapping.
 //!            Single-part multiview images can read the unqualified channels of their default view.
+//!            An auxiliary Z plane does not affect the default color projection.
 //!            Retains both header windows and can project onto the display window.
-//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/DWA/HTJ2K data,
+//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, DWA/HTJ2K data,
 //!                B44/B44A perceptually linear HALF channels,
 //!                or selecting named views and layers.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
@@ -24,7 +25,7 @@ func scanlinesPerChunk(compression: u8)->u64
 {
     switch compression
     {
-    case 3:  return 16
+    case 3, Pxr24Compression: return 16
     case PizCompression, B44Compression, B44ACompression: return 32
     default: return 1
     }
@@ -1120,9 +1121,9 @@ impl Part
         }
 
         let b44 = isB44(result.compression)
-        if result.compression > PizCompression and not b44
+        if result.compression > Pxr24Compression and not b44
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, B44, or B44A"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, PXR24, B44, or B44A"}
         }
 
         let width  = result.windows.data.width()
@@ -1159,8 +1160,8 @@ impl Part
             case 3: hasAlpha = true
             case 4: hasY = true
             default:
-                // Unqualified channels are the default view. Other planes still occupy file storage.
-                if not multipleViews or not Utf8.contains(channel.name, ".")
+                // Other views and the standard depth plane still occupy file storage.
+                if channel.name != "Z" and (not multipleViews or not Utf8.contains(channel.name, "."))
                 {
                     fail UnsupportedFormatError{"OpenEXR layered or auxiliary channels are not supported"}
                 }
@@ -1440,6 +1441,10 @@ impl Part
             if .compression == PizCompression
             {
                 try decodePizScanlines(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), ref scratch.piz, ref scratch.reordered)
+            }
+            else if .compression == Pxr24Compression
+            {
+                try decodePxr24(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), scratch)
             }
             else if isB44(.compression)
             {

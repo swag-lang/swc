@@ -4,8 +4,8 @@
 model, asset import, the renderer, and the GPU abstraction under them.
 
 The module is split in two by one rule. The **device layer** (`src/device/<api>/`) is the only
-code that may import a graphics API module such as `Ogl`, a future Vulkan binding, or Direct3D 12.
-Each backend implements one portable device contract. Everything else is **portable** and sees
+code that may import a graphics API module: `Vulkan` today, Direct3D 12 later. Each backend
+implements one portable device contract. Everything else is **portable** and sees
 only that contract: shaders as backend-neutral assets, frame and pass scheduling, the renderer,
 the scene, and import. A new backend must not require a change above the device layer. A portable
 feature must not reach past the contract to a backend.
@@ -30,43 +30,29 @@ follows these rules even while the engine is small:
   GPU (std.prism.015).
 - Commands are recorded in parallel into independent `Prism.CommandList` values, one per job, and
   only submission is serialized, on the thread that owns the device (std.prism.014). The command
-  list is backend-neutral data so that this holds for OpenGL, whose context is single-threaded, as
-  well as for Vulkan and Direct3D 12.
+  list is backend-neutral data, translated by the device at submission.
 - The steady state of a frame allocates nothing: per-frame memory comes from frame arenas and
   rings reset when the GPU has finished with the frame.
 - Every phase is measured: a frame reports the time of its jobs and passes, and a change to a hot
   path is kept only if it wins in a measurement.
 
 The first goal is narrow: Swag Scope opens a simple glTF scene and shows it, rendered by
-`prism` through its OpenGL backend. The proof of concept reads each frame back and hands it to
+`prism` through its Vulkan backend. The proof of concept reads each frame back and hands it to
 `std/gui` as an image; std.prism.004 removes that copy. The viewer side is
 tracked in [app.scope.model.md](app.scope.model.md). Entries after std.prism.008 describe the
 modern engine that the first slice must not prevent; they are not part of that slice.
 
-### std.prism.003 — Validate the OpenGL device backend on Windows
-
-- Evidence: `Prism.OglDevice` renders into offscreen targets of a private OpenGL 3.3 context
-  borrowed from `Pixel.RenderOgl`. Its integration tests (`ogldevice.swg`, `renderer.swg`,
-  `view.swg`, tag `integration.renderer.opengl`) pass on Linux with EGL; they have not run on
-  Windows, where the context comes from a hidden WGL window.
-- Next: run the three integration tests on Windows and fix what differs.
-- Done when: the tests pass on Windows and Linux.
-- Related: std.prism.004
-
 ### std.prism.004 — Hand rendered frames to `std/gui` without a CPU copy
 
-- Evidence: `Prism.View` renders on its own thread with its own context, then reads each frame
-  back into a `Pixel.Image` that the GUI uploads again. Windows can already share OpenGL contexts
-  across threads (`renderogl.sharing.win32.swg`, `RenderOglPeerContext`, `RenderOglSharedFence`,
-  used by `gui/src/controls/pdf/pdfraster.win32.swg`); Linux has no equivalent, and `std/gui` has
+- Evidence: `Prism.View` renders on its own thread with its own Vulkan device, then reads each
+  frame back into a `Pixel.Image` that the GUI uploads again. `std/gui` draws with OpenGL and has
   no control that shows an externally rendered GPU texture.
-- Next: open the view's context in the GUI renderer's share group and publish the color texture
-  with a fence instead of reading it back. Specify the smallest generic surface contract in
-  `std/gui` (acquire the latest ready frame, release it, resize) so that `gui` never depends on
-  `prism`. Add the GLX or EGL share group needed on Linux.
+- Next: specify the smallest generic surface contract in `std/gui` (acquire the latest ready
+  frame, release it, resize) so that `gui` never depends on `prism`, then publish the view's color
+  image through it with the external memory and semaphore sharing of std.prism.010.
 - Done when: Swag Scope shows a `prism` scene on Windows and Linux with no readback in the frame
   path, and the interface stays responsive while it renders.
-- Related: std.prism.003, app.scope.model.001
+- Related: std.prism.010, app.scope.model.001
 
 ### std.prism.006 — Complete glTF 2.0 import
 
@@ -128,16 +114,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, std.prism.022, std.prism.027, std.core.064
 
-### std.prism.010 — Add a Vulkan device backend shared with the OpenGL GUI
+### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI
 
-- Evidence: OpenGL has no multithreaded command recording, and bindless resources and mesh
-  shaders exist there only as vendor extensions. Vulkan 1.3 provides dynamic rendering,
-  synchronization2, descriptor indexing, and buffer device addresses.
-- Next: generate a Vulkan binding module from the Khronos registry as `std/ogl` is, then
-  implement `Prism.IDevice` over it in `src/device/vulkan/`. Share the rendered image with the
-  OpenGL GUI through `GL_EXT_memory_object` and `GL_EXT_semaphore`.
-- Done when: the same scenes render through Vulkan and OpenGL with no change above the device
-  layer, and Scope shows the Vulkan result without a CPU copy.
+- Evidence: `Prism.VulkanDevice` is the one backend of Prism (std.prism.030), while `std/gui`
+  draws with OpenGL. The bindings already hold the external memory and semaphore extensions.
+- Next: export the color image of a target and a semaphore from the Vulkan device, import them in
+  the GUI renderer through `GL_EXT_memory_object` and `GL_EXT_semaphore`, and show the image.
+- Done when: Scope shows the Vulkan result without a CPU copy.
 - Related: std.prism.004
 
 ### std.prism.011 — Add a Direct3D 12 device backend
@@ -519,8 +502,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   lives in one array of the render world, one range per instance (three columns per joint, then
   the weights), uploaded once per frame; the forward pass selects a `Deformed` pipeline variant
   whose vertex shader (`forward.deformed.vert`) skins with four influences and adds morph
-  deltas. On OpenGL 3.3 the array and the morph deltas are RGBA32F textures behind
-  `ElementArray`, the one place a storage buffer replaces them on the explicit device. Bounds are
+  deltas. The array and the morph deltas are storage buffers of the buffer table behind
+  `ElementArray`, indexed through the `Deform` block. Bounds are
   conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
   morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
   scene without players draws as the importer saw it. A node placed several times
@@ -528,7 +511,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   range, in the render world and in an `AnimationInstance`. `Prism.View.setAnimation` poses the scene of
   a view, and Swag Scope plays it (app.scope.model.007). Fixtures `animated-morph-cube.glb`,
   `interpolation-test.glb`, `rigged-figure.glb` and `fox.glb` cover import, interpolation against
-  hand-computed keyframes, OpenGL skinning and morphing equal to the same cube moved by its node,
+  hand-computed keyframes, GPU skinning and morphing equal to the same cube moved by its node,
   and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
   RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
   half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
@@ -619,100 +602,96 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.029 — Shape the device contract for explicit backends
 
 - Evidence: the device contract was shaped by OpenGL: implicit states, uniform blocks and
-  samplers bound by name, one submission per list, no queues, no compute, no fences. Vulkan is
-  now the reference backend, Direct3D 12 follows, and OpenGL 3.3 stays a fallback that freezes
-  once Vulkan reaches parity.
+  samplers bound by name, one submission per list, no queues, no compute, no fences. The owner
+  then removed OpenGL from Prism: Vulkan 1.3 is the one backend (`Prism.VulkanDevice`,
+  std.prism.030), and Direct3D 12 may follow behind the same contract.
 - Decision on recording: `Prism.CommandList` stays the portable recorder. It is plain data, so
   any job of the task graph records into its own list without touching the device, and the
   device translates lists at submission. `submit(SubmitDesc)` takes an ordered run of lists for
-  one queue and returns a `SubmitTicket`. Vulkan and Direct3D 12 encode each list into its own
-  native command buffer in parallel, then submit them in order; OpenGL replays them in order.
+  one queue and returns a `SubmitTicket`.
 - Decision on queues: `QueueKind` has graphics, compute and transfer. A device without a
   separate queue runs that kind on the graphics queue (`DeviceFeatures.asyncCompute`,
   `transferQueue`). Tickets are timeline values per queue; a submission waits on tickets of other
   queues.
 - Decision on states: every resource has a `ResourceState`, and a `Barrier` moves it from one
   state to another with stage masks, an optional queue ownership transfer and a discard flag.
-  A list either is tracked, and the device inserts the barriers it needs as today, or declares
-  itself explicit, and carries every barrier itself. The render graph records explicit lists: it
+  A list either is tracked, and the device inserts the barriers it needs, or declares itself
+  explicit, and carries every barrier itself. The render graph records explicit lists: it
   derives states from declared usages, emits a barrier on a state change, after a write, when new
   shader stages read, and on a queue change; it returns imported resources to their import state
   and keeps the state of pooled targets across frames. The first use of a transient discards its
   content.
 - Decision on binding: bindless tables of textures, samplers and buffers. Index 0 is null in each.
   Shaders receive indices and small constants through push constants, at most 128 bytes of
-  scalars, vectors and matrices. OpenGL emulates the tables: a pipeline declares `DescriptorSlot`s
-  naming the push constant fields that hold indices, and the device binds those entries to texture
-  units 16 and up and to storage bindings 0 and up before each draw; push constants become the
-  uniform block `PrismPushConstants` at binding 30.
+  scalars, vectors and matrices, and reach the tables through the macros of the Prism prelude
+  (`PRISM_PUSH_CONSTANTS`, `prismTexture2D`, `prismTextureCube`, `PRISM_BUFFER`, `prismBuffer`).
+  The OpenGL emulation (`DescriptorSlot`, the `PrismPushConstants` block at binding 30) was
+  removed with OpenGL, and so were `ShaderLanguage`, `BindlessModel` and the SPIR-V fields of
+  `ShaderSources`: shaders are GLSL 4.50.
 - Decision on buffers: `BufferDesc` with usage flags (vertex, index, uniform, storage, indirect,
   copy), a memory kind (device, upload, readback) with map, flush and invalidate, and device
-  addresses where supported. `UploadRing` streams data through one mapped upload buffer split
-  into a region per frame in flight; `FrameRing` waits for the tickets of the frame it reuses.
-- Decision on pipelines: immutable graphics and compute pipelines created from SPIR-V for the
-  explicit backends, and from GLSL for OpenGL, with the attachment layout fixed in the
-  description so they can be built ahead of time and cached (std.prism.021).
-- Decision on shader input for OpenGL: GLSL source (3.30 graphics, 4.30 compute) written once
-  against a Prism prelude, not SPIRV-Cross output. OpenGL 3.3 cannot load SPIR-V, SPIRV-Cross is
-  a large C++ dependency, and the fallback freezes, so its shaders do not need to follow the
-  SPIR-V set.
-- Decision on the OpenGL version: the floor stays 3.3. Compute, storage buffers, indirect draws and
-  dispatches are enabled at run time from 4.3; llvmpipe reports 4.5 compatibility, so the tests
-  cover them. Timestamps use `GL_TIMESTAMP` queries and tickets are fence syncs.
-- Progress: the contract, the OpenGL fallback, the recording device checks of states, barriers and
-  descriptor use, and a render graph that emits barriers and records passes as parallel jobs.
-  Functional tests cover the graph barriers, bindless tables, parallel recording, frame and
-  upload rings; `integration.renderer.opengl` covers emulated bindless, indirect draws, compute,
-  timestamps and the upload ring. Docs: `help/01-device-contract.md`, and the mapping for the
-  Vulkan author in `src/device/vulkan/README.md`.
+  addresses where supported. `writeBuffer` replaces bytes of device memory in submission order,
+  as `writeTexture` does for textures. `UploadRing` streams data through one mapped upload buffer
+  split into a region per frame in flight; `FrameRing` waits for the tickets of the frame it
+  reuses.
+- Decision on pipelines: immutable graphics and compute pipelines, with the attachment layout
+  fixed in the description so they can be built ahead of time and cached (std.prism.021).
+- Decision on the existing passes: the uniform blocks and samplers that a `PipelineDesc` lists
+  stay, implemented natively as a second descriptor set written per draw, so the renderer moved
+  to Vulkan without a rewrite. Animation data already left them: joint matrices, morph weights and
+  morph offsets are storage buffers of the buffer table.
 - Limit: an imported resource first used on a queue other than graphics is treated as shared;
   the graph emits no ownership transfer for it.
-- Next: move passes from `setUniforms` and `setTexture` to push constants and descriptors, and the
-  renderer buffers to `BufferDesc`, then remove the name-bound uniform blocks and samplers, the old
-  `createBuffer(usage, data)` and `submit(commands)` in their own commits. Write the Vulkan
-  backend over the Vulkan binding module and the shader toolchain (std.prism.010, std.prism.021).
-  Stream textures and meshes through `UploadRing` on the transfer queue (std.prism.024). Time
-  passes with the query pools (std.prism.026).
-- Done when: the renderer runs on Vulkan through this contract with no backend-specific code
-  outside `src/device/`, OpenGL draws the same frames, and the tracked-list path is gone.
+- Next: move the forward, background, tone mapping and environment passes from `setUniforms` and
+  `setTexture` to push constants and the tables, then remove the name-bound blocks and samplers,
+  the old `createBuffer(usage, data)` and `submit(commands)` in their own commits. Stream textures
+  and meshes through `UploadRing` on the transfer queue (std.prism.024). Time passes with the
+  query pools (std.prism.026).
+- Done when: the renderer runs through this contract with push constants and the tables only,
+  and the tracked-list path is gone.
 - Related: std.prism.009, std.prism.010, std.prism.012, std.prism.014, std.prism.021,
   std.prism.024, std.prism.026, std.prism.028
 
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
-- Evidence: the owner made Vulkan the reference backend (OpenGL 3.3 stays as a fallback, Direct3D
-  12 later, MoltenVK for macOS). `std/vulkan` now holds bindings generated by
-  `tools/vulkan-bindings.py` from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256: core
-  1.0 to 1.3 and the extensions the backend needs (surface, swapchain, dynamic rendering,
-  synchronization2, descriptor indexing, buffer device address, mesh shader, ray query,
-  external memory and semaphore fd, debug utils). `Vulkan.Loader` opens `libvulkan.so.1` or
-  `vulkan-1.dll` and builds global, instance and device dispatch tables; a missing core entry
-  point fails the load. A generated test asserts the size, alignment and offset of every struct;
-  the same values were checked against the C headers of the same tag. `std/shader` compiles GLSL
-  to SPIR-V through shaderc loaded at run time, reflects bindings, push constants and workgroup
-  size from SPIR-V, and caches binaries on disk. Bring-up tests on lavapipe, with the validation
-  layer turning every validation error into a test failure, create a device, build a compute
-  pipeline from precompiled SPIR-V that fills a buffer, and draw a triangle with dynamic
-  rendering whose pixels are read back (tag `integration.renderer.vulkan`).
+- Evidence: the owner made Vulkan the one backend of Prism and removed OpenGL (Direct3D 12 may
+  follow, MoltenVK for macOS). `std/vulkan` holds bindings generated by `tools/vulkan-bindings.py`
+  from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256; `Vulkan.Loader` builds global,
+  instance and device dispatch tables, and `Vulkan.PipelineLayout` turns a merged `Shader.Layout`
+  into descriptor set layouts. `std/shader` compiles GLSL to SPIR-V through shaderc loaded at run
+  time, reflects bindings (with image dimensions), push constants and interface variables,
+  renumbers bindings and locations by name (`Shader.Remap`), and caches binaries on disk.
+  `Prism.VulkanDevice` (`src/device/vulkan/`, mapped in its `README.md`) implements the whole
+  contract on lavapipe: dynamic rendering, synchronization2, timeline semaphores per queue,
+  descriptor indexing tables, depth clip control for -1 to 1 clip depth, a memory sub-allocator,
+  deferred destruction, MSAA resolve, mipmaps by blits, timestamps, and a `VkPipelineCache` saved
+  beside the SPIR-V cache. Every Prism and Swag Scope test that draws runs on it under the
+  validation layer, tag `integration.renderer.vulkan`, and fails on any validation message.
 - Decision: the shader toolchain is its own module, `std/shader`, not part of Prism. It depends
-  on no graphics API, the Vulkan bring-up tests, the Prism device backends and offline tools all
-  need it, and keeping it out of Prism avoids a cycle between `std/vulkan` and `std/prism`.
-  `Vulkan.PipelineLayout` turns a merged `Shader.Layout` into descriptor set layouts and a
-  pipeline layout, so the backend never reads SPIR-V itself.
+  on no graphics API, the Vulkan bring-up tests, the Prism device and offline tools all need it,
+  and keeping it out of Prism avoids a cycle between `std/vulkan` and `std/prism`.
+- Decision: Prism GLSL follows `Shader.Dialect.Implicit`: blocks, samplers and varyings may omit
+  bindings and locations, each stage compiles on its own with names kept, and the device remaps
+  them by name. glslang's relaxed rules for OpenGL GLSL are not used: they turn the combination
+  of a table texture and a table sampler into a new combined sampler, which breaks the tables.
 - Decision: a cache key is the SHA-256 of a versioned text (`swag.shader.key.1`) naming stage,
-  entry point, target environment, sorted defines, the hash of the source with line endings
-  normalized, and the compiler identity. Lookup goes precompiled directory first (key without
-  compiler identity, filled by `tools/shaders.py` with `glslangValidator`), then the cache
-  directory, then compilation, written through a temporary file and a move. A build that ships
-  precompiled shaders needs no shaderc at run time.
-- Next: the Vulkan device backend against the contract of std.prism.029 (one `Loader` per
-  process, one `DeviceTable` per device, the debug messenger moved from the tests into the
-  backend in debug builds); `#include` callbacks and optimization level in the key; HLSL or Slang
-  input and DXIL output for Direct3D 12; a `VkPipelineCache` persisted beside the SPIR-V cache;
-  MoltenVK through the portability enumeration extension already generated.
+  entry point, target environment, dialect, sorted defines, the hash of the source with line
+  endings normalized, and the compiler identity. Lookup goes precompiled directory first (key
+  without compiler identity), then the cache directory, then compilation.
+- Decision on shipping: shaderc is a development dependency. A device opens without it and runs
+  from the precompiled set (`VulkanDeviceOptions.shaderDirectory`, `SWAG_PRISM_SHADERS`, or
+  `prism-shaders` beside the executable). The set is built offline: a run with
+  `SWAG_PRISM_SHADER_SOURCES=DIR` writes every shader the device compiles as `<key>.<stage>`, and
+  `tools/shaders.py compile --dialect implicit` compiles them with glslangValidator under the same
+  keys. Material permutations depend on the scenes drawn, so the set covers the scenes a program
+  renders, and shaderc compiles any other.
+- Next: produce and package the precompiled set of Swag Scope from its model fixtures and the
+  benchmark ladder; encode the lists of one submission as parallel jobs; reversed depth; one
+  `Loader` per process; HLSL or Slang input and DXIL output for Direct3D 12; MoltenVK through the
+  portability enumeration extension already generated.
 - Limitation: a module cannot import another module only for its tests (`#import` under
   `#static if #command == Test` does not build the dependency), so `std/vulkan` imports
   `std/shader` unconditionally.
 - Done when: Prism renders the showcase scenes through Vulkan on lavapipe and a GPU with zero
-  validation messages, and a second run loads every shader and pipeline from the caches.
+  validation messages, and a shipped Swag Scope draws them with no shaderc installed.
 - Related: std.prism.010, std.prism.021, std.prism.029

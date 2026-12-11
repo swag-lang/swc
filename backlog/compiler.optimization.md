@@ -918,6 +918,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   Swag body that expands the first recursive call once takes 442.6M. GCC 14.2 `-O2` reports an
   inline of the recursive call and takes 425.6M on the same input. The ordinary Release benchmark
   also calls `fib` at run time when its entry passes a literal.
+- Evidence: the Linux entry edge now returns its input before allocating the frame when
+  the base case would have reached the accumulator's shared return. The framed path
+  keeps its original epilogue. Actual ELF unwinding confirms the leaf has the incoming
+  stack state. At `fib(36)` this drops 489.1M to 415.3M executed instructions and paired
+  median CPU time from 52.5 to 45.8 ms (52.1 ms for the unchanged control). It is within
+  3% of GCC 14.2 with `-O2 -fno-inline`; GCC `-O2` takes 28.9 ms on the same input. A
+  separate `countPaths` recurrence also keeps its checksum with the shorter leaf path.
 - Next: try one bounded expansion of a proven recursive body before the existing accumulator
   rewrite. Compare saved calls against callee-saved traffic and code growth on the real loop
   and an independent recursive control before enabling the transformation.

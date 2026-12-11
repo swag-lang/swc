@@ -24,7 +24,7 @@ impl ViewerHomeRow
 {
     mtd cropPainter(shape: ThumbnailShape)->maybe func||(*Wnd, *Painter, Math.Rectangle)->bool
     {
-        if .fit != .Cover or not .texture.isValid()
+        if not .texture.isValid() or (.fit != .Cover and not .framing.specimen)
         {
             return null
         }
@@ -330,6 +330,7 @@ impl ViewerHome
             for ref old in .rows where old.file == file
             {
                 row.texture   = old.texture
+                row.framing   = old.framing
                 row.attempted = old.attempted
                 old.texture   = {}
             }

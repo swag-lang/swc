@@ -286,13 +286,15 @@ impl Decoder
             return
         }
 
-        let strength = .boundaryStrength(x, y, xP, yP, vertical, flags)
+        // The edge scans visit aligned four-sample blocks and skip the outer border.
+        let indexP   = index - (vertical ? 1_u64 : cast(u64, .gridWidth))
+        let strength = .boundaryStrength(index, indexP, vertical, flags)
         if not strength
         {
             return
         }
 
-        let qpP       = cast(s32, .qpY[.blockIndex(xP, yP)])
+        let qpP       = cast(s32, .qpY[indexP])
         let qpQ       = cast(s32, .qpY[index])
         let averageQp = (qpP + qpQ + 1) >> 1
         let slice     = ref .sliceParams[cast(u64, .ctbSliceIndex[.ctbAddressRs(x, y)])]
@@ -344,11 +346,8 @@ impl Decoder
     }
 
     // Derives the boundary strength of one edge, clause 8.7.2.4.
-    private mtd const boundaryStrength(x, y, xP, yP: s32, vertical: bool, flags: u8)->u32
+    private mtd const boundaryStrength(indexQ, indexP: u64, vertical: bool, flags: u8)->u32
     {
-        let indexQ = .blockIndex(x, y)
-        let indexP = .blockIndex(xP, yP)
-
         if .predMode[indexQ] == ModeIntra or .predMode[indexP] == ModeIntra
         {
             return 2
@@ -360,7 +359,7 @@ impl Decoder
             return 1
         }
 
-        return .motionDiffers(.motionAt(x, y), .motionAt(xP, yP)) ? 1_u32 : 0_u32
+        return .motionDiffers(ref .motion[indexQ], ref .motion[indexP]) ? 1_u32 : 0_u32
     }
 
     // Reports whether two prediction blocks differ enough for the edge between them to be

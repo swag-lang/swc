@@ -83,9 +83,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   direct filters execute 5.84% fewer instructions, make 15,291,400 fewer explicit scalar
   frame accesses, and save or restore registers 13,415,216 fewer times. Five other profiles
   improve and six decoded plane digests match.
+- Evidence: HEVC reuses the two four-sample block indices for boundary strength, motion
+  and QP. The 1080p Main control executes 20.14 million fewer instructions and removes
+  3.05 million direct frame accesses and 3.24 million register saves and restores across
+  the two affected functions. With both variants built at the same path, simulated L1
+  instruction misses decrease on the 8-, 10- and 12-bit controls. The decoded planes match
+  across all checked profiles, and paired CPU timings overlap the repeated control.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  and boundary-strength checks, and compare the ABI cost of the remaining H.264 wrapper
-  and its interpolation call.
+  check, and compare the ABI cost of the remaining H.264 wrapper and its interpolation call.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.

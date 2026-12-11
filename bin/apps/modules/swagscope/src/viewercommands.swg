@@ -27,6 +27,7 @@ namespace ViewerCommands
     const Locate            = "scope.file.locate"
     const CopyPath          = "scope.file.copyPath"
     const CopyName          = "scope.file.copyName"
+    const CopyFileFacts     = "scope.file.copyFacts"
     const Forget            = "scope.file.forget"
     const SameKind          = "scope.sameKind"
     const ClearHistory      = "scope.clearHistory"
@@ -185,6 +186,7 @@ impl ViewerWindow
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
                          menuGroup: func()->string => appStrings().menu_ThisFile)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.SameKind, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.CopyFileFacts, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ClearHistory, menuSection: 2)
             .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh])
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ClearCaches, inMenu: false)
@@ -929,6 +931,10 @@ impl ViewerWindow
             toggle   = true
             checked  = .informationOpen()
 
+        case ViewerCommands.CopyFileFacts:
+            name   = texts.cmd_CopyFileFacts
+            hidden = not .information.copyableFileFacts().available
+
         case ViewerCommands.ComputeSha256:
             name     = texts.cmd_ComputeSha256
             hidden   = not .information.canComputeDigest()
@@ -1475,6 +1481,13 @@ impl ViewerWindow
 
         case ViewerCommands.Information:
             .toggleInformation()
+
+        case ViewerCommands.CopyFileFacts:
+            let facts = .information.copyableFileFacts()
+            if facts.available
+            {
+                Clipboard.setString(facts.clipboardText())
+            }
 
         case ViewerCommands.ComputeSha256:
             .information.startDigest()

@@ -283,6 +283,7 @@ struct AppStrings
     ui_MenuOpenWith:                   string = "Open with Another Application…"              // Panel menu entry offering the system application chooser.
     ui_MenuCopyPath:                   string = "Copy Full Path"                              // Panel menu entry copying the complete file name.
     ui_MenuCopyName:                   string = "Copy File Name"                              // Panel menu entry copying the final path component.
+    cmd_CopyFileFacts:                 string = "Copy File Properties"                        // Command copying exact byte size and UTC timestamps.
     ui_MenuForget:                     string = "Remove This File from the History"           // Panel menu entry dropping one file from the recent list.
     ui_GoToPage:                       string = "Go to Page"
     ui_GoToChapter:                    string = "Go to Chapter"

@@ -100,9 +100,11 @@ are separate product capabilities.
   file, classification on the worker also captures the size and available timestamps. The sheet
   keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
   length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
-  regular file. It checks the opened revision before publishing the digest.
-- Next: expose exact sizes and dates in the existing information surface, extend its shared facts
-  to Explorer, and link optional viewer properties and warnings to the described content.
+  regular file. It checks the opened revision before publishing the digest. Copy File Properties
+  copies the exact byte size and available UTC timestamps for the opened file or the filesystem
+  item selected in Explorer's information sheet.
+- Next: make individual facts selectable in the sheet and link optional viewer properties and
+  warnings to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.

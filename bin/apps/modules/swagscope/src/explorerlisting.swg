@@ -414,7 +414,7 @@ impl ExplorerListing
             return .entries
         }
 
-        // A folder of the archive is dated by the latest of what it holds.
+        // A recorded TAR directory keeps its own date. Other archive folders use their latest member.
         var result:  #returntype
         var folders: HashTable!{String, u64}
         var latest:  Array!{Time.DateTime}
@@ -468,11 +468,16 @@ impl ExplorerListing
             }
         }
 
-        for ref entry, index in result where latest[index].year
+        for ref entry, index in result
         {
-            entry.modified      = latest[index].toString(.DateTimeIsoHm)
-            entry.when          = latest[index]
-            entry.modifiedStamp = Hash.hash64(latest[index])
+            let recordedTar = entry.archiveIndex < .archive.entries.count and .archive.entries[entry.archiveIndex].isTar
+            let modified = recordedTar and entry.directory ? .archive.entries[entry.archiveIndex].modified : latest[index]
+            if modified.year
+            {
+                entry.modified      = modified.toString(recordedTar ? .DateTimeIso : .DateTimeIsoHm)
+                entry.when          = modified
+                entry.modifiedStamp = Hash.hash64(modified)
+            }
         }
 
         return result

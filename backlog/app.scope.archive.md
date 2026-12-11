@@ -93,3 +93,19 @@ Shared provenance and resource budgets for nested previews live in
 - Done when: GNU-format long targets appear in the same inert link preview, ordinary member
   boundaries stay correct, and extraction reports skipped links.
 - Related: app.scope.archive.004, app.scope.viewers.020
+
+### app.scope.archive.007 — Preserve extended TAR member modification dates
+
+- Evidence: the PCRE2 10.46 release TAR.GZ records octal Unix seconds for files and
+  directories. GNU tar and Scope can inspect these times through the member listing
+  and information sheet. Scope leaves the date unknown when the field uses GNU
+  base-256 or a PAX `mtime` override is present.
+  [PCRE2 10.46 release TAR.GZ](https://github.com/PCRE2Project/pcre2/releases/download/pcre2-10.46/pcre2-10.46.tar.gz) ·
+  [GNU tar archive format](https://www.gnu.org/software/tar/manual/html_node/Standard.html)
+- Next: read signed GNU base-256 seconds and PAX decimal `mtime`. Define the
+  available precision, handling of out-of-range dates, and precedence of global
+  and per-member PAX values.
+- Done when: the effective date is available in Details and member information
+  for representable timestamps, missing and invalid dates remain unknown, and
+  selected member dates and file content agree with an independent reader.
+- Related: app.scope.archive.004, app.scope.archive.006

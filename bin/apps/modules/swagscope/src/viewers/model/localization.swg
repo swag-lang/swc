@@ -6,23 +6,47 @@ using Core, Gui
 // Visible strings of the 3D model viewer.
 struct Texts
 {
-    ui_Name:                  string = "3D model"
-    ui_Identity:              string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
-    ui_Grid:                  string = "Grid"
-    ui_GridCellSize:          string = "Grid Cell"
-    ui_GridCellAuto:          string = "Auto"     // Cell size that follows the scene.
-    ui_GridMajorEvery:        string = "Major Cell"
-    cmd_ShowGrid:             string = "Show Grid"
-    cmd_HideGrid:             string = "Hide Grid"
-    ui_EnvironmentBackground: string = "Environment Background"
-    ui_Exposure:              string = "Exposure"
-    ui_ExposureStops:         string = "% EV"     // Exposure compensation in stops, zero or below.
-    ui_ExposureRaised:        string = "+% EV"     // Exposure compensation in stops, above zero.
-    ui_EnvironmentRotation:   string = "Rotation"
-    ui_Degrees:               string = "%°"     // An angle in degrees.
-    ui_Animation:             string = "Animation"
-    ui_Clip:                  string = "Clip"
-    ui_ClipNumber:            string = "Clip %"     // Clip without a name, with its position from 1.
+    ui_Name:                       string = "3D model"
+    ui_Identity:                   string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
+    ui_Grid:                       string = "Grid"
+    ui_GridCellSize:               string = "Grid Cell"
+    ui_GridCellAuto:               string = "Auto"     // Cell size that follows the scene.
+    ui_GridMajorEvery:             string = "Major Cell"
+    cmd_ShowGrid:                  string = "Show Grid"
+    cmd_HideGrid:                  string = "Hide Grid"
+    ui_EnvironmentBackground:      string = "Environment Background"
+    ui_Exposure:                   string = "Exposure"
+    ui_ExposureStops:              string = "% EV"      // Exposure compensation in stops, zero or below.
+    ui_ExposureRaised:             string = "+% EV"     // Exposure compensation in stops, above zero.
+    ui_EnvironmentRotation:        string = "Rotation"
+    ui_Degrees:                    string = "%°"     // An angle in degrees.
+    ui_Animation:                  string = "Animation"
+    ui_Play:                       string = "Play"
+    ui_Clip:                       string = "Clip"
+    ui_ClipNumber:                 string = "Clip %"     // Clip without a name, with its position from 1.
+    ui_Light:                      string = "Light"
+    ui_Inspection:                 string = "Inspection"
+    cmd_ShowEnvironmentBackground: string = "Show Environment Background"
+    cmd_HideEnvironmentBackground: string = "Hide Environment Background"
+    cmd_IncreaseExposure:          string = "Increase Exposure"
+    cmd_DecreaseExposure:          string = "Decrease Exposure"
+    cmd_TurnEnvironmentLeft:       string = "Turn Environment Left"
+    cmd_TurnEnvironmentRight:      string = "Turn Environment Right"
+    ui_Bounds:                     string = "Bounds"
+    ui_Normals:                    string = "Normals"
+    ui_Wireframe:                  string = "Wireframe"
+    ui_Statistics:                 string = "Statistics"     // What the debug drawing holds, shown over the view.
+    cmd_ShowBounds:                string = "Show Bounds"
+    cmd_HideBounds:                string = "Hide Bounds"
+    cmd_ShowNormals:               string = "Show Normals"
+    cmd_HideNormals:               string = "Hide Normals"
+    cmd_ShowWireframe:             string = "Show Wireframe"
+    cmd_HideWireframe:             string = "Hide Wireframe"
+    cmd_ShowStatistics:            string = "Show Debug Statistics"
+    cmd_HideStatistics:            string = "Hide Debug Statistics"
+    ui_FrameRate:                  string = "Frame Rate"
+    cmd_ShowFrameRate:             string = "Show Frame Rate"
+    cmd_HideFrameRate:             string = "Hide Frame Rate"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

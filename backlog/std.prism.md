@@ -669,6 +669,14 @@ modern engine that the first slice must not prevent; they are not part of that s
   the bounds in the upload, and the fallback without compute. On Vulkan (lavapipe, under the
   validation layer), an integration test checks that a sphere centered out of view and a point
   anchored past an edge still draw, and that the image is the same with culling and without.
+- Progress: step 5, Swag Scope (app.scope.model.004). The model viewer writes the bounds of
+  each placed mesh and of the scene, the vertex normals (at most 65536, one vertex out of every
+  so many) and the wireframe (one registered shape a primitive of a placed mesh) into three
+  retained batches when a scene shows, removes them and releases the shapes when another shows,
+  and shows or hides each batch from its options; an emitter writes `Overlay.stats` in debug
+  text at the bottom left of the view. Tests cover the records, the budget of the normals, the
+  batches replaced and released, and the statistics text; the pictures are not checked on a
+  GPU yet.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
@@ -676,10 +684,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   the whole shape buffer again; past a few large meshes, append them in place instead. A batch
   has no transform of its own yet, so geometry that moves as one is written again. Measure what
   culling saves on a GPU with blocks wholly out of view; cull per shape instance as well when
-  blocks of shapes spread wide. Icons (screen-space
-  images from an atlas) are not done yet. Step 5: Swag Scope views (bounds, normals, wireframe) and
-  the stats on screen, in debug text. The per-record write cost and the single-threaded upload
-  copy are the first things to measure again at scale.
+  blocks of shapes spread wide. Icons (screen-space images from an atlas) are not done yet.
+  `Overlay.addBatch` adds a batch shown, so Swag Scope hides its views with `showBatch` right
+  after; a visibility argument would close that gap. The per-record write cost and the
+  single-threaded upload copy are the first things to measure again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008

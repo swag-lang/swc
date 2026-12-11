@@ -37,7 +37,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
 // A glTF scene opens in the model viewer, which reports its structure and shows the rendered
 // models over the view ground.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost
@@ -64,7 +64,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 }
 
 // A file that is not a scene fails in the background, and the viewer keeps the reason.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let path = Gui.Testing.tempFilePath("scope-model-broken-", ".glb")
@@ -89,7 +89,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
 // A textured model from the Khronos glTF samples opens with the counts other viewers report, and
 // its base color map reaches the frame: the green skin and the brown pit both show.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     var host: Testing.HeadlessHost

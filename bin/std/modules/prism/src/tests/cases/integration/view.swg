@@ -21,7 +21,7 @@ func triangleScene()->Prism.Scene
 }
 
 // A view renders on its own thread and returns frames of the requested size.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -41,7 +41,7 @@ func triangleScene()->Prism.Scene
 
 // Requests return at once with increasing serials, and only the frame of the latest one is
 // collected. A view without a scene shows its background, and an empty size is one pixel.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -73,7 +73,7 @@ func triangleScene()->Prism.Scene
 }
 
 // A frame the device cannot allocate fails alone: the next frame renders normally.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()
@@ -110,7 +110,7 @@ func differentPixels(a, b: Pixel.Image)->u32
 
 // Players set on a view pose the scene of the following frames, and an empty list brings back
 // the rest pose.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
     let view = expect Prism.View.open()

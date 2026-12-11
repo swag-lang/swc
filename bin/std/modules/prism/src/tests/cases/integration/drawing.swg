@@ -4,13 +4,13 @@
 using Core, Core.Math
 
 const TriangleVertex = """
-    #version 330 core
+    #version 450
     layout(location = 0) in vec2 position;
     void main() { gl_Position = vec4(position, 0.0, 1.0); }
     """
 
 const TriangleFragment = """
-    #version 330 core
+    #version 450
     layout(std140) uniform Paint { vec4 color; };
     out vec4 fragment;
     void main() { fragment = color; }
@@ -49,4 +49,20 @@ const TriangleFragment = """
     Swag.require(image.width == 32 and image.height == 32)
     Swag.require(image.pixelColor(4, 28).argb == Pixel.Argb.Red)
     Swag.require(image.pixelColor(28, 4).argb == Pixel.Argb.Blue)
+
+    // Four samples resolve the edge of the triangle to intermediate colors.
+    var mixed = 0
+    for y in 32
+    {
+        for x in 32
+        {
+            let color = image.pixelColor(x, y)
+            if color.r > 0 and color.b > 0
+            {
+                mixed += 1
+            }
+        }
+    }
+
+    Swag.require(mixed > 0)
 }

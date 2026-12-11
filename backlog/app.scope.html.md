@@ -3,16 +3,6 @@
 Application integration for rendered and source HTML. Parser, layout, and renderer work
 lives in [std.gui.html.md](std.gui.html.md).
 
-### app.scope.html.006 — Expose HTML parser and layout diagnostics
-
-- Evidence: `HtmlView.documentFacts` and `DocumentOutline.bindHtml` expose document facts and
-  headings separately. The viewer has no standards/quirks indicator or parser or layout warning list.
-- Next: surface parser and layout diagnostics alongside metadata, headings and landmarks. Evaluate
-  how the existing Reader View can give unstyled pages a comfortable line measure.
-- Done when: the reader can inspect metadata, headings, landmarks, standards mode and warnings
-  together while keeping the same logical reading location.
-- Related: std.gui.html.017
-
 ### app.scope.html.001 — HTML encoding decisions have no override or conflict warnings
 
 - Evidence: the information sheet names the encoding in force and what decided it (byte-order
@@ -24,6 +14,18 @@ lives in [std.gui.html.md](std.gui.html.md).
 - Done when: late or conflicting declarations warn, invalid bytes remain traceable, and an
   override re-renders safely.
 - Related: app.scope.text.004
+
+### app.scope.html.002 — HTML has no DOM outline or element-to-page inspection
+
+- Evidence: `HtmlView` is hosted as one rendered surface. A reader cannot browse element hierarchy,
+  inspect tag/id/class/attributes, or select an element and see its box and source range.
+  [Chrome DevTools DOM inspection](https://developer.chrome.com/docs/devtools/dom/) pairs a
+  searchable node tree with viewport overlays and computed styles.
+- Next: expose a read-only DOM adapter with stable node identity and bidirectional selection between
+  a virtual tree, source, and rendered box.
+- Done when: nodes can be filtered, collapsed, copied, and revealed; generated boxes identify
+  their source node, basic computed styles and the box model are inspectable, malformed recovery
+  is explicit, and huge repetitive DOMs remain virtualized.
 
 ### app.scope.html.003 — HTML source and rendered views have no shared position or split layout
 
@@ -37,27 +39,6 @@ lives in [std.gui.html.md](std.gui.html.md).
   or declares normalization, search can target source or visible text, and scripts never execute.
 - Related: app.scope.html.002
 
-### app.scope.html.005 — HTML navigation has no history, address model, or fragment overview
-
-- Evidence: `HtmlView` already follows same-document fragments and supported relative local HTML
-  links, including a fragment in the destination. Other targets reach `sigLinkActivated`, which
-  Swag Scope forwards to `Env.openUrl`. The application has no document address model,
-  back/forward stack, visited state or broken-target overview around those engine operations.
-- Next: expose local navigation transitions to the host and retain document, fragment, selection
-  and scroll state in a navigation stack; distinguish external and blocked targets in its UI.
-- Done when: back/forward restores scroll and selection, fragments and relative links resolve
-  against the correct base, broken targets explain themselves, and external activation requires a
-  deliberate command.
-
-### app.scope.html.002 — HTML has no DOM outline or element-to-page inspection
-
-- Evidence: `HtmlView` is hosted as one rendered surface. A reader cannot browse element hierarchy,
-  inspect tag/id/class/attributes, or select an element and see its box and source range.
-- Next: expose a read-only DOM adapter with stable node identity and bidirectional selection between
-  a virtual tree, source, and rendered box.
-- Done when: nodes can be filtered, collapsed, copied, and revealed; generated boxes identify
-  their source node; malformed recovery is explicit; and huge repetitive DOMs remain virtualized.
-
 ### app.scope.html.004 — HTML resource loading and blocking are invisible
 
 - Evidence: local pages may reference stylesheets, images, fonts, frames, media, data URLs, and
@@ -69,3 +50,39 @@ lives in [std.gui.html.md](std.gui.html.md).
   blocker; remote fetch is opt-in; traversal outside allowed roots is prevented; and entries link
   to the requesting node.
 - Related: std.gui.html.019
+
+### app.scope.html.005 — HTML navigation has no history, address model, or fragment overview
+
+- Evidence: `HtmlView` already follows same-document fragments and supported relative local HTML
+  links, including a fragment in the destination. Other targets reach `sigLinkActivated`, which
+  Swag Scope forwards to `Env.openUrl`. The application has no document address model,
+  back/forward stack, visited state or broken-target overview around those engine operations.
+- Next: expose local navigation transitions to the host and retain document, fragment, selection
+  and scroll state in a navigation stack; distinguish external and blocked targets in its UI.
+- Done when: back/forward restores scroll and selection, fragments and relative links resolve
+  against the correct base, broken targets explain themselves, and external activation requires a
+  deliberate command; search follows the displayed local document and its byte mapping.
+- Evidence: the search callback reads occurrence bytes from the original host filename even
+  after `HtmlView` follows a relative document. The information sheet already updates to the
+  displayed document.
+
+### app.scope.html.006 — Expose HTML parser and layout diagnostics
+
+- Evidence: `HtmlView.documentFacts` and `DocumentOutline.bindHtml` expose document facts and
+  headings separately. The viewer has no standards/quirks indicator or parser or layout warning list.
+- Next: surface parser and layout diagnostics alongside metadata, headings and landmarks. Evaluate
+  how the existing Reader View can give unstyled pages a comfortable line measure.
+- Done when: the reader can inspect metadata, headings, landmarks, standards mode and warnings
+  together while keeping the same logical reading location.
+- Related: std.gui.html.017
+
+### app.scope.html.007 — Preview authored HTML at a chosen viewport size
+
+- Evidence: `HtmlView` follows the width of Scope's content pane. Scope exposes zoom and a reading
+  outline, but lacks explicit preview dimensions or breakpoint inspection. [Chrome Device Mode](https://developer.chrome.com/docs/devtools/device-mode/)
+  can set viewport dimensions and show media-query breakpoints.
+- Next: add a fit-to-pane default and a custom-width preview whose CSS viewport is independent of
+  the host outline, zoom and inspector panes.
+- Done when: changing the preview dimensions consistently toggles supported media queries,
+  reports the active viewport and preserves a logical reading anchor with resources still offline.
+- Related: app.scope.html.002, app.scope.html.006

@@ -1,22 +1,8 @@
 # Swag Scope Font Viewer Backlog
 
-The Font viewer already loads a file face, shows family/style/glyph count/units per em, renders an
-editable specimen at several pixel sizes, and pages through mapped Unicode characters. This
-backlog owns professional font inspection; shaping, font-format, hinting, and color-glyph engine work
-remains in [std.truetype.md](std.truetype.md).
-
-### app.scope.font.007 — OpenType shaping features, script, and language cannot be inspected
-
-- Evidence: editable sample text draws the loaded face through the ordinary Pixel font path.
-  There is no script/language/
-  direction choice, GSUB/GPOS feature list, per-feature toggle, glyph-run trace, or before/after
-  comparison; the engine gaps are tracked in `std.truetype.md`.
-- Next: define a viewer shaping trace and control surface that can expose supported features as the
-  shaping engine gains them, beginning with current kerning/ligature behavior.
-- Done when: chosen script, language, direction, features, glyph IDs, clusters, advances, and
-  positioning are visible; toggles update the specimen; unsupported tables/features say so; and
-  original text-to-glyph mapping remains inspectable.
-- Related: std.truetype.003, std.truetype.009, std.truetype.008
+The Font viewer opens TrueType and supported OpenType faces, selects readable members of a
+collection, and presents an editable specimen and a paged Unicode map. Font parsing, shaping,
+hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md).
 
 ### app.scope.font.002 — Search the character map by Unicode block and script
 
@@ -41,13 +27,15 @@ remains in [std.truetype.md](std.truetype.md).
   selectors are visible, missing characters in pasted text can be listed, and large CJK coverage is
   virtualized.
 
-### app.scope.font.004 — Font names, legal metadata, and embedding permissions are hidden
+### app.scope.font.004 — Inspect original SFNT names and table records
 
 - Evidence: the information sheet gives family, style, units per em, the version, designer
   and copyright notice the face declares, its OS/2 weight class with the name of the nearest
   hundred, and its `fsType` embedding permissions named as the specification names them
   (`TrueType.FaceMetadata.embedding`). Full/PostScript/unique names, vendor, licence, description,
   dates, PANOSE, width/classification, localized name records and supported tables are absent.
+  [FontTools TTX](https://github.com/fonttools/fonttools/blob/main/Doc/source/ttx.rst) lists the
+  table directory and dumps individual tables, including unsupported tables as hexadecimal data.
 - Next: expose original localized name records and normalized technical/legal properties through a
   read-only information panel.
 - Done when: all name records retain platform/language IDs, permissions are explained without
@@ -62,8 +50,8 @@ remains in [std.truetype.md](std.truetype.md).
   the lens copies it. There is no keyboard selection, and glyph name, advance, bearings, bounding
   box, contours/points, components, instructions, anchors, color layers and substitutions cannot be
   inspected.
-- Next: make map cells selectable and expose available outline/metric/mapping facts in a side panel,
-  with unsupported table families explicitly labelled.
+- Next: make the existing map selection reachable by keyboard and expose available outline,
+  metric and mapping facts in a detail panel, with unsupported table families labelled.
 - Done when: keyboard selection reports glyph identity; available mappings, advance/bearings,
   ink/control bounds, contour/component summary, hinting presence, and source table records are
   inspectable; related glyphs and components are navigable.
@@ -77,10 +65,23 @@ remains in [std.truetype.md](std.truetype.md).
   align with rendered output, pixel grid and hinted/unhinted outlines can be compared where
   available, and overlays scale correctly at every sample size.
 
+### app.scope.font.007 — OpenType shaping features, script, and language cannot be inspected
+
+- Evidence: editable sample text draws the loaded face through the ordinary Pixel font path.
+  The viewer exposes neither run metadata nor feature selection. [HarfBuzz's `hb-shape`](https://github.com/harfbuzz/harfbuzz/blob/main/docs/usermanual-utilities.xml)
+  exposes script, language, direction, clustering and font features.
+- Next: define a viewer shaping trace and control surface that can expose supported features as the
+  shaping engine gains them, beginning with current kerning/ligature behavior.
+- Done when: chosen script, language, direction, features, glyph IDs, clusters, advances, and
+  positioning are visible; toggles update the specimen; unsupported tables/features say so; and
+  original text-to-glyph mapping remains inspectable.
+- Related: std.truetype.003, std.truetype.009, std.truetype.008
+
 ### app.scope.font.008 — Variable-font axes and named instances cannot be explored
 
-- Evidence: std.truetype.015 records that the font engine lacks variable fonts, while the viewer has no axis
-  sliders, ranges/defaults, named instances, STAT/avar information, or comparison at two locations.
+- Evidence: the engine opens default TrueType and CFF2 variable-font instances; axis and metric
+  variations remain unavailable. The viewer exposes no axis ranges, named instances or STAT/avar
+  information.
 - Next: specify the axis/instance viewer model and connect it when std.truetype.015 exposes variation-aware
   faces and glyph metrics.
 - Done when: axes show tag/name/min/default/max/current values, named instances select exact
@@ -90,12 +91,12 @@ remains in [std.truetype.md](std.truetype.md).
 
 ### app.scope.font.009 — Color, bitmap, SVG, and vertical glyph capabilities have no viewer modes
 
-- Evidence: std.truetype.016/std.truetype.017/std.truetype.018/std.truetype.019 track remaining
-  font-engine features; vertical metrics are available. The viewer cannot identify which glyphs
+- Evidence: palette-indexed COLR layers and vertical metrics are available through the engine;
+  bitmap strikes, SVG and wider COLR coverage remain separate engine work. The viewer cannot identify which glyphs
   use COLR/CPAL, bitmap strikes, SVG, or vertical metrics, select palettes or
   strikes, or compare fallback outline rendering.
-- Next: reserve explicit glyph-source and writing-mode controls, then connect each engine capability
-  without silently flattening it into the default monochrome horizontal view.
+- Next: expose the engine's existing color-layer and palette selection in the glyph detail view,
+  then add vertical specimen mode and the remaining glyph sources as the engine gains them.
 - Done when: available source layers/strikes/palettes are listed, vertical specimen and metrics
   are correct, fallback is labelled, and the glyph inspector links to underlying tables.
 - Related: std.truetype.016, std.truetype.017, std.truetype.018, std.truetype.019
@@ -113,10 +114,9 @@ remains in [std.truetype.md](std.truetype.md).
 
 ### app.scope.font.011 — Font structural problems are not collected as actionable findings
 
-- Evidence: open either succeeds or returns one failure reason. Table checksums, overlapping/out-of-
-  bounds records, inconsistent metrics, broken cmap mappings, invalid glyph contours/components,
-  naming conflicts, and suspicious embedding flags are not summarized while valid content remains
-  viewable.
+- Evidence: the viewer can skip broken collection members and reports their count. A recovery in
+  one face still has no per-table finding for bad checksums, out-of-bounds records, inconsistent
+  metrics, broken cmap mappings, or invalid glyph contours/components.
 - Next: add a severity-based validation report from loader recovery points and cross-table checks,
   with byte-range links into Binary/Hex.
 - Done when: partial fonts show every safe face/glyph plus findings, checks state their scope,
@@ -125,9 +125,8 @@ remains in [std.truetype.md](std.truetype.md).
 
 ### app.scope.font.012 — Glyphs and specimens cannot be copied or exported with provenance
 
-- Evidence: the viewer offers no Copy Character/Glyph Name/Outline, Copy Specimen Image, export SVG,
-  or coverage report. A user cannot distinguish a Unicode character from a particular font glyph in
-  clipboard output.
+- Evidence: the lens copies the selected Unicode character as text. It cannot copy glyph identity,
+  raster or outline products, or a coverage report with the actual face and rendering settings.
   [File Viewer Plus 7](https://fileviewerplus.com/open/ttf) exports a TTF specimen as an image.
   Scope's sampler can attach face and glyph identity to the equivalent output.
 - Next: add textual identity copy and rendered specimen/glyph image export first, followed by vector
@@ -136,3 +135,15 @@ remains in [std.truetype.md](std.truetype.md).
   coverage report state face index, variation coordinates, size, features, palette, and conversion;
   restricted embedding is surfaced before exporting font-derived data.
 - Related: app.scope.font.003
+
+### app.scope.font.014 — Compare revisions or faces with matched glyphs and metrics
+
+- Evidence: `Viewers.Typeface` replaces the specimen and map when choosing a collection member.
+  Scope has no font comparator; [FontForge](https://github.com/fontforge/fontforge/blob/master/doc/sphinx/ui/menus/elementmenu.rst#compare-fonts)
+  compares added and removed glyphs, outlines, bitmap glyphs, names, substitutions and positioning.
+- Next: compare two chosen faces through code-point and glyph-name matching. Start with a
+  coverage delta and paired outlines at the same em scale.
+- Done when: changed mappings, outlines and advances are independently navigable. Aliases,
+  unmatched glyphs and incompatible outline representations remain explicit, and the same specimen
+  text can be compared on both faces without changing either file.
+- Related: app.scope.font.003, app.scope.font.005, app.scope.font.007

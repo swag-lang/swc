@@ -38,15 +38,16 @@ Reading and inspecting OpenDocument Drawings.
   omission marker, and toggling a layer leaves stored visibility and document bytes intact.
 - Related: app.scope.viewers.006, app.scope.viewers.007
 
-### app.scope.odg.004 — Open Draw pages containing grouped vector picture alternatives
+### app.scope.odg.004 — Keep grouped vector picture alternatives in the fitted drawing
 
-- Evidence: the published tensor-network drawing opens as one diagram page in Draw. Scope
-  reports a damaged OpenDocument structure and leaves the Archive alternative. The package
-  contains nested groups, positioned labels and SVG/raster picture alternatives.
+- Evidence: Draw shows the published tensor-network labels and diagrams together on one canvas.
+  Its picture frames contain paired SVG and low-resolution PNG representations. Scope's image
+  reader selects the first usable raster alternative, and a simplified page switches to the
+  reading view when any shape lacks supported geometry or styling.
   [Editable tensor-network diagrams](https://github.com/Raul-rx7/Editable-Tensor-Networks-Figures/blob/22fc3b30a66289853295026eeb6860e652b59d41/EG_TN_Prototypes.odg).
-- Next: identify the first rejected drawing element or package part. Preserve the supported
-  groups and visible picture alternative and report a local omission if an individual
-  representation cannot be decoded.
-- Done when: the page opens with readable titles and supported diagrams, alternatives occupy
-  their authored slots once, and malformed test packages still have a precise failure.
+- Next: preserve passive SVG alternatives and their group placement, falling back to the
+  embedded raster when needed. Keep supported shapes on the canvas with a local omission
+  for a frame whose representations are unavailable.
+- Done when: each pictured diagram occupies its authored slot once alongside its label, and
+  the rest of the page stays fitted when one frame cannot be rendered.
 - Related: app.scope.odg.001, app.scope.viewers.009

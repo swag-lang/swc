@@ -40,6 +40,8 @@ private func linkFixture()->Array!{u8}
     Swag.require((expect reader.loadPageLinks(1)).isEmpty())
 
     Swag.require((expect reader.loadPage(0)).links.isEmpty())
+    let annotated = expect reader.loadPage(0, includeLinks: true)
+    Swag.require(annotated.links.count == links.count and annotated.links[1].position == links[1].position)
     let document = expect Document.load(fileName)
     Swag.require(document.uriBase == "https://example.test/" and document.pages[0].links.count == links.count)
     let output  = expect document.encode()

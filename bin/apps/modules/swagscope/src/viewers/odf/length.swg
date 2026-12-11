@@ -4,7 +4,13 @@
 using Core
 
 // Converts ODF's physical units to reading points, without accepting expressions or URLs.
-func points(value: string)->{value: f64, valid: bool}
+func points(value: string)->{value: f64, valid: bool} => parsePoints(value, 1584)
+
+// Draw and Impress use fitted geometry. Match the upper canvas size of the PowerPoint viewer,
+// whose extent is in EMUs, at 12,700 EMUs per point.
+func canvasPoints(value: string)->{value: f64, valid: bool} => parsePoints(value, 100_000_000.0_f64 / 12_700)
+
+private func parsePoints(value: string, limit: f64)->{value: f64, valid: bool}
 {
     if value == "0"
     {
@@ -31,7 +37,7 @@ func points(value: string)->{value: f64, valid: bool}
 
     let number = catch StrConv.toF64(value[until value.count - 2]) { return {0.0_f64, false} }
     let result = number * factor
-    return {result, Math.isFinite(result) and Math.abs(result) <= 1584}
+    return {result, Math.isFinite(result) and Math.abs(result) <= limit}
 }
 
 func rgb(value: string)->String

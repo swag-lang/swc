@@ -64,6 +64,52 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(view.pdfView.pageIndex == 0)
 }
 
+// Only a click follows a local link. A drag and a URI annotation leave page/history unchanged.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-pdf-link-history-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Pdf.Document.create()
+    var first    = Pdf.Page.create(320, 220)
+    first.addPageLink({120, 84, 80, 52}, 1, {0, 80})
+    first.addUriLink({120, 155, 80, 28}, "https://example.test/")
+    document.addPage(#move first)
+    document.addPage(Pdf.Page.create(320, 540))
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(640, 360)
+    defer host.shutdown()
+    var session = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName)
+    let view    = assume cast(*PdfDocument.Panel, session.view)
+    completeViewerBackgroundLoad(ref host, ref view.load)
+    view.resize(640, 360)
+    view.applyLayout()
+
+    let pdf = view.pdfView
+    pdf.setPageLayout(.Single)
+    pdf.setZoom(1)
+    discard host.render(view)
+    let canvas    = unwrap pdf.childById("gui.pdf.canvas")
+    var localLink = canvas.surfaceRect().center()
+    canvas.surface!.surfaceToScreen(ref localLink)
+
+    host.click(localLink + Math.Point{0, 55})
+    host.drag(localLink, localLink + Math.Point{26, 0})
+    Swag.require(pdf.pageIndex == 0 and not view.history.canGoBack())
+
+    host.mouseDown(localLink)
+    Swag.require(pdf.pageIndex == 0)
+    host.mouseUp(localLink)
+    Swag.require(pdf.pageIndex == 1 and view.history.canGoBack())
+    Swag.require(Math.isEqualEpsilon(pdf.readingPosition().point.y, 80, 0.5))
+
+    view.goBack()
+    Swag.require(pdf.pageIndex == 0 and pdf.zoomMode == .Free and pdf.effectiveZoom() == 1)
+    view.goForward()
+    Swag.require(pdf.pageIndex == 1 and Math.isEqualEpsilon(pdf.readingPosition().point.y, 80, 0.5))
+}
+
 // Alt and the arrows walk the history from the page itself, and the lens names both steps in
 // the reader's language, each faint while it has nowhere to go.
 #test

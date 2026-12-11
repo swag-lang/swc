@@ -248,6 +248,7 @@ struct HtmlComputedStyle
     lineHeight                   = HtmlLength.auto()
     letterSpacing:           f32
     wordSpacing:             f32
+    rightToLeft:             bool
     textAlign:               HtmlTextAlign
     textTransform:           HtmlTextTransform
     textIndent:              HtmlLength
@@ -368,6 +369,7 @@ impl HtmlComputedStyle
             .lineHeight              = parent.lineHeight
             .letterSpacing           = parent.letterSpacing
             .wordSpacing             = parent.wordSpacing
+            .rightToLeft             = parent.rightToLeft
             .textAlign               = parent.textAlign
             .textTransform           = parent.textTransform
             .textIndent              = parent.textIndent
@@ -413,6 +415,19 @@ impl HtmlComputedStyle
     mtd const isFlexContainer()->bool => .display == .Flex or .display == .InlineFlex
 
     mtd const isGridContainer()->bool => .display == .Grid or .display == .InlineGrid
+
+    // Both the CSS property and the HTML presentational hint accept these directions.
+    mtd setDirection(value: string)
+    {
+        if Utf8.compare(value, "rtl", .Latin1NoCase) == 0
+        {
+            .rightToLeft = true
+        }
+        else if Utf8.compare(value, "ltr", .Latin1NoCase) == 0
+        {
+            .rightToLeft = false
+        }
+    }
 
     // Reports whether the box is taken out of the normal flow of its parent.
     mtd const isOutOfFlow()->bool => .position == .Absolute or .position == .Fixed
@@ -469,6 +484,7 @@ enum HtmlProperty
     OverflowWrap
     WordBreak
     LineBreak
+    Direction
     TextAlign
     TextTransform
     TextIndent
@@ -493,11 +509,23 @@ enum HtmlProperty
     MarginRight
     MarginBottom
     MarginLeft
+    MarginBlock
+    MarginBlockStart
+    MarginBlockEnd
+    MarginInline
+    MarginInlineStart
+    MarginInlineEnd
     Padding
     PaddingTop
     PaddingRight
     PaddingBottom
     PaddingLeft
+    PaddingBlock
+    PaddingBlockStart
+    PaddingBlockEnd
+    PaddingInline
+    PaddingInlineStart
+    PaddingInlineEnd
     Border
     BorderTop
     BorderRight
@@ -590,6 +618,7 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "overflow-wrap", "word-wrap": return .OverflowWrap
     case "word-break":                 return .WordBreak
     case "line-break":                 return .LineBreak
+    case "direction":                  return .Direction
     case "text-align":                 return .TextAlign
     case "text-transform":             return .TextTransform
     case "text-indent":                return .TextIndent
@@ -614,11 +643,23 @@ func htmlPropertyFromName(name: string)->HtmlProperty
     case "margin-right":               return .MarginRight
     case "margin-bottom":              return .MarginBottom
     case "margin-left":                return .MarginLeft
+    case "margin-block":               return .MarginBlock
+    case "margin-block-start":         return .MarginBlockStart
+    case "margin-block-end":           return .MarginBlockEnd
+    case "margin-inline":              return .MarginInline
+    case "margin-inline-start":        return .MarginInlineStart
+    case "margin-inline-end":          return .MarginInlineEnd
     case "padding":                    return .Padding
     case "padding-top":                return .PaddingTop
     case "padding-right":              return .PaddingRight
     case "padding-bottom":             return .PaddingBottom
     case "padding-left":               return .PaddingLeft
+    case "padding-block":              return .PaddingBlock
+    case "padding-block-start":        return .PaddingBlockStart
+    case "padding-block-end":          return .PaddingBlockEnd
+    case "padding-inline":             return .PaddingInline
+    case "padding-inline-start":       return .PaddingInlineStart
+    case "padding-inline-end":         return .PaddingInlineEnd
     case "border":                     return .Border
     case "border-top":                 return .BorderTop
     case "border-right":               return .BorderRight
@@ -835,6 +876,71 @@ impl HtmlComputedStyle
         target.right  = parts.count > 1 ? values[1] : values[0]
         target.bottom = parts.count > 2 ? values[2] : values[0]
         target.left   = parts.count > 3 ? values[3] : target.right
+    }
+
+    // The viewer lays out horizontal writing only. The block axis is top to bottom and the
+    // inline axis follows the computed direction.
+    private mtd inlineStart(edges: *HtmlEdges)->*HtmlLength => .rightToLeft ? ref edges.right : ref edges.left
+    private mtd inlineEnd(edges: *HtmlEdges)->*HtmlLength   => .rightToLeft ? ref edges.left : ref edges.right
+
+    private mtd logicalEdgeLength(value: string, context: *HtmlDeclarationContext, padding: bool)->{length: HtmlLength, matched: bool}
+    {
+        // A literal negative padding is invalid, while a calculation is clamped at use time.
+        var parsed = htmlParseLength(context.pool, value, context.length, foldAbsoluteCalc: not padding)
+        if not parsed.matched
+        {
+            return parsed
+        }
+
+        switch parsed.length.kind
+        {
+        case .Auto:
+            parsed.matched = not padding
+
+        case .Pixels, .Percent, .ViewportWidth, .ViewportHeight:
+            parsed.matched = not padding or parsed.length.value >= 0
+
+        case .Calc:
+            if padding
+            {
+                let zero        = context.pool.addCalc({})
+                let root        = cast(u32, parsed.length.value)
+                let nonnegative = context.pool.addCalc({op: .Max, left: root, right: zero})
+                parsed.length.value = cast(f32, nonnegative)
+            }
+
+        default:
+            parsed.matched = false
+        }
+
+        return parsed
+    }
+
+    private mtd logicalEdge(value: string, edge: *HtmlLength, context: *HtmlDeclarationContext, padding = false)
+    {
+        let parsed = .logicalEdgeLength(value, context, padding)
+        if parsed.matched
+        {
+            deref edge = parsed.length
+        }
+    }
+
+    // A logical shorthand sets both sides together. A bad value leaves both sides alone.
+    private mtd logicalAxis(value: string, start, end: *HtmlLength, context: *HtmlDeclarationContext, padding = false)
+    {
+        let parts = htmlSplitValue(value)
+        if parts.isEmpty() or parts.count > 2
+        {
+            return
+        }
+
+        let first = .logicalEdgeLength(parts[0].toString(), context, padding)
+        let last  = parts.count == 2 ? .logicalEdgeLength(parts[1].toString(), context, padding) : first
+        if first.matched and last.matched
+        {
+            deref start = first.length
+            deref end   = last.length
+        }
     }
 
     private func borderStyle(value: string)->{ style: HtmlBorderStyle, matched: bool }
@@ -1296,6 +1402,9 @@ impl HtmlComputedStyle
         case .WordSpacing:
             .wordSpacing = from.wordSpacing
 
+        case .Direction:
+            .rightToLeft = from.rightToLeft
+
         case .TextAlign:
             .textAlign = from.textAlign
 
@@ -1315,6 +1424,9 @@ impl HtmlComputedStyle
 
         switch property
         {
+        case .Direction:
+            .setDirection(value)
+
         case .Display:
             switch value
             {
@@ -1695,6 +1807,24 @@ impl HtmlComputedStyle
                 .margin.left = parsed.length
             }
 
+        case .MarginBlock:
+            .logicalAxis(value, ref .margin.top, ref .margin.bottom, context)
+
+        case .MarginBlockStart:
+            .logicalEdge(value, ref .margin.top, context)
+
+        case .MarginBlockEnd:
+            .logicalEdge(value, ref .margin.bottom, context)
+
+        case .MarginInline:
+            .logicalAxis(value, .inlineStart(ref .margin), .inlineEnd(ref .margin), context)
+
+        case .MarginInlineStart:
+            .logicalEdge(value, .inlineStart(ref .margin), context)
+
+        case .MarginInlineEnd:
+            .logicalEdge(value, .inlineEnd(ref .margin), context)
+
         case .Padding:
             .edges(value, ref .padding, context)
 
@@ -1725,6 +1855,24 @@ impl HtmlComputedStyle
             {
                 .padding.left = parsed.length
             }
+
+        case .PaddingBlock:
+            .logicalAxis(value, ref .padding.top, ref .padding.bottom, context, padding: true)
+
+        case .PaddingBlockStart:
+            .logicalEdge(value, ref .padding.top, context, padding: true)
+
+        case .PaddingBlockEnd:
+            .logicalEdge(value, ref .padding.bottom, context, padding: true)
+
+        case .PaddingInline:
+            .logicalAxis(value, .inlineStart(ref .padding), .inlineEnd(ref .padding), context, padding: true)
+
+        case .PaddingInlineStart:
+            .logicalEdge(value, .inlineStart(ref .padding), context, padding: true)
+
+        case .PaddingInlineEnd:
+            .logicalEdge(value, .inlineEnd(ref .padding), context, padding: true)
 
         case .Border:
             .borderShorthand(value, ref .borderTop, context)

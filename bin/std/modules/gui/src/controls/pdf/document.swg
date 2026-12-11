@@ -91,7 +91,7 @@ impl Document
         var labelCursor: u64
         for index in reader.pageCount()
         {
-            var page = #move try reader.loadPageWithLinks(index)
+            var page = #move try reader.loadPage(index, includeLinks: true)
             if not labels.isEmpty()
             {
                 page.label = #move readPageLabel(labels.toSlice(), index, ref labelCursor)

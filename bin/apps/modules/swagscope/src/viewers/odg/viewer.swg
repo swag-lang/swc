@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Odg
 
-using Core, Gui
+using Core, Gui, Pixel
 
 func viewerPlugin()->Viewer.Plugin
 {
@@ -15,8 +15,26 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Odg)
         .create       = func(host) { Pptx.createPresentationViewer(host, ref load, true) }
         .smokeFixture = "viewer.odg"
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".odg;.fodg")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let drawing = catch loadPreviewDrawing(fileName) { return {} }
+    if drawing.slides.isEmpty()
+    {
+        return {}
+    }
+
+    let format = Path.lowercaseExtension(fileName) == ".fodg" ? "FODG" : "ODG"
+    return try Pptx.renderPreviewSlide(ref drawing.slides[0], format, maxSide)
 }

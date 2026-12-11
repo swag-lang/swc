@@ -30,6 +30,60 @@ struct PartReader
     opcNames:        bool
 }
 
+// Checks the structure of one XML document without resolving external identifiers.
+func validatePartXml(source, invalid, tooLarge: string, allowDocumentType = false) fail
+{
+    var scan = Scanner.create(source)
+    scan.allowDocumentType = allowDocumentType
+    var token:    Token
+    var elements: Array!{String}
+    var roots = 0_u32
+    while scan.next(ref token)
+    {
+        if token.kind == .Start
+        {
+            scan.allowDocumentType = false
+            if elements.isEmpty()
+            {
+                roots += 1
+            }
+
+            if not token.empty
+            {
+                elements.add(token.name)
+            }
+
+            if elements.count > 128
+            {
+                fail Errors.UnsupportedFormatError{tooLarge}
+            }
+        }
+        else if token.kind == .End
+        {
+            if elements.isEmpty() or elements.back() != token.name
+            {
+                fail Errors.InvalidFormatError{invalid}
+            }
+
+            discard elements.popBack()
+        }
+        else if elements.isEmpty()
+        {
+            var outside = token.text
+            outside.trim()
+            if not outside.isEmpty()
+            {
+                fail Errors.InvalidFormatError{invalid}
+            }
+        }
+    }
+
+    if scan.damaged or not elements.isEmpty() or roots != 1
+    {
+        fail Errors.InvalidFormatError{invalid}
+    }
+}
+
 impl PartReader
 {
     mtd const tryFindEntry(path: string)->maybe *const Archive.ZipEntry
@@ -62,56 +116,7 @@ impl PartReader
             source = source[3 to]
         }
 
-        var scan = Scanner.create(source)
-        scan.allowDocumentType = allowDocumentType
-        var token:    Token
-        var elements: Array!{String}
-        var roots = 0_u32
-        while scan.next(ref token)
-        {
-            if token.kind == .Start
-            {
-                scan.allowDocumentType = false
-                if elements.isEmpty()
-                {
-                    roots += 1
-                }
-
-                if not token.empty
-                {
-                    elements.add(token.name)
-                }
-
-                if elements.count > 128
-                {
-                    fail Errors.UnsupportedFormatError{.tooLargeMessage}
-                }
-            }
-            else if token.kind == .End
-            {
-                if elements.isEmpty() or elements.back() != token.name
-                {
-                    fail Errors.InvalidFormatError{.invalidMessage}
-                }
-
-                discard elements.popBack()
-            }
-            else if elements.isEmpty()
-            {
-                var outside = token.text
-                outside.trim()
-                if not outside.isEmpty()
-                {
-                    fail Errors.InvalidFormatError{.invalidMessage}
-                }
-            }
-        }
-
-        if scan.damaged or not elements.isEmpty() or roots != 1
-        {
-            fail Errors.InvalidFormatError{.invalidMessage}
-        }
-
+        try validatePartXml(source, .invalidMessage, .tooLargeMessage, allowDocumentType)
         return source
     }
 

@@ -219,8 +219,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
-  package limit and a 1 MiB main XML limit. These previews omit authored layout and images.
-  ODS, ODG and XLSX show neutral file facts. PDF offers only a single page.
+  package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
+  drawing page when it contains text. These previews omit authored layout and images.
+  ODS and XLSX show neutral file facts. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded

@@ -4,14 +4,14 @@
 using Core, Gui, Pixel
 
 // Opens the test data folder in a real explorer and waits for its listing.
-func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32)->*ViewerWindow
+func openMenuExplorer(host: *Testing.HeadlessHost, width = 1280_f32, folder: string = "")->*ViewerWindow
 {
     host.setup(width, 720)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.onlineMovies = false
     window.onlineMusic  = false
-    window.openExplorer(scopeTestFixtureDirectory())
+    window.openExplorer(folder.count ? scopeTestFixturePath(folder) : scopeTestFixtureDirectory())
 
     // Menu tests do not need thumbnails; names mode keeps media preview workers out of the host.
     let explorer = unwrap window.explorer
@@ -234,7 +234,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
 #test
 {
     var host: Testing.HeadlessHost
-    let window   = openMenuExplorer(ref host)
+    let window   = openMenuExplorer(ref host, folder: "docx")
     let explorer = unwrap window.explorer
     requireSortOrder(explorer, 0, false)
 

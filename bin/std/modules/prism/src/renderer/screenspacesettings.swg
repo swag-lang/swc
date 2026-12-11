@@ -108,7 +108,7 @@ struct ScreenSpaceSettings
 {
     public
     {
-        enabled:      bool = true                     // Whether frames compute the screen-space lighting at all.
+        enabled:      bool                            // Whether frames compute the screen-space lighting at all, where the device can; off by default.
         occlusion:    AmbientOcclusionSettings
         reflections:  ReflectionSettings
         diffuse:      IndirectDiffuseSettings

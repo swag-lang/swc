@@ -119,7 +119,12 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         let gpu       = ref renderer.primitives[item.primitive]
         let state     = renderer.drawPipelines[index]
         let depthOnly = pass == .Depth or pass == .Shadow
-        let drawn     = depthOnly ? state.depth : state.shading
+        var drawn     = depthOnly ? state.depth : state.shading
+        if pass == .GBuffer
+        {
+            drawn = state.gbuffer
+        }
+
         if drawn != pipeline
         {
             commands.setPipeline(renderer.pipelines.handle(drawn))
@@ -154,6 +159,11 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
         if renderer.pipelines.key(drawn).has(ShaderKey.DeformedBit)
         {
             renderer.deformation.bind(commands, world, item.instance, item.primitive, gpu.vertices)
+        }
+
+        if pass == .GBuffer
+        {
+            commands.setUniforms(ScreenSpaceLighting.PreviousDrawBinding, renderer.temporal.previousTransform(world, item.instance))
         }
 
         commands.setUniforms(ForwardPass.DrawBinding, DrawUniforms{world.transforms[item.instance], world.normalMatrices[item.instance]})
@@ -206,10 +216,11 @@ impl IRenderPass for DepthPrepass
 // of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
-    renderer: *const Renderer
-    world:    *const RenderWorld
-    frame:    FrameUniforms
-    color:    GraphResource      // Scene color it draws into.
+    renderer:       *const Renderer
+    world:          *const RenderWorld
+    frame:          FrameUniforms
+    color:          GraphResource           // Scene color it draws into.
+    screenLighting: ScreenLightingInputs    // What the screen-space passes computed, when the frame has them.
 }
 
 impl ForwardPass
@@ -258,8 +269,10 @@ impl IRenderPass for ForwardPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList)
     {
         let renderer = .renderer
+        var frame    = .frame
+        frame.screenTextures = .screenLighting.textures(graph)
         commands.resumePass(graph.target(.color))
-        ForwardPass.bindFrame(renderer, .frame, commands)
+        ForwardPass.bindFrame(renderer, frame, commands)
         recordDraws(renderer, .world, renderer.drawKeys.toSlice(), .Opaque, commands)
 
         // The environment fills the samples no surface covers, at the far plane.

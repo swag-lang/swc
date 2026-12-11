@@ -221,3 +221,143 @@ func ndcOf(transform: Matrix4x4, point: Vector3)->Vector3 => transform.transform
     let narrow = AmbientOcclusion.specular(0.6, 0.3, 0.5)
     Swag.require(wide > narrow and narrow >= 0 and wide <= 1)
 }
+
+// Returns how many live passes of the last frame of `renderer` are named `name`.
+func livePasses(renderer: *const Renderer, name: string)->u32
+{
+    var result = 0_u32
+    for pass in renderer.graph.passes where pass.live and pass.name == name
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// Returns a scene of one unit cube.
+func screenCube()->Scene
+{
+    var result:    #returntype
+    var primitive: Primitive
+    for corner in 8
+    {
+        primitive.positions.add({(corner & 1) ? 0.5 : -0.5, (corner & 2) ? 0.5 : -0.5, (corner & 4) ? 0.5 : -0.5})
+    }
+
+    let faces: [36] u32 = [0, 2, 3, 0, 3, 1, 4, 5, 7, 4, 7, 6, 0, 1, 5, 0, 5, 4,
+                           2, 6, 7, 2, 7, 3, 0, 4, 6, 0, 6, 2, 1, 3, 7, 1, 7, 5]
+    primitive.indices.add(faces)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{baseColor: {0.8, 0.8, 0.8, 1}})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// Renders `frames` frames of a cube on the recording device into a `width` by `height` target
+// with `settings`, and returns the renderer.
+func renderScreenSpace(device: *RecordingDevice, renderer: *Renderer, frames, width, height: u32)
+{
+    let gpu: IDevice = device
+    let scene = screenCube()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    let target = expect gpu.createTarget({width: width, height: height})
+    defer gpu.destroyTarget(target)
+    for frames
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+}
+
+// The first frame with screen-space lighting draws the G-buffer, the first level of the
+// hierarchical depth with the linear depth, the ambient occlusion with its blur and history, and copies the lit scene;
+// reflections and every level of the hierarchical depth start on the second frame, which finds
+// that copy, and diffuse light when asked.
+// The recording device checks the state of every resource each pass reads or writes.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderScreenSpace(ref device, ref renderer, 1, 32, 24)
+
+    Swag.require(livePasses(ref renderer, "g-buffer") == 1)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
+    Swag.require(livePasses(ref renderer, "ambient occlusion") == 1)
+    Swag.require(livePasses(ref renderer, "ambient occlusion blur") == 1)
+    Swag.require(livePasses(ref renderer, "ambient occlusion history") == 1)
+    Swag.require(livePasses(ref renderer, "lit scene copy") == 1)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 0)
+    Swag.require(renderer.graph.historyCount() == 3)
+    Swag.require(renderer.temporal.finished and not renderer.temporal.valid)
+
+    var gbuffers = 0
+    for desc in device.targetDescs where desc.colorCount == 2
+    {
+        Swag.require(desc.sampledDepth and desc.samples == 1)
+        Swag.require(desc.format == .Rgb10A2 and desc.extraFormats[0] == .Rg16Float)
+        gbuffers += 1
+    }
+
+    Swag.require(gbuffers == 1)
+
+    renderer.settings.screenSpace.diffuse.enabled = true
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    Swag.require(renderer.temporal.valid)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 1)
+    Swag.require(livePasses(ref renderer, "reflection resolve") == 1)
+    Swag.require(livePasses(ref renderer, "reflections") == 1)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(32, 24).levels)
+    Swag.require(livePasses(ref renderer, "diffuse trace") == 1)
+    Swag.require(livePasses(ref renderer, "diffuse blur") == 1)
+    Swag.require(livePasses(ref renderer, "indirect diffuse") == 1)
+    Swag.require(renderer.graph.historyCount() == 5)
+}
+
+// Without the settings asking for it, or on a device without storage textures, a frame has no
+// screen-space pass and keeps no history.
+#test
+{
+    for variant in 2
+    {
+        var device: RecordingDevice
+        if variant == 1
+        {
+            device.featureSet.storageTextures = false
+        }
+
+        let gpu: IDevice = ref device
+        var renderer = expect Renderer.create(gpu)
+        renderer.settings.screenSpace.enabled = variant == 1
+        renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+        Swag.require(livePasses(ref renderer, "g-buffer") == 0)
+        Swag.require(livePasses(ref renderer, "hierarchical depth") == 0)
+        Swag.require(renderer.graph.historyCount() == 0)
+        Swag.require(not renderer.temporal.valid)
+    }
+}
+
+// A frame of another size starts over: its histories are new, so it traces no reflections and
+// builds only the first level of the hierarchical depth, until the next frame.
+#test
+{
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu)
+    renderer.settings.screenSpace.enabled = true
+    renderScreenSpace(ref device, ref renderer, 2, 32, 24)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 1)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    Swag.require(not renderer.temporal.valid)
+    Swag.require(livePasses(ref renderer, "reflection trace") == 0)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == 1)
+    renderScreenSpace(ref device, ref renderer, 1, 40, 30)
+    Swag.require(livePasses(ref renderer, "hierarchical depth") == HzbLayout.of(40, 30).levels)
+}

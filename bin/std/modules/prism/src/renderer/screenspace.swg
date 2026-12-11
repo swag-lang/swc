@@ -1,0 +1,630 @@
+#global internal
+
+using Core, Core.Math
+
+// The view of a frame as the screen-space passes read it, one record of a storage buffer, in the
+// std430 layout of `ScreenView` in `shaders/screenspace.glsl`.
+struct ScreenView
+{
+    viewProjection:         Matrix4x4     // World to clip, jittered as the frame draws.
+    inverseViewProjection:  Matrix4x4
+    view:                   Matrix4x4     // World to view.
+    inverseView:            Matrix4x4
+    previousViewProjection: Matrix4x4     // World to clip of the previous frame, without jitter.
+    projection:             Vector4       // Scales of view X and Y to clip, then the depth terms m22 and m32.
+    viewport:               Vector4       // Width and height of the frame, then their inverses.
+    jitter:                 Vector4       // Offset of this frame's projection in clip units, then the previous one's.
+    camera:                 Vector4       // World position of the camera, then the frame index.
+    exposure:               Vector4       // Exposure of this frame, of the previous one, and their ratio.
+    samplers:               [4] u32       // Nearest and linear clamped samplers, in the sampler table.
+}
+
+// Push constants of `shaders/hzb.comp`.
+struct HzbConstants
+{
+    view:        u32
+    depth:       u32
+    source:      u32
+    destination: u32
+    linear:      u32
+    level:       u32
+    sourceSize:  [2] u32
+    size:        [2] u32
+}
+
+// Push constants of `shaders/gtao.comp`.
+struct GtaoConstants
+{
+    view:        u32
+    depth:       u32
+    normals:     u32
+    destination: u32
+    size:        [2] u32
+    scale:       u32
+    slices:      u32
+    steps:       u32
+    radius:      f32
+    falloff:     f32
+    power:       f32
+}
+
+// Push constants of `shaders/bilateral.comp`.
+struct BilateralConstants
+{
+    view:        u32
+    depth:       u32
+    normals:     u32
+    source:      u32
+    destination: u32
+    scale:       u32
+    size:        [2] u32
+    stride:      u32
+    depthSigma:  f32
+    normalPower: f32
+}
+
+// Push constants of `shaders/temporal.comp`.
+struct TemporalConstants
+{
+    view:           u32
+    depth:          u32
+    motion:         u32
+    current:        u32
+    history:        u32
+    previousDepth:  u32
+    destination:    u32
+    scale:          u32
+    signalSize:     [2] u32
+    historyValid:   u32
+    kind:           u32
+    blend:          f32
+    depthTolerance: f32
+    clipGamma:      f32
+}
+
+// Push constants of `shaders/trace.comp`.
+struct TraceConstants
+{
+    view:         u32
+    depth:        u32
+    normals:      u32
+    hzb:          u32
+    destination:  u32
+    levels:       u32
+    scale:        u32
+    iterations:   u32
+    size:         [2] u32
+    maxRoughness: f32
+    thickness:    f32
+    distance:     f32
+}
+
+// Push constants of `shaders/resolve.comp`.
+struct ResolveConstants
+{
+    view:        u32
+    depth:       u32
+    normals:     u32
+    motion:      u32
+    rays:        u32
+    lit:         u32
+    destination: u32
+    scale:       u32
+    raySize:     [2] u32
+    samples:     u32
+    spread:      f32
+}
+
+// What the screen-space passes of a frame leave for the shading, as resources of its graph;
+// invalid resources name what the frame does not compute.
+struct ScreenLightingInputs
+{
+    occlusion:   GraphResource     // World bent normal and ambient visibility.
+    reflections: GraphResource     // Reflected light and the share of the lobe its hits cover.
+    diffuse:     GraphResource     // Diffuse light and the share of the hemisphere its hits cover.
+    sampler:     u32               // Clamped linear sampler that reads them, in the sampler table.
+}
+
+impl ScreenLightingInputs
+{
+    // Returns the `screenTextures` of the frame constants: the entries of the inputs in the
+    // texture table, then the sampler, zero for what the frame does not compute.
+    mtd const textures(graph: *const RenderGraph)->[4] u32
+    {
+        var result: [4] u32
+        if not .occlusion.isValid() and not .reflections.isValid() and not .diffuse.isValid()
+        {
+            return result
+        }
+
+        if .occlusion.isValid()
+        {
+            result[0] = graph.textureDescriptor(.occlusion).index
+        }
+
+        if .reflections.isValid()
+        {
+            result[1] = graph.textureDescriptor(.reflections).index
+        }
+
+        if .diffuse.isValid()
+        {
+            result[2] = graph.textureDescriptor(.diffuse).index
+        }
+
+        result[3] = .sampler
+        return result
+    }
+}
+
+// The screen-space half of the renderer's indirect lighting (std.prism.023): ambient occlusion
+// with bent normals, stochastic reflections and diffuse light traced through a hierarchical
+// depth, each denoised over space and time.
+//
+// It runs where the device has compute, storage textures, sampled depth and two color images per
+// target ([[ScreenSpaceLighting.supports]]); elsewhere the frame shades with the environment
+// alone, and its graph has none of these passes. The pipelines are compiled the first time a
+// frame needs them.
+//
+// A frame declares, after the G-buffer pass of the renderer:
+//
+// - the hierarchical depth, one compute pass per level, its first level also writing the linear
+//   depth that the next frame's temporal passes compare against;
+// - the ambient occlusion (GTAO), at half or full resolution, a bilateral blur, then a temporal
+//   accumulation into its history at full resolution;
+// - the reflections: rays drawn from the GGX distribution of visible normals and traced through
+//   the hierarchical depth, a resolve that reuses the rays of neighbors with the ratio estimator
+//   and reads the light of the previous frame at the hits, then a temporal accumulation with
+//   clipping in YCoCg;
+// - the diffuse light, when asked: the same tracer and resolve with cosine-distributed rays, a
+//   bilateral blur and the temporal accumulation.
+//
+// After the transparent pass, the lit scene color is copied, with its mips, into the history the
+// next frame's resolves read; a debug view can replace the displayed image after the output pass.
+// Reflections and diffuse light start on the second frame, once that history holds a frame.
+#[Swag.NoCopy]
+struct ScreenSpaceLighting
+{
+    prepared:         bool
+    hzbPipeline:      PipelineHandle
+    gtaoPipeline:     PipelineHandle
+    bilateralPipeline: PipelineHandle
+    temporalPipeline: PipelineHandle
+    tracePipelines:   [2] PipelineHandle     // Reflections, then diffuse light.
+    resolvePipelines: [2] PipelineHandle
+    debugPipeline:    PipelineHandle
+    nearestSampler:   SamplerHandle
+    linearSampler:    SamplerHandle
+    nearest:          Descriptor
+    linear:           Descriptor
+    views:            BufferHandle           // The view record of the frame.
+    viewDescriptor:   Descriptor
+    dispatches:       Array!{ScreenDispatch} // Compute passes of the frame, in order, kept between frames.
+    litCopy:          TransmissionCopyPass   // Copy of the lit scene into its history.
+    debugPass:        ScreenDebugPass
+    gbuffer:          GraphResource          // G-buffer of the frame.
+    lit:              GraphResource          // Current image of the lit history.
+    history:          {occlusion: GraphResource, reflections: GraphResource, diffuse: GraphResource}
+}
+
+impl ScreenSpaceLighting
+{
+    // Binding of the `Temporal` block of the G-buffer pipelines, after the forward blocks and the
+    // deformation block.
+    const TemporalBinding     = 5_u32
+    const PreviousDrawBinding = 6_u32
+
+    // Uniform blocks of the G-buffer pipelines, by binding: those of the forward pass, the
+    // deformation block, then the G-buffer's own.
+    const UniformBlocks: [7] string = ["Frame", "Material", "Draw", Environment.UniformBlockName, "Deform", "Temporal", "PreviousDraw"]
+
+    // Formats of the G-buffer: octahedral normal and roughness, then motion.
+    const NormalFormat = TextureFormat.Rgb10A2
+    const MotionFormat = TextureFormat.Rg16Float
+
+    private const CommonSource    = #include("shaders/screenspace.glsl")
+    private const HzbSource       = #include("shaders/hzb.comp")
+    private const GtaoSource      = #include("shaders/gtao.comp")
+    private const BilateralSource = #include("shaders/bilateral.comp")
+    private const TemporalSource  = #include("shaders/temporal.comp")
+    private const TraceSource     = #include("shaders/trace.comp")
+    private const ResolveSource   = #include("shaders/resolve.comp")
+    private const DebugSource     = #include("shaders/debugview.frag")
+
+    // Reports whether a device with `features` runs the screen-space passes.
+    func supports(features: DeviceFeatures)->bool
+    {
+        return features.compute and features.storageTextures and features.storageBuffers and features.sampledDepth and features.maxColorImages >= 2
+    }
+
+    // Returns the source of a screen-space stage: the version line, `defines`, the shared
+    // declarations, then `body`.
+    func source(body: string, defines: string = "")->String
+    {
+        var result = String.from("#version 450\n")
+        result += defines
+        result += cast(string, CommonSource)
+        result += body
+        return result
+    }
+
+    // Compiles the pipelines and creates the samplers and the view buffer, once.
+    mtd prepare(device: IDevice, fullScreenVertex: string) fail
+    {
+        if .prepared
+        {
+            return
+        }
+
+        func compute(device: IDevice, body: string, defines: string = "")->PipelineHandle fail
+        {
+            let text = ScreenSpaceLighting.source(body, defines)
+            return try device.createComputePipeline({shaders: {glslCompute: text}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        }
+
+        .hzbPipeline         = try compute(device, cast(string, HzbSource))
+        .gtaoPipeline        = try compute(device, cast(string, GtaoSource))
+        .bilateralPipeline   = try compute(device, cast(string, BilateralSource))
+        .temporalPipeline    = try compute(device, cast(string, TemporalSource))
+        .tracePipelines[0]   = try compute(device, cast(string, TraceSource))
+        .tracePipelines[1]   = try compute(device, cast(string, TraceSource), "#define INDIRECT_DIFFUSE\n")
+        .resolvePipelines[0] = try compute(device, cast(string, ResolveSource))
+        .resolvePipelines[1] = try compute(device, cast(string, ResolveSource), "#define INDIRECT_DIFFUSE\n")
+
+        let debugText = source(cast(string, DebugSource))
+        .debugPipeline = try device.createPipeline({shaders: {fullScreenVertex, debugText},
+                                                    cullMode: .None,
+                                                    depthTest: false,
+                                                    pushConstantBytes: cast(u32, #sizeof(ScreenDebugConstants))})
+
+        .nearestSampler = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .Nearest})
+        .linearSampler  = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge})
+        .nearest        = try device.createSamplerDescriptor(.nearestSampler)
+        .linear         = try device.createSamplerDescriptor(.linearSampler)
+        .views          = try device.createBuffer(BufferDesc{size: #sizeof(ScreenView), usage: .Storage}, [])
+        .viewDescriptor = try device.createBufferDescriptor(.views, 0, #sizeof(ScreenView))
+        .prepared       = true
+    }
+
+    // Releases what `prepare` created.
+    mtd release(device: IDevice)
+    {
+        if not .prepared
+        {
+            return
+        }
+
+        device.destroyPipeline(.hzbPipeline)
+        device.destroyPipeline(.gtaoPipeline)
+        device.destroyPipeline(.bilateralPipeline)
+        device.destroyPipeline(.temporalPipeline)
+        for i in 2
+        {
+            device.destroyPipeline(.tracePipelines[i])
+            device.destroyPipeline(.resolvePipelines[i])
+        }
+
+        device.destroyPipeline(.debugPipeline)
+        device.destroyDescriptor(.nearest)
+        device.destroyDescriptor(.linear)
+        device.destroyDescriptor(.viewDescriptor)
+        device.destroySampler(.nearestSampler)
+        device.destroySampler(.linearSampler)
+        device.destroyBuffer(.views)
+        .prepared = false
+    }
+
+    // Returns the description of the G-buffer of a frame of `width` by `height` pixels.
+    func gbufferDesc(width, height: u32)->TargetDesc
+    {
+        var result = TargetDesc{width: width, height: height, samples: 1, format: NormalFormat, sampled: true, colorCount: 2, sampledDepth: true}
+        result.extraFormats[0] = MotionFormat
+        return result
+    }
+
+    // Writes the view record of the frame: `viewProjection` is the jittered transform it draws
+    // with, `view` and `projection` the camera's, unjittered.
+    mtd writeView(device: IDevice, temporal: *const TemporalState, viewProjection, view, projection: Matrix4x4, eye: Vector3) fail
+    {
+        var record: ScreenView
+        record.viewProjection         = viewProjection
+        record.inverseViewProjection  = viewProjection.inverted()
+        record.view                   = view
+        record.inverseView            = view.inverted()
+        record.previousViewProjection = temporal.previousViewProjection
+        record.projection             = {projection.m[0, 0], projection.m[1, 1], projection.m[2, 2], projection.m[3, 2]}
+        record.viewport               = {cast(f32, temporal.width), cast(f32, temporal.height), 1 / cast(f32, temporal.width), 1 / cast(f32, temporal.height)}
+        record.jitter                 = {temporal.jitter.x, temporal.jitter.y, temporal.previousJitter.x, temporal.previousJitter.y}
+        record.camera                 = {eye.x, eye.y, eye.z, cast(f32, temporal.frameIndex % 65536)}
+        record.exposure               = {temporal.exposure, temporal.previousExposure, temporal.exposure / Math.max(temporal.previousExposure, 1e-8), 0}
+        record.samplers               = [.nearest.index, .linear.index, 0, 0]
+        try device.writeBuffer(.views, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(ScreenView)))
+    }
+
+    // Declares the screen-space passes of a frame into `graph`, after the pass that wrote
+    // `gbuffer`, and returns what the shading reads. `historyValid` says whether the previous
+    // frame was drawn the same way, so that the histories hold it.
+    mtd declare(graph: *RenderGraph, settings: ScreenSpaceSettings, gbuffer: GraphResource, width, height: u32, historyValid: bool)->ScreenLightingInputs
+    {
+        .dispatches.clear()
+        .gbuffer = gbuffer
+        let view = .viewDescriptor.index
+        var result = ScreenLightingInputs{sampler: .linear.index}
+
+        // The histories of the previous frame: its linear depth, and its lit scene, which the
+        // resolves read at the hits of the rays.
+        let linearDepth = graph.createHistory("linear depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
+        let lit         = graph.createHistory("lit scene", {width: width, height: height, format: .Rgba16Float, mipmaps: true, renderable: true})
+        let depthValid  = historyValid and graph.isHistoryValid(linearDepth.previous)
+        let litValid    = depthValid and graph.isHistoryValid(lit.previous)
+        let tracing     = litValid and (settings.reflections.enabled or settings.diffuse.enabled)
+        .lit = lit.current
+
+        // Hierarchical depth, whose first level also writes the linear depth the next frame
+        // compares with; the levels above it serve the rays alone.
+        let layout = HzbLayout.of(width, height)
+        let hzb    = graph.createTexture("hierarchical depth", {width: layout.width, height: layout.height, format: .Rg32Float, mipmaps: true, levels: layout.levels, storage: true})
+        for level in tracing ? layout.levels : 1
+        {
+            let size = layout.levelSize(level)
+            var constants = HzbConstants{view: view, level: level, size: [size.width, size.height]}
+            if level == 0
+            {
+                constants.sourceSize = [width, height]
+            }
+            else
+            {
+                let below = layout.levelSize(level - 1)
+                constants.sourceSize = [below.width, below.height]
+            }
+
+            var dispatch = ScreenDispatch.of(.hzbPipeline, constants, size.width, size.height)
+            dispatch.bind(#offsetof(HzbConstants.destination), hzb, .Storage, level)
+            let pass = graph.addPass("hierarchical depth", .Compute)
+            if level == 0
+            {
+                dispatch.bind(#offsetof(HzbConstants.depth), gbuffer, .Depth)
+                dispatch.bind(#offsetof(HzbConstants.linear), linearDepth.current, .Storage)
+                graph.use(pass, gbuffer, .DepthRead)
+                graph.write(pass, linearDepth.current)
+            }
+            else
+            {
+                dispatch.bind(#offsetof(HzbConstants.source), hzb, .Storage, level - 1)
+            }
+
+            graph.write(pass, hzb)
+            .dispatches.add(dispatch)
+        }
+
+        if settings.occlusion.enabled
+        {
+            result.occlusion = .declareOcclusion(graph, settings, width, height, linearDepth.previous, depthValid)
+        }
+
+        if litValid and settings.reflections.enabled
+        {
+            let traced = settings.reflections
+            let trace  = TraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
+            result.reflections = .declareTraced(graph, settings, "reflections", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, false)
+        }
+
+        if litValid and settings.diffuse.enabled
+        {
+            let traced = settings.diffuse
+            let trace  = TraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
+            result.diffuse = .declareTraced(graph, settings, "indirect diffuse", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, lit.previous, linearDepth.previous, true)
+        }
+
+        .history = {result.occlusion, result.reflections, result.diffuse}
+        return result
+    }
+
+    // Declares the copy of the lit scene color into the history the next frame's resolves read,
+    // after every pass that draws the scene color; returns the recorder to add.
+    mtd declareLitCopy(graph: *RenderGraph, pipeline: PipelineHandle, sceneColor: GraphResource)->*TransmissionCopyPass
+    {
+        .litCopy = TransmissionCopyPass{pipeline: pipeline, sceneColor: sceneColor, copy: .lit}
+        let pass = graph.addPass("lit scene copy")
+        graph.read(pass, sceneColor)
+        graph.write(pass, .lit)
+        return ref .litCopy
+    }
+
+    // Declares the pass that shows `settings.debugView` over `display`, after the output pass;
+    // returns the recorder to add, or null when the view shows nothing the frame computed.
+    mtd declareDebug(graph: *RenderGraph, settings: ScreenSpaceSettings, display: GraphResource, width, height: u32, exposure: f32)->maybe *ScreenDebugPass
+    {
+        var source = GraphResource{}
+        var kind   = ScreenBindingKind.Texture
+        var color  = 0_u32
+        switch settings.debugView
+        {
+        case .AmbientOcclusion, .BentNormals:
+            source = .history.occlusion
+        case .Reflections, .ReflectionHits:
+            source = .history.reflections
+        case .IndirectDiffuse:
+            source = .history.diffuse
+        case .MotionVectors:
+            source = .gbuffer
+            kind   = .Color
+            color  = 1
+        case .Normals, .Roughness:
+            source = .gbuffer
+            kind   = .Color
+        default:
+            break
+        }
+
+        if not source.isValid()
+        {
+            return null
+        }
+
+        .debugPass = ScreenDebugPass{pipeline: .debugPipeline, display: display, source: source, kind: kind, color: color}
+        .debugPass.constants = ScreenDebugConstants{mode: cast(u32, settings.debugView) - 1,
+                                                    nearest: .nearest.index,
+                                                    exposure: exposure,
+                                                    size: [cast(f32, width), cast(f32, height)],
+                                                    range: settings.motionRange}
+        let pass = graph.addPass("screen-space debug view")
+        graph.read(pass, source)
+        graph.read(pass, display)
+        graph.write(pass, display)
+        return ref .debugPass
+    }
+}
+
+private impl ScreenSpaceLighting
+{
+    // Returns the texels of a signal at `resolution` for a frame of `width` by `height`, and the
+    // frame texels per signal texel.
+    func signalSize(resolution: ScreenSpaceResolution, width, height: u32)->{width: u32, height: u32, scale: u32}
+    {
+        if resolution == .Half
+        {
+            return {Math.max((width + 1) / 2, 1), Math.max((height + 1) / 2, 1), 2}
+        }
+
+        return {width, height, 1}
+    }
+
+    // Declares a pass that reads the G-buffer: its normals and motion, and its depth.
+    mtd readGBuffer(graph: *RenderGraph, pass: GraphPass)
+    {
+        graph.read(pass, .gbuffer)
+        graph.use(pass, .gbuffer, .DepthRead)
+    }
+
+    // Declares the edge-aware blur of `source` into a new texture of the same size, and returns it.
+    mtd declareBlur(graph: *RenderGraph, name: string, source: GraphResource, size: {width: u32, height: u32, scale: u32}, stride: u32, depthSigma, normalPower: f32)->GraphResource
+    {
+        let result    = graph.createTexture(name, {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let constants = BilateralConstants{view: .viewDescriptor.index, scale: size.scale, size: [size.width, size.height], stride: stride, depthSigma: depthSigma, normalPower: normalPower}
+        var dispatch  = ScreenDispatch.of(.bilateralPipeline, constants, size.width, size.height)
+        dispatch.bind(#offsetof(BilateralConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(BilateralConstants.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(BilateralConstants.source), source, .Texture)
+        dispatch.bind(#offsetof(BilateralConstants.destination), result, .Storage)
+        let pass = graph.addPass(name, .Compute)
+        .readGBuffer(graph, pass)
+        graph.read(pass, source)
+        graph.write(pass, result)
+        .dispatches.add(dispatch)
+        return result
+    }
+
+    // Declares the temporal accumulation of `signal` into the history `name`, at full resolution,
+    // and returns its current image.
+    mtd declareTemporal(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, signal: GraphResource, size: {width: u32, height: u32, scale: u32}, width, height: u32, kind: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
+    {
+        let history   = graph.createHistory(name, {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let valid     = depthValid and graph.isHistoryValid(history.previous)
+        let constants = TemporalConstants{view: .viewDescriptor.index,
+                                          scale: size.scale,
+                                          signalSize: [size.width, size.height],
+                                          historyValid: valid ? 1 : 0,
+                                          kind: kind,
+                                          blend: settings.temporal.blend,
+                                          depthTolerance: settings.temporal.depthTolerance,
+                                          clipGamma: settings.temporal.clipGamma}
+        var dispatch = ScreenDispatch.of(.temporalPipeline, constants, width, height)
+        dispatch.bind(#offsetof(TemporalConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(TemporalConstants.motion), .gbuffer, .Color, 1)
+        dispatch.bind(#offsetof(TemporalConstants.current), signal, .Texture)
+        dispatch.bind(#offsetof(TemporalConstants.destination), history.current, .Storage)
+        let pass = graph.addPass(name, .Compute)
+        .readGBuffer(graph, pass)
+        graph.read(pass, signal)
+        if valid
+        {
+            dispatch.bind(#offsetof(TemporalConstants.history), history.previous, .Texture)
+            dispatch.bind(#offsetof(TemporalConstants.previousDepth), previousDepth, .Texture)
+            graph.read(pass, history.previous)
+            graph.read(pass, previousDepth)
+        }
+
+        graph.write(pass, history.current)
+        .dispatches.add(dispatch)
+        return history.current
+    }
+
+    // Declares the ambient occlusion: horizon search, blur and accumulation.
+    mtd declareOcclusion(graph: *RenderGraph, settings: ScreenSpaceSettings, width, height: u32, previousDepth: GraphResource, depthValid: bool)->GraphResource
+    {
+        let size = signalSize(settings.occlusion.resolution, width, height)
+        let raw  = graph.createTexture("ambient occlusion", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let occlusion = settings.occlusion
+        let constants = GtaoConstants{view: .viewDescriptor.index,
+                                      size: [size.width, size.height],
+                                      scale: size.scale,
+                                      slices: Math.max(occlusion.slices, 1),
+                                      steps: Math.max(occlusion.steps, 1),
+                                      radius: occlusion.radius,
+                                      falloff: Math.clamp(occlusion.falloff, 0.01, 1),
+                                      power: occlusion.power}
+        var dispatch = ScreenDispatch.of(.gtaoPipeline, constants, size.width, size.height)
+        dispatch.bind(#offsetof(GtaoConstants.depth), .gbuffer, .Depth)
+        dispatch.bind(#offsetof(GtaoConstants.normals), .gbuffer, .Color, 0)
+        dispatch.bind(#offsetof(GtaoConstants.destination), raw, .Storage)
+        let pass = graph.addPass("ambient occlusion", .Compute)
+        .readGBuffer(graph, pass)
+        graph.write(pass, raw)
+        .dispatches.add(dispatch)
+
+        let blurred = .declareBlur(graph, "ambient occlusion blur", raw, size, 1, 0.05, 8)
+        return .declareTemporal(graph, settings, "ambient occlusion history", blurred, size, width, height, 0, previousDepth, depthValid)
+    }
+
+    // Declares a traced signal: the rays, their resolve at full resolution, for diffuse light a
+    // blur, then the accumulation. `variant` is zero for reflections, one for diffuse light.
+    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name: string, variant: u32, trace: TraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
+    {
+        let size = signalSize(resolution, width, height)
+        let rays = graph.createTexture(diffuse ? "diffuse rays" : "reflection rays", {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
+        var traceConstants = trace
+        traceConstants.levels = levels
+        traceConstants.scale  = size.scale
+        traceConstants.size   = [size.width, size.height]
+        var traced = ScreenDispatch.of(.tracePipelines[variant], traceConstants, size.width, size.height)
+        traced.bind(#offsetof(TraceConstants.depth), .gbuffer, .Depth)
+        traced.bind(#offsetof(TraceConstants.normals), .gbuffer, .Color, 0)
+        traced.bind(#offsetof(TraceConstants.hzb), hzb, .Texture)
+        traced.bind(#offsetof(TraceConstants.destination), rays, .Storage)
+        let tracing = graph.addPass(diffuse ? "diffuse trace" : "reflection trace", .Compute)
+        .readGBuffer(graph, tracing)
+        graph.read(tracing, hzb)
+        graph.write(tracing, rays)
+        .dispatches.add(traced)
+
+        let resolved  = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
+        let constants = ResolveConstants{view: .viewDescriptor.index,
+                                         scale: size.scale,
+                                         raySize: [size.width, size.height],
+                                         samples: Math.clamp(samples, 1, 8),
+                                         spread: diffuse ? 2 : 1}
+        var resolve = ScreenDispatch.of(.resolvePipelines[variant], constants, width, height)
+        resolve.bind(#offsetof(ResolveConstants.depth), .gbuffer, .Depth)
+        resolve.bind(#offsetof(ResolveConstants.normals), .gbuffer, .Color, 0)
+        resolve.bind(#offsetof(ResolveConstants.motion), .gbuffer, .Color, 1)
+        resolve.bind(#offsetof(ResolveConstants.rays), rays, .Texture)
+        resolve.bind(#offsetof(ResolveConstants.lit), lit, .Texture)
+        resolve.bind(#offsetof(ResolveConstants.destination), resolved, .Storage)
+        let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
+        .readGBuffer(graph, resolving)
+        graph.read(resolving, rays)
+        graph.read(resolving, lit)
+        graph.write(resolving, resolved)
+        .dispatches.add(resolve)
+
+        var signal = resolved
+        let full   = {width: width, height: height, scale: 1_u32}
+        if diffuse
+        {
+            signal = .declareBlur(graph, "diffuse blur", resolved, full, 2, 0.05, 8)
+        }
+
+        return .declareTemporal(graph, settings, name, signal, full, width, height, 1, previousDepth, true)
+    }
+}

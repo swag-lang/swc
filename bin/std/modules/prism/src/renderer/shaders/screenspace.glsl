@@ -9,8 +9,6 @@
 // -Z; a linear depth is the positive distance along the view axis. Normals of the G-buffer are in
 // world space.
 
-#extension GL_EXT_samplerless_texture_functions : require
-
 const float Pi = 3.14159265358979;
 
 // The frame as the screen-space passes see it, one record of the view buffer per frame in flight,
@@ -35,11 +33,17 @@ PRISM_BUFFER(ScreenViews) { ScreenView record; } PRISM_BUFFER_INSTANCE(prismScre
 
 #define SCREEN_VIEW(index) prismBuffer(prismScreenViews, index).record
 
-// Storage images of the table, by format, as the device declares them.
-#define IMAGE_RGBA16F(index) prismImages2DRgba16f[nonuniformEXT(index)]
-#define IMAGE_RGBA32F(index) prismImages2DRgba32f[nonuniformEXT(index)]
-#define IMAGE_RG32F(index) prismImages2DRg32f[nonuniformEXT(index)]
-#define IMAGE_R32F(index) prismImages2DR32f[nonuniformEXT(index)]
+// Storage images of the table, by format: the screen-space passes write their results as storage
+// textures, which needs a device with storage textures.
+PRISM_IMAGE(rgba16f, image2D, prismImagesRgba16f);
+PRISM_IMAGE(rgba32f, image2D, prismImagesRgba32f);
+PRISM_IMAGE(rg32f, image2D, prismImagesRg32f);
+PRISM_IMAGE(r32f, image2D, prismImagesR32f);
+
+#define IMAGE_RGBA16F(index) prismImage(prismImagesRgba16f, index)
+#define IMAGE_RGBA32F(index) prismImage(prismImagesRgba32f, index)
+#define IMAGE_RG32F(index) prismImage(prismImagesRg32f, index)
+#define IMAGE_R32F(index) prismImage(prismImagesR32f, index)
 
 // Reads texel `p` of level `level` of a 2D texture of the table.
 vec4 fetchTexel(uint textureIndex, ivec2 p, int level)

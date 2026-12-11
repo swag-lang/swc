@@ -27,6 +27,7 @@ public impl Image
         Hermite        // Cubic Hermite reconstruction.
         Hamming        // Windowed-sinc Hamming reconstruction.
         CatmullRom     // Sharper Catmull-Rom cubic reconstruction.
+        Area           // Averages the source pixels covered by each destination pixel.
     }
 
     // Resizes the image, preserving aspect ratio when one dimension is zero.
@@ -139,7 +140,7 @@ namespace ResizeTools
     {
         switch rmode
         {
-        case .Nearest:    return 0
+        case .Nearest, .Area: return 0
         case .Bilinear:   return 1
         case .Hermite:    return 1
         case .Hamming:    return 1
@@ -154,7 +155,7 @@ namespace ResizeTools
     {
         switch rmode
         {
-        case .Nearest:
+        case .Nearest, .Area:
             return 0
 
         case .Bilinear:
@@ -286,8 +287,38 @@ namespace ResizeTools
         }
     }
 
+    // Measure both pixel grids in the same integer units. A source pixel spans `lineSize`
+    // units and a destination pixel spans `srcSize`, so their boundaries stay exact.
+    func calcAreaContributions(lineSize, srcSize: s64)->LineContrib
+    {
+        let windowSize = (srcSize + lineSize - 1) / lineSize + 1
+        var result     = allocContributions(lineSize, windowSize)
+        for u in lineSize
+        {
+            let start = u * srcSize
+            let end   = start + srcSize
+            let left  = start / lineSize
+            let right = (end - 1) / lineSize
+            let row   = ref result.row[u]
+            row.left  = left
+            row.right = right
+            for source in left until right + 1
+            {
+                let overlap = Math.min(end, (source + 1) * lineSize) - Math.max(start, source * lineSize)
+                row.weights[source - left] = cast(f64, overlap) / srcSize
+            }
+        }
+
+        return result
+    }
+
     func calcContributions(lineSize, srcSize: s64, scale: f64, rmode: Image.ResizeMode)->LineContrib
     {
+        if rmode == .Area
+        {
+            return calcAreaContributions(lineSize, srcSize)
+        }
+
         let filterWidth = getFilterWidth(rmode)
 
         var cscale, width: f64

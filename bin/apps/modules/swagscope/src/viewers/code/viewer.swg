@@ -204,7 +204,8 @@ func viewerPlugin()->Viewer.Plugin
             ".dockerfile", "dockerfile", "containerfile", "cmakelists.txt", "justfile", "rakefile",
             "gemfile", "vagrantfile", "podfile", "brewfile", "jenkinsfile", "meson.build",
             ".gitignore", ".gitattributes", ".gitmodules", ".editorconfig", ".clang-format",
-            ".clang-tidy", ".prettierrc", ".eslintrc", ".npmrc", ".yarnrc", ".env", ".nix"])
+            ".clang-tidy", ".prettierrc", ".eslintrc", ".npmrc", ".yarnrc", ".env", ".nix",
+            ".diff", ".patch"])
     }
 
     return result

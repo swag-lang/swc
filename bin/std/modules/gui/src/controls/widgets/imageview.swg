@@ -39,6 +39,7 @@ struct ImageView
     regionReader: ImageReader
     regionIndex:  u32
     tileRender:   ImageViewTileRender
+    fitPreview:   ImageViewFitPreview
     tiledImage:   bool
 
     // Size of the planar picture the view shows, in its own pixels.
@@ -306,7 +307,7 @@ impl IWnd for ImageView
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
-        if evt.task == ref .tileRender.task
+        if evt.task == ref .tileRender.task or evt.task == ref .fitPreview.task
         {
             .invalidate()
         }
@@ -329,13 +330,20 @@ impl IWnd for ImageView
             .sigDecodeFailed.call(me)
         }
 
-        if .hasDrawing() or .tiledImage
+        let fit = .areaFittedTexture(painter)
+        if .hasDrawing() or (.tiledImage and not fit.isValid())
         {
             .paintTiledContent(painter, client)
             return
         }
 
-        if not .hasContent() or not .uploadedTexture.isValid()
+        if .tiledImage
+        {
+            .tileRender.cancel()
+        }
+
+        let texture = fit.isValid() ? fit : .uploadedTexture
+        if not .hasContent() or not texture.isValid()
         {
             painter.fillRect(client, .themeColors().view_Bk)
             return
@@ -364,12 +372,12 @@ impl IWnd for ImageView
         {
             let base = painter.transform()
             painter.setTransform(.transformedPaint(base, Math.Point{sourceRect.horzCenter(), sourceRect.vertCenter()}))
-            painter.drawTexture(sourceRect, .uploadedTexture, tint)
+            painter.drawTexture(sourceRect, texture, tint)
             painter.setTransform(base)
         }
         else
         {
-            painter.drawTexture(sourceRect, .uploadedTexture, tint)
+            painter.drawTexture(sourceRect, texture, tint)
         }
 
         if .movie.isValid() and .movie.frameCount > 1 and not .movie.isPaused
@@ -481,6 +489,7 @@ impl ImageView
     // Releases renderer-owned content and restores an empty fitted view.
     mtd clear()
     {
+        .resetFittedPreview()
         if .uploadedTexture.isValid()
         {
             .app().renderer.removeTexture(ref .uploadedTexture)
@@ -804,6 +813,7 @@ impl ImageView
             return
         }
 
+        .resetFittedPreview()
         Memory.copy(.image.pixels.storage(), image.pixels.storage(), .image.byteCount)
         if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
         {
@@ -936,6 +946,7 @@ impl ImageView
             }
 
             .clearDrawing()
+            .resetFittedPreview()
             .app().renderer.removeTexture(ref .uploadedTexture)
             .uploadedTexture = uploaded
             swap(ref .image, image)
@@ -943,6 +954,7 @@ impl ImageView
             return
         }
 
+        .resetFittedPreview()
         swap(ref .image, image)
         if not .app().renderer.updateTexture(.uploadedTexture, nnPixels(.image.pixels.buffer))
         {
@@ -1074,6 +1086,7 @@ impl ImageView
         }
 
         .clearDrawing()
+        .resetFittedPreview()
         Swag.drop(ref .image, 1)
         Swag.init(ref .image, 1)
         .planarWidth, .planarHeight = 0

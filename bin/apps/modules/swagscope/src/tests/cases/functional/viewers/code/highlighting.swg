@@ -29,7 +29,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
 // that a word from one language does not leak into the next selection.
 #test
 {
-    const Samples: [57] HighlightSample = [
+    const Samples: [58] HighlightSample = [
         {.C, "sample.c", "_Generic(value, int: 1)", "_Generic"},
         {.Cpp, "sample.cpp", "template<class T> concept Value = requires { T{}; };", "requires"},
         {.CSharp, "sample.cs", "public required string Name { get; init; }", "required"},
@@ -86,6 +86,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         {.Makefile, "Makefile", "include common.mk", "include"},
         {.Dockerfile, "Dockerfile", "FROM scratch", "FROM"},
         {.Nix, "sample.nix", "let value = ''reading''; in value", "reading", .String},
+        {.Diff, "sample.diff", "@@ -1 +1 @@\n-old\n+new", "+new", .PatchAdded},
         {.PlainText, "sample.txt", "class int type \"literal\"", "class int type \"literal\"", .Default}]
 
     var host: Testing.HeadlessHost
@@ -115,6 +116,59 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
     }
 }
 
+// Both patch suffixes open the read-only Code viewer, including when a changed line resembles
+// a file header. Styling never omits the original lines.
+#test
+{
+    const Lines = ["diff --git a/report.txt b/report.txt", "old mode 100644", "new mode 100755",
+                   "--- a/report.txt", "+++ b/report.txt", "@@ -2,2 +2,2 @@ section", " context",
+                   "--- item removed", "\\ No newline at end of file", "+++ item added",
+                   "--- a/extra.txt", "+++ b/extra.txt", "@@ -0,0 +1 @@", "+note",
+                   "Binary files a/figure.png and b/figure.png differ"]
+    const Styles = [Style.PatchFile, Style.Comment, Style.Comment, Style.PatchFile, Style.PatchFile,
+                    Style.PatchHunk, Style.Default, Style.PatchRemoved, Style.Comment, Style.PatchAdded,
+                    Style.PatchFile, Style.PatchFile, Style.PatchHunk, Style.PatchAdded, Style.Comment]
+    var source: String
+    for line in Lines
+    {
+        source += line
+        source += '\n'
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(800, 600)
+    defer host.shutdown()
+    host.theme.setDark()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    for extension in [".diff", ".patch"]
+    {
+        if extension == ".patch"
+        {
+            host.theme.setLight()
+        }
+
+        let fileName = Testing.tempFilePath("scope-highlight-patch-", extension)
+        defer discard catch File.delete(fileName)
+        discard expect File.writeAllText(fileName, source)
+        window.openFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+        Swag.require(window.choices[window.activeChoiceIndex].key == "code")
+        let view = assume cast(*Code.Panel, window.currentView)
+        Swag.require(view.languageName == "Diff" and view.editor.isReadOnly())
+        let ground  = view.editor.themeColors().richEdit_Bk
+        let added   = view.editor.styles[cast(u64, Style.PatchAdded)].colFg
+        let removed = view.editor.styles[cast(u64, Style.PatchRemoved)].colFg
+        Swag.require(added != removed and added.contrastRatio(ground) >= 4.5 and removed.contrastRatio(ground) >= 4.5)
+        view.editor.lexAll()
+        let visible = view.editor.textAndStyles()
+        Swag.require(Utf8.fromUnicode(visible.text.toSlice()) == source)
+        for line, index in Lines
+        {
+            assertSpan(view.editor, line, Styles[index], fileName)
+        }
+    }
+}
+
 // Streaming can stop inside a tag, quoted text or a comment. Appending the next chunk must
 // retain the preceding line's state and resume ordinary tokenization after the delimiter.
 #test
@@ -130,7 +184,7 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         afterStyle: Style
     }
 
-    const Samples: [15] ChunkSample = [
+    const Samples: [16] ChunkSample = [
         {.Cpp,        "const auto s = R\"(first line\n", "another \"quote\"\n)\"; return 3;",               "another",                .String,  "return",   .Keyword},
         {.Rust,       "/* outside /* inner\n",           "*/ resumed */ fn read() {}",                      "resumed",                .Comment, "fn",       .Keyword},
         {.Rust,       "let content = br##\"first\n",     "\"# resumed\"##; let done = true;",               "resumed",                .String,  "done",     .Default},
@@ -145,7 +199,8 @@ func assertSpan(editor: *RichEditCtrl, token: string, style: Style, sample: stri
         {.Nix,        "let value = ''first\n",           "resumed ''; in value",                            "resumed",                .String,  "in",       .Keyword},
         {.Matlab,     "%{\n",                            "still %} inline\n  %} \nfunction value = read()", "inline",                 .Comment, "function", .Keyword},
         {.Html,       "<main title=\"first\n",           "resumed > still quoted\">Outside</main>",         "resumed > still quoted", .String,  "Outside",  .Default},
-        {.Xml,        "<root><![CDATA[first\n",          "<resumed>]]><child/>",                            "<resumed>",              .String,  "<child/>", .Keyword}]
+        {.Xml,        "<root><![CDATA[first\n",          "<resumed>]]><child/>",                            "<resumed>",              .String,  "<child/>", .Keyword},
+        {.Diff,       "@@ -1 +1 @@\n--- prior\n",       "+++ resumed\n--- new file",                     "+++ resumed",           .PatchAdded, "--- new file", .PatchFile}]
 
     var host: Testing.HeadlessHost
     host.setup(480, 200)

@@ -434,3 +434,37 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
     Swag.require(target.alphaMode == .Premultiplied)
     Swag.require(Memory.compare(target.pixels.storage(), premultiplied.pixels.storage(), premultiplied.byteCount) == 0)
 }
+
+// Nonintegral footprints share the centre column and row between adjacent pixels.
+#test
+{
+    var source = Image.create(5, 3, .RGB8)
+    for y in 3
+    {
+        for x in 5
+        {
+            let value  = cast(u8, 30 * (x + y))
+            let offset = ((2 - y) * 5 + x) * 3
+            source.pixels[offset + 0] = value
+            source.pixels[offset + 1] = value
+            source.pixels[offset + 2] = value
+        }
+    }
+
+    let resized = source.resized(2, 2, .Area)
+    assertPixel(resized, 0, 0, Color.fromRgb(34, 34, 34))
+    assertPixel(resized, 1, 0, Color.fromRgb(106, 106, 106))
+    assertPixel(resized, 0, 1, Color.fromRgb(74, 74, 74))
+    assertPixel(resized, 1, 1, Color.fromRgb(146, 146, 146))
+}
+
+// The two destination pixels each receive a third of the opaque red centre pixel.
+#test
+{
+    let source = Image.create(3, 1, .RGBA8, [0_u8, 0, 255, 0, 255, 0, 0, 255, 0, 255, 0, 0])
+    let resized = source.resized(2, 1, .Area)
+    Swag.require(resized.alphaMode == .Straight)
+    let red = Color.fromArgb(85_u8, 255, 0, 0)
+    assertPixel(resized, 0, 0, red)
+    assertPixel(resized, 1, 0, red)
+}

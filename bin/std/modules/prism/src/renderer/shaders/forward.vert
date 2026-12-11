@@ -45,10 +45,11 @@ void main()
 #ifdef DEFORMED
     deformVertex(position, normal, tangent);
 #endif
-    vec4 world    = model * vec4(position, 1.0);
+    DrawRecord draw = drawRecord();
+    vec4 world    = draw.model * vec4(position, 1.0);
     worldPosition = world.xyz;
-    worldNormal   = mat3(normalMatrix) * normal;
-    worldTangent  = vec4(mat3(model) * tangent, inTangent.w);
+    worldNormal   = mat3(draw.normalMatrix) * normal;
+    worldTangent  = vec4(mat3(draw.model) * tangent, inTangent.w);
     texCoord0     = inTexCoord0;
 #if TEXCOORD_SETS > 1
     texCoord1 = inTexCoord1;

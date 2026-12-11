@@ -1093,11 +1093,26 @@ modern engine that the first slice must not prevent; they are not part of that s
   Sponza from 5.9 ms to 0.55 ms (frame 417 ms to 174 ms), DamagedHelmet from 0.13 ms to 0.10 ms;
   frames are identical. Command (release prismbench, `VK_DRIVER_FILES` set to lavapipe):
   `prismbench <scene> out.png 640 360 20`.
-- Remaining encoding cost: the forward pass still writes one set per material (10 000 per frame on
-  NodePerformanceTest), and every draw still binds set 1 for its `Draw` block. Both go when the
-  forward, prepass and shadow pipelines read their material record and transforms from storage
-  buffers of the tables by indices in push constants, and their maps through `prismTexture2D`
-  (the step named in Next below).
+- Outcome (bindless forward draws): the forward, depth prepass, shadow and transparent pipelines
+  read what changes per draw through the tables. Each draw pushes `Prism.ForwardConstants` (light
+  data, draw table, material table, instance and material indices); the vertex stage reads the
+  instance's `DrawRecord` (model and normal matrices) from the frame's draw table, a storage
+  buffer written once per frame from the render world; the shaders read the `MaterialRecord`
+  from the material table, written when the materials change, and sample each map through the
+  texture and sampler table entries the record holds (`materialMap` in `material.glsl`). The
+  `Material` and `Draw` uniform blocks and the 19 material samplers are gone; set 1 keeps only
+  what a pass binds once (frame, environment, transmission source, light textures). The guard
+  in `tests/cases/integration/encoding.swg` now requires four times the draws of one material to
+  add only draws and pushes: no set written or bound. On NodePerformanceTest `submit` went from
+  132 ms to 67 ms median, frame from 1.92 s to 1.11 s (lavapipe pass times also drop: shadow 760
+  to 451 ms, forward 500 to 360 ms); Sponza `submit` 0.52 to 0.29 ms, frame 291 to 220 ms;
+  DamagedHelmet `submit` 0.13 to 0.08 ms. Frames are bit-identical on the three scenes.
+- Remaining encoding cost: about 1 us per recorded Vulkan command on lavapipe (a push, a draw and,
+  per mesh, a vertex and an index bind), on one thread: parallel translation (std.prism.014). The
+  draw table is rewritten whole every frame; an open world uploads only the instances that moved,
+  and later builds the draw list on the GPU (std.prism.012). Every pipeline switch still writes a
+  set-1 set for the per-pass bindings, since each pipeline has its own set layout: sharing one
+  layout between pipelines with the same bindings removes those writes.
 - Next: write the lighting passes against this contract (std.prism.023). Move the forward,
   background, tone mapping and environment passes from `setUniforms` and `setTexture` to push
   constants and the tables, then remove the name-bound blocks and samplers,

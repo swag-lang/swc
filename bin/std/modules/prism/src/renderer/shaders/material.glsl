@@ -14,81 +14,67 @@
 // including stage provide `vec4 ambientOcclusion(Surface s)`, a bent normal and a visibility,
 // which a screen-space pass computes; the material's own occlusion stands alone without it.
 
-// One material record of the material table, as Prism.MaterialRecord packs it.
-BLOCK(1, 0) uniform Material
+// One material record of the material table, as Prism.MaterialRecord packs it, followed by the
+// table entries of its maps: the texture, then the sampler, of each texture slot.
+struct MaterialRecord
 {
-    vec4 matBaseColor;              // Linear base color and opacity.
-    vec4 matEmissive;               // Emitted radiance, strength applied.
-    vec4 matSurface;                // Metallic, roughness, normal scale, occlusion strength.
-    vec4 matDielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4 matSpecularColor;          // Specular color at normal incidence.
-    vec4 matClearcoat;              // Clearcoat factor, roughness, normal scale.
-    vec4 matSheen;                  // Sheen color, sheen roughness.
-    vec4 matVolume;                 // Thickness, attenuation distance (zero for none), dispersion.
-    vec4 matAttenuationColor;       // Color white light takes after the attenuation distance.
-    vec4 matIridescence;            // Factor, film index of refraction, thickness range in nanometers.
-    vec4 matAnisotropy;             // Strength, cosine and sine of the rotation.
-    vec4 matDiffuseTransmission;    // Diffuse transmission color, factor.
-    vec4 matTextures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+    vec4  baseColor;              // Linear base color and opacity.
+    vec4  emissive;               // Emitted radiance, strength applied.
+    vec4  surface;                // Metallic, roughness, normal scale, occlusion strength.
+    vec4  dielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
+    vec4  specularColor;          // Specular color at normal incidence.
+    vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
+    vec4  sheen;                  // Sheen color, sheen roughness.
+    vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
+    vec4  attenuationColor;       // Color white light takes after the attenuation distance.
+    vec4  iridescence;            // Factor, film index of refraction, thickness range in nanometers.
+    vec4  anisotropy;             // Strength, cosine and sine of the rotation.
+    vec4  diffuseTransmission;    // Diffuse transmission color, factor.
+    vec4  textures[38];           // Two rows per texture slot: transform rows, coordinate set in the first W.
+    uvec2 maps[19];               // Texture and sampler table entries of each texture slot.
 };
 
-#ifdef HAS_BASE_COLOR_MAP
-SAMPLER(1, 1) uniform sampler2D baseColorMap;
-#endif
-#ifdef HAS_METALLIC_ROUGHNESS_MAP
-SAMPLER(1, 2) uniform sampler2D metallicRoughnessMap;
-#endif
-#ifdef HAS_NORMAL_MAP
-SAMPLER(1, 3) uniform sampler2D normalMap;
-#endif
-#ifdef HAS_OCCLUSION_MAP
-SAMPLER(1, 4) uniform sampler2D occlusionMap;
-#endif
-#ifdef HAS_EMISSIVE_MAP
-SAMPLER(1, 5) uniform sampler2D emissiveMap;
-#endif
-#ifdef HAS_CLEARCOAT_MAP
-SAMPLER(1, 6) uniform sampler2D clearcoatMap;
-#endif
-#ifdef HAS_CLEARCOAT_ROUGHNESS_MAP
-SAMPLER(1, 7) uniform sampler2D clearcoatRoughnessMap;
-#endif
-#ifdef HAS_CLEARCOAT_NORMAL_MAP
-SAMPLER(1, 8) uniform sampler2D clearcoatNormalMap;
-#endif
-#ifdef HAS_SHEEN_COLOR_MAP
-SAMPLER(1, 9) uniform sampler2D sheenColorMap;
-#endif
-#ifdef HAS_SHEEN_ROUGHNESS_MAP
-SAMPLER(1, 10) uniform sampler2D sheenRoughnessMap;
-#endif
-#ifdef HAS_TRANSMISSION_MAP
-SAMPLER(1, 11) uniform sampler2D transmissionMap;
-#endif
-#ifdef HAS_THICKNESS_MAP
-SAMPLER(1, 12) uniform sampler2D thicknessMap;
-#endif
-#ifdef HAS_SPECULAR_MAP
-SAMPLER(1, 13) uniform sampler2D specularMap;
-#endif
-#ifdef HAS_SPECULAR_COLOR_MAP
-SAMPLER(1, 14) uniform sampler2D specularColorMap;
-#endif
-#ifdef HAS_IRIDESCENCE_MAP
-SAMPLER(1, 15) uniform sampler2D iridescenceMap;
-#endif
-#ifdef HAS_IRIDESCENCE_THICKNESS_MAP
-SAMPLER(1, 16) uniform sampler2D iridescenceThicknessMap;
-#endif
-#ifdef HAS_ANISOTROPY_MAP
-SAMPLER(1, 17) uniform sampler2D anisotropyMap;
-#endif
-#ifdef HAS_DIFFUSE_TRANSMISSION_MAP
-SAMPLER(1, 18) uniform sampler2D diffuseTransmissionMap;
-#endif
-#ifdef HAS_DIFFUSE_TRANSMISSION_COLOR_MAP
-SAMPLER(1, 19) uniform sampler2D diffuseTransmissionColorMap;
-#endif
+PRISM_BUFFER(MaterialRecords) { MaterialRecord records[]; } PRISM_BUFFER_INSTANCE(prismMaterialTables);
+
+// The record of the draw's material: its fields read as the mat* names below.
+#define MATERIAL_RECORD prismBuffer(prismMaterialTables, prismPush.materialTable).records[prismPush.materialIndex]
+#define matBaseColor           (MATERIAL_RECORD.baseColor)
+#define matEmissive            (MATERIAL_RECORD.emissive)
+#define matSurface             (MATERIAL_RECORD.surface)
+#define matDielectric          (MATERIAL_RECORD.dielectric)
+#define matSpecularColor       (MATERIAL_RECORD.specularColor)
+#define matClearcoat           (MATERIAL_RECORD.clearcoat)
+#define matSheen               (MATERIAL_RECORD.sheen)
+#define matVolume              (MATERIAL_RECORD.volume)
+#define matAttenuationColor    (MATERIAL_RECORD.attenuationColor)
+#define matIridescence         (MATERIAL_RECORD.iridescence)
+#define matAnisotropy          (MATERIAL_RECORD.anisotropy)
+#define matDiffuseTransmission (MATERIAL_RECORD.diffuseTransmission)
+#define matTextures            (MATERIAL_RECORD.textures)
+
+// The map of texture slot `slot`, read through the bindless tables.
+#define materialMap(slot) prismTexture2D(none, MATERIAL_RECORD.maps[slot].x, MATERIAL_RECORD.maps[slot].y)
+
+#define baseColorMap                materialMap(SlotBaseColor)
+#define metallicRoughnessMap        materialMap(SlotMetallicRoughness)
+#define normalMap                   materialMap(SlotNormal)
+#define occlusionMap                materialMap(SlotOcclusion)
+#define emissiveMap                 materialMap(SlotEmissive)
+#define clearcoatMap                materialMap(SlotClearcoat)
+#define clearcoatRoughnessMap       materialMap(SlotClearcoatRoughness)
+#define clearcoatNormalMap          materialMap(SlotClearcoatNormal)
+#define sheenColorMap               materialMap(SlotSheenColor)
+#define sheenRoughnessMap           materialMap(SlotSheenRoughness)
+#define transmissionMap             materialMap(SlotTransmission)
+#define thicknessMap                materialMap(SlotThickness)
+#define specularMap                 materialMap(SlotSpecular)
+#define specularColorMap            materialMap(SlotSpecularColor)
+#define iridescenceMap              materialMap(SlotIridescence)
+#define iridescenceThicknessMap     materialMap(SlotIridescenceThickness)
+#define anisotropyMap               materialMap(SlotAnisotropy)
+#define diffuseTransmissionMap      materialMap(SlotDiffuseTransmission)
+#define diffuseTransmissionColorMap materialMap(SlotDiffuseTransmissionColor)
+
 #ifdef MATERIAL_TRANSMISSION
 SAMPLER(0, 6) uniform sampler2D transmissionSource;     // Opaque scene color, mip-chained.
 #endif
@@ -500,6 +486,7 @@ float applyIorToRoughness(float roughness, float ior)
 // Scale of the draw's model transform along each of its axes.
 vec3 modelScale()
 {
+    mat4 model = drawRecord().model;
     return vec3(length(model[0].xyz), length(model[1].xyz), length(model[2].xyz));
 }
 

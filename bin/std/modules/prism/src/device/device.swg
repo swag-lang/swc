@@ -98,6 +98,7 @@ struct VertexAttribute
         location: u32              // Shader input location.
         format:   VertexFormat     // Type of the attribute.
         slot:     u32              // Vertex buffer slot it reads from.
+        offset:   u32              // Bytes from the start of a vertex to the attribute.
     }
 }
 

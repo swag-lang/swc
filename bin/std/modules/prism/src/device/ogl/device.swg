@@ -253,7 +253,7 @@ private impl OglDevice
 
             glBindBuffer(GL_ARRAY_BUFFER, binding.buffer)
             glEnableVertexAttribArray(attribute.location)
-            glVertexAttribPointer(attribute.location, components, GL_FLOAT, GL_FALSE, cast(GLsizei, binding.stride), cast(maybe *const void, binding.offset))
+            glVertexAttribPointer(attribute.location, components, GL_FLOAT, GL_FALSE, cast(GLsizei, binding.stride), cast(maybe *const void, binding.offset + attribute.offset))
             wanted |= 1_u32 << attribute.location
         }
 

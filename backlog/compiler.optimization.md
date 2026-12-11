@@ -555,10 +555,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   taken-branch address combinations. Static address-bit rules did not generalize. In
   `bench3 indirect`, splits between the call's return address and back edge increase latency;
   moving just the small target functions does not. Keep counting the caller's full loop.
-- Next: verify a line-fitted function starts on a 64-byte boundary in a linked Linux image.
-  Preserve layout metadata across object and cache boundaries and order functions by measured
-  call locality with a deterministic fallback. Compare shifted builds on both sides to account
-  for address-sensitive variance.
+- Evidence: a line-fitted function and its loop start on 64-byte boundaries in linked Linux
+  executables on both a cold build and an unchanged-function cache hit, even when the addresses
+  move between links. Grouping and hot/cold layout still need their own metadata.
+- Next: retain the metadata needed to order functions by measured call locality, with a
+  deterministic fallback. Compare shifted builds on both sides to account for address-sensitive
+  variance.
 - Expansion: measure instruction-cache behavior and size before hot/cold splitting, nearby
   constants, profile-aware alignment or final-distance branch relaxation. Respect displacement
   and identity constraints. Keep relocations, unwind records, debug ranges, symbols and cached
@@ -786,11 +788,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   the asteroids calling `Math.Geometry.distanceFromPointToSegment`, release-debug, cachegrind),
   the body's last block falls into the header of the enclosing loop: `cs nopw; nop` execute 11.6M
   times there, two of the loop's 28 instructions per iteration.
-- Next: count the front-end slots the remaining padding takes on the `Atod.parse` benchmark with
-  hardware counters, and delete this entry if they cost no measurable time.
-- Done when: no executed `nop` remains on the entry path of the `Atod.shortNumber` loops, or the
-  remaining ones are shown to cost no time, without a slowdown on the bench loops that alignment
-  helps.
+- Evidence: on current Linux Release, `Atod.shortNumber` puts all five padding regions after a
+  return or jump. Eight million mixed exponent-form parses still produce the same checksum with
+  those bytes replaced by traps. Regions with no preceding barrier can still execute padding.
+- Next: reproduce the back-edge padding in the aoc2019 scan and compare block placement that
+  keeps the padding off the executed path. Check other targets for remaining fall-through entries
+  to `Atod.shortNumber` before measuring their cost with hardware counters.
+- Done when: the affected hot paths skip padding or measurements show that the remaining padding
+  costs no time, while preserving the gains of loops that benefit from alignment.
 
 ### compiler.optimization.149 — Keep the vec3 accumulator out of integer registers without losing time
 

@@ -125,6 +125,107 @@ func isSvgCoverDocument(source: string)->bool
     return not scanner.damaged and not depth and hasBody and hasSvg
 }
 
+// Calibre marks the head of its cover XHTML and may wrap the SVG in a div. Only the
+// one-image layout gets a screen-sized cover viewport. Other authored content stays in flow.
+func isCalibreRasterCover(source: string)->bool
+{
+    var scanner = Package.Scanner.create(source)
+    scanner.allowDocumentType = true
+    var token: Package.Token
+    var depth    = 0_u64
+    var marked   = false
+    var inHead   = false
+    var inBody   = false
+    var wrapped  = false
+    var hasSvg   = false
+    var hasImage = false
+    while scanner.next(ref token)
+    {
+        switch token.kind
+        {
+        case .Start:
+            if not depth and not token.isElement("html")
+            {
+                return false
+            }
+
+            if depth == 1
+            {
+                inHead = token.isElement("head")
+                inBody = token.isElement("body")
+                if not inHead and not inBody
+                {
+                    return false
+                }
+            }
+            else if depth == 2 and
+                    inHead and
+                    token.isElement("meta") and
+                    token.attribute("name") == "calibre:cover" and
+                    token.attribute("content") == "true"
+            {
+                marked = true
+            }
+            else if inBody
+            {
+                let svgDepth = wrapped ? 3_u64 : 2_u64
+                if depth == 2 and
+                   not wrapped and
+                   not hasSvg and
+                   token.isElement("div") and
+                   not token.empty
+                {
+                    wrapped = true
+                }
+                else if depth == svgDepth and
+                        not hasSvg and
+                        token.isElement("svg") and
+                        not token.empty and
+                        token.attribute("width") == "100%" and
+                        token.attribute("height") == "100%" and
+                        (token.attribute("viewBox") orelse "").count
+                {
+                    hasSvg = true
+                }
+                else if depth == svgDepth + 1 and hasSvg and not hasImage and token.isElement("image")
+                {
+                    hasImage = (token.attribute("href") orelse token.attribute("xlink:href") orelse "").count != 0
+                }
+                else
+                {
+                    return false
+                }
+            }
+
+            if not token.empty
+            {
+                depth += 1
+            }
+
+        case .End:
+            if not depth
+            {
+                return false
+            }
+
+            depth -= 1
+            if depth == 1
+            {
+                inHead = false
+                inBody = false
+            }
+
+        case .Text:
+            if inBody and Latin1.trim(token.text).count
+            {
+                return false
+            }
+        }
+    }
+
+    return not scanner.damaged and not depth and marked and hasSvg and hasImage
+}
+
 // The manifest path was resolved by the package reader. The alternative must be a readable
 // bounded raster entry from this archive. Rendering uses only its checked inline bytes.
 func loadCoverFallback(fileName, coverPath, title: string, archive: *const Archive.Zip)->CoverFallback

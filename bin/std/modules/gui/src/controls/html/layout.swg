@@ -1587,6 +1587,15 @@ impl HtmlLayout
         }
 
         result = natural
+        if entry and .images and .images.fitPackagedSvg and .document.constNode(node).tag == .Svg
+        {
+            // Leave room for the body margins and the line's baseline. The cover's view box
+            // keeps its own aspect ratio and the containing block still owns its width.
+            let height = Math.max(.viewport.y - style.fontSize - 16, 1)
+            let scale  = Math.min(containingWidth / natural.x, height / natural.y)
+            result = {natural.x * scale, natural.y * scale}
+        }
+
         if not style.width.isAuto() and not style.width.isNone()
         {
             result.x = .resolveLength(style.width, .boxes[box].style, containingWidth, natural.x)

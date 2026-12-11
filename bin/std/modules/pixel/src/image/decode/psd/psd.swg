@@ -71,7 +71,8 @@ private func hasMergedTransparency(layerMaskSection: [..] const u8)->bool
     }
 
     let layerInfoSize = readU32(layerMaskSection.buffer)
-    return layerInfoSize >= 2 and layerInfoSize <= layerMaskSection.count - 4 and
+    return layerInfoSize >= 2 and
+           layerInfoSize <= layerMaskSection.count - 4 and
            cast #bit(s16, readU16(layerMaskSection.buffer + 4)) < 0
 }
 
@@ -93,7 +94,7 @@ private func removeWhiteMatte(image: *Image)
         for channel in 3
         {
             let withoutWhite = Math.max(0, cast(s32, pixel[channel]) - white)
-            pixel[channel]   = cast(u8, (withoutWhite * 255 + alpha / 2) / alpha)
+            pixel[channel] = cast(u8, (withoutWhite * 255 + alpha / 2) / alpha)
         }
     }
 }

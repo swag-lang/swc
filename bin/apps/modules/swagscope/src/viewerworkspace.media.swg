@@ -296,9 +296,20 @@ impl ViewerWorkspace
                 player.sound.waveform.setSceneAxis(0, 0)
             }
 
-            player.sound.sceneToggle = func|workspace, document|()->bool => workspace.toggleLinkedPlayback(document)
-            player.sound.sceneStop   = func|workspace|()->bool => workspace.stopLinkedPlayback()
-            player.sound.sceneSeek   = func|workspace, document|(seconds) { workspace.linkSceneSeek(document, seconds) }
+            player.sound.sceneToggle = func|workspace, document|()->bool
+            {
+                return workspace.toggleLinkedPlayback(document)
+            }
+
+            player.sound.sceneStop = func|workspace|()->bool
+            {
+                return workspace.stopLinkedPlayback()
+            }
+
+            player.sound.sceneSeek = func|workspace, document|(seconds)
+            {
+                workspace.linkSceneSeek(document, seconds)
+            }
 
             player.sound.sceneTimeLinked = func|workspace|()->bool
             {

@@ -23,8 +23,8 @@
 #include "Main/ExternalModuleManager.h"
 #include "Main/FileSystem.h"
 #include "Main/Global.h"
-#include "Main/Stats.h"
 #include "Main/OptimizerRemarks.h"
+#include "Main/Stats.h"
 #include "Main/TaskContext.h"
 #include "Main/Version.h"
 #include "Main/WorkspaceLayout.h"
@@ -1886,7 +1886,7 @@ namespace
     struct DependencyCacheFile
     {
         fs::path             relativePath;
-        uintmax_t            size = 0;
+        uintmax_t            size       = 0;
         const SourceContent* apiContent = nullptr;
     };
 
@@ -4010,8 +4010,8 @@ void CompilerInstance::registerCompilerInputFile(const fs::path& filePath)
 bool CompilerInstance::devArriveIncludeRendezvous()
 {
     std::call_once(devIncludeRendezvousOnce_, [this] {
-        const JobManager& jobMgr      = global().jobMgr();
-        const uint32_t    workers     = jobMgr.isSingleThreaded() ? 1 : jobMgr.numWorkers();
+        const JobManager& jobMgr     = global().jobMgr();
+        const uint32_t    workers    = jobMgr.isSingleThreaded() ? 1 : jobMgr.numWorkers();
         devIncludeRendezvousParties_ = std::min(cmdLine().devIncludeRendezvous, workers);
         if (devIncludeRendezvousParties_ > 1)
             devIncludeRendezvous_ = std::make_unique<std::latch>(devIncludeRendezvousParties_);

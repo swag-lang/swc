@@ -246,7 +246,9 @@ impl ViewerInformation
         }
 
         .retiredExtractions.clear()
-        if not .window.infoSheet.isLocallyVisible() or not .hasSubject or .entry.directory or
+        if not .window.infoSheet.isLocallyVisible() or
+           not .hasSubject or
+           .entry.directory or
            (.isArchive and .archive.isDebian())
         {
             return

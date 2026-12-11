@@ -75,11 +75,12 @@
 </ul>
 </details>
 <details class="toc-group" open>
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">5</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">6</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
 <li><a href="#Prism_BufferUsage">Prism.BufferUsage</a></li>
 <li><a href="#Prism_CullMode">Prism.CullMode</a></li>
+<li><a href="#Prism_FrontFace">Prism.FrontFace</a></li>
 <li><a href="#Prism_IndexFormat">Prism.IndexFormat</a></li>
 <li><a href="#Prism_TextureFormat">Prism.TextureFormat</a></li>
 <li><a href="#Prism_VertexFormat">Prism.VertexFormat</a></li>
@@ -264,6 +265,8 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <tr><td class="code-type"><a href="#Prism_BufferUsage">Prism.BufferUsage</a></td><td><p>Says how a buffer is bound.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_CullMode">Prism.CullMode</a></td><td><p>Faces a pipeline discards.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Prism_FrontFace">Prism.FrontFace</a></td><td><p>Winding on screen of the faces a pipeline treats as front faces.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_IndexFormat">Prism.IndexFormat</a></td><td><p>Width of one vertex index.</p>
 </td></tr>
@@ -501,6 +504,8 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_CullMode">Prism.CullMode</a></td><td><p>Faces a pipeline discards.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Prism_FrontFace">Prism.FrontFace</a></td><td><p>Winding on screen of the faces a pipeline treats as front faces.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Prism_IndexFormat">Prism.IndexFormat</a></td><td><p>Width of one vertex index.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_TextureFormat">Prism.TextureFormat</a></td><td><p>Storage of a texel.</p>
@@ -631,7 +636,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Prism_IDevice" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Prism.IDevice</span> <a class="api-item-permalink" href="#Prism_IDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L144">src</a></div>
+<div class="api-item api-item-interface"><span id="Prism_IDevice" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Prism.IDevice</span> <a class="api-item-permalink" href="#Prism_IDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L155">src</a></div>
 <p>Executes rendering work on one GPU through one graphics API.</p>
 <p>Every backend implements this explicit contract; nothing above the device layer talks to a graphics API. Resources are named by handles that only the device creating them understands. A device is used from one thread at a time, the thread that created it unless the backend says otherwise. Creation reports driver failures through <span class="code-inline">fail</span>. Destroying an invalid handle does nothing. Commands are recorded in a <a href="#Prism_CommandList">Prism.CommandList</a> and run by <a href="#Prism_IDevice_submit">Prism.IDevice.submit</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">IDevice</span></span></div>
@@ -801,7 +806,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_OglDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.OglDevice</span> <a class="api-item-permalink" href="#Prism_OglDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L50">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_OglDevice" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.OglDevice</span> <a class="api-item-permalink" href="#Prism_OglDevice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L51">src</a></div>
 <p>Implements <a href="#Prism_IDevice">Prism.IDevice</a> with OpenGL 3.3 in a private offscreen context.</p>
 <p><a href="#Prism_OglDevice_open">Prism.OglDevice.open</a> creates the context and makes it current on the calling thread. Use the device only on that thread, and close it there. The context draws nothing on screen: rendering goes to targets created with <a href="#Prism_IDevice_createTarget">Prism.IDevice.createTarget</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -869,7 +874,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_PipelineDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.PipelineDesc</span> <a class="api-item-permalink" href="#Prism_PipelineDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L123">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_PipelineDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.PipelineDesc</span> <a class="api-item-permalink" href="#Prism_PipelineDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L133">src</a></div>
 <p>Describes a pipeline state created by <a href="#Prism_IDevice_createPipeline">Prism.IDevice.createPipeline</a>.</p>
 <p>Slices are borrowed during the call. Uniform block <span class="code-inline">i</span> of <span class="code-inline">uniformBlocks</span> is bound at binding <span class="code-inline">i</span> of <a href="#Prism_CommandList_setUniforms">Prism.CommandList.setUniforms</a>, and sampler <span class="code-inline">i</span> of <span class="code-inline">samplers</span> at unit <span class="code-inline">i</span> of <a href="#Prism_CommandList_setTexture">Prism.CommandList.setTexture</a>. Uniform blocks use the std140 layout.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">PipelineDesc</span></span></div>
@@ -883,6 +888,8 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <tr><td id="Prism_PipelineDesc_cullMode" class="code-type">cullMode</td><td class="code-type"><a href="#Prism_CullMode">Prism.CullMode</a></td><td><p>Faces discarded by the rasterizer.</p>
 </td></tr>
 <tr><td id="Prism_PipelineDesc_depthTest" class="code-type">depthTest</td><td class="code-type">bool</td><td><p>Whether fragments farther than the depth image are discarded.</p>
+</td></tr>
+<tr><td id="Prism_PipelineDesc_frontFace" class="code-type">frontFace</td><td class="code-type"><a href="#Prism_FrontFace">Prism.FrontFace</a></td><td><p>Winding of front faces on screen.</p>
 </td></tr>
 <tr><td id="Prism_PipelineDesc_samplers" class="code-type">samplers</td><td class="code-type">[..] const string</td><td><p>Sampler names, by texture unit.</p>
 </td></tr>
@@ -1042,7 +1049,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_ShaderSources" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ShaderSources</span> <a class="api-item-permalink" href="#Prism_ShaderSources" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L109">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_ShaderSources" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ShaderSources</span> <a class="api-item-permalink" href="#Prism_ShaderSources" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L119">src</a></div>
 <p>Carries the shader stages of a pipeline, one source per shading language.</p>
 <p>The portable layer supplies every language it has; a backend compiles the one it reads and fails when that one is missing. OpenGL reads GLSL 3.30.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ShaderSources</span></span></div>
@@ -1058,7 +1065,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_TargetDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.TargetDesc</span> <a class="api-item-permalink" href="#Prism_TargetDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L83">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_TargetDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.TargetDesc</span> <a class="api-item-permalink" href="#Prism_TargetDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L93">src</a></div>
 <p>Describes an offscreen target: one RGBA8 color image and a depth image of the same size.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TargetDesc</span></span></div>
 </section>
@@ -1087,7 +1094,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_TextureDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.TextureDesc</span> <a class="api-item-permalink" href="#Prism_TextureDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L71">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_TextureDesc" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.TextureDesc</span> <a class="api-item-permalink" href="#Prism_TextureDesc" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L81">src</a></div>
 <p>Describes the pixels of a texture created by <a href="#Prism_IDevice_createTexture">Prism.IDevice.createTexture</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">TextureDesc</span></span></div>
 </section>
@@ -1118,7 +1125,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_VertexAttribute" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VertexAttribute</span> <a class="api-item-permalink" href="#Prism_VertexAttribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L94">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_VertexAttribute" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.VertexAttribute</span> <a class="api-item-permalink" href="#Prism_VertexAttribute" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L104">src</a></div>
 <p>Places one attribute of the vertex shader in a bound vertex buffer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">VertexAttribute</span></span></div>
 </section>
@@ -1187,9 +1194,25 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <table class="table-enumeration api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td id="Prism_CullMode_Back" class="code-type">Back</td><td><p>Faces wound clockwise on screen are discarded.</p>
+<tr><td id="Prism_CullMode_Back" class="code-type">Back</td><td><p>Back faces are discarded.</p>
 </td></tr>
 <tr><td id="Prism_CullMode_None" class="code-type">None</td><td><p>Both faces are drawn.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Prism_FrontFace" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Prism.FrontFace</span> <a class="api-item-permalink" href="#Prism_FrontFace" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L74">src</a></div>
+<p>Winding on screen of the faces a pipeline treats as front faces.</p>
+<p>A transform that mirrors its geometry, one with a negative determinant, reverses the winding its triangles have on screen; drawing it with the other winding keeps its outside facing out.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">FrontFace</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Prism_FrontFace_Clockwise" class="code-type">Clockwise</td><td><p>Faces wound clockwise on screen are front faces.</p>
+</td></tr>
+<tr><td id="Prism_FrontFace_CounterClockwise" class="code-type">CounterClockwise</td><td><p>Faces wound counter-clockwise on screen are front faces.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1350,54 +1373,54 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setVertexBuffer</span>(slot: <span class="STpe">u32</span>, buffer: <span class="SCst"><a href="#Prism_BufferHandle">BufferHandle</a></span>, stride: <span class="STpe">u32</span>, offset: <span class="STpe">u64</span> = <span class="SNum">0</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_createBuffer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createBuffer</span> <a class="api-item-permalink" href="#Prism_IDevice_createBuffer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L147">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_createBuffer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createBuffer</span> <a class="api-item-permalink" href="#Prism_IDevice_createBuffer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L158">src</a></div>
 <p>Creates a buffer holding a copy of <span class="code-inline">data</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createBuffer</span>(usage: <span class="SCst"><a href="#Prism_BufferUsage">BufferUsage</a></span>, data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Prism_BufferHandle">BufferHandle</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_createPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createPipeline</span> <a class="api-item-permalink" href="#Prism_IDevice_createPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L167">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_createPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createPipeline</span> <a class="api-item-permalink" href="#Prism_IDevice_createPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L178">src</a></div>
 <p>Compiles a pipeline state.</p>
 <p>Fails with the compiler log when no shader source of the device's language compiles.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createPipeline</span>(desc: <span class="SCst"><a href="#Prism_PipelineDesc">PipelineDesc</a></span>)-&gt;<span class="SCst"><a href="#Prism_PipelineHandle">PipelineHandle</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_createTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_createTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L159">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_createTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_createTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L170">src</a></div>
 <p>Creates an offscreen color and depth target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createTarget</span>(desc: <span class="SCst"><a href="#Prism_TargetDesc">TargetDesc</a></span>)-&gt;<span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_createTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createTexture</span> <a class="api-item-permalink" href="#Prism_IDevice_createTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L153">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_createTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.createTexture</span> <a class="api-item-permalink" href="#Prism_IDevice_createTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L164">src</a></div>
 <p>Creates a texture from tightly packed rows of <span class="code-inline">desc.width</span> texels, first row at the top.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">createTexture</span>(desc: <span class="SCst"><a href="#Prism_TextureDesc">TextureDesc</a></span>, pixels: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="#Prism_TextureHandle">TextureHandle</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_destroyBuffer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyBuffer</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyBuffer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L150">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_destroyBuffer" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyBuffer</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyBuffer" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L161">src</a></div>
 <p>Releases a buffer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyBuffer</span>(buffer: <span class="SCst"><a href="#Prism_BufferHandle">BufferHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_destroyPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyPipeline</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L170">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_destroyPipeline" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyPipeline</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyPipeline" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L181">src</a></div>
 <p>Releases a pipeline state.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyPipeline</span>(pipeline: <span class="SCst"><a href="#Prism_PipelineHandle">PipelineHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_destroyTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L162">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_destroyTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L173">src</a></div>
 <p>Releases a target.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyTarget</span>(target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_destroyTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyTexture</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L156">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_destroyTexture" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.destroyTexture</span> <a class="api-item-permalink" href="#Prism_IDevice_destroyTexture" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L167">src</a></div>
 <p>Releases a texture.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroyTexture</span>(texture: <span class="SCst"><a href="#Prism_TextureHandle">TextureHandle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_readTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.readTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_readTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L180">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_readTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.readTarget</span> <a class="api-item-permalink" href="#Prism_IDevice_readTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L191">src</a></div>
 <p>Copies the color image of <span class="code-inline">target</span>, resolved to one sample, into a new RGBA8 image.</p>
 <p>Waits for the GPU. The image rows follow the <a href="std.pixel.html#Pixel_Image">Pixel.Image</a> convention.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">readTarget</span>(target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>)-&gt;<span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_IDevice_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.submit</span> <a class="api-item-permalink" href="#Prism_IDevice_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L175">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_IDevice_submit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IDevice.submit</span> <a class="api-item-permalink" href="#Prism_IDevice_submit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/device.swg#L186">src</a></div>
 <p>Runs the recorded commands in order.</p>
 <p>Fails when a command names a resource the device does not own.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">submit</span>(commands: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_CommandList">CommandList</a></span>) <span class="SKwd">fail</span></span></div>
@@ -1431,16 +1454,16 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">localTransform</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Math_Matrix4x4">Matrix4x4</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_OglDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.close</span> <a class="api-item-permalink" href="#Prism_OglDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L92">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_OglDevice_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.close</span> <a class="api-item-permalink" href="#Prism_OglDevice_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L93">src</a></div>
 <p>Releases every resource, the context, and the device itself.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">close</span>(device: *<span class="SCst"><a href="#Prism_OglDevice">OglDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_OglDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_OglDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L97">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_OglDevice_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.opDrop</span> <a class="api-item-permalink" href="#Prism_OglDevice_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L98">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_OglDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.open</span> <a class="api-item-permalink" href="#Prism_OglDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L69">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_OglDevice_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">OglDevice.open</span> <a class="api-item-permalink" href="#Prism_OglDevice_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/device/ogl/device.swg#L70">src</a></div>
 <p>Creates the offscreen OpenGL context and makes it current on the calling thread.</p>
 <p>Fails when the platform has no OpenGL 3.3 context to offer.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>()-&gt;*<span class="SCst"><a href="#Prism_OglDevice">OglDevice</a></span> <span class="SKwd">fail</span></span></div>
@@ -1501,27 +1524,27 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">openDevice</span>()-&gt;<span class="SCst"><a href="#Prism_IDevice">IDevice</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.create</span> <a class="api-item-permalink" href="#Prism_Renderer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L80">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_create" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.create</span> <a class="api-item-permalink" href="#Prism_Renderer_create" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L82">src</a></div>
 <p>Creates a renderer and compiles its pipelines on <span class="code-inline">device</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">create</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>)-&gt;<span class="SCst"><a href="#Prism_Renderer">Renderer</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.opDrop</span> <a class="api-item-permalink" href="#Prism_Renderer_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L107">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.opDrop</span> <a class="api-item-permalink" href="#Prism_Renderer_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L113">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.release</span> <a class="api-item-permalink" href="#Prism_Renderer_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L117">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_release" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.release</span> <a class="api-item-permalink" href="#Prism_Renderer_release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L125">src</a></div>
 <p>Releases the GPU copy of the uploaded scene.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L214">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_render" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.render</span> <a class="api-item-permalink" href="#Prism_Renderer_render" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L222">src</a></div>
 <p>Draws the uploaded <span class="code-inline">scene</span> seen from <span class="code-inline">camera</span> into <span class="code-inline">target</span>, after clearing it to <span class="code-inline">background</span>.</p>
 <p><span class="code-inline">background</span> is a display color, written as is. <span class="code-inline">aspect</span> is the target width divided by its height.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">render</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>, camera: <span class="SCst"><a href="#Prism_OrbitCamera">OrbitCamera</a></span>, target: <span class="SCst"><a href="#Prism_TargetHandle">TargetHandle</a></span>, aspect: <span class="STpe">f32</span>, background: <span class="SCst"><a href="std.core.html#Core_Math_Vector4">Vector4</a></span>) <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Renderer_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.upload</span> <a class="api-item-permalink" href="#Prism_Renderer_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L146">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Renderer_upload" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Renderer.upload</span> <a class="api-item-permalink" href="#Prism_Renderer_upload" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/bin/std/modules/prism/src/renderer/renderer.swg#L154">src</a></div>
 <p>Copies the geometry and images of <span class="code-inline">scene</span> to the GPU, replacing the previous scene.</p>
 <p>Missing normals are computed from the faces, and missing tangents from the faces and texture coordinates. Only the images that materials use are copied. The scene is not retained: pass the same scene to <a href="#Prism_Renderer_render">Prism.Renderer.render</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">upload</span>(scene: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_Scene">Scene</a></span>) <span class="SKwd">fail</span></span></div>
@@ -1633,7 +1656,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1191</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1192</div>
 </footer>
 </section>
 </main>
@@ -1897,6 +1920,7 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 "v|Prism.PipelineDesc.attributes|Prism_PipelineDesc_attributes|Vertex inputs.",
 "v|Prism.PipelineDesc.cullMode|Prism_PipelineDesc_cullMode|Faces discarded by the rasterizer.",
 "v|Prism.PipelineDesc.depthTest|Prism_PipelineDesc_depthTest|Whether fragments farther than the depth image are discarded.",
+"v|Prism.PipelineDesc.frontFace|Prism_PipelineDesc_frontFace|Winding of front faces on screen.",
 "v|Prism.PipelineDesc.samplers|Prism_PipelineDesc_samplers|Sampler names, by texture unit.",
 "v|Prism.PipelineDesc.shaders|Prism_PipelineDesc_shaders|Shader stages.",
 "v|Prism.PipelineDesc.uniformBlocks|Prism_PipelineDesc_uniformBlocks|Uniform block names, by binding.",
@@ -1989,8 +2013,11 @@ view.<span class="SFct">setScene</span>(<span class="SItr">#move</span> scene)
 "k|Prism.BufferUsage.Index|Prism_BufferUsage_Index|Vertex indices, bound with Prism.CommandList.setIndexBuffer.",
 "k|Prism.BufferUsage.Vertex|Prism_BufferUsage_Vertex|Per-vertex attributes, bound with Prism.CommandList.setVertexBuffer.",
 "e|Prism.CullMode|Prism_CullMode|Faces a pipeline discards.",
-"k|Prism.CullMode.Back|Prism_CullMode_Back|Faces wound clockwise on screen are discarded.",
+"k|Prism.CullMode.Back|Prism_CullMode_Back|Back faces are discarded.",
 "k|Prism.CullMode.None|Prism_CullMode_None|Both faces are drawn.",
+"e|Prism.FrontFace|Prism_FrontFace|Winding on screen of the faces a pipeline treats as front faces.",
+"k|Prism.FrontFace.Clockwise|Prism_FrontFace_Clockwise|Faces wound clockwise on screen are front faces.",
+"k|Prism.FrontFace.CounterClockwise|Prism_FrontFace_CounterClockwise|Faces wound counter-clockwise on screen are front faces.",
 "e|Prism.IndexFormat|Prism_IndexFormat|Width of one vertex index.",
 "k|Prism.IndexFormat.U16|Prism_IndexFormat_U16|Unsigned 16-bit indices.",
 "k|Prism.IndexFormat.U32|Prism_IndexFormat_U32|Unsigned 32-bit indices.",

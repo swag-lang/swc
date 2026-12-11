@@ -6,7 +6,7 @@ internal struct TestAllocationHeader
 
 internal const TestAllocationHeaderSize = #sizeof(TestAllocationHeader)
 
-internal func test-alloc(size: u64)->maybe [*] void
+internal func testAlloc(size: u64)->maybe [*] void
 {
     if size > Swag.U64.Max - TestAllocationHeaderSize
     {
@@ -33,7 +33,7 @@ internal func testRealloc(ptr: maybe [*] void, size: u64)->maybe [*] void
 {
     if not ptr
     {
-        return test-alloc(size)
+        return testAlloc(size)
     }
     if not size
     {

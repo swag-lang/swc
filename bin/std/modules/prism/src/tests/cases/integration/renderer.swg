@@ -6,7 +6,7 @@ using Core, Core.Math
 // Builds a unit cube centered on the origin with one red material and no normals.
 func redCube()->Prism.Scene
 {
-    var result: #returntype
+    var result:    #returntype
     var primitive: Prism.Primitive
     for corner in 8
     {
@@ -39,14 +39,16 @@ func redCube()->Prism.Scene
     let scene    = redCube()
     var renderer = expect Prism.Renderer.create(gpu)
     expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
 
     var camera: Prism.OrbitCamera
     camera.yaw   = Angle.fromDegrees(30)
     camera.pitch = Angle.fromDegrees(20)
     camera.fit(scene.bounds())
 
-    let target = expect gpu.createTarget({width: 64, height: 48, samples: 4})
-    expect renderer.render(ref scene, camera, target, 64 / 48.0, {0, 0, 0, 1})
+    let target = expect gpu.createTarget({width: 64, height: 48})
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = expect gpu.readTarget(target)
 
     let center = image.pixelColor(32, 24)
@@ -60,13 +62,15 @@ func frontColor(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Color fail
 {
     var renderer = try Prism.Renderer.create(gpu)
     try renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
 
     var camera: Prism.OrbitCamera
     camera.fit(scene.bounds())
 
     let target = try gpu.createTarget({width: 32, height: 32})
     defer gpu.destroyTarget(target)
-    try renderer.render(scene, camera, target, 1, {0, 0, 0, 1})
+    try renderer.render(ref world, camera, target, {0, 0, 0, 1})
     let image = try gpu.readTarget(target)
     return image.pixelColor(16, 16)
 }
@@ -91,19 +95,19 @@ func distance(a, b: Pixel.Color)->s32
     let material = ref scene.materials[0]
 
     // Removes one map, measures how far the center moves, then puts the map back.
-    func withoutMap(gpu: Prism.IDevice, scene: *Prism.Scene, map: *u32, mapped: Pixel.Color)->s32
+    func withoutMap(gpu: Prism.IDevice, scene: *Prism.Scene, material: *Prism.Material, slot: Prism.TextureSlot, mapped: Pixel.Color)->s32
     {
-        let image = deref map
-        deref map = Prism.NoTexture
-        defer deref map = image
+        let reference = material.texture(slot)
+        material.setTexture(slot, {})
+        defer material.setTexture(slot, reference)
         return distance(assume frontColor(gpu, scene), mapped)
     }
 
-    Swag.require(withoutMap(gpu, ref scene, ref material.baseColorTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.metallicRoughnessTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.normalTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.occlusionTexture, mapped) > 24)
-    Swag.require(withoutMap(gpu, ref scene, ref material.emissiveTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .BaseColor, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .MetallicRoughness, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Normal, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Occlusion, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, material, .Emissive, mapped) > 24)
 
     // The normal map also tilts along the bitangent, so a wrong bitangent sign would show.
     scene.meshes[0].primitives[0].tangents.clear()

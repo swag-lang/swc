@@ -51,8 +51,8 @@ private func filledColors(resources: string, content: string, extra: [..] const 
 // A one-input sampled Separation drives both vector paints through its CMYK alternate.
 #test
 {
-    const Samples  = [0_u8, 0, 0, 0, 240, 104, 40, 12]
-    const Function = "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2] /BitsPerSample 8"
+    const Samples   = [0_u8, 0, 0, 0, 240, 104, 40, 12]
+    const Function  = "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2] /BitsPerSample 8"
     const Resources = "/ColorSpace << /Spot [/Separation /BlueInk /DeviceCMYK 5 0 R] /Alias /Spot /Broken [/Separation /BadInk /DeviceCMYK 6 0 R] >>"
     const Content = #raw """
 /Alias cs 0 0 5 5 re f

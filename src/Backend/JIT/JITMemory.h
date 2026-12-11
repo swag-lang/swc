@@ -21,7 +21,7 @@ public:
     JITMemory(JITMemory&& other) noexcept;
     JITMemory& operator=(JITMemory&& other) noexcept;
 
-    void     reset();
+    void reset();
     // Forget this code without unregistering its unwind table: code that cannot be stopped
     // may still run and unwind through it until the process exits.
     void     retainUntilExit() noexcept;
@@ -42,7 +42,7 @@ private:
 
     uint32_t unwindInfoOffset_  = 0;
     uint32_t unwindBeginOffset_ = 0;
-    uint32_t unwindInfoSize_   = 0;
+    uint32_t unwindInfoSize_    = 0;
 
     // Nearby fallback thunks for relative calls whose final target lies outside rel32 reach.
     uint32_t constantIslandOffset_ = 0;

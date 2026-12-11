@@ -478,7 +478,7 @@ namespace SemaGeneric
 
         struct GenericNodeRunCache
         {
-            std::unordered_map<GenericNodeRunKey, CachedSemaRun, GenericNodeRunKeyHash>           runs;
+            std::unordered_map<GenericNodeRunKey, CachedSemaRun, GenericNodeRunKeyHash>      runs;
             std::unordered_map<const Symbol*, std::vector<SymbolInternal::GenericEvalEntry>> pending;
         };
 
@@ -693,7 +693,7 @@ namespace SemaGeneric
             const NodePayload*     payloadContext = &sema.currentNodePayloadContext();
             const Ast&             ast            = sema.ast();
             const auto             pending        = cache.pending.find(&root);
-            outNodeRef = pending == cache.pending.end() ? AstNodeRef::invalid() : SymbolInternal::findGenericEvalNode(pending->second, payloadContext, ast, sourceRef, bindings);
+            outNodeRef                            = pending == cache.pending.end() ? AstNodeRef::invalid() : SymbolInternal::findGenericEvalNode(pending->second, payloadContext, ast, sourceRef, bindings);
             if (outNodeRef.isInvalid())
             {
                 outNodeRef = findCachedGenericEvalNode(sema, root, sourceRef, bindings);

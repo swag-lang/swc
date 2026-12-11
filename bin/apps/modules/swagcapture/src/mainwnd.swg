@@ -284,15 +284,15 @@ struct MainWnd
     takenHotKeys: Array!{String}     // Capture keys the desktop did not grant this process.
 
     // The timeline floating under the canvas while a timed capture is edited.
-    timeline: maybe *TimelineBar
-    privacyIndicator: maybe *CaptionButton
-    privacyTimer:     maybe *Gui.Timer
-    privateClipboardSource: String
-    privateClipboardPath:   String
-    privateClipboardPolicy: File.MountPrivacy
-    privateClipboardVersion: File.Version
+    timeline:                  maybe *TimelineBar
+    privacyIndicator:          maybe *CaptionButton
+    privacyTimer:              maybe *Gui.Timer
+    privateClipboardSource:    String
+    privateClipboardPath:      String
+    privateClipboardPolicy:    File.MountPrivacy
+    privateClipboardVersion:   File.Version
     privateClipboardTemporary: bool
-    dropHighlight:    maybe *FileDropHighlight
+    dropHighlight:             maybe *FileDropHighlight
 
     // The workspace survives temporary capture overlays. Only the tray command enters Resident.
     workspace:           CaptureWorkspace = .Editor
@@ -585,6 +585,7 @@ impl IWnd for MainWnd
             discard catch File.delete(video.temporary)
             Memory.delete(video)
         }
+
         if .videoRecoveryJob
         {
             let job = .videoRecoveryJob
@@ -982,9 +983,9 @@ impl MainWnd
                 if editor and editor.file == source and Path.equals(editor.linkedImage, destination)
                 {
                     editor.linkedUpToDate = true
-                    editor.changed = true
+                    editor.changed        = true
                     .saveCapture(editor)
-                    .recentWnd.updateRecent()
+                    .updateRecent()
                 }
             }
 
@@ -1013,16 +1014,17 @@ impl MainWnd
         job.task.submit(func|job|()
         {
             var snapshot: Capture
-            snapshot.file     = job.snapshot.file
-            snapshot.media    = .Video
-            snapshot.timeline = job.snapshot.timeline
-            snapshot.linkedImage = job.snapshot.linkedImage
-            snapshot.privateSource = job.snapshot.privateSource
+            snapshot.file                       = job.snapshot.file
+            snapshot.media                      = .Video
+            snapshot.timeline                   = job.snapshot.timeline
+            snapshot.linkedImage                = job.snapshot.linkedImage
+            snapshot.privateSource              = job.snapshot.privateSource
             snapshot.width, snapshot.widthOrg   = job.snapshot.width
             snapshot.height, snapshot.heightOrg = job.snapshot.height
             snapshot.openMedia()
             catch snapshot.exportVideoOnWorker(job.temporary, job.quality, ref job.progress) into job.error
-        }, .taskNotifier(ref job.task))
+        },
+                        .taskNotifier(ref job.task))
 
         .updateCommandState()
         .timeline?.layoutTrimControls()
@@ -1051,13 +1053,15 @@ impl MainWnd
             {
                 .reportFailure(appStrings().msg_FailedSaveFile, job.target)
             }
+
             return
         }
 
         if job.snapshot.privateMode
         {
             let live = File.MountPrivacy.query(job.snapshot.linkedImage)
-            if live.channel != job.snapshot.privateSource.channel or live.instance != job.snapshot.privateSource.instance or
+            if live.channel != job.snapshot.privateSource.channel or
+               live.instance != job.snapshot.privateSource.instance or
                not File.exists(job.snapshot.linkedImage)
             {
                 return
@@ -1070,6 +1074,7 @@ impl MainWnd
             {
                 .reportFailure(appStrings().msg_FailedSaveFile, job.target)
             }
+
             return
         }
 
@@ -1079,13 +1084,17 @@ impl MainWnd
         }
 
         let editor = .editWnd.getCapture()
-        if job.replace and editor and editor.isStoredIn(job.document) and Path.equals(editor.linkedImage, job.target) and
-           editor.timeline.inPoint == job.snapshot.timeline.inPoint and editor.timeline.outPoint == job.snapshot.timeline.outPoint
+        if job.replace and
+           editor and
+           editor.isStoredIn(job.document) and
+           Path.equals(editor.linkedImage, job.target) and
+           editor.timeline.inPoint == job.snapshot.timeline.inPoint and
+           editor.timeline.outPoint == job.snapshot.timeline.outPoint
         {
             editor.linkedUpToDate = true
-            editor.changed = true
+            editor.changed        = true
             .saveCapture(editor)
-            .recentWnd.updateRecent()
+            .updateRecent()
         }
 
         if job.snapshot.privateMode
@@ -1581,6 +1590,7 @@ impl MainWnd
         let surface = unwrap .surface
         let path    = catch Path.absolute(arg) orelse arg
         let policy  = File.MountPrivacy.query(path)
+
         func loadTimedMedia(path: string, policy: File.MountPrivacy)->maybe *Capture fail
         {
             if isCaptureVideoFile(path)
@@ -1731,8 +1741,12 @@ impl MainWnd
     {
         .updateWindowTitle()
         let capture    = .editWnd.getCapture()
-        let seeksVideo = not .libraryMode and not .inPlaceEdit and capture and
-                         capture.media == .Video and capture.frames and capture.selection.isEmpty()
+        let seeksVideo = not .libraryMode and
+                         not .inPlaceEdit and
+                         capture and
+                         capture.media == .Video and
+                         capture.frames and
+                         capture.selection.isEmpty()
         .registerKeyShortcut(.None, .Left, seeksVideo ? ActionTimeline.SeekBackward : ActionMoveSel.Left1)
         .registerKeyShortcut(.None, .Right, seeksVideo ? ActionTimeline.SeekForward : ActionMoveSel.Right1)
 
@@ -2878,7 +2892,7 @@ impl MainWnd
         let left    = insets.left + metrics.floating_Inset
         let width   = Math.max(room.width - left - insets.right - metrics.floating_Inset, 0)
         let bottom  = room.bottom() - metrics.hintLine_Bottom - metrics.hintLine_Height - TimelineGap
-        let height = timeline.heightFor(capture)
+        let height  = timeline.heightFor(capture)
         timeline.panel.setPosition({left, bottom - height, width, height})
         timeline.panel.show()
         timeline.layoutTrimControls()
@@ -2907,7 +2921,7 @@ impl MainWnd
         .toast.setPlacementBounds(bounds)
 
         let timeline = .timeline
-        let top = timeline and timeline.panel.isLocallyVisible() ? .surfaceToLocal(timeline.panel.surfaceRect().topLeft()).y : 0
+        let top      = timeline and timeline.panel.isLocallyVisible() ? .surfaceToLocal(timeline.panel.surfaceRect().topLeft()).y : 0
         .toast.keepAbove(top)
     }
 

@@ -454,10 +454,10 @@ impl Decoder
         let bitDepth = sps.bitDepthLuma
         let maximum  = cast(s32, ((1_u32 << bitDepth) - 1))
 
-        let betaQ   = Math.clamp(averageQp + (cast(s32, slice.betaOffsetDiv2) << 1), 0, 51)
-        let beta    = cast(s32, DeblockBeta[betaQ]) * (1 << (bitDepth - 8))
-        let tcQ     = Math.clamp(averageQp + 2 * (cast(s32, strength) - 1) + (cast(s32, slice.tcOffsetDiv2) << 1), 0, 53)
-        let tc      = cast(s32, DeblockTc[tcQ]) * (1 << (bitDepth - 8))
+        let betaQ = Math.clamp(averageQp + (cast(s32, slice.betaOffsetDiv2) << 1), 0, 51)
+        let beta  = cast(s32, DeblockBeta[betaQ]) * (1 << (bitDepth - 8))
+        let tcQ   = Math.clamp(averageQp + 2 * (cast(s32, strength) - 1) + (cast(s32, slice.tcOffsetDiv2) << 1), 0, 53)
+        let tc    = cast(s32, DeblockTc[tcQ]) * (1 << (bitDepth - 8))
         if not beta
         {
             return
@@ -500,8 +500,8 @@ impl Decoder
             return
         }
 
-        let strong  = .strongFilterDecision(a, crossStep, 2 * dpq0, beta, tc, p0a, q0a) and
-                      .strongFilterDecision(d, crossStep, 2 * dpq3, beta, tc, p0d, q0d)
+        let strong = .strongFilterDecision(a, crossStep, 2 * dpq0, beta, tc, p0a, q0a) and
+                     .strongFilterDecision(d, crossStep, 2 * dpq3, beta, tc, p0d, q0d)
         let filterP = dp < ((beta + (beta >> 1)) >> 3)
         let filterQ = dq < ((beta + (beta >> 1)) >> 3)
 

@@ -141,13 +141,13 @@ namespace ResizeTools
         switch rmode
         {
         case .Nearest, .Area: return 0
-        case .Bilinear:   return 1
-        case .Hermite:    return 1
-        case .Hamming:    return 1
-        case .Quadratic:  return 1.5
-        case .Bicubic:    return 2
-        case .CatmullRom: return 2
-        case .Gaussian:   return 3
+        case .Bilinear:       return 1
+        case .Hermite:        return 1
+        case .Hamming:        return 1
+        case .Quadratic:      return 1.5
+        case .Bicubic:        return 2
+        case .CatmullRom:     return 2
+        case .Gaussian:       return 3
         }
     }
 

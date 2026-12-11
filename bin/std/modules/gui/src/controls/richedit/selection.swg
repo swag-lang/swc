@@ -16,8 +16,10 @@ private impl RichEditCtrl
         .moveCursorEndFile(ref last)
         let start = .selectionStart()
         let end   = .selectionEnd()
-        return start.lineIndex == first.lineIndex and start.charPosInLine == first.charPosInLine and
-               end.lineIndex == last.lineIndex and end.charPosInLine == last.charPosInLine
+        return start.lineIndex == first.lineIndex and
+               start.charPosInLine == first.charPosInLine and
+               end.lineIndex == last.lineIndex and
+               end.charPosInLine == last.charPosInLine
     }
 
     mtd selectionRectRange(lineIndex: u64, rankBeg, rankEnd: *u64)->bool

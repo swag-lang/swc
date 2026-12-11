@@ -14,8 +14,8 @@ private func sqliteJournalFormat(version: u8)->string
 {
     switch version
     {
-    case 1: return texts().sqlite_Rollback
-    case 2: return texts().sqlite_Wal
+    case 1:  return texts().sqlite_Rollback
+    case 2:  return texts().sqlite_Wal
     default: return texts().sqlite_UnknownCode
     }
 }
@@ -24,10 +24,10 @@ private func sqliteEncoding(encoding: u32)->string
 {
     switch encoding
     {
-    case 0: return texts().ui_NotSet
-    case 1: return "UTF-8"
-    case 2: return "UTF-16LE"
-    case 3: return "UTF-16BE"
+    case 0:  return texts().ui_NotSet
+    case 1:  return "UTF-8"
+    case 2:  return "UTF-16LE"
+    case 3:  return "UTF-16BE"
     default: return texts().sqlite_UnknownCode
     }
 }
@@ -36,9 +36,9 @@ private func sqliteEncoding(encoding: u32)->string
 func reportSqlite(image: *BinaryImage, report: *Report)
 {
     let strings = texts()
-    image.bigEndian = true
+    image.bigEndian   = true
     report.formatName = strings.sig_Sqlite
-    report.summary = strings.sig_Sqlite
+    report.summary    = strings.sig_Sqlite
     report.beginGroup(strings.sqlite_Header, "", "", offset: 0, length: Math.min(SqliteHeaderSize, image.bytes.count), open: true)
 
     report.field(0, 16, strings.fld_Signature, image.fixedTextAt(0, 16))
@@ -104,7 +104,7 @@ func reportSqlite(image: *BinaryImage, report: *Report)
     if validSize and reserved <= pageSize - 480
     {
         let physical = image.fileSize / pageSize
-        let pages = declared and change == validFor ? Math.min(declared, physical) : physical
+        let pages    = declared and change == validFor ? Math.min(declared, physical) : physical
         reportSqliteCatalog(image, report, pageSize, pageSize - reserved, pages, encoding)
     }
 }

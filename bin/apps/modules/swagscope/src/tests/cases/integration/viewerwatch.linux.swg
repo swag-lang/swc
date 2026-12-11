@@ -56,7 +56,7 @@ using Core, Gui
     Swag.require(window.fileWatch.availability == .Unavailable)
     Swag.require(window.currentView == original and window.pendingFile.isEmpty())
 
-    Swag.require(Linux.chmod(fileName.storage(), 0x180) == 0)  // Owner read and write.
+    Swag.require(Linux.chmod(fileName.storage(), 0x180) == 0)     // Owner read and write.
     for 8 where window.pendingFile.isEmpty()
     {
         pollFileWatch(ref host, window)

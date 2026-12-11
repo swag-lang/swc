@@ -2,19 +2,28 @@
 
 using Core, Core.Math
 
-// A complete 3D scene: a node hierarchy, the meshes it places, their materials and images.
+// A complete 3D scene: a node hierarchy, the meshes, lights and cameras it places, the
+// materials of the meshes and the textures they read.
 //
 // The scene owns all its data and holds no GPU resource; a [[Prism.Renderer]] uploads what it
-// draws. Indices between arrays are validated by importers, so a renderer can trust them.
+// draws. Indices between arrays are validated by importers, so a renderer can trust them. A
+// material reads a [[Prism.Texture]], which pairs an image with a [[Prism.Sampler]], so one image
+// can be read through several samplers and uploaded once.
 struct Scene
 {
     public
     {
-        nodes:     Array!{Node}           // Every node, referenced by index.
-        roots:     Array!{u32}            // Nodes without a parent, drawn in this order.
-        meshes:    Array!{Mesh}           // Geometry placed by nodes.
-        materials: Array!{Material}       // Surfaces used by primitives.
-        images:    Array!{Pixel.Image}    // Decoded texture images used by materials.
+        nodes:             Array!{Node}            // Every node, referenced by index.
+        roots:             Array!{u32}             // Nodes without a parent, drawn in this order.
+        meshes:            Array!{Mesh}            // Geometry placed by nodes.
+        materials:         Array!{Material}        // Surfaces used by primitives.
+        textures:          Array!{Texture}         // Images read through samplers, referenced by materials.
+        samplers:          Array!{Sampler}         // Filtering and wrapping modes of textures.
+        images:            Array!{Pixel.Image}     // Decoded texture images; one that could not be read is empty.
+        lights:            Array!{Light}           // Punctual lights placed by nodes.
+        cameras:           Array!{Camera}          // Cameras placed by nodes.
+        variants:          Array!{String}          // Names of the material variants primitives can switch to.
+        ignoredExtensions: Array!{String}          // Extensions the source file uses that the importer did not read.
     }
 }
 
@@ -51,7 +60,8 @@ impl Scene
         return result
     }
 
-    // Reports, for every node, whether a root reaches it. Only those nodes are drawn.
+    // Reports, for every node, whether a root reaches it through visible nodes only. Only those
+    // nodes are drawn.
     internal mtd const reachedNodes()->Array!{bool}
     {
         var result: #returntype
@@ -61,6 +71,11 @@ impl Scene
         while not pending.isEmpty()
         {
             let index = pending.popBack()
+            if not .nodes[index].visible
+            {
+                continue
+            }
+
             result[index] = true
             pending.add(.nodes[index].children.toSlice())
         }
@@ -68,7 +83,30 @@ impl Scene
         return result
     }
 
-    // Returns the world-space box of every mesh the hierarchy places.
+    // Returns the index in `images` of the image that `reference` reads, or `NoImage`.
+    mtd const imageOf(reference: TextureRef)->u32
+    {
+        if reference.texture >= .textures.count
+        {
+            return NoImage
+        }
+
+        return .textures[reference.texture].image
+    }
+
+    // Returns the sampler that `reference` reads with, the defaults when it names none.
+    mtd const samplerOf(reference: TextureRef)->Sampler
+    {
+        if reference.texture >= .textures.count
+        {
+            return {}
+        }
+
+        let sampler = .textures[reference.texture].sampler
+        return sampler < .samplers.count ? .samplers[sampler] : Sampler{}
+    }
+
+    // Returns the world-space box of every mesh the hierarchy places, every instance included.
     mtd const bounds()->Bounds
     {
         var result: #returntype
@@ -76,13 +114,24 @@ impl Scene
         let reached    = .reachedNodes()
         for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
-            result.add(.meshes[node.mesh].bounds().transformed(transforms[index]))
+            let local = .meshes[node.mesh].bounds()
+            if node.instances.isEmpty()
+            {
+                result.add(local.transformed(transforms[index]))
+                continue
+            }
+
+            for instance in node.instances
+            {
+                result.add(local.transformed(instance.toMatrix4x4().multiplied(transforms[index])))
+            }
         }
 
         return result
     }
 
-    // Returns the number of triangles drawn, counting a mesh once per node that places it.
+    // Returns the number of triangles drawn, counting a mesh once per placement: per node that
+    // places it, and per instance of such a node.
     mtd const triangleCount()->u64
     {
         var result: u64
@@ -91,7 +140,7 @@ impl Scene
         {
             for primitive in .meshes[node.mesh].primitives
             {
-                result += primitive.triangleCount()
+                result += primitive.triangleCount() * node.placementCount()
             }
         }
 

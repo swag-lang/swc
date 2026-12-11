@@ -18,8 +18,8 @@ using Core
 // A file-type brand says nothing about a track, and a partial movie is inconclusive.
 #test
 {
-    let bytes = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-baseline.mp4"))
-    var source = ByteSource.openMemory(bytes.toSlice())
+    let bytes    = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-baseline.mp4"))
+    var source   = ByteSource.openMemory(bytes.toSlice())
     let fileType = expect Mp4.readBox(ref source, bytes.count)
     Swag.require(fileType.kind == Mp4.FileTypeId)
     var format = StreamFormat{"Previous format", ".previous"}
@@ -47,6 +47,7 @@ using Core
     Swag.require(movie != Swag.U64.Max)
     let codec = Utf8.indexOf(video.toSlice(), "avc1", movie + 4)
     Swag.require(codec != Swag.U64.Max)
+
     // The movie now declares a codec the ISO-BMFF video reader does not support.
     video[codec]     = 'v'
     video[codec + 1] = 'p'

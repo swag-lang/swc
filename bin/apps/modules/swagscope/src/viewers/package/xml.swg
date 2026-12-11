@@ -6,12 +6,12 @@ using Core
 // Ordinary names and values borrow the source. Only entity expansion owns text.
 struct Attribute
 {
-    name:    string = ""
-    raw:     string = ""
-    decoded: String
-    nameStart:  u64 // Source byte offset of the name.
-    valueStart: u64 // Source byte offset immediately after the opening quote.
-    valueEnd:   u64 // Source byte offset of the closing quote.
+    name:       string = ""
+    raw:        string = ""
+    decoded:    String
+    nameStart:  u64     // Source byte offset of the name.
+    valueStart: u64     // Source byte offset immediately after the opening quote.
+    valueEnd:   u64     // Source byte offset of the closing quote.
 }
 
 impl Attribute
@@ -31,7 +31,7 @@ struct Token
 {
     kind:      TokenKind
     name:      String
-    nameStart: u64       // Source byte offset for the name of an opening or closing tag.
+    nameStart: u64     // Source byte offset for the name of an opening or closing tag.
     text:      String
     empty:     bool
 

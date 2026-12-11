@@ -1285,7 +1285,9 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
         completeViewerWindowClassification(ref host, window)
         let next = assume cast(*Film.Panel, window.instances[window.activeChoiceIndex].view)
         waitForVideoFrame(next)
-        Swag.require(window.currentView == next and next.playing and Path.fileName(window.currentFile) == expected)
+        Swag.require(window.currentView == next and
+                     next.playing and
+                     Path.fileName(window.currentFile) == expected)
         Swag.require(not window.viewerBar.isLocallyVisible() and window.viewerBarTimer == null)
     }
 

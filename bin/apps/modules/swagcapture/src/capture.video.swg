@@ -19,8 +19,8 @@ internal func exportOriginalVideo(source: string, path: string, progress: maybe 
     let temporary = captureExportTemporaryPath(targetPath)
     defer #fail discard catch File.delete(temporary)
 
-    let total = (try File.info(source)).size
-    var input = try File.openRead(source)
+    let total  = (try File.info(source)).size
+    var input  = try File.openRead(source)
     var output = try File.openWrite(temporary)
     defer
     {
@@ -70,15 +70,18 @@ internal func setVideoExportProgress(progress: *CaptureVideoExportProgress, mode
 
 impl Capture
 {
-    mtd const hasOriginalVideoPixels()->bool => .frames and .forms.isEmpty() and
-                                                .width == .frames.width and .height == .frames.height and .backImagePos == {}
+    mtd const hasOriginalVideoPixels()->bool => .frames and
+                                                .forms.isEmpty() and
+                                                .width == .frames.width and
+                                                .height == .frames.height and
+                                                .backImagePos == {}
 
     mtd const canExportVideoOnWorker()->bool => .media == .Video and not .mediaMissing and .hasOriginalVideoPixels()
 
     internal mtd videoExportSnapshot()->CaptureVideoExportSnapshot
     {
         return CaptureVideoExportSnapshot{.file, .linkedImage, .timeline, .width, .height,
-                                         .privateSource, .isPrivate()}
+                                          .privateSource, .isPrivate()}
     }
 
     mtd const canCopyOriginalVideo()->bool
@@ -233,9 +236,7 @@ impl Capture
                 var copied = false
                 catch
                 {
-                    discard try Mp4.trimSoftwareRecording(source, temporary, first, after,
-                                                          edits: Mp4.SoftwareTrimEdits{ranges.toSlice(), renderer},
-                                                          progress: report)
+                    discard try Mp4.trimSoftwareRecording(source, temporary, first, after, edits: Mp4.SoftwareTrimEdits{ranges.toSlice(), renderer}, progress: report)
                     copied = true
                 } as e
                 {
@@ -263,8 +264,8 @@ impl Capture
             audioConfigs.add({sound.sampleRateHz(), cast(u16, sound.numChannels()), bandwidth})
         }
 
-        let width     = .width + (.width % 2)
-        let height    = .height + (.height % 2)
+        let width       = .width + (.width % 2)
+        let height      = .height + (.height % 2)
         let videoFrames = Math.max(frames.frameAt(finish) - frames.frameAt(start), 1)
         let totalWork   = videoFrames + 1
         if progress
@@ -272,10 +273,13 @@ impl Capture
             setVideoExportProgress(progress, .Converting, 0, totalWork)
         }
 
-        var recording = try Mp4.SoftwareRecording.createWithAudioTracks(temporary, width, height, 1_000_000,
+        var recording = try Mp4.SoftwareRecording.createWithAudioTracks(temporary,
+                                                                        width,
+                                                                        height,
+                                                                        1_000_000,
                                                                         audioConfigs.toSlice(),
                                                                         quantizationQp: quality.quantizationQp())
-        let playhead  = .playhead
+        let playhead = .playhead
         defer catch .showFrame(playhead)
 
         // An odd-sided capture is framed in an even picture whose extra column or row stays white:

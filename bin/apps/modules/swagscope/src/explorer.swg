@@ -1900,8 +1900,11 @@ impl Explorer
             }
 
             let old = ref .entries[found.value]
-            if entry.creationStamp != old.creationStamp or entry.modifiedStamp != old.modifiedStamp or
-               entry.size != old.size or entry.albumTrack != old.albumTrack or entry.children != old.children
+            if entry.creationStamp != old.creationStamp or
+               entry.modifiedStamp != old.modifiedStamp or
+               entry.size != old.size or
+               entry.albumTrack != old.albumTrack or
+               entry.children != old.children
             {
                 continue
             }
@@ -1971,7 +1974,7 @@ impl Explorer
             held = true
             if old
             {
-                deref entry = .entries[old.value]
+                deref entry   = .entries[old.value]
                 entry.texture = {}
             }
             else
@@ -1982,7 +1985,7 @@ impl Explorer
 
         if held
         {
-            let column = .sortColumn
+            let column     = .sortColumn
             let descending = .descending
             listing.entries.sort(func|column, descending|(a, b)->s32 => a.compareForSort(ref b, column, descending))
         }
@@ -2730,8 +2733,10 @@ impl Explorer
     private mtd retainsPreview(file: string)->bool
     {
         let information = ref .window.information.preview
-        if file == .listing.path or file == .requested or
-           file == .window.currentFile or file == .window.pendingFile or
+        if file == .listing.path or
+           file == .requested or
+           file == .window.currentFile or
+           file == .window.pendingFile or
            (.load.started and file == .load.path) or
            (.window.choiceLoad.started and file == .window.choiceLoad.fileName) or
            (.extraction.started and file == .extraction.archiveFile) or
@@ -2746,7 +2751,8 @@ impl Explorer
         }
 
         for location in .history.entries where location.count > file.count and
-                                               location[file.count] == '\n' and Utf8.startsWith(deref location, file)
+                                               location[file.count] == '\n' and
+                                               Utf8.startsWith(deref location, file)
         {
             return true
         }
@@ -2908,7 +2914,9 @@ impl Explorer
     // Submit every useful visible preview; the runtime admits background work for the host.
     mtd requestPreview()
     {
-        if .clearingCaches or .load.started or .listing.archive.isDebian() or
+        if .clearingCaches or
+           .load.started or
+           .listing.archive.isDebian() or
            (.shown.isEmpty() and .pendingOpen == Swag.U64.Max)
         {
             return
@@ -3023,9 +3031,9 @@ impl Explorer
                 }
 
                 var pluginIndex: u64
-                let movie    = File.exists(selected.path) and
-                               .window.index.namePlugin(selected.path, ref pluginIndex) and
-                               .window.index.plugins[pluginIndex].key == "video"
+                let movie = File.exists(selected.path) and
+                            .window.index.namePlugin(selected.path, ref pluginIndex) and
+                            .window.index.plugins[pluginIndex].key == "video"
                 let music = File.exists(selected.path) and albumAudio(selected.path)
                 if (selected.directory and selected.albumTrack.isEmpty()) or
                    (selected.attempted and not selected.onlinePending) or
@@ -4283,9 +4291,9 @@ impl ExplorerGrid
             return
         }
 
-        let scale = .deviceScale()
-        let x     = header.itemPositionAt(column)
-        var caption = text
+        let scale     = .deviceScale()
+        let x         = header.itemPositionAt(column)
+        var caption   = text
         var shortened: String
         var textWidth = Painter.measureStringSnapped(text, font, deviceScale: scale)
         if textWidth > room
@@ -4852,12 +4860,12 @@ impl IWnd for ExplorerGrid
 
     private mtd tileToolTip(row: u64)->String
     {
-        let text   = appStrings()
-        let entry  = ref .explorer.entries[.explorer.shown[row]]
-        var result = safeMediaText(.tileName(entry))
+        let text    = appStrings()
+        let entry   = ref .explorer.entries[.explorer.shown[row]]
+        var result  = safeMediaText(.tileName(entry))
         let members = ref .explorer.listing.archive.entries
-        let kind = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
-                   entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
+        let kind    = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
+                      entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
         result += Format.toString("\n%: %", text.explore_Type, kind)
         if not entry.directory
         {

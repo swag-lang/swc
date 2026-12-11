@@ -67,7 +67,7 @@ public:
     uint32_t                        currentDebugInlineSite() const { return currentDebugSourceInfo_.inlineSite; }
     void                            setCurrentDebugInlineSite(uint32_t value) { currentDebugSourceInfo_.inlineSite = value; }
     uint32_t                        addDebugInlineSite(const DebugInlineSite& site);
-    std::vector<DebugInlineSite>     releaseDebugInlineSites() { return std::move(debugInlineSites_); }
+    std::vector<DebugInlineSite>    releaseDebugInlineSites() { return std::move(debugInlineSites_); }
     void                            setCurrentDebugNoStep(bool value);
     void                            setCurrentSourceWarningPolicy(const WarningPolicy* policy);
     const WarningPolicy*            currentSourceWarningPolicy() const { return currentSourceWarningPolicy_; }
@@ -228,13 +228,13 @@ private:
     std::pair<MicroInstrRef, MicroInstr&> addInstructionWithRef(MicroInstrOpcode op, uint8_t numOperands);
     MicroInstr&                           addInstruction(MicroInstrOpcode op, uint8_t numOperands);
 
-    TaskContext*         ctx_ = nullptr;
-    MicroStorage         instructions_;
-    MicroOperandStorage  operands_;
-    MicroBuilderFlags    flags_ = MicroBuilderFlagsE::Zero;
+    TaskContext*                 ctx_ = nullptr;
+    MicroStorage                 instructions_;
+    MicroOperandStorage          operands_;
+    MicroBuilderFlags            flags_ = MicroBuilderFlagsE::Zero;
     DebugSourceInfo              currentDebugSourceInfo_;
     std::vector<DebugInlineSite> debugInlineSites_;
-    const WarningPolicy* currentSourceWarningPolicy_ = nullptr;
+    const WarningPolicy*         currentSourceWarningPolicy_ = nullptr;
     // Sanity consumes this sparse provenance before any optimizing rewrite runs.
     std::optional<std::unordered_map<MicroInstrRef, const WarningPolicy*>> sourceWarningPolicies_;
     const Symbol*                                                          printSymbol_             = nullptr;

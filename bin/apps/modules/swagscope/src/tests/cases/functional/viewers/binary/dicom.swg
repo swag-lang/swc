@@ -80,11 +80,11 @@ using Core, Gui, Viewers
 #test
 {
     const Samples: [8] u8 = [0, 8, 255, 15, 0, 0, 255, 7]
-    var image = Binary.BinaryImage{fileSize: Samples.count, bytes: Samples}
+    var image  = Binary.BinaryImage{fileSize: Samples.count, bytes: Samples}
     var pixels = Binary.DicomPixels{rows: 1, columns: 4, samples: 1, allocated: 16, stored: 12,
-                                   highBit: 11, representation: 1, photometric: "MONOCHROME1",
-                                   windowCenter: "10\\100", windowWidth: "8\\24", rescaleSlope: "2", rescaleIntercept: "10"}
-    let field = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OW", length: Samples.count}
+                                    highBit: 11, representation: 1, photometric: "MONOCHROME1",
+                                    windowCenter: "10\\100", windowWidth: "8\\24", rescaleSlope: "2", rescaleIntercept: "10"}
+    let field   = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OW", length: Samples.count}
     let preview = expect pixels.render(ref image, ref field)
     Swag.require(preview.width == 4 and preview.height == 1)
     Swag.require(preview.pixelColor(0, 0).r == 255 and preview.pixelColor(3, 0).r == 0)
@@ -99,12 +99,12 @@ using Core, Gui, Viewers
 #test
 {
     var samples: [642] u8
-    samples[1] = 255
+    samples[1]   = 255
     samples[639] = 189
-    var image = Binary.BinaryImage{fileSize: samples.count, bytes: samples}
+    var image  = Binary.BinaryImage{fileSize: samples.count, bytes: samples}
     var pixels = Binary.DicomPixels{rows: 1, columns: 641, samples: 1, allocated: 8, stored: 8,
-                                   highBit: 7, representation: 0, photometric: "MONOCHROME2"}
-    var field = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OB", length: samples.count}
+                                    highBit: 7, representation: 0, photometric: "MONOCHROME2"}
+    var field   = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OB", length: samples.count}
     let preview = expect pixels.render(ref image, ref field)
     Swag.require(preview.width == 320 and preview.height == 1)
     Swag.require(preview.pixelColor(0, 0).r == 255 and preview.pixelColor(319, 0).r == 189)

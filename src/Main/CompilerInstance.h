@@ -259,15 +259,15 @@ public:
     void registerNativeCodeFunction(SymbolFunction* symbol);
     // Registers a '#test'/'#init'/'#premain'/'#drop'/'#main' body in the native artifact, in the
     // bucket its own token names.
-    void                                registerNativeCompilerFunction(TokenId funcTokenId, SymbolFunction* symbol);
-    void                                registerNativeGlobalVariable(SymbolVariable* symbol);
-    void                                registerNativeGlobalFunctionInitTarget(SymbolFunction* symbol);
-    void                                registerPreparedJitFunction(SymbolFunction* symbol);
-    void                                registerDeferredJitConstantFunction(SymbolFunction& symbol, DataSegmentRef storage);
-    void                                publishJitFunctionEntry(SymbolFunction& symbol, void* address);
-    void                                invalidateGlobalFunctionBindings();
-    Result                              ensurePatchedGlobalFunctionBindings(TaskContext& ctx);
-    void                                resetPreparedJitFunctions();
+    void   registerNativeCompilerFunction(TokenId funcTokenId, SymbolFunction* symbol);
+    void   registerNativeGlobalVariable(SymbolVariable* symbol);
+    void   registerNativeGlobalFunctionInitTarget(SymbolFunction* symbol);
+    void   registerPreparedJitFunction(SymbolFunction* symbol);
+    void   registerDeferredJitConstantFunction(SymbolFunction& symbol, DataSegmentRef storage);
+    void   publishJitFunctionEntry(SymbolFunction& symbol, void* address);
+    void   invalidateGlobalFunctionBindings();
+    Result ensurePatchedGlobalFunctionBindings(TaskContext& ctx);
+    void   resetPreparedJitFunctions();
     // A JIT frame was abandoned: work it started may still run this instance's code and read
     // its storage, and nothing can join it. Keep both alive until the process exits.
     void                                retainJitStateUntilExit() noexcept { retainJitStateUntilExit_ = true; }
@@ -674,14 +674,14 @@ private:
     std::set<fs::path>                     compilerInputFiles_;
     SWC_RACE_CONDITION_INSTANCE(rcCompilerInputFiles_);
 #if SWC_DEV_MODE
-    bool                                   devArriveIncludeRendezvous();
-    std::once_flag                         devIncludeRendezvousOnce_;
-    std::unique_ptr<std::latch>            devIncludeRendezvous_;
-    uint32_t                               devIncludeRendezvousParties_ = 0;
-    std::atomic<uint32_t>                  devIncludeRendezvousArrivals_ = 0;
+    bool                        devArriveIncludeRendezvous();
+    std::once_flag              devIncludeRendezvousOnce_;
+    std::unique_ptr<std::latch> devIncludeRendezvous_;
+    uint32_t                    devIncludeRendezvousParties_  = 0;
+    std::atomic<uint32_t>       devIncludeRendezvousArrivals_ = 0;
 #endif
-    std::vector<fs::path>                  importedDependencyLinkDirs_;
-    std::unordered_set<fs::path>           importedDependencyLinkDirSet_;
+    std::vector<fs::path>        importedDependencyLinkDirs_;
+    std::unordered_set<fs::path> importedDependencyLinkDirSet_;
 
     // Where each imported module's shared library lives. It is what the compiler loads to run that
     // module at compile time, and it stays known even when the executable links the module's code

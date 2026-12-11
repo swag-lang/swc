@@ -29,7 +29,7 @@ func htmlReadingScroll(view: *HtmlView)->*ScrollWnd => assume cast(*ScrollWnd, v
     let fileName = Testing.tempFilePath("scope-html-resume-", ".html")
     defer discard catch File.delete(fileName)
     writeHtmlReadingFixture(fileName, "North")
-    var saved: String
+    var saved:    String
     var original: HtmlReadingPosition
     var originalWidth, originalScroll: f32
     let fileVersion = expect File.version(fileName)
@@ -41,7 +41,7 @@ func htmlReadingScroll(view: *HtmlView)->*ScrollWnd => assume cast(*ScrollWnd, v
         window.systemPlaces.clear()
         window.openFile(fileName)
         completeQueuedViewerFile(ref host, window)
-        let view = assume cast(*Html.Panel, window.currentView).view
+        let view   = assume cast(*Html.Panel, window.currentView).view
         let scroll = htmlReadingScroll(view)
         scroll.setScrollPos(0, 780)
         originalWidth  = scroll.clientRect().width

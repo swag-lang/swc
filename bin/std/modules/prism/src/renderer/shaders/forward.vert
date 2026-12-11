@@ -8,15 +8,13 @@ layout(std140) uniform Frame
     vec4 lightColor;
     vec4 skyColor;
     vec4 groundColor;
+    vec4 exposure;
 };
 
 layout(std140) uniform Draw
 {
     mat4 model;
     mat4 normalMatrix;
-    vec4 baseColor;
-    vec4 emissive;
-    vec4 surface;
 };
 
 layout(location = 0) in vec3 inPosition;

@@ -43,7 +43,7 @@ impl AstGeneratedBuilder
         if not .buffer
         {
             .capacity = 128
-            .buffer   = cast(maybe [*] u8, test-alloc(.capacity))
+            .buffer   = cast(maybe [*] u8, testAlloc(.capacity))
         }
 
         Swag.assert(.length + cast(u64, value.count) <= .capacity)

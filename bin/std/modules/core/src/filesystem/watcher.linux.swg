@@ -55,7 +55,7 @@ private func appendWatchChange(changes: *Array!{Change}, kind: ChangeKind, path:
 private func watchFilterNative(options: WatchOptions)->u32
 {
     let filter = options.filter
-    var mask = Linux.IN_DELETE_SELF | Linux.IN_MOVE_SELF | Linux.IN_EXCL_UNLINK | Linux.IN_ONLYDIR
+    var mask   = Linux.IN_DELETE_SELF | Linux.IN_MOVE_SELF | Linux.IN_EXCL_UNLINK | Linux.IN_ONLYDIR
 
     // Name events also maintain recursive subscriptions and pair moves independently of filtering.
     mask |= Linux.IN_CREATE | Linux.IN_DELETE | Linux.IN_MOVED_FROM | Linux.IN_MOVED_TO

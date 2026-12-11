@@ -49,7 +49,7 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     const Keys        = "/P -4 /O <93a012c0c06341140cb2096efc38e32d39bd3de9db37eb9e129ac944c3592135> /U <b3b2c89e893ca55b50afcbd4cc00ccd228bf4e5e4e758a4164004e56fffa0108>"
     const PageContent = [0x07_u8, 0x92, 0x97, 0xDC, 0x62, 0x2F, 0x40, 0x2C, 0x91, 0x17, 0x84, 0x0B]
     const Generations = [0_u16, 0, 0, 0, 0, 2, 0, 0, 3]
-    var bytes: Array!{u8}
+    var bytes:   Array!{u8}
     var offsets: [9] u64
     bytes.add(cast([..] const u8, "%PDF-1.5\n"))
     offsets[1] = bytes.count
@@ -555,10 +555,18 @@ private func checkEncryptedPdfInfo(handler, info, author: string)
     Swag.require(cropped.mediaBox == Math.Rectangle{-20, -10, 120, 110})
     Swag.require(cropped.hasCropBox and cropped.cropBox == Math.Rectangle{-20, -15, 140, 95})
     Swag.require(cropped.displaySize == Math.Point{120, 90})
-    Swag.require(cropped.bleedBox.left == -10 and cropped.bleedBox.bottom == -8 and cropped.bleedBox.right == 95 and cropped.bleedBox.top == 99)
-    Swag.require(cropped.trimBox.left == -3 and cropped.trimBox.bottom == 0 and cropped.trimBox.right == 75 and cropped.trimBox.top == 99)
-    Swag.require(cropped.artBox.left == 17.198 and cropped.artBox.bottom == 30.125002 and
-                 cropped.artBox.right == 405.80204 and cropped.artBox.top == 495.63603)
+    Swag.require(cropped.bleedBox.left == -10 and
+                 cropped.bleedBox.bottom == -8 and
+                 cropped.bleedBox.right == 95 and
+                 cropped.bleedBox.top == 99)
+    Swag.require(cropped.trimBox.left == -3 and
+                 cropped.trimBox.bottom == 0 and
+                 cropped.trimBox.right == 75 and
+                 cropped.trimBox.top == 99)
+    Swag.require(cropped.artBox.left == 17.198 and
+                 cropped.artBox.bottom == 30.125002 and
+                 cropped.artBox.right == 405.80204 and
+                 cropped.artBox.top == 495.63603)
 
     let malformed = expect reader.pageGeometry(2)
     Swag.require(not malformed.hasCropBox and malformed.displaySize == Math.Point{100, 200})

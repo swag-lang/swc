@@ -622,9 +622,9 @@ internal func highlightFence(language, source: string)->Array!{Markdown.FenceHig
     switch String.toLower(language).toString()
     {
     case "javascript", "js": syntax = .JavaScript
-    case "css":              syntax = .Css
-    case "html":             syntax = .Html
-    default:                  return {}
+    case "css":  syntax = .Css
+    case "html": syntax = .Html
+    default:     return {}
     }
 
     var lexer: Code.GenericLexer

@@ -11,14 +11,24 @@ file packs the same JSON and one binary chunk in a single container. The two are
 content.
 
 The importer reads the default scene, else the first scene, else every root node: the node
-hierarchy with its transforms, triangle meshes with positions, normals and the first texture
-coordinate set, metallic-roughness materials and their base color images, decoded with
-[[Pixel.Image.decode]]. Primitives that are not triangle lists are skipped, as are extensions the
-document only uses. A required extension or a sparse accessor reports `UnsupportedFormatError`;
-an index or a byte range that does not hold, a cycle in the node graph, or a node with two parents
-reports `InvalidFormatError`; a document beyond an [[Prism.ImportOptions]] limit reports
-`OverflowError`. Every message names the faulty element, as in
-`glTF accessor 3 reads past the end of buffer view 1`.
+hierarchy with its transforms, cameras, punctual lights, instances and visibility; triangle
+meshes with positions, normals, tangents, vertex colors and every texture coordinate set a
+material reads; materials with every ratified material extension; textures with their samplers;
+and images, decoded with [[Pixel.Image.decode]]. Primitives that are not triangle lists are
+skipped. Sparse accessors are applied and quantized attributes are decoded to floats.
+
+The importer reads these extensions itself: `KHR_materials_emissive_strength`, `_ior`,
+`_specular`, `_clearcoat`, `_sheen`, `_transmission`, `_volume`, `_iridescence`, `_anisotropy`,
+`_dispersion`, `_diffuse_transmission`, `_unlit` and `_variants`, `KHR_texture_transform`,
+`KHR_lights_punctual`, `KHR_mesh_quantization`, `EXT_mesh_gpu_instancing`, `KHR_node_visibility`,
+`EXT_texture_webp` and `MSFT_texture_dds`. Compressed geometry and other texture formats are
+read through decoders registered with [[Prism.Gltf.registerDecoder]]. Any other extension the
+document uses is listed in [[Prism.Scene.ignoredExtensions]].
+
+A required extension that cannot be read reports `UnsupportedFormatError`; an index or a byte
+range that does not hold, a cycle in the node graph, or a node with two parents reports
+`InvalidFormatError`; a document beyond an [[Prism.ImportOptions]] limit reports `OverflowError`.
+Every message names the faulty element, as in `glTF accessor 3 reads past the end of buffer view 1`.
 
 External files must name files inside the base directory: a URI with a scheme, a root or a `..`
 segment is refused.

@@ -10,7 +10,7 @@ const DecodedUrl = "https://services.gradle.org/distributions/gradle-8.14-bin.zi
 #test
 {
     let content = Format.toString(" ! comment\r\nkey\\ with\\=x: hello\\u00e9 \\uD83D\\uDE00\\t\r\ndistributionUrl=%\rempty\nvariable  ${HOME}  ", EscapedUrl)
-    let file = Testing.tempFilePath("scope-props-document-", ".properties")
+    let file    = Testing.tempFilePath("scope-props-document-", ".properties")
     defer discard catch File.delete(file)
     discard expect File.writeAllText(file, content)
     let doc = expect IniTree.Document.load(file, viewerFileIdentity(file), .Properties)

@@ -874,7 +874,7 @@ func buildCgbiPng(width, height: u32, colorType: u8, scanlines: [..] const u8, d
 // Native and reduced CgBI reads retain BGR(A) order and associated alpha.
 #test
 {
-    const Width = 64_u32
+    const Width  = 64_u32
     const Height = 40_u32
     const Stride = 1 + Width * 4
     var scanlines: [Height * Stride] u8
@@ -923,7 +923,7 @@ func buildCgbiPng(width, height: u32, colorType: u8, scanlines: [..] const u8, d
 {
     const Scanline: [7] u8 = [0, 1, 2, 3, 10, 20, 30]
     let fixture = buildCgbiPng(2, 1, 2, Scanline)
-    let image = expect Image.decode("apple.png", fixture.toSlice())
+    let image   = expect Image.decode("apple.png", fixture.toSlice())
     assertImage(image, 2, 1, .BGR8)
     Swag.require(image.alphaMode == .Straight and Slice.equals(image.pixels.toSlice(), Scanline[1 to]))
     assertPixel(image, 1, 0, Color.fromRgb(30, 20, 10))

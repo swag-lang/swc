@@ -97,8 +97,8 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
                  Case{{8, 5}, false, .Regular}]
     for item in cases
     {
-        let cell     = unwrap sheet.cellAt(item.address)
-        let font     = grid.styles.look(cell.style).font
+        let cell = unwrap sheet.cellAt(item.address)
+        let font = grid.styles.look(cell.style).font
         Swag.require(font.mono == item.mono and font.familyStyle() == item.style)
         let displayed = Xlsx.createCellFont(font, grid.theme())
         let expected  = item.mono ? grid.theme().createDefaultFontFs(16, item.style) : grid.theme().createDefaultFont(16, item.style)
@@ -107,7 +107,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 
     var theme = Package.OfficeTheme.defaults()
     theme.minorFont = "DejaVu Serif"
-    let styles    = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
+    let styles = expect Xlsx.CellStyles.parse("<styleSheet><fonts><font><name val='Swag Test Unavailable Font'/><scheme val='minor'/></font></fonts></styleSheet>", ref theme)
     Swag.require(not styles.normalFont.mono)
 }
 

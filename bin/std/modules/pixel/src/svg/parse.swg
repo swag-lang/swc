@@ -39,7 +39,7 @@ struct ParseOptions
     public
     {
         externalResourceRoot: string = ""     // Canonical containment root for relative image references; empty disables them.
-        fontFileName:         string = "segoe-ui.ttf"        // Typeface used by text with no recognized or no serif/monospace family.
+        fontFileName:         string = "segoe-ui.ttf"       // Typeface used by text with no recognized or no serif/monospace family.
         serifFontFileName:    string = "times.ttf"          // Typeface used by a `serif` family; empty selects `fontFileName`.
         monoFontFileName:     string = "consola.ttf"        // Typeface used by a `monospace` family; empty selects `fontFileName`.
         maxImageBytes:        u64    = 16 * 1024 * 1024     // Maximum encoded bytes accepted for each embedded or external image.
@@ -227,7 +227,7 @@ struct Drawing
     patterns:        HashTable!{u64, Pattern}       // Resolved repeating paint servers by their interned identifier.
     filters:         HashTable!{u64, SvgFilter}     // Resolved filters by their interned identifier.
     filterScopes:    Array!{SvgFilterScope}         // Authored element ranges in closing order.
-    filterStarts:    Array!{u64}                    // First graph scope at each item, plus one.
+    filterStarts:    Array!{u64}     // First graph scope at each item, plus one.
     preferScanFills: bool
     scanInk:         u32 = Swag.U32.Max
 }
@@ -725,69 +725,69 @@ private func attributeKind(name: string)->AttributeKind
 {
     switch name
     {
-    case "d":                   return .D
-    case "x":                   return .X
-    case "y":                   return .Y
-    case "dx":                  return .Dx
-    case "dy":                  return .Dy
-    case "width":               return .Width
-    case "height":              return .Height
-    case "rx":                  return .Rx
-    case "ry":                  return .Ry
-    case "cx":                  return .Cx
-    case "cy":                  return .Cy
-    case "r":                   return .R
-    case "fx":                  return .Fx
-    case "fy":                  return .Fy
-    case "fr":                  return .Fr
-    case "points":              return .Points
-    case "pathLength":          return .PathLength
-    case "x1":                  return .X1
-    case "y1":                  return .Y1
-    case "x2":                  return .X2
-    case "y2":                  return .Y2
-    case "viewBox":             return .ViewBox
-    case "id":                  return .Id
-    case "class":               return .Class
-    case "href":                return .Href
-    case "xlink:href":          return .XlinkHref
-    case "preserveAspectRatio": return .PreserveAspectRatio
-    case "gradientUnits":       return .GradientUnits
-    case "gradientTransform":   return .GradientTransform
-    case "spreadMethod":        return .SpreadMethod
-    case "patternUnits":        return .PatternUnits
-    case "patternContentUnits": return .PatternContentUnits
-    case "stdDeviation":        return .StdDeviation
-    case "offset":              return .Offset
-    case "stop-color":          return .StopColor
-    case "stop-opacity":        return .StopOpacity
-    case "flood-color":         return .FloodColor
-    case "flood-opacity":       return .FloodOpacity
-    case "filterUnits":         return .FilterUnits
-    case "primitiveUnits":      return .PrimitiveUnits
+    case "d":                           return .D
+    case "x":                           return .X
+    case "y":                           return .Y
+    case "dx":                          return .Dx
+    case "dy":                          return .Dy
+    case "width":                       return .Width
+    case "height":                      return .Height
+    case "rx":                          return .Rx
+    case "ry":                          return .Ry
+    case "cx":                          return .Cx
+    case "cy":                          return .Cy
+    case "r":                           return .R
+    case "fx":                          return .Fx
+    case "fy":                          return .Fy
+    case "fr":                          return .Fr
+    case "points":                      return .Points
+    case "pathLength":                  return .PathLength
+    case "x1":                          return .X1
+    case "y1":                          return .Y1
+    case "x2":                          return .X2
+    case "y2":                          return .Y2
+    case "viewBox":                     return .ViewBox
+    case "id":                          return .Id
+    case "class":                       return .Class
+    case "href":                        return .Href
+    case "xlink:href":                  return .XlinkHref
+    case "preserveAspectRatio":         return .PreserveAspectRatio
+    case "gradientUnits":               return .GradientUnits
+    case "gradientTransform":           return .GradientTransform
+    case "spreadMethod":                return .SpreadMethod
+    case "patternUnits":                return .PatternUnits
+    case "patternContentUnits":         return .PatternContentUnits
+    case "stdDeviation":                return .StdDeviation
+    case "offset":                      return .Offset
+    case "stop-color":                  return .StopColor
+    case "stop-opacity":                return .StopOpacity
+    case "flood-color":                 return .FloodColor
+    case "flood-opacity":               return .FloodOpacity
+    case "filterUnits":                 return .FilterUnits
+    case "primitiveUnits":              return .PrimitiveUnits
     case "color-interpolation-filters": return .FilterColorSpace
-    case "in":                  return .FilterIn
-    case "in2":                 return .FilterIn2
-    case "result":              return .FilterResult
-    case "mode":                return .FilterMode
-    case "type":                return .FilterType
-    case "values":              return .FilterValues
-    case "operator":            return .FilterOperator
-    case "k1":                  return .FilterK1
-    case "k2":                  return .FilterK2
-    case "k3":                  return .FilterK3
-    case "k4":                  return .FilterK4
-    case "markerWidth":         return .MarkerWidth
-    case "markerHeight":        return .MarkerHeight
-    case "refX":                return .RefX
-    case "refY":                return .RefY
-    case "orient":              return .Orient
-    case "markerUnits":         return .MarkerUnits
-    case "transform":           return .Transform
-    case "style":               return .Style
-    case "textLength":          return .TextLength
-    case "lengthAdjust":        return .LengthAdjust
-    default:                    return .Unknown
+    case "in":                          return .FilterIn
+    case "in2":                         return .FilterIn2
+    case "result":                      return .FilterResult
+    case "mode":                        return .FilterMode
+    case "type":                        return .FilterType
+    case "values":                      return .FilterValues
+    case "operator":                    return .FilterOperator
+    case "k1":                          return .FilterK1
+    case "k2":                          return .FilterK2
+    case "k3":                          return .FilterK3
+    case "k4":                          return .FilterK4
+    case "markerWidth":                 return .MarkerWidth
+    case "markerHeight":                return .MarkerHeight
+    case "refX":                        return .RefX
+    case "refY":                        return .RefY
+    case "orient":                      return .Orient
+    case "markerUnits":                 return .MarkerUnits
+    case "transform":                   return .Transform
+    case "style":                       return .Style
+    case "textLength":                  return .TextLength
+    case "lengthAdjust":                return .LengthAdjust
+    default:                            return .Unknown
     }
 }
 
@@ -4854,7 +4854,7 @@ private impl Parser
     mtd parseFilter(geo: *AttributeMap, selfClosed: bool) fail
     {
         var filter: SvgFilter
-        var names: HashTable!{u64, s32}
+        var names:  HashTable!{u64, s32}
         var supported = true
         filter.region = {.geoNumber(geo, .X), .geoNumber(geo, .Y),
                          .geoNumber(geo, .Width), .geoNumber(geo, .Height)}
@@ -4940,9 +4940,13 @@ private impl Parser
             let units      = geo.tryFind(.FilterUnits)
             let primitives = geo.tryFind(.PrimitiveUnits)
             let colorSpace = geo.tryFind(.FilterColorSpace)
-            supported = supported and units and units.value == "userSpaceOnUse" and
+            supported = supported and
+                        units and
+                        units.value == "userSpaceOnUse" and
                         (not primitives or primitives.value == "userSpaceOnUse") and
-                        colorSpace and colorSpace.value == "sRGB" and .validFilterRegion(geo)
+                        colorSpace and
+                        colorSpace.value == "sRGB" and
+                        .validFilterRegion(geo)
             if supported
             {
                 for ref primitive in filter.primitives
@@ -4984,8 +4988,10 @@ private impl Parser
 
             var pos: u64
             let value = scanNumber(attribute.value, ref pos)
-            if not pos or skipNumberSeparators(attribute.value, pos) != attribute.value.count or
-               not Math.isFinite(value) or ((kind == .Width or kind == .Height) and value <= 0)
+            if not pos or
+               skipNumberSeparators(attribute.value, pos) != attribute.value.count or
+               not Math.isFinite(value) or
+               ((kind == .Width or kind == .Height) and value <= 0)
             {
                 return false
             }
@@ -5003,8 +5009,12 @@ private impl Parser
 
         switch attribute.value
         {
-        case "SourceGraphic": return SourceGraphicFilterInput
-        case "SourceAlpha":   return SourceAlphaFilterInput
+        case "SourceGraphic":
+            return SourceGraphicFilterInput
+
+        case "SourceAlpha":
+            return SourceAlphaFilterInput
+
         default:
             let named = names.tryFind(.internReference(attribute.value))
             return named ? named.value : InvalidFilterInput
@@ -5063,7 +5073,7 @@ private impl Parser
             for ref value in primitive.matrix
             {
                 let start = skipNumberSeparators(values.value, pos)
-                pos = start
+                pos         = start
                 deref value = readNumber(values.value, ref pos)
                 if pos == start or not Math.isFinite(deref value)
                 {
@@ -5090,7 +5100,10 @@ private impl Parser
                 primitive.composite = .Arithmetic
                 let k = Vector4{.geoNumber(attrs, .FilterK1), .geoNumber(attrs, .FilterK2),
                                 .geoNumber(attrs, .FilterK3), .geoNumber(attrs, .FilterK4)}
-                if not Math.isFinite(k.x) or not Math.isFinite(k.y) or not Math.isFinite(k.z) or not Math.isFinite(k.w)
+                if not Math.isFinite(k.x) or
+                   not Math.isFinite(k.y) or
+                   not Math.isFinite(k.z) or
+                   not Math.isFinite(k.w)
                 {
                     return false
                 }
@@ -5106,8 +5119,10 @@ private impl Parser
             return false
         }
 
-        return Math.isFinite(primitive.x) and Math.isFinite(primitive.y) and
-               Math.isFinite(primitive.radius) and Math.isFinite(primitive.radiusY)
+        return Math.isFinite(primitive.x) and
+               Math.isFinite(primitive.y) and
+               Math.isFinite(primitive.radius) and
+               Math.isFinite(primitive.radiusY)
     }
 
     mtd const filterFloodColor(attrs: *const AttributeMap)->Color
@@ -5646,7 +5661,10 @@ private impl Parser
         }
 
         .applyClipPath(state, firstItem)
-        if state.ownsFilter and not state.inDefs and state.filterId.count and .drawing.items.count > firstItem
+        if state.ownsFilter and
+           not state.inDefs and
+           state.filterId.count and
+           .drawing.items.count > firstItem
         {
             .drawing.filterScopes.add({first: firstItem, end: .drawing.items.count,
                                        filterId: .internReference(state.filterId), transform: state.transform})
@@ -6044,12 +6062,13 @@ private impl Parser
 
         case .Radial:
             var placement = gradient.transform
+
             // An unstated focus component defaults to the final center, after inheritance.
             let fx = gradient.specified.fx ? gradient.fx : gradient.cx
             let fy = gradient.specified.fy ? gradient.fy : gradient.cy
             var center, focus: Vector2
-            var inner:  f32
-            var outer:  f32
+            var inner:         f32
+            var outer:         f32
             if gradient.userSpace
             {
                 let viewportDiagonal = Math.sqrt(.drawing.width * .drawing.width + .drawing.height * .drawing.height) / Math.ConstF32.Sqrt2
@@ -6092,7 +6111,9 @@ private impl Parser
                 let x = (cast(f64, focus.x) - center.x) / result.gradientRadius1
                 let y = (cast(f64, focus.y) - center.y) / result.gradientRadius1
                 let normalized = Math.Vector3{cast(f32, x), cast(f32, y), cast(f32, 1 - (x * x + y * y))}
-                if Math.isFinite(normalized.x) and Math.isFinite(normalized.y) and Math.isFinite(normalized.z)
+                if Math.isFinite(normalized.x) and
+                   Math.isFinite(normalized.y) and
+                   Math.isFinite(normalized.z)
                 {
                     result.radialFocus = normalized
                 }
@@ -8009,12 +8030,11 @@ impl Drawing
 
     internal mtd const rasterizeSvgFilterSource(width, height: s32, transform: Transform2, rangeIndex: u64)->Image
     {
-        var cpu: RenderCpu
+        var cpu:      RenderCpu
         let renderer: IRenderer = ref cpu
         renderer.init()
         defer renderer.end()
-        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu,
-                                     transform, viewport: true, filterScope: rangeIndex)
+        return .rasterizeTransformed(renderer, width, height, 1, RasterSampleTileSide, ref cpu, transform, viewport: true, filterScope: rangeIndex)
     }
 
     private mtd const rasterViewBoxTransform(width, height: f32)->Transform2

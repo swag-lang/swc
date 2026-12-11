@@ -33,7 +33,7 @@ func videoFixturePath(name: string)->String
 {
     let extension = Path.extension(name) orelse ""
     Swag.require(extension.count > 1)
-    let fixtureRoot = Path.combine(testSourceRoot(#curlocation), "fixtures")
+    let fixtureRoot   = Path.combine(testSourceRoot(#curlocation), "fixtures")
     let extensionRoot = Path.combine(fixtureRoot, String.toLower(extension[1 to]))
     return Path.combine(extensionRoot, name)
 }

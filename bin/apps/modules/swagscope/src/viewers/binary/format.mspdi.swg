@@ -3,9 +3,9 @@
 
 using Core
 
-private const ProjectUri = "http://schemas.microsoft.com/project"
-private const ProjectProbeLimit = 4096_u64
-private const ProjectTaskLimit = 256_u64
+private const ProjectUri          = "http://schemas.microsoft.com/project"
+private const ProjectProbeLimit   = 4096_u64
+private const ProjectTaskLimit    = 256_u64
 private const ProjectOutlineLimit = 32_u64
 
 private func projectElementName(document: *const XmlTree.Document, index: u64)->string
@@ -15,7 +15,7 @@ private func projectElementName(document: *const XmlTree.Document, index: u64)->
         return ""
     }
 
-    let name = document.name(index)
+    let name  = document.name(index)
     let colon = Utf8.indexOf(name, ':')
     return colon == Swag.U64.Max ? name : name[colon + 1 to]
 }
@@ -29,7 +29,7 @@ private func projectField(document: *const XmlTree.Document, report: *Report, in
 
 private func reportProjectPredecessor(document: *const XmlTree.Document, report: *Report, index: u64)
 {
-    let item = ref document.elements[index]
+    let item  = ref document.elements[index]
     let start = item.nameStart - 1
     report.beginGroup(texts().project_Predecessor, offset: start, length: item.end - start, open: true)
     defer report.endGroup()
@@ -47,8 +47,7 @@ private func reportProjectPredecessor(document: *const XmlTree.Document, report:
             let name = projectElementName(document, child)
             switch name
             {
-            case "PredecessorUID", "Type", "CrossProject", "LinkLag", "LagFormat":
-                projectField(document, report, child, name)
+            case "PredecessorUID", "Type", "CrossProject", "LinkLag", "LagFormat": projectField(document, report, child, name)
             }
         }
     }
@@ -56,7 +55,7 @@ private func reportProjectPredecessor(document: *const XmlTree.Document, report:
 
 private func reportProjectTask(document: *const XmlTree.Document, report: *Report, index: u64, openLevels: *u64, ordinal: u64)
 {
-    let item = ref document.elements[index]
+    let item  = ref document.elements[index]
     var title: String
     var level = 1_u64
     for child in index + 1 until document.elements.count
@@ -71,7 +70,7 @@ private func reportProjectTask(document: *const XmlTree.Document, report: *Repor
         {
             switch projectElementName(document, child)
             {
-            case "Name": title = element.summary
+            case "Name":         title = element.summary
             case "OutlineLevel": level = catch StrConv.toU64(element.summary) orelse 1_u64
             }
         }
@@ -109,8 +108,7 @@ private func reportProjectTask(document: *const XmlTree.Document, report: *Repor
                  "Start", "Finish", "Duration", "Milestone", "Summary", "IsNull":
                 projectField(document, report, child, name)
 
-            case "PredecessorLink":
-                reportProjectPredecessor(document, report, child)
+            case "PredecessorLink": reportProjectPredecessor(document, report, child)
             }
         }
     }
@@ -124,8 +122,8 @@ private func reportProjectTasks(document: *const XmlTree.Document, report: *Repo
     defer report.endGroup()
 
     var openLevels = 0_u64
-    var shown = 0_u64
-    var limited = false
+    var shown      = 0_u64
+    var limited    = false
     for child in index + 1 until document.elements.count where not Swag.isCancelled()
     {
         let element = ref document.elements[child]
@@ -177,7 +175,7 @@ func reportProjectXml(image: *BinaryImage, report: *Report)->bool
 
     report.formatName = "Microsoft Project XML"
     report.summary    = texts().project_SavedSchedule
-    let root = ref document.elements[0]
+    let root  = ref document.elements[0]
     let start = root.nameStart - 1
     report.beginGroup(texts().project_SavedSchedule, offset: start, length: root.end - start, open: true)
     defer report.endGroup()
@@ -186,11 +184,8 @@ func reportProjectXml(image: *BinaryImage, report: *Report)->bool
         let name = projectElementName(ref document, index)
         switch name
         {
-        case "Name", "SaveVersion", "ScheduleFromStart", "StartDate", "FinishDate":
-            projectField(ref document, report, index, name)
-
-        case "Tasks":
-            reportProjectTasks(ref document, report, index)
+        case "Name", "SaveVersion", "ScheduleFromStart", "StartDate", "FinishDate": projectField(ref document, report, index, name)
+        case "Tasks": reportProjectTasks(ref document, report, index)
         }
     }
 

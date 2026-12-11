@@ -86,3 +86,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 - Done when: animated fixtures play at their authored timing, seek exactly, and the inspector
   lists every clip with its duration.
 - Related: app.scope.model.001
+
+### app.scope.model.008 — Show a reference grid under the model
+
+- Evidence: a model floating on the background gives no sense of its scale or orientation.
+- Progress: the options sheet and the lens (G) show or hide the infinite grid of
+  std.prism.027. The options set the minor cell, on a 1-2-5 series or Auto, which follows the
+  scene radius, and the minor cells per major cell. These preferences persist with the main
+  window.
+- Done when: the grid appears under every glTF fixture at a readable density, and a viewer test
+  checks the toggle and the settings.
+- Related: std.prism.027

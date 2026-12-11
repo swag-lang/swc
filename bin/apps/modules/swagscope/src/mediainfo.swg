@@ -263,13 +263,13 @@ func registerMediaInfoStrings(bundle: *Core.Resources.Bundle)
 // One property of the panel, or the heading of a group of them.
 struct MediaInfoRow
 {
-    field:  MediaInfoField
-    name:   String     // Name of a format-owned tag, or of a track.
-    value:  String     // The reading, the measures of a track, or the count a section label carries.
-    number: String     // Number of a track.
-    group:  bool       // Whether the row opens a section.
-    figure: bool       // Whether the reading is one of the figures heading the sheet.
-    copyValue: String  // Exact value for a selectable reading.
+    field:     MediaInfoField
+    name:      String     // Name of a format-owned tag, or of a track.
+    value:     String     // The reading, the measures of a track, or the count a section label carries.
+    number:    String     // Number of a track.
+    group:     bool       // Whether the row opens a section.
+    figure:    bool       // Whether the reading is one of the figures heading the sheet.
+    copyValue: String     // Exact value for a selectable reading.
 }
 
 impl MediaInfoRow
@@ -450,7 +450,7 @@ func trackText(number: u64)->String => Format.toString(g_MediaInfoStrings.track,
 
 // Owns values independently of the decoded pixels, file mapping, and language table.
 private const IccProfileLimit = 1024_u64 * 1024
-const XmpPacketLimit          = 1024_u64 * 1024
+const XmpPacketLimit = 1024_u64 * 1024
 
 private struct XmpBinding
 {
@@ -552,7 +552,10 @@ private func xmpProperty(name: string, bindings: [..] const XmpBinding, attribut
     }
 
     if uri == "http://ns.adobe.com/xap/1.0/" and
-       (local == "CreateDate" or local == "ModifyDate" or local == "MetadataDate" or local == "CreatorTool")
+       (local == "CreateDate" or
+        local == "ModifyDate" or
+        local == "MetadataDate" or
+        local == "CreatorTool")
     {
         return Format.toString("XMP %", name)
     }

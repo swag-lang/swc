@@ -8,10 +8,9 @@ using Core, Gui, Viewers
 {
     let fixtures: [4] {path: string, load: func(string)->Pptx.Presentation fail} = [
         {"pptx/sample.pptx", ref Pptx.loadPresentationFile},
-        {"odp/sample.odp", ref Odp.load},
-        {"odg/sample.odg", ref Odg.load},
-        {"fodg/sample.fodg", ref Odg.load},
-    ]
+        {"odp/sample.odp",   ref Odp.load},
+        {"odg/sample.odg",   ref Odg.load},
+        {"fodg/sample.fodg", ref Odg.load}]
     for fixture in fixtures
     {
         let file         = scopeTestFixturePath(fixture.path)

@@ -1,5 +1,5 @@
 //! Format: GPU block-compression reconstruction shared by texture containers.
-//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, and BC7 blocks.
+//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, BC7, and UASTC LDR blocks.
 //! Not supported: Signed BC4/BC5, ETC, ASTC, or encoder-side compression.
 //! Role: This file turns independently stored 4x4 GPU blocks into packed raster samples.
 //
@@ -18,6 +18,7 @@ internal enum Format
     BC6HUnsigned
     BC6HSigned
     BC7
+    UASTC
 }
 
 internal func blockBytes(format: Format)->u64
@@ -26,7 +27,7 @@ internal func blockBytes(format: Format)->u64
     {
     case .None:      unreachable
     case .BC1, .BC4: return 8
-    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7: return 16
+    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .UASTC: return 16
     }
 }
 
@@ -195,10 +196,18 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
             let countX = Math.min(4_u64, width - firstX)
             let block  = sourceRow + blockX * oneBlock
 
-            #static if FMT == .BC7
+            #static if FMT == .BC7 or FMT == .UASTC
             {
                 var rgba: [16] u32
-                decodeBc7Block(block, ref rgba)
+                #static if FMT == .BC7
+                {
+                    decodeBc7Block(block, ref rgba)
+                }
+                else
+                {
+                    Uastc.decodeBlock(block, ref rgba)
+                }
+
                 for row in countY
                 {
                     let target = targetRow + cast(s64, row) * rowStep + firstX
@@ -491,6 +500,15 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
         fail InvalidFormatError{"block-compressed texture data is truncated"}
     }
 
+    // A UASTC block with an undefined mode or pattern has no texels; reject it before decoding in parallel.
+    if format == .UASTC
+    {
+        for block in columns * rows where not Uastc.isValidBlock(source.buffer + block * Uastc.BlockBytes)
+        {
+            fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
+        }
+    }
+
     switch #complete format
     {
     case .None:         unreachable
@@ -502,5 +520,6 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
     case .BC6HUnsigned: decodeBlocks!{.BC6HUnsigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .BC6HSigned:   decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .BC7:          decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .UASTC:        decodeBlocks!{.UASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     }
 }

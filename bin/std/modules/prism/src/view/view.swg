@@ -9,6 +9,7 @@ private struct FrameRequest
     width:      u32
     height:     u32
     background: Vector4
+    settings:   RenderSettings
     serial:     u64
 }
 
@@ -23,19 +24,22 @@ private struct FrameRequest
 struct View
 {
     thread: Threading.Thread
-    wake:   Sync.Event          // Signaled when the owner leaves work for the worker.
-    ready:  Sync.Event          // Signaled when the worker started, or published a frame.
-    mutex:  Swag.Mutex          // Guards every field below.
+    wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
+    ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    mutex:  Swag.Mutex     // Guards every field below.
 
     stopping:     bool
     scene:        maybe *Scene     // Scene waiting to be uploaded, owned.
     wanted:       FrameRequest
+    settings:     RenderSettings     // Settings of following requests.
+    overlays:     Array!{IRenderOverlay}
+    overlaysSet:  bool     // Whether `overlays` changed since the worker last took them.
     requested:    bool
     serial:       u64
     frame:        Pixel.Image
     frameSerial:  u64
     framePending: bool
-    failure:      String           // Why the device or the last frame failed.
+    failure:      String     // Why the device or the last frame failed.
 }
 
 impl View
@@ -108,10 +112,31 @@ impl View
     {
         Sync.scopedLock(ref .mutex)
         .serial    += 1
-        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .serial}
+        .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial}
         .requested = true
         .wake.signal()
         return .serial
+    }
+
+    // Sets the exposure, tone mapping and anti-aliasing of the frames requested from now on.
+    mtd setRenderSettings(settings: RenderSettings)
+    {
+        Sync.scopedLock(ref .mutex)
+        .settings = settings
+    }
+
+    // Sets the overlays drawn over the scene in the frames requested from now on.
+    //
+    // The view borrows each overlay until it is closed, and calls it only on its own thread: an
+    // overlay must not change while the view may draw it. The view releases an overlay on its
+    // device when a later call no longer lists it, and every overlay when it closes. Setting the
+    // same list again allocates nothing.
+    mtd setOverlays(overlays: [..] const IRenderOverlay)
+    {
+        Sync.scopedLock(ref .mutex)
+        .overlays.clear()
+        .overlays.add(overlays)
+        .overlaysSet = true
     }
 
     // Returns the newest frame rendered since the last call, or an empty image when there is none.
@@ -157,7 +182,7 @@ private impl View
 {
     func worker(thread: *const Threading.Thread)
     {
-        let view = cast(*View, unwrap thread.userParam)
+        let view   = cast(*View, unwrap thread.userParam)
         let device = catch openDevice() as error
         {
             view.failure = Format.toString("cannot open a graphics device: %", Errors.message(error))
@@ -176,10 +201,24 @@ private impl View
 
         view.ready.signal()
 
-        var scene:  Scene
-        var target: TargetHandle
+        // The scene is kept for later updates; frames draw from the world extracted from it.
+        var scene:         Scene
+        var world:         RenderWorld
+        var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
+
+        // Overlays drawn by the frames, and every overlay given since the view opened, so that each
+        // one is released on this thread once.
+        var overlays: Array!{IRenderOverlay}
+        var known:    Array!{IRenderOverlay}
+        defer
+        {
+            for overlay in known
+            {
+                overlay.release(device)
+            }
+        }
 
         while true
         {
@@ -202,6 +241,27 @@ private impl View
                 request        = view.wanted
                 requested      = view.requested
                 view.requested = false
+                if view.overlaysSet
+                {
+                    overlays.clear()
+                    overlays.add(view.overlays.toSlice())
+                    view.overlaysSet = false
+                }
+            }
+
+            // Release the overlays no longer drawn, and remember the new ones.
+            for index in reversed(known.count)
+            {
+                if not overlays.contains(known[index])
+                {
+                    known[index].release(device)
+                    known.removeAt(index)
+                }
+            }
+
+            for overlay in overlays where not known.contains(overlay)
+            {
+                known.add(overlay)
             }
 
             var failure: String
@@ -209,6 +269,7 @@ private impl View
             {
                 scene = #move deref newScene
                 Memory.delete(newScene)
+                world.extract(ref scene)
                 catch renderer.upload(ref scene) as error
                 {
                     failure = Format.toString("cannot upload the scene: %", Errors.message(error))
@@ -232,13 +293,13 @@ private impl View
                         target = {}
                         width  = 0
                         height = 0
-                        target = try device.createTarget({width: request.width, height: request.height, samples: 4})
+                        target = try device.createTarget({width: request.width, height: request.height})
                         width  = request.width
                         height = request.height
                     }
 
-                    let aspect = cast(f32, request.width) / request.height
-                    try renderer.render(ref scene, request.camera, target, aspect, request.background)
+                    renderer.settings = request.settings
+                    try renderer.render(ref world, request.camera, target, request.background, overlays.toSlice())
                     frame = try device.readTarget(target)
                 } as error
                 {

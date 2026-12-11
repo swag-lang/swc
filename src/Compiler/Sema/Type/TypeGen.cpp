@@ -189,9 +189,9 @@ Result TypeGen::makeTypeInfo(Sema& sema, DataSegment& storage, TypeRef typeRef, 
         SWC_ASSERT(entry.state == TypeGenCache::State::Wired && !entry.backRefPublished);
         SWC_ASSERT(std::ranges::all_of(entry.deps, [&](TypeRef dep) { return cache.entries.at(dep).state == TypeGenCache::State::Wired; }));
 
-        const auto ptr = reinterpret_cast<uintptr_t>(storage.ptr<std::byte>(entry.offset));
+        const auto ptr              = reinterpret_cast<uintptr_t>(storage.ptr<std::byte>(entry.offset));
         ptrToType_.getOrInsert(ptr) = cachedTypeRef;
-        entry.backRefPublished     = true;
+        entry.backRefPublished      = true;
     }
 
     return Result::Continue;

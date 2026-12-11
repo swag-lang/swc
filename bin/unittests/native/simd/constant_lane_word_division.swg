@@ -6,7 +6,7 @@ alias S16x8  = #simd [8] s16
 alias S16x16 = #simd [16] s16
 
 const UnsignedDivisors: [16] u16 = [1, 2, 3, 7, 14, 255, 257, 65_535, 4, 1_024, 32_767, 32_768, 32_769, 31, 6, 65_534]
-const SignedDivisors: [16] s16 = [-1, 2, -3, 7, -14, 255, -257, -32_768, 4, -1_024, 32_767, -1, 16_385, -31, 6, 2]
+const SignedDivisors:   [16] s16 = [-1, 2, -3, 7, -14, 255, -257, -32_768, 4, -1_024, 32_767, -1, 16_385, -31, 6, 2]
 
 const UnsignedWide = cast(U16x16, UnsignedDivisors)
 const UnsignedHalf = cast(U16x8, [1, 2, 3, 7, 14, 255, 257, 65_535])
@@ -41,8 +41,8 @@ func checkUnsigned(block: u32)
     var second   = input
     packed, second /= UnsignedWide
     Swag.require(cast([16] u16, packed) == bigDiv and cast([16] u16, second) == bigDiv)
-    packed = input
-    second = input
+    packed         = input
+    second         = input
     packed, second %= UnsignedWide
     Swag.require(cast([16] u16, packed) == bigRem and cast([16] u16, second) == bigRem)
     for index in 16

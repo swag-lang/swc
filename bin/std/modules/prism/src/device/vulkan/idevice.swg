@@ -1,4 +1,4 @@
-#global internal
+#global public
 
 using Core, Vulkan
 
@@ -134,6 +134,31 @@ impl IDevice for VulkanDevice
         try .memory.flush(owned.allocation, offset, size)
     }
 
+    mtd impl writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
+    {
+        let owned = try .buffer(buffer)
+        if owned.kind != .Device or offset + data.count > owned.size
+        {
+            fail Errors.BadParameterError{"the written range is not in a buffer of device memory"}
+        }
+
+        if not data.count
+        {
+            return
+        }
+
+        // Earlier work finishes with the buffer before the copy, later work reads after it.
+        let commands = try .uploadCommands()
+        let state    = owned.state
+        var barriers: Array!{VkBufferMemoryBarrier2}
+        .transitionBuffer(ref barriers, owned, .CopyDest, .All, .Undefined)
+        .emitBarriers(commands, [], barriers.toSlice())
+        try .stageBuffer(owned.buffer, offset, data)
+        barriers.clear()
+        .transitionBuffer(ref barriers, owned, state, .All, .Undefined)
+        .emitBarriers(commands, [], barriers.toSlice())
+    }
+
     mtd impl invalidateBuffer(buffer: BufferHandle, offset, size: u64) fail
     {
         let owned = try .buffer(buffer)
@@ -158,6 +183,12 @@ impl IDevice for VulkanDevice
         if not desc.width or not desc.height or (cube and desc.width != desc.height)
         {
             fail Errors.BadParameterError{"texture dimensions must be positive, and equal for a cube"}
+        }
+
+        let largest = cube ? .limits.maxImageDimensionCube : .limits.maxImageDimension2D
+        if desc.width > largest or desc.height > largest
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("texture dimensions exceed the % texels the device allows", largest))}
         }
 
         let faceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
@@ -318,6 +349,11 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{"target dimensions must be positive"}
         }
 
+        if desc.width > .limits.maxFramebufferWidth or desc.height > .limits.maxFramebufferHeight
+        {
+            fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
+        }
+
         var target: VulkanTarget
         target.desc         = desc
         target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
@@ -431,11 +467,10 @@ impl IDevice for VulkanDevice
         try Shader.Remap{bindings: bindings.toSlice()}.apply(vertex.toSlice())
         try Shader.Remap{bindings: bindings.toSlice(), inputs: locations.toSlice()}.apply(fragment.toSlice())
         let stages: [2] Shader.Reflection = [try Shader.Reflection.parse(vertex.toSlice()), try Shader.Reflection.parse(fragment.toSlice())]
-        let layout = try Shader.Layout.merge(stages)
 
         var pipeline: VulkanPipeline
         defer #fail .destroyPipelineNow(ref pipeline)
-        try checkBindings(layout, ref pipeline.legacy)
+        try checkBindings(stages, ref pipeline.legacy)
         pipeline.layout = .bindless.layout
         try .createLayout(ref pipeline)
         pipeline.vertex   = try .createModule(vertex.toSlice())
@@ -474,11 +509,10 @@ impl IDevice for VulkanDevice
 
         let words = try .compileStage(desc.shaders.glslCompute, .Compute, "compute")
         let stages: [1] Shader.Reflection = [try Shader.Reflection.parse(words.toSlice())]
-        let layout = try Shader.Layout.merge(stages)
 
         var pipeline: VulkanPipeline
         defer #fail .destroyPipelineNow(ref pipeline)
-        try checkBindings(layout, ref pipeline.legacy)
+        try checkBindings(stages, ref pipeline.legacy)
         if pipeline.legacy.count
         {
             fail Errors.BadParameterError{"a compute pipeline reads only push constants and the tables"}
@@ -716,7 +750,7 @@ impl IDevice for VulkanDevice
     }
 }
 
-impl VulkanDevice
+internal impl VulkanDevice
 {
     // Copies one level and face of `image` into the readback buffer and waits for it; the image
     // returns to `state`.

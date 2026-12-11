@@ -1,72 +1,109 @@
 # Vulkan backend of Prism
 
-This directory will hold `VkDevice`, the reference implementation of `Prism.IDevice`, over the
-Vulkan binding module and shader toolchain of `std` (std.prism.010). The contract it implements
-is described in `help/01-device-contract.md` and backlog entry std.prism.029. Start from this
-mapping.
+`Prism.VulkanDevice` is the one implementation of `Prism.IDevice`. It is built on the Vulkan
+binding module (`std/vulkan`: loader, instance and device tables, `PipelineLayout`) and the shader
+toolchain (`std/shader`: compiler, cache, reflection, remap). Prism never parses SPIR-V and never
+writes a binding table by hand. The contract is described in `help/01-device-contract.md` and
+backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no fallback.
+
+## Files
+
+- `device.swg`: options, counters, instance, physical device choice, logical device, queues,
+  caches and `features()`.
+- `memory.swg`: the sub-allocator of device memory.
+- `resources.swg`: resource records, retirement, garbage, transient memory and upload commands.
+- `pipelines.swg`: the prelude, shader compilation, binding checks, pipeline variants and the
+  bindless tables.
+- `commands.swg`: state tracking, barriers and the translation of a `CommandList`.
+- `idevice.swg`: `impl IDevice for VulkanDevice`.
 
 ## Instance and device
 
 - Vulkan 1.3 with dynamic rendering, synchronization2, timeline semaphores, descriptor indexing
-  (runtime arrays, partially bound, update after bind, non-uniform indexing) and buffer device
-  addresses.
-- Queues: one graphics family queue. A compute queue from a family without graphics sets
-  `asyncCompute`, and a transfer-only family sets `transferQueue`. A kind without its own queue
-  maps to the graphics queue.
-- `features()` fills `shaderLanguage = .Spirv`, `bindless = .Native`, `compute`, `storageBuffers`,
-  `indirect`, `timestamps` and `deviceAddress` set, `maxPushConstantBytes = 128`, and the table sizes
-  from the descriptor indexing limits.
+  (runtime arrays, partially bound, update after bind, update unused while pending, variable
+  count, non-uniform indexing), `VK_EXT_depth_clip_control` and host query reset. Buffer device
+  addresses are used when the device has them. `open` fails, with the missing feature named, when
+  no device qualifies.
+- Queues: the graphics family, plus a compute-only family (`asyncCompute`) and a transfer-only
+  family (`transferQueue`) when they exist. A kind without its own queue maps to the graphics
+  queue. Each queue has one timeline semaphore; a ticket is a timeline value.
+- `VulkanDeviceOptions.validation` runs under the Khronos validation layer. Its warnings and errors
+  are printed and counted in `stats().validationMessages`; the integration tests fail on any.
+
+## Shaders
+
+- Prism shaders are GLSL 4.50. The device replaces the `#version` line with `#version 450` and the
+  prelude of `pipelines.swg`: `PRISM_PUSH_CONSTANTS`, `prismTexture2D`, `prismTextureCube`,
+  `PRISM_BUFFER`, `PRISM_BUFFER_INSTANCE` and `prismBuffer` reach the bindless tables.
+- Sources follow `Shader.Dialect.Implicit`: blocks, samplers and varyings may omit their bindings
+  and locations. Each stage is compiled on its own; `Shader.Remap` then gives the uniform blocks
+  and samplers a pipeline lists their bindings in set 1, and the fragment inputs the locations of
+  the vertex outputs of the same name.
+- SPIR-V comes from `Shader.Cache`: first the precompiled set, then the on-disk cache, then
+  shaderc. The precompiled set is `VulkanDeviceOptions.shaderDirectory`, else the
+  `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable. shaderc is optional:
+  without it the device runs from the precompiled set alone.
+- To build the set, run a program with `SWAG_PRISM_SHADER_SOURCES=DIR` (or
+  `VulkanDeviceOptions.shaderSources`): the device writes every shader it compiles as
+  `<key>.<stage>`. `tools/collect-shaders.swgs` does this for every glTF scene of a directory, at
+  one and four samples. Then `python3 tools/shaders.py compile --dialect implicit --output SET DIR/*`
+  compiles them with glslangValidator under the same keys. The material permutations a scene
+  needs are only known when it is drawn, so a shipped program precompiles the scenes it renders.
+  On the Prism fixtures this gives 48 shaders, and the frames drawn from the set without shaderc
+  are identical to those drawn with it.
 
 ## Resources
 
-- Buffers: `VkBuffer` with a memory allocator. `MemoryKind.Device` maps to `DEVICE_LOCAL`, `Upload`
-  to `HOST_VISIBLE` write-combined and persistently mapped, and `Readback` to `HOST_CACHED` mapped.
-  `flushBuffer` and `invalidateBuffer` map to `vkFlush/InvalidateMappedMemoryRanges` when the
-  memory is not coherent.
-- Textures: `VkImage` plus one `VkImageView` per texture for the table and per level and face for
-  texture passes.
-- Targets: an MSAA color image and a single-sample resolve image when `samples > 1`, plus a depth
-  image. The target's `Color` aspect is the resolved image; resolution happens at `EndPass`
-  through the resolve attachment of `vkCmdBeginRendering`.
+- Memory: 64 MiB blocks per memory type, buffers and images in separate blocks, first-fit free
+  ranges with coalescing, dedicated allocations from 32 MiB. Host-visible blocks stay mapped.
+  `Device` memory is `DEVICE_LOCAL`, `Upload` is `HOST_VISIBLE`, `Readback` prefers
+  `HOST_CACHED`.
+- Initial data, `writeTexture` and `writeBuffer` go through transient staging memory into an
+  upload command buffer, flushed before the next submission or read, with the barriers that order
+  it after earlier work and before later work.
+- Targets: a color image, a multisampled color image when `samples > 1` (kept in
+  `COLOR_ATTACHMENT_OPTIMAL`, resolved with the resolve attachment of `vkCmdBeginRendering`), and a
+  `D32_SFLOAT` depth image. Sample counts need not be contiguous (lavapipe offers 1 and 4).
+- Destruction is deferred until every queue has completed the work submitted before it
+  (retirement); a destroyed descriptor index is reused after that.
 
 ## Bindless tables and pipeline layout
 
-- One descriptor set, bound once per command buffer:
-  - binding 0: `texture2D/textureCube[]`;
+- Set 0, bound once per command buffer, from `PipelineLayout.create` over the reflection of the
+  prelude probe:
+  - binding 0: `texture2D[]` and `textureCube[]` aliased, so one index names a texture of either
+    shape;
   - binding 1: `sampler[]`;
-  - binding 2: storage buffer array.
-- One push constant range of 128 bytes for all stages. Every pipeline shares this single
-  `VkPipelineLayout`.
-- `create*Descriptor` writes an array element. `destroyDescriptor` frees the index only once the
-  tickets of the submissions that could read it are complete.
-- Index 0 of each array holds a null resource.
-- `DescriptorSlot` is ignored: shaders index the arrays.
-- Legacy `setUniforms` and `setTexture` (tracked lists of existing passes) need an adapter. It
-  writes uniforms into a per-frame ring buffer reached through a dynamic-offset uniform set, and
-  writes per-draw combined image samplers to a push descriptor set. It goes away when passes move to
-  push constants (std.prism.029 migration).
+  - binding 2: storage buffers.
+- One push constant range of 128 bytes for every stage.
+- Index 0 of each table holds a null entry: an opaque black 2D texture, a black cube, a repeat
+  sampler and a zeroed 64 KiB buffer.
+- A pipeline that lists uniform blocks or samplers adds set 1: block `i` at binding `i`, sampler
+  unit `u` at binding `32 + u`. `setUniforms` data is copied once per list into transient memory;
+  each draw gets a transient descriptor set from pools recycled at retirement. Unbound entries
+  read the null resource of the reflected dimension. This set goes away as the passes move to push
+  constants and the tables (std.prism.029).
 
 ## Commands and synchronization
 
-- `submit(SubmitDesc)`: encode each list into its own primary command buffer, from per-worker
-  `VkCommandPool`s, as jobs of the task graph. Then call `vkQueueSubmit2` once, with timeline waits
-  for `desc.waits` and a signal of the next timeline value of the queue.
-  - `SubmitTicket.value` is that timeline value.
-  - `isComplete` reads `vkGetSemaphoreCounterValue`; `wait` calls `vkWaitSemaphores`.
-- `Barrier` maps to `VkImageMemoryBarrier2` or `VkBufferMemoryBarrier2`. Each `ResourceState`
-  gives a layout, an access mask and a stage mask, narrowed by `beforeStages` and `afterStages`.
-  - `discardContent` sets the old layout to `UNDEFINED`.
-  - A queue transfer sets the queue families: the release half runs on the old queue, the acquire
-    half on the new one.
-  - A run of consecutive barriers becomes one `vkCmdPipelineBarrier2`.
-- Tracked lists: the device keeps the state of every resource as of submission order and inserts
-  barriers before commands that need another state. Explicit lists update that record from their
-  barriers' `after` states.
-- `BeginPass`/`BeginTexturePass` map to `vkCmdBeginRendering`; the clear goes in the load
-  operation, and `resumePass` loads.
-- Pipelines: `VkPipeline` from SPIR-V modules, with `VkPipelineRenderingCreateInfo` taken from
-  `AttachmentLayout`. A zero sample count compiles a variant at the first draw and records a cache
-  miss. Pipelines go through a `VkPipelineCache` saved to disk (std.prism.021).
-- `writeTimestamp` maps to `vkCmdWriteTimestamp2` and `resetQueries` to `vkCmdResetQueryPool`.
-  `readTimestamps` scales by `timestampPeriod` to nanoseconds.
-- `readTarget` and `readTexture` copy into a readback buffer and wait for that submission.
+- `submit`: every list of one submission is recorded into one primary command buffer, submitted
+  with `vkQueueSubmit2`, timeline waits for `desc.waits` and a signal of the next value.
+- Explicit lists: each `Barrier` becomes a synchronization2 barrier; the old layout comes from
+  `before`, and a mismatch with the device's record counts in `stats().stateMismatches`.
+- Tracked lists: the device records the state of every subresource, scans each pass before
+  `vkCmdBeginRendering` for the reads inside it, inserts barriers, adds a global barrier after
+  each dispatch, and leaves every touched resource in its resting state.
+- Pipelines: variants keyed by color format, samples and depth, created eagerly when
+  `AttachmentLayout.samples` is set and otherwise at the first draw (`stats().variantMisses`).
+  Viewport, scissor and vertex strides are dynamic. A `VkPipelineCache` is saved to
+  `<cache>/vulkan-<vendor>-<device>-<driver>.cache`.
+- Clip depth runs from -1 to 1 (depth clip control) and the viewport is not flipped, so a
+  counter-clockwise front face is `VK_FRONT_FACE_CLOCKWISE`. Row zero of `readTarget` is clip y -1.
+- Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, scaled by
+  `timestampPeriod`.
+
+## Not done yet
+
+- Lists of one submission are encoded on one thread, not as parallel jobs.
+- Reversed depth, and the move of the passes from set 1 to push constants and the tables.
+- `VK_KHR_push_descriptor` is in the bindings but unused: transient sets work everywhere.

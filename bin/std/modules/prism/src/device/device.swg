@@ -272,22 +272,18 @@ struct VertexAttribute
     }
 }
 
-// Carries the shader stages of a pipeline, one source per shading language.
+// Carries the shader stages of a pipeline as GLSL for Vulkan, compiled to SPIR-V by the device.
 //
-// The portable layer supplies every language it has; a backend compiles the one it reads, given
-// by [[Prism.DeviceFeatures.shaderLanguage]], and fails when that one is missing. Vulkan and
-// Direct3D 12 read SPIR-V modules whose entry point is `main`. OpenGL reads GLSL: version 3.30
-// for graphics stages, 4.30 for a compute stage.
+// A stage is GLSL 4.50 with the Prism prelude (see the device contract) inserted after its
+// `#version` line; the device replaces that line with its own. The entry point is `main`. A stage
+// whose SPIR-V ships precompiled loads without the compiler.
 struct ShaderSources
 {
     public
     {
-        glslVertex:    string = ""           // GLSL vertex stage.
-        glslFragment:  string = ""           // GLSL fragment stage.
-        glslCompute:   string = ""           // GLSL compute stage of a compute pipeline.
-        spirvVertex:   [..] const u8 = []    // SPIR-V vertex stage.
-        spirvFragment: [..] const u8 = []    // SPIR-V fragment stage.
-        spirvCompute:  [..] const u8 = []    // SPIR-V compute stage of a compute pipeline.
+        glslVertex:   string = ""     // Vertex stage.
+        glslFragment: string = ""     // Fragment stage.
+        glslCompute:  string = ""     // Compute stage of a compute pipeline.
     }
 }
 
@@ -295,8 +291,7 @@ struct ShaderSources
 //
 // Vulkan and Direct3D 12 compile them into the pipeline. A sample count of zero leaves them
 // unknown: such a backend then specializes the pipeline when it first draws into a target, which
-// is a compilation on the frame path that std.prism.021 forbids, so state them. OpenGL ignores
-// them.
+// is a compilation on the frame path that std.prism.021 forbids, so state them.
 struct AttachmentLayout
 {
     public
@@ -315,8 +310,7 @@ struct AttachmentLayout
 //
 // A pipeline of the explicit binding model reads its per-draw values from push constants
 // ([[Prism.CommandList.setPushConstants]]) and its resources from the bindless tables through
-// descriptor indices those values carry. `descriptorSlots` tells backends without bindless tables
-// where those indices are; see [[Prism.DescriptorSlot]].
+// descriptor indices those values carry.
 struct PipelineDesc
 {
     public
@@ -335,7 +329,6 @@ struct PipelineDesc
         blend:             BlendMode = .Opaque               // How drawn colors combine with the target.
         attachments:       AttachmentLayout                  // Formats of the images drawn into.
         pushConstantBytes: u32                               // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
-        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
     }
 }
 
@@ -350,15 +343,14 @@ struct ComputePipelineDesc
     {
         shaders:           ShaderSources                     // Only the compute stages are read.
         pushConstantBytes: u32                               // Size of the push constants.
-        descriptorSlots:   [..] const DescriptorSlot = []    // Descriptor indices among the push constants.
     }
 }
 
 // Executes rendering work on one GPU through one graphics API.
 //
 // Every backend implements this explicit contract; nothing above the device layer talks to a
-// graphics API. The contract is shaped after Vulkan and Direct3D 12, and OpenGL implements it as
-// a fallback; [[Prism.DeviceFeatures]] says what a device supports. Resources are named by
+// graphics API. The contract is shaped after Vulkan and Direct3D 12, and Vulkan 1.3 is the one
+// backend; [[Prism.DeviceFeatures]] says what a device supports. Resources are named by
 // handles that only the device creating them understands. A device is used from one thread at a
 // time, the thread that created it unless the backend says otherwise. Creation reports driver
 // failures through `fail`. Destroying an invalid handle does nothing.
@@ -408,6 +400,15 @@ interface IDevice
     // Returns the GPU address of a buffer created with `deviceAddress`, zero when the device has
     // no buffer addresses ([[Prism.DeviceFeatures.deviceAddress]]).
     mtd bufferAddress(buffer: BufferHandle)->u64
+
+    // Replaces `data.count` bytes of a buffer of device memory from byte `offset`.
+    //
+    // The bytes reach the buffer after the work submitted before the call and before the work
+    // submitted after it, on every queue, like the initial data of a creation. The buffer is in
+    // its resting state and stays in it. Fails when the range does not fit the buffer, or when
+    // the buffer lives in upload or readback memory, which the CPU writes through
+    // [[Prism.IDevice.mapBuffer]].
+    mtd writeBuffer(buffer: BufferHandle, offset: u64, data: [..] const u8) fail
 
     // Releases a buffer.
     mtd destroyBuffer(buffer: BufferHandle)

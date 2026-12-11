@@ -7,7 +7,7 @@ using Core, Vulkan
 //
 // Textures of both shapes alias binding zero of the table set: one index names one texture,
 // whatever its shape. Push constants use std430, which lays out what the contract allows in them
-// as std140 does on OpenGL.
+// as std140 does.
 const VulkanPrelude = """
                       #extension GL_EXT_nonuniform_qualifier : require
                       #define PRISM_VULKAN 1
@@ -125,20 +125,71 @@ impl VulkanDevice
             fail Errors.BadParameterError{"the Vulkan device compiles GLSL, and the pipeline has none for one of its stages"}
         }
 
-        let source = vulkanSource(text)
-        return try .shaderCache.load({text: source, stage: stage, fileName: fileName, dialect: .OpenGl}, ref .compiler)
+        let glsl = vulkanSource(text)
+        return try .loadShader({text: glsl, stage: stage, fileName: fileName, dialect: .Implicit})
     }
 
-    // Checks that the resources of `layout` are the tables or listed legacy bindings, and collects
-    // the legacy ones.
-    func checkBindings(layout: Shader.Layout, legacy: *Array!{VulkanLegacyBinding}) fail
+    // Returns the SPIR-V of `source` from the shader cache, and writes the source in the source
+    // directory when one is set.
+    mtd loadShader(source: Shader.Source)->Array!{u32} fail
     {
-        if layout.pushConstants.size and layout.pushConstants.offset + layout.pushConstants.size > MaxPushConstantBytes
+        if .shaderSources.count
+        {
+            try .writeSource(source)
+        }
+
+        var compiler: maybe *Shader.Compiler = null
+        if .hasCompiler
+        {
+            compiler = ref .compiler
+        }
+
+        return try .shaderCache.load(source, compiler)
+    }
+
+    // Writes `source` as `<key>.<stage>` in the source directory, the input of
+    // `tools/shaders.py compile --dialect implicit`, which writes it back as the precompiled
+    // `<key>.spv` the cache looks for.
+    mtd writeSource(source: Shader.Source) fail
+    {
+        var extension = "comp"
+        switch source.stage
+        {
+        case .Vertex:   extension = "vert"
+        case .Fragment: extension = "frag"
+        default:        break
+        }
+
+        let path = Path.combine(.shaderSources, Format.toString("%.%", source.key(""), extension))
+        if not File.exists(path)
+        {
+            discard try File.writeAllBytes(path, Swag.makeSlice(source.text.buffer, source.text.count))
+        }
+    }
+
+    // Checks that the resources of every stage are the tables or listed legacy bindings, and
+    // collects the legacy ones once.
+    //
+    // The stages are read one by one, and not merged: the texture shapes alias one binding, so a
+    // stage that indexes one shape declares a runtime array where the unused shape keeps the one
+    // element glslang gives an unsized array, which [[Shader.Layout.merge]] refuses.
+    func checkBindings(stages: [..] const Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    {
+        for index in stages.count
+        {
+            try checkStage(ref stages[index], legacy)
+        }
+    }
+
+    // Checks the resources of one stage, and adds its legacy bindings.
+    func checkStage(stage: *const Shader.Reflection, legacy: *Array!{VulkanLegacyBinding}) fail
+    {
+        if stage.pushConstants.size and stage.pushConstants.offset + stage.pushConstants.size > MaxPushConstantBytes
         {
             fail Errors.BadParameterError{"the push constants of the pipeline exceed 128 bytes"}
         }
 
-        for binding in layout.bindings
+        for binding in stage.bindings
         {
             var known = false
             if binding.set == 0
@@ -151,15 +202,17 @@ impl VulkanDevice
             }
             else if binding.set == 1 and binding.count == 1
             {
-                if binding.binding < VulkanLegacyUnitBinding and binding.kind == .UniformBuffer
+                let uniform = binding.binding < VulkanLegacyUnitBinding
+                known = uniform ? binding.kind == .UniformBuffer : binding.kind == .CombinedImageSampler
+                var seen = false
+                for existing in deref legacy where existing.binding == binding.binding
                 {
-                    legacy.add(VulkanLegacyBinding{binding.binding, true, .None})
-                    known = true
+                    seen = true
                 }
-                else if binding.binding >= VulkanLegacyUnitBinding and binding.kind == .CombinedImageSampler
+
+                if known and not seen
                 {
-                    legacy.add(VulkanLegacyBinding{binding.binding, false, binding.dimension})
-                    known = true
+                    legacy.add(VulkanLegacyBinding{binding.binding, uniform, uniform ? .None : binding.dimension})
                 }
             }
 
@@ -222,9 +275,15 @@ impl VulkanDevice
     mtd supportedSamples(samples: u32)->u32
     {
         var result = 1_u32
-        while result * 2 <= Math.min(samples, .maxSamples)
+        var count  = 2_u32
+        while count <= Math.min(samples, 64)
         {
-            result *= 2
+            if .sampleCounts & count
+            {
+                result = count
+            }
+
+            count *= 2
         }
 
         return result
@@ -278,7 +337,7 @@ impl VulkanDevice
 
         var assembly = VkPipelineInputAssemblyStateCreateInfo{topology: .VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST}
 
-        // OpenGL clip coordinates: depth from -1 to 1.
+        // Clip depth runs from -1 to 1, as the projections of Prism produce it.
         var clipControl = VkPipelineViewportDepthClipControlCreateInfoEXT{negativeOneToOne: VK_TRUE}
         var viewport    = VkPipelineViewportStateCreateInfo{pNext: ref clipControl, viewportCount: 1, scissorCount: 1}
 
@@ -324,7 +383,7 @@ impl VulkanDevice
 
         var blend = VkPipelineColorBlendStateCreateInfo{attachmentCount: 1, pAttachments: ref blendAttachment}
         let dynamicStates: [3] VkDynamicState = [.VK_DYNAMIC_STATE_VIEWPORT, .VK_DYNAMIC_STATE_SCISSOR, .VK_DYNAMIC_STATE_VERTEX_INPUT_BINDING_STRIDE]
-        var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: 3, pDynamicStates: dynamicStates.buffer}
+        var dynamic = VkPipelineDynamicStateCreateInfo{dynamicStateCount: bindings.count ? 3 : 2, pDynamicStates: dynamicStates.buffer}
         var colorFormat = color
         with var rendering: VkPipelineRenderingCreateInfo
         {
@@ -383,7 +442,7 @@ impl VulkanDevice
         {
             var text = probe
             text += mains[index]
-            let words = try .shaderCache.load({text: text, stage: stages[index], fileName: "prism-tables"}, ref .compiler)
+            let words = try .loadShader({text: text, stage: stages[index], fileName: "prism-tables", dialect: .Implicit})
             reflections[index] = try Shader.Reflection.parse(words.toSlice())
         }
 
@@ -438,7 +497,7 @@ impl VulkanDevice
         imageInfo.flags       = .VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT
         .nullCube = try .createImage(imageInfo, .VK_IMAGE_VIEW_TYPE_CUBE, .VK_IMAGE_ASPECT_COLOR_BIT)
 
-        // Null textures read opaque black, as an incomplete OpenGL texture does.
+        // Null textures read opaque black.
         let black: [4] u8 = [0, 0, 0, 255]
         try .settleImage(ref .null2D, .CopyDest)
         try .stageImage(ref .null2D, 0, 0, black)
@@ -547,6 +606,11 @@ impl VulkanDevice
     mtd takeIndex(kind: DescriptorKind)->u32 fail
     {
         let table = cast(u32, kind)
+        if not .tableFree[table].count
+        {
+            .collect(false)
+        }
+
         if .tableFree[table].count
         {
             return .tableFree[table].popBack()

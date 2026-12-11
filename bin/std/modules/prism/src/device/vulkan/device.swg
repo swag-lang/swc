@@ -19,8 +19,11 @@ struct VulkanDeviceOptions
 {
     public
     {
-        validation:     bool              // Whether to run under the Khronos validation layer, which must be installed.
-        cacheDirectory: string = ""       // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
+        validation:      bool                // Whether to run under the Khronos validation layer, which must be installed.
+        cacheDirectory:  string = ""         // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
+        shaderDirectory: string = ""         // Precompiled shaders; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
+        shaderSources:   string = ""         // Where to write the source of every shader the device compiles, for `tools/shaders.py`; empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else nowhere.
+        compileShaders:  bool = true         // Whether a shader missing from the precompiled set compiles with shaderc, when the library is installed.
     }
 }
 
@@ -37,20 +40,17 @@ struct VulkanDeviceStats
     }
 }
 
-// The Vulkan 1.3 implementation of [[Prism.IDevice]], the reference backend.
+// The Vulkan 1.3 implementation of [[Prism.IDevice]], the one backend of Prism.
 //
 // [[Prism.VulkanDevice.open]] picks the first Vulkan 1.3 device with dynamic rendering,
 // synchronization2, timeline semaphores, descriptor indexing and depth clip control, and fails
-// without one, or without the shaderc library that compiles shaders: [[Prism.openDevice]] then
-// falls back to OpenGL. Unlike OpenGL, the device has no thread affinity, but it is used from one
-// thread at a time.
+// without one. The device has no thread affinity, but it is used from one thread at a time.
 //
-// Shaders arrive as GLSL, written once for every backend against the Prism prelude: the device
-// compiles them to SPIR-V with shaderc under OpenGL rules, gives the uniform blocks and samplers
-// of [[Prism.PipelineDesc]] their bindings by name, and caches the result on disk. Clip
-// coordinates stay those of OpenGL, depth from -1 to 1, so one shader serves both backends, and
-// images keep the same row order: what OpenGL draws at the bottom row of a target is row zero here
-// too.
+// Shaders arrive as GLSL 4.50 written against the Prism prelude. The device looks their SPIR-V up
+// in the shader cache, which holds the precompiled shaders of Prism, and compiles a missing one
+// with shaderc when the library is installed; it then gives the uniform blocks and samplers of
+// [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
+// of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
 //
 // Memory comes from a sub-allocator of 64 MiB blocks. Each submission records every list into
 // one command buffer and signals the timeline semaphore of its queue; tickets are timeline
@@ -75,7 +75,7 @@ struct VulkanDevice
     counters:        VulkanDeviceStats
     options:         VulkanDeviceOptions
     cacheDirectory:  String
-    maxSamples:      u32
+    sampleCounts:    u32                         // Sample counts both color and depth targets support, one bit each.
     maxAnisotropy:   f32
     timestampPeriod: f64
     deviceAddress:   bool
@@ -88,7 +88,9 @@ struct VulkanDevice
     queryPools:      Array!{VulkanQueryPool}
 
     compiler:        Shader.Compiler
+    hasCompiler:     bool                        // Whether shaderc loaded.
     shaderCache:     Shader.Cache
+    shaderSources:   String                      // Directory receiving compiled sources, or empty.
     pipelineCache:   VkPipelineCache
 
     // The bindless tables: one descriptor set bound by every command buffer.
@@ -122,8 +124,9 @@ impl VulkanDevice
 {
     // Creates a Vulkan device.
     //
-    // Fails when the system has no Vulkan loader, no device with the features Prism needs, no
-    // shaderc library, or, with `validation`, no validation layer.
+    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
+    // with `validation`, no validation layer. Without shaderc, the device runs from the
+    // precompiled shaders alone, and creating a pipeline whose shaders are not in the set fails.
     func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail
     {
         // Tables of entry points start unresolved: the device starts as zeroed memory, which is
@@ -133,7 +136,10 @@ impl VulkanDevice
         defer #fail VulkanDevice.close(result)
         result.options = options
         result.cacheDirectory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
-        result.compiler = try Shader.Compiler.load()
+        if options.compileShaders
+        {
+            catch result.loadCompiler()
+        }
         try result.createInstance()
         try result.pickPhysicalDevice()
         try result.createDevice()
@@ -454,19 +460,48 @@ internal impl VulkanDevice
         .kindQueue[1] = compute != Swag.U32.Max ? 1 : 0
         .kindQueue[2] = transfer != Swag.U32.Max ? (compute != Swag.U32.Max ? 2 : 1) : 0
 
-        var sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts)
-        .maxSamples = 1
-        while .maxSamples < 64 and (sampleCounts & (.maxSamples << 1))
-        {
-            .maxSamples <<= 1
-        }
+        // Counts need not be contiguous: lavapipe offers 1 and 4, not 2.
+        .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
     }
 
     // Opens the shader cache and loads the pipeline cache saved by an earlier run.
+    mtd loadCompiler() fail
+    {
+        .compiler    = try Shader.Compiler.load()
+        .hasCompiler = true
+    }
+
+    // Opens the shader cache over the precompiled set, and the pipeline cache.
     mtd createCaches() fail
     {
         catch Directory.create(.cacheDirectory, true)
-        .shaderCache = try Shader.Cache.open(.cacheDirectory)
+        var precompiled = String.from(.options.shaderDirectory)
+        if precompiled.isEmpty()
+        {
+            precompiled = Env.variable("SWAG_PRISM_SHADERS")
+        }
+
+        if precompiled.isEmpty()
+        {
+            let executable = Env.executablePath()
+            if let directory = Path.directoryName(executable)
+            {
+                precompiled = Path.combine(directory, "prism-shaders")
+            }
+        }
+
+        .shaderSources = String.from(.options.shaderSources)
+        if .shaderSources.isEmpty()
+        {
+            .shaderSources = Env.variable("SWAG_PRISM_SHADER_SOURCES")
+        }
+
+        if .shaderSources.count
+        {
+            try Directory.create(.shaderSources, true)
+        }
+
+        .shaderCache = try Shader.Cache.open(.cacheDirectory, precompiled)
 
         var data: Array!{u8}
         let path = .pipelineCachePath()
@@ -514,8 +549,6 @@ internal impl VulkanDevice
         with ref .caps
         {
             .name                 = me.name
-            .shaderLanguage       = .Spirv
-            .bindless             = .Native
             .compute              = true
             .storageBuffers       = true
             .indirect             = true
@@ -527,7 +560,6 @@ internal impl VulkanDevice
             .maxBindlessTextures  = me.tableSize
             .maxBindlessSamplers  = me.tableSize
             .maxBindlessBuffers   = me.tableSize
-            .maxDescriptorSlots   = 0
         }
     }
 

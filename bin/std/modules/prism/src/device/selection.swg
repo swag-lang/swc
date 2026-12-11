@@ -7,7 +7,7 @@ struct DeviceOptions
 {
     public
     {
-        validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed.
+        validation: bool     // Whether the device runs under the Khronos validation layer, which must be installed; `SWAG_PRISM_VALIDATION=1` sets it too.
     }
 }
 
@@ -16,9 +16,14 @@ struct DeviceOptions
 // Fails with the reason when the system has no Vulkan loader or no Vulkan 1.3 device with the
 // features Prism needs. The device may move between threads but is used from one at a time;
 // release it with [[Prism.closeDevice]].
+//
+// With the environment variable `SWAG_PRISM_VALIDATION=1`, the device runs under the validation
+// layer, and [[Prism.closeDevice]] stops the program when the layer reported anything: tests of
+// code that opens its own device, such as [[Prism.View]], run validated this way.
 func openDevice(options: DeviceOptions = {})->IDevice fail
 {
-    let device: IDevice = try VulkanDevice.open({validation: options.validation})
+    let validation = options.validation or Env.variable("SWAG_PRISM_VALIDATION") == "1"
+    let device: IDevice = try VulkanDevice.open({validation: validation})
     return device
 }
 
@@ -27,6 +32,12 @@ func closeDevice(device: IDevice)
 {
     switch device
     {
-    case VulkanDevice as vulkan: VulkanDevice.close(vulkan)
+    case VulkanDevice as vulkan:
+        let messages = vulkan.stats().validationMessages
+        VulkanDevice.close(vulkan)
+        if messages and Env.variable("SWAG_PRISM_VALIDATION") == "1"
+        {
+            Swag.panic(Errors.mkString(Format.toString("the Vulkan validation layer reported % messages", messages)), #curlocation)
+        }
     }
 }

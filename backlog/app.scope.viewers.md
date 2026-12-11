@@ -182,7 +182,8 @@ immediately, and coalesce elapsed-time updates independently of painting.
   keyboard and wheel. The commands are unavailable in Tracks view. Video Save Frame now shares
   one paused-frame predicate across its named action, popup and save guard; a functional test
   checks the popup row enabled while paused and disabled during playback. Other compact-menu
-  and pointer actions still need common applicability.
+  and pointer actions still need common applicability. Hex Copy Bytes, Copy Text and Copy Dump
+  publish the same no-selection disabled state to their named actions as the lens and toolbar.
 - Next: connect remaining compact-menu operations and their applicability to named actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.

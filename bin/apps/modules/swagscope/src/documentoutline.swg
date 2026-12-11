@@ -571,14 +571,16 @@ impl DocumentOutline
         view.sigScrolled += func|panel = me|(_) { panel.followOpenReading() }
     }
 
-    mtd startMarkdown()
+    mtd startMarkdown() => .startReading(.markdownFile, ref loadMarkdownHeadings)
+
+    mtd startReading(fileName: string, read: func(string)->Array!{DocumentHeading} fail)
     {
         if .loaded or .load.started
         {
             return
         }
 
-        .load.start(.markdownFile, ref loadMarkdownHeadings, me)
+        .load.start(fileName, read, me)
         .refresh()
     }
 

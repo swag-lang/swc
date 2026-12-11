@@ -40,6 +40,11 @@ func matches(line: *RichEditLine, at: u64, text: string)->bool
     return true
 }
 
+func runeAt(line: string, index: u64)->rune => index < line.count ? cast(rune, line[index]) : 0
+
+func matches(line: string, at: u64, text: string)->bool =>
+    at <= line.count and Utf8.startsWith(line[at to], text)
+
 func paint(line: *RichEditLine, first, end: u64, style: Style)
 {
     for index in first until end
@@ -762,7 +767,7 @@ struct PatchRange
     count: u32
 }
 
-func patchRange(line: *RichEditLine, start: u64)->PatchRange
+func patchRange!{Line}(line: Line, start: u64)->PatchRange
 {
     var at = start
     while runeAt(line, at) >= '0' and runeAt(line, at) <= '9'
@@ -785,11 +790,42 @@ func patchRange(line: *RichEditLine, start: u64)->PatchRange
     var count = 0_u32
     while runeAt(line, at) >= '0' and runeAt(line, at) <= '9'
     {
-        count = Math.min(count * 10 + cast(u32, runeAt(line, at) - '0'), PatchRangeLimit)
-        at += 1
+        count = cast(u32, Math.min(cast(u64, count) * 10 + cast(u64, runeAt(line, at) - '0'), Swag.U32.Max))
+        at    += 1
     }
 
     return at == first ? PatchRange{} : PatchRange{at, count}
+}
+
+internal struct PatchHunk
+{
+    oldLines: u32
+    newLines: u32
+    valid:    bool
+}
+
+// Parses the same hunk header for highlighting and for source-offset navigation.
+internal func patchHunk!{Line}(line: Line)->PatchHunk
+{
+    if not matches(line, 0, "@@ -")
+    {
+        return {}
+    }
+
+    let oldRange = patchRange(line, 4)
+    if not oldRange.next or not matches(line, oldRange.next, " +")
+    {
+        return {}
+    }
+
+    let newRange = patchRange(line, oldRange.next + 2)
+    if not newRange.next or not matches(line, newRange.next, " @@")
+    {
+        return {}
+    }
+
+    let suffix = runeAt(line, newRange.next + 3)
+    return suffix == 0 or suffix == ' ' ? {oldRange.count, newRange.count, true} : {}
 }
 
 // Colors a unified patch in place, keeping patch line numbers and source text intact.
@@ -797,34 +833,22 @@ func paintPatchLine(line: *RichEditLine, previous: s32)->s32
 {
     var oldLines = cast(u32, previous) >> 15
     var newLines = cast(u32, previous) & PatchRangeLimit
-    var style = Style.Default
-    let mark  = runeAt(line, 0)
+    var style    = Style.Default
+    let mark     = runeAt(line, 0)
     if matches(line, 0, "@@ -")
     {
-        let oldRange = patchRange(line, 4)
-        if oldRange.next and matches(line, oldRange.next, " +")
-        {
-            let newRange = patchRange(line, oldRange.next + 2)
-            let suffix   = runeAt(line, newRange.next + 3)
-            if newRange.next and matches(line, newRange.next, " @@") and (suffix == 0 or suffix == ' ')
-            {
-                style    = .PatchHunk
-                oldLines = oldRange.count
-                newLines = newRange.count
-            }
-        }
-
-        if style == .Default
-        {
-            oldLines = 0
-            newLines = 0
-        }
+        let hunk = patchHunk(line)
+        style    = hunk.valid ? .PatchHunk : .Default
+        oldLines = Math.min(hunk.oldLines, PatchRangeLimit)
+        newLines = Math.min(hunk.newLines, PatchRangeLimit)
     }
     else if matches(line, 0, "\\ No newline at end of file")
     {
         style = .Comment
     }
-    else if (mark == '-' and oldLines) or (mark == '+' and newLines) or (mark == ' ' and oldLines and newLines)
+    else if (mark == '-' and oldLines) or
+            (mark == '+' and newLines) or
+            (mark == ' ' and oldLines and newLines)
     {
         if mark != '+'
         {
@@ -842,8 +866,10 @@ func paintPatchLine(line: *RichEditLine, previous: s32)->s32
     {
         oldLines = 0
         newLines = 0
-        if matches(line, 0, "diff --git ") or matches(line, 0, "diff --no-index ") or
-           matches(line, 0, "--- ") or matches(line, 0, "+++ ")
+        if matches(line, 0, "diff --git ") or
+           matches(line, 0, "diff --no-index ") or
+           matches(line, 0, "--- ") or
+           matches(line, 0, "+++ ")
         {
             style = .PatchFile
         }

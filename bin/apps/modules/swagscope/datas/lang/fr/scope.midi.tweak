@@ -20,6 +20,12 @@ ui_On Activée
 ui_PitchScientific Noms C4
 ui_PitchMidiNumber Nombres MIDI
 ui_PianoRoll     PIANO-ROLL
+cmd_ShowTempoMarks Afficher les repères de tempo
+cmd_HideTempoMarks Masquer les repères de tempo
+cmd_PreviousTempoMark Repère de tempo précédent
+cmd_NextTempoMark Repère de tempo suivant
+ui_Tempo         Tempo
+ui_TempoMark     %{f3} BPM · Tick %
 ui_NoNotes       Aucun événement de note
 ui_OneTrack      1 piste
 ui_Tracks        % pistes

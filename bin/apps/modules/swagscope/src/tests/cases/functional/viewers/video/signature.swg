@@ -7,7 +7,7 @@ using Core, Gui, Video, Audio, Viewers
 {
     Swag.require(Sound.acquireEngine(.NoSound))
     defer Sound.releaseEngine()
-    for fixture in ["viewer.avi", "viewer.y4m"]
+    for fixture in ["viewer.avi", "viewer.y4m", "ffmpeg-h264-two-aac.mkv"]
     {
         let renamed = Testing.tempFilePath("scope-video-signature-", ".dat")
         defer discard catch File.delete(renamed)
@@ -17,13 +17,15 @@ using Core, Gui, Video, Audio, Viewers
         var format: StreamFormat
         Swag.require(Reader.tryDetectFormat(encoded.toSlice(), ref format))
         Swag.require(format.matches(fixture))
-        let reader = expect Reader.openMemory("", encoded.toSlice(), pictureOnly: true)
-        Swag.require(reader.width() > 0 and reader.height() > 0, fixture)
+        var reader = expect Reader.openMemory("", encoded.toSlice(), pictureOnly: true)
+        let frame  = expect reader.decodeFrame(0)
+        Swag.require(frame.width > 0 and frame.height > 0, fixture)
 
         var host: Testing.HeadlessHost
         let window = framedViewerWindow(ref host, renamed, false)
         defer host.shutdown()
-        Swag.require(window.choices[window.activeChoiceIndex].key == "video", fixture)
+        let choice = ref window.choices[window.activeChoiceIndex]
+        Swag.require(choice.key == "video" and choice.source == .Content, fixture)
         let view = assume cast(*Film.Panel, window.currentView)
         view.autoPlayPending = false
         waitForVideoFrame(view)

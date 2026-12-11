@@ -146,7 +146,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
 - Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
-  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
+  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF. On
+  Linux Release at `677526a0fe`, three native journeys timed the open request through the first
+  visible reader. The medians of 15 reopens per fixture were 74 ms for DOCX, 107 ms for XLSX,
+  75 ms for PPTX and 76 ms for PDF. First opens across the journeys took 82 to 506 ms. One XLSX
+  reopen took 1.26 seconds. This measures the window, classification and reader together under
+  ordinary filesystem caching.
   The FileSamples `.erf` contains raw RGB bytes. An authentic Epson R-D1 sample from the
   format_parser corpus opened in Scope at 640 × 424 in a Linux Release run and decoded a
   12-bit 3040 × 2024 sensor mosaic. Its redistribution terms remain unverified. Raw.pixls.us
@@ -171,7 +176,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Evidence: every registered viewer is a direct function callback compiled into `swagscope.exe`.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
-  offline prevent intentional document actions, but they do not contain a parser defect.
+  offline prevent intentional document actions, but they do not contain a parser defect. A
+  disposable Linux x86-64 Release worker decoded a checked-in QOI fixture with `Pixel.Image.decode`
+  and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
+  parser ran. The proof exercised bounded host reads, file and network denial, process creation
+  denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
+  cancellation of one job while a sibling decoded. Scope has yet to use this worker path.
 - Next: implement the contract below for one raster decoder family in a disposable mode of the
   same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
@@ -198,10 +208,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: raster, video and sound registries can all route distinctive signatures without a
   claimed extension. Video covers AVI and Y4M by content. ISO-BMFF files qualify when their first
   4,096 bytes contain a complete file type and movie box with a supported video track. Audio-only,
-  HEIF and AVIF files retain their existing routes. Large audio headers can leave the first usable
-  packet outside the prefix.
-- Next: compare the remaining extension-only formats and add a bounded track-aware probe for
-  supported EBML variants. Keep ambiguous input available through manual selection.
+  HEIF and AVIF files retain their existing routes. Matroska and WebM qualify with a complete
+  Tracks element in the same prefix and at least one enabled video track the reader supports.
+  Large audio headers can leave the first usable packet outside the prefix.
+- Next: compare the remaining extension-only variants, including metadata outside the prefix.
+  Keep ambiguous input available through extension or manual selection.
 - Done when: recognizable variants open through their offered viewer after renaming, and tests
   verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047
@@ -256,8 +267,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
 - Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
-  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
-  rows, and Explorer's filename filter, still use separate evaluation paths.
+  engine work, and results. Explorer filename filtering uses a single bounded regex budget across
+  the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
+  Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
+  1,025 filenames, with painting excluded. Viewer-owned searches still use separate paths.
 - Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
   user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement

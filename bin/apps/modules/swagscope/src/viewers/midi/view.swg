@@ -82,6 +82,7 @@ struct RollView
     beatTicks:      u64
     pixelsPerTick:  f32
     timelineWidth:  f32
+    tempoRuler:     TempoRuler
     sigZoomChanged: SigArray!{func||(*Wnd)}
 }
 
@@ -267,7 +268,17 @@ impl RollView
     }
 
     // Returns the left edge of the notes: after the keyboard, or after the names of the tracks.
-    mtd plotLeft()->f32 => .mode == .Tracks ? LaneColumn + ContentInset : .keyboardWidth + ContentInset
+    mtd plotLeft()->f32 => .showsTrackLanes() ? LaneColumn + ContentInset : .keyboardWidth + ContentInset
+
+    mtd showsTrackLanes()->bool => .mode == .Tracks and not .document.notes.isEmpty()
+
+    mtd trackLaneTop()->f32 => .scroll.stripInset() + PlotTop + .tempoRuler.height(me)
+
+    mtd tempoRulerRect()->Math.Rectangle
+    {
+        let top = .showsTrackLanes() ? .scroll.stripInset() + PlotTop : .scrollPos.y + HeaderHeight + AxisHeight
+        return {.scrollPos.x, top, .clientRect().width, .tempoRuler.height(me)}
+    }
 
     // Gathers the tracks that hold notes, in the order of the file, each with the first channel it
     // plays on, its range of keys and its counts of notes.
@@ -335,7 +346,7 @@ impl RollView
     // Returns the band lane `index` stands in, in the coordinates of the view.
     mtd laneRect(index: u64)->Math.Rectangle
     {
-        let top    = .scroll.stripInset() + PlotTop
+        let top    = .trackLaneTop()
         let bottom = Math.max(.clientRect().height - PlotBottom, top + 1)
         let height = (bottom - top) / cast(f32, Math.max(.lanes.count, 1))
         return Math.Rectangle{.plotLeft(), top + cast(f32, index) * height, .timelineWidth, height}
@@ -349,8 +360,8 @@ impl RollView
 
         // The rows span the keys of the notes shown: a chosen track has its own range, so a drum
         // track fills the view rather than a sliver of the range of the whole piece.
-        var low  = .document.minKey
-        var high = .document.maxKey
+        var low  = .document.notes.isEmpty() ? 60_u8 : .document.minKey
+        var high = .document.notes.isEmpty() ? 60_u8 : .document.maxKey
         for lane in .lanes where lane.track == .selectedTrack and lane.lowKey <= lane.highKey
         {
             low  = lane.lowKey
@@ -359,7 +370,7 @@ impl RollView
 
         .lowKey  = cast(u8, Math.max(cast(s32, low) - 2, 0))
         .highKey = cast(u8, Math.min(cast(s32, high) + 2, 127))
-        .plotTop = HeaderHeight + AxisHeight
+        .plotTop = HeaderHeight + AxisHeight + .tempoRuler.height(me)
         let fittedRowHeight = Math.max((client.height - .plotTop - ContentInset) / cast(f32, .keyCount()), 3)
         .rowHeight = Math.max(fittedRowHeight * .pitchZoom, 3)
 
@@ -386,7 +397,7 @@ impl RollView
         .pixelsPerTick = .timelineWidth / cast(f32, Math.max(.document.durationTicks, 1))
 
         // The lanes share the height of the view, so only the time scrolls.
-        if .mode == .Tracks
+        if .showsTrackLanes()
         {
             .scroll.setScrollSize(.plotLeft() + ContentInset + .timelineWidth, 0)
         }
@@ -515,7 +526,7 @@ impl RollView
         let colors = .themeColors()
         let mono   = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize - 1)
         let left   = .plotLeft()
-        let top    = .scroll.stripInset() + PlotTop
+        let top    = .trackLaneTop()
         let bottom = Math.max(.clientRect().height - PlotBottom, top + 1)
 
         // Every fourth bar is numbered and drawn across the lanes; the first stands at the edge.
@@ -942,6 +953,17 @@ impl IWnd for RollView
 
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
+        if evt.kind == .Pressed and evt.button == .Left and .tempoRuler.visible
+        {
+            let position = .surfaceToLocal(evt.surfacePos) + .scrollPos
+            if .tempoRulerRect().contains(position) and position.x >= .scrollPos.x + .plotLeft()
+            {
+                .setFocus()
+                .tempoRuler.selectAt(me, position.x)
+                return
+            }
+        }
+
         if evt.kind == .Wheel and evt.modifiers == .Control
         {
             if evt.delta.y > 0
@@ -977,9 +999,10 @@ impl IWnd for RollView
     {
         let painter = evt.paintContext.painter
         painter.setParams(.Antialiased)
-        if .mode == .Tracks and not .document.notes.isEmpty()
+        if .showsTrackLanes()
         {
             .paintTracks(painter)
+            .tempoRuler.paint(me, painter)
             return
         }
 
@@ -997,6 +1020,7 @@ impl IWnd for RollView
         .paintKeyboard(painter)
         .paintAxis(painter)
         .paintHeader(painter)
+        .tempoRuler.paint(me, painter)
     }
 }
 

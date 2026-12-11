@@ -154,3 +154,121 @@ pinned environment and the Khronos PBR Neutral tone mapper.
 Without a GPU, OpenGL runs on llvmpipe and WebGL on SwiftShader: such times rank changes on the
 same machine and say nothing about real hardware. Each frame time includes reading the image back
 to the CPU.
+
+## Global-illumination fixtures
+
+The Sample Viewer lights with an environment map and nothing else: it has no shadows of the sky and
+no bounced light, so it cannot judge global illumination. The `gi` entry of the manifest adds
+fixtures that can: a scene of the corpus, a lighting rig the manifest owns, pinned cameras, and an
+offline path tracer as the reference. The first fixture, `sponza`, reuses the pinned Sponza files
+of the `showcase` tier: a court open to the sky between two floors of arcades, where most of what a
+camera sees under the arcades is light that bounced off the sunlit floor.
+
+### Rigs and cameras
+
+A rig is a `sun` (`azimuth` around +Y from +Z toward +X and `elevation` above the horizon, in
+degrees, toward the sun; `illuminance` in lux; a linear `color`; `angularDiameter`), a `sky` of
+constant radiance in candela per square meter, optional `points` (position, intensity in candela,
+color) and an `exposure` given as `ev100`, the scale of `Prism.Exposure.fromEv100`. The sky is
+constant because both renderers then express it exactly: Prism bakes the constant image into its
+environment with no prefiltering error, and the path tracer uses a constant emitter. The sun is
+punctual (`angularDiameter` 0), as Prism's directional light is; `run.py` refuses another value.
+
+| Rig | Light |
+| --- | --- |
+| `noon` | Sun at 72 degrees along the court, 100000 lux; sky (3000, 3800, 5200); EV100 14. The floor strip is lit and bounces into both arcades. |
+| `afternoon` | Sun at 55 degrees across the court, 100000 lux; same sky. The upper -Z wall and the +Z gallery floor are lit, the court floor is in shadow. |
+| `lamp` | Night: one 2000 cd warm point light above the court floor, a faint sky; EV100 7. Local light and its bounces. |
+
+A camera gives its `eye`, `target` and `verticalFov`; `run.py` turns them into the orbit camera of
+the parity rules above (`target`, `distance`, `yaw`, `pitch`), with the fixture's `radius` placing
+the depth range, and `exposureCompensation` brightens it by that many stops. `arcade` (the -Z
+ground-floor aisle) and `gallery` (the +Z upper gallery) see mostly indirect light, `atrium` and
+`floor` both, and `court` mostly direct light. `responses` lists pairs of rigs whose difference is
+scored: moving the sun must change the bounced light as the reference does.
+
+### Reference path tracer
+
+`gireference.py` renders the reference with [Mitsuba 3](https://www.mitsuba-renderer.org/) from
+PyPI, pinned by the `gi.renderer` entry. Every setting of that entry is part of the cache key:
+
+| Setting | Value |
+| --- | --- |
+| Engine | `mitsuba` 3.6.4, variant `llvm_ad_rgb` (CPU, LLVM), the `volpath` integrator with null-surface shadow rays, 12 path vertices, Russian roulette from the fifth. |
+| Samples | 1024 per pixel, in passes of 8 with seeds derived from 1; a box pixel filter. |
+| Geometry | The meshes of the default scene under their node transforms, with their normals and first texture coordinates; a mirroring node reverses the winding. |
+| Materials | A BSDF that implements Prism's `shadeLight`: Lambert diffuse and height-correlated GGX with alpha the square of the roughness, mixed by Schlick Fresnel with F0 0.04 for the dielectric and the base color for the metal. Base color, metallic-roughness and normal textures with their factors; color textures decoded from sRGB, bilinear and repeating. Masked alpha is a Mitsuba `mask` of the thresholded alpha. A back face is shaded with the reversed normal frame, as Prism shades a double-sided material. Emission is converted when a material has a constant one. |
+| Lights | The rig's sun as a `directional` emitter, its points as `point` emitters, its sky as a `constant` emitter, in the same units as Prism. |
+| Camera | A pinhole at the resolved eye, looking at the target with Y up, the vertical field of view and the near and far planes of the manifest camera. |
+| Output | Linear radiance times the exposure, as PFM: `full`, every emitter and bounce; `direct`, the sun and point lights alone with one bounce, which is what Prism computes analytically with its shadow maps. The tone-mapped images are written beside them with the PBR Neutral curve and sRGB encoding of Prism's output pass. The means of the even and of the odd passes are kept to measure the noise. |
+
+Two differences remain from Prism, both small on Sponza: normal maps use the tangent of the
+triangle's texture mapping rather than the glTF `TANGENT` attribute (it agrees in sign on 99.97 %
+of Sponza's triangles and in direction to within 6 degrees for half of them), and textures are not
+mip-mapped, which the many samples per pixel average instead.
+
+The cache keeps each view under `<cache>/gi/<key>/`: `full.pfm`, `direct.pfm`, their halves, their
+tone-mapped PNG and `meta.json` with the view, the rig, the exposure, the time and the noise. The
+key is the SHA-256 of the scene's files, the resolved rig and camera, the exposure, the image size,
+the samples per pixel, the `gi.renderer` entry and the source of `gireference.py`.
+
+### Prism side
+
+`prismbench -sky r g b` renders a rig instead of the default lighting. It draws through
+`Prism.Renderer` rather than `Prism.View`, which has no way to set an environment: the constant sky
+becomes the renderer's environment, drawn behind the scene (`BackgroundMode.Environment`); the sun
+and point lights are added to the `RenderWorld` with `addLight`; the headlight is off; the exposure
+is `-exposure`. It saves the frame mapped with PBR Neutral, then, for each stop of `gi.brackets`,
+the frame exposed that many stops brighter with the `Clamp` tone mapper, from which `run.py`
+rebuilds the linear radiance; then the same frames with the environment turned off, which is
+Prism's direct light.
+
+### Running
+
+The path tracer needs the pinned wheel in its own environment, outside the checkout:
+
+```sh
+python3 -m venv "$bench/venv"
+"$bench/venv/bin/pip" install mitsuba==3.6.4 numpy
+python3 tools/render-benchmark/run.py prepare --corpus "$bench/corpus" --fixture sponza
+python3 tools/render-benchmark/run.py gi-reference --corpus "$bench/corpus" --cache "$bench/cache" \
+  --python "$bench/venv/bin/python"
+python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$bench/cache" \
+  --driver "$bench/out/prismbench" --output "$bench/gi-report"
+```
+
+`gi-reference` renders the views missing from the cache; `gi-run` renders them too when it is given
+`--python`, then runs `prismbench` once per view, scores it and writes `results.json` and
+`report.html` to `--output`. `--fixture`, `--rig` and `--camera` select views; `--width`,
+`--height` and `--spp` override the image size and the pinned sample count for a quick local run,
+and are part of the cache key. `compare` reads GI results too, with `--relative` (0.02) bounding
+the rise of the relative errors and of the response error.
+
+On four shared cores, 640x360 at 256 samples per pixel takes about five minutes per view for the
+full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an
+hour and a half per view, fifteen views for Sponza. Prism on llvmpipe takes about ten seconds per
+view, most of it importing the scene and rendering the brackets.
+
+### Scores
+
+Each view is scored on the tone-mapped frames with FLIP, SSIM and PSNR, and on linear radiance
+averaged over blocks of 4x4 pixels, so that the path tracer's noise and texture aliasing weigh
+less than the light:
+
+- **Rel. error**, the mean absolute luminance error over the mean reference luminance;
+- **Log RMSE**, the root mean square difference of log2 luminance, in stops;
+- **Energy**, the ratio of the mean luminances, above one when Prism is too bright;
+- **Direct FLIP** and **Direct rel.**, the same on the direct light alone, which checks the
+  conversion, the camera, the shadows and the BRDF rather than the global illumination;
+- **Indirect rel.** and **Indirect energy**, on the full light minus the direct light: the sky and
+  every bounce, what a real-time global illumination must supply;
+- **Response**, per pair of `responses` and camera, the relative error of the change of indirect
+  light per unit exposure from one rig to the other. A renderer whose indirect light ignores the
+  sun scores one.
+
+The report shows, per view, both frames, the FLIP map and both indirect images, and the reference
+noise: half the relative difference of the even and odd passes, the share of the scores that is
+the path tracer's own error.
+
+The tests of the camera and rig math, the glTF conversion and the radiance scores run with
+`python3 tools/render-benchmark/test_gi.py`; they need neither Mitsuba nor a GPU.

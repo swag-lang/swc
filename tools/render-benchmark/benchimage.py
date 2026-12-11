@@ -291,3 +291,106 @@ def heat_map(errors):
     lower = np.minimum(position.astype(int), len(_MAGMA) - 2)
     weight = (position - lower)[..., None]
     return _MAGMA[lower] * (1 - weight) + _MAGMA[lower + 1] * weight
+
+
+# --- High dynamic range -------------------------------------------------------------------------------------------
+#
+# The global-illumination fixtures compare linear radiance, already multiplied by the camera exposure, as well as
+# the display images. Linear images are float64 arrays (height, width, 3).
+
+BRACKET_CEILING = 250 / 255     # Encoded value above which a bracket is treated as clipped.
+
+
+def write_pfm(path, image):
+    """Writes a linear RGB image as a little-endian Portable Float Map, rows from the bottom as PFM stores them."""
+    pixels = np.ascontiguousarray(np.asarray(image, dtype="<f4")[::-1, :, :3])
+    height, width = pixels.shape[:2]
+    path.write_bytes(f"PF\n{width} {height}\n-1.0\n".encode("ascii") + pixels.tobytes())
+
+
+def read_pfm(path):
+    """Reads an RGB Portable Float Map as an array (height, width, 3), top row first."""
+    data = path.read_bytes()
+    words, offset = [], 0
+    while len(words) < 4:
+        while data[offset:offset + 1].isspace():
+            offset += 1
+        start = offset
+        while not data[offset:offset + 1].isspace():
+            offset += 1
+        words.append(data[start:offset].decode("ascii"))
+    offset += 1
+    if words[0] != "PF":
+        raise ValueError(f"{path}: not an RGB Portable Float Map")
+    width, height, scale = int(words[1]), int(words[2]), float(words[3])
+    dtype = "<f4" if scale < 0 else ">f4"
+    pixels = np.frombuffer(data, dtype, width * height * 3, offset).reshape(height, width, 3)
+    return pixels[::-1].astype(np.float64)
+
+
+def linear_to_srgb(values):
+    """Encodes linear values in [0, 1] with the sRGB transfer function of IEC 61966-2-1, as Prism's output pass."""
+    values = np.clip(values, 0, 1)
+    return np.where(values < 0.0031308, values * 12.92, 1.055 * np.power(values, 1 / 2.4) - 0.055)
+
+
+def pbr_neutral(color):
+    """Khronos PBR Neutral tone mapper, as Prism's `toneMapPbrNeutral`, on linear exposed radiance."""
+    color = np.maximum(np.asarray(color, dtype=np.float64), 0)
+    start_compression, desaturation = 0.8 - 0.04, 0.15
+    x = color.min(axis=-1, keepdims=True)
+    offset = np.where(x < 0.08, x - 6.25 * x * x, 0.04)
+    color = color - offset
+    peak = color.max(axis=-1, keepdims=True)
+    d = 1 - start_compression
+    new_peak = 1 - d * d / (peak + d - start_compression)
+    compressed = color * (new_peak / np.maximum(peak, 1e-30))
+    g = 1 - 1 / (desaturation * (peak - new_peak) + 1)
+    compressed = compressed * (1 - g) + new_peak * g
+    return np.where(peak < start_compression, color, compressed)
+
+
+def tone_map(radiance):
+    """Display values of linear exposed radiance: PBR Neutral, then the sRGB encoding, as Prism shows a frame."""
+    return linear_to_srgb(pbr_neutral(radiance))
+
+
+def merge_brackets(images, stops):
+    """Rebuilds linear radiance from display images rendered without a tone curve at exposures `2 ** stops`.
+
+    Each channel of each pixel takes the brightest bracket that does not clip it, decoded from sRGB and divided by
+    its exposure; where every bracket clips, the darkest one gives a lower bound.
+    """
+    order = np.argsort(stops)
+    result = srgb_to_linear(images[order[0]][:, :, :3]) / 2.0 ** stops[order[0]]
+    for index in order[1:]:
+        encoded = images[index][:, :, :3]
+        usable = encoded <= BRACKET_CEILING
+        result = np.where(usable, srgb_to_linear(encoded) / 2.0 ** stops[index], result)
+    return result
+
+
+def luminance(radiance):
+    """BT.709 relative luminance of linear RGB."""
+    return np.asarray(radiance)[:, :, :3] @ np.array([0.2126, 0.7152, 0.0722])
+
+
+def relative_error(reference, test):
+    """Mean absolute luminance error over the mean reference luminance: 0 is identical, 1 is off by the whole
+    signal on average. It weighs every pixel by its light, so dark regions count for what they show."""
+    expected, observed = luminance(reference), luminance(test)
+    mean = float(expected.mean())
+    return float(np.abs(observed - expected).mean()) / mean if mean > 0 else float(np.abs(observed).mean())
+
+
+def energy_ratio(reference, test):
+    """Ratio of the mean luminance of `test` to that of `reference`: above 1 is too bright, below 1 too dark."""
+    mean = float(luminance(reference).mean())
+    return float(luminance(test).mean()) / mean if mean > 0 else float("inf")
+
+
+def log_rmse(reference, test, floor=1e-4):
+    """Root mean square difference of the base-2 logarithm of luminance, in stops, above a floor of `floor`."""
+    expected = np.log2(np.maximum(luminance(reference), floor))
+    observed = np.log2(np.maximum(luminance(test), floor))
+    return float(np.sqrt(np.mean((observed - expected) ** 2)))

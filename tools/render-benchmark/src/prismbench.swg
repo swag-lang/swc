@@ -1,10 +1,13 @@
 using Core, Core.Math
 
-// Camera and clear color of a measure, given as options after the positional arguments.
+// Camera, clear color and lighting of a measure, given as options after the positional arguments.
 //
 // Without `-target`, the camera frames the bounds of the scene and turns by `-yaw` and `-pitch`
 // from the front view. With it, `-target x y z`, `-distance` and `-radius` place the camera
 // exactly, so that another renderer can be given the same view.
+//
+// `-sky` selects a lighting rig instead of the renderer's default lighting: a constant sky, a sun
+// and point lights, in photometric units, under the exposure `-exposure`. See [[measureRig]].
 struct Options
 {
     target:     Array!{f32}         // Point the camera looks at, x y z.
@@ -14,6 +17,11 @@ struct Options
     pitch:      f32 = 15            // Degrees above the horizon.
     fov:        f32 = 45            // Vertical field of view, in degrees.
     background: Array!{f32}         // Clear color r g b a, display values.
+    sky:        Array!{f32}         // Radiance r g b of a constant sky, in candela per square meter.
+    sun:        Array!{f32}         // Direction toward the sun x y z, then its illuminance r g b in lux.
+    points:     Array!{f32}         // Point lights: position x y z, then intensity r g b in candela, per light.
+    exposure:   f32 = 1             // Factor applied to scene radiance before tone mapping.
+    stops:      Array!{f32}         // Exposure offsets, in stops, of the linear frames saved by a rig.
 }
 
 // Places the camera that `options` describe in front of `scene`.
@@ -103,6 +111,189 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
                     " materials=", materials, " images=", images)
 }
 
+// Returns a transform that places a light at `position`, shining along `direction`.
+//
+// A light shines along the -Z axis of its transform; with row vectors, the third row is that axis.
+func lightTransform(position, direction: Vector3)->Matrix4x4
+{
+    let back   = (direction * -1).normalized()
+    let axis   = Math.abs(back.y) < 0.999 ? Vector3{0, 1, 0} : Vector3{1, 0, 0}
+    let right  = axis.cross(back).normalized()
+    let up     = back.cross(right)
+    var result = Matrix4x4.createIdentity()
+    result.m[0, 0] = right.x
+    result.m[0, 1] = right.y
+    result.m[0, 2] = right.z
+    result.m[1, 0] = up.x
+    result.m[1, 1] = up.y
+    result.m[1, 2] = up.z
+    result.m[2, 0] = back.x
+    result.m[2, 1] = back.y
+    result.m[2, 2] = back.z
+    result.m[3, 0] = position.x
+    result.m[3, 1] = position.y
+    result.m[3, 2] = position.z
+    return result
+}
+
+// Returns an equirectangular image of the same radiance in every direction.
+func constantSky(radiance: Vector3)->Pixel.Image
+{
+    const Columns = 64
+    const Rows    = 32
+    var result = Pixel.Image.create(Columns, Rows, .RGBF32)
+    let texels = cast([*] f32, result.pixels.storage())
+    for texel in Columns * Rows
+    {
+        texels[texel * 3]     = radiance.x
+        texels[texel * 3 + 1] = radiance.y
+        texels[texel * 3 + 2] = radiance.z
+    }
+
+    return result
+}
+
+// Adds the sun and the point lights of `options` to `world`.
+func addRigLights(world: *Prism.RenderWorld, options: Options) fail
+{
+    if options.sun.count != 0 and options.sun.count != 6
+    {
+        fail Errors.BadParameterError{"-sun needs a direction x y z and an illuminance r g b"}
+    }
+
+    if options.points.count % 6 != 0
+    {
+        fail Errors.BadParameterError{"-points needs a position x y z and an intensity r g b per light"}
+    }
+
+    if options.sun.count == 6
+    {
+        let toward = Vector3{options.sun[0], options.sun[1], options.sun[2]}
+        let color  = Vector3{options.sun[3], options.sun[4], options.sun[5]}
+        discard world.addLight({kind: .Directional, color: color, intensity: 1}, lightTransform({}, toward * -1))
+    }
+
+    for light in options.points.count / 6
+    {
+        let first    = light * 6
+        let values   = options.points
+        let position = Vector3{values[first], values[first + 1], values[first + 2]}
+        let color    = Vector3{values[first + 3], values[first + 4], values[first + 5]}
+        discard world.addLight({kind: .Point, color: color, intensity: 1}, lightTransform(position, {0, -1, 0}))
+    }
+}
+
+// Renders one frame of `world` into `target` and reads it back.
+func renderFrame(device: Prism.IDevice, renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, background: Vector4)->Pixel.Image fail
+{
+    try renderer.render(world, camera, target, background)
+    return try device.readTarget(target)
+}
+
+// Measures one scene under the lighting rig of `options`, through the renderer rather than a
+// [[Prism.View]], since the rig needs an environment of its own.
+//
+// The environment is the constant sky of `-sky`, also drawn behind the scene; the sun and the
+// point lights are added to the world, and the headlight is off. The frame mapped with PBR Neutral
+// is saved to `output`. For each stop `s` of `-stops`, the linear frame exposed `2^s` times more,
+// clipped and encoded in sRGB, is saved to `<output>.full.<i>.pam`, so that the caller can
+// rebuild the radiance. The same frames lit by the sun and point lights alone, the environment
+// turned off, are saved to `<output>.direct.pam` and `<output>.direct.<i>.pam`.
+func measureRig(path, output: string, width, height, frames: u32, options: Options, stage: *string) fail
+{
+    var watch: Time.Stopwatch
+
+    deref stage = "import"
+    watch.start()
+    var scene = try Prism.Scene.load(path)
+    let imported = watch.elapsedMicroseconds()
+
+    let triangles = scene.triangleCount()
+    let nodes     = scene.nodes.count
+    let meshes    = scene.meshes.count
+    let materials = scene.materials.count
+    let images    = scene.images.count
+
+    deref stage = "camera"
+    let camera = try placeCamera(scene, options)
+    if options.sky.count != 3
+    {
+        fail Errors.BadParameterError{"-sky needs a radiance r g b"}
+    }
+
+    deref stage = "device"
+    watch.restart()
+    let device = try Prism.openDevice()
+    defer Prism.closeDevice(device)
+    let target = try device.createTarget({width: width, height: height})
+    defer device.destroyTarget(target)
+    var renderer = try Prism.Renderer.create(device)
+    try renderer.setEnvironment(constantSky({options.sky[0], options.sky[1], options.sky[2]}))
+
+    var world: Prism.RenderWorld
+    world.extract(scene)
+    try addRigLights(ref world, options)
+    try renderer.upload(scene)
+    let opened = watch.elapsedMicroseconds()
+
+    var settings: Prism.RenderSettings
+    settings.exposure   = {options.exposure}
+    settings.background = .Environment
+    renderer.settings   = settings
+    let background = Vector4{0, 0, 0, 0}
+
+    // The first frame uploads the scene: geometry, textures and their mipmaps.
+    deref stage = "first frame"
+    watch.restart()
+    var image = try renderFrame(device, ref renderer, world, camera, target, background)
+    let first = watch.elapsedMicroseconds()
+
+    deref stage = "frames"
+    var samples: Array!{u64}
+    for frames
+    {
+        watch.restart()
+        image = try renderFrame(device, ref renderer, world, camera, target, background)
+        samples.add(watch.elapsedMicroseconds())
+    }
+
+    samples.sort()
+    let median = samples.isEmpty() ? 0 : samples[samples.count / 2]
+    let best   = samples.isEmpty() ? 0 : samples[0]
+
+    deref stage = "save"
+    try image.save(output)
+
+    // The full frames, then the frames of the punctual lights alone.
+    for pass in 2
+    {
+        let name = pass == 0 ? "full" : "direct"
+        settings.environmentIntensity = pass == 0 ? 1 : 0
+        if pass == 1
+        {
+            settings.toneMapper = .PbrNeutral
+            settings.exposure   = {options.exposure}
+            renderer.settings   = settings
+            image = try renderFrame(device, ref renderer, world, camera, target, background)
+            try image.save(Format.toString("%.direct.pam", output))
+        }
+
+        settings.toneMapper = .Clamp
+        for stop, index in options.stops
+        {
+            settings.exposure = {options.exposure * Math.exp2(stop)}
+            renderer.settings = settings
+            image = try renderFrame(device, ref renderer, world, camera, target, background)
+            try image.save(Format.toString("%.%.%.pam", output, name, index))
+        }
+    }
+
+    Console.println("ok import_us=", imported, " device_us=", opened, " first_frame_us=", first,
+                    " frame_median_us=", median, " frame_best_us=", best,
+                    " triangles=", triangles, " nodes=", nodes, " meshes=", meshes,
+                    " materials=", materials, " images=", images)
+}
+
 // Arguments: scene path, output image path, width, height, steady frame count, then the
 // options of [[Options]].
 #main
@@ -117,7 +308,17 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     var stage = "import"
     var outcome: Swag.Error
-    catch { try measureScene(args[0], args[1], width, height, frames, options, ref stage) } into outcome
+    catch
+    {
+        if options.sky.isEmpty()
+        {
+            try measureScene(args[0], args[1], width, height, frames, options, ref stage)
+        }
+        else
+        {
+            try measureRig(args[0], args[1], width, height, frames, options, ref stage)
+        }
+    } into outcome
     if not outcome.isEmpty()
     {
         Console.println("error ", stage, " ", Errors.message(outcome.value()))

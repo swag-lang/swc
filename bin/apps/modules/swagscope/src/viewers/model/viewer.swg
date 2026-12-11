@@ -94,6 +94,14 @@ struct ModelView
     meshCount:     u64
     triangleCount: u64
     sceneRadius:   f32 = 1
+
+    // Playback of the scene's clips: the player the render thread poses the scene with, and the
+    // clock that advances it.
+    clipNames:      Array!{String}
+    clipDurations:  Array!{f32}
+    player:         Prism.AnimationPlayer
+    animationTimer: maybe *Timer
+    animationClock: Time.Stopwatch
 }
 
 impl ModelView
@@ -147,6 +155,7 @@ impl ModelView
         .triangleCount = scene.triangleCount()
         .sceneRadius   = scene.bounds().radius()
         .camera.fit(scene.bounds())
+        .prepareAnimation(scene)
         .view!.setScene(#move scene)
         .stale = true
         .invalidate()
@@ -272,6 +281,7 @@ impl ModelView
                         func|view = me|(step) { view.stepGridMajor(step) },
                         majorStep > 0,
                         majorStep + 1 < MajorSteps.count)
+        .describeAnimationOptions(page)
     }
 
     // Gives the lens the options and the grid.
@@ -293,6 +303,7 @@ impl IWnd for ModelView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopTimer(ref .poll)
+        .stopTimer(ref .animationTimer)
         if .texture.isValid()
         {
             .app().renderer.removeTexture(ref .texture)
@@ -339,8 +350,14 @@ impl IWnd for ModelView
         .invalidate()
     }
 
-    mtd impl onTimerEvent(_: *TimerEvent)
+    mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if .animationTimer and evt.timer == .animationTimer
+        {
+            .advanceAnimation()
+            return
+        }
+
         if .collectFrame()
         {
             .stopTimer(ref .poll)
@@ -398,6 +415,127 @@ impl IWnd for ModelView
         default:
             evt.accepted = false
         }
+    }
+}
+
+// Playback of the clips of the scene: the first one plays in a loop as soon as the scene shows,
+// and the options sheet pauses it or picks another clip.
+impl ModelView
+{
+    // Frames of animation per second the window asks for while a clip plays.
+    const AnimationInterval: Time.Duration = 16_ms
+
+    // Remembers the clips of `scene` and starts playing the first one, if any.
+    mtd prepareAnimation(scene: Prism.Scene)
+    {
+        .clipNames.clear()
+        .clipDurations.clear()
+        for clip in scene.animations
+        {
+            .clipNames.add(clip.name)
+            .clipDurations.add(clip.duration())
+        }
+
+        .player = {}
+        if not .clipNames.isEmpty()
+        {
+            .player.clip = 0
+        }
+
+        .applyAnimation()
+    }
+
+    // Hands the player to the render thread, and keeps a clock running while it plays.
+    mtd applyAnimation()
+    {
+        if .player.clip == Prism.NoAnimation
+        {
+            .view!.setAnimation([])
+            .stopTimer(ref .animationTimer)
+            return
+        }
+
+        let players: [1] Prism.AnimationPlayer = [.player]
+        .view!.setAnimation(players)
+        .stale = true
+        .invalidate()
+        if .player.paused
+        {
+            .stopTimer(ref .animationTimer)
+            .animationClock.stop()
+            return
+        }
+
+        .animationClock.restart()
+        if not .animationTimer
+        {
+            .animationTimer = .addTimer(AnimationInterval)
+        }
+    }
+
+    // Moves the clip by the time elapsed since the last tick and asks for the new pose.
+    mtd advanceAnimation()
+    {
+        let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
+        .animationClock.restart()
+        .player.advance(elapsed, .clipDurations[.player.clip])
+        let players: [1] Prism.AnimationPlayer = [.player]
+        .view!.setAnimation(players)
+        .stale = true
+        .invalidate()
+    }
+
+    // Plays or pauses the clip.
+    mtd setAnimationPlaying(on: bool)
+    {
+        .player.paused = not on
+        .applyAnimation()
+    }
+
+    // Plays clip `clip` from its start.
+    mtd selectClip(clip: u32)
+    {
+        .player = {clip: clip}
+        .applyAnimation()
+    }
+
+    // Adds the playback rows to the options sheet when the scene has clips.
+    mtd describeAnimationOptions(page: *OptionSheet.Page)
+    {
+        if .clipNames.isEmpty()
+        {
+            return
+        }
+
+        let strings = texts()
+        page.addToggle(strings.ui_Animation, not .player.paused, func|view = me|(on) { view.setAnimationPlaying(on) })
+        page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
+    }
+
+    // Lists the clips of the scene, the one playing checked.
+    mtd describeClips(page: *OptionSheet.Page)
+    {
+        for index in .clipNames.count
+        {
+            let clip = cast(u32, index)
+            page.addChoice(.clipLabel(clip), clip == .player.clip, func|view = me, clip|() { view.selectClip(clip) })
+        }
+    }
+
+    // Returns the name of clip `clip`, or a numbered name when the file gives none.
+    mtd clipLabel(clip: u32)->String
+    {
+        if clip >= .clipNames.count
+        {
+            return ""
+        }
+
+        if .clipNames[clip].isEmpty()
+        {
+            return Format.toString(texts().ui_ClipNumber, clip + 1)
+        }
+
+        return .clipNames[clip]
     }
 }
 

@@ -14,6 +14,9 @@ struct Texts
     ui_GridMajorEvery: string = "Cells per Major Cell"
     cmd_ShowGrid:     string = "Show Grid"
     cmd_HideGrid:     string = "Hide Grid"
+    ui_Animation:     string = "Animation"
+    ui_Clip:          string = "Clip"
+    ui_ClipNumber:    string = "Clip %"                     // Clip without a name, with its position from 1.
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

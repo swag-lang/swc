@@ -18,6 +18,8 @@ struct InspectorView
 {
     using wnd: Wnd
 
+    late scroll: *ScrollWnd
+
     headline: String
     caption:  String
     readings: Array!{InspectorLine}
@@ -42,10 +44,16 @@ impl InspectorView
 {
     func create(parent: *Wnd)->*InspectorView
     {
-        with let result = Wnd.create!{InspectorView}(parent, "scope.hex.inspector.view", {})
+        with let scroll = Wnd.create!{ScrollWnd}(parent, "scope.hex.inspector.scroll", {})
         {
+            .dockStyle = .Center
+            .updateFlags(.TransparentBars | .DisableHorizontal)
+        }
+
+        with let result = scroll.createView!{InspectorView}()
+        {
+            .scroll          = scroll
             .backgroundStyle = .Transparent
-            .dockStyle       = .Center
         }
 
         return result

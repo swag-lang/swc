@@ -227,9 +227,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   On four opaque inputs `Image.convertAlphaTo` uses 53–57% of the XMM control's CPU time,
   with identical output. Non-opaque controls overlap the repeated baseline. This supplies
   the working AVX2 comparison for the guarded ZMM predicate leaf.
-- Next: select a measured consumer for the guarded leaf. Keep ordinary copies, default
-  initialization, spills and cross-module calls on the baseline until typed residency has
-  explicit feature and lifetime rules.
+- Next: find a workload that benefits from the guarded leaf across a representative size
+  range. In the Pixel trial ZMM reduces CPU time another 15–18% on 1,025 and 1,039 opaque
+  pixels. The ratios cross parity on the larger images. Masked-feature native and JIT
+  controls take the AVX2 path and preserve pixels. Keep typed copies, spills and calls on
+  the baseline until residency has explicit feature and lifetime rules.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.

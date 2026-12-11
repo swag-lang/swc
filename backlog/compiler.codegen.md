@@ -319,34 +319,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   image size, relocation count, serialization, and property-grid costs are measured.
 - Related: compiler.codegen.017.
 
-### compiler.codegen.031 — Evaluate an SSE4.2 CRC32C instruction path
-
-- Evidence: `Hash.crc32c` uses the CLMUL folding paths and has no access to the scalar SSE4.2
-  `CRC32` instruction. On the campaign host, Core reaches 0.659× the throughput of a single-chain
-  SSE4.2 reference across 65–256-byte inputs (0.486–0.494× at 65–113 bytes), reaches parity at
-  191–256 bytes, and is 1.891× faster at 1 KiB. A scratch compiler prototype added CPUID gating,
-  an x64 encoder, and the instruction; it passed 1,929 compiler unit tests, the focused CRC32C
-  JIT/native tests, and an oracle sweep for lengths 0–256 at offsets 0/1. Yet its median throughput
-  was only 0.965× current Swag at 65–256 bytes (95% interval 0.959–0.973), including 0.887× at
-  127–160 bytes, so it was rejected as a regression. The comparison reference is scalar and does
-  not establish parity with multi-lane libraries such as ISA-L. Compiler/runtime feature support
-  is therefore not currently justified by the single-chain path.
-- Evidence: a two-chain qword CRC32C prototype with a CLMUL tail merge passed a 5,125-input
-  CRC32C and IEEE oracle and 70 guard-page placements. The same binaries passed under QEMU
-  with SSE4.2 disabled, PCLMULQDQ disabled, and both disabled. Two pinned Linux Release runs
-  at fixed sizes of 65–95 bytes and offsets 0/1 reach 1.42–1.43× Core and 1.11× ISA-L v2.32.1
-  dispatched throughput. Mixed sizes in the same interval reach 0.90–0.92× ISA-L. Mixed sizes
-  of 65–256 bytes reach 1.00–1.03× Core. Adjacent 63- and 64-byte cases remain within 1.2%.
-- Evidence: the 65–95-byte window occurs in five deliberately sized Snappy boundary cases,
-  with no matches among 295 stress chunks. The measured Scope settings, typed clipboard
-  and Capture SCC fixtures also have zero matches.
-- Next: require a production profile with fixed short lengths or a reproducible gain in the
-  mixed-size path before adding a dedicated instruction path.
-- Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
-  tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
-  both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
-  close the lead with the measured rejection.
-
 ### compiler.codegen.033 — Close the HEVC and H.264 decode-rate gap with FFmpeg
 
 - Evidence: `tools/video-benchmark` decodes generated 1080p streams with one runtime worker.

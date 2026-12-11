@@ -118,8 +118,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   `DESCRIPTION`, `ENCODER`, `LICENSE` and `WEBSITE`. mpv exposes their values and labels the
   original `DESCRIPTION` field as `comment`.
   [Published Ogg Vorbis track](https://raw.githubusercontent.com/wesnoth/wesnoth/9b3950b708e38a1ed4858ca778835f6eea6784bb/data/core/music/underground.ogg)
-  Original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
-  trim and interpreted ReplayGain/R128 facts remain unexposed.
+  The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
+  sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
+  date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
+  BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
+  original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.

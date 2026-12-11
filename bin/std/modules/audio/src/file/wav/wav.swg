@@ -1,5 +1,5 @@
 //! Format: RIFF/WAVE sound-file decoder.
-//! Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets.
+//! Supported: PCM8/16/24/32, IEEE Float32/64, and G.711 A-law and mu-law in classic and extensible headers. Microsoft and IMA ADPCM blocks are indexed as packets. The fixed descriptive Broadcast Wave fields are read on request.
 //! Not supported: Other compressed WAVE codecs, RF64/WAVE64, big-endian RIFX, and multiple data segments.
 //! Role: This file owns RIFF chunk traversal, WAVE format validation, metadata, and SoundFile construction.
 //
@@ -371,6 +371,8 @@ private struct Layout
     dataSize:   u64
     factFrames: u64     // Sample frames the `fact` chunk states, or zero without one.
     hasData:    bool
+    bextOffset: u64
+    bextSize:   u32
 }
 
 // Walks the RIFF chunks and validates the complete container.
@@ -488,6 +490,18 @@ private func readLayout(stream: *File.FileStream)->Layout fail
                 streamOffset      += rawFrameCount.count
             }
 
+        case .SND_WAV_FOURCC_bext:
+            if result.bextOffset
+            {
+                // The metadata belongs to one broadcast extension. Audio remains playable.
+                result.bextSize = 0
+            }
+            else
+            {
+                result.bextOffset = payloadOffset
+                result.bextSize   = header.chunkSize
+            }
+
         case .SND_WAV_FOURCC_data:
             if stage == .FindData
             {
@@ -504,6 +518,71 @@ private func readLayout(stream: *File.FileStream)->Layout fail
         default:
             break
         }
+    }
+}
+
+// The common descriptive fields of the Broadcast Wave `bext` chunk.
+public struct BroadcastMetadata
+{
+    public
+    {
+        present:             bool     // A single complete broadcast extension was read.
+        description:         String   // Description text stored in the 256-byte field.
+        originator:          String   // Organization, person or software named in the file.
+        originatorReference: String   // Reference string assigned by the originator.
+        originationDate:     String   // File's original date spelling, usually YYYY-MM-DD.
+        originationTime:     String   // File's original 24-hour time spelling.
+        timeReference:       u64      // First sample's sample-frame count since midnight at the file's rate.
+        version:             u16      // Broadcast extension revision.
+    }
+}
+
+func readBroadcastMetadata(stream: *File.FileStream)->BroadcastMetadata fail
+{
+    func readText(bytes: [..] const u8)->String
+    {
+        var length = 0_u64
+        for byte in bytes
+        {
+            if not byte
+            {
+                break
+            }
+
+            if (byte < 32 and byte != 9 and byte != 10 and byte != 13) or byte > 126
+            {
+                return {}
+            }
+
+            length += 1
+        }
+
+        return String.from(cast(string, bytes[until length]))
+    }
+
+    try stream.seek(.Begin, 0)
+    let layout = try readLayout(stream)
+    const FixedSize = 602_u64
+    if layout.bextSize < FixedSize
+    {
+        return {}
+    }
+
+    var bytes: [FixedSize] u8
+    if not (try stream.readExactAt(layout.bextOffset, bytes))
+    {
+        return {}
+    }
+
+    return {
+        present:             true,
+        description:         readText(bytes[until 256]),
+        originator:          readText(bytes[256 until 288]),
+        originatorReference: readText(bytes[288 until 320]),
+        originationDate:     readText(bytes[320 until 330]),
+        originationTime:     readText(bytes[330 until 338]),
+        timeReference:       Math.make64(readU32(bytes, 342), readU32(bytes, 338)),
+        version:             cast(u16, readU16(bytes, 346)),
     }
 }
 

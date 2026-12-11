@@ -2557,7 +2557,7 @@ impl Panel
         result.openTask.submit(func|view|()->SoundOpenResult fail
         {
             var opened: SoundOpenResult
-            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments)
+            opened.tags = SoundTags.read(view.openFileName, SoundTagReadFlags.Picture | .OggComments | .BroadcastWave)
             let cueSidecar = readCueSidecar(view.openFileName)
             opened.landmarks       = #move cueSidecar.markers
             opened.landmarkWarning = cueSidecar.invalid
@@ -2631,6 +2631,26 @@ impl Panel
         }
 
         data.describe(sheet)
+        if .openFinished and .tags.broadcastWave.present
+        {
+            let strings = texts()
+            let metadata = ref .tags.broadcastWave
+            sheet.addSection(strings.ui_BroadcastWave)
+            for row in [{label: strings.ui_BroadcastDescription, value: metadata.description.toString()},
+                        {label: strings.ui_BroadcastOriginator, value: metadata.originator.toString()},
+                        {label: strings.ui_BroadcastOriginatorReference, value: metadata.originatorReference.toString()},
+                        {label: strings.ui_BroadcastDate, value: metadata.originationDate.toString()},
+                        {label: strings.ui_BroadcastTime, value: metadata.originationTime.toString()}] where row.value.count
+            {
+                sheet.addReading(row.label, row.value, mono: false, copyValue: row.value)
+            }
+
+            let reference = Format.toString("%", metadata.timeReference)
+            let version   = Format.toString("%", metadata.version)
+            sheet.addReading(strings.ui_BroadcastTimeReference, reference, copyValue: reference)
+            sheet.addReading(strings.ui_BroadcastVersion, version, copyValue: version)
+        }
+
         if .openFinished and (.tags.oggComments.count or .tags.skippedOggComments)
         {
             let strings = texts()

@@ -1,7 +1,7 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, and Ogg Vorbis and Opus comments with picture blocks.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, Ogg Vorbis and Opus comments with picture blocks, and optional Broadcast Wave fields.
 //! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC and MP4 comments, linked pictures, and writing tags.
-//! Role: This file reads descriptive tags, embedded pictures, and optional original Ogg comments.
+//! Role: This file reads descriptive tags, embedded pictures, and optional source fields.
 //
 #global public
 
@@ -14,6 +14,7 @@ enum SoundTagReadFlags
     None = 0        // Keeps normalized descriptive fields only.
     Picture         // Reads embedded picture data.
     OggComments     // Keeps the original text comments of the selected Ogg Vorbis or Opus stream.
+    BroadcastWave   // Reads the fixed descriptive broadcast extension fields of a RIFF WAVE file.
 }
 
 // One original key and value from an Ogg Vorbis or Opus comment packet.
@@ -47,6 +48,10 @@ struct SoundTags
         oggComments:        Array!{SoundTagComment}
         skippedOggComments: u32     // Text comments omitted for invalid text or size limits.
 
+        // Original fields of a WAVE broadcast extension, requested with
+        // [[Audio.SoundTagReadFlags.BroadcastWave]]. Inspect `present` before using the values.
+        broadcastWave: Wav.BroadcastMetadata
+
         // Encoded bytes of the picture the file embeds, its front cover when it names one, and
         // the extension of their format (`.jpg`, `.png`, `.gif`, `.bmp` or `.webp`). Read only
         // when asked for; empty when the file embeds none in a format named here.
@@ -74,7 +79,7 @@ impl SoundTags
 {
     // Reports whether the file has no normalized descriptive text.
     //
-    // Embedded artwork and original Ogg comments are independent of these fields.
+    // Embedded artwork, original Ogg comments and Broadcast Wave fields are independent of these fields.
     mtd const isEmpty()->bool => .title.isEmpty() and
                                  .artist.isEmpty() and
                                  .album.isEmpty() and
@@ -102,6 +107,11 @@ impl SoundTags
     // selected Ogg Vorbis or Opus stream. It preserves their order, spelling and duplicates.
     // Names are limited to 128 bytes and values to 2,048 UTF-8 bytes without nulls.
     // Encoded picture comments are omitted from the text independently of artwork decoding.
+    //
+    // [[Audio.SoundTagReadFlags.BroadcastWave]] reads the fixed descriptive fields of one
+    // complete RIFF WAVE `bext` chunk. The source date and time are preserved as written.
+    // The sample reference and version are numeric, including valid zero values. Text containing
+    // bytes outside printable ASCII or tabs and line endings is omitted field by field.
     func read(fileName: string, flags: SoundTagReadFlags)->SoundTags
     {
         let withPicture = (flags & .Picture) != .None
@@ -112,6 +122,12 @@ impl SoundTags
         var head: [Id3HeaderSize] u8
         if not (catch file.readExactAt(0, head) orelse false)
         {
+            return result
+        }
+
+        if flags.has(.BroadcastWave) and head[until 4] == cast([..] const u8, "RIFF")
+        {
+            result.broadcastWave = catch Wav.readBroadcastMetadata(ref file) orelse {}
             return result
         }
 

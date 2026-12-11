@@ -585,7 +585,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: no general profile-feedback pipeline was found in the inspected optimization/linking
   paths. Call frequency, branch bias, and target/value distributions can distinguish profitable
   specialization from harmful code growth.
-- Next: implement end-to-end function/call/branch instrumentation with stable logical identities,
+- Evidence: two particle inputs with identical per-PC five-outcome frequencies took 28.0 and
+  112.4 ms with the same branch code. The selection code took 43.1 and 43.4 ms. Cachegrind
+  reports 5.5M extra misses for the faster branch input. Keep unrolled PCs distinct and qualify
+  prediction models against native measurements.
+- Next: start with opt-in function/call/branch instrumentation in selected functions. Measure
+  the cost of collecting bounded contiguous outcome windows before collecting full histories.
+  A five-outcome histogram requires 256 bytes per site per thread with 32-bit counters.
+  Retain stable logical identities,
   including imported/inlined origins. Define versioning, merging, saturation, workload weighting,
   and matching to compiler/configuration/body identity.
 - Expansion: bounded indirect-target and useful value histograms, followed by a separate assessment
@@ -693,7 +700,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   late useful rewrites and SLP rejection reasons. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence
   guards, optional work, output growth and pressure independent.
-  keeping convergence guards, optional work, output growth and pressure independent.
 - Done when: representative paired campaigns identify repeatable Pareto improvements, the chosen
   defaults preserve the relevant code/semantic boundaries, and any O3 policy increases useful work
   without changing arithmetic, FP or allocation-feasibility contracts.
@@ -874,6 +880,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `vorpd xmm2, xmm2, xmm2` recovered most of it, so that loop is sensitive to something other than
   latency. The harnesses bench, bench2 and bench3 are not in this checkout: `benchVec3` itself is
   not re-measured with the new rules.
+- Evidence: a synthetic f64 loop at the vector register-pressure limit kept y and z carries
+  while refusing x. Scheduling the dot product before assigning the accumulator removed two
+  register copies per trip and preserved all five output bit patterns with and without FMA.
+  Pinned timings overlapped. An exact native register exchange removed the last copy without
+  changing the arithmetic order or function footprint.
 - Next: run bench3 `vec3` on the current compiler. If it still loses to the earlier compiler,
   find what makes the early `acc.z` value slow on this host (port binding of the `dot` FMAs, or a
   bypass delay between the fast adder and the FMA units) with a standalone assembly loop; if it

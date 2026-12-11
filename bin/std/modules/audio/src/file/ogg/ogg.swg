@@ -319,10 +319,11 @@ private func identify(body: [..] const u8)->StreamInfo fail
 // walk peeks at pages in place and never copies one.
 private struct Walker
 {
-    source:  ByteSource
-    page:    maybe [..] const u8     // The last verified page, borrowed from source.
-    offset:  u64     // Where the page being examined starts.
-    packets: Array!{SoundPacket}
+    source:    ByteSource
+    page:      maybe [..] const u8     // The last verified page, borrowed from source.
+    offset:    u64     // Where the page being examined starts.
+    packets:   Array!{SoundPacket}
+    readLimit: u64 = Swag.U64.Max     // An optional bound for header-only inspection.
 }
 
 private impl Walker
@@ -330,13 +331,14 @@ private impl Walker
     // Reads and verifies the page at `.offset`, or returns false at the end of the file.
     mtd next(header: *PageHeader)->bool fail
     {
-        if .offset >= .source.size()
+        let end = Math.min(.source.size(), .readLimit)
+        if .offset >= end
         {
             return false
         }
 
         try .source.seek(.offset)
-        let remaining = .source.remaining()
+        let remaining = end - .offset
         let head      = try .source.peek(Math.min(PageHeaderSize + MaxSegments, remaining))
         deref header = try readPageHeader(head, 0)
         let total = header.totalBytes()
@@ -488,6 +490,118 @@ private func countFlacHeaders(walker: *Walker, serial: u32)->u32 fail
     fail InvalidFormatError{"Ogg FLAC stream ends before its last metadata block"}
 }
 
+// Checks that header pages in one logical stream carry consecutive packets.
+private struct HeaderPageOrder
+{
+    pageSequence: u32
+    hasSequence:  bool
+    continued:    bool
+}
+
+private impl HeaderPageOrder
+{
+    mtd accept(header: *const PageHeader) fail
+    {
+        if .hasSequence
+        {
+            let expectedSequence = .pageSequence == Swag.U32.Max ? 0 : .pageSequence + 1
+            if header.sequence != expectedSequence
+            {
+                fail InvalidFormatError{"Ogg header page sequence has a gap"}
+            }
+
+            if ((header.flags & ContinuedPacket) != 0) != .continued
+            {
+                fail InvalidFormatError{"Ogg header continued-packet flag disagrees with the preceding page lacing"}
+            }
+        }
+        else if header.sequence != 0 or (header.flags & ContinuedPacket) != 0
+        {
+            fail InvalidFormatError{"Ogg first header page has an invalid sequence or continuation flag"}
+        }
+
+        .pageSequence = header.sequence
+        .hasSequence  = true
+        .continued    = header.segments != 0 and header.lacing[header.segments - 1] == 255
+    }
+}
+
+// Reads the second packet in the same logical stream that playback identifies as sound.
+// Both Vorbis and Opus carry their comments in that packet, before any sound data.
+func readTags(path: string, withPicture: bool)->SoundTags fail
+{
+    // Multiplexed pages also use this budget. Leave room for page headers and identification.
+    var walker: Walker
+    walker.source    = try ByteSource.openFile(path, .ReadWrite | .Delete)
+    walker.readLimit = 2 * TagSizeLimit
+    let info = try findStream(ref walker)
+    if info.kind != .Vorbis and info.kind != .Opus
+    {
+        return SoundTags{}
+    }
+
+    var order:  HeaderPageOrder
+    var identificationDone = false
+    var packet: Array!{u8}
+    var header: PageHeader
+    while try walker.nextStreamPage(info.serial, ref header)
+    {
+        try order.accept(ref header)
+        let body   = walker.body(ref header)
+        var offset = 0_u64
+        for index in header.segments
+        {
+            let size = cast(u64, header.lacing[index])
+            if identificationDone
+            {
+                if size > TagSizeLimit - packet.count
+                {
+                    return SoundTags{}
+                }
+
+                packet.add(body[offset until offset + size])
+                if size < 255
+                {
+                    return readCommentPacket(packet.toSlice(), info.kind, withPicture)
+                }
+            }
+            else
+            {
+                identificationDone = size < 255
+            }
+
+            offset += size
+        }
+
+        if header.flags & LastPage
+        {
+            break
+        }
+
+        walker.offset += header.totalBytes()
+    }
+
+    return SoundTags{}
+}
+
+private func readCommentPacket(packet: [..] const u8, kind: StreamKind, withPicture: bool)->SoundTags
+{
+    let prefix = kind == .Vorbis ? "\x03vorbis" : "OpusTags"
+    if packet.count < prefix.count or packet[until prefix.count] != cast([..] const u8, prefix)
+    {
+        return SoundTags{}
+    }
+
+    var tags:        SoundTags
+    let commentKind: VorbisCommentKind = kind == .Vorbis ? .Vorbis : .Opus
+    if not tags.decodeVorbisComment(packet[prefix.count to], commentKind, withPicture)
+    {
+        return SoundTags{}
+    }
+
+    return tags
+}
+
 // Advances past the pages holding the codec's header packets and returns where the sound starts.
 private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
 {
@@ -496,41 +610,15 @@ private func skipHeaders(walker: *Walker, info: *StreamInfo)->HeaderEnd fail
         info.headerPackets = try countFlacHeaders(walker, info.serial)
     }
 
-    var completed         = 0_u32
-    var sequence          = 0_u32
-    var hasSequence       = false
-    var expectedContinued = false
+    var completed = 0_u32
+    var order:  HeaderPageOrder
     var header: PageHeader
     while try walker.next(ref header)
     {
         let pageOffset = walker.offset
         if header.serial == info.serial
         {
-            if hasSequence
-            {
-                let expectedSequence = sequence == Swag.U32.Max ? 0 : sequence + 1
-                if header.sequence != expectedSequence
-                {
-                    fail InvalidFormatError{"Ogg header page sequence has a gap"}
-                }
-
-                if ((header.flags & ContinuedPacket) != 0) != expectedContinued
-                {
-                    fail InvalidFormatError{"Ogg header continued-packet flag disagrees with the preceding page lacing"}
-                }
-            }
-            else if header.sequence != 0 or (header.flags & ContinuedPacket) != 0
-            {
-                fail InvalidFormatError{"Ogg first header page has an invalid sequence or continuation flag"}
-            }
-
-            sequence          = header.sequence
-            hasSequence       = true
-            expectedContinued = false
-            if header.segments
-            {
-                expectedContinued = header.lacing[header.segments - 1] == 255
-            }
+            try order.accept(ref header)
 
             var completedOnPage = 0_u32
             for index in header.segments

@@ -34,6 +34,8 @@ struct ViewerInformation
     settings:            String
     loadedSettings:      String
     loadedPath:          String
+    digest:              ViewerFileDigest
+    selectedFileFacts:   ViewerFileFacts
     picture:             Texture
     refreshing:          bool
     includeAction:       bool
@@ -79,8 +81,9 @@ impl ViewerInformation
         }
         else
         {
-            .hasSubject = false
-            .entry      = {}
+            .hasSubject        = false
+            .entry             = {}
+            .selectedFileFacts = {}
             .stop()
         }
 
@@ -125,6 +128,12 @@ impl ViewerInformation
     private mtd select(selection: *const ExplorerEntry, localFile = true)
     {
         var subject = deref selection
+        if not localFile or selection.directory or not .hasSubject or
+           not Path.equals(selection.path, .entry.path)
+        {
+            .selectedFileFacts = {}
+        }
+
         if localFile and not selection.directory and not selection.path.isEmpty()
         {
             catch
@@ -142,6 +151,7 @@ impl ViewerInformation
                     subject = {name: selection.name, path: selection.path}
                 }
 
+                .selectedFileFacts    = ViewerFileFacts.fromMetadata(ref info)
                 subject.size          = info.size
                 subject.creationStamp = created
                 subject.modifiedStamp = modified
@@ -350,6 +360,11 @@ impl ViewerInformation
     mtd stop()
     {
         .preview.task.cancel()
+        if .digest.load.started
+        {
+            .forgetDigest()
+        }
+
         .needsRetirement = .viewer != null
         .request()
     }
@@ -783,6 +798,7 @@ impl ViewerInformation
         }
 
         addSheetReading(sheet, strings.explore_Modified, entry.modified, mono: true)
+        .describeDigest(sheet)
     }
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
@@ -887,6 +903,11 @@ impl IWnd for ViewerInformation
 {
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .finishDigest(evt)
+        {
+            return
+        }
+
         if .preview.claim(evt)
         {
             .preview.wait()

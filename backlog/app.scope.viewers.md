@@ -99,9 +99,12 @@ are separate product capabilities.
 - Evidence: the information sheet shows how the active viewer was offered. For a directly opened
   file, classification on the worker also captures the size and available timestamps. The sheet
   keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
-  length. Exact presentation, Explorer metadata and cancellable hashes still need a shared contract.
-- Next: extend the existing information surface with host-owned facts, optional viewer
-  properties and warnings, cancellable hashing and links to the described content.
+  length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
+  regular file. It checks the opened revision before publishing the digest. Copy File Properties
+  copies the exact byte size and available UTC timestamps for the opened file or the filesystem
+  item selected in Explorer's information sheet.
+- Next: make individual facts selectable in the sheet and link optional viewer properties and
+  warnings to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.
@@ -257,7 +260,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
   lists byte offsets and short excerpts beginning at visible matches. It verifies the source
   revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes.
+  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
+  each side from its source line. The context reports clipping and does not outlive the file revision.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
 - Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.

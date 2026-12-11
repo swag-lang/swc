@@ -168,6 +168,7 @@ impl ViewerWindow
         // another document is requested instead of letting it scan the old file while the new one
         // is being classified.
         .forgetSearch()
+        .information.forgetDigest()
         .searchBox.setText("", notify: false)
         .refreshSearchReadout()
         .stopSlide()
@@ -426,6 +427,7 @@ impl ViewerWindow
         .pendingViewerChoice     = Swag.U32.Max
         .preserveViewerBarOnOpen = false
         .forgetSearch()
+        .information.forgetDigest()
         let retired = .destroyInstances()
         if not retired or (.choiceLoad.started and not .choiceLoad.isDone())
         {

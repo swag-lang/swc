@@ -115,9 +115,10 @@ struct HtmlRule
 // What the surroundings answer when a media query asks.
 struct HtmlMediaState
 {
-    viewportWidth:  f32
-    viewportHeight: f32
-    darkScheme:     bool
+    viewportWidth:   f32
+    viewportHeight:  f32
+    darkScheme:      bool
+    initialFontSize: f32 = 16
 }
 
 // A query can be nested under another @media rule or a stylesheet's media attribute.
@@ -746,6 +747,10 @@ impl HtmlStyleSheet
         let value = String.from(Latin1.trim(colon == Swag.U64.Max ? "" : feature[colon + 1 to])).toLower()
 
         var context: HtmlLengthContext
+
+        // Media queries use the initial font size, independent of the declarations they select.
+        context.fontSize       = state.initialFontSize
+        context.rootFontSize   = state.initialFontSize
         context.viewportWidth  = state.viewportWidth
         context.viewportHeight = state.viewportHeight
 

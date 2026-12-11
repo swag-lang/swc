@@ -75,6 +75,7 @@ impl Document
         case .Zip:
             reportZipArchive(ref .image, ref .report)
             reportXpsPackage(fileName, .image.fileSize, ref .report, ref .previews)
+            reportVsdxPackage(fileName, .image.fileSize, ref .report)
         case .Riff:       reportRiffContainer(ref .image, ref .report)
         case .Midi:       reportMidiFile(ref .image, ref .report)
         case .Font:       reportSfntFont(ref .image, ref .report)

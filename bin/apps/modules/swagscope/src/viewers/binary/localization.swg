@@ -198,6 +198,15 @@ struct Texts
     xps_OmittedPreview:        string = "This page uses drawing operations or resources outside the preview subset."
     xps_PreviewLimit:          string = "Previews are limited to the first % pages."
 
+    visio_Pages:            string = "Drawing pages"
+    visio_PageNumber:       string = "Page %"
+    visio_ShapeLabel:       string = "Shape label"
+    visio_OmittedShapes:    string = "Shapes omitted from rendering"
+    visio_OmittedResources: string = "Page relationships omitted"
+    visio_InvalidPackage:   string = "The VSDX package is damaged or uses unsupported markup."
+    visio_InvalidPage:      string = "The page part is unavailable."
+    visio_InspectionLimit:  string = "Drawing inspection reached its size or structure limit."
+
     rep_Empty:       string = "empty file"                                       // Summary of a file with no bytes.
 
     pe_DosHeader:      string = "DOS header"                                             // Group of the leading DOS header.

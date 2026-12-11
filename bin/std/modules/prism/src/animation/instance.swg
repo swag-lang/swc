@@ -99,6 +99,11 @@ impl AnimationInstance
     // Poses the instance from its players and writes the result into `world`.
     mtd evaluate(world: *RenderWorld)
     {
+        if not .rig
+        {
+            return
+        }
+
         .pose()
         .write(world)
     }

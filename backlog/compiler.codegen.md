@@ -314,6 +314,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   full-band IDCT prototype folded eleven constant loads into RIP-relative `vpdpwssd`
   operands in ELF and PE. It uses 300 instructions versus 322 for the existing AVX2 body,
   and 256 block outputs match. Normalized CPU timing changes direction across pinned cores.
+- Evidence: the SILK LPC synthesis experiment replaces two multiply-add and addition pairs
+  with VNNI accumulation. Dispatching once per frame preserves the masked decoder's kernel
+  instruction and stack counts, at a cost of 3,970 cloned code bytes. Seven PCM outputs match
+  with the feature enabled and masked. The paired decoder CPU timings overlap the controls.
 - Next: measure a dispatch with less caller pressure on a real workload. Compare the packed
   pair, SAD and constant-memory forms before selecting the default path.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline

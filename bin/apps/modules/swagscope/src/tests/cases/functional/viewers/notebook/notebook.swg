@@ -101,8 +101,28 @@ using Core, Gui, Viewers
 {
     let document = expect Notebook.parseNotebook("{\"cells\":[{\"cell_type\":\"code\",\"execution_count\":null,\"source\":[],\"outputs\":[{\"output_type\":\"display_data\",\"data\":{\"text/plain\":\"single result\"}}]}],\"nbformat\":4}")
     Swag.require(Notebook.joinLines(document.cells[0].outputs[0].data.textPlain).toString() == "single result")
+    let rendered = Notebook.renderMarkdown(ref document)
     Swag.require(document.cells[0].executionCount == "null" and
-                 Utf8.contains(Notebook.renderMarkdown(ref document).toString(), "## Code cell 1 · In [ ]"))
+                 Utf8.contains(rendered, "## Code cell 1 · In [ ]") and
+                 not Utf8.contains(rendered, "Rich output omitted"))
+}
+
+#test
+{
+    const Input = #raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+            {"output_type":"execute_result","data":{"text\u002fplain":"16512"}},
+            {"output_type":"display_data","data":{"text/plain":[]}},
+            {"output_type":"display_data","data":{}},
+            {"output_type":"display_data","data":{"application/vnd.example+json":{"text/plain":"nested","execution_count":1.25}}}
+        ]}],"nbformat":4}"""
+    let document = expect Notebook.parseNotebook(Input)
+    let reading  = Notebook.renderMarkdown(ref document)
+    let rendered = reading.toString()
+    let notice   = Utf8.indexOf(rendered, "Rich output omitted")
+    Swag.require(Utf8.contains(rendered, "16512") and not Utf8.contains(rendered, "nested"))
+    Swag.require(notice < rendered.count and
+                 not Utf8.contains(rendered[notice + 1 to], "Rich output omitted"))
 }
 
 #test

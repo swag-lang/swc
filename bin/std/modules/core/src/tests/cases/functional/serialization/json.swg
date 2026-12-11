@@ -131,6 +131,21 @@ func assertJsonPayload(value: JsonPayload)->bool
 
 #test
 {
+    const Input = #raw """{"text\u002fplain":"16512","nested":{"other":true}}"""
+    var reader: Serialization.Read.Json
+    expect reader.startRead(Input)
+    Swag.require(not reader.objectHasOnlyProperties(["text/plain", "nested"]))
+
+    discard expect reader.beginStruct(null, null)
+    Swag.require(reader.objectHasOnlyProperties(["text/plain", "nested", "unused"]))
+    Swag.require(not reader.objectHasOnlyProperties(["text/plain"]))
+    Swag.require(not reader.objectHasOnlyProperties(["TEXT/PLAIN", "nested"]))
+    expect reader.endStruct()
+    expect reader.endRoot()
+}
+
+#test
+{
     let payload = makeJsonPayload()
 
     var encoder: Serialization.Encoder!{Serialization.Write.Json}

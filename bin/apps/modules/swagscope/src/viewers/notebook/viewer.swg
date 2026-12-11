@@ -5,6 +5,7 @@ using Core, Gui
 
 private const FileLimit     = 16 * 1024 * 1024_u64
 private const CellTextLimit = 64 * 1024_u64
+private alias NotebookDecoder = Serialization.Decoder!{Serialization.Read.Json}
 
 // The supported, inert subset of a Jupyter notebook. Unknown JSON properties, including widget
 // state and executable metadata, are skipped by the strict JSON reader.
@@ -12,6 +13,24 @@ struct MimeData
 {
     #[Serialization.Key("text/plain")]
     textPlain: Array!{String}
+    #[Serialization.NoSerialize]
+    hasOmittedRepresentation: bool
+}
+
+impl Serialization.ISerialize for MimeData
+{
+    mtd impl read(_: Serialization.IDecoder)->bool fail                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool fail                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool fail        => false
+    mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool fail => false
+
+    mtd impl postRead(_: maybe *void, decoder: Serialization.IDecoder) fail
+    {
+        if decoder is NotebookDecoder as json
+        {
+            .hasOmittedRepresentation = not json.serializer.objectHasOnlyProperties(["text/plain"])
+        }
+    }
 }
 
 struct StoredOutput
@@ -87,6 +106,13 @@ private func quotedEnd(source: string, start: u64)->u64
     return Swag.U64.Max
 }
 
+private func decodeJsonKey(token: string)->String fail
+{
+    var reader: Serialization.Read.Json
+    try reader.startRead(token)
+    return try reader.readNative!{String}()
+}
+
 // Normalizes scalar cell sources and scalar text/plain MIME values to the array form used by the
 // document model. Execution counts become strings so both the usual integer and JSON null remain
 // distinguishable in the reader. This lexical transformation leaves all other validation to the
@@ -110,8 +136,12 @@ private func normalizeSources(source: string)->String
             break
         }
 
-        let field = source[at until end + 1]
-        if field != "\"source\"" and field != "\"text/plain\"" and field != "\"execution_count\""
+        var field        = source[at + 1 until end]
+        let escapedField = field.count <= "execution_count".count * 6 and Utf8.contains(field, '\\'_rune)
+        if not escapedField and
+           field != "source" and
+           field != "text/plain" and
+           field != "execution_count"
         {
             at = end + 1
             continue
@@ -133,6 +163,20 @@ private func normalizeSources(source: string)->String
             continue
         }
 
+        var decodedField: String
+        if escapedField
+        {
+            // JSON can spell the same field name with escapes. Leave invalid keys to the decoder.
+            decodedField = catch decodeJsonKey(source[at until end + 1]) orelse String{}
+
+            field = decodedField.toString()
+            if field != "source" and field != "text/plain" and field != "execution_count"
+            {
+                at = end + 1
+                continue
+            }
+        }
+
         var value = colon + 1
         while value < source.count and
               (source[value] == ' ' or
@@ -149,7 +193,7 @@ private func normalizeSources(source: string)->String
             continue
         }
 
-        if field == "\"execution_count\""
+        if field == "execution_count"
         {
             var valueEnd = value
             if source[value] == 'n' and source[value until Math.min(value + 4, source.count)] == "null"
@@ -174,6 +218,12 @@ private func normalizeSources(source: string)->String
                     at = end + 1
                     continue
                 }
+            }
+
+            if valueEnd < source.count and not Utf8.contains(" \t\r\n,}", source[valueEnd])
+            {
+                at = end + 1
+                continue
             }
 
             result      += source[copiedUntil until value]
@@ -217,9 +267,12 @@ func parseNotebook(source: string)->Document fail
         fail UnsupportedFormatError{"Notebook is too large to open"}
     }
 
-    var decoder: Serialization.Decoder!{Serialization.Read.Json}
+    var decoder: NotebookDecoder
     let normalized = normalizeSources(source)
-    return deref try decoder.readAll!{Document}(cast([..] const u8, normalized))
+    let decoded    = try decoder.readAll!{Document}(cast([..] const u8, normalized))
+    var result     = #move deref decoded
+    Memory.delete(decoded)
+    return result
 }
 
 private func joinLines(lines: Array!{String})->String
@@ -383,9 +436,10 @@ func renderMarkdown(document: *const Document)->String
                     result += Format.toString("**% · %**\n\n%\n\n", labels.ui_Error, output.errorName, fenced(error.toString()))
                 }
 
-                if output.outputType == "display_data" or
-                   output.outputType == "execute_result" or
-                   (not plain.count and
+                let mimeOutput = output.outputType == "display_data" or output.outputType == "execute_result"
+                if output.data.hasOmittedRepresentation or
+                   (not mimeOutput and
+                    not plain.count and
                     not trace.count and
                     not output.errorName.count and
                     not output.errorValue.count)

@@ -243,6 +243,26 @@ public impl Json
     // Returns true because JSON is textual.
     mtd isTextual()->bool => true
 
+    // Checks that every property of the current object is named in `names`.
+    //
+    // Matches decoded names case-sensitively without moving the read position. An empty object
+    // returns true. Returns false outside an open object, including while reading an array.
+    mtd const objectHasOnlyProperties(names: [..] const string)->bool
+    {
+        if not .containerDepth or .containerKinds[.containerDepth - 1] != 1
+        {
+            return false
+        }
+
+        let properties = ref .objects.backPtr().properties
+        for key, _ in deref properties where not Slice.contains(names, key)
+        {
+            return false
+        }
+
+        return true
+    }
+
     internal mtd getError(message: string)->SyntaxError
     {
         var result: #returntype

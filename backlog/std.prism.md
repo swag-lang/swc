@@ -345,6 +345,15 @@ modern engine that the first slice must not prevent; they are not part of that s
   times without it), and the rest is the image-based lighting and the depth prepass. Sponza moved
   within the noise (283 against 266 ms in the quieter run). On a GPU anisotropy is close to
   free; the numbers are recorded to compare later changes, not to tune for llvmpipe.
+- Progress: direct and image-based light take three terms beyond the Sample Viewer: specular
+  antialiasing widens roughness by the screen-space variance of the normal (Tokuyoshi and
+  Kaplanyan 2021) for the base and clearcoat lobes, direct GGX light is compensated for
+  multiple scattering with the directional albedo of the split-sum table (Fdez-Aguera 2019, as
+  the environment already is), and specular occlusion follows Lagarde's approximation from the
+  ambient occlusion. A stage that defines `PRISM_AMBIENT_OCCLUSION` and
+  `ambientOcclusion(Surface)` hands in a bent normal and visibility (the hook for a later GTAO
+  pass); without it the material's occlusion texture is the visibility and the normal the bent
+  normal.
 - Next: add AgX as a tone mapper option. Resolve the scene color with tone-mapped weights (or a
   custom resolve) so bright edges do not alias, which a box resolve of HDR values does. Extract
   the sun of an HDR environment into a directional light instead of clamping radiance beyond the
@@ -384,8 +393,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   `DragonAttenuation`, `SheenChair`, `ClearCoatCarPaint`, `IridescenceLamp`,
   `DiffuseTransmissionPlant`, `EmissiveStrengthTest`, `MultiUVTest` and `TextureSettingsTest`
   show each effect. An OpenGL test checks a texture transform and a second coordinate set.
-- Next: punctual lights through the same `shadeLight` (std.prism.022 owns the light loop);
-  `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
+- Progress: punctual, sun and area lights go through the same `shadeLight` with every layer.
+  For area lights the base and clearcoat specular lobes are LTC integrals, diffuse the cosine
+  integral of the shape; sheen, transmission, diffuse transmission and iridescence use the
+  direction toward the light's center with its integrated irradiance, and anisotropic lobes the
+  isotropic LTC of the geometric mean roughness. These approximations are documented in
+  `material.glsl` (std.prism.022).
+- Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone; bloom for emissive strengths above the display range.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.
 - Related: std.prism.013, std.prism.019, std.prism.021, std.prism.028
@@ -438,9 +452,54 @@ modern engine that the first slice must not prevent; they are not part of that s
   by depth-only passes clipped to its tiles. `tests/cases/integration/lights.swg` checks the depth
   pass and comparison sampler, the point light falloff against KHR_lights_punctual, and a shadowed
   against an unshadowed pixel under a sun, on lavapipe with the validation layer.
-- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build
-  the clusters in a compute pass with the CPU build as its reference, keep one light buffer per
-  frame in flight, blend cascades, cache static shadow views, and put the bias in the shader key.
+- Decision: lights have sizes. `Prism.Light` adds tube, rect and disk kinds and a `radius`
+  (sphere point and spot lights, tubes, disks), `length`, `width`, `height`, `twoSided` and the
+  sun's `angularDiameter`; `KHR_lights_punctual` still imports size-less lights unchanged.
+  Intensity keeps the glTF units where glTF has them (lux for the sun, candela for point and spot
+  lights) and extends them coherently: tubes in candela averaged over all directions (power
+  4 pi I, as a point light), rect and disk lights in nits (power pi L A per lit side).
+  `Light.power`, `setPower` and `luminance` convert. Sized lights are shaded with the Linearly Transformed Cosines of Heitz et al. (2016):
+  rect polygons and disk ellipses exactly up to the fit, a sphere as its silhouette disk, a tube
+  as a billboard rect facing the point, clipped at the horizon through the equivalent sphere of
+  their vector form factor; the sun through a representative point on its cone with an
+  energy-conserving widening of the lobe. Python comparisons against brute-force GGX over the
+  sphere gave a median error of 4% for the silhouette LTC against 25% for Karis's representative
+  point, 8% against 30% for tubes, 1.6% for the sun; the LTC path also gives soft-edged
+  highlights and the right one-sided falloff, so the sphere and tube go through it too. The
+  fit is this repository's own (`tools/prism-ltc.py`, four parameters per entry, which keeps
+  grazing views within a few percent where the paper's three-parameter isotropic fit strays by
+  20%), committed with its provenance under `src/lighting/tables/`, uploaded as a 64 by 64
+  Rgba32Float texture read with `texelFetch` and a manual bilinear blend (half floats underflow
+  the smooth entries, and float textures need not filter). Magnitude and Fresnel come from the
+  split-sum BRDF table the environment already has.
+- Decision: the GPU light record grows to six texels (two for the shape axes and half extents,
+  and a two-sided bit in the kind word), the shadow view record to seven (the depth-to-distance
+  coefficients); still one storage buffer. The cluster bound of a light is the sphere it reaches
+  from its peak intensity plus its extent, and a one-sided rect or disk also drops the clusters
+  behind its plane. Spot cone bounds stay for size-less spots only.
+- Decision: soft shadows are percentage-closer soft shadows (Fernando 2005) in the existing
+  atlas: a 16-tap Vogel disk blocker search, then a 16-tap PCF whose radius follows the
+  penumbra the light's size gives (`ShadowSettings.softShadows`, `maxPenumbra`), rotated per
+  pixel by interleaved gradient noise. Every local light but a spot gets six cube views, rect,
+  disk and tube included; size-less lights keep the fixed `filterRadius` PCF.
+- Progress: functional tests check the units and conversions, the shape axes and GPU words, the
+  cluster bounds of sized and one-sided lights against the points they reach, the LTC table
+  against brute-force GGX over rectangles (within 10% in five configurations from normal to
+  grazing), the polygon, ellipse and sphere form factors against brute-force cosine integrals,
+  the depth-to-distance round trip and the penumbra sizes. On lavapipe with the validation layer
+  (`tests/cases/integration/lights.swg`), a rect and a disk light over the white rough ground
+  match the brute-force integral of the Sample Viewer's BRDF over their surface within 1%, a
+  one-sided rect facing away leaves it black and a two-sided one lights it alike, a sphere light
+  gives exactly the point light at its center, and a 2 m tube its line within 8%. The penumbra
+  of a sun of 8 degrees measures 0.19 m from 10% to 90% against 0.20 m by geometry, and that of a
+  sphere light of 30 cm through its cube views 0.16 m against 0.21 m (16 taps narrow it); point
+  sources stay within a pixel.
+- Next: run the lighting-tier and Sponza-with-sun scenes on Vulkan, then build the clusters in
+  a compute pass with the CPU build as its reference, keep one light buffer per frame in flight,
+  blend cascades, cache static shadow views, and put the bias in the shader key. Import IES
+  profiles as a 1D angular texture per light; skip the cube faces behind a one-sided light;
+  replace the isotropic lobe of anisotropic surfaces under area lights with an anisotropic LTC;
+  add textured rect lights (prefiltered emission image) for screens and windows.
 - Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
   without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
   within frame budget with the clusters built on the GPU.

@@ -20,7 +20,7 @@ private struct DrawUniforms
     normalMatrix: Matrix4x4
     baseColor:    Vector4
     emissive:     Vector4
-    surface:      Vector4     // Metallic, roughness.
+    surface:      Vector4     // Metallic, roughness, normal scale, occlusion strength.
 }
 
 // One vertex as the forward pipeline reads it.
@@ -29,6 +29,7 @@ private struct Vertex
     position: Vector3
     normal:   Vector3
     texCoord: Vector2
+    tangent:  Vector4     // Zero when the primitive has no texture coordinates.
 }
 
 // GPU copy of one scene primitive.
@@ -45,18 +46,21 @@ private struct GpuPrimitive
 // The renderer borrows the device, which must outlive it. [[Prism.Renderer.upload]] copies a
 // scene's geometry and images to the GPU; [[Prism.Renderer.render]] then draws that scene from a
 // camera into a target as many times as needed. Shading follows the glTF metallic-roughness model
-// with one directional light that follows the camera and a sky and ground ambient term. Targets
-// receive tone-mapped, sRGB-encoded colors.
+// with one directional light that follows the camera and a sky and ground ambient term. Every
+// material texture is applied: base color, metallic-roughness, tangent-space normal, ambient
+// occlusion and emissive. Targets receive tone-mapped, sRGB-encoded colors.
 #[Swag.NoCopy]
 struct Renderer
 {
     device:        IDevice
     singleSided:   PipelineHandle
     doubleSided:   PipelineHandle
-    whiteTexture:  TextureHandle
+    whiteTexture:  TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
+    flatTexture:   TextureHandle             // Stands for a missing normal texture.
     primitives:    Array!{GpuPrimitive}
     meshFirst:     Array!{u32}               // First primitive of each mesh in `primitives`.
-    textures:      Array!{TextureHandle}     // GPU copy of each scene image.
+    colorTextures: Array!{TextureHandle}     // sRGB copy of each scene image a material reads as a color.
+    dataTextures:  Array!{TextureHandle}     // Linear copy of each scene image a material reads as data.
     commands:      CommandList
 }
 
@@ -65,17 +69,25 @@ impl Renderer
     private const VertexShader   = #include("shaders/forward.vert")
     private const FragmentShader = #include("shaders/forward.frag")
 
+    // Texture units of the forward pipeline, in the order of its samplers.
+    private const BaseColorUnit         = 0_u32
+    private const MetallicRoughnessUnit = 1_u32
+    private const NormalUnit            = 2_u32
+    private const OcclusionUnit         = 3_u32
+    private const EmissiveUnit          = 4_u32
+
     // Creates a renderer and compiles its pipelines on `device`.
     func create(device: IDevice)->Renderer fail
     {
         var result = Renderer{device: device}
 
-        let attributes: [3] VertexAttribute = [
+        let attributes: [4] VertexAttribute = [
             {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
             {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
-            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))}]
+            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
+            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
         let blocks:   [2] string = ["Frame", "Draw"]
-        let samplers: [1] string = ["baseColorMap"]
+        let samplers: [5] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"]
         var desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
                                 attributes: attributes,
                                 uniformBlocks: blocks,
@@ -84,8 +96,11 @@ impl Renderer
         desc.cullMode      = .None
         result.doubleSided = try device.createPipeline(desc)
 
+        // White leaves every factor as is, and the flat normal leaves the surface normal unchanged.
         let white: [4] u8 = [255, 255, 255, 255]
-        result.whiteTexture = try device.createTexture({width: 1, height: 1, mipmaps: false}, white)
+        let flat:  [4] u8 = [128, 128, 255, 255]
+        result.whiteTexture = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+        result.flatTexture  = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, flat)
         return result
     }
 
@@ -95,6 +110,7 @@ impl Renderer
         .device.destroyPipeline(.singleSided)
         .device.destroyPipeline(.doubleSided)
         .device.destroyTexture(.whiteTexture)
+        .device.destroyTexture(.flatTexture)
     }
 
     // Releases the GPU copy of the uploaded scene.
@@ -106,31 +122,72 @@ impl Renderer
             .device.destroyBuffer(primitive.indices)
         }
 
-        for texture in .textures
+        for texture in .colorTextures
+        {
+            .device.destroyTexture(texture)
+        }
+
+        for texture in .dataTextures
         {
             .device.destroyTexture(texture)
         }
 
         .primitives.clear()
         .meshFirst.clear()
-        .textures.clear()
+        .colorTextures.clear()
+        .dataTextures.clear()
     }
 
     // Copies the geometry and images of `scene` to the GPU, replacing the previous scene.
     //
-    // Missing normals are computed from the faces. The scene is not retained: pass the same scene
-    // to [[Prism.Renderer.render]].
+    // Missing normals are computed from the faces, and missing tangents from the faces and texture
+    // coordinates. Only the images that materials use are copied. The scene is not retained: pass
+    // the same scene to [[Prism.Renderer.render]].
     mtd upload(scene: *const Scene) fail
     {
         .release()
         defer #fail .release()
 
-        for image in scene.images
+        // An image holds sRGB values where a material reads it as a color, linear data elsewhere.
+        // One read both ways gets two textures.
+        func mark(uses: *Array!{bool}, image: u32)
+        {
+            if image < uses.count
+            {
+                uses[image] = true
+            }
+        }
+
+        var colorUse: Array!{bool}
+        var dataUse:  Array!{bool}
+        colorUse.resize(scene.images.count)
+        dataUse.resize(scene.images.count)
+        for material in scene.materials
+        {
+            mark(ref colorUse, material.baseColorTexture)
+            mark(ref colorUse, material.emissiveTexture)
+            mark(ref dataUse, material.metallicRoughnessTexture)
+            mark(ref dataUse, material.normalTexture)
+            mark(ref dataUse, material.occlusionTexture)
+        }
+
+        .colorTextures.resize(scene.images.count)
+        .dataTextures.resize(scene.images.count)
+        for image, index in scene.images where colorUse[index] or dataUse[index]
         {
             var pixels = image.convertedTo(.RGBA8)
             pixels.flip()
-            let desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
-            .textures.add(try .device.createTexture(desc, pixels.pixels.toSlice()))
+            var desc = TextureDesc{width: cast(u32, pixels.width), height: cast(u32, pixels.height)}
+            if colorUse[index]
+            {
+                .colorTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+            }
+
+            if dataUse[index]
+            {
+                desc.format          = .Rgba8
+                .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
+            }
         }
 
         for mesh in scene.meshes
@@ -191,24 +248,26 @@ impl Renderer
                     material = scene.materials[primitive.material]
                 }
 
+                // Without a normal texture the scale is zero, so the flat normal is exact.
+                let normalTexture = .texture(.dataTextures, material.normalTexture, .flatTexture)
+                let normalScale   = normalTexture.id != .flatTexture.id ? material.normalScale : 0
+
                 var draw: DrawUniforms
                 draw.model        = model
                 draw.normalMatrix = model.inverted().transposed()
                 draw.baseColor    = material.baseColor
                 draw.emissive     = {material.emissive.x, material.emissive.y, material.emissive.z, 0}
-                draw.surface      = {material.metallic, material.roughness, 0, 0}
-
-                var texture = .whiteTexture
-                if material.baseColorTexture != NoTexture
-                {
-                    texture = .textures[material.baseColorTexture]
-                }
+                draw.surface      = {material.metallic, material.roughness, normalScale, material.occlusionStrength}
 
                 .commands.setPipeline(material.doubleSided ? .doubleSided : .singleSided)
                 .commands.setVertexBuffer(0, primitive.vertices, cast(u32, #sizeof(Vertex)))
                 .commands.setIndexBuffer(primitive.indices, .U32)
                 .commands.setUniforms(1, draw)
-                .commands.setTexture(0, texture)
+                .commands.setTexture(BaseColorUnit, .texture(.colorTextures, material.baseColorTexture, .whiteTexture))
+                .commands.setTexture(MetallicRoughnessUnit, .texture(.dataTextures, material.metallicRoughnessTexture, .whiteTexture))
+                .commands.setTexture(NormalUnit, normalTexture)
+                .commands.setTexture(OcclusionUnit, .texture(.dataTextures, material.occlusionTexture, .whiteTexture))
+                .commands.setTexture(EmissiveUnit, .texture(.colorTextures, material.emissiveTexture, .whiteTexture))
                 .commands.drawIndexed(primitive.indexCount)
             }
         }
@@ -216,13 +275,25 @@ impl Renderer
         .commands.endPass()
         try .device.submit(ref .commands)
     }
+
+    // Returns the uploaded copy in `textures` of `image`, or `fallback` when there is none.
+    private mtd const texture(textures: Array!{TextureHandle}, image: u32, fallback: TextureHandle)->TextureHandle
+    {
+        if image < textures.count and textures[image].isValid()
+        {
+            return textures[image]
+        }
+
+        return fallback
+    }
 }
 
-// Interleaves the attributes of `primitive`, computing face normals when it has none.
+// Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
+    let count = primitive.positions.count
     var result: #returntype
-    result.resize(primitive.positions.count)
+    result.resize(count)
     for ref vertex, index in result
     {
         vertex.position = primitive.positions[index]
@@ -235,30 +306,101 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         {
             vertex.texCoord = primitive.texCoords[index]
         }
+
+        if index < primitive.tangents.count
+        {
+            vertex.tangent = primitive.tangents[index]
+        }
     }
 
-    if primitive.normals.count == primitive.positions.count
+    if primitive.normals.count != count
     {
-        return result
+        computeNormals(ref result, primitive.indices)
     }
 
-    // Each vertex takes the area-weighted sum of the faces around it.
-    for triangle in primitive.indices.count / 3
+    if primitive.tangents.count != count and primitive.texCoords.count == count
     {
-        let a      = primitive.indices[triangle * 3]
-        let b      = primitive.indices[triangle * 3 + 1]
-        let c      = primitive.indices[triangle * 3 + 2]
-        let normal = (result[b].position - result[a].position).cross(result[c].position - result[a].position)
-        result[a].normal += normal
-        result[b].normal += normal
-        result[c].normal += normal
+        computeTangents(ref result, primitive.indices)
     }
 
-    for ref vertex in result
+    return result
+}
+
+// Gives each vertex the area-weighted sum of the face normals around it.
+private func computeNormals(vertices: *Array!{Vertex}, indices: Array!{u32})
+{
+    for triangle in indices.count / 3
+    {
+        let a      = indices[triangle * 3]
+        let b      = indices[triangle * 3 + 1]
+        let c      = indices[triangle * 3 + 2]
+        let normal = (vertices[b].position - vertices[a].position).cross(vertices[c].position - vertices[a].position)
+        vertices[a].normal += normal
+        vertices[b].normal += normal
+        vertices[c].normal += normal
+    }
+
+    for ref vertex in deref vertices
     {
         let length = vertex.normal.length()
         vertex.normal = length > 0 ? vertex.normal * (1 / length) : Vector3{0, 1, 0}
     }
+}
 
-    return result
+// Gives each vertex a tangent along increasing U, from the faces around it.
+//
+// glTF image rows run downward, so the bitangent follows decreasing V, as MikkTSpace gives for a
+// glTF export. A vertex whose faces have no usable texture mapping keeps a zero tangent, which
+// the shaders read as no tangent frame.
+private func computeTangents(vertices: *Array!{Vertex}, indices: Array!{u32})
+{
+    var tangents:   Array!{Vector3}
+    var bitangents: Array!{Vector3}
+    tangents.resize(vertices.count)
+    bitangents.resize(vertices.count)
+
+    for triangle in indices.count / 3
+    {
+        let a     = indices[triangle * 3]
+        let b     = indices[triangle * 3 + 1]
+        let c     = indices[triangle * 3 + 2]
+        let edge1 = vertices[b].position - vertices[a].position
+        let edge2 = vertices[c].position - vertices[a].position
+        let du1   = vertices[b].texCoord.x - vertices[a].texCoord.x
+        let du2   = vertices[c].texCoord.x - vertices[a].texCoord.x
+        let dv1   = vertices[a].texCoord.y - vertices[b].texCoord.y
+        let dv2   = vertices[a].texCoord.y - vertices[c].texCoord.y
+        let area  = du1 * dv2 - du2 * dv1     // Twice the signed area of the face in texture space.
+        if area == 0
+        {
+            continue
+        }
+
+        // Solve the edges for the position derivatives along U and V.
+        let inverse   = 1 / area
+        let tangent   = (edge1 * dv2 - edge2 * dv1) * inverse
+        let bitangent = (edge2 * du1 - edge1 * du2) * inverse
+        tangents[a]   += tangent
+        tangents[b]   += tangent
+        tangents[c]   += tangent
+        bitangents[a] += bitangent
+        bitangents[b] += bitangent
+        bitangents[c] += bitangent
+    }
+
+    for ref vertex, index in deref vertices
+    {
+        // Keep the part of the tangent across the normal, then orient the bitangent.
+        let normal  = vertex.normal
+        let tangent = tangents[index] - normal * normal.dot(tangents[index])
+        let length  = tangent.length()
+        if length <= 1e-12
+        {
+            continue
+        }
+
+        let unit = tangent * (1 / length)
+        let sign: f32 = normal.cross(unit).dot(bitangents[index]) < 0 ? -1 : 1
+        vertex.tangent = {unit.x, unit.y, unit.z, sign}
+    }
 }

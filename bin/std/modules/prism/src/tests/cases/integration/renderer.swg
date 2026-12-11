@@ -54,3 +54,59 @@ func redCube()->Prism.Scene
     Swag.require(image.pixelColor(1, 1).argb == Pixel.Argb.Black)
     gpu.destroyTarget(target)
 }
+
+// Draws `scene` from the front into a fresh renderer and returns the color at the image center.
+func frontColor(gpu: Prism.IDevice, scene: *const Prism.Scene)->Pixel.Color fail
+{
+    var renderer = try Prism.Renderer.create(gpu)
+    try renderer.upload(scene)
+
+    var camera: Prism.OrbitCamera
+    camera.fit(scene.bounds())
+
+    let target = try gpu.createTarget({width: 32, height: 32})
+    defer gpu.destroyTarget(target)
+    try renderer.render(scene, camera, target, 1, {0, 0, 0, 1})
+    let image = try gpu.readTarget(target)
+    return image.pixelColor(16, 16)
+}
+
+// Returns the summed channel distance between two colors.
+func distance(a, b: Pixel.Color)->s32
+{
+    return Math.abs(cast(s32, a.r) - b.r) + Math.abs(cast(s32, a.g) - b.g) + Math.abs(cast(s32, a.b) - b.b)
+}
+
+// Each material map of the fixture visibly changes the shaded quad, and tangents generated from
+// the texture coordinates shade it like the tangents stored in the file.
+#[Swag.TestTag("integration.renderer.opengl")]
+#test
+{
+    let device = expect Prism.OglDevice.open()
+    defer Prism.OglDevice.close(device)
+    let gpu: Prism.IDevice = device
+
+    var scene    = expect Prism.Scene.load(testDataPath("materialmaps.gltf"))
+    let mapped   = expect frontColor(gpu, ref scene)
+    let material = ref scene.materials[0]
+
+    // Removes one map, measures how far the center moves, then puts the map back.
+    func withoutMap(gpu: Prism.IDevice, scene: *Prism.Scene, map: *u32, mapped: Pixel.Color)->s32
+    {
+        let image = deref map
+        deref map = Prism.NoTexture
+        defer deref map = image
+        return distance(assume frontColor(gpu, scene), mapped)
+    }
+
+    Swag.require(withoutMap(gpu, ref scene, ref material.baseColorTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, ref material.metallicRoughnessTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, ref material.normalTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, ref material.occlusionTexture, mapped) > 24)
+    Swag.require(withoutMap(gpu, ref scene, ref material.emissiveTexture, mapped) > 24)
+
+    // The normal map also tilts along the bitangent, so a wrong bitangent sign would show.
+    scene.meshes[0].primitives[0].tangents.clear()
+    let generated = expect frontColor(gpu, ref scene)
+    Swag.require(distance(generated, mapped) <= 3)
+}

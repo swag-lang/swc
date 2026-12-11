@@ -36,6 +36,8 @@ struct Attributes
     position: u32 = Missing
     #[Serialization.Key("NORMAL")]
     normal: u32 = Missing
+    #[Serialization.Key("TANGENT")]
+    tangent: u32 = Missing
     #[Serialization.Key("TEXCOORD_0")]
     texCoord0: u32 = Missing
 }
@@ -91,18 +93,36 @@ struct TextureInfo
     texCoord: u32
 }
 
+struct NormalTextureInfo
+{
+    index:    u32 = Missing
+    texCoord: u32
+    scale:    f32 = 1
+}
+
+struct OcclusionTextureInfo
+{
+    index:    u32 = Missing
+    texCoord: u32
+    strength: f32 = 1
+}
+
 struct MetallicRoughness
 {
-    baseColorFactor:  Array!{f32}
-    baseColorTexture: TextureInfo
-    metallicFactor:   f32 = 1
-    roughnessFactor:  f32 = 1
+    baseColorFactor:          Array!{f32}
+    baseColorTexture:         TextureInfo
+    metallicFactor:           f32 = 1
+    roughnessFactor:          f32 = 1
+    metallicRoughnessTexture: TextureInfo
 }
 
 struct MaterialEntry
 {
     name:                 String
     pbrMetallicRoughness: MetallicRoughness
+    normalTexture:        NormalTextureInfo
+    occlusionTexture:     OcclusionTextureInfo
+    emissiveTexture:      TextureInfo
     emissiveFactor:       Array!{f32}
     doubleSided:          bool
 }

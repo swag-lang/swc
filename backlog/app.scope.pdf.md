@@ -16,15 +16,17 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   navigation working across a page it could only partly decode.
 - Related: std.gui.pdf.002
 
-### app.scope.pdf.003 — Keep PDF search reveals in history and expose inert link targets
+### app.scope.pdf.003 — Restore historical selections and expose inert PDF link targets
 
-- Evidence: `Panel.revealMatch` calls `revealTextMatch` directly. History captures page point
-  and zoom but lacks a text selection snapshot. The link click path accepts resolved local
-  destinations and gives no explanation for unresolved, URI or unsupported annotations.
-- Next: record successfully revealed matches in the same history as explicit page jumps and add
-  a passive way to inspect unresolved and nonlocal link targets.
-- Done when: Back/Forward restores page point, zoom and relevant selection after search and link
-  jumps, and invalid or blocked targets can be inspected without running actions.
+- Evidence: successful search jumps across pages join the same history as bookmarks, resolved
+  local links and typed page jumps. Back and Forward restore the page, point and zoom.
+  The snapshots lack text selections, and same-page search reveals do not create history entries.
+  The link click path accepts resolved local destinations and gives no explanation for unresolved,
+  URI or unsupported annotations. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf)
+- Next: capture relevant selections in PDF history and add passive inspection of unresolved and
+  nonlocal annotation targets.
+- Done when: returning through search and link history restores the selection saved at each
+  position, and invalid or blocked annotation targets can be inspected without running actions.
 
 ### app.scope.pdf.004 — PDF pages cannot be rotated or viewed with box and geometry overlays
 
@@ -86,3 +88,12 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
   bookmarks and search still address logical pages, and leaving presentation restores the
   preceding layout and reading position.
 - Related: std.gui.pdf.038, app.scope.viewers.003
+
+### app.scope.pdf.011 — Keep the reading position when choosing a PDF zoom preset
+
+- Evidence: in continuous reading on the published Pro Git PDF, selecting 150% from the zoom menu
+  while reading physical page 20 at 125% moved Scope to physical page 17. The PDF view retains the
+  old scroll coordinates for preset zoom. [Pro Git PDF](https://github.com/progit/progit2/releases/download/2.1.450/progit.pdf)
+- Next: use the current page and reading point to anchor zoom changes that have no pointer anchor.
+- Done when: changing the preset keeps the reader at the same place in continuous and single-page
+  layout, and pointer-centered zoom still follows the pointer.

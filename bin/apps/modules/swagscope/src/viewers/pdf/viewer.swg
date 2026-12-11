@@ -594,7 +594,17 @@ private impl Panel
         return complete
     }
 
-    mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool => .pdfView.revealTextMatch(PdfTextMatch{match.major, match.offset, match.length})
+    mtd revealMatch(match: Viewer.SearchMatch, _: string)->bool
+    {
+        let departure = .pdfView.readingPosition()
+        let revealed  = .pdfView.revealTextMatch(PdfTextMatch{match.major, match.offset, match.length})
+        if revealed and departure.isValid() and departure.pageIndex != match.major
+        {
+            .history.visit(departure)
+        }
+
+        return revealed
+    }
 
     // Says which pages carry text: every one, none, or how many are pictures without it, then how
     // many could not be read.

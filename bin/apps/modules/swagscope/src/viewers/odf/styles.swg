@@ -106,7 +106,7 @@ struct StyleCatalog
 
 impl StyleCatalog
 {
-    mtd read(source: string) fail
+    mtd read(source: string, automaticColors = false) fail
     {
         var scan = Package.Scanner.create(source)
         var token: Package.Token
@@ -170,7 +170,7 @@ impl StyleCatalog
                 {
                     if token.isElement("text-properties")
                     {
-                        current.properties.readText(ref token, ref .fonts)
+                        current.properties.readText(ref token, ref .fonts, automaticColors)
                     }
                     else if token.isElement("paragraph-properties")
                     {

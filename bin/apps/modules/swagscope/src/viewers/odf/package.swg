@@ -88,7 +88,7 @@ func openPackage(fileName, mediaType, invalid, tooLarge, encrypted: string)->Arc
 }
 
 // Safe embedded raster resolution shared by document readers; decoded URLs remain ZIP-local.
-func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, width, height: u32, description: string, encodedBytes: *u64)->String
+func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, width, height: u32, description: string, encodedBytes: *u64, backdrop: maybe *Package.ImageBackdrop = null)->String
 {
     // ODF image URLs may be escaped, but every decoded component still stays inside the ZIP.
     let bytesPath = catch Net.Url.decodeComponent(path) { return {}; }
@@ -124,7 +124,7 @@ func imageHtml(fileName: string, archive: *const Archive.Zip, path: string, widt
     }
 
     let bytes = catch Archive.Zip.loadEntry(fileName, entry) { return {}; }
-    let html  = Package.embeddedImageHtml(bytes.toSlice(), media, width, height, description)
+    let html  = Package.embeddedImageHtml(bytes.toSlice(), media, width, height, description, backdrop)
     if not html.isEmpty()
     {
         deref encodedBytes += bytes.count

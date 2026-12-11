@@ -3,6 +3,124 @@
 
 using Core
 
+enum BitmapFillField
+{
+    Name
+    Mode
+    Anchor
+    Width
+    Height
+    OffsetX
+    OffsetY
+    TileOffset
+}
+
+struct BitmapFill
+{
+    private fields: [BitmapFillField.count] String
+}
+
+impl BitmapFill
+{
+    mtd const value(field: BitmapFillField)->string => .fields[cast(u64, field)].toString()
+
+    // A repeat is supported when the single anchored tile already covers the canvas.
+    mtd const bounds(canvas, intrinsic: Math.Vector2)->Math.Rectangle
+    {
+        func length(value: string, natural: f32)->f32
+        {
+            if not value.count
+            {
+                return natural
+            }
+
+            let authored = Odf.canvasPoints(value)
+            if not authored.valid or authored.value < 0
+            {
+                return 0
+            }
+
+            return authored.value == 0 ? natural : cast(f32, authored.value * 4 / 3)
+        }
+
+        let mode = .value(.Mode)
+        if mode == "stretch"
+        {
+            return {0, 0, canvas.x, canvas.y}
+        }
+
+        if mode.count and mode != "repeat" and mode != "no-repeat"
+        {
+            return {}
+        }
+
+        for field in [BitmapFillField.OffsetX, .OffsetY]
+        {
+            let offset = .value(field)
+            if offset.count and offset != "0%" and offset != "0"
+            {
+                return {}
+            }
+        }
+
+        let tileOffset = .value(.TileOffset)
+        if tileOffset.count and tileOffset != "0% vertical" and tileOffset != "0% horizontal"
+        {
+            return {}
+        }
+
+        var anchor: Math.Vector2
+        switch .value(.Anchor)
+        {
+        case "", "top-left": break
+        case "top":          anchor = {0.5, 0}
+        case "top-right":    anchor = {1, 0}
+        case "left":         anchor = {0, 0.5}
+        case "center":       anchor = {0.5, 0.5}
+        case "right":        anchor = {1, 0.5}
+        case "bottom-left":  anchor = {0, 1}
+        case "bottom":       anchor = {0.5, 1}
+        case "bottom-right": anchor = {1, 1}
+        default:             return {}
+        }
+
+        let width  = length(.value(.Width), intrinsic.x)
+        let height = length(.value(.Height), intrinsic.y)
+        if width <= 0 or
+           height <= 0 or
+           width > 10_500 or
+           height > 10_500 or
+           (mode != "no-repeat" and (width < canvas.x or height < canvas.y))
+        {
+            return {}
+        }
+
+        return {(canvas.x - width) * anchor.x, (canvas.y - height) * anchor.y, width, height}
+    }
+
+    private mtd read(token: *const Package.Token)
+    {
+        let attributes: [BitmapFillField.count] string = [
+            "fill-image-name", "repeat", "fill-image-ref-point", "fill-image-width", "fill-image-height",
+            "fill-image-ref-point-x", "fill-image-ref-point-y", "tile-repeat-offset"]
+        for attribute, index in attributes
+        {
+            if let value = token.attribute(attribute)
+            {
+                .fields[index] = value
+            }
+        }
+    }
+
+    private mtd overlay(other: *const BitmapFill)
+    {
+        for value, index in other.fields where value.count
+        {
+            .fields[index] = value
+        }
+    }
+}
+
 struct Paint
 {
     fill:           String
@@ -16,6 +134,8 @@ struct Paint
     showMaster:     Docx.FormatSwitch
     showBackground: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
+    fillBitmap:     bool
+    bitmap:         BitmapFill
     lineEnabled:    Docx.FormatSwitch
     pathRule:       String
     limited:        bool
@@ -73,8 +193,10 @@ private impl Paint
         if other.fillEnabled != .Inherit
         {
             .fillEnabled = other.fillEnabled
+            .fillBitmap  = other.fillBitmap
         }
 
+        .bitmap.overlay(ref other.bitmap)
         if other.lineEnabled != .Inherit
         {
             .lineEnabled = other.lineEnabled
@@ -89,7 +211,7 @@ private impl Paint
         .limited = .limited or other.limited
     }
 
-    mtd read(token: *const Package.Token)
+    mtd read(token: *const Package.Token, drawingPage: bool)
     {
         for name in ["marker-start", "marker-end"]
         {
@@ -247,15 +369,21 @@ private impl Paint
             {
                 .fillEnabled = .Off
             }
-            else if value == "solid"
+            else if value == "solid" or (drawingPage and value == "bitmap")
             {
                 .fillEnabled = .On
+                .fillBitmap  = value == "bitmap"
             }
             else
             {
                 .fillEnabled = .Off
                 .limited     = true
             }
+        }
+
+        if drawingPage
+        {
+            .bitmap.read(token)
         }
 
         if let value = token.attribute("svg:fill-rule")
@@ -390,6 +518,7 @@ struct Styles
     layouts:    HashTable!{String, Math.Point}
     masters:    HashTable!{String, Master}
     layers:     HashTable!{String, Layer}
+    bitmaps:    HashTable!{String, String}
 }
 
 private func key(name, family: string)->String => Format.toString("%:%", family, name)
@@ -398,7 +527,7 @@ impl Styles
 {
     mtd read(source: string) fail
     {
-        try .typography.read(source)
+        try .typography.read(source, automaticColors: true)
         var scan      = Package.Scanner.create(source)
         var token:      Package.Token
         var current:    Named
@@ -431,6 +560,27 @@ impl Styles
                     if current.name.count > 256 or current.parent.count > 256
                     {
                         fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                    }
+                }
+                else if token.isElement("fill-image")
+                {
+                    let name = token.attribute("name") orelse ""
+                    let path = token.attribute("href") orelse ""
+                    if name.count and path.count
+                    {
+                        if name.count > 256 or path.count > 2048
+                        {
+                            fail Errors.UnsupportedFormatError{texts().err_TooLarge}
+                        }
+
+                        if let entry = .bitmaps.tryFind(String.from(name))
+                        {
+                            entry.value = path
+                        }
+                        else
+                        {
+                            .bitmaps.add(String.from(name), String.from(path))
+                        }
                     }
                 }
                 else if token.isElement("background-image")
@@ -475,7 +625,7 @@ impl Styles
                 }
                 else if inStyle and (token.isElement("graphic-properties") or token.isElement("drawing-page-properties"))
                 {
-                    current.paint.read(ref token)
+                    current.paint.read(ref token, current.family == "drawing-page")
                 }
 
                 if token.isElement("page-layout")
@@ -565,7 +715,10 @@ impl Styles
                 }
             }
 
-            if .paints.count > 4096 or .masters.count > 200 or .layouts.count > 200
+            if .paints.count > 4096 or
+               .bitmaps.count > 4096 or
+               .masters.count > 200 or
+               .layouts.count > 200
             {
                 fail Errors.UnsupportedFormatError{texts().err_TooLarge}
             }

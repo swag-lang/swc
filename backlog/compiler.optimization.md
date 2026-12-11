@@ -145,7 +145,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the two-round SHA-256 form has no frame accesses inside the compression loop but
   adds six outside it. A four-round trial had three transient XMM registers for four write-only
   homes and needed a back-edge copy and four frame stores per group.
-- Next: trace the six outside accesses and find a joint register plan for the four-round group.
+- Evidence: in the reconstructed SHA-256 compression function, keeping a loop-invariant
+  32-bit mask in a register blocked the two-round grouping. Lowering its forwarded unsigned
+  multiply and mask to a 32-bit multiply restores a 68-instruction pair with no hot-loop
+  stack accesses, compared with 87 instructions and seven stack references for one round
+  in the masked baseline. The Linux and Windows fixtures agree on checksum 2503168387.
+- Next: identify how the two-round grouping chooses the outer homes, including the `h0`
+  reload when allocation repurposes its register for the majority calculation. The four-round
+  form executes 132 instructions versus 136 for two pairs, but writes three values in the
+  hot loop that are read only at exit. Keep all four rounds spill-free with a joint allocation.
 - Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
   retained two-round form no longer incurs the extra outer frame accesses.
 - Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.

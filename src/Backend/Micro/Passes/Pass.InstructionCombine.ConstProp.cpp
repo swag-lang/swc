@@ -615,15 +615,16 @@ namespace InstructionCombine
         uint64_t rawImm = 0;
         if (!resolveIntConstant(rawImm, ctx, rhs, binRef, useReadBits(binInst, binOps, rhs)))
             return false;
-        // In a loop, a qword constant no instruction encodes stays where
-        // trySplitWideLoopImmediate put it, for the loop to hoist.
-        if (isWideLoopImmediate(ctx, binRef, opBits, rawImm & getBitsMask(opBits)))
+
+        // Keep wide loop constants in registers for hoisting. A dword mask
+        // with dead flags becomes a zero extension on the next sweep.
+        const uint64_t imm = rawImm & getBitsMask(opBits);
+        if (isWideLoopImmediate(ctx, binRef, opBits, imm) &&
+            (microOp != MicroOp::And || imm != UINT32_MAX || !ctx.areCpuFlagsDeadAfter(binRef)))
             return false;
 
         if (!ctx.claimAll({binRef}))
             return false;
-
-        const uint64_t imm = rawImm & getBitsMask(opBits);
 
         MicroInstrOperand newOps[4];
         newOps[0].reg     = dst;

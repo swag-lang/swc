@@ -1935,6 +1935,67 @@ SWC_TEST_BEGIN(InstCombine_DwordCopyReadByQwordConversion_Kept)
 }
 SWC_TEST_END()
 
+// A loop need not keep a register live for a mask the next sweep can eliminate.
+SWC_TEST_BEGIN(InstCombine_LoopDwordMaskForwardsWithDeadFlags)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg mask    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg counter = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(5);
+    for (const bool flagsLive : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        const auto   loop = builder.createLabel();
+        builder.emitLoadRegImm(mask, ApInt(uint64_t{UINT32_MAX}, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(counter, ApInt(uint64_t{0}, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(value, mask, MicroOp::And, MicroOpBits::B64);
+        const MicroInstrRef maskRef = builder.instructions().lastInstructionRef();
+        if (flagsLive)
+        {
+            builder.emitSetCondReg(flag, MicroCond::Equal);
+            builder.emitLoadMemReg(base, 8, flag, MicroOpBits::B8);
+        }
+        builder.emitLoadMemReg(base, 16, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(counter, ApInt(uint64_t{1}, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(counter, ApInt(uint64_t{4}, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, loop);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const MicroInstr* result = builder.instructions().ptr(maskRef);
+        if (!result)
+            return Result::Error;
+        if (flagsLive)
+        {
+            if (result->op != MicroInstrOpcode::OpBinaryRegReg)
+                return Result::Error;
+            continue;
+        }
+        if (result->op != MicroInstrOpcode::OpBinaryRegImm)
+            return Result::Error;
+        X64Encoder encoder(ctx);
+        MicroConformanceIssue issue;
+        if (!encoder.queryConformanceIssue(issue, *result, result->ops(builder.operands())) ||
+            issue.kind != MicroConformanceIssueKind::RewriteRegImmToRegReg)
+            return Result::Error;
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        result = builder.instructions().ptr(maskRef);
+        if (!result || result->op != MicroInstrOpcode::LoadZeroExtRegReg)
+            return Result::Error;
+        const MicroInstrOperand* ops = result->ops(builder.operands());
+        if (!ops || ops[0].reg != value || ops[1].reg != value || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The `(u64(a) + u64(b)) & 0xFFFFFFFF` idiom: both widenings become copies and
 // the masked 64-bit addition narrows to the 32-bit one it computes.
 SWC_TEST_BEGIN(InstCombine_MaskedAddOfZeroExtendedWords_NarrowsToDword)

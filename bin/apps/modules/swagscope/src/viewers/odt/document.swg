@@ -28,6 +28,7 @@ private struct Frame
     width:       u32
     height:      u32
     description: String
+    formula:     String
     paths:       Array!{String}
 }
 
@@ -61,6 +62,7 @@ private struct Reader
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
     encodedBytes: u64
+    formulaParts: u64
     textPreview:  bool
 }
 
@@ -398,6 +400,12 @@ private impl Reader
             return
         }
 
+        if not frame.formula.isEmpty()
+        {
+            .appendTrusted(frame.formula)
+            return
+        }
+
         if not frame.paths.isEmpty()
         {
             .runText += texts().ui_ImageOmitted
@@ -459,8 +467,26 @@ private impl Reader
                     {
                         if not .textPreview
                         {
-                            .runText += texts().ui_ObjectOmitted
-                            .document.omitted += 1
+                            if token.isElement("object") and
+                               not .frames.isEmpty() and
+                               .formulaParts < 512
+                            {
+                                .formulaParts += 1
+                                let parts = Package.PartReader{.fileName, .archive, texts().err_Invalid, texts().err_TooLarge}
+                                let frame = .frames.backPtr()
+                                if frame.formula.isEmpty()
+                                {
+                                    frame.formula = inlineMath(ref parts, token.attribute("href") orelse "")
+                                }
+                            }
+
+                            if .frames.isEmpty() or
+                               .frames.back().formula.isEmpty() or
+                               not token.isElement("object")
+                            {
+                                .runText += texts().ui_ObjectOmitted
+                                .document.omitted += 1
+                            }
                         }
 
                         skip = depth

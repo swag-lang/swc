@@ -842,6 +842,7 @@ impl ViewerWindow
         let pending     = not .pendingFile.isEmpty() or not .pendingEmpty.isEmpty()
         var loading     = pending
         var wantOverlay = not .pendingFile.isEmpty() or (.currentView != null and not .pendingEmpty.isEmpty())
+        var progress: Viewer.LoadingProgress
         if not loading and .activeChoiceIndex < .instances.count
         {
             let instance = ref .instances[.activeChoiceIndex]
@@ -849,6 +850,10 @@ impl ViewerWindow
             wantOverlay = loading and
                           ((instance.needsLoadingOverlay and instance.needsLoadingOverlay()) or
                            (instance.waitingForReading and instance.view == .currentView))
+            if wantOverlay and instance.readLoadingProgress
+            {
+                progress = instance.readLoadingProgress()
+            }
         }
 
         let now = Time.monotonicMicroseconds()
@@ -868,6 +873,7 @@ impl ViewerWindow
                     .loadingOverlay.reveal()
                 }
 
+                .loadingOverlay.setProgress(progress)
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
                 .loadingOverlay.bringToFront()
                 .layoutFloatingParts()
@@ -880,6 +886,7 @@ impl ViewerWindow
                         now - .loadingShownSince < LoadingMinVisibleMicroseconds
             if lingering
             {
+                .loadingOverlay.setProgress({})
                 .loadingOverlay.cover(.currentView ? .currentView.position : .documentPanel.clientRect())
             }
             else

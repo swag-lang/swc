@@ -15,8 +15,23 @@
 
     for limit in [0_u64, Prefix, original.count + 1]
     {
-        let count    = Math.min(limit, original.count)
-        var snapshot = expect File.MappedFile.openSnapshot(Source, limit)
+        let count = Math.min(limit, original.count)
+        var calls: u32
+        var lastSize: u64
+        let observe = func|ref calls, ref lastSize|(completed, total: u64)->bool
+        {
+            if calls == 0
+            {
+                Swag.require(completed == 0 and total == 0)
+            }
+
+            calls += 1
+            lastSize = total
+            return true
+        }
+
+        var snapshot = expect File.MappedFile.openSnapshot(Source, limit, progress: observe)
+        Swag.require(calls > 0 and lastSize == count)
         Swag.require(expect snapshot.size() == count)
         var region = expect snapshot.mapAll()
         Swag.require(region.isOpen())

@@ -78,11 +78,11 @@ are separate product capabilities.
 
 ### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
 
-- Evidence: viewers independently use workers and the host loading overlay, but parsing, indexing,
-  waveform building, rendering, and search cannot consistently report units completed, yield a
-  partial result, or distinguish cancellation from failure.
-- Next: extend `Viewer.LifecycleApi` with cancellable phases, determinate or indeterminate progress,
-  partial-publication rules, and a shared terminal status.
+- Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
+  indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
+  by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
+- Next: adopt progress for other long viewer operations and define shared cancellation actions,
+  partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029

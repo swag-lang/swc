@@ -66,7 +66,23 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
     let path  = Path.combine(Env.getSpecialDirectory(.Temp), name.toString())
     defer discard catch File.delete(path)
     expect File.writeAllBytes(path, input.toSlice())
-    var reader = expect Reader.open(path)
+
+    let cancel = func(_: u64, _: u64)->bool => false
+    var cancellation: Swag.Error
+    discard catch Reader.open(path, snapshotProgress: cancel) into cancellation
+    Swag.require(cancellation.value() is File.SnapshotCopyCancelledError)
+
+    var copied: u64
+    let size = input.count
+    let observe = func|ref copied, size|(completed, total: u64)->bool
+    {
+        Swag.require(total == size)
+        copied = completed
+        return true
+    }
+
+    var reader = expect Reader.open(path, snapshotProgress: observe)
+    Swag.require(copied == size)
     expect File.writeAllBytes(path, cast([..] const u8, "replaced"))
 
     for 2

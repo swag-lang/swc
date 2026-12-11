@@ -330,6 +330,9 @@ struct AppStrings
     ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
+    ui_CopyingDocument:                string = "Copying the file…"                                        // Status while the reader copies its source.
+    ui_IndexingDocument:               string = "Reading document structure…"                             // Status while the reader indexes the document.
+    ui_ReadingFirstPage:               string = "Reading the first page…"                                 // Status while the reader decodes the first page.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
     home_VacantInvite:                 string = "Choose what this cell shows"                              // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.

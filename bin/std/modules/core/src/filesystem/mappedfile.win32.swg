@@ -4,9 +4,11 @@
 
 using Win32
 
-internal func beginSnapshotCopyNative(source: *FileStream, _: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
+internal func beginSnapshotCopyNative(source: *FileStream, _: *FileStream, maxBytes: u64, progress: maybe SnapshotCopyProgress)->SnapshotCopyExtent fail
 {
-    return {remaining: Math.min(try source.size(), maxBytes), readToEof: false}
+    let total = Math.min(try source.size(), maxBytes)
+    try reportSnapshotCopy(progress, 0, total)
+    return {remaining: total, total}
 }
 
 internal impl MappedRegion

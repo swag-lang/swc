@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
 
-internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes: u64)->{ remaining: u64, readToEof: bool } fail
+internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes: u64, progress: maybe SnapshotCopyProgress)->SnapshotCopyExtent fail
 {
     let input = nativeFileDescriptor(source.handle)
     let info  = try nativeDescriptorInfo(input, source.name)
@@ -10,18 +10,24 @@ internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes
     // Some procfs and sysfs regular files report no byte length despite having readable content.
     if not size and (info.st_mode & Linux.S_IFMT) == Linux.S_IFREG
     {
+        try reportSnapshotCopy(progress, 0, 0)
         return {remaining: maxBytes, readToEof: true}
     }
 
     let output    = nativeFileDescriptor(destination.handle)
-    var remaining = Math.min(size, maxBytes)
+    let total     = Math.min(size, maxBytes)
+    var remaining = total
+    try reportSnapshotCopy(progress, 0, total)
+    // Keep cancellation responsive during an observed copy. Other copies keep the kernel's
+    // maximum transfer size.
+    let transferLimit = progress ? 1_048_576_u64 : 0x7FFFF000_u64
     while remaining
     {
-        // Linux limits each transfer to MAX_RW_COUNT even when the file is larger.
-        let copied = Linux.sendfile(output, input, null, Math.min(remaining, 0x7FFFF000_u64))
+        let copied = Linux.sendfile(output, input, null, Math.min(remaining, transferLimit))
         if copied > 0
         {
             remaining -= cast(u64, copied)
+            try reportSnapshotCopy(progress, total - remaining, total)
             continue
         }
 
@@ -48,7 +54,7 @@ internal func beginSnapshotCopyNative(source, destination: *FileStream, maxBytes
     }
 
     // Both descriptors now point to the first byte the buffered loop still needs to copy.
-    return {remaining, readToEof: false}
+    return {remaining, total}
 }
 
 internal impl MappedRegion

@@ -213,7 +213,7 @@ struct Panel
     previewFile:        String
     sourceFile:         String
     services:           Viewer.HostServices
-    failureReason:      String
+    failureReason:      Viewer.FailureDiagnostic
 }
 
 private impl IWnd for Panel
@@ -239,10 +239,10 @@ private impl IWnd for Panel
             return
         }
 
-        .failureReason = .load.finish(ref .archive)
-        if not .failureReason.isEmpty()
+        .failureReason = .load.finishDiagnostic(ref .archive)
+        if .failureReason.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failureReason)
             return
         }
 

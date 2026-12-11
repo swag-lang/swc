@@ -544,6 +544,11 @@ impl VulkanEncoder
             vkd.vkCmdCopyBufferToImage(.commands, source.buffer, texture.image.image, .VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, ref region)
 
         case .WriteTimestamp:
+            if not device.queues[.queueIndex].timestampMask
+            {
+                fail Errors.BadParameterError{"a timestamp is written on a queue without timestamps"}
+            }
+
             let pool = try device.queryPool(command.pool)
             if command.first >= pool.count
             {
@@ -554,6 +559,11 @@ impl VulkanEncoder
 
         case .ResetQueries:
             try .requireOutsidePass("queries are reset inside a pass")
+            if .queueIndex and .queueIndex == device.kindQueue[cast(u32, QueueKind.Transfer)]
+            {
+                fail Errors.BadParameterError{"queries are reset on a copy queue"}
+            }
+
             let pool = try device.queryPool(command.pool)
             if command.first + command.count > pool.count
             {

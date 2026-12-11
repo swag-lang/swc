@@ -1,9 +1,15 @@
 # Loading, streaming, and voices
 
 [[Audio.SoundFile.load]] always reads and validates the file header. With the
-default `preloadData: true`, it also keeps the payload of a PCM, float, or G.711 WAVE file in
-memory. Pass `preloadData: false` for long sounds that should be read from disk while they play.
-Packet formats, including ADPCM WAVE, are always indexed and streamed.
+default `preloadData: true`, it also keeps the payload of a PCM, float, or G.711 WAVE file
+or an integer PCM AIFF or AIFF-C file in memory. Pass `preloadData: false` for long sounds that
+should be read from disk while they play. Packet formats, including ADPCM WAVE, are always
+indexed and streamed.
+
+AIFF supports signed 16- and 24-bit PCM. AIFF-C supports the same widths with `NONE`
+(big-endian) and `sowt` (little-endian), plus 16-bit big-endian PCM with `twos`.
+[[Audio.SoundFile.readPayload]] returns the source byte order. [[Audio.SoundFile.decodePcm16]]
+converts the source samples to interleaved PCM16.
 
 Converting a Float64 WAVE sample to PCM16 scales it by 32,768, truncates toward zero,
 and saturates to the signed 16-bit range. NaN samples produce silence.

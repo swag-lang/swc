@@ -202,6 +202,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
 ### std.audio.021 — Extend AIFF and AIFF-C PCM sample widths
 
 - Evidence: `SoundFile` opens 16- and 24-bit AIFF and uncompressed AIFF-C `NONE` and `sowt`.
+  It also reads 16-bit big-endian AIFF-C `twos`, used in Keijiro's published audio for
+  [Train](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Gigs/Train/Train.aiff)
+  and [Geomelix](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Songs/Geomelix/Effects%20Project/Time%20Up.aiff).
   Other integer widths and AIFF-C floating-point PCM are unavailable. The published
   [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
   is 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)

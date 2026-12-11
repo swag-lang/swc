@@ -235,3 +235,18 @@ func readFloats(gpu: Prism.IDevice, buffer: Prism.BufferHandle, offset, count: u
     Memory.copy(ref result[0], bytes.buffer, size)
     return result
 }
+
+// Returns the 8-bit sRGB code of the linear value `x`.
+func srgbCode(x: f32)->s32
+{
+    let clamped = Math.clamp(x, 0, 1)
+    let encoded = clamped <= 0.0031308 ? clamped * 12.92 : 1.055 * Math.pow(clamped, 1 / 2.4) - 0.055
+    return cast(s32, encoded * 255 + 0.5)
+}
+
+// Returns the linear value of the 8-bit sRGB code `code`.
+func srgbValue(code: u8)->f32
+{
+    let encoded = cast(f32, code) / 255
+    return encoded <= 0.04045 ? encoded / 12.92 : Math.pow((encoded + 0.055) / 1.055, 2.4)
+}

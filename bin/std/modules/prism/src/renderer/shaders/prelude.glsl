@@ -19,6 +19,7 @@ BLOCK(0, 0) uniform Frame
     vec4 lightColor;         // Radiance of the headlight, black for none.
     vec4 exposure;           // Exposure scale in X, applied before the color is stored.
     vec4 viewport;           // Scene color width and height, levels of the transmission source.
+    uvec4 emissiveLighting;  // Entry of the emissive radiance of each pixel, zero for none, then the width of a row.
 };
 
 BLOCK(2, 0) uniform Draw

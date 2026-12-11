@@ -36,7 +36,8 @@ private struct DrawPipelines
 private struct CachedEnvironment
 {
     key:         u64
-    environment: *Environment
+    environment: maybe *Environment
+    sampling:    Array!{AliasEntry}     // Alias table that the traced passes choose its directions with.
 }
 
 // Draws a [[Prism.RenderWorld]] through an [[Prism.IDevice]], with physically based shading.
@@ -104,6 +105,9 @@ struct Renderer
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
     postProcessing:     bool                     // Whether the current frame runs `post`.
     post:               PostProcess              // Bloom and metered exposure, created by the first frame that asks for them.
+    rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
+    pathTracer:         PathTracer               // The path traced mode, created by its first frame.
+    emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -209,6 +213,9 @@ impl Renderer
         .lightGrid.release(.device)
         .shadows.release(.device)
         .post.release(.device)
+        .rayScene.release(.device)
+        .pathTracer.release(.device)
+        .emissiveLighting.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -244,7 +251,7 @@ impl Renderer
             .environments.removeAt(0)
         }
 
-        .environments.add(CachedEnvironment{key, baked})
+        .environments.add(CachedEnvironment{key, baked, environmentTable(image, RayScene.EnvironmentWidth, RayScene.EnvironmentHeight)})
         .environment = baked
     }
 
@@ -274,6 +281,7 @@ impl Renderer
         }
 
         .deformation.release(.device)
+        .rayScene.release(.device)
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
@@ -395,6 +403,12 @@ impl Renderer
 
         .meshFirst.add(cast(u32, .primitives.count))
 
+        // The traced passes need the scene in their own form, built only when they are on.
+        if RayScene.isSupported(.device) and (.settings.mode == .PathTraced or .settings.emissiveLights)
+        {
+            try .rayScene.upload(.device, scene, me)
+        }
+
         // Compile what the scene draws ahead of the first frame, for unmirrored nodes.
         .multisample = .settings.samples > 1
         for index in .primitives.count
@@ -423,6 +437,12 @@ impl Renderer
     // pipeline the frame needs does not compile, or when the device fails.
     mtd render(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4, overlays: [..] const IRenderOverlay = []) fail
     {
+        if .settings.mode == .PathTraced and .rayScene.uploaded
+        {
+            try .renderPathTraced(world, camera, target, background)
+            return
+        }
+
         let targetDesc = try .device.targetDesc(target)
         let aspect     = cast(f32, targetDesc.width) / targetDesc.height
         let eye        = camera.position()
@@ -461,6 +481,13 @@ impl Renderer
             {
                 frame.lightColor = {}
             }
+        }
+
+        // The emissive triangles light the opaque surfaces through the traced scene.
+        let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
+        if emissive
+        {
+            frame.emissiveLighting = [.emissiveLighting.entries[4].index, targetDesc.width, 0, 0]
         }
 
         .postProcessing = (.settings.bloom.intensity > 0 or .settings.autoExposure.enabled) and PostProcess.isSupported(.device)
@@ -552,6 +579,24 @@ impl Renderer
                 }
             }
 
+            // Emissive lighting: the light of the emissive triangles at the surface of each pixel.
+            var emissiveRadiance: GraphResource
+            if emissive
+            {
+                let lighting = ref me.emissiveLighting
+                let names: [5] string = ["emissive surfaces", "emissive previous surfaces", "emissive temporal reservoirs", "emissive reservoirs", "emissive radiance"]
+                let buffers: [5] BufferHandle = [lighting.surfaces[lighting.current], lighting.surfaces[1 - lighting.current], lighting.temporal, lighting.history, lighting.radiance]
+                let traced = .addPass("emissive lighting", .Compute)
+                for i in 5
+                {
+                    lighting.pass.buffers[i] = .importBuffer(names[i], buffers[i])
+                    .write(traced, lighting.pass.buffers[i])
+                }
+
+                emissiveRadiance = lighting.pass.buffers[4]
+                recorders.add(ref lighting.pass)
+            }
+
             // Opaque: visibility first, then shading of what stays visible.
             depthPass.color = sceneColor
             .write(.addPass("depth prepass"), sceneColor)
@@ -563,6 +608,11 @@ impl Renderer
             if atlas.isValid()
             {
                 .read(shaded, atlas)
+            }
+
+            if emissiveRadiance.isValid()
+            {
+                .read(shaded, emissiveRadiance)
             }
 
             .write(shaded, sceneColor)
@@ -862,6 +912,37 @@ private impl Renderer
     }
 
     // Reports whether a transparent draw of the frame refracts the opaque scene.
+    // Prepares the emissive lighting of a frame seen through `frame`, whose headlight shines
+    // toward -`toLight`. Returns whether the frame runs it: when the settings ask for it and the
+    // traced scene holds emissive triangles.
+    mtd prepareEmissiveLighting(world: *const RenderWorld, frame: FrameUniforms, toLight: Vector3, width, height: u32)->bool fail
+    {
+        if not .settings.emissiveLights or not .rayScene.uploaded or not .rayScene.hasLights()
+        {
+            .emissiveLighting.restart()
+            return false
+        }
+
+        if not .emissiveLighting.isCreated()
+        {
+            .emissiveLighting = try EmissiveLighting.create(.device)
+        }
+
+        try .emissiveLighting.prepare(.device, width, height)
+        var traced: TraceFrameData
+        traced.viewProjection         = frame.viewProjection
+        traced.inverseViewProjection  = frame.inverseViewProjection
+        traced.previousViewProjection = .emissiveLighting.previous(frame.viewProjection)
+        traced.cameraPosition         = {frame.cameraPosition.x, frame.cameraPosition.y, frame.cameraPosition.z, .settings.exposure.scale}
+        var headlight: TracedLight
+        headlight.direction = -toLight
+        headlight.kind      = cast(u32, LightKind.Directional)
+        headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
+        try .rayScene.prepareFrame(.device, world, traced, unwrap .environment, .environmentSampling(), .clampSampler, headlight)
+        .emissiveLighting.advance(ref .rayScene, frame.viewProjection)
+        return true
+    }
+
     mtd const needsTransmission()->bool
     {
         for key in .transparentKeys
@@ -897,6 +978,24 @@ private impl Renderer
     //
     // Slots are culled in batches by parallel jobs, each into its own list kept between frames;
     // the lists are then joined in order, so the result does not depend on the scheduling.
+    // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
+    internal mtd const materialTexture(material: u32, slot: TextureSlot)->(TextureHandle, SamplerHandle)
+    {
+        let gpu = .materials[material]
+        return (gpu.textures[cast(u32, slot)], gpu.samplers[cast(u32, slot)])
+    }
+
+    // Returns the alias table of the directions of the current environment.
+    internal mtd const environmentSampling()->[..] const AliasEntry
+    {
+        for cached in .environments where cached.environment == .environment
+        {
+            return cached.sampling.toSlice()
+        }
+
+        return []
+    }
+
     internal mtd cull(world: *const RenderWorld, planes: CullPlanes)
     {
         .drawItems.clear()
@@ -1146,7 +1245,7 @@ private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
 }
 
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
-private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
+internal func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count
     let texCoords = primitive.texCoords()

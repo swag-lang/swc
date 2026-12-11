@@ -36,8 +36,10 @@ internal struct LightHeader
 // Push constants of a pipeline that reads the light data, as [[Prism.LightGrid.bind]] sets them.
 internal struct LightConstants
 {
-    lightData: u32      // Index of the light data in the buffer table.
-    unused:    [3] u32
+    lightData:   u32      // Index of the light data in the buffer table.
+    probeVolume: u32      // Index of the constants of the probe volume, zero when shading does not read it.
+    probeData:   u32      // Index of the data of its probes.
+    unused:      u32
 }
 
 #assert(#sizeof(LightConstants) == LightGrid.PushConstantBytes)
@@ -315,13 +317,15 @@ impl LightGrid
     }
 
     // Binds the uploaded grid to the following draws: the light data through the push constants,
-    // and the shadow atlas to texture unit `atlasUnit` with its comparison sampler.
+    // and the shadow atlas to texture unit `atlasUnit` with its comparison sampler. The push
+    // constants also carry the buffer table indices of the probe volume the draws read, zero for
+    // none.
     //
     // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants
     // and [[Prism.LightGrid.SamplerName]] at unit `atlasUnit`.
-    mtd const bind(commands: *CommandList, atlasUnit: u32)
+    mtd const bind(commands: *CommandList, atlasUnit: u32, probeVolume: u32 = 0, probeData: u32 = 0)
     {
-        commands.setPushConstants(LightConstants{lightData: .descriptor.index})
+        commands.setPushConstants(LightConstants{lightData: .descriptor.index, probeVolume: probeVolume, probeData: probeData})
         commands.setTexture(atlasUnit, .shadowAtlas.isValid() ? .shadowAtlas : .emptyAtlas, .compare)
     }
 

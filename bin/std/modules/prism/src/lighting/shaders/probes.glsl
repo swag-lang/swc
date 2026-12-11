@@ -68,11 +68,11 @@ uvec3 probeStorageOf(uint index)
     return uvec3(local % counts.x, (local / counts.x) % counts.y, local / (counts.x * counts.y));
 }
 
-// Returns `value` modulo `count`, from zero to `count - 1` whatever its sign.
+// Returns `value` modulo `count`, from zero to `count - 1` whatever its sign; GLSL leaves `%` of
+// a negative operand undefined.
 ivec3 probeWrap(ivec3 value, ivec3 count)
 {
-    ivec3 result = value % count;
-    return result + ivec3(lessThan(result, ivec3(0))) * count;
+    return value - count * ivec3(floor(vec3(value) / vec3(count)));
 }
 
 // Returns the world grid coordinate of probe `index`.

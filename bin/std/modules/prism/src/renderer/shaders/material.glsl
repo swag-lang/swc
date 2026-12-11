@@ -552,6 +552,23 @@ vec3 iblAnisotropicLight(vec3 n, vec3 v, float roughness, float anisotropy, vec3
     return iblSpecularLight(bentNormal, v, roughness);
 }
 
+// Returns the radiance a white Lambertian surface at `position` of normal `n`, seen along `v`,
+// reflects from the indirect light. With PRISM_PROBES the probe volume gives it where it covers
+// the point, the environment beyond; the environment still lights it through the probes' rays
+// that miss. Screen-space indirect light, where a pass provides it, replaces this term within its
+// short range: probes are the far field.
+vec3 indirectDiffuseLight(vec3 position, vec3 n, vec3 v)
+{
+#ifdef PRISM_PROBES
+    if (prismPush.probeVolumeIndex != 0u)
+    {
+        vec4 probes = sampleProbeIrradiance(position, n, v);
+        return mix(iblDiffuseLight(n), probes.rgb / Pi, probes.a);
+    }
+#endif
+    return iblDiffuseLight(n);
+}
+
 // Light the environment sends toward `v` from the surface, occlusion applied.
 vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
 {
@@ -559,9 +576,9 @@ vec3 shadeEnvironment(MaterialInfo m, vec3 position, vec3 v)
     float nv        = clamp(dot(n, v), 0.0, 1.0);
     vec3  baseColor = m.baseColor.rgb;
 
-    vec3 diffuse = iblDiffuseLight(n) * baseColor;
+    vec3 diffuse = indirectDiffuseLight(position, n, v) * baseColor;
 #ifdef MATERIAL_DIFFUSE_TRANSMISSION
-    vec3 scattered = iblDiffuseLight(-n) * m.diffuseTransmissionColor;
+    vec3 scattered = indirectDiffuseLight(position, -n, v) * m.diffuseTransmissionColor;
 #ifdef MATERIAL_VOLUME
     scattered = applyVolumeAttenuation(scattered, diffuseTransmissionThickness(m), m.attenuationColor, m.attenuationDistance);
 #endif

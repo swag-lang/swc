@@ -101,6 +101,7 @@ struct Renderer
     lighting:           bool                     // Whether the device reads the light grid: frames shade punctual lights.
     lightGrid:          LightGrid                // Lights of the current frame, by cluster.
     shadows:            ShadowMaps               // Shadow views of the current frame and their atlas.
+    globalIllumination: GlobalIllumination       // Probe volume of the diffuse indirect light (std.prism.023).
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -122,6 +123,8 @@ impl Renderer
     private const CopyShader       = #include("shaders/copy.frag")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ProbesSource     = #include("../lighting/shaders/probes.glsl")
+    private const ProbesForward    = #include("../lighting/shaders/probesforward.glsl")
 
     // Layout of an opaque draw sort key, from the most significant bit: the pipeline, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -205,6 +208,7 @@ impl Renderer
         .deformation.destroy(.device)
         .lightGrid.release(.device)
         .shadows.release(.device)
+        .globalIllumination.release(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -442,6 +446,9 @@ impl Renderer
             .rotation  = Quaternion.fromAxisAngle({0, 1, 0}, me.settings.environmentRotation.radians)
         }
 
+        // Global illumination: the probe volume around the eye, read by the shading passes.
+        try .prepareGlobalIllumination(eye)
+
         // Keep what the camera may see, then order the draws of each pass.
         .cull(world, CullPlanes.from(frame.viewProjection))
         try .sortDraws(world, eye, forward)
@@ -673,6 +680,11 @@ private impl Renderer
             key.bits |= ShaderKey.DeformedBit
         }
 
+        if .globalIllumination.active and (pass == .Opaque or pass == .Transparent)
+        {
+            key.bits |= ShaderKey.ProbesBit
+        }
+
         var index = .pipelines.find(key)
         if index == PipelineCache.Missing
         {
@@ -698,6 +710,10 @@ private impl Renderer
         }
 
         defines += shaderDefines(key)
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            defines += "#define PRISM_PROBES\n"
+        }
 
         var vertex = defines
         if key.has(ShaderKey.DeformedBit)
@@ -713,6 +729,12 @@ private impl Renderer
         if lights
         {
             fragment += LightGrid.glslSource()
+        }
+
+        if lights and key.has(ShaderKey.ProbesBit)
+        {
+            fragment += cast(string, ProbesForward)
+            fragment += cast(string, ProbesSource)
         }
 
         fragment += cast(string, MaterialSource)
@@ -828,6 +850,31 @@ private impl Renderer
         }
 
         Slice.sort(view.keys.toSlice())
+    }
+
+    // Prepares the probe volume of the frame around `eye` when the settings ask for it, or releases
+    // it. The shading passes read it, so their pipelines are resolved again when that changes.
+    mtd prepareGlobalIllumination(eye: Vector3) fail
+    {
+        let wanted = .settings.globalIllumination.enabled and .lighting
+        let before = .globalIllumination.active
+        if wanted
+        {
+            try .globalIllumination.prepare(.device, .settings.globalIllumination)
+            try .globalIllumination.beginFrame(.device, .settings.globalIllumination, eye)
+        }
+        else if before
+        {
+            .globalIllumination.release(.device)
+        }
+
+        if .globalIllumination.active != before
+        {
+            for ref primitive in .primitives
+            {
+                primitive.pipelines = Unresolved
+            }
+        }
     }
 
     // Reports whether a transparent draw of the frame refracts the opaque scene.

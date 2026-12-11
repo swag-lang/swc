@@ -245,7 +245,8 @@ impl ForwardPass
         renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
         if renderer.lighting
         {
-            renderer.lightGrid.bind(commands, ShadowAtlasUnit)
+            let probes = ref renderer.globalIllumination
+            renderer.lightGrid.bind(commands, ShadowAtlasUnit, probes.probeVolumeIndex(), probes.probeDataIndex())
         }
     }
 }

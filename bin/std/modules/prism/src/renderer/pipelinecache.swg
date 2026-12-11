@@ -36,6 +36,7 @@ impl ShaderKey
     const PassShift        = 38_u64      // ShadingPass, 2 bits.
     const MultisampleBit   = 1_u64 << 40 // The scene color has several samples: masks use alpha to coverage.
     const DeformedBit      = 1_u64 << 41 // The instance skins or morphs the primitive: kept in every pass.
+    const ProbesBit        = 1_u64 << 45 // The shading reads the probe volume of global illumination.
 
     // Bits that come from the primitive's vertex streams.
     const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)

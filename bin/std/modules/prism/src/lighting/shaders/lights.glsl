@@ -24,6 +24,8 @@
 PRISM_PUSH_CONSTANTS
 {
     uint lightDataIndex;
+    uint probeVolumeIndex;   // Constants of the probe volume, zero when shading does not read it (probes.glsl).
+    uint probeDataIndex;     // Data of its probes.
 } prismPush;
 
 PRISM_BUFFER(LightData) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(prismLightBuffers);

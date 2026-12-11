@@ -1,0 +1,188 @@
+#global internal
+
+using Core
+
+// Pass a forward shader permutation is compiled for.
+enum ShadingPass: u64
+{
+    Depth           // Depth prepass of opaque and masked draws: no color, alpha-tested coverage.
+    Opaque          // Shading of opaque and masked draws over the prepass depth, tested for equality.
+    Transparent     // Shading of blended and transmissive draws, blended over the scene color.
+}
+
+// Selects one permutation of the forward shaders and the pipeline state it is drawn with.
+//
+// The key packs everything that changes the compiled code or the fixed-function state, so that
+// two draws with equal keys share one pipeline: the textures the material reads, its shading
+// features and alpha mode, the vertex streams of the primitive, the pass, and the faces drawn.
+// Material parameters are not part of it: they come from the material table at draw time.
+struct ShaderKey
+{
+    bits: u64
+}
+
+impl ShaderKey
+{
+    // Layout of the key, from the least significant bit.
+    const TextureMaskBits  = 19_u64      // One bit per Prism.TextureSlot that reads a texture.
+    const FeatureShift     = 19_u64      // Prism.MaterialFeatures, 12 bits.
+    const FeatureBits      = 12_u64
+    const AlphaShift       = 31_u64      // Prism.AlphaMode, 2 bits.
+    const VertexColorBit   = 1_u64 << 33 // The primitive has COLOR_0.
+    const TexCoordShift    = 34_u64      // Texture coordinate sets beyond the first, 2 bits.
+    const DoubleSidedBit   = 1_u64 << 36 // Back faces are drawn and lit from their side.
+    const MirroredBit      = 1_u64 << 37 // Front faces wind clockwise on screen.
+    const PassShift        = 38_u64      // ShadingPass, 2 bits.
+    const MultisampleBit   = 1_u64 << 40 // The scene color has several samples: masks use alpha to coverage.
+    const DeformedBit      = 1_u64 << 41 // The instance skins or morphs the primitive: kept in every pass.
+
+    // Bits that come from the primitive's vertex streams.
+    const PrimitiveMask = VertexColorBit | (3_u64 << TexCoordShift)
+
+    // Returns the bits of `material` in the key, with `textureMask` the slots whose texture was uploaded.
+    func ofMaterial(material: Material, textureMask: u32)->u64
+    {
+        var features = material.features()
+        if features & .Unlit
+        {
+            // An unlit surface reads its base color alone, through its texture transform.
+            features &= .Unlit | .TextureTransform
+        }
+
+        var result = cast(u64, textureMask) & ((1_u64 << TextureMaskBits) - 1)
+        result |= (cast(u64, features) & ((1_u64 << FeatureBits) - 1)) << FeatureShift
+        result |= cast(u64, material.alphaMode) << AlphaShift
+        if material.doubleSided
+        {
+            result |= DoubleSidedBit
+        }
+
+        return result
+    }
+
+    // Returns the key of the pipeline that draws `materialAndPrimitive` in `pass`.
+    //
+    // The depth prepass keeps only what decides coverage, so that every opaque material shares
+    // a few depth pipelines.
+    func forPass(materialAndPrimitive: u64, pass: ShadingPass, mirrored, multisample: bool)->ShaderKey
+    {
+        var bits = materialAndPrimitive
+        if pass == .Depth
+        {
+            let alpha = (bits >> AlphaShift) & 3
+            if alpha == cast(u64, AlphaMode.Mask)
+            {
+                let transform = cast(u64, MaterialFeatures.TextureTransform) << FeatureShift
+                let baseColor = 1_u64 << cast(u64, TextureSlot.BaseColor)
+                bits &= baseColor | transform | (3_u64 << AlphaShift) | PrimitiveMask | DoubleSidedBit
+                if multisample
+                {
+                    bits |= MultisampleBit
+                }
+            }
+            else
+            {
+                bits &= DoubleSidedBit
+            }
+        }
+
+        bits |= cast(u64, pass) << PassShift
+        if mirrored
+        {
+            bits |= MirroredBit
+        }
+
+        return {bits}
+    }
+
+    mtd const pass()->ShadingPass
+    {
+        switch (.bits >> PassShift) & 3
+        {
+        case cast(u64, ShadingPass.Depth):  return .Depth
+        case cast(u64, ShadingPass.Opaque): return .Opaque
+        default:                            return .Transparent
+        }
+    }
+
+    mtd const alphaMode()->AlphaMode
+    {
+        switch (.bits >> AlphaShift) & 3
+        {
+        case cast(u64, AlphaMode.Mask):  return .Mask
+        case cast(u64, AlphaMode.Blend): return .Blend
+        default:                         return .Opaque
+        }
+    }
+
+    mtd const features()->MaterialFeatures => cast(MaterialFeatures, cast(u32, (.bits >> FeatureShift) & ((1_u64 << FeatureBits) - 1)))
+    mtd const textureMask()->u32 => cast(u32, .bits & ((1_u64 << TextureMaskBits) - 1))
+    mtd const extraTexCoords()->u32 => cast(u32, (.bits >> TexCoordShift) & 3)
+    mtd const has(bit: u64)->bool => (.bits & bit) != 0
+}
+
+// Compiled pipelines of the renderer, each named by the [[ShaderKey]] it was built for.
+//
+// A pipeline is compiled the first time a draw needs its key and kept for the life of the
+// renderer; the cache hands out dense indices, which the draw sort keys carry. Uploading a scene
+// warms the cache with the permutations its materials need, so most frames compile nothing.
+//
+// Compilation still runs on the device thread when a key is first met (std.prism.021). The plan
+// is to move it to jobs of the frame task graph: `find` stays the only call on the frame path,
+// a miss queues the key to a compile job and returns the fallback pipeline of the same pass
+// (the plain metallic-roughness permutation of the same alpha mode), and the job publishes the
+// compiled pipeline for a later frame. Keys are plain bits, so the same table can hold the
+// SPIR-V binaries of a persistent on-disk cache, keyed by key and compiler identity, and be
+// filled ahead of use from the material set of a scene being streamed in.
+#[Swag.NoCopy]
+struct PipelineCache
+{
+    indices:   HashTable!{u64, u32}      // Index of each key in `pipelines`.
+    pipelines: Array!{PipelineHandle}
+    keys:      Array!{ShaderKey}
+}
+
+impl PipelineCache
+{
+    // Returned by [[PipelineCache.find]] for a key that has no pipeline yet.
+    const Missing = Swag.U32.Max
+
+    // Returns the index of the pipeline of `key`, or `Missing`.
+    mtd const find(key: ShaderKey)->u32
+    {
+        let entry = .indices.tryFind(key.bits)
+        return entry ? entry.value : Missing
+    }
+
+    // Records the pipeline compiled for `key` and returns its index.
+    mtd add(key: ShaderKey, pipeline: PipelineHandle)->u32
+    {
+        let index = cast(u32, .pipelines.count)
+        .pipelines.add(pipeline)
+        .keys.add(key)
+        discard .indices.add(key.bits, index)
+        return index
+    }
+
+    // Returns the pipeline at `index`.
+    mtd const handle(index: u32)->PipelineHandle => .pipelines[index]
+
+    // Returns the key the pipeline at `index` was compiled for.
+    mtd const key(index: u32)->ShaderKey => .keys[index]
+
+    // Returns the number of compiled pipelines.
+    mtd const count()->u64 => .pipelines.count
+
+    // Destroys every pipeline on `device`.
+    mtd release(device: IDevice)
+    {
+        for pipeline in .pipelines
+        {
+            device.destroyPipeline(pipeline)
+        }
+
+        .pipelines.clear()
+        .keys.clear()
+        .indices.clear()
+    }
+}

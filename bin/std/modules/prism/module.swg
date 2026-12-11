@@ -52,6 +52,10 @@ splits the work into task-graph jobs. Skinning and morphing run in the vertex sh
 file decoded by [[Pixel.Image]], into an [[Prism.Environment]] for image-based lighting: a
 specular cube by roughness, spherical harmonics for diffuse light, and a split-sum BRDF table.
 Shaders evaluate it with [[Prism.Environment.glslSource]], after the Khronos glTF Sample Viewer.
+The renderer lights every scene this way: with a procedural neutral studio by default, or with
+the image given to [[Prism.Renderer.setEnvironment]]. Its materials follow the Sample Viewer
+too, from the metallic-roughness core to every ratified `KHR_materials_*` extension, and each
+combination of features compiles its own shaders on first use.
 
 Coordinates follow glTF: right-handed, Y up, distances in meters. Colors in materials are
 linear. A [[Prism.View]] owns its graphics context and must be used from one thread at a time.

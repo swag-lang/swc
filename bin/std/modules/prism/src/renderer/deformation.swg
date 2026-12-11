@@ -95,15 +95,21 @@ struct DeformedPipelineDesc
 
 impl DeformationResources
 {
-    const VertexShader = #include("shaders/forward.deformed.vert")
+    // GLSL declarations and `deformVertex`, inserted before the forward vertex shader of a
+    // pipeline whose key has `ShaderKey.DeformedBit`.
+    const VertexSource = #include("shaders/forward.deformed.vert")
 
-    // Returns the description of the deformed pipeline built from the plain forward one, whose
-    // blocks and samplers it extends; `storage` must outlive the returned description.
+    // Vertex buffer slot of the joint influences, after the plain and extra streams.
+    const SkinSlot = 2_u32
+
+    // Returns the description of a deformed forward pipeline built from the plain one, whose
+    // vertex inputs, blocks and samplers it extends; `storage` must outlive the returned
+    // description. The vertex shader is the plain one with `VertexSource` inserted.
     mtd preparePipeline(desc: PipelineDesc, storage: *DeformedPipelineDesc)->PipelineDesc
     {
         storage.attributes.add(desc.attributes)
-        storage.attributes.add(VertexAttribute{location: 4, format: .Float4, slot: 1, offset: cast(u32, #offsetof(SkinVertex.joints))})
-        storage.attributes.add(VertexAttribute{location: 5, format: .Float4, slot: 1, offset: cast(u32, #offsetof(SkinVertex.weights))})
+        storage.attributes.add(VertexAttribute{location: 8, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.joints))})
+        storage.attributes.add(VertexAttribute{location: 9, format: .Float4, slot: SkinSlot, offset: cast(u32, #offsetof(SkinVertex.weights))})
         storage.uniformBlocks.add(desc.uniformBlocks)
         storage.samplers.add(desc.samplers)
         .binding = cast(u32, storage.uniformBlocks.count)
@@ -113,7 +119,6 @@ impl DeformationResources
         storage.samplers.add("morphOffsets")
 
         var result = desc
-        result.shaders.glslVertex = cast(string, VertexShader)
         result.attributes         = storage.attributes.toSlice()
         result.uniformBlocks      = storage.uniformBlocks.toSlice()
         result.samplers           = storage.samplers.toSlice()
@@ -212,7 +217,7 @@ impl DeformationResources
         // Without joints, the pipeline still reads joint inputs: it gets the plain vertices, and
         // ignores them.
         let skinned = gpu.skin.isValid()
-        commands.setVertexBuffer(1, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
+        commands.setVertexBuffer(SkinSlot, skinned ? gpu.skin : vertices, cast(u32, skinned ? #sizeof(SkinVertex) : #sizeof(Vertex)))
         commands.setTexture(.unit, .frame.texture)
         commands.setTexture(.unit + 1, gpu.offsets.rows ? gpu.offsets.texture : .frame.texture)
 

@@ -3,8 +3,8 @@
 
 using Core, Core.Math
 
-// A skinned model draws through the deformed pipeline variant: its joint influences sit in a
-// second vertex buffer, the frame's joint matrices in one array of whole rows, and each draw
+// A skinned model draws through pipelines whose key has the deformed bit, in every pass that
+// draws it: its joint influences sit in their own vertex buffer, the frame's joint matrices in one array of whole rows, and each draw
 // names its range of that array. Uploading another scene releases the deformation data.
 #test
 {
@@ -29,28 +29,40 @@ using Core, Core.Math
     let frame = device.texture(renderer.deformation.frame.texture.id)
     Swag.require(frame.format == .Rgba32Float and frame.width == RenderWorld.DeformationRow and not frame.mipmaps)
 
-    let submission = device.lastPassInto(.Rgba16Float)
-    var skinBuffers, deformUniforms, draws: u32
-    for command in submission.commands
+    // The depth prepass and the shading pass both draw it through deformed pipelines.
+    let passes = device.framePasses()
+    Swag.require(passes.count == 3)
+    for pass in 2
     {
-        if command.kind == .SetVertexBuffer and command.slot == 1
+        let submission = passes[pass]
+        var skinBuffers, deformUniforms, draws: u32
+        for command in submission.commands
         {
-            skinBuffers += 1
-            Swag.require(command.buffer.id == renderer.deformation.primitives[0].skin.id)
+            if command.kind == .SetVertexBuffer and command.slot == DeformationResources.SkinSlot
+            {
+                skinBuffers += 1
+                Swag.require(command.buffer.id == renderer.deformation.primitives[0].skin.id)
+            }
+            else if command.kind == .SetUniforms and command.slot == renderer.deformation.binding
+            {
+                deformUniforms += 1
+                let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
+                Swag.require(uniforms.range[1] == 19 and uniforms.range[3] == 0)
+            }
+            else if command.kind == .DrawIndexed
+            {
+                draws += 1
+            }
         }
-        else if command.kind == .SetUniforms and command.slot == renderer.deformation.binding
-        {
-            deformUniforms += 1
-            let uniforms = cast(*const DeformUniforms, ref submission.uniforms[command.dataOffset])
-            Swag.require(uniforms.range[1] == 19 and uniforms.range[3] == 0)
-        }
-        else if command.kind == .DrawIndexed
-        {
-            draws += 1
-        }
+
+        Swag.require(draws == 1 and skinBuffers == 1 and deformUniforms == 1)
     }
 
-    Swag.require(draws == 1 and skinBuffers == 1 and deformUniforms == 1)
+    Swag.require(renderer.pipelines.count() == 2)
+    for index in 2
+    {
+        Swag.require(renderer.pipelines.key(cast(u32, index)).has(ShaderKey.DeformedBit))
+    }
 
     // A plain scene releases the skin buffer; the frame array stays for the next frames.
     let skin = renderer.deformation.primitives[0].skin.id

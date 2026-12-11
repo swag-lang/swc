@@ -191,7 +191,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   supported machines that lack the optional feature.
 - Related: platform.portability.103, std.core.043, std.core.044.
 
-### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
+### compiler.codegen.021 — Extend portable packed integer division
 
 - Evidence: unsigned 16-bit SIMD lanes support division and remainder by a nonzero constant
   scalar that fits `u16`, including compound assignment and constant folding. The portable
@@ -202,8 +202,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   toward zero, nonzero remainders keep the dividend sign, and `Min / -1` wraps to `Min`.
   The packed quotient for sixteen lanes divided by −7 uses 11 Micro instructions including
   argument and result transfers. The scalar control uses 73, including sixteen divisions.
-- Next: lower runtime scalar word divisors and compare against scalar code. Define wider-lane
-  and per-lane divisor behavior with measured candidate sequences or explicit fallbacks.
+- Evidence: a runtime scalar divisor for word lanes needs one scalar division, an unsigned
+  packed multiply-high and one quotient correction. The magnitude estimate is exact or one
+  below, including for a divisor of one. Math safety reports a zero divisor through the same
+  guard as scalar division. The pinned 16-lane signed control uses 51.5% of scalar CPU time
+  over 13 pairs, with identical aggregates.
+- Next: define wider-lane and per-lane divisor behavior with measured candidate sequences or
+  explicit fallbacks.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.

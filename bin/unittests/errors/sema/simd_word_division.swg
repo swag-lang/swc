@@ -6,9 +6,7 @@ alias S16x8  = #simd [8] s16
 
 func divZero(value: U16x8)->U16x8         => value / 0_u16     // swc-expected-error {{safety_err_division_zero}}
 func remZero(value: U16x16)->U16x16       => value % 0_u16     // swc-expected-error {{safety_err_division_zero}}
-func divVariable(a: U16x8, b: u16)->U16x8 => a / b             // swc-expected-error {{sema_err_simd_operator}}
 func remVector(a, b: U16x16)->U16x16      => a % b             // swc-expected-error {{sema_err_simd_operator}}
-func divSigned(a: S16x8, b: s16)->S16x8   => a / b             // swc-expected-error {{sema_err_simd_operator}}
 func remSignedTooWide(a: S16x8)->S16x8    => a % 32_768        // swc-expected-error {{sema_err_literal_overflow}}
 
 func divNegative(value: U16x8)->U16x8  => value / -7         // swc-expected-error {{sema_err_signed_unsigned}}

@@ -18,16 +18,9 @@ being compiled by it.
 
 ### repo.tooling.005 — An incremental Release build can mix two versions of the diagnostic table
 
-- Evidence: incremental Release builds have produced binaries that print the diagnostic
-  adjacent to the expected one, while DevMode or `/t:Rebuild` binaries of the same sources were
-  correct. Examples: `var v: MissingType` reported the message of the id after
-  `sema_err_unknown_symbol`, and `sema_note_expansion_invoked_here` came out as
-  `sema_note_generated_source_root` after an error id was inserted before the notes. In one
-  case `SemaClone.obj` predated `Errors.Sema.inc`, and touching `SemaClone.cpp` alone fixed
-  it: objects compiled against different `Errors.*.inc` enumerations were linked together.
-  Identifiers reach code through `DiagnosticTypes.h` from `Errors.inc`/`Notes.inc`, while
-  message variants come from the `.msg` catalogs. The health-reset prompt uses `/t:Rebuild`
-  to avoid the problem without fixing it.
+- Evidence: a warm Release object tree linked `SemaClone.obj` older than `Errors.Sema.inc`.
+  Inserting an ID shifted nearby printed diagnostics, and recompiling that translation unit
+  restored them. `DiagnosticTypes.h` includes the ID catalogs, while `.msg` files supply text.
 - Next: reproduce a catalog edit over a warm Release object tree and inspect the MSBuild tracked
   reads for `DiagnosticTypes.h`, its `.inc` catalogs, and the affected translation units. Distinguish
   an identifier insertion in `.inc` from a message-only edit in `.msg`, then fix the dependency
@@ -49,26 +42,12 @@ being compiled by it.
 
 ### repo.tooling.008 — Record module timings with load observed during each sample
 
-- Evidence: paired GUI samples of one compiler have varied more than fivefold. A GUI resident
-  and committed peak about 4–5% higher under fixed dependencies and a roughly 2.5x slowdown
-  during std documentation generation remain unexplained. Pinned (performance-core affinity) results must stay
-  separate from ordinary unpinned builds.
-- A three-worker `std/gui --rebuild` with compiler 0.1.1175 took 93 s and 85 s for GUI alone;
-  the latter used 305 CPU seconds. Two otherwise matching runs with `--optimizer-stats` took
-  14 s and 12 s for GUI (86 CPU seconds in the latter). That option changes the cache and
-  instrumentation path, so these are diagnostic observations rather than comparable speed
-  measurements. Pixel took 11–18 s across the same runs. With `--rebuild-module` and current
-  dependencies, two Release-compiler GUI rebuilds took 15.7 s and 16.2 s for GUI alone; a
-  pair of Pixel rebuilds took 27.2 s and 21.3 s. These are unpinned observations, not a
-  historical comparison.
-- Next: time the affected modules directly and retain system CPU deltas across the timed
-  process. Distinguish warm
-  dependencies (`--rebuild-module`), whole dependency rebuilds, pinned controls, and ordinary
-  builds in the results.
-  Repeat the GUI control under steady load, including the `--optimizer-stats` path, and isolate
-  the compiler work behind its large CPU-time difference. Isolate each retained compiler change
-  to explain the peak-memory difference, and investigate the `doc_std` slowdown under steady load,
-  before setting a regression budget.
+- Evidence: GUI rebuild samples varied more than fivefold when the measurement mixed different
+  system load and compiler paths. A peak-memory increase and a documentation slowdown remain
+  unconfirmed under a controlled load.
+- Next: time GUI, Pixel and OGL directly and record system CPU deltas during each sample.
+  Match warm dependencies, affinity and compiler options between paired runs. Repeat
+  documentation and `--optimizer-stats` runs under their own stated controls.
 - Done when: GUI, Pixel, and OGL regressions can be assessed with repeatable paired module
   timings and memory peaks, and a disturbed sample is identified in the record.
 - Related: compiler.optimization.029
@@ -126,3 +105,15 @@ being compiled by it.
   delimiters, multidimensional array forms, conditional chains and control-body delimiters.
 - Related: compiler.query.002, compiler.command.test.001,
   compiler.build.004.
+
+### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
+
+- Evidence: `tools/linux-tests.py` records a JSON stage plan and report. The shared `tools/tool.py`
+  builds stage commands for both hosts, but its normal Windows launch prints stage outcomes only
+  to the terminal. [CTest JUnit reports](https://cmake.org/cmake/help/latest/manual/ctest.1.html#cmdoption-ctest-output-junit)
+- Next: expose the same optional machine-readable stage report through the shared launcher and
+  preserve the existing compiler record format. Include selected settings and state for stages
+  skipped, stopped, timed out or failed.
+- Done when: both hosts emit the same schema with exact commands, durations, outcome and log
+  paths for attempted stages, and a partial run identifies every remaining stage.
+- Related: compiler.command.test.001, platform.portability.001

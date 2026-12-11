@@ -13,6 +13,7 @@ presentation live in [app.scope.video.md](app.scope.video.md).
 - Next: add Normalized, Styled Preview, and Source modes sharing exact cue/source ranges.
 - Done when: switching modes preserves the cue, parsing warnings point to source text,
   supported styling and placement can be previewed safely, and unsupported constructs remain visible.
+- Related: std.video.052
 
 ### app.scope.subtitle.003 — Subtitle timing cannot be checked against media
 

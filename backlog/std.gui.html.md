@@ -103,18 +103,16 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   follows direction, and the residual shaping limit is recorded against the text stack rather
   than silently absorbed here.
 
-### std.gui.html.009 — Inline and embedded SVG images are not rendered
+### std.gui.html.009 — Render inline SVG through the document image path
 
-- Evidence: `HtmlImageCache.fetch` in `controls/html/image.swg` parses local `.svg` files through
-  `Svg.Drawing`, preserves their natural layout size, and rasterizes visible vectors at their
-  displayed size with a 4,096-pixel dimension bound and an 8-megapixel area bound.
-  `htmlview.swg` verifies intrinsic dimensions and CSS overrides. Inline `<svg>` remains in
-  `HtmlDocument.isSkippedTag`, and data URIs still go through the raster-only `Image.fromDataUri`.
-- Next: route bounded embedded SVG bytes through the existing SVG engine and define how an inline
-  subtree preserves its namespace, dimensions, styles, and offline resource policy.
-- Done when: inline `<svg>` and `data:image/svg+xml` render through the same bounded path as
-  local SVG, their dimensions are honored, unsupported content has a visible placeholder, and
-  regression fixtures preserve the working local-image path.
+- Evidence: `HtmlImageCache.fetch` decodes local SVG and percent-encoded or base64
+  `data:image/svg+xml`. Its paint path bounds raster sizes and draws visible vector tiles.
+  Inline `<svg>` remains on `HtmlDocument.isSkippedTag` and never gets an image box.
+  [litehtml inline-SVG coverage](https://github.com/litehtml/litehtml#building-litehtml).
+- Next: pass inline SVG subtrees to the existing SVG engine with their namespace, viewport and
+  supported style inherited from the HTML document. Apply the same offline resource policy.
+- Done when: inline icons and standalone SVG figures honor document sizing, unsupported content
+  gives a visible fallback, and local and data-URI SVG remain covered.
 
 ### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 
@@ -124,8 +122,7 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   background size, position, repeat and layers, then paint radial gradients with the existing brushes.
 - Done when: test boxes cover local images with cover/contain, positioning, repetition and linked
   stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
-- Follow-up: reuse the image path as an alpha source for `mask-image`, which currently suppresses
-  the fill.
+- Related: std.gui.html.028, std.gui.html.029
 
 ### std.gui.html.011 — Shadows are not drawn
 
@@ -304,3 +301,14 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Done when: nested relative imports apply in cascade order, their image and font references use
   the importing file's location, and the resolver reports missing files and bounded import cycles.
 - Related: std.gui.html.010, std.gui.html.026, std.gui.html.027
+
+### std.gui.html.029 — Apply CSS masks to the composed element
+
+- Evidence: `paintDecorations` uses a decoded mask image to shape the box's background color,
+  including SVG data URLs. The mask is centred and fitted within the box and does not apply to
+  its text, images or descendant painting. [CSS Masking rendering model](https://www.w3.org/TR/css-masking-1/#the-mask-image-rendering-model).
+- Next: apply bounded group coverage to the composition of a box and its visible contents,
+  preserving the current CSS icon case. Add mask sizing and position alongside background layers.
+- Done when: a mask clips text, background and child content consistently, simple CSS icon masks
+  retain their pixels, and unsupported or missing mask sources have a documented result.
+- Related: std.gui.html.010

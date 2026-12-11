@@ -286,6 +286,11 @@ modern engine that the first slice must not prevent; they are not part of that s
   by coverage. `Prism.Exposure` derives its scale from EV100 or from aperture, shutter time and
   ISO (saturation-based sensitivity, as Frostbite and Filament); a scale of one suits the current
   relative light units. An OpenGL test checks the output against the reference formulas.
+  On llvmpipe at 1280 by 720 (best of three, loaded sandbox), the heavy scenes cost what they
+  did with the old direct path (Sponza 269 against 256 ms, ABeautifulGame 655 against 643 ms),
+  while DamagedHelmet pays a fixed resolve and output pass (121 against 51 ms, noisy). Four-sample
+  MSAA of the float target dominates there: with one sample Sponza takes 107 ms and
+  ABeautifulGame 258 ms.
 - Next: have the forward pass include `Environment.glslSource`, bind an environment on the units
   after the material maps (the slot is documented in `src/renderer/forwardpass.swg`) and replace
   the hemisphere term by `iblMetallicRoughness` times occlusion; draw the radiance cube as the

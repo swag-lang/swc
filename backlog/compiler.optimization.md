@@ -780,6 +780,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
+- Evidence. Every appended SLP plan instruction now counts against the cap, including
+  recursive unwind and stores. An exhausted seed releases its pending work. A 192-deep
+  fixture needs 194 instructions, stops at 193, and matches the default artifact at 194.
+  With the default cap, the four deep cases and 32 representative cases retain their
+  original code. The representative fixture reaches 52 instructions. Paired compile
+  timings did not establish a better default.
 - Next: use `--optimizer-remarks` to identify SLP rejection reasons and record sweep details
   to measure late useful rewrites. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence

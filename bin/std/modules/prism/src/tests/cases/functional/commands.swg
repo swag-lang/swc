@@ -61,7 +61,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
 }
 
 // A scene records a depth prepass that clears an HDR target, a forward pass that resumes it, sets
-// the frame uniforms once and draws each placed primitive after binding everything it reads, then
+// the frame uniforms and the light data once and draws each placed primitive after binding everything it reads, then
 // an output pass that clears the target to the background and maps the HDR target into it.
 #test
 {
@@ -90,6 +90,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     var indices:       bool
     var texture:       bool
     var frameUniforms: u32
+    var lightData:     u32
     var drawUniforms:  bool
     var drawPipelines: Array!{u32}
     for i in 1 until commands.count - 1
@@ -119,6 +120,9 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
                 drawUniforms = true
             }
 
+        case .SetPushConstants:
+            lightData += 1
+
         case .DrawIndexed:
             Swag.require(pipeline != 0 and vertices and indices and texture and drawUniforms)
             Swag.require(command.count == 36)
@@ -130,7 +134,7 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         }
     }
 
-    Swag.require(frameUniforms == 1)
+    Swag.require(frameUniforms == 1 and lightData == 1)
     Swag.require(drawPipelines.count == 2 and drawPipelines[0] != drawPipelines[1])
 }
 

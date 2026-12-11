@@ -351,6 +351,13 @@ impl RecordingDevice
                 Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
                 .use(explicit, command.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
                 pass = {Swag.U32.Max}
+            case .BeginDepthPass:
+                let (width, height) = .viewSize({command.texture, command.level, command.face})
+                let region = command.region
+                Swag.require(.texture(command.texture.id).renderable and .texture(command.texture.id).format == .Depth32Float, "a depth pass draws into a texture that is not a renderable depth texture")
+                Swag.require(region.x + region.width <= width and region.y + region.height <= height, "a depth pass region passes the edge of its level")
+                .use(explicit, command.texture.id, .Color, .DepthWrite, "a depth pass draws into a texture in another state")
+                pass = {Swag.U32.Max}
             case .GenerateMipmaps:
                 Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
                 .use(explicit, command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")

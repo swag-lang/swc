@@ -148,7 +148,9 @@ internal struct DrawItem
 // matrix and its world box, in separate arrays that culling and recording walk in order. The
 // world also keeps the local box of every mesh and primitive, so an instance can move without the
 // scene. A node with `EXT_mesh_gpu_instancing` instances places one instance per entry of
-// [[Prism.Node.instances]].
+// [[Prism.Node.instances]]. The punctual lights that nodes place are extracted the same way, one
+// slot per light under a stable [[Prism.LightHandle]]; a hidden node places no light, and neither
+// do the nodes under it.
 //
 // Instances are named by stable [[Prism.InstanceHandle]] values. After a node moves,
 // [[Prism.RenderWorld.refresh]] updates only the instances of that node and its descendants;
@@ -196,6 +198,9 @@ struct RenderWorld
     nodeWorlds:    Array!{Matrix4x4}
     nodeReached:   Array!{bool}
     deformedNodes: Array!{u32}     // Nodes whose instance is deformed.
+    nodeShown:     Array!{bool}    // Whether the node and its ancestors are visible.
+
+    lights:        WorldLights     // Lights placed by nodes or added, see `lights.swg`.
 }
 
 impl RenderWorld
@@ -234,6 +239,8 @@ impl RenderWorld
         .nodeParents.resize(nodeCount)
         .nodeWorlds.resize(nodeCount)
         .nodeReached.resize(nodeCount)
+        .nodeShown.resize(nodeCount)
+        .lights.nodeLights.resize(nodeCount)
         for ref parent in .nodeParents
         {
             deref parent = NoNode
@@ -263,8 +270,9 @@ impl RenderWorld
         .deformNodes(scene)
     }
 
-    // Updates the instances of `nodes` and of every node under them after their local transforms
-    // changed in `scene`, the scene last extracted.
+    // Updates the instances and lights of `nodes` and of every node under them after their local
+    // transforms changed in `scene`, the scene last extracted. A node hidden since loses its
+    // light, and a node shown again gets a new one.
     //
     // Only those instances are touched, so the cost follows the number of moved nodes, not the
     // size of the scene. A change of hierarchy, mesh or node count needs a new
@@ -438,6 +446,8 @@ impl RenderWorld
         .nodeParents.clear()
         .nodeWorlds.clear()
         .nodeReached.clear()
+        .nodeShown.clear()
+        .lights.clear()
     }
 }
 
@@ -494,7 +504,10 @@ private impl RenderWorld
         let parent = .nodeParents[index]
         let local  = node.localTransform()
         let world  = parent == NoNode ? local : local.multiplied(.nodeWorlds[parent])
+        let shown  = node.visible and (parent == NoNode or .nodeShown[parent])
         .nodeWorlds[index] = world
+        .nodeShown[index]  = shown
+        .placeNodeLight(scene, index, world, shown)
         if node.mesh == NoMesh or node.mesh >= .meshBoxes.count
         {
             return 0

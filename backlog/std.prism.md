@@ -433,16 +433,31 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.022 — Cast shadows from every light
 
-- Evidence: nothing casts a shadow, and the renderer ignores the scene's lights: the importer
-  fills `Prism.Scene.lights` from `KHR_lights_punctual` and nodes place them, but the forward
-  pass still lights with one key light, so the lighting tier and Sponza read as flat.
-- Next: cascaded shadow maps with stable texel snapping for the sun, a shadow atlas for spot and
-  point lights, filtered with PCF and contact-hardening, then virtual shadow maps for large
-  scenes. Extract the scene's lights into the render world and shade them through light clusters
-  so thousands of lights cost by what they touch.
-- Done when: every lighting-tier scene and Sponza under a sun render their shadows without acne or
-  swimming as the camera moves, and a scene with a thousand point lights stays within frame budget.
-- Related: std.prism.019, std.prism.023
+- Evidence: the world's punctual lights (`src/lighting/lights.swg`) are clustered by
+  `Prism.LightGrid` (16 by 9 tiles, 24 logarithmic slices, built on the CPU, as TaskGraph jobs
+  from 2048 local lights) and shaded by `src/lighting/shaders/lights.glsl` with the Sample
+  Viewer's range window and spot cone; `Prism.ShadowSettings` gives directional lights stable
+  cascades (radius from the frustum shape, centers snapped to texels, PCF) and point and spot
+  lights atlas views by screen importance within a view budget. Shadow views draw through the
+  forward pipelines of `ShadingPass.Shadow`, so masked and deformed casters cast. Measured on
+  four cores: 10000 lights cluster in 1.7 ms as jobs, 2.6 ms serial. On llvmpipe at 960 by 540,
+  Sponza takes 90 ms a frame without the sun, 190 to 540 ms with a sun and four cascades.
+  DirectionalLight's spheres are inside out (clockwise winding, inward normals): culling shows
+  their far side, which a front-lit sun rightly shadows.
+- Decision: the light data is one upload-memory storage buffer of 16-byte texels (header,
+  lights, shadow views, cluster ranges, light indices) indexed through the push constants, the
+  same for the opaque, transparent and a future compute resolve; the atlas is a Depth32Float
+  texture read through a comparison sampler. A light counts until its illuminance falls below
+  1/4096 of display white after exposure. Depth bias is pipeline state, read when the shadow
+  pipelines compile.
+- Next: run the lighting-tier and Sponza-with-sun checks under `integration.renderer.vulkan`
+  once the Vulkan device lands (falloff and a shadowed against an unshadowed pixel), then build
+  the clusters in a compute pass with the CPU build as its reference, keep one light buffer per
+  frame in flight, blend cascades, cache static shadow views, and put the bias in the shader key.
+- Done when: every lighting-tier scene and Sponza under a sun render their shadows on Vulkan
+  without acne or swimming as the camera moves, and a scene with ten thousand point lights stays
+  within frame budget with the clusters built on the GPU.
+- Related: std.prism.019, std.prism.023, std.prism.028
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
@@ -488,8 +503,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   every attribute prediction of 2.2 (difference, parallelogram, multi- and constrained
   multi-parallelogram, portable texture coordinates, geometric normals, wrap and octahedron
   transforms). It decodes all 253 Draco primitives of the 16 glTF-Draco sample models with the
-  same triangles as their plain glTF variant within quantization, at about 2.8 Mtri/s or 29 MB/s
-  of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
+  same triangles as their plain glTF variant within quantization, at about 4 Mtri/s or 41 MB/s
+  of compressed input (134,483 faces in 33.7 ms, one thread, Linux release), with vertex fans
+  gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
   unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7

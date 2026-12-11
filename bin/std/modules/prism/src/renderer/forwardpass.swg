@@ -104,8 +104,8 @@ struct Vertex
 // Records the draws listed in `keys` with the pipeline each draw has for one pass.
 //
 // The draws arrive sorted so that the pass binds a pipeline, a material and a vertex buffer only
-// when it changes. The depth prepass binds the material only for masked draws, which read the
-// base color alpha.
+// when it changes. The depth prepass and the shadow pass bind the material only for masked draws,
+// which read the base color alpha.
 func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..] const u64, pass: ShadingPass, commands: *CommandList)
 {
     var pipeline  = Swag.U32.Max
@@ -113,18 +113,19 @@ func recordDraws(renderer: *const Renderer, world: *const RenderWorld, keys: [..
     var primitive = Swag.U32.Max
     for key in keys
     {
-        let index = key & Renderer.DrawIndexMask
-        let item  = renderer.drawItems[index]
-        let gpu   = ref renderer.primitives[item.primitive]
-        let state = renderer.drawPipelines[index]
-        let drawn = pass == .Depth ? state.depth : state.shading
+        let index     = key & Renderer.DrawIndexMask
+        let item      = renderer.drawItems[index]
+        let gpu       = ref renderer.primitives[item.primitive]
+        let state     = renderer.drawPipelines[index]
+        let depthOnly = pass == .Depth or pass == .Shadow
+        let drawn     = depthOnly ? state.depth : state.shading
         if drawn != pipeline
         {
             commands.setPipeline(renderer.pipelines.handle(drawn))
             pipeline = drawn
         }
 
-        let bindsMaterial = pass != .Depth or renderer.pipelines.key(drawn).alphaMode() == .Mask
+        let bindsMaterial = not depthOnly or renderer.pipelines.key(drawn).alphaMode() == .Mask
         if bindsMaterial and gpu.material != material
         {
             let surface = ref renderer.materials[gpu.material]
@@ -199,9 +200,9 @@ impl IRenderPass for DepthPrepass
 // The surface is evaluated by the functions of `shaders/material.glsl`, which take the
 // interpolated surface attributes and return radiance and do not depend on the pass: the
 // transparent pass calls them too, and a future visibility-buffer resolve will. Lighting is the
-// prefiltered environment, bound once for the pass on the units after the material maps, and
-// the headlight of the settings; the punctual lights of the scene arrive with the clustered
-// light lists (std.prism.022).
+// prefiltered environment, bound once for the pass on the units after the material maps, the
+// headlight of the settings, and the punctual lights of the scene from the clustered light lists
+// of [[Prism.LightGrid]], with their shadows (std.prism.022).
 struct ForwardPass
 {
     renderer: *const Renderer
@@ -219,27 +220,33 @@ impl ForwardPass
     const EnvironmentBinding = 3_u32
 
     // Texture units: material slot `n` reads unit `n`, then the environment, then the copy of
-    // the opaque scene that transmission refracts.
+    // the opaque scene that transmission refracts, then the shadow atlas of the lights.
     const EnvironmentUnit  = TextureSlotCount
     const TransmissionUnit = TextureSlotCount + 4
+    const ShadowAtlasUnit  = TextureSlotCount + 5
 
     // Names of the uniform blocks, by binding.
     const UniformBlocks: [4] string = ["Frame", "Material", "Draw", Environment.UniformBlockName]
 
     // Names of the samplers, by texture unit.
-    const Samplers: [24] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
+    const Samplers: [25] string = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
                                    "clearcoatMap", "clearcoatRoughnessMap", "clearcoatNormalMap",
                                    "sheenColorMap", "sheenRoughnessMap", "transmissionMap", "thicknessMap",
                                    "specularMap", "specularColorMap", "iridescenceMap", "iridescenceThicknessMap",
                                    "anisotropyMap", "diffuseTransmissionMap", "diffuseTransmissionColorMap",
                                    "environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap",
-                                   "transmissionSource"]
+                                   "transmissionSource", LightGrid.SamplerName]
 
-    // Binds what every shading draw of a pass reads: frame constants and the environment.
+    // Binds what every shading draw of a pass reads: frame constants, the environment and the
+    // punctual lights.
     func bindFrame(renderer: *const Renderer, frame: FrameUniforms, commands: *CommandList)
     {
         commands.setUniforms(FrameBinding, frame)
         renderer.baker.bind(commands, unwrap renderer.environment, EnvironmentUnit, EnvironmentBinding)
+        if renderer.lighting
+        {
+            renderer.lightGrid.bind(commands, ShadowAtlasUnit)
+        }
     }
 }
 

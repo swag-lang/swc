@@ -1,9 +1,11 @@
 //! Format: OpenEXR scanline and tiled decoder.
 //! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
+//!            B44/B44A decode half and float channels with the standard half-channel mapping.
 //!            Single-part multiview images can read the unqualified channels of their default view.
 //!            Retains both header windows and can project onto the display window.
-//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
+//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/DWA/HTJ2K data,
+//!                B44/B44A perceptually linear HALF channels,
 //!                or selecting named views and layers.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
@@ -23,7 +25,7 @@ func scanlinesPerChunk(compression: u8)->u64
     switch compression
     {
     case 3:  return 16
-    case PizCompression: return 32
+    case PizCompression, B44Compression, B44ACompression: return 32
     default: return 1
     }
 }
@@ -32,6 +34,7 @@ struct Channel
 {
     name:      string     // Borrows the encoded channel list.
     pixelType: u32
+    pLinear:   bool
 }
 
 struct TileDescription
@@ -248,6 +251,7 @@ func parseChannels(payload: [..] const u8)->Array!{Channel} fail
         var channel: Channel
         channel.name      = name
         channel.pixelType = pixelType
+        channel.pLinear   = payload[offset + 4] != 0
         result.add(channel)
         offset += 16
     }
@@ -1115,9 +1119,10 @@ impl Part
             fail InvalidFormatError{"OpenEXR scanline image has a tile description"}
         }
 
-        if result.compression > PizCompression
+        let b44 = isB44(result.compression)
+        if result.compression > PizCompression and not b44
         {
-            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, or PIZ"}
+            fail UnsupportedFormatError{"OpenEXR compression is not NONE, RLE, ZIPS, ZIP, PIZ, B44, or B44A"}
         }
 
         let width  = result.windows.data.width()
@@ -1140,6 +1145,11 @@ impl Part
         var filePixelBytes: u64
         for channel in result.channels
         {
+            if b44 and channel.pixelType == 1 and channel.pLinear
+            {
+                fail UnsupportedFormatError{"OpenEXR B44 perceptually linear half channels are not supported"}
+            }
+
             let component = channelComponent(channel.name)
             switch component
             {
@@ -1430,6 +1440,10 @@ impl Part
             if .compression == PizCompression
             {
                 try decodePizScanlines(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), ref scratch.piz, ref scratch.reordered)
+            }
+            else if isB44(.compression)
+            {
+                try decodeB44(pixels, chunk.expected, cast(u64, chunk.width), cast(u64, chunk.rows), .channels.toSlice(), ref scratch.reordered)
             }
             else
             {

@@ -72,8 +72,24 @@ modern engine that the first slice must not prevent; they are not part of that s
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
   skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
   `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
+  Import cost scales with the document: NodePerformanceTest (10 002 nodes, 10 000 meshes and
+  materials, a 12.4 MB JSON chunk) imported in 4.3 s because the JSON decoder grew its arrays
+  through `Core.Reflection`, which aligned each buffer on the element size rounded up to a power
+  of two. Every array of an element above 64 bytes (`PrimitiveEntry`, `MaterialEntry`, ...) then
+  left the allocator pages for an operating-system reservation of its own, 10 004 of them, and the
+  Linux runtime finds a reservation by walking a list on every commit and release, so freeing the
+  document was quadratic. The reflection helpers now align on the largest power of two dividing
+  the size, which the size of any type is a multiple of. With `prismbench <scene> o.png 64 64 1`
+  (Release, lavapipe), `import_us` goes from 4 312 523 to 712 263 - 908 181 on NodePerformanceTest;
+  Sponza (about 0.68 s), ABeautifulGame (about 1.1 s) and FlightHelmet (0.5 - 0.8 s) do not change
+  beyond noise. `gltf.scaling.swg` imports 512 and 2 048 generated objects and bounds the
+  reservations the import makes (7 and 6 measured; it fails at once without the fix). What remains
+  on NodePerformanceTest is the generic JSON decoder (81% of the import instructions under
+  callgrind, about 22 MB/s: per-value error frames, a hash lookup per field, byte-wise stream
+  reads) and per-vertex accessor reads in `importPrimitive` (13%).
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
-  read `KHR_animation_pointer` with std.prism.025.
+  read `KHR_animation_pointer` with std.prism.025; copy tightly packed float accessors in bulk in
+  `importPrimitive` instead of decoding each vertex.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
   extensions have decoders imports.
 - Related: std.prism.013, std.prism.024, std.prism.025, app.scope.model.001, app.scope.model.005

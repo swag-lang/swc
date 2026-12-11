@@ -121,11 +121,9 @@ product capabilities. [File Viewer Plus coverage](https://fileviewerplus.com/sup
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
 - Evidence: canonical path, timestamps, file identity, hashes, detection evidence and warnings
-  lack a contract shared by all viewers. XLSX reads package metadata on the GUI thread the first
-  time the sheet requests it.
+  lack a contract shared by all viewers.
 - Next: extend the existing information surface with host-owned facts, optional viewer
-  properties and warnings, cancellable hashing and links to the described content. Load XLSX
-  package facts with the document on the worker.
+  properties and warnings, cancellable hashing and links to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.

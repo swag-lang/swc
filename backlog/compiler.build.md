@@ -268,20 +268,6 @@ before relying on them.
   library target, and a host can use that target without parsing command-line arguments or
   exchanging requests over process stdio.
 
-### compiler.build.096 — Make allocator heap inspection safe for abandoned pages
-
-- Evidence: with mimalloc 3.6.0 and `MI_DEBUG=3`, a diagnostic traversal through
-  `mi_subproc_visit_heaps` and `mi_heap_visit_blocks(..., false, ...)` aborts in
-  `_mi_page_update_sample_countdown` on `mi_page_is_owned(page)`. It runs on the main
-  thread while the scheduler mutex is held, no worker is active or ready, and progress
-  animation is disabled. `mi_heap_visit_page` collects deferred frees even when only
-  areas are requested; its abandoned-page ownership guard is conditional on `MI_QSBR`.
-- Next: reduce the failure to a standalone allocated/abandoned-page visitor test and
-  establish the ownership transition needed by collection. Keep the memory census on
-  its temporary read-only path until the normal visitor contract is validated.
-- Done when: visiting live and abandoned pages with pending cross-thread frees preserves
-  exact block counts and passes the allocator's internal assertions without weakening them.
-
 ### compiler.build.097 — Reduce the largest retained compiler allocations
 
 - Evidence: the synchronized large-allocation census attributes 157.679 MiB to register
@@ -313,7 +299,6 @@ before relying on them.
   independent maxima. Low-volume finalizer/header/tail savings must not distract from the
   dominant objects and allocator slack.
 - Related: compiler.build.005 (budgets and compiler retention while a child application runs),
-  compiler.build.096 (safe allocator inspection),
   compiler.build.098 (performance acceptance).
 
 ### compiler.build.098 — Close compilation-speed acceptance for memory reductions

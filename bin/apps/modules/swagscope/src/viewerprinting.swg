@@ -85,6 +85,12 @@ impl ViewerWindow
             return
         }
 
+        if view is Viewers.Rtf.Panel as richText where richText.view
+        {
+            PrintDlg.printHtml(owner, richText.document.html, name, path)
+            return
+        }
+
         if view is Viewers.Html.Panel as html
         {
             let source = String.from(html.view.sourceFileName())

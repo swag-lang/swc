@@ -58,7 +58,9 @@ are separate product capabilities.
   without embedded data.
   Subtitle tracks print all decoded cues with their entry and exit times in shared page ranges.
   The text projection uses at most 1 MiB and leaves authored styling and annotations for a
-  separate slice.
+  separate slice. RTF reflows its supported formatted document for printing, including embedded
+  images. A loaded document remains the print source if the file changes afterward; an integration
+  test exports only page 2 and checks the rendered PDF contains the authored green text.
 - Next: paginate the remaining reader formats. Qualify authored Word and Writer page settings,
   bounded local resources and print styles for HTML, and formula layout for Markdown.
 - Done when: each of those viewers can preview and print a range spanning content beyond

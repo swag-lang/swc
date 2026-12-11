@@ -81,7 +81,9 @@ are separate product capabilities.
   Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
   image request cannot publish into the replacement viewer. EPUB reports package indexing and
   measures resource extraction in uncompressed bytes against the package total. Closing or
-  replacing the reader cancels between resources and retires its temporary folder.
+  replacing the reader cancels between resources and retires its temporary folder. Comics
+  distinguish archive indexing from first-page decoding and retire cancelled opening work. Page
+  turns after opening use the normal reader surface.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old

@@ -85,6 +85,7 @@ internal enum InfoSheetBlockKind
     Track
     Note
     Footnote
+    Picture
 }
 
 internal struct InfoSheetBlock
@@ -97,6 +98,7 @@ internal struct InfoSheetBlock
     wrapped:   bool            // Whether the value of a reading runs on several lines, from the latest layout.
     id:        maybe WndId     // Command a link posts.
     commandId: String          // Owns a dynamically supplied link command for as long as the block exists.
+    picture:   Texture         // Borrowed content image.
     left:      f32             // Indent of the block in the body, from the latest layout.
     top:       f32             // Top of the block in the body, from the latest layout.
     width:     f32             // Width of a fact, or of the link of a footnote, from the latest layout.
@@ -305,6 +307,15 @@ impl IWnd for InfoSheet
                 let indent = .noteIndent()
                 painter.drawRichString(Math.Rectangle{x + indent, top, width - indent, block.height}, ref text, .paragraphFormat(colors.softText))
 
+            case .Picture:
+                painter.setParams(.Antialiased)
+                let rect          = Math.Rectangle{x + block.left, top, block.width, block.height}
+                let interpolation = painter.interpolationMode()
+                painter.setInterpolationMode(.Linear)
+                painter.fillRoundRect(rect, metrics.corner_Control, metrics.corner_Control, Brush.createTexture(block.picture))
+                painter.setInterpolationMode(interpolation)
+                painter.drawRoundRect(rect, metrics.corner_Control, metrics.corner_Control, colors.line, metrics.separator_HairlineSize)
+
             case .Footnote:
                 let lineHeight = monoFont.height
                 discard paintTextLine(painter, x, top + lineHeight * 0.5, block.label, .footFont(), colors.faintText, width, scale)
@@ -374,18 +385,32 @@ impl IWnd for InfoSheet
             }
 
         case .Wheel:
-            let next = Math.clamp(.scrollOffset - evt.delta.y * .themeMetrics().infoSheet_LineHeight * 3,
-                                  0,
-                                  Math.max(.contentHeight - .position.height, 0))
-            if next != .scrollOffset
-            {
-                .scrollOffset = next
-                .itf.onLayout()
-                .invalidate()
-            }
+            .scrollBy(-evt.delta.y * .themeMetrics().infoSheet_LineHeight * 3)
 
         default:
             break
+        }
+    }
+
+    mtd impl onKeyEvent(evt: *KeyEvent)
+    {
+        if evt.kind != .Pressed or evt.modifiers != .None or not .hasFocus()
+        {
+            evt.accepted = false
+            return
+        }
+
+        let line = .themeMetrics().infoSheet_LineHeight
+        let page = Math.max(.position.height - line, line)
+        switch evt.key
+        {
+        case .Up:       .scrollBy(-line)
+        case .Down:     .scrollBy(line)
+        case .PageUp:   .scrollBy(-page)
+        case .PageDown: .scrollBy(page)
+        case .Home:     .scrollBy(-.scrollOffset)
+        case .End:      .scrollBy(.contentHeight)
+        default:        evt.accepted = false
         }
     }
 
@@ -582,6 +607,19 @@ impl InfoSheet
         .relayout()
     }
 
+    // Appends an image within the body of the current page.
+    //
+    // The sheet fits the image to its width and keeps the aspect ratio. It borrows the texture
+    // until the sheet is cleared, so its owner must keep the texture alive while it is displayed.
+    mtd addPicture(picture: Texture)
+    {
+        if picture.isValid()
+        {
+            .blocks.add(InfoSheetBlock{kind: .Picture, picture: picture, page: .writingPage})
+            .relayout()
+        }
+    }
+
     // Appends a paragraph in the soft ink, wrapped to the width of the sheet.
     mtd addText(text: string)
     {
@@ -741,6 +779,9 @@ impl InfoSheet
                     result += " "
                     result += block.value
                 }
+
+            case .Picture:
+                continue
 
             default:
                 result += block.label
@@ -932,6 +973,10 @@ impl InfoSheet
                 Painter.computeLayout(Math.Rectangle{0, 0, Math.max(inner - indent, 1), MaxTextLayoutExtent}, ref text, .paragraphFormat(.themeColors().softText), scale)
                 block.height = Math.ceil(text.boundRect.height) + metrics.infoSheet_LineGap
 
+            case .Picture:
+                block.width  = Math.max(inner, 0)
+                block.height = Math.round(block.width * cast(f32, block.picture.height) / cast(f32, Math.max(block.picture.width, 1)))
+
             case .Footnote:
                 y += first ? 0 : metrics.infoSheet_BlockGap
                 let lineHeight = unitFont.height
@@ -967,12 +1012,23 @@ impl InfoSheet
             }
 
             block.top   = y
-            y           += block.height
+            trailingGap = block.kind == .Picture ? metrics.infoSheet_BlockGap : 0
+            y           += block.height + trailingGap
             first       = false
-            trailingGap = 0
         }
 
         return Math.ceil(y - trailingGap + pad)
+    }
+
+    private mtd scrollBy(delta: f32)
+    {
+        let next = Math.clamp(.scrollOffset + delta, 0, Math.max(.contentHeight - .position.height, 0))
+        if next != .scrollOffset
+        {
+            .scrollOffset = next
+            .itf.onLayout()
+            .invalidate()
+        }
     }
 
     // Returns the visible sheet: the window holds nothing else, its shadow falls outside it.

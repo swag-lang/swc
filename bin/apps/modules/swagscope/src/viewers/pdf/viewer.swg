@@ -35,7 +35,18 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         fail Errors.InvalidFormatError{texts().err_NoPage}
     }
 
-    var page    = try reader.loadPage(0)
+    return try renderPreviewPage(ref reader, 0, maxSide)
+}
+
+// Renders a page with the same pixel bound for a tile or a selection preview.
+func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fail
+{
+    var page = try reader.loadPage(index)
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
     let largest = Math.max(page.width, page.height, 1)
     let side    = Math.max(maxSide, 1_u32)
     return try page.render({scale: cast(f32, side) / largest,

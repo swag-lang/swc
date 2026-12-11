@@ -656,6 +656,14 @@ private:
     std::vector<fs::path>                  moduleApiInputs_;
     mutable std::mutex                     moduleInputsMutex_;
     std::set<fs::path>                     compilerInputFiles_;
+    SWC_RACE_CONDITION_INSTANCE(rcCompilerInputFiles_);
+#if SWC_DEV_MODE
+    bool                                   devArriveIncludeRendezvous();
+    std::once_flag                         devIncludeRendezvousOnce_;
+    std::unique_ptr<std::latch>            devIncludeRendezvous_;
+    uint32_t                               devIncludeRendezvousParties_ = 0;
+    std::atomic<uint32_t>                  devIncludeRendezvousArrivals_ = 0;
+#endif
     std::vector<fs::path>                  importedDependencyLinkDirs_;
     std::unordered_set<fs::path>           importedDependencyLinkDirSet_;
 

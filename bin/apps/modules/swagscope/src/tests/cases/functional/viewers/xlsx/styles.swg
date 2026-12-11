@@ -121,7 +121,7 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     Swag.require(styles.normalFont.face == themeFace)
 }
 
-// A Calibri accounting column fits at its saved width and still marks true overflow.
+// An accounting prefix stays at the leading edge, while its amount remains right-aligned.
 #test
 {
     let parts = [
@@ -129,15 +129,15 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/sheet.xml'/></Relationships>"},
         {part: "xl/styles.xml",              source: """
             <styleSheet>
-              <numFmts><numFmt numFmtId='44' formatCode='_(&quot;$&quot;* #,##0.00_)'/></numFmts>
+              <numFmts><numFmt numFmtId='44' formatCode='_(&quot;$&quot;* #,##0.00_);_(&quot;$&quot;* (#,##0.00)'/></numFmts>
               <fonts><font><sz val='11'/><name val='Calibri'/></font><font><b/><sz val='11'/><name val='Calibri'/></font></fonts>
               <cellStyleXfs><xf fontId='0'/></cellStyleXfs><cellStyles><cellStyle name='Normal' xfId='0' builtinId='0'/></cellStyles>
-              <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/></cellXfs>
+              <cellXfs><xf numFmtId='44' fontId='0'/><xf numFmtId='44' fontId='1'/><xf numFmtId='7' fontId='0'/></cellXfs>
             </styleSheet>"""},
         {part: "xl/worksheets/sheet.xml",    source: """
-            <worksheet><cols><col min='4' max='4' width='11.5703125'/><col min='5' max='5' width='4'/></cols><sheetData>
-              <row r='4'><c r='D4'><v>35119</v></c></row>
-              <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c></row>
+            <worksheet><cols><col min='4' max='4' width='11.5703125'/><col min='5' max='5' width='4'/><col min='6' max='7' width='20'/></cols><sheetData>
+              <row r='4'><c r='D4'><v>35119</v></c><c r='F4'><v>35119</v></c><c r='G4' s='2'><v>35119</v></c></row>
+              <row r='5'><c r='D5'><v>12693</v></c><c r='E5'><v>12693</v></c><c r='F5'><v>-12693</v></c></row>
               <row r='6'><c r='D6' s='1'><v>22426</v></c></row>
             </sheetData></worksheet>"""}]
     var entries: Array!{ZipFixtureEntry}
@@ -179,6 +179,32 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     grid.drawCell(ref painter, grid.cellRect(narrow, narrow), cell, addressRow: narrow.row)
     painter.end()
     Swag.require(cell.text == "$12,693.00" and Utf8.startsWith(grid.scratch.text, "#"))
+    Swag.require((unwrap sheet.cellAt({4, 5})).text == "$(12,693.00)")
+
+    let frame = host.render(window)
+    for address in [Xlsx.Address{3, 5}, Xlsx.Address{4, 5}, Xlsx.Address{3, 6}]
+    {
+        let bounds = grid.cellRect(address, address)
+        let point  = grid.localToSurface(Math.Point{bounds.x, bounds.y})
+        var first  = cast(s32, bounds.width)
+        var last   = 0_s32
+        var middle = false
+        for y in 1 until cast(s32, bounds.height - 1)
+        {
+            for x in 1 until cast(s32, bounds.width - 1)
+            {
+                if frame.pixelColor(cast(s32, point.x) + x, cast(s32, point.y) + y).argb == Argb.Black
+                {
+                    first  = Math.min(first, x)
+                    last   = Math.max(last, x)
+                    middle = middle or (x >= 20 and x < 42)
+                }
+            }
+        }
+
+        Swag.require(last > 120 and not middle)
+        Swag.require(address.column == 5 ? first < 12 : first > 50)
+    }
 }
 
 // A right-angle worksheet label keeps its ink inside the authored cell.

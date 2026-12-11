@@ -152,6 +152,10 @@ def workspace_stages(compiler, bin_root, options, *, windows=False, modules=None
                                ('lifecycle-script', 'lifecycle_order.swgs')):
             stages.append(Stage('workspace-' + name, [str(compiler), '--build-cfg', cfg,
                                                       '--num-cores', workers, str(workspace / filename)]))
+        # Six workers record '#include' dependencies of one generated module at the same time.
+        stages.append(Stage('workspace-include-witness', [sys.executable, str(Path(__file__).with_name('include-witness.py')),
+                                                          str(compiler), str(workspace / '.output'),
+                                                          '--build-cfg', cfg, '--workers', '6']))
     return stages
 
 

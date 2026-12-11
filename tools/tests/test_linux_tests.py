@@ -47,7 +47,7 @@ class LinuxCampaignTests(unittest.TestCase):
                                 'workspace-build-dynamic-library', 'workspace-sandbox_consumer',
                                 'workspace-package-dynamic-library-dependency',
                                 'workspace-runtime_context_dynamic_consumer', 'workspace-runtime_context_dynamic_dll',
-                                'workspace-lifecycle-script',
+                                'workspace-lifecycle-script', 'workspace-include-witness',
                                 'workspace-import-script', 'workspace-import-png-script', 'std-core', 'apps-swagcapture',
                                 'examples-gui1', 'reference-language'})
         cpp = stages[0].command
@@ -70,7 +70,7 @@ class LinuxCampaignTests(unittest.TestCase):
         sandbox = next(stage.command for stage in workspace if stage.name == 'workspace-sandbox_consumer')
         self.assertIn('--rebuild', sandbox)
         self.assertIn('--no-test-native', sandbox)
-        self.assertEqual(workspace[-1].name, 'workspace-lifecycle-script')
+        self.assertEqual(workspace[-1].name, 'workspace-include-witness')
 
     def test_expected_sema_diagnostics_use_one_worker(self):
         normal, errors = self.plan('sema')

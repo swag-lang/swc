@@ -31,6 +31,9 @@ struct Texts
     ui_ZoomMenu:               string = "Zoom…"                                                                    // Tooltip of the zoom value menu.
     ui_Thumbnails:             string = "Pages"                                                                    // Heading of the page thumbnail rail.
     ui_ShowPages:              string = "Show Page Thumbnails"
+    ui_PreviewPages:           string = "Preview Pages"
+    ui_PreviewPage:            string = "Page %"
+    ui_PreviewPageLimit:       string = "First % of % pages"
     ui_Bookmarks:              string = "Bookmarks"
     ui_Back:                   string = "Back in Document"                                                       // Lens action that returns to the place the last jump left.
     ui_Forward:                string = "Forward in Document"                                                    // Lens action that undoes the last return.

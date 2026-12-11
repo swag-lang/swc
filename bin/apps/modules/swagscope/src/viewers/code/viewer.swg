@@ -229,6 +229,7 @@ struct Panel
     lexed: bool
 
     info:              maybe *Wnd
+    jsonStructure:     maybe *JsonTree.Panel
     optionsButton:     maybe *IconButton
     zoomLabel:         maybe *IconButton
     zoomPercent:       u32 = 100
@@ -541,6 +542,11 @@ impl Panel
             flags.add(.DrawBlanks)
         }
 
+        if .jsonStructure
+        {
+            flags.add(.ShowFocusSel)
+        }
+
         .editor.tabSize = .tabWidth
         if flags != .editor.flags
         {
@@ -672,7 +678,8 @@ impl Panel
         .stopLoading()
         .statisticsTask.cancel()
         let lineCountStopped = .windowLineCount.retire()
-        return lineCountStopped and not .statisticsTask.isPending()
+        let jsonStopped      = .jsonStructure?.retire() orelse true
+        return lineCountStopped and jsonStopped and not .statisticsTask.isPending()
     }
 
     // Returns where the delimiter at the caret stands — the one after it, or else the one before
@@ -800,6 +807,7 @@ impl Panel
     // Offers the reading controls and the source-specific commands in the lens.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
+        .jsonStructure?.describeLens(entries)
         entries.addZoom(.In, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.In, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Out, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Out, me.zoomPercent)|() { view.setZoom(percent) })
         entries.addZoom(.Reset, .zoomPercent, func|view = me, percent = Viewer.zoomTarget(.Reset, me.zoomPercent)|() { view.setZoom(percent) })
@@ -1339,6 +1347,17 @@ func createViewer(host: Viewer.Host)
 
     host.attachView(view)
     host.setDetails(view.languageDetails())
+    if Path.hasExtension(host.fileName(), ".json")
+    {
+        view.jsonStructure = JsonTree.Panel.create(host, func|view|(offset, length)
+        {
+            if view.encoding == .Utf8
+            {
+                discard view.revealOffset(offset, "", caret: true, matchLength: length)
+            }
+        })
+        view.numberWindow()
+    }
 
     with var search: Viewer.SearchApi
     {

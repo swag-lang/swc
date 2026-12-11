@@ -166,9 +166,10 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
 {
     var display      = value
     var richIndex    = inlineRich
-    var formatted: String
+    var formatted:  String
     var calendarDate = kind == "d"
     var general      = false
+    var accounting: AccountingSpacing
     let numericCell  = numeric and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
@@ -190,6 +191,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
         var rendered = try formats.format(value, style)
         calendarDate = rendered.calendarDate
         general      = rendered.general
+        accounting   = rendered.accounting
         formatted    = #move rendered.text
         display      = formatted
         if rendered.omitted
@@ -238,7 +240,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     let number  = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
     row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
                        formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean,
-                       general: general, error: kind == "e"})
+                       general: general, error: kind == "e", accounting: accounting})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText}, thumbnail = false)->String fail

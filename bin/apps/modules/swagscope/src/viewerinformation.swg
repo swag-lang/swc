@@ -37,6 +37,7 @@ struct ViewerInformation
     digest:              ViewerFileDigest
     selectedFileFacts:   ViewerFileFacts
     picture:             Texture
+    pdfPreview:          ViewerPdfPreview
     refreshing:          bool
     includeAction:       bool
     includeTechnical:    bool = true
@@ -167,6 +168,7 @@ impl ViewerInformation
            .entry.archiveIndex != entry.archiveIndex or
            .entry.modifiedStamp != entry.modifiedStamp
         {
+            .closePdfPreview()
             .preview.task.cancel()
             .onlinePending       = false
             .extractionAttempted = false
@@ -245,6 +247,17 @@ impl ViewerInformation
         if not .window.infoSheet.isLocallyVisible() or not .hasSubject or .entry.directory
         {
             return
+        }
+
+        if .pdfPreview.active
+        {
+            if .canPreviewPdf()
+            {
+                .requestPdfPreview()
+                return
+            }
+
+            .closePdfPreview()
         }
 
         if .isArchive and .extracted.isEmpty() and not .matchesCurrentFile()
@@ -359,6 +372,7 @@ impl ViewerInformation
 
     mtd stop()
     {
+        .closePdfPreview()
         .preview.task.cancel()
         if .digest.load.started
         {
@@ -394,6 +408,11 @@ impl ViewerInformation
         }
 
         .request()
+        if .pdfPreview.active and sheet == .window.infoSheet
+        {
+            return
+        }
+
         let instance = .session()
         if instance and instance.describeInformation
         {
@@ -417,6 +436,12 @@ impl ViewerInformation
         }
 
         .describeContent(sheet, .includeAction, includeTechnical: .includeTechnical and not media, includeFile: .includeFile and not media)
+        if sheet == .window.infoSheet and .canPreviewPdf()
+        {
+            let preview = sheet.setSecondaryAction(Viewers.PdfDocument.texts().ui_PreviewPages, "scope.pdf.preview")
+            preview.sigPressed += func|information = me|(_) { information.openPdfPreview() }
+        }
+
         if media and .includeTechnical
         {
             sheet.beginPage(MediaInfoRow{field: .Technical}.label())
@@ -908,6 +933,11 @@ impl IWnd for ViewerInformation
             return
         }
 
+        if .finishPdfPreview(evt)
+        {
+            return
+        }
+
         if .preview.claim(evt)
         {
             .preview.wait()
@@ -996,6 +1026,9 @@ impl IWnd for ViewerInformation
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .pdfPreview.cancel(.app().renderer)
+        .pdfPreview.wait()
+        .pdfPreview.clearDocument()
         .preview.task.cancel()
         .preview.wait()
         .preview.clearTemporary()

@@ -3987,14 +3987,49 @@ void CompilerInstance::registerCompilerInputFile(const fs::path& filePath)
     if (filePath.empty())
         return;
 
-    const fs::path         normalizedPath = FileSystem::normalizePath(filePath);
+    const fs::path normalizedPath = FileSystem::normalizePath(filePath);
+#if SWC_DEV_MODE
+    const bool rendezvousParty = devArriveIncludeRendezvous();
+#endif
+
     const std::scoped_lock lock(moduleInputsMutex_);
+    SWC_RACE_CONDITION_WRITE(rcCompilerInputFiles_);
+#if SWC_DEV_MODE
+    // A party stays inside long enough for every other one to reach the race guard above unless
+    // the lock keeps it out, so a missing lock fails at the guard instead of by chance.
+    if (rendezvousParty)
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+#endif
     compilerInputFiles_.insert(normalizedPath);
 }
+
+#if SWC_DEV_MODE
+// Holds the first registrations until every party has arrived, so they all go for the shared
+// registration state together. Later registrations pass straight through. A party blocks its
+// worker, so there can be no more parties than workers.
+bool CompilerInstance::devArriveIncludeRendezvous()
+{
+    std::call_once(devIncludeRendezvousOnce_, [this] {
+        const JobManager& jobMgr      = global().jobMgr();
+        const uint32_t    workers     = jobMgr.isSingleThreaded() ? 1 : jobMgr.numWorkers();
+        devIncludeRendezvousParties_ = std::min(cmdLine().devIncludeRendezvous, workers);
+        if (devIncludeRendezvousParties_ > 1)
+            devIncludeRendezvous_ = std::make_unique<std::latch>(devIncludeRendezvousParties_);
+    });
+
+    if (!devIncludeRendezvous_)
+        return false;
+    if (devIncludeRendezvousArrivals_.fetch_add(1, std::memory_order_relaxed) >= devIncludeRendezvousParties_)
+        return false;
+    devIncludeRendezvous_->arrive_and_wait();
+    return true;
+}
+#endif
 
 std::set<fs::path> CompilerInstance::compilerInputFiles() const
 {
     const std::scoped_lock lock(moduleInputsMutex_);
+    SWC_RACE_CONDITION_READ(rcCompilerInputFiles_);
     return compilerInputFiles_;
 }
 

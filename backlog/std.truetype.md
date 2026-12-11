@@ -136,33 +136,19 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   fonts produce expected outlines and metrics across supported axes, with invalid variation
   tables rejected.
 
-### std.truetype.016 — Color glyph rendering is opt-in
-
-- Evidence: `Face.loadColorGlyph` composites ordered version-0 layers from `COLR` versions 0 and 1
-  with `CPAL` version-0 or version-1 colors. `loadChar` and `loadGlyph(..., .Render)` produce
-  grayscale glyphs, so a caller must select the color path and palette explicitly.
-- Evidence: Scope Linux Release renders the released Bungee Color Regular specimen
-  `Ag3` as monochrome at 64 px, while FreeType 2.13.3 with embedded color enabled
-  shows the red fills and orange highlights of the same glyphs and font bytes.
-  [Bungee Color Regular](https://github.com/google/fonts/blob/0971bed9ebd93c249db44ee5a31ec097da47fe24/ofl/bungeecolor/BungeeColor-Regular.ttf)
-- Next: integrate palette and color-glyph selection into a higher-level text or emoji drawing path.
-- Done when: the chosen text or emoji presentation is rendered in color automatically by that path,
-  while ordinary monochrome glyph rendering remains available.
-- Related: std.truetype.017, std.truetype.018, std.truetype.019, std.truetype.024
-
 ### std.truetype.017 — No `sbix` color bitmap strikes
 
 - Next: decode and select `sbix` strikes independently of layered COLR glyphs.
 - Done when: a fixture selects the documented `sbix` bitmap strike for requested pixel sizes,
   decodes its image, and falls back predictably when no usable strike exists.
-- Related: std.truetype.016, std.truetype.018
+- Related: std.truetype.018
 
 ### std.truetype.018 — No CBDT/CBLC color bitmap strikes
 
 - Next: decode and select CBDT/CBLC strikes independently of Apple's `sbix` container.
 - Done when: a fixture selects and decodes the expected CBDT/CBLC color strike across requested
   sizes, including a malformed-table failure case.
-- Related: std.truetype.016, std.truetype.017
+- Related: std.truetype.017
 
 ### std.truetype.019 — No SVG glyph table
 
@@ -170,7 +156,7 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   recursion and resource limits.
 - Done when: an OpenType SVG glyph renders through Pixel with the expected bounds and colors,
   while external resources, recursive references, and oversized data are bounded or rejected.
-- Related: std.truetype.016, std.pixel.image.008
+- Related: std.pixel.image.008
 
 ### std.truetype.021 — TrueType bytecode hinting
 
@@ -224,7 +210,7 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
   which are consumed by Pixel. Bound paint depth, node count and recursive glyph references.
 - Done when: a v1-only glyph with a transform, gradient and nested composite renders with the
   intended palette and bounds, v0 fallback remains usable, and recursive paint data is rejected.
-- Related: std.truetype.015, std.truetype.016
+- Related: std.truetype.015
 
 ### std.truetype.025 — Resolve OpenType script, language and feature settings for shaping runs
 

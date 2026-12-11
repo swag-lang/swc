@@ -63,11 +63,10 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   diagnostic with `T = FileInfo`; a forced dependency rebuild and the following warm build passed.
   On Linux, with Release and DevMode compilers, about 60 incremental Swag Capture and `gui`
   rebuilds (editing `gui` and application sources and tests, retained `core`, 4 to 32 workers)
-  and 95 cycles of a reduced
-  three-module workspace (a library `Vec!{T}.opSet(arr: [..] const T) where ...` with the
-  aliasing self-call, a middle module storing `catch enumerate() orelse {}`, an application
-  test, editing each level) never reproduced it. Editing a `std` test source does not rebuild
-  that dependency, so the dependent compile is the only one that changes.
+  and 95 cycles of a reduced three-module workspace (a library
+  `Vec!{T}.opSet(arr: [..] const T) where ...` with the aliasing self-call, a middle module
+  storing `catch enumerate() orelse {}`, an application test, editing each level) never
+  reproduced it.
 - Next: the lookup fails only when the body walk lacks the parameter scope. Check whether any
   second walk of a cloned impl block or method body (a cached generic run keyed by task
   context, a paused walk resumed elsewhere) can re-enter the declaration without registering

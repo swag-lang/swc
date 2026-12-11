@@ -215,17 +215,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 
-### compiler.codegen.028 — Verify direct JPEG XL squeeze-plane forwarding
-
-- Evidence: JPEG XL's `SqueezePlane` owns a dynamic `Array!{s32}` field. The decoder still names
-  the value before calling `Array.add` after direct forwarding once left `samples` invalid on
-  `libjxl-squeeze-rgb23.jxl`. Restoring `planes.add({width, height})` passes that fixture on Linux
-  Release. The original host's behavior remains unverified.
-- Next: retest the direct literal on Windows with the JPEG XL suite and exercise the sample
-  buffer's initialization and destruction through `Array.add`.
-- Done when: the direct literal preserves the sample buffer with the affected JPEG XL fixtures
-  on Linux and Windows, or a regression reproduces the original invalid storage and passes with a fix.
-
 ### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 
 - Evidence: the selected 32-byte struct field rows and sealed dynamic identity are in place.

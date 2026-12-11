@@ -9,154 +9,187 @@
 
 #global namespace Basisu
 
-using Core
+using Core, Core.Math
 
 // BC7 interpolation weights of two-bit indices, out of 64.
-const Bc7Weights2: [4] s32 = [0, 21, 43, 64]
+const Bc7Weights2: [4] f64 = [0, 21, 43, 64]
 
-// Fits endpoints to a four-entry palette: entry `i` sits at weight `Bc7Weights2[i]`, and counts
-// how many texels use it. Returns the two endpoints of one channel.
-func fitLine(palette: [4] s32, counts: [4] u32)->{low: f64, high: f64}
+// Fractional bits of the fixed-point fit weights.
+const FitShift = 16_u32
+
+// The least-squares fit of one selector entry. Each endpoint channel is a weighted sum of the
+// four palette values of that channel, so the weights depend on the selector alone: entry `i`
+// sits at weight `Bc7Weights2[i]` and counts how many texels use it.
+struct Bc7SelectorFit
 {
-    var a, b, c, x0, x1: f64
-    for i in 4
+    colorLow:  [4] s32     // Weights of the four entries, scaled to 7-bit endpoints.
+    colorHigh: [4] s32
+    alphaLow:  [4] s32     // Weights of the four entries, scaled to 8-bit endpoints.
+    alphaHigh: [4] s32
+    indices:   u32         // BC7 indices with the anchor bit of the first texel dropped.
+    ready:     bool
+}
+
+impl Bc7SelectorFit
+{
+    func compute(selector: u32)->Bc7SelectorFit
     {
-        // A small weight on every entry keeps the system solvable when one selector covers the block.
-        let weight = cast(f64, counts[i]) * 16 + 1
-        let w      = Bc7Weights2[i] / 64.0
-        let v      = cast(f64, palette[i])
-        a += weight * (1 - w) * (1 - w)
-        b += weight * (1 - w) * w
-        c += weight * w * w
-        x0 += weight * (1 - w) * v
-        x1 += weight * w * v
-    }
-
-    let det = a * c - b * b
-    return {(x0 * c - x1 * b) / det, (x1 * a - x0 * b) / det}
-}
-
-#[Swag.Inline]
-func quantize(value: f64, bits: u32)->u32
-{
-    let top = cast(f64, (1 << bits) - 1)
-    return cast(u32, Math.clamp(Math.round(value * top / 255.0), 0.0, top))
-}
-
-// Appends `count` bits of `value` to a 128-bit block, from the least significant end.
-struct Bc7Writer
-{
-    words:    [2] u64
-    position: u32
-}
-
-impl Bc7Writer
-{
-    #[Swag.Inline]
-    mtd put(value: u32, count: u32)
-    {
-        let word  = .position / 64
-        let shift = .position % 64
-        .words[word] |= cast(u64, value) << shift
-        if shift + count > 64
-        {
-            .words[1] |= cast(u64, value) >> (64 - shift)
-        }
-
-        .position += count
-    }
-}
-
-impl Etc1sCodebook
-{
-    // Fits the endpoints of the RGB channels, or with `green` of the green channel alone into
-    // the first entry, which carries alpha in an alpha slice.
-    mtd fitEndpoints(block: Etc1sBlock, green: bool, low, high: *[3] u32, bits: u32)
-    {
-        let palette  = .endpoints[block.endpoint].colors()
-        let selector = .selectors[block.selector]
         var counts: [4] u32
         for texel in 16
         {
             counts[(selector >> (texel * 2)) & 3] += 1
         }
 
-        for i in green ? 1 : 3
+        // A small weight on every entry keeps the system solvable when one selector covers the block.
+        var weights: [4] f64
+        var a, b, c: f64
+        for i in 4
         {
-            let channel = green ? 1 : i
-            var values: [4] s32
-            for entry in 4
+            weights[i] = cast(f64, counts[i]) * 16 + 1
+            let w = Bc7Weights2[i] / 64.0
+            a += weights[i] * (1 - w) * (1 - w)
+            b += weights[i] * (1 - w) * w
+            c += weights[i] * w * w
+        }
+
+        let det = a * c - b * b
+        var low, high: [4] f64
+        for i in 4
+        {
+            let w = Bc7Weights2[i] / 64.0
+            low[i]  = weights[i] * ((1 - w) * c - w * b) / det
+            high[i] = weights[i] * (w * a - (1 - w) * b) / det
+        }
+
+        // BC7 implies a zero high bit for the first index: swap the endpoints and mirror the
+        // indices when the first texel sits on the upper half of the line.
+        var indices = selector
+        if indices & 2
+        {
+            swap(ref low, ref high)
+            indices ^= 0xFFFF_FFFF
+        }
+
+        func fixed(weights: [4] f64, top: f64)->[4] s32
+        {
+            var result: #returntype
+            for i in 4
             {
-                let color = palette[entry]
-                values[entry] = channel == 0 ? color.r : (channel == 1 ? color.g : color.b)
+                result[i] = cast(s32, Math.round(weights[i] * top / 255.0 * cast(f64, 1 << FitShift)))
             }
 
-            let line = fitLine(values, counts)
-            (deref low)[i]  = quantize(line.low, bits)
-            (deref high)[i] = quantize(line.high, bits)
+            return result
         }
+
+        return {
+            colorLow: fixed(low, 127),
+            colorHigh: fixed(high, 127),
+            alphaLow: fixed(low, 255),
+            alphaHigh: fixed(high, 255),
+            indices: (indices >> 1) | (indices & 1),
+            ready: true}
+    }
+}
+
+// Rounds the weighted sum of the four palette entries of each channel, for the low and high
+// endpoints. Bytes 0 to 3 hold the RGBA of the low endpoint and bytes 4 to 7 those of the high
+// one, saturated to `0..255`.
+#[Swag.Inline]
+func fitEndpoints(palette: Simd.U8x16, low, high: [4] s32)->Simd.U8x16
+{
+    // One S32x4 per palette entry, with the channels in its lanes.
+    let entries01 = Simd.widenLow(palette)
+    let entries23 = Simd.widenHigh(palette)
+    let entry0    = cast #bit(Simd.S32x4, Simd.widenLow(entries01))
+    let entry1    = cast #bit(Simd.S32x4, Simd.widenHigh(entries01))
+    let entry2    = cast #bit(Simd.S32x4, Simd.widenLow(entries23))
+    let entry3    = cast #bit(Simd.S32x4, Simd.widenHigh(entries23))
+
+    #[Swag.Inline]
+    func weighted(entry0, entry1, entry2, entry3: Simd.S32x4, weights: [4] s32)->Simd.S32x4
+    {
+        let sum = entry0 * Simd.splat(weights[0]) +
+                  entry1 * Simd.splat(weights[1]) +
+                  entry2 * Simd.splat(weights[2]) +
+                  entry3 * Simd.splat(weights[3])
+        return (sum + Simd.splat(1_s32 << (FitShift - 1))) >> FitShift
     }
 
+    let lowSum  = weighted(entry0, entry1, entry2, entry3, low)
+    let highSum = weighted(entry0, entry1, entry2, entry3, high)
+    let words   = cast #bit(Simd.S16x8, Simd.packUnsigned(lowSum, highSum))
+    return Simd.packUnsigned(words, words)
+}
+
+impl Etc1sCodebook
+{
     // Writes one BC7 mode 5 block per ETC1S block. `alpha` holds the alpha slice, or is empty.
     mtd transcodeBc7(color, alpha: [..] const Etc1sBlock)->Array!{u8}
     {
         var result: #returntype
         result.resize(color.count * 16)
         let target = result.storage()
+
+        // Fits are computed the first time a block uses their selector.
+        var fits: Array!{Bc7SelectorFit}
+        fits.resize(.selectors.count)
+
         for block, index in color
         {
-            var lowColor, highColor: [3] u32
-            .fitEndpoints(block, false, ref lowColor, ref highColor, 7)
-            var colorIndices = .selectors[block.selector]
-            if colorIndices & 2
-            {
-                swap(ref lowColor, ref highColor)
-                colorIndices ^= 0xFFFF_FFFF
-            }
+            // Color endpoints have 7 bits: `x - max(x - 127, 0)` saturates them at 127.
+            let colorFit       = .selectorFit(ref fits, block.selector)
+            let colorEndpoints = fitEndpoints(.palettes[block.endpoint], colorFit.colorLow, colorFit.colorHigh)
+            let overflow       = Simd.subSaturating(colorEndpoints, Simd.splat(127_u8))
+            let colorBytes     = cast([16] u8, Simd.subSaturating(colorEndpoints, overflow))
 
-            var lowAlpha, highAlpha: [3] u32 = [255, 0, 0]
+            // Without an alpha slice, both alpha endpoints are opaque.
+            var lowAlpha, highAlpha: u32 = 255
             var alphaIndices: u32
             if alpha.count
             {
-                .fitEndpoints(alpha[index], true, ref lowAlpha, ref highAlpha, 8)
-                alphaIndices = .selectors[alpha[index].selector]
-                if alphaIndices & 2
-                {
-                    swap(ref lowAlpha, ref highAlpha)
-                    alphaIndices ^= 0xFFFF_FFFF
-                }
+                // The alpha slice carries alpha in its green channel.
+                let alphaBlock     = alpha[index]
+                let alphaFit       = .selectorFit(ref fits, alphaBlock.selector)
+                let alphaEndpoints = fitEndpoints(.palettes[alphaBlock.endpoint], alphaFit.alphaLow, alphaFit.alphaHigh)
+                let alphaBytes     = cast([16] u8, alphaEndpoints)
+                lowAlpha     = alphaBytes[1]
+                highAlpha    = alphaBytes[5]
+                alphaIndices = alphaFit.indices
             }
 
-            // Mode 5: mode bits, no rotation, 7-bit color and 8-bit alpha endpoints, then the
-            // color and alpha indices with a one-bit anchor each.
-            var writer: Bc7Writer
-            writer.put(1 << 5, 6)
-            writer.put(0, 2)
+            // Mode 5, from bit 0: the mode (bit 5 set), no rotation, the low and high 7-bit
+            // endpoints of red, green and blue, the low and high 8-bit alpha endpoints, then the
+            // 31 color and the 31 alpha index bits.
+            var lowWord = 1_u64 << 5
             for channel in 3
             {
-                writer.put(lowColor[channel], 7)
-                writer.put(highColor[channel], 7)
+                lowWord |= cast(u64, colorBytes[channel]) << (8 + channel * 14)
+                lowWord |= cast(u64, colorBytes[4 + channel]) << (15 + channel * 14)
             }
 
-            writer.put(lowAlpha[0], 8)
-            writer.put(highAlpha[0], 8)
-            writer.put(colorIndices & 1, 1)
-            for texel in 1 until 16
-            {
-                writer.put((colorIndices >> (texel * 2)) & 3, 2)
-            }
-
-            writer.put(alphaIndices & 1, 1)
-            for texel in 1 until 16
-            {
-                writer.put((alphaIndices >> (texel * 2)) & 3, 2)
-            }
+            lowWord |= (cast(u64, lowAlpha) << 50) | (cast(u64, highAlpha) << 58)
+            let highWord = (cast(u64, highAlpha) >> 6) |
+                           (cast(u64, colorFit.indices) << 2) |
+                           (cast(u64, alphaIndices) << 33)
 
             let words = cast([*] u64, target + index * 16)
-            words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.words[0]) : writer.words[0]
-            words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(writer.words[1]) : writer.words[1]
+            words[0] = Core.BIG_ENDIAN ? Swag.byteSwap(lowWord) : lowWord
+            words[1] = Core.BIG_ENDIAN ? Swag.byteSwap(highWord) : highWord
         }
 
         return result
+    }
+
+    // Returns the fit of `selector`, computing it on first use.
+    #[Swag.Inline]
+    private mtd selectorFit(fits: *Array!{Bc7SelectorFit}, selector: u16)->*const Bc7SelectorFit
+    {
+        let fit = ref (deref fits)[selector]
+        if not fit.ready
+        {
+            deref fit = Bc7SelectorFit.compute(.selectors[selector])
+        }
+
+        return fit
     }
 }

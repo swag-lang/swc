@@ -11,7 +11,7 @@
 
 #global namespace Basisu
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 // Base color plus one of eight ETC1 intensity tables, shared by every block that names it.
 struct Etc1sEndpoint
@@ -47,20 +47,22 @@ struct Etc1sBlock
 
 impl Etc1sEndpoint
 {
-    // Returns the four colors a selector picks from, opaque.
-    mtd colors()->[4] Color
+    // Returns the four opaque colors a selector picks from, as consecutive RGBA bytes.
+    mtd const palette()->Simd.U8x16
     {
-        var result: #returntype
+        var bytes: [16] u8
         let table = IntensityTables[.intensity]
-        for i in 4
+        for entry in 4
         {
-            result[i].a = 255
-            result[i].r = clamp255(expand5(.color5[0]) + table[i])
-            result[i].g = clamp255(expand5(.color5[1]) + table[i])
-            result[i].b = clamp255(expand5(.color5[2]) + table[i])
+            for channel in 3
+            {
+                bytes[entry * 4 + channel] = clamp255(expand5(.color5[channel]) + table[entry])
+            }
+
+            bytes[entry * 4 + 3] = 255
         }
 
-        return result
+        return cast(Simd.U8x16, bytes)
     }
 }
 
@@ -74,7 +76,8 @@ func clamp255(value: s32)->u8 => cast(u8, Math.clamp(value, 0, 255))
 struct Etc1sCodebook
 {
     endpoints:           Array!{Etc1sEndpoint}
-    selectors:           Array!{u32}     // Four row bytes, two bits per texel from the left.
+    palettes:            Array!{Simd.U8x16}     // The four RGBA colors of each endpoint.
+    selectors:           Array!{u32}            // Four row bytes, two bits per texel from the left.
     endpointPredModel:   HuffmanTable
     deltaEndpointModel:  HuffmanTable
     selectorModel:       HuffmanTable
@@ -159,6 +162,12 @@ impl Etc1sCodebook
         if reader.overran()
         {
             fail InvalidFormatError{"BasisLZ endpoint codebook is truncated"}
+        }
+
+        .palettes.resize(count)
+        for endpoint, index in .endpoints
+        {
+            .palettes[index] = endpoint.palette()
         }
     }
 
@@ -388,35 +397,56 @@ impl Etc1sCodebook
 
     private mtd writeBlocks(image: *Image, blocks: [..] const Etc1sBlock, blocksX: u32, sourceTopDown: bool, alpha: bool)
     {
-        let width  = cast(u32, image.width)
-        let height = cast(u32, image.height)
-        let stride = cast(u64, image.rowStride)
-        let pixels = image.pixels.storage()
-        for block, index in blocks
+        let width   = cast(u32, image.width)
+        let height  = cast(u32, image.height)
+        let stride  = cast(u64, image.rowStride)
+        let pixels  = image.pixels.storage()
+        let blocksY = cast(u32, blocks.count / blocksX)
+        for blockY in blocksY
         {
-            let blockX   = cast(u32, index % blocksX)
-            let blockY   = cast(u32, index / blocksX)
-            let colors   = .endpoints[block.endpoint].colors()
-            let selector = .selectors[block.selector]
-            for y in Math.min(4_u32, height - blockY * 4)
+            // The image rows of this block row, flipped when the source is stored top-down.
+            let rowCount = Math.min(4_u32, height - blockY * 4)
+            var rowOffsets: [4] u64
+            for y in rowCount
             {
                 let sourceY = blockY * 4 + y
                 let targetY = sourceTopDown ? height - 1 - sourceY : sourceY
-                let row     = cast([*] u8, pixels + cast(u64, targetY) * stride + cast(u64, blockX) * 16)
-                let bits    = selector >> (y * 8)
-                for x in Math.min(4_u32, width - blockX * 4)
+                rowOffsets[y] = cast(u64, targetY) * stride
+            }
+
+            let blockRow = blocks[cast(u64, blockY) * blocksX until cast(u64, blockY + 1) * blocksX]
+            for block, blockX in blockRow
+            {
+                let palette     = .palettes[block.endpoint]
+                let selector    = .selectors[block.selector]
+                let columnCount = Math.min(4_u32, width - cast(u32, blockX) * 4)
+                for y in rowCount
                 {
-                    let color = colors[(bits >> (x * 2)) & 3]
+                    // Each selector row byte picks four palette words.
+                    let shuffle = TextureBlocks.ColorRowShuffles[(selector >> (y * 8)) & 0xFF]
+                    var colors  = cast #bit(Simd.U32x4, Simd.shuffle(palette, shuffle))
+                    let target  = cast([*] u32, pixels + rowOffsets[y]) + blockX * 4
                     if alpha
                     {
-                        row[x * 4 + 3] = color.g
+                        // The green of the alpha slice moves to the alpha byte of each word.
+                        colors = (colors << 16) & 0xFF000000_u32
                     }
-                    else
+
+                    if columnCount == 4
                     {
-                        row[x * 4]     = color.r
-                        row[x * 4 + 1] = color.g
-                        row[x * 4 + 2] = color.b
-                        row[x * 4 + 3] = 255
+                        if alpha
+                        {
+                            colors |= Simd.load(target) & 0x00FFFFFF_u32
+                        }
+
+                        Simd.store(target, colors)
+                        continue
+                    }
+
+                    let words = cast([4] u32, colors)
+                    for x in columnCount
+                    {
+                        target[x] = alpha ? (target[x] & 0x00FFFFFF) | words[x] : words[x]
                     }
                 }
             }

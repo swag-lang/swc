@@ -221,7 +221,7 @@ struct Panel
     resumePositionPending: bool
     canvasColor:           Color
     searchSkipped:         bool
-    regexSearch:           RegexSearch
+    regexSearch:           RegexWorker
     readingTimer:          maybe *Timer
 
     overlayReader:         Video.Reader
@@ -277,6 +277,17 @@ private impl IWnd for Panel
 
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if evt.task == ref .regexSearch.task
+        {
+            .regexSearch.task.waitSubmission(evt.submission)
+            if evt.submission == .regexSearch.task.currentSubmission()
+            {
+                .regexSearch.discardCancelled()
+            }
+
+            return
+        }
+
         if not .load.claim(evt)
         {
             evt.accepted = false
@@ -817,8 +828,8 @@ private impl Panel
         .showChapter(entry.chapter, entry.fragment)
     }
 
-    // The host asks for one chapter per callback tick so finding text through a long book does
-    // not hold the UI while every chapter is read. Offsets stay in source XHTML for HtmlView.
+    // Plain searches read one chapter per callback. Regex queries publish only after their
+    // worker retires. Both keep offsets in source XHTML for HtmlView.
     internal mtd collectSearchMatches(query: string, options: Viewer.SearchOptions, progress: *u64, matches: *Array!{Viewer.SearchMatch})->bool
     {
         if .load.isPending()
@@ -835,6 +846,23 @@ private impl Panel
 
         let parsed = parseSearchQuery(query)
         let count  = .book.chapters.count
+        if options.regularExpression
+        {
+            if first
+            {
+                let start = parsed.chapterOnly ? .chapter : 0_u64
+                if not parsed.text.count or start >= count
+                {
+                    return true
+                }
+
+                .regexSearch.queue(parsed.text, options, start, parsed.chapterOnly ? start + 1 : count)
+                deref progress = 1
+            }
+
+            return .regexSearch.poll(ref .book, matches, me)
+        }
+
         let index  = parsed.chapterOnly ? .chapter : deref progress
         if not parsed.text.count or index >= count
         {
@@ -842,31 +870,10 @@ private impl Panel
             return true
         }
 
-        if options.regularExpression and first and not .regexSearch.start(parsed.text, options)
-        {
-            deref progress = count
-            return true
-        }
-
         deref progress = parsed.chapterOnly ? count : index + 1
-        let path     = Path.combine(.book.root, .book.chapters[index].path)
-        let complete = deref progress >= count
-        if options.regularExpression
-        {
-            let canContinue = .regexSearch.collectChapter(path, index)
-            if complete or not canContinue
-            {
-                .regexSearch.finish(matches)
-                deref progress = count
-                return true
-            }
-        }
-        else
-        {
-            .collectChapterMatches(path, index, parsed.text, options, matches)
-        }
-
-        return complete
+        let path = Path.combine(.book.root, .book.chapters[index].path)
+        .collectChapterMatches(path, index, parsed.text, options, matches)
+        return deref progress >= count
     }
 
     mtd collectChapterMatches(path: string, index: u64, query: string, options: Viewer.SearchOptions, matches: *Array!{Viewer.SearchMatch})
@@ -1571,6 +1578,11 @@ private impl Panel
 
     internal mtd retire()->bool
     {
+        if not .regexSearch.retire()
+        {
+            return false
+        }
+
         .stopTimer(ref .readingTimer)
         .stopTimer(ref .overlayTimer)
         .destroyOverlayVoice()
@@ -1583,6 +1595,13 @@ private impl Panel
         }
 
         return .load.retire()
+    }
+
+    mtd opDrop()
+    {
+        // A direct window teardown must join the reader before Book drops its extracted files.
+        .regexSearch.clear()
+        .regexSearch.task.wait()
     }
 
     func create(host: Viewer.Host)->*Panel

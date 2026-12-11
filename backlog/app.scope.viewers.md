@@ -313,11 +313,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
   the active side. It discards partial results at the work limit and maps accepted spans back
   to their comparison row. EPUB shares one bounded matcher across the requested book or chapter.
   It accepts up to 512 pattern bytes and 16,384 expansion units, with 262,144 match steps,
-  8,192 stack entries, 8 MiB of source and 100,000 results. XHTML offsets remain stable and
-  a new query or cancellation discards unpublished results between chapter ticks.
-- Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
-  user's request through file I/O, engine shutdown, and status publication. Move EPUB chapter
-  acquisition and matching onto a worker.
+  8,192 stack entries, 8 MiB of source and 100,000 results. A background task reads the
+  extracted XHTML through regular-file handles in chunks of up to 64 KiB. XHTML offsets remain
+  stable. New queries and cancellation discard obsolete results. The extraction folder stays
+  available until its search task has retired.
+- Next: apply bounded evaluation to the other viewer-owned paths and measure cancellation from
+  the user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
   cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
   and resource exhaustion has its own status.

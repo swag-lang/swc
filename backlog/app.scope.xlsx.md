@@ -141,17 +141,18 @@ Reading and inspecting Excel workbooks in XLSX format.
   multi-area target, and read non-navigable targets without evaluating or opening them.
 - Related: app.scope.ods.002
 
-### app.scope.xlsx.027 — Inspect workbook formulas independently of displayed values
+### app.scope.xlsx.027 — Search workbook formulas and follow their references
 
-- Evidence: opening materializes worksheet model data and package properties on a worker. Cell
-  search compares displayed text and honors visibility/filter state. Cached cell values are
-  readable even where formulas remain inert, but the lens has no formula-specific search or
-  formula/reference inspection.
-- Next: expose stored formula source and cached-result status at the selected cell. Add a
-  formula-only search and static address parsing for direct cell and range references.
-- Done when: a formula, saved value, missing cache and unsupported source are distinguishable,
-  relative/shared formulas resolve to their own cells where supported, and reference navigation
-  never evaluates formulas or fetches linked workbooks.
+- Evidence: the Lens can inspect and copy the selected cell’s stored formula and distinguish a
+  saved result, empty result and missing cache. In the original
+  [EMI Loan Calculator](https://github.com/roopan-99/EMI-LOAN-Calulation-with-Amortization-Schedule/tree/e5e684247f27b9b6b55f38f81a5bf3df5a386d00),
+  Scope and Gnumeric expose the formula behind `Inputs!B12`. Gnumeric also reconstructs
+  `Amortization Schedule!E5` as `MIN(C5-D5,B5)`. Scope shows the saved `3.07` and reports that
+  this cell has no stored formula source. Cell search still examines displayed text.
+- Next: index formula source separately, reconstruct supported shared formulas, and parse
+  direct cell and range references for navigation.
+- Done when: shared and relative references resolve for the selected cell, formula matches
+  identify their sheet and address, and navigation neither evaluates formulas nor opens linked workbooks.
 - Related: app.scope.xlsx.026, app.scope.viewers.016
 
 ### app.scope.xlsx.028 — Preview and print saved worksheet ranges

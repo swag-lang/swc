@@ -163,7 +163,7 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText}, t
     return result
 }
 
-private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, numeric = true, formula: string = "", inlineRich = Swag.U32.Max, thumbnail = false) fail
+private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, formulaCache: FormulaCache = .None, formula: string = "", inlineRich = Swag.U32.Max, thumbnail = false) fail
 {
     var display      = value
     var richIndex    = inlineRich
@@ -171,7 +171,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     var calendarDate = kind == "d"
     var general      = false
     var accounting: AccountingSpacing
-    let numericCell  = numeric and (kind == "" or kind == "n") and value.count
+    let numericCell  = formulaCache != .Missing and (kind == "" or kind == "n") and value.count
     if kind == "s"
     {
         let index = catch StrConv.toU64(value) { fail Errors.InvalidFormatError{texts().err_Invalid} }
@@ -241,7 +241,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
     let number  = numericCell ? (catch StrConv.toF64(value) orelse Swag.F64.NaN) : boolean and value == "1" ? 1 : 0
     row.cells.add(Cell{number: number, calendarDate: calendarDate, column: column, text: result.storeCellString(display),
                        formula: result.storeCellString(formula), style: style, numeric: numericCell, boolean: boolean,
-                       general: general, error: kind == "e", accounting: accounting})
+                       general: general, error: kind == "e", formulaCache: formulaCache, accounting: accounting})
 }
 
 private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText}, thumbnail = false)->String fail
@@ -466,7 +466,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                                shared,
                                formats,
                                style,
-                               numeric: not hasFormula or hasCachedValue,
+                               formulaCache: hasFormula ? (hasCachedValue ? .Saved : .Missing) : .None,
                                formula: formula,
                                inlineRich: inlineRich,
                                thumbnail: thumbnail)

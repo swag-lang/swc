@@ -881,6 +881,11 @@ private impl Panel
                 entries.add(texts().ui_ReadNote, .File, func|view = me|() { view.grid?.showSelectedNote() })
             }
 
+            if .grid.selectedFormulaCell()
+            {
+                entries.add(texts().ui_InspectFormula, .File, func|view = me|() { view.grid?.showSelectedFormula() })
+            }
+
             if .grid.hasSelection and .workbook.sheets[.sheet].hyperlinkAt(.grid.selected)
             {
                 entries.add(texts().ui_FollowLink,

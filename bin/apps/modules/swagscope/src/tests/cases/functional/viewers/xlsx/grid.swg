@@ -121,6 +121,41 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(merged.width == 434 and merged.height == 40)
 }
 
+// Formula source, a missing cache, and a cached value can vary independently.
+#test
+{
+    let source = """
+                 <worksheet><sheetData>
+                   <row r='1'>
+                     <c r='A1'><v>2</v></c>
+                     <c r='B1'><f>A1+1</f><v>3</v></c>
+                     <c r='C1'><f>B1+1</f></c>
+                     <c r='D1'><f t='shared' si='4'/><v>5</v></c>
+                     <c r='E1' t='str'><f>IF(A1,"","abc")</f><v/></c>
+                   </row>
+                 </sheetData></worksheet>
+                 """
+    let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
+    defer discard catch File.delete(path)
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, false)
+    let panel  = assume cast(*Xlsx.Panel, window.currentView)
+    let grid   = unwrap panel.grid
+
+    grid.selectAddress({0, 0})
+    Swag.require(not grid.selectedFormulaCell())
+    grid.selectAddress({0, 1})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and grid.selectedFormulaCell()!.formula == "A1+1")
+    Swag.require(grid.selectedText() == "3")
+    grid.selectAddress({0, 2})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Missing and grid.selectedText() == "=B1+1")
+    grid.selectAddress({0, 3})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and not grid.selectedFormulaCell()!.formula.count)
+    Swag.require(grid.selectedText() == "5")
+    grid.selectAddress({0, 4})
+    Swag.require(grid.selectedFormulaCell()!.formulaCache == .Saved and not grid.selectedText().count)
+}
+
 // A rectangular selection retains its anchor and copies the visible grid in row order.
 #test
 {

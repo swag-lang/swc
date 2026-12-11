@@ -32,14 +32,19 @@ func memberPermissions(member: *const ZipEntry)->String
     }
 
     let mode = member.unixMode
-    let kind = mode & 0xF000_u16
-    switch kind
+    switch member.linkKind
     {
-    case 0x1000: result += 'p'
-    case 0x2000: result += 'c'
-    case 0x6000: result += 'b'
-    case 0xC000: result += 's'
-    default:     result += member.isSymbolicLink ? 'l' : (member.isDirectory ? 'd' : '-')
+    case .Symbolic: result += 'l'
+    case .Hard:     result += 'h'
+    default:
+        switch mode & 0xF000_u16
+        {
+        case 0x1000: result += 'p'
+        case 0x2000: result += 'c'
+        case 0x6000: result += 'b'
+        case 0xC000: result += 's'
+        default:    result += member.isDirectory ? 'd' : '-'
+        }
     }
 
     const Rights = "rwxrwxrwx"
@@ -66,6 +71,8 @@ private func memberByteCount(bytes: u64)->String
     return bytes == 1 ? String.from(strings.ui_OneByte) : Format.toString(strings.ui_ByteCount, bytes)
 }
 
+func linkKindText(kind: LinkKind)->string => kind == .Hard ? texts().ui_HardLink : texts().ui_SymbolicLink
+
 // Gives the recorded name to plain text controls for display.
 func linkTargetText(target: string)->String
 {
@@ -78,12 +85,13 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
     let strings        = appStrings()
     let archiveStrings = texts()
     sheet.addSection(strings.explore_Archive)
-    if member.isSymbolicLink
+    if member.isLink()
     {
-        sheet.addReading(strings.explore_Type, archiveStrings.ui_SymbolicLink, mono: false)
-        if range.known
+        sheet.addReading(strings.explore_Type, linkKindText(member.linkKind), mono: false)
+        if member.isTar or range.known
         {
-            sheet.addReading(archiveStrings.ui_LinkTarget, linkTargetText(linkTarget))
+            let target = member.isTar ? member.tarLinkTarget.toString() : linkTarget
+            sheet.addReading(archiveStrings.ui_LinkTarget, linkTargetText(target))
         }
 
         sheet.addNote(archiveStrings.ui_LinkCapabilities)

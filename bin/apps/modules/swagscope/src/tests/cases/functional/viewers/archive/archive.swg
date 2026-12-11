@@ -74,9 +74,9 @@ func buildZipLinkFixture()->Array!{u8}
     discard expect File.writeAllBytes(path, bytes.toSlice())
     let archive = expect Archive.Zip.load(path)
     let member  = unwrap archive.tryFindEntry("README.md")
-    Swag.require(member.isSymbolicLink and not member.isDirectory)
+    Swag.require(member.linkKind == .Symbolic and not member.isDirectory)
     Swag.require(archive.tryFindEntry("docs")!.isDirectory)
-    Swag.require(not archive.tryFindEntry("docs/readme.txt")!.isSymbolicLink)
+    Swag.require(not archive.tryFindEntry("docs/readme.txt")!.isLink())
 
     var range: Archive.MemberRange
     let target = expect Archive.Zip.loadLinkTarget(path, member, ref range)

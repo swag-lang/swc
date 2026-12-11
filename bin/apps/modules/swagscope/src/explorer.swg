@@ -4703,8 +4703,9 @@ impl IWnd for ExplorerGrid
         let text   = appStrings()
         let entry  = ref .explorer.entries[.explorer.shown[row]]
         var result = safeMediaText(.tileName(entry))
-        let kind   = entry.archiveLink ? Viewers.Archive.texts().ui_SymbolicLink :
-                     entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
+        let members = ref .explorer.listing.archive.entries
+        let kind = entry.archiveLink and entry.archiveIndex < members.count ? Viewers.Archive.linkKindText(members[entry.archiveIndex].linkKind) :
+                   entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
         result += Format.toString("\n%: %", text.explore_Type, kind)
         if not entry.directory
         {

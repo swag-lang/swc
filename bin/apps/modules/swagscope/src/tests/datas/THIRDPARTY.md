@@ -40,6 +40,29 @@ with basic vector paths and a declared page order that differs from the ZIP orde
 | `dicom/viewer.grayscale.dcm` | `a90be2af41cd7684454ed58dfaf54444142d52ab631ec02952b45d3c519600aa` |
 | `dicom/viewer.deflated.dcm` | `4567fc8e068be0d0ac70e561de67da20204bde09841286aa1cca44f92daa512f` |
 
+The `qualification/` fixtures are original synthetic data covered by this repository's licence.
+`viewer.survey-outline.djvu` uses DjVuLibre's `cjb2` at 150 dpi to encode a 96 x 64 bitonal frame
+and ruled lines. `viewer.survey-bundle.djvu` adds a 64 x 96 RGB gradient encoded at the same
+resolution with `c44`, bundled by `djvm`. The input images are generated Netpbm rasters. DjVuLibre
+3.5.27 `djvudump` and `ddjvu` confirm the page order, dimensions and JB2/IW44 image chunks. The
+decoded first page matches its original bitonal pixels.
+
+`viewer.north-basin.vsdx` contains two pages with original rectangular annotations and a named
+layer. The second page precedes the first in ZIP order. The package uses deterministic ZIP
+timestamps and Deflate level 6. LibreOffice imports both labels in authored order. The MSPDI XML
+fixture `viewer.north-basin-project.xml` has a summary task, two dependent tasks and a milestone.
+MPXJ 16.12.0 confirms their saved dates, outline levels and predecessor links. The ASCII R12
+`viewer.north-basin.dxf` uses CRLF and group codes for two layers, line, arc, circle, text and solid.
+The GDAL DXF reader confirms five entities and the 120 x 80 model-space bounds.
+
+| Fixture | SHA-256 |
+| --- | --- |
+| `qualification/viewer.survey-outline.djvu` | `58075ba6c148f5d0f566e7113d24caca5f531e487e4242fcac806dbc8c601edd` |
+| `qualification/viewer.survey-bundle.djvu` | `6a7f05de6ea3f81746d7d4c06a5e6719a38d8393f16c726baabba132c8967f23` |
+| `qualification/viewer.north-basin.vsdx` | `1a4aeb5a6d4f543e8f30893f42b846740d095a37947aa6a62c1b51451c88bfdf` |
+| `qualification/viewer.north-basin-project.xml` | `4b43fe43c902a0d4595a27a58f0ed04525b77eadb583d38e281f3b213786ddf5` |
+| `qualification/viewer.north-basin.dxf` | `2992d25e077ce86d72ae6f151c9fe2073c5eb5e4d3f77324d9fef9be0c5469cd` |
+
 `viewer.ensemble.mid` is a generated Standard MIDI File format 1 score with four tracks: a
 conductor carrying tempo, meter and key metadata, plus piano, bass and percussion. Its notes and
 track labels are original test data; no musical composition is copied. The file is emitted from

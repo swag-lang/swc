@@ -377,9 +377,10 @@ navigation with authored page sizes,
 static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
 is available. Report missing local fonts, unsupported markup and external relationships at the
 affected page. Keep resources local and leave printing, signing and conversion outside the first
-reader. DjVu starts with inspection of single-page `DJVU` and bundled `DJVM` page order, dimension
-and chunk records. Generate original bitonal and continuous-tone pages for separate JB2 and IW44
-decoder qualification. Keep external files and indirect bundles outside the first slice.
+reader. DjVu has a single-page JB2 fixture and a bundled DJVM fixture with that page followed by
+an IW44 color page. Both are covered by native Hex tests for dimensions, page order and chunk
+offsets, with decoding verified separately using DjVuLibre. Start with inspection of those
+records. Keep external files and indirect bundles outside the first slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Scope exercises their file
@@ -394,17 +395,19 @@ For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place.
 for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
 `007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
 inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
-redistribution. Treat `.vsdx` as a separate OPC qualification with two named pages, authored
-order, simple labelled shapes and layers, and explicit omissions for unsupported shapes and linked
-resources. For Project, start with authored MSPDI XML containing saved tasks, hierarchy, dates,
-dependencies and a milestone. A read-only outline can expose those records without recalculating
-schedules. `.mpp` awaits a bounded compound reader and a redistributable specimen.
+redistribution. The separate VSDX fixture contains two named pages with simple labelled shapes
+and a layer. LibreOffice reads the labels in authored order and Scope exposes the package parts
+in Archive. A reader must report unsupported shapes and linked resources. The Project MSPDI XML
+fixture verifies searchable saved tasks, hierarchy, dates, dependencies and a milestone in Code.
+A read-only outline can expose those records without recalculating schedules. `.mpp` awaits a
+bounded compound reader and a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
-For CAD, qualify a generated ASCII R12 DXF with known extents and layers, `LINE`, `ARC`, `CIRCLE`
-and `TEXT` entities, and an unsupported entity. The first useful view would fit the model-space
-plan and expose layer and entity records, with a named omission for unsupported geometry. Leave
-binary DXF, DWG, external references, 3D and editing outside the initial slice.
+For CAD, the generated ASCII R12 DXF exposes 120 x 80 model-space bounds, layers, `LINE`, `ARC`,
+`CIRCLE`, `TEXT` and `SOLID` in Text. GDAL independently reports the five features and bounds.
+The first useful graphical view would fit the plan and expose layer and entity records, with a
+named omission for unsupported geometry. Leave binary DXF, DWG, external references, 3D and
+editing outside the initial slice.
 
 Record each fixture's exact variant, licence, source or generation method and checksum. Keep
 product parsing offline in Swag, and carry the byte limits and cancellation contract from

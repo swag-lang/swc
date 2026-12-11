@@ -44,9 +44,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
   `interpolateLumaBothCentered` are mainly tap staging around parity calls.
   `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Next: compare moving immutable HEVC tap selection into the parity kernel against passing the
-  tap vectors. Attribute the integer staging costs in `H264.mcChroma` and
-  `Hevc.Decoder.filterLumaEdge`, then remeasure on the same streams.
+- Evidence: passing an immutable tap-row pointer in the signed parity path saves 1,686,364
+  instructions and 5,015,996 frame references in the 1080p Main stream. All 5,486,112 SIMD
+  frame references disappear and scalar frame references rise by 470,116. The byte path is
+  unchanged and six decoded planar digests match. The same change adds 1,248 instructions
+  in Main 4:2:2 10 bits and 126 in Main 12. The Main 8- and 10-bit callers share the zero-bias
+  specialization, and the extra tap loads outweigh the staging savings in some streams.
+- Next: look for a tap layout that is profitable across the shared signed path. Attribute the
+  integer staging costs in `H264.mcChroma` and `Hevc.Decoder.filterLumaEdge`, then remeasure on
+  the same streams.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -72,10 +78,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Additional case: promoting whole-copied locals with scalar lane reads removes
   frame traffic in ChaCha and H.264. A promoted string's pointer and length can live
   across several integer multiplications and earn spills that its old aggregate copy avoided.
-- Next: inspect splitting and rematerialization around implicit multiply claims in an existing
-  consumer. Compare the two H.264 functions' interval choices.
-  Preserve the extra register and legal packed promotion while correcting these
-  local allocation costs. No elapsed-time regression is inferred.
+- Evidence: a current Linux A/B artificially reserves R15 only in the two residual walkers.
+  Keeping it reduces CABAC from 274.6 to 268.4 million executed instructions and direct frame
+  accesses from 47.6 to 42.2 million. In CAVLC it reduces direct frame accesses from 32.5 to
+  31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
+  run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly
+  pressure call-carried values and have no implicit RAX/RDX multiplication in the sampled code.
+- Next: repeat the residual comparison in the original Windows ABI and inspect call-carried
+  interval choices. Check the promoted string's implicit multiply separately. Preserve the full
+  register pool and packed promotion while correcting local allocation costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.008 — Defer Windows register saves past an early exit
@@ -136,7 +147,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - A post-allocation rewrite that keeps the first array pointer and adds source-address differences to later loads is invalid for native artifacts: `NativeRDataCollector` emits only reachable allocations and may compact the gaps between them. JIT constants are resolved from shard and offset at patch time. Each indexed consumer therefore needs a relocation relative to a reusable segment or image base, or an equivalent layout contract that survives both backends. The existing emitter binds only RIP-relative scalar accesses, not indexed displacements.
 - The native linker already understands `IMAGE_REL_AMD64_ADDR32NB` as an image-relative `Rva32` relocation, but code emission has no base-relative indexed relocation form, and the internal linker does not expose `__ImageBase` as a code symbol. The JIT's 2 GiB proximity arena can host code and constant shards together; its exhaustion fallback needs an explicit range or copy strategy for any base-relative displacement. An intervening call can clobber a transient base register. Keeping the base across the call requires an allocation and callee-save decision.
 - Folding a scalar indexed load into each floating operation is not an independent instruction saving here. A load and three-register AVX operation take two instructions, as do a copy and a destructive memory-form SSE operation. The existing post-RA fold requires the destination to hold the left operand because the memory-form SSE instruction overwrites it. Adding a copy to force that fold would leave the instruction count unchanged and add a copy dependency.
-- Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
+- Evidence: a function-entry anchor was exercised with separate indexed allocations in static,
+  PIE and shared ELF, rebased PE and a W^X JIT model. The link relocation offsets are stable
+  within the function and the JIT model copies out-of-range constant tables locally.
+- Evidence: pooling the three H.264 threshold tables in one immutable allocation reduces
+  `deblockMb` from 14 to 3 address materializations, yet adds 75 stack reads and 84 stack
+  writes on the measured Linux CABAC and CAVLC inputs. Leaving the chroma QP table separate
+  still adds frame references. Both native platform controls reproduce the complete table
+  content and decode the fixture planes exactly.
+- Next: model the lifetime across the consumer's clamp call before keeping a base live for an
+  independent table. Compare with MSVC, include multiple shards and library artifacts, and
+  exercise signed displacement limits and JIT arena exhaustion in compiler output.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
 ### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification
@@ -146,14 +167,18 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   its interface returns null after unification selects the declaring descriptor. Without
   unification the lookup succeeds through the importer's descriptor only. Choosing either
   complete header therefore cannot expose all interface implementations.
-- Evidence: Linux Release Capture measured a 5.0% image reduction from unification.
-  The equivalent PE costs remain unmeasured, and incremental PE relinks may reuse unsplit
-  executable objects.
-- Next: keep the declaring header and merge interface rows by strict interface identity before
-  pruning unreachable objects. Cover distinct owner and importer implementations, disjoint
-  importers and rebasing in split PE and ELF links. Check the same contract with unsplit
-  incremental PE objects. Compare clean and incremental Release Capture image size,
-  relocation count, link time and memory with unification enabled and disabled on Windows.
+- Evidence: unification reduced the Linux Release Capture image by 5.0%. The same comparison
+  with Windows Release under Wine reduced the PE from 14,476,800 to 13,884,416 bytes (4.1%)
+  and from 66,687 to 51,950 DIR64 relocations (22.1%). Refreshing an unchanged dependency's
+  manifest reused at least 4,681 of 4,714 functions per build across three pairs. This path
+  still ran semantic analysis and rebuilt the image. Relink-only timing remains open.
+- Evidence: split ELF and PE require the runtime interface count and array to come from the
+  same linked descriptor. A compile-time receiver can preserve a module-local count after
+  descriptor unification changes the runtime array.
+- Next: preserve compile-time reflection of the current module's view and keep runtime slice
+  reads consistent. Merge interface rows by strict identity into the declaring header before
+  pruning unreachable objects. Cover disjoint importers and rebasing in split PE and ELF, then
+  check unsplit incremental PE objects. Measure link time and memory on Windows.
 - Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
@@ -220,6 +245,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the selected 32-byte struct field rows and sealed dynamic identity are in place.
   The experimental 24-byte form reduced image size further but slowed attribute and 256-field
   lookups. Relative references need stable rows and a wide fallback when they cannot reach.
+- Evidence: the grouped Windows Release Capture image contains 1,593 enum value rows and 296
+  function parameter rows at 64 bytes each. Of these, 290 enum values and 14 parameters have
+  attributes. Halving all those rows would save 60,448 bytes of row storage before any details,
+  alignment or relocation changes. A synthetic 256-entry scan of compact rows took about
+  1.33 times the baseline time. Measure typed runtime rows before selecting a layout.
 - Next: evaluate typed enum and function rows, keeping the attribute and name scan benchmarks.
   Include folded constant indexes and constexpr receivers borrowed by the JIT.
 - Done when: the chosen rows are implemented across compiler, runtime and consumers and their
@@ -238,9 +268,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   127–160 bytes, so it was rejected as a regression. The comparison reference is scalar and does
   not establish parity with multi-lane libraries such as ISA-L. Compiler/runtime feature support
   is therefore not currently justified by the single-chain path.
-- Next: only resume this lead with a concrete multi-accumulator design that can beat ISA-L on short
-  buffers or the existing CLMUL path on a defined profile. The rejected single-chain prototype
-  does not justify adding an instruction path on its own.
+- Evidence: a two-chain qword CRC32C prototype with a CLMUL tail merge passed a 5,125-input
+  CRC32C and IEEE oracle and 70 guard-page placements. The same binaries passed under QEMU
+  with SSE4.2 disabled, PCLMULQDQ disabled, and both disabled. Two pinned Linux Release runs
+  at fixed sizes of 65–95 bytes and offsets 0/1 reach 1.42–1.43× Core and 1.11× ISA-L v2.32.1
+  dispatched throughput. Mixed sizes in the same interval reach 0.90–0.92× ISA-L. Mixed sizes
+  of 65–256 bytes reach 1.00–1.03× Core. Adjacent 63- and 64-byte cases remain within 1.2%.
+- Next: find a production profile with fixed short lengths or improve the mixed-size path.
+  Keep the dedicated instruction path experimental until a relevant workload benefits.
 - Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
   tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,

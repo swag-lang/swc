@@ -686,6 +686,8 @@ private impl View
                 .placeBlock(.blocks.backPtr(), .blocks.count - 1, geometry.x, geometry.width, ref .contentHeight)
                 return
             }
+
+            visual.kind = .Code
         }
         else if block.kind == .Table
         {
@@ -727,8 +729,8 @@ private impl View
             return
         }
 
-        let displayText = blockDisplayText(block.kind, block.text.toString())
-        let inline      = InlineView.create(me, .body, displayText.toString(), block.kind)
+        let displayText = block.kind == .Math ? richText(block.text) : blockDisplayText(block.kind, block.text)
+        let inline      = InlineView.create(me, .body, displayText.toString(), visual.kind)
         if let highlighter = .fenceHighlighter
         {
             if block.kind == .Code and block.fenceInfo.length
@@ -1923,7 +1925,10 @@ impl View
     private mtd const hasPartialSource()->bool
     {
         return not .fileName.isEmpty() and
-               (.residentStart or .hasUnloadedSource() or .bytesRead != .fileSize or not .failureReason.isEmpty())
+               (.residentStart or
+                .hasUnloadedSource() or
+                .bytesRead != .fileSize or
+                not .failureReason.isEmpty())
     }
 
     private mtd const selectedSourceSpan()->SelectionSourceSpan
@@ -1962,7 +1967,7 @@ impl View
             if not started
             {
                 result.start = block.sourceOffset
-                started = true
+                started      = true
             }
 
             result.end = index + 1 < .blocks.count ? .blocks[index + 1].sourceOffset : .renderedSourceEnd()
@@ -1986,7 +1991,7 @@ impl View
         {
             let first = Format.toString("0x%{X}", .selectionSource.start)
             let last  = Format.toString("0x%{X}", .selectionSource.end - 1)
-            detail    = Format.toString(strings().markdown_SourceByteRange, first.toString(), last.toString())
+            detail = Format.toString(strings().markdown_SourceByteRange, first.toString(), last.toString())
         }
 
         if not .selectionToast

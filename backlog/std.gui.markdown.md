@@ -151,3 +151,15 @@ needs the intermediate text.
   contents. Preserve the start of the body when the opener is ambiguous or incomplete.
 - Done when: fixtures cover plain leading rules, closed metadata, a malformed or unclosed
   envelope, and metadata extending across a file-read boundary.
+
+### std.gui.markdown.016 — Bound display math at its closing delimiter
+
+- Evidence: Scope opens the original chapter 9 of *Physical Modeling in MATLAB* and keeps
+  rejected display formulas as selectable TeX. The chapter also places prose after the closing
+  `$$` on the same line. The block scanner currently treats that line as the start of a multi-line
+  formula and can consume later prose while looking for a closing line.
+  [Published notebook](https://github.com/AllenDowney/PhysicalModelingInMatlab/blob/430e45b7d379a46bbb07b9e1185ff4d8ef0f3603/site/notebooks/chap09.ipynb).
+- Next: resolve the paired delimiter and preserve following prose in a separate block. Keep
+  source ranges and literal fallback for unclosed or unsupported expressions.
+- Done when: same-line endings, multi-line aligned equations, escaped markers and a following
+  paragraph keep their reading order and remain selectable after loading and reflow.

@@ -79,7 +79,7 @@ func warehouseInit()->Warehouse
 {
     var wh: Warehouse
     let size = cast(u64, MaxDim) * MaxDim * #sizeof(Tile)
-    wh.cells = cast(maybe [*] Tile, test-alloc(size))
+    wh.cells = cast(maybe [*] Tile, testAlloc(size))
     let cells = unwrap wh.cells
     for index in MaxDim * MaxDim
     {
@@ -212,7 +212,7 @@ func parseInput(text: string)->Parsed
         }
     }
 
-    result.moves  = cast(maybe [*] u8, test-alloc(cast(u64, moveCount)))
+    result.moves  = cast(maybe [*] u8, testAlloc(cast(u64, moveCount)))
     result.nMoves = moveCount
 
     // Swag.makeSlice: create a slice view over the allocated move buffer

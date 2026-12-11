@@ -17,9 +17,9 @@ using Core
 
     for source, index in [SvgFocalGradientProbe, SvgFocalAffineProbe]
     {
-        let drawing = expect Svg.Drawing.parse(source)
-        let width   = cast(s32, drawing.width)
-        let height  = cast(s32, drawing.height)
+        let drawing  = expect Svg.Drawing.parse(source)
+        let width    = cast(s32, drawing.width)
+        let height   = cast(s32, drawing.height)
         let expected = drawing.rasterize(width, height, 1)
         let actual   = drawing.rasterize(renderer, width, height, 1)
         Testing.assertRenderersAgree(ref expected, ref actual, Format.toString("gradient.focal.ogl.%", index), {maxChannelDelta: 3})

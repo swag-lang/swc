@@ -103,8 +103,8 @@ struct StreamInfo
 
         codecName: string = ""     // Name of the decoded picture codec; empty when the stream did not identify it.
 
-        avcColor:        AvcColorDescription     // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
-        isoBmffFileType: IsoBmffFileType         // File-type declaration when the ISO-BMFF source supplies one.
+        avcColor:        AvcColorDescription         // Colour from the initial AVC configuration of an ISO-BMFF track, when available.
+        isoBmffFileType: IsoBmffFileType             // File-type declaration when the ISO-BMFF source supplies one.
         isoBmffColor:    IsoBmffColorDescription     // Numeric colour declaration of the selected ISO-BMFF visual sample entry.
 
         frameRate: FrameRate     // Exact playback rate.

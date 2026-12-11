@@ -16,12 +16,12 @@ private struct OglBuffer
 
 private struct OglTarget
 {
-    framebuffer: GLuint         // Framebuffer drawn into, multisampled when `samples` exceeds one.
-    color:       GLuint         // Color renderbuffer, unless a single-sample target draws into `texture`.
+    framebuffer: GLuint     // Framebuffer drawn into, multisampled when `samples` exceeds one.
+    color:       GLuint     // Color renderbuffer, unless a single-sample target draws into `texture`.
     depth:       GLuint
-    resolve:     GLuint         // Single-sample framebuffer a multisampled color image resolves into.
-    resolved:    GLuint         // Color renderbuffer of `resolve`, unless it holds `texture`.
-    texture:     GLuint         // Single-sample color texture of a sampled target.
+    resolve:     GLuint     // Single-sample framebuffer a multisampled color image resolves into.
+    resolved:    GLuint     // Color renderbuffer of `resolve`, unless it holds `texture`.
+    texture:     GLuint     // Single-sample color texture of a sampled target.
     width:       s32
     height:      s32
     samples:     s32
@@ -401,7 +401,7 @@ impl IDevice for OglDevice
 {
     mtd impl createBuffer(usage: BufferUsage, data: [..] const u8)->BufferHandle fail
     {
-        let id = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
+        let id     = allocate(ref .buffers, func(b: *const OglBuffer)->bool => b.name == 0)
         let buffer = ref .buffers[id - 1]
         buffer.target = usage == .Index ? GL_ELEMENT_ARRAY_BUFFER : GL_ARRAY_BUFFER
         glGenBuffers(1, ref buffer.name)
@@ -439,8 +439,8 @@ impl IDevice for OglDevice
             fullChain += 1
         }
 
-        var levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
-        let id = allocate(ref .textures, func(t: *const OglTexture)->bool => t.name == 0)
+        var levels       = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
+        let id           = allocate(ref .textures, func(t: *const OglTexture)->bool => t.name == 0)
         with let texture = ref .textures[id - 1]
         {
             .target     = cube ? GL_TEXTURE_CUBE_MAP : GL_TEXTURE_2D
@@ -516,7 +516,7 @@ impl IDevice for OglDevice
 
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
-        let id = allocate(ref .samplers, func(s: *const GLuint)->bool => deref s == 0)
+        let id   = allocate(ref .samplers, func(s: *const GLuint)->bool => deref s == 0)
         let name = ref .samplers[id - 1]
         glGenSamplers(1, name)
         glSamplerParameteri(deref name, GL_TEXTURE_WRAP_S, addressMode(desc.addressU))
@@ -551,7 +551,7 @@ impl IDevice for OglDevice
             fail Errors.BadParameterError{"target dimensions must be positive"}
         }
 
-        let id = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
+        let id     = allocate(ref .targets, func(t: *const OglTarget)->bool => t.framebuffer == 0)
         let target = ref .targets[id - 1]
         target.width        = cast(s32, desc.width)
         target.height       = cast(s32, desc.height)
@@ -733,7 +733,7 @@ impl IDevice for OglDevice
         var pipeline:   maybe *OglPipeline
         var pass:       maybe *OglTarget
         var enabled:    u32
-        var indexWidth: u64 = 2
+        var indexWidth: u64    = 2
         var indexType:  GLenum = GL_UNSIGNED_SHORT
         var indexBase:  u64
 
@@ -756,6 +756,7 @@ impl IDevice for OglDevice
                 }
 
             case .EndPass:
+
                 // A sampled multisampled image is resolved once, for every pass that reads it.
                 if pass and pass.texture and pass.resolve
                 {
@@ -895,7 +896,7 @@ impl IDevice for OglDevice
 
     mtd impl readTarget(target: TargetHandle)->Pixel.Image fail
     {
-        let owned = try .target(target)
+        let owned  = try .target(target)
         var source = owned.framebuffer
         if owned.resolve
         {

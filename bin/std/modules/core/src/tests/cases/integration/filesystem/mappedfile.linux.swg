@@ -15,8 +15,8 @@
 
     for limit in [0_u64, Prefix, original.count + 1]
     {
-        let count = Math.min(limit, original.count)
-        var calls: u32
+        let count   = Math.min(limit, original.count)
+        var calls:    u32
         var lastSize: u64
         let observe = func|ref calls, ref lastSize|(completed, total: u64)->bool
         {
@@ -25,7 +25,7 @@
                 Swag.require(completed == 0 and total == 0)
             }
 
-            calls += 1
+            calls    += 1
             lastSize = total
             return true
         }

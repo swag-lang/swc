@@ -792,7 +792,6 @@ impl ViewerWorkspace
                 painter.fillRect(.paneFocusRect(caption), colors.arc)
             }
         }
-
     }
 }
 

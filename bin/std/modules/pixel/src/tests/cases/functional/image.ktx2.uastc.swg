@@ -39,7 +39,11 @@ func uastcFixture(blocks: [..] const u8, width, height: u32, supercompression: u
 // Returns the UASTC solid-color block (mode 8, prefix code 0x17 on 5 bits) of `color`.
 func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
 {
-    let bits = 0x17_u64 | (cast(u64, red) << 5) | (cast(u64, green) << 13) | (cast(u64, blue) << 21) | (cast(u64, alpha) << 29)
+    let bits = 0x17_u64 |
+               (cast(u64, red) << 5) |
+               (cast(u64, green) << 13) |
+               (cast(u64, blue) << 21) |
+               (cast(u64, alpha) << 29)
     var result: [16] u8
     for i in 8
     {
@@ -64,9 +68,9 @@ func uastcSolidBlock(red, green, blue, alpha: u8)->[16] u8
         {
             let actual   = decoded.pixelColor(x, y)
             let expected = reference.pixelColor(x, y)
-            let red   = cast(f64, actual.r) - expected.r
-            let green = cast(f64, actual.g) - expected.g
-            let blue  = cast(f64, actual.b) - expected.b
+            let red      = cast(f64, actual.r) - expected.r
+            let green    = cast(f64, actual.g) - expected.g
+            let blue     = cast(f64, actual.b) - expected.b
             squared[0] += red * red
             squared[1] += green * green
             squared[2] += blue * blue

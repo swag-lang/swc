@@ -22,7 +22,7 @@ using Core, Gui, Viewers
     let calcThumbnail  = unwrap Ods.viewerPlugin().thumbnail
     let excelImage     = expect excelThumbnail(excelFile, 96)
     let calcImage      = expect calcThumbnail(calcFile, 96)
-    let images = [ref excelImage, ref calcImage]
+    let images         = [ref excelImage, ref calcImage]
     for sheet, index in [ref excel, ref calc]
     {
         let image = images[index]

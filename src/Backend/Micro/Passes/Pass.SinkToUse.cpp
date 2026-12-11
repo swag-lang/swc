@@ -311,9 +311,9 @@ namespace
         if (!context.builder->hasLabelReferences())
             return false;
 
-        const auto& conv = CallConv::get(context.callConvKind);
-        FlatKeySet indexedDefinitions;
-        MicroSsaState localSsa;
+        const auto&          conv = CallConv::get(context.callConvKind);
+        FlatKeySet           indexedDefinitions;
+        MicroSsaState        localSsa;
         const MicroSsaState* ssa = nullptr;
         for (auto it = storage.view().begin(), end = storage.view().end(); it != end; ++it)
         {
@@ -378,8 +378,8 @@ namespace
             MicroPassHelpers::MicroDomTree dom;
             if (!ssa->copyInstructionDominators(dom, cfg))
                 dom = MicroPassHelpers::computeInstructionDominators(cfg, entry);
-            const auto loops = MicroPassHelpers::findNaturalLoops(cfg, dom);
-            bool callInExitedLoop = false;
+            const auto loops            = MicroPassHelpers::findNaturalLoops(cfg, dom);
+            bool       callInExitedLoop = false;
             for (const auto& loop : loops | std::views::values)
             {
                 if (!loop.inBody[addressIndex] || loop.inBody[copyIndex])
@@ -404,7 +404,7 @@ namespace
             bool inputsAreLive = true;
             for (uint32_t j = addressIndex + 1; j < copyIndex && inputsAreLive; ++j)
             {
-                const auto ref  = cfg.instructionRefs()[j];
+                const auto  ref  = cfg.instructionRefs()[j];
                 const auto* inst = storage.ptr(ref);
                 if (MicroInstr::info(inst->op).flags.has(MicroInstrFlagsE::IsCallInstruction))
                     inputsAreLive = MicroPassHelpers::isRegisterLiveAfterInstruction(context, ref, base) &&

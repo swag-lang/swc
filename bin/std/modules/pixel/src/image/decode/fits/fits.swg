@@ -16,7 +16,9 @@ public func readDisplayRange(metadata: [..] const ImageMetadata, minimum, maximu
 {
     for ref record in metadata
     {
-        if record.signature != MetadataSignature or not record.isTag(DisplayRangeTag) or record.value.count != 8
+        if record.signature != MetadataSignature or
+           not record.isTag(DisplayRangeTag) or
+           record.value.count != 8
         {
             continue
         }

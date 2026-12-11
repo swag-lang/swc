@@ -245,11 +245,11 @@ struct ViewerWindow
 
     // A monitor-sized presentation is transient: what the window was before entering it is what
     // leaving it restores, placement, maximized state, and surface flags alike.
-    fullScreen: bool
+    fullScreen:                bool
     fullScreenWasMaximized:    bool
     fullScreenRestorePosition: Math.Rectangle
     fullScreenRestoreFlags:    SurfaceFlags
-    pdfPresentation:          PdfPresentation
+    pdfPresentation:           PdfPresentation
 
     // The viewer's commands float over the foot of the document while the pointer moves, and
     // leave once it rests; the search floats at the top while it is asked for.
@@ -1608,7 +1608,7 @@ impl ViewerWindow
     // Leaves the PDF's presentation, including when the window was already full-screen.
     mtd endPdfPresentation()->bool
     {
-        let root = .workspace?.primary orelse me
+        let root  = .workspace?.primary orelse me
         let saved = root.pdfPresentation
         if not saved.view
         {

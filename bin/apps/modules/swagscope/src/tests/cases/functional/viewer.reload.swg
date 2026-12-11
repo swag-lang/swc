@@ -303,7 +303,9 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     let original = ViewerFileWatch.observe(path)
     expect File.move(path, replacement)
     let replaced = ViewerFileWatch.observe(path)
-    Swag.require(original.hasVersion and replaced.hasVersion and original.version.size() == replaced.version.size())
+    Swag.require(original.hasVersion and
+                 replaced.hasVersion and
+                 original.version.size() == replaced.version.size())
     Swag.require(ViewerFileWatch.classify(original, replaced) == .Replaced)
 }
 

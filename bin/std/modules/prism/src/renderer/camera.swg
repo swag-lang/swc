@@ -10,12 +10,12 @@ struct OrbitCamera
 {
     public
     {
-        target:      Vector3                           // Point the camera looks at.
-        distance:    f32 = 1                           // Distance from the target, positive.
-        yaw:         Angle                             // Rotation around the world Y axis.
-        pitch:       Angle                             // Elevation above the horizon, within ±89 degrees.
+        target:      Vector3       // Point the camera looks at.
+        distance:    f32   = 1     // Distance from the target, positive.
+        yaw:         Angle         // Rotation around the world Y axis.
+        pitch:       Angle         // Elevation above the horizon, within ±89 degrees.
         verticalFov: Angle = Angle.fromDegrees(45)     // Vertical field of view.
-        sceneRadius: f32 = 1                           // Radius of what is shown, which places the depth range.
+        sceneRadius: f32   = 1     // Radius of what is shown, which places the depth range.
     }
 }
 

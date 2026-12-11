@@ -485,10 +485,10 @@ func createViewer(host: Viewer.Host)
 
     with var lifecycle: Viewer.LifecycleApi
     {
-        .isLoading = func|view|()->bool => view.isLoading()
+        .isLoading           = func|view|()->bool => view.isLoading()
         .needsLoadingOverlay = func|view|()->bool => view.isLoading()
         .readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.isLoading() ? {phase: .IndexingDocument} : {}
-        .retire               = func|view|()->bool => view.retire()
+        .retire              = func|view|()->bool => view.retire()
     }
 
     host.setLifecycle(lifecycle)

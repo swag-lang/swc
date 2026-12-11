@@ -1217,13 +1217,13 @@ impl InlineView
     // Reuses each atom's layout and its shaped glyphs, splitting submissions on paint color.
     private mtd prepareCodeBatches(scale: f32)
     {
-        var scratch: ShapedRun
-        var right: f32
-        var firstSpan: u64
+        var scratch:       ShapedRun
+        var right:         f32
+        var firstSpan:     u64
         var adjustedSpan = Swag.U64.Max
         var adjustedColor: Color
-        var current = Swag.U32.Max
-        let ground  = .themeColors().edit_Bk
+        var current      = Swag.U32.Max
+        let ground       = .themeColors().edit_Bk
         for ref atom in .atoms where atom.visible
         {
             let font     = .font(atom)
@@ -1238,7 +1238,7 @@ impl InlineView
 
             var spanIndex = firstSpan
             var previousCluster: u64
-            var x = atom.position.x
+            var x         = atom.position.x
             for ref glyph in scratch.glyphs
             {
                 // Clusters are byte offsets within this atom. If shaping reverses their order,
@@ -1268,8 +1268,10 @@ impl InlineView
                     color = adjustedColor
                 }
 
-                if current == Swag.U32.Max or .textBatches[current].font != font or
-                   .textBatches[current].origin.y != top or .textBatches[current].color != color
+                if current == Swag.U32.Max or
+                   .textBatches[current].font != font or
+                   .textBatches[current].origin.y != top or
+                   .textBatches[current].color != color
                 {
                     var batch: InlineTextBatch
                     batch.font        = font
@@ -1281,7 +1283,7 @@ impl InlineView
                     right = x
                 }
 
-                let step = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
+                let step   = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
                 var placed = deref glyph
                 placed.offsetX = (step.glyphX - right) / info.scale
                 .textBatches[current].shaped.glyphs.add(placed)

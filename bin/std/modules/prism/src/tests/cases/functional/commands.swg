@@ -99,12 +99,16 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
         {
         case .SetPipeline:
             pipeline = command.pipeline.id
+
         case .SetVertexBuffer:
             vertices = true
+
         case .SetIndexBuffer:
             indices = true
+
         case .SetTexture:
             texture = true
+
         case .SetUniforms:
             if command.slot == 0
             {
@@ -114,11 +118,13 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
             {
                 drawUniforms = true
             }
+
         case .DrawIndexed:
             Swag.require(pipeline != 0 and vertices and indices and texture and drawUniforms)
             Swag.require(command.count == 36)
             drawPipelines.add(pipeline)
             drawUniforms = false
+
         default:
             Swag.require(false, "a pass records an unexpected command")
         }

@@ -33,7 +33,10 @@ using Core, Core.Math
     settings.majorEvery = 4
     settings.height     = -1
     let uniforms = DebugDraw.gridUniforms(settings, viewProjection, camera.position(), exposure: 2)
-    Swag.require(uniforms.plane.x == -1 and uniforms.plane.y == 0.25 and uniforms.plane.z == 4 and uniforms.plane.w == 2)
+    Swag.require(uniforms.plane.x == -1 and
+                 uniforms.plane.y == 0.25 and
+                 uniforms.plane.z == 4 and
+                 uniforms.plane.w == 2)
 
     let identity = viewProjection.multiplied(uniforms.inverseViewProjection)
     let expected = Matrix4x4.createIdentity()
@@ -45,7 +48,7 @@ using Core, Core.Math
         }
     }
 
-    let low = DebugDraw.gridUniforms(settings, viewProjection, {0, 0, 0})
+    let low  = DebugDraw.gridUniforms(settings, viewProjection, {0, 0, 0})
     let high = DebugDraw.gridUniforms(settings, viewProjection, {0, 50, 0})
     Swag.require(low.eye.w >= 0.25 * 4 * 4)
     Swag.require(high.eye.w > low.eye.w)

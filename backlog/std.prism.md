@@ -232,16 +232,6 @@ modern engine that the first slice must not prevent; they are not part of that s
   `TextureSettingsTest` renders a green check.
 - Related: std.prism.013
 
-### std.prism.017 — Flip face winding under a mirroring transform (done)
-
-- Evidence: a node whose world transform has a negative determinant kept counter-clockwise front
-  faces, so the Khronos `NegativeScaleTest` fixture showed red crosses on its "scale -1.0" row.
-- Outcome: `Prism.PipelineDesc.frontFace` selects the winding of front faces, and the renderer
-  draws nodes whose world matrix has a negative determinant with clockwise pipelines, single-sided
-  and double-sided. Every cell of `NegativeScaleTest` is green in Swag Scope, and the recording
-  device tests check the pipeline chosen for plain, mirrored and twice-mirrored nodes.
-- Related: std.prism.013
-
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
 - Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
@@ -480,9 +470,46 @@ modern engine that the first slice must not prevent; they are not part of that s
   at every zoom. It also fades with distance in camera heights and at grazing angles. The
   X and Z axis lines are colored. Swag Scope shows it from its options and the lens (G), with
   the cell size on a 1-2-5 series or following the scene radius, and the major spacing.
-- Next: wire the grid through the overlay hook: implement `Prism.IRenderOverlay` with the grid
-  pipeline (`blend: .Alpha`, `depthWrite` as needed) and give it to `Prism.View.setOverlays`. Then add
-  the next debug views on the same overlay: bounds, normals, wireframe, light volumes.
+- Progress: `DebugDraw.GridOverlay` implements `Prism.IRenderOverlay` with a premultiplied
+  alpha pipeline that writes no depth. Its owner changes the settings under its own lock, and
+  Swag Scope hands it once to `Prism.View.setOverlays`. Swag Scope shots of CesiumMan, ToyCar,
+  Fox and Avocado show the grid hidden behind the models and fading to the horizon. Grid
+  colors skip the scene exposure but still pass through tone mapping, so they come out a little
+  lighter than given.
+- Next: an OpenGL test that renders the grid behind a model, and a viewer test for the toggle
+  and settings. Then add the next debug views as overlays in `src/debug/`: bounds, normals,
+  wireframe, light volumes.
 - Done when: Swag Scope shows the grid over every benchmark scene, a test renders it through
   OpenGL and finds it hidden behind a model, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, app.scope.model.008
+
+### std.prism.028 — Render opaque and transparent surfaces through separate paths
+
+- Evidence: blending needs the surfaces behind a fragment to be drawn first, so transparent
+  surfaces cannot share the opaque path. The glTF material extensions (clearcoat, sheen,
+  iridescence, anisotropy, transmission, volume) carry too many parameters for a G-buffer, and
+  a G-buffer rules out MSAA at a sane cost. The micro-polygon goal makes per-triangle overdraw
+  and material cost the limit at scale.
+- Decision for opaque and alpha-masked surfaces: no classic G-buffer deferred path. The target
+  is a visibility buffer, as Nanite and the meshlet renderers use. Geometry rasterizes instance
+  and triangle identifiers, then a compute resolve shades each pixel once per material. Shading
+  cost then no longer depends on triangle count or overdraw, which is the step toward meshlets
+  and virtualized geometry. Until compute exists (OpenGL 3.3 today), the opaque path is
+  clustered forward behind a depth prepass. Both share the same pass-independent material
+  functions and the same cluster light lists (std.prism.022), so moving to the visibility buffer
+  changes the pass, not the shading. Alpha mask stays in this path, with alpha-to-coverage under
+  MSAA.
+- Decision for transparent surfaces: a separate forward pass after the opaque passes, shaded
+  with the same material functions and cluster lights. Draws are sorted back to front, which is
+  what the glTF reference does. Sorting and compositing are separate steps, so order-independent
+  modes can replace them without touching shading. Weighted blended OIT comes first, for
+  particles and large counts. Multi-layer alpha blending or a k-buffer follows once compute
+  exists. Stochastic transparency is kept for later, behind temporal anti-aliasing.
+- Decision for transmission and volume: they do not blend. A graph pass copies the opaque scene
+  color into a mip chain, and transmissive surfaces sample it with roughness-based level of
+  detail in the transparent pass, as the glTF Sample Viewer does.
+- Next: depth prepass and transparent pass in the render graph, pass-independent material
+  functions (std.prism.020), and the scene color copy for transmission.
+- Done when: the transparency and transmission scenes of the benchmark match the reference
+  within the benchmark thresholds, and the opaque pass shades each covered sample once.
+- Related: std.prism.009, std.prism.020, std.prism.022

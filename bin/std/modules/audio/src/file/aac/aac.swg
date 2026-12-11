@@ -101,7 +101,9 @@ internal func matchesFileHeader(bytes: [..] const u8)->bool
     }
 
     let next = catch readAdtsHeader(bytes[first.frameBytes until]) { return false }
-    return next.frameBytes > next.headerBytes and next.sampleRate == first.sampleRate and next.channels == first.channels
+    return next.frameBytes > next.headerBytes and
+           next.sampleRate == first.sampleRate and
+           next.channels == first.channels
 }
 
 // Builds the decoder configuration an ADTS stream implies.

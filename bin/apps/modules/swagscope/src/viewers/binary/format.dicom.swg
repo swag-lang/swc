@@ -132,7 +132,7 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, previe
 
     var offset = start
     var previousTag: u32
-    var pixels: DicomPixels
+    var pixels:      DicomPixels
     for DicomFieldLimit where offset < limit
     {
         let field = readDicomElement(image, offset, limit)
@@ -156,7 +156,7 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, previe
 
         let tag = (cast(u32, field.group) << 16) | field.number
         pixels.supported = pixels.supported and tag > previousTag
-        previousTag = tag
+        previousTag      = tag
 
         if field.group == 0x7FE0 and field.number == 0x10
         {
@@ -176,6 +176,7 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, previe
             {
                 report.note(local.dicom_OmittedPreview)
             }
+
             return
         }
 

@@ -89,8 +89,8 @@ struct Mesh
 {
     public
     {
-        name:       String               // Name given by the source file, possibly empty.
-        primitives: Array!{Primitive}    // Parts of the mesh, one per material.
+        name:       String     // Name given by the source file, possibly empty.
+        primitives: Array!{Primitive}     // Parts of the mesh, one per material.
     }
 }
 

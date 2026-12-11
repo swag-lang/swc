@@ -31,8 +31,8 @@ struct WorkNode
     next:       maybe *WorkNode           // Next node in the scheduler's ready stack.
     previous:   maybe *WorkNode           // Previous ready node; permits a joined target to be removed in constant time.
     state:      AtomicValue!{u32}         // One of the work states below.
-    background: bool     // Uses the background FIFO and its shared admission budget.
-    shard:      u32      // Ready list holding the node while it is queued as normal work.
+    background: bool                      // Uses the background FIFO and its shared admission budget.
+    shard:      u32                       // Ready list holding the node while it is queued as normal work.
 }
 
 // The work has never been submitted, or its last run was collected.
@@ -86,15 +86,15 @@ struct ReadyShard
 #[Swag.NoDoc]
 struct Scheduler
 {
-    mutex:             Mutex               // Guards the background list, the budget and the worker roster.
-    ready:             Condition           // Wakes a worker when work is pushed.
-    finished:          Condition           // Wakes completion observers and process drains.
+    mutex:             Mutex                    // Guards the background list, the budget and the worker roster.
+    ready:             Condition                // Wakes a worker when work is pushed.
+    finished:          Condition                // Wakes completion observers and process drains.
     shards:            maybe [*] ReadyShard     // Normal ready work: one list per worker, then one for other threads.
     shardCount:        u32                      // Lists in `shards`: the roster capacity plus one.
     queued:            AtomicValue!{u32}        // Normal nodes in the ready lists.
     sleeping:          AtomicValue!{u32}        // Workers parked, or about to park, on `ready`.
     backgroundQueued:  AtomicValue!{u32}        // Nodes in the background list.
-    backgroundHead:    maybe *WorkNode     // Background work, oldest first.
+    backgroundHead:    maybe *WorkNode          // Background work, oldest first.
     backgroundTail:    maybe *WorkNode
     backgroundRunning: u32     // Claimed background nodes, guarded by the mutex.
     backgroundBudget:  BackgroundBudget
@@ -767,6 +767,7 @@ private func popWork(sched: *Scheduler, home: u32, target: maybe *WorkNode = nul
         }
 
         shard.mutex.lock()
+
         // The shared list has no owner, and its submitters join their work oldest first: take
         // its newest node, so they meet the workers only at the end.
         let node = offset == 0 or index == sched.shardCount - 1 ? shard.head : shard.tail
@@ -869,7 +870,9 @@ private func schedulerWorkerEntry(param: maybe *void)->u32
         // a few microseconds, and parking and being woken costs two system calls. Watch the
         // ready count for a moment first.
         var spins = 0_u32
-        while spins < WorkerSpins and sched.queued.loadRelaxed() == 0 and sched.stopping.loadRelaxed() == 0
+        while spins < WorkerSpins and
+              sched.queued.loadRelaxed() == 0 and
+              sched.stopping.loadRelaxed() == 0
         {
             spins += 1
         }

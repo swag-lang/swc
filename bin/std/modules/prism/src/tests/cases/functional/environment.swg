@@ -39,7 +39,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
     Swag.require(Prism.TextureFormat.Rg16Float.bytesPerTexel() == 4)
 
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     var pixels: [6 * 4 * 4 * 8] u8
     let cube = expect gpu.createTexture({width: 4, height: 4, format: .Rgba16Float, dimension: .Cube}, pixels)
     Swag.require(device.texture(cube.id).levels == 3)
@@ -88,7 +88,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
 #test
 {
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     scope
     {
         var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 32, brdfTableSamples: 64})
@@ -98,7 +98,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
         Swag.require(device.texture(baker.brdfTable.id).width == 32)
         Swag.require(device.samplers.count == 3)
 
-        let options = Prism.EnvironmentOptions{cubeSize: 32, specularSize: 64, specularLowestSize: 8, specularSamples: 16, irradianceSize: 8}
+        let options     = Prism.EnvironmentOptions{cubeSize: 32, specularSize: 64, specularLowestSize: 8, specularSamples: 16, irradianceSize: 8}
         var environment = expect baker.bake(constantImage({1, 1, 1}), options)
         Swag.require(device.submissions.count == 2)
 
@@ -138,10 +138,10 @@ func constantImage(radiance: Vector3)->Pixel.Image
 #test
 {
     var device: RecordingDevice
-    let gpu: Prism.IDevice = ref device
+    let gpu:    Prism.IDevice = ref device
     var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
 
-    var wide = Pixel.Image.create(512, 256, .RGBF32)
+    var wide        = Pixel.Image.create(512, 256, .RGBF32)
     let environment = expect baker.bake(wide, {specularSamples: 1})
     Swag.require(environment.radiance.size == 128)
 

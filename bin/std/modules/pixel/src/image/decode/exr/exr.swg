@@ -14,7 +14,7 @@
 
 using Core, Core.Errors, Core.Math
 
-const Magic = 20000630_u32
+const Magic            = 20000630_u32
 const RleCompression   = 1_u8
 const ParallelZipBytes = 512_u64 * 1024
 const MipmapLevels     = 1_u8
@@ -55,7 +55,7 @@ func axisTileCount(extent: u64, tileSize: u32, rounding: u8)->u64
     while current > 1
     {
         current = nextLevelExtent(current, rounding)
-        count += levelTileCount(current, tileSize)
+        count   += levelTileCount(current, tileSize)
     }
 
     return count
@@ -80,7 +80,7 @@ impl TileDescription
             {
                 levelWidth  = nextLevelExtent(levelWidth, .rounding)
                 levelHeight = nextLevelExtent(levelHeight, .rounding)
-                count += levelTileCount(levelWidth, .width) * levelTileCount(levelHeight, .height)
+                count       += levelTileCount(levelWidth, .width) * levelTileCount(levelHeight, .height)
             }
         }
 
@@ -124,14 +124,15 @@ public struct Windows
 
 impl Window
 {
-    mtd const width()->s64 => cast(s64, .xMax) - .xMin + 1
+    mtd const width()->s64  => cast(s64, .xMax) - .xMin + 1
     mtd const height()->s64 => cast(s64, .yMax) - .yMin + 1
 }
 
-func readWindow(source: [*] const u8)->Window => {cast #bit(s32, readU32(source)),
-                                                  cast #bit(s32, readU32(source + 4)),
-                                                  cast #bit(s32, readU32(source + 8)),
-                                                  cast #bit(s32, readU32(source + 12))}
+func readWindow(source: [*] const u8)->Window =>
+{cast #bit(s32, readU32(source)),
+ cast #bit(s32, readU32(source + 4)),
+ cast #bit(s32, readU32(source + 8)),
+ cast #bit(s32, readU32(source + 12))}
 
 // Copies the original OpenEXR bounds from metadata produced with [[Pixel.DecodeOptions.decodeMetadata]].
 // The same bounds are returned for data-window and display-window decoding. Returns false when the
@@ -283,7 +284,7 @@ func hasMultipleViews(payload: [..] const u8)->bool fail
         }
 
         offset += length
-        count += 1
+        count  += 1
     }
 
     return count > 1
@@ -991,10 +992,10 @@ impl Part
         var result: #returntype
         result.compression = 255
         var hasDataWindow, hasDisplayWindow: bool
-        var declaredChunks:         u32
+        var declaredChunks:  u32
         var hasChunkCount      = false
         var partType           = ""
-        var tileDescription:        TileDescription
+        var tileDescription: TileDescription
         var hasTileDescription = false
         var multipleViews      = false
         while deref offset < buffer.count and buffer[deref offset]
@@ -1078,8 +1079,10 @@ impl Part
                 tileDescription.height   = readU32(payload.buffer + 4)
                 tileDescription.mode     = payload[8] & 0x0F
                 tileDescription.rounding = payload[8] >> 4
-                if not tileDescription.width or not tileDescription.height or
-                   tileDescription.mode > RipmapLevels or tileDescription.rounding > 1
+                if not tileDescription.width or
+                   not tileDescription.height or
+                   tileDescription.mode > RipmapLevels or
+                   tileDescription.rounding > 1
                 {
                     fail InvalidFormatError{"OpenEXR tile description is invalid"}
                 }
@@ -1154,12 +1157,23 @@ impl Part
             let component = channelComponent(channel.name)
             switch component
             {
-            case 0: hasR = true
-            case 1: hasG = true
-            case 2: hasB = true
-            case 3: hasAlpha = true
-            case 4: hasY = true
+            case 0:
+                hasR = true
+
+            case 1:
+                hasG = true
+
+            case 2:
+                hasB = true
+
+            case 3:
+                hasAlpha = true
+
+            case 4:
+                hasY = true
+
             default:
+
                 // Other views and the standard depth plane still occupy file storage.
                 if channel.name != "Z" and (not multipleViews or not Utf8.contains(channel.name, "."))
                 {
@@ -1355,7 +1369,8 @@ impl Part
         var chunkOffset = readU64(buffer.buffer + .tableOffset + chunkIndex * 8)
         let headerSize  = multipart ? 24_u64 : 20_u64
         if chunkOffset < .tableOffset + .tableChunkCount * 8 or
-           chunkOffset > buffer.count or headerSize > buffer.count - chunkOffset
+           chunkOffset > buffer.count or
+           headerSize > buffer.count - chunkOffset
         {
             fail InvalidFormatError{"OpenEXR tile chunk offset points outside the file"}
         }
@@ -1734,14 +1749,14 @@ impl Part
 
         // File coordinates are top-down while both owned buffers store their bottom row first.
         let bytesPerPixel = cast(u64, result.bytesPerPixel)
-        let srcStride    = cast(u64, source.rowStride)
-        let dstStride    = cast(u64, result.rowStride)
-        let srcX         = cast(u64, cast(s64, left) - data.xMin) * bytesPerPixel
-        let dstX         = cast(u64, cast(s64, left) - display.xMin) * bytesPerPixel
-        let srcY         = cast(u64, cast(s64, data.yMax) - bottom)
-        let dstY         = cast(u64, cast(s64, display.yMax) - bottom)
-        let rowBytes     = cast(u64, cast(s64, right) - left + 1) * bytesPerPixel
-        let rows         = cast(u64, cast(s64, bottom) - top + 1)
+        let srcStride     = cast(u64, source.rowStride)
+        let dstStride     = cast(u64, result.rowStride)
+        let srcX          = cast(u64, cast(s64, left) - data.xMin) * bytesPerPixel
+        let dstX          = cast(u64, cast(s64, left) - display.xMin) * bytesPerPixel
+        let srcY          = cast(u64, cast(s64, data.yMax) - bottom)
+        let dstY          = cast(u64, cast(s64, display.yMax) - bottom)
+        let rowBytes      = cast(u64, cast(s64, right) - left + 1) * bytesPerPixel
+        let rows          = cast(u64, cast(s64, bottom) - top + 1)
         for row in rows
         {
             let sourceRow = source.pixels.storage() + (srcY + row) * srcStride + srcX
@@ -1763,7 +1778,10 @@ impl Part
         else
         {
             result = try .decodeData(buffer, index, multipart, options)
-            if frame.x != .info.x or frame.y != .info.y or frame.width != .info.width or frame.height != .info.height
+            if frame.x != .info.x or
+               frame.y != .info.y or
+               frame.width != .info.width or
+               frame.height != .info.height
             {
                 result = .projectDisplay(ref result, frame)
             }
@@ -1806,18 +1824,18 @@ impl Part
         // Each scanline repeats every encoded plane, including those unused by this view.
         let channelOffsets = .colorOffsets(result.width)
         let floatColor     = not grayscale and not halfColor and not .halfColorMask
-        let linesPerChunk = scanlinesPerChunk(.compression)
+        let linesPerChunk  = scanlinesPerChunk(.compression)
         var seenRows: Array!{bool}
         var layout:   ScanlineLayout = {channelOffsets, grayBytes, alphaBytes, grayscale, grayHalf, halfColor, floatColor, alphaFirst}
 
         if .tiled
         {
             #[Swag.NoInline]
-            func decodeTileChunks(part: *const Part, buffer: [..] const u8, index: u32, multipart: bool,
-                                  maxDecodedBytes: u64, image: *Image, layout: *const ScanlineLayout) fail
+            func decodeTileChunks(part: *const Part, buffer: [..] const u8, index: u32, multipart: bool, maxDecodedBytes: u64, image: *Image, layout: *const ScanlineLayout) fail
             {
                 var seenTiles: Array!{bool}
                 var scratch:   ScanlineScratch = {}
+
                 // Level (0, 0) occupies the first slots in both mipmap and ripmap offset tables.
                 for chunkIndex in part.chunkCount
                 {

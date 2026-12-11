@@ -62,10 +62,10 @@ struct WatchOptions
 {
     public
     {
-        filter     = WatchFilter.Common     // Properties that produce notifications.
-        recurse    = false                  // Whether descendants of the watched directory are included.
-        bufferSize = 64 * 1024_u32          // Native notification buffer in bytes, from 4 KiB through 64 KiB.
-        writeTransitions = false           // Linux: distinguish writes from writable handles closing. Windows keeps its native notifications.
+        filter           = WatchFilter.Common     // Properties that produce notifications.
+        recurse          = false                  // Whether descendants of the watched directory are included.
+        bufferSize       = 64 * 1024_u32          // Native notification buffer in bytes, from 4 KiB through 64 KiB.
+        writeTransitions = false                  // Linux: distinguish writes from writable handles closing. Windows keeps its native notifications.
     }
 }
 

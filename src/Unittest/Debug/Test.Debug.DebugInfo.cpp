@@ -1301,7 +1301,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(DebugInfo_DwarfKeepsNestedInlineCallSites)
 {
-    static constexpr std::string_view SOURCE = R"(#[Swag.NoInline]
+    static constexpr std::string_view SOURCE     = R"(#[Swag.NoInline]
 func readInlineValue(value: s32)->s32 => value + 1
 
 #[Swag.Inline]
@@ -1323,8 +1323,8 @@ func inlineHost(first, second: s32)->s32
     Swag.require(inlineHost(2, 4) == 96)
 }
 )";
-    const fs::path sourcePath = Unittest::makeTestSourcePath("DebugInfo", "DwarfKeepsNestedInlineCallSites");
-    CommandLine    cmdLine;
+    const fs::path                    sourcePath = Unittest::makeTestSourcePath("DebugInfo", "DwarfKeepsNestedInlineCallSites");
+    CommandLine                       cmdLine;
     cmdLine.command     = CommandKind::Test;
     cmdLine.buildCfg    = "release";
     cmdLine.backendKind = Runtime::BuildCfgBackendKind::SharedLibrary;
@@ -1346,7 +1346,7 @@ func inlineHost(first, second: s32)->s32
         return Result::Error;
 
     TaskContext compilerCtx(compiler);
-    const auto host = std::ranges::find_if(nativeBuilder.functionInfos, [&](const NativeFunctionInfo& info) {
+    const auto  host = std::ranges::find_if(nativeBuilder.functionInfos, [&](const NativeFunctionInfo& info) {
         return info.symbol && info.symbol->name(compilerCtx) == "inlineHost";
     });
     if (host == nativeBuilder.functionInfos.end() || !host->machineCode)
@@ -1399,9 +1399,9 @@ func inlineHost(first, second: s32)->s32
     // Here they are absolute, so the two section references must enclose a zero base.
     if (info->relocations.size() < 3)
         return Result::Error;
-    const auto& statementList = info->relocations[1];
-    const auto& unitRanges    = info->relocations[2];
-    const size_t baseOffset   = statementList.offset + sizeof(uint64_t);
+    const auto&  statementList = info->relocations[1];
+    const auto&  unitRanges    = info->relocations[2];
+    const size_t baseOffset    = statementList.offset + sizeof(uint64_t);
     if (!statementList.symbolName.view().ends_with(".debug_line") || !unitRanges.symbolName.view().ends_with(".debug_ranges") ||
         unitRanges.offset != baseOffset + sizeof(uint64_t) || unitRanges.offset > info->bytes.size() ||
         !std::ranges::all_of(info->bytes.span().subspan(baseOffset, sizeof(uint64_t)), [](std::byte byte) { return byte == std::byte{}; }))

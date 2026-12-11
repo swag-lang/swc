@@ -77,6 +77,7 @@ impl Document
         {
             try result.read()
         }
+
         return result
     }
 
@@ -171,7 +172,10 @@ impl Document
                 }
 
                 let name = .spelling(at + 1, end - 1)
-                if Utf8.contains(name, "[") or Utf8.contains(name, "]") or name == "DEFAULT" or sections.tryFind(name)
+                if Utf8.contains(name, "[") or
+                   Utf8.contains(name, "]") or
+                   name == "DEFAULT" or
+                   sections.tryFind(name)
                 {
                     fail Errors.UnsupportedFormatError{texts().ui_Unsupported}
                 }

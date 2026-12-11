@@ -2931,8 +2931,8 @@ namespace
                 if (vectorBits == MicroOpBits::B256)
                 {
                     SWC_ASSERT(laneBits * laneCount == 256);
-                    auto& result    = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
-                    result.reg      = codeGen.nextVirtualFloatRegister();
+                    auto& result        = codeGen.setPayloadValue(codeGen.curNodeRef(), resultTypeRef);
+                    result.reg          = codeGen.nextVirtualFloatRegister();
                     uint8_t control     = 0;
                     uint8_t pairControl = 0;
                     bool    same128     = constantPattern;

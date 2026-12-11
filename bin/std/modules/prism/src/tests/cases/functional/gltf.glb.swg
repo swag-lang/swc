@@ -47,7 +47,7 @@ func container(chunks: [..] const u8, version = 2_u32, declared = 0_u32)->Array!
 // Returns the binary chunk of the triangle: three float corners.
 func trianglePositions()->Array!{u8}
 {
-    var result: #returntype
+    var result:  #returntype
     let corners: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
     for value in corners
     {

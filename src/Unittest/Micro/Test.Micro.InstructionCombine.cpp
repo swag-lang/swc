@@ -1977,7 +1977,7 @@ SWC_TEST_BEGIN(InstCombine_LoopDwordMaskForwardsWithDeadFlags)
         }
         if (result->op != MicroInstrOpcode::OpBinaryRegImm)
             return Result::Error;
-        X64Encoder encoder(ctx);
+        X64Encoder            encoder(ctx);
         MicroConformanceIssue issue;
         if (!encoder.queryConformanceIssue(issue, *result, result->ops(builder.operands())) ||
             issue.kind != MicroConformanceIssueKind::RewriteRegImmToRegReg)
@@ -7352,7 +7352,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(InstCombine_UpdatesOnlyPrivateBoundedWideLanes)
 {
-    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    const CallConv&    conv    = CallConv::get(CallConvKind::Swag);
     constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
     constexpr MicroReg index   = MicroReg::virtualIntReg(2);
     constexpr MicroReg data    = MicroReg::virtualIntReg(3);
@@ -7405,10 +7405,10 @@ SWC_TEST_BEGIN(InstCombine_UpdatesOnlyPrivateBoundedWideLanes)
         context.frameObjects.push_back({.offset = 0, .size = objectBytes});
         SWC_RESULT(builder.runPasses(passManager, nullptr, context));
 
-        bool keepsStore   = false;
-        bool keepsUpdate  = false;
-        bool keepsLoad    = false;
-        bool blendsLane   = false;
+        bool keepsStore  = false;
+        bool keepsUpdate = false;
+        bool keepsLoad   = false;
+        bool blendsLane  = false;
         for (const MicroInstr& inst : builder.instructions().view())
         {
             keepsStore |= inst.op == MicroInstrOpcode::StoreVecMemReg;
@@ -7427,7 +7427,7 @@ SWC_TEST_END()
 
 SWC_TEST_BEGIN(InstCombine_UpdatesWideLaneOnDominatingBoundedEdge)
 {
-    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    const CallConv&    conv    = CallConv::get(CallConvKind::Swag);
     constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
     constexpr MicroReg index   = MicroReg::virtualIntReg(2);
     constexpr MicroReg data    = MicroReg::virtualIntReg(3);

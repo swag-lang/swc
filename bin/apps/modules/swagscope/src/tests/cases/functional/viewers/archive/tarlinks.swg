@@ -9,7 +9,7 @@ func writeOctal(field: [..] u8, value: u64)
     for index in reversed(field.count)
     {
         field[index] = '0'_u8 + cast(u8, rest & 7)
-        rest >>= 3
+        rest         >>= 3
     }
 
     Swag.require(rest == 0)
@@ -23,8 +23,7 @@ func writeTarText(header: [..] u8, offset: u64, text: string)
     }
 }
 
-func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "",
-                     ustar = true, modified: string = "")
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true, modified: string = "")
 {
     Swag.require(name.count <= 100 and target.count <= 100 and modified.count <= 12)
     var header: [512] u8
@@ -60,7 +59,7 @@ func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = 
 
 func paxRecord(key, value: string)->String
 {
-    let body = Format.toString(" %=%\n", key, value)
+    let body   = Format.toString(" %=%\n", key, value)
     var length = body.count + 1
     while true
     {
@@ -81,7 +80,7 @@ func gzipTar(bytes: [..] const u8)->Array!{u8}
 {
     var result: #returntype
     result.add([0x1F_u8, 0x8B, 8, 0, 0, 0, 0, 0, 0, 255])
-    var packed: Array!{u8}
+    var packed:   Array!{u8}
     var deflater: Compress.Deflate
     deflater.init(.BestSpeed, flags: .Zero)
     expect deflater.compress(ref packed, bytes)
@@ -128,8 +127,8 @@ func buildTarLinks(longTarget: string)->Array!{u8}
         var data: Array!{u8}
         switch index
         {
-        case 1: data = gzipTar(bytes.toSlice())
-        case 2: data = Compress.Zstd.compress(bytes.toSlice())
+        case 1:  data = gzipTar(bytes.toSlice())
+        case 2:  data = Compress.Zstd.compress(bytes.toSlice())
         default: data = bytes
         }
 
@@ -140,8 +139,14 @@ func buildTarLinks(longTarget: string)->Array!{u8}
         let hard    = unwrap archive.tryFindEntry("links/hard")
         let local   = unwrap archive.tryFindEntry("links/hard-local")
         let regular = unwrap archive.tryFindEntry(Regular)
-        Swag.require(sym.linkKind == .Symbolic and hard.linkKind == .Hard and local.linkKind == .Hard and not regular.isLink())
-        Swag.require(not sym.isDirectory and not hard.isDirectory and sym.uncompressedSize == 0 and hard.uncompressedSize == 0)
+        Swag.require(sym.linkKind == .Symbolic and
+                     hard.linkKind == .Hard and
+                     local.linkKind == .Hard and
+                     not regular.isLink())
+        Swag.require(not sym.isDirectory and
+                     not hard.isDirectory and
+                     sym.uncompressedSize == 0 and
+                     hard.uncompressedSize == 0)
         Swag.require(sym.isGzip == (index == 1) and sym.isZstdTar == (index == 2))
         Swag.require(Archive.memberPermissions(sym) == "lrwxrwxrwx" and Archive.memberPermissions(hard) == "hrw-r--r--")
         var range = Archive.MemberRange{offset: 10, length: 10, known: true}
@@ -174,7 +179,9 @@ func buildTarLinks(longTarget: string)->Array!{u8}
 
     completeInformation(ref host, window)
     let sheet = window.infoSheet.text()
-    Swag.require(window.infoSheet.isLocallyVisible() and Utf8.contains(sheet, Archive.texts().ui_HardLink) and Utf8.contains(sheet, Regular))
+    Swag.require(window.infoSheet.isLocallyVisible() and
+                 Utf8.contains(sheet, Archive.texts().ui_HardLink) and
+                 Utf8.contains(sheet, Regular))
     Swag.require(explorer.temporaryFiles.isEmpty() and window.currentFile.isEmpty())
 
     let output = Testing.tempFilePath("scope-tar-links-output-", "")
@@ -182,7 +189,9 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     explorer.extractTo(output, all: true)
     explorer.extraction.task.wait()
     host.pump()
-    Swag.require(explorer.extraction.linksSkipped == 3 and explorer.extraction.written == 1 and explorer.extraction.error.isEmpty())
+    Swag.require(explorer.extraction.linksSkipped == 3 and
+                 explorer.extraction.written == 1 and
+                 explorer.extraction.error.isEmpty())
     Swag.require((expect File.readAllText(Path.combine(output, Regular))) == Content)
     Swag.require(not File.exists(Path.combine(output, "links/hard")) and not File.exists(Path.combine(output, "links/readme")))
 }
@@ -191,11 +200,11 @@ func buildTarLinks(longTarget: string)->Array!{u8}
 #test
 {
     let fileName = Testing.tempFilePath("scope-tarzstd-member-", ".pkg.tar.zst")
-    let output = Testing.tempFilePath("scope-tarzstd-preview-", ".txt")
-    let busy = Testing.tempFilePath("scope-tarzstd-busy-", "")
+    let output   = Testing.tempFilePath("scope-tarzstd-preview-", ".txt")
+    let busy     = Testing.tempFilePath("scope-tarzstd-busy-", "")
     defer discard catch File.delete(fileName)
     defer discard catch File.delete(output)
-    let tar = buildTarLinks("/links/absolute-target.txt")
+    let tar    = buildTarLinks("/links/absolute-target.txt")
     let source = Compress.Zstd.compress(tar.toSlice())
     discard expect File.writeAllBytes(fileName, source.toSlice())
 
@@ -290,8 +299,8 @@ func buildTarLinks(longTarget: string)->Array!{u8}
         var data: Array!{u8}
         switch index
         {
-        case 1: data = gzipTar(tar.toSlice())
-        case 2: data = Compress.Zstd.compress(tar.toSlice())
+        case 1:  data = gzipTar(tar.toSlice())
+        case 2:  data = Compress.Zstd.compress(tar.toSlice())
         default: data = tar
         }
 
@@ -318,7 +327,9 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let badChecksum = gzipTar(tar.toSlice())
     discard expect File.writeAllBytes(fileName, badChecksum.toSlice())
     let ordinaryGzip = expect Archive.Zip.load(fileName)
-    Swag.require(ordinaryGzip.entries.count == 1 and ordinaryGzip.entries[0].isGzip and not ordinaryGzip.entries[0].isTar)
+    Swag.require(ordinaryGzip.entries.count == 1 and
+                 ordinaryGzip.entries[0].isGzip and
+                 not ordinaryGzip.entries[0].isTar)
 }
 
 // TAR dates use recorded octal seconds, including zero, and a stored directory keeps its own date.

@@ -461,7 +461,7 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
 // The two destination pixels each receive a third of the opaque red centre pixel.
 #test
 {
-    let source = Image.create(3, 1, .RGBA8, [0_u8, 0, 255, 0, 255, 0, 0, 255, 0, 255, 0, 0])
+    let source  = Image.create(3, 1, .RGBA8, [0_u8, 0, 255, 0, 255, 0, 0, 255, 0, 255, 0, 0])
     let resized = source.resized(2, 1, .Area)
     Swag.require(resized.alphaMode == .Straight)
     let red = Color.fromArgb(85_u8, 255, 0, 0)

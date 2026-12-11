@@ -315,7 +315,7 @@ impl Renderer
 
             if dataUse[index]
             {
-                desc.format          = .Rgba8
+                desc.format = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
             }
         }
@@ -1038,7 +1038,7 @@ private func computeTangents(vertices: *Array!{Vertex}, indices: Array!{u32})
             continue
         }
 
-        let unit = tangent * (1 / length)
+        let unit      = tangent * (1 / length)
         let sign: f32 = normal.cross(unit).dot(bitangents[index]) < 0 ? -1 : 1
         vertex.tangent = {unit.x, unit.y, unit.z, sign}
     }

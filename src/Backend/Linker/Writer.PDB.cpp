@@ -317,20 +317,20 @@ namespace
 
     struct PdbModuleBuild
     {
-        Utf8                                  name;
-        uint32_t                              primaryFileIndex = std::numeric_limits<uint32_t>::max();
-        std::vector<uint32_t>                 fileIndices;
-        std::vector<const LinkDebugFunction*> functions;
+        Utf8                                       name;
+        uint32_t                                   primaryFileIndex = std::numeric_limits<uint32_t>::max();
+        std::vector<uint32_t>                      fileIndices;
+        std::vector<const LinkDebugFunction*>      functions;
         std::map<uint32_t, CodeViewInlineLocation> inlineeDefinitions;
-        Bytes                                 stream;
-        uint32_t                              symByteSize    = 0;
-        uint32_t                              c13ByteSize    = 0;
-        uint16_t                              streamIndex    = 0;
-        uint16_t                              codeSegment    = 1;
-        uint32_t                              codeOffset     = 0;
-        uint32_t                              codeSize       = 0;
-        uint32_t                              codeChars      = 0;
-        uint32_t                              buildInfoIndex = 0;
+        Bytes                                      stream;
+        uint32_t                                   symByteSize    = 0;
+        uint32_t                                   c13ByteSize    = 0;
+        uint16_t                                   streamIndex    = 0;
+        uint16_t                                   codeSegment    = 1;
+        uint32_t                                   codeOffset     = 0;
+        uint32_t                                   codeSize       = 0;
+        uint32_t                                   codeChars      = 0;
+        uint32_t                                   buildInfoIndex = 0;
     };
 
     struct PdbSectionContribBuild
@@ -753,7 +753,7 @@ void PdbWriter::build(ByteArray&                         outBytes,
         }
 
         const CodeViewRecords::InlineSymbolWriter inlineSymbols{.checksumOffsets = chksmEntryOffset, .symbolStreamBase = symBase};
-        Bytes moduleSymbols;
+        Bytes                                     moduleSymbols;
         {
             Bytes payload;
             payload.appendLe32(0); // signature
@@ -852,7 +852,7 @@ void PdbWriter::build(ByteArray&                         outBytes,
             appendSymbol(moduleSymbols, CodeViewRecords::K_S_BUILDINFO, payload);
         }
 
-        Bytes       c13;
+        Bytes c13;
         for (const LinkDebugFunction* fn : module.functions)
         {
             if (fn->lineBlocks.empty())

@@ -1077,8 +1077,10 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
 
                 // Bitmap glyphs under a positive uniform scale snap at the surface origin.
                 // A new tile or scroll position can change their bounds at the same zoom.
-                let snapsToOrigin = placement.m11 > 0 and placement.m11 == placement.m22 and
-                                    placement.m12 == 0 and placement.m21 == 0
+                let snapsToOrigin = placement.m11 > 0 and
+                                    placement.m11 == placement.m22 and
+                                    placement.m12 == 0 and
+                                    placement.m21 == 0
                 if not entry.known or
                    (snapsToOrigin and entry.snapOrigin != Math.Point{placement.tx, placement.ty})
                 {

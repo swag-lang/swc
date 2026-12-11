@@ -1271,15 +1271,19 @@ impl ViewerWindow
             disabled = not exploring or .explorer!.selected >= .explorer.entries.count
 
         case ViewerCommands.ExtractAll:
-            name     = texts.cmd_ExtractAll
-            icon     = .commandGlyph(.Download)
-            hidden   = not exploring or not .explorer!.listing.isArchive or .explorer!.listing.archive.isDebian()
+            name   = texts.cmd_ExtractAll
+            icon   = .commandGlyph(.Download)
+            hidden = not exploring or
+                     not .explorer!.listing.isArchive or
+                     .explorer!.listing.archive.isDebian()
             disabled = hidden or .explorer!.extraction.started
 
         case ViewerCommands.ExtractChosen:
-            name     = texts.cmd_Extract
-            icon     = .commandGlyph(.Download)
-            hidden   = not exploring or not .explorer!.listing.isArchive or .explorer!.listing.archive.isDebian()
+            name   = texts.cmd_Extract
+            icon   = .commandGlyph(.Download)
+            hidden = not exploring or
+                     not .explorer!.listing.isArchive or
+                     .explorer!.listing.archive.isDebian()
             disabled = hidden or
                        .explorer!.extraction.started or
                        .explorer!.selected >= .explorer.entries.count or

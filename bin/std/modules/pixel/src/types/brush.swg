@@ -47,6 +47,7 @@ struct Brush
 {
     // Maps vectors relative to the radial center from path space to gradient space.
     internal radialTransform: Math.Vector4 = {1, 0, 0, 1}
+
     // Focus offset in outer radii, followed by one minus its squared length.
     internal radialFocus: Math.Vector3
 
@@ -130,7 +131,9 @@ impl Brush
                 return false
             }
 
-            if .type == .RadialGradient and (.radialFocus.x != 0 or .radialFocus.y != 0) and .radialFocus.z <= 0
+            if .type == .RadialGradient and
+               (.radialFocus.x != 0 or .radialFocus.y != 0) and
+               .radialFocus.z <= 0
             {
                 return false
             }

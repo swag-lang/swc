@@ -458,6 +458,7 @@ impl RichEditCtrl
             {
                 toast.dismiss()
             }
+
             return
         }
 
@@ -475,9 +476,9 @@ impl RichEditCtrl
         let selectionScope = .selectionScopeFor(cmd)
         switch cmd
         {
-        case .SelectAllFile:  return selectionScope.limited ? strings().edit_SelectLoadedText : strings().edit_SelectAll
+        case .SelectAllFile: return selectionScope.limited ? strings().edit_SelectLoadedText : strings().edit_SelectAll
         case .ClipboardCopy: return selectionScope.limited ? strings().edit_CopyLoadedText : strings().edit_Copy
-        default:             return ""
+        default: return ""
         }
     }
 

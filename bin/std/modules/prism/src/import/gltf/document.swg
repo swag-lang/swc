@@ -20,10 +20,11 @@ struct PresenceEntry
 
 impl Serialization.ISerialize for PresenceEntry
 {
-    mtd impl read(_: Serialization.IDecoder)->bool => false
-    mtd impl write(_: Serialization.IEncoder)->bool => false
-    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool => false
+    mtd impl read(_: Serialization.IDecoder)->bool                                                  => false
+    mtd impl write(_: Serialization.IEncoder)->bool                                                 => false
+    mtd impl readElement(_: Swag.TypeValue, _: maybe *void, _: Serialization.IDecoder)->bool        => false
     mtd impl writeElement(_: Swag.TypeValue, _: maybe *const void, _: Serialization.IEncoder)->bool => false
+
     mtd impl postRead(_: maybe *void, _: Serialization.IDecoder)
     {
         .present = true

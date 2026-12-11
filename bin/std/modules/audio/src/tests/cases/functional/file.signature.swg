@@ -25,7 +25,7 @@ using Core
     {
         let original    = audioGetTestFixturePath(fixture.name)
         let bytes       = expect File.readAllBytes(original)
-        var extension = ""
+        var extension   = ""
         let foundFormat = SoundFile.tryDetectFormat(bytes.toSlice(), ref extension)
         Swag.require(foundFormat and extension == fixture.format, fixture.name)
 

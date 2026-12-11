@@ -762,7 +762,7 @@ impl ViewerWindow
             deref instance = {}
 
             let errorView = ViewerErrorView.create(.documentPanel, message)
-            errorView.dockStyle    = .Center
+            errorView.dockStyle        = .Center
             instance.view              = errorView
             instance.failureReason     = #move message
             instance.failureDiagnostic = #move owned
@@ -1215,7 +1215,9 @@ impl ViewerWindow
         }
 
         let chosen = .fileViewer(file)
-        if not chosen.count and .reloading and .fileWatch.current.hasVersion and
+        if not chosen.count and
+           .reloading and
+           .fileWatch.current.hasVersion and
            .readingState.matchesHexVersion(.fileWatch.current.version)
         {
             return "hex"

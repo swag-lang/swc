@@ -58,7 +58,7 @@ using Swag
         for edge in edges
         {
             let before = edge.before
-            let check = graph.add(func|ref spawned, ref broken, before|(_)
+            let check  = graph.add(func|ref spawned, ref broken, before|(_)
             {
                 if spawned[before].load() != before % 5
                 {

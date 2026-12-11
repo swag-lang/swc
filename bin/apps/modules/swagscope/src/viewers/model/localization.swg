@@ -6,8 +6,14 @@ using Core, Gui
 // Visible strings of the 3D model viewer.
 struct Texts
 {
-    ui_Name:     string = "3D model"
-    ui_Identity: string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
+    ui_Name:           string = "3D model"
+    ui_Identity:       string = "% triangles, % meshes, % nodes"     // Size of the scene: triangle, mesh and node counts.
+    ui_Grid:           string = "Grid"
+    ui_GridCellSize:   string = "Grid Cell"
+    ui_GridCellAuto:   string = "Auto (%)"     // Cell size that follows the scene, with its current value.
+    ui_GridMajorEvery: string = "Cells per Major Cell"
+    cmd_ShowGrid:      string = "Show Grid"
+    cmd_HideGrid:      string = "Hide Grid"
 }
 
 private const FrenchStringsName = "lang/fr/scope.model.tweak"

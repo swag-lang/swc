@@ -8,8 +8,8 @@ struct CubeMap
     public
     {
         texture: TextureHandle     // Cube texture.
-        size:    u32               // Face size of the first level, in texels.
-        levels:  u32               // Mip levels.
+        size:    u32     // Face size of the first level, in texels.
+        levels:  u32     // Mip levels.
     }
 }
 
@@ -73,7 +73,7 @@ struct Environment
 
     public
     {
-        intensity: f32 = 1                       // Scale of every radiance read, linear.
+        intensity: f32        = 1     // Scale of every radiance read, linear.
         rotation:  Quaternion = {0, 0, 0, 1}     // Orientation of the environment in the world.
     }
 
@@ -343,7 +343,7 @@ impl EnvironmentBaker
         var result = Environment{device: .device}
         result.radiance = try createCube(.device, cubeSize, 0, options.format)
         result.specular = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
-        result.sheen = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen    = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance = try createIrradiance(.device)
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
@@ -411,8 +411,9 @@ impl EnvironmentBaker
                 commands.beginTexturePass({destination.texture, level, face}, {})
                 commands.setPipeline(.specularPipeline)
                 commands.setTexture(0, source.texture, .cubeSampler)
-                commands.setUniforms(0, FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
-                                                       {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
+                commands.setUniforms(0,
+                                     FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                                    {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
                 commands.draw(3)
                 commands.endPass()
             }

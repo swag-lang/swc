@@ -182,12 +182,12 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     entries[1].creator    = 3
     entries[1].attributes = 0xA1FF0000
     entries[1].plain.add(".ci.sh")
-    entries[1].packed = entries[1].plain
+    entries[1].packed     = entries[1].plain
     entries[2].name       = "empty/"
     entries[2].creator    = 3
     entries[2].attributes = 0x41ED0010
     entries[3].name       = "implicit/data.bin"
-    entries[3].attributes = 0x81ED0000 // MS-DOS creator does not publish POSIX mode bits.
+    entries[3].attributes = 0x81ED0000     // MS-DOS creator does not publish POSIX mode bits.
     let path = Testing.tempFilePath("scope-archive-metadata-", ".zip")
     defer discard catch File.delete(path)
     discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
@@ -212,7 +212,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     explorer.setMode(.Details)
     window.applyLayout()
     discard host.render(window)
-    let header = explorer.archiveHeader
+    let header  = explorer.archiveHeader
     let strings = Archive.texts()
     Swag.require(header.itemAt(1).name.text == strings.ui_ColPackedBytes and header.itemAt(2).name.text == strings.ui_ColRawBytes)
     Swag.require(header.itemWidthAt(4) > 0 and header.itemWidthAt(5) > 0)
@@ -447,7 +447,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
     let window = createFramedViewerWindow(ref host, true)
     defer host.shutdown()
     let path = scopeTestFixturePath("zip/zip-damaged-directory.zip")
-    var session: ViewerSession = {}
+    var session:         ViewerSession = {}
     with var pluginHost: ViewerPluginHost
     {
         .thumbnail       = false

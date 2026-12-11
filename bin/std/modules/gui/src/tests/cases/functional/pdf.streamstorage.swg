@@ -73,7 +73,7 @@ private func imageStreamFixture(jpeg: [..] const u8)->Array!{u8}
     Swag.require(cancellation.value() is File.SnapshotCopyCancelledError)
 
     var copied: u64
-    let size = input.count
+    let size    = input.count
     let observe = func|ref copied, size|(completed, total: u64)->bool
     {
         Swag.require(total == size)

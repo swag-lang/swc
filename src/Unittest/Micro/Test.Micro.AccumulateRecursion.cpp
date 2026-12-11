@@ -38,14 +38,14 @@ SWC_TEST_BEGIN(MicroAccumulateRecursion_ExpandsTheRemainingSelfCallIntoALoop)
         constexpr auto     bits       = MicroOpBits::B64;
         SymbolFunction     self(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
         MicroBuilder       builder(ctx);
-        auto               config     = builder.backendBuildCfg();
-        config.optimLevel             = Runtime::BuildCfgBackendOptimLevel::O2;
-        config.debugInfo              = shape == Shape::Debug;
+        auto               config = builder.backendBuildCfg();
+        config.optimLevel         = Runtime::BuildCfgBackendOptimLevel::O2;
+        config.debugInfo          = shape == Shape::Debug;
         builder.setBackendBuildCfg(config);
 
         const bool greater = shape == Shape::GreaterThreshold;
         const bool reverse = shape == Shape::ReversedSteps;
-        const auto body   = builder.createLabel();
+        const auto body    = builder.createLabel();
         builder.emitOpBinaryRegImm(conv.stackPointer, ApInt(8, 64), MicroOp::Subtract, bits);
         builder.emitLoadRegReg(n, arg, bits);
         builder.emitCmpRegImm(n, ApInt(greater ? 3 : 2, 64), bits);
@@ -62,7 +62,9 @@ SWC_TEST_BEGIN(MicroAccumulateRecursion_ExpandsTheRemainingSelfCallIntoALoop)
         builder.emitCallLocal(&self, CallConvKind::Swag, 1, 0);
         const MicroInstrRef remainingCall = builder.instructions().lastInstructionRef();
         builder.emitLoadRegReg(leftValue, ret, bits);
-        builder.emitLoadAddressRegMem(rightArg, n, static_cast<uint64_t>(greater ? -3 : reverse ? -1 : -2), bits);
+        builder.emitLoadAddressRegMem(rightArg, n, static_cast<uint64_t>(greater ? -3 : reverse ? -1
+                                                                                                : -2),
+                                      bits);
         builder.emitLoadRegReg(arg, rightArg, bits);
         builder.emitCallLocal(&self, CallConvKind::Swag, 1, 0);
         builder.emitLoadRegReg(rightValue, ret, bits);
@@ -74,8 +76,8 @@ SWC_TEST_BEGIN(MicroAccumulateRecursion_ExpandsTheRemainingSelfCallIntoALoop)
 
         X64Encoder                   encoder(ctx);
         MicroAccumulateRecursionPass pass;
-        MicroPassManager              manager;
-        MicroPassContext              context;
+        MicroPassManager             manager;
+        MicroPassContext             context;
         manager.addStartPass(pass);
         context.callConvKind      = CallConvKind::Swag;
         context.sanitizerFunction = &self;

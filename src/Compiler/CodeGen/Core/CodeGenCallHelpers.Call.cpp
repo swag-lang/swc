@@ -549,8 +549,8 @@ namespace
         SWC_ASSERT(!copyStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) || copyStorage->codeGenLocalSize() >= rawSize);
         SWC_UNUSED(copyStorage);
 
-        const MoveArgumentOrigin origin = moveArgumentOrigin(codeGen, argRef);
-        const bool ownedTemporary = origin.ownsCastResult ||
+        const MoveArgumentOrigin origin         = moveArgumentOrigin(codeGen, argRef);
+        const bool               ownedTemporary = origin.ownsCastResult ||
                                     CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, origin.nodeRef) ||
                                     CodeGenFunctionHelpers::isOwnedCallResult(codeGen, origin.nodeRef);
         if (ownedTemporary)

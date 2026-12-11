@@ -5,8 +5,8 @@ using Core, Core.Math
 // Constants of the output pass, in std140 layout.
 struct OutputUniforms
 {
-    background: Vector4      // Display color shown where nothing was drawn.
-    toneMapper: s32          // [[Prism.ToneMapper]] value.
+    background: Vector4     // Display color shown where nothing was drawn.
+    toneMapper: s32         // [[Prism.ToneMapper]] value.
     padding:    [3] s32
 }
 
@@ -27,7 +27,7 @@ struct ToneMapPass
 impl ToneMapPass
 {
     const UniformBlocks: [1] string = ["Output"]
-    const Samplers: [1] string      = ["sceneColor"]
+    const Samplers:      [1] string = ["sceneColor"]
 }
 
 impl IRenderPass for ToneMapPass

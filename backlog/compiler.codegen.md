@@ -370,6 +370,10 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   million fewer instructions over two passes (37.5% fewer in the converter and 0.67% fewer
   overall). All six 8-, 10- and 12-bit outputs match. The paired native runs vary by more
   than the whole-process instruction change.
+- Evidence: across ten paired blocks per 1080p stream, the seven combined decoder changes
+  produce byte-identical planes to the control and FFmpeg 7.1.5. With the repository benchmark’s
+  timing, Swag takes 1.31x FFmpeg on CABAC, 1.62x on CAVLC, and 1.59x and 1.47x on the
+  two HEVC streams. The combined changes’ CPU-time intervals overlap the repeated control.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

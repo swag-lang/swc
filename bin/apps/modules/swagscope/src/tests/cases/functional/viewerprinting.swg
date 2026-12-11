@@ -320,3 +320,22 @@ func requirePrintPreviewRange(host: *Testing.HeadlessHost)
     Swag.require(Path.equals(panel.view.sourceFileName(), target))
     requirePrintPreviewRange(ref host)
 }
+
+// Ctrl+P paginates the Markdown source independently of the current reading viewport.
+#test
+{
+    let path = Testing.tempFilePath("scope-print-markdown-", ".md")
+    defer discard catch File.delete(path)
+    var source = String.from("# North Basin survey\n\n")
+    for index in 100
+    {
+        source += Format.toString("## Record %\n\nThe reader keeps **field observations** and context.\n\n", index + 1)
+    }
+
+    discard expect File.writeAllText(path, source, .Utf8, includeBom: true)
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, path, false, width: 640, height: 480)
+    defer host.shutdown()
+    Swag.require(window.choices[window.activeChoiceIndex].key == "markdown")
+    requirePrintPreviewRange(ref host)
+}

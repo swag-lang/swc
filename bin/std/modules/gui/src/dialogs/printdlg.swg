@@ -86,11 +86,34 @@ public func printHtmlFile(from: *Surface, fileName: string, encoding: Text.Encod
     show(from, ref document, fileName)
 }
 
-internal func readHtmlSource(fileName: string, encoding: Text.Encoding)->String fail
+// Opens the print workflow for a local UTF-8 Markdown document.
+//
+// The print projection keeps headings, emphasis, lists, code and tables. Display math is
+// printed as source. Raw HTML uses the same offline rendering rules as [[Gui.PrintDlg.printHtml]].
+// Input is limited to 1 MiB, 8,192 lines and 16 KiB per line. PDF export excludes `fileName`.
+public func printMarkdownFile(from: *Surface, fileName: string)
+{
+    var document: Print.Document
+    document.kind = .Html
+    document.name = Path.fileName(fileName) orelse ""
+    document.text = #move catch runWork(from, strings().print_Preparing, func|fileName|()->String fail
+    {
+        let source = try readHtmlSource(fileName, .Utf8, Markdown.MaxPrintSource)
+        return try Markdown.projectForPrint(source)
+    }) as e
+    {
+        reportError(from, e)
+        return
+    }
+
+    show(from, ref document, fileName)
+}
+
+internal func readHtmlSource(fileName: string, encoding: Text.Encoding, limit = HtmlPrintLayout.MaxSourceBytes)->String fail
 {
     var input   = try File.openReadRegular(fileName)
     let version = try input.version()
-    if version.size() > HtmlPrintLayout.MaxSourceBytes
+    if version.size() > limit
     {
         fail Errors.OverflowError{}
     }
@@ -119,7 +142,7 @@ internal func readHtmlSource(fileName: string, encoding: Text.Encoding)->String 
     try Print.checkCancelled()
     let start  = Text.hasBom(bytes.toSlice(), encoding) ? Text.bomLength(encoding) : 0_u64
     let result = Text.decode(bytes[start until bytes.count], encoding)
-    if result.count > HtmlPrintLayout.MaxSourceBytes
+    if result.count > limit
     {
         fail Errors.OverflowError{}
     }

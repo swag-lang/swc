@@ -80,6 +80,12 @@ impl ViewerWindow
             return
         }
 
+        if view is Gui.Markdown.View
+        {
+            PrintDlg.printMarkdownFile(owner, path)
+            return
+        }
+
         if view is Viewers.Pptx.Panel as presentation where not presentation.presentation.slides.isEmpty()
         {
             var pages = Viewers.Pptx.PrintPages.capture(ref presentation.presentation)

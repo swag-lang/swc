@@ -494,7 +494,13 @@ modern engine that the first slice must not prevent; they are not part of that s
   search of every flip and intensity. The 2048x2048 random texture takes about 27 ms to ASTC
   (153 Mtexel/s), 61 ms to ETC2 RGB and 75 ms to ETC2 RGBA, not yet optimized. `std/pixel` decodes
   ASTC 4x4 LDR and ETC2 RGB/RGBA (ETC1, T, H, planar and EAC) blocks on the CPU, also read from
-  KTX2 Vulkan formats 147/148, 151/152 and 157/158; BasisLZ still transcodes only to BC7. The ETC1S global codebooks are decoded again for each
+  KTX2 Vulkan formats 147/148, 151/152 and 157/158. ETC1S takes the same three targets:
+  ETC2 RGB exactly (an ETC1 differential block with a zero delta), its alpha slice as EAC blocks
+  searched once per alpha endpoint and set of used levels, and ASTC from the BC7 least-squares
+  fit, with 8-bit endpoints when opaque and a dual plane of 48-level endpoints with alpha (the
+  layouts of UASTC modes 1 and 11), 32 to 58 dB on the FlightHelmet levels. With slice decoding,
+  the 2048x2048 MetalParts base color reads in about 5.4 ms to ETC2, 7.4 ms to BC7 and 8.4 ms to
+  ASTC. The ETC1S global codebooks are decoded again for each
   image read; cache them per file when mip streaming needs it. `Prism.Draco` (`src/codec/draco/`)
   is a native port of Draco 2.2 mesh decoding: sequential and Edgebreaker connectivity
   (standard and valence traversals, attribute seams), rANS and tagged/raw symbol coding, and
@@ -506,10 +512,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
-  unless another decoder is registered. Missing: ETC1S to ASTC and ETC2, and BC7, ASTC and ETC2
-  upload through the device contract.
-- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD, then let ETC1S join the
-  ASTC and ETC2 targets. Speed up the meshopt attribute codec with the byte-shuffle group
+  unless another decoder is registered. Missing: BC7, ASTC and ETC2 upload through the device
+  contract.
+- Next: speed up the UASTC to ETC2 and ASTC transcoders with SIMD. Speed up the meshopt attribute codec with the byte-shuffle group
   decode of the reference SIMD path through `Math.Simd`. Then load through background I/O jobs
   of the task graph (std.core.064) whose priority comes from screen coverage and distance,
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,

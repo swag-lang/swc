@@ -20,6 +20,7 @@ Some redistributions are documented closer to the files they cover:
 - `std/modules/gui/src/theme/THIRDPARTY.md`: GUI theme fonts.
 - `std/modules/gui/src/tests/README.md`: sourced HTML and font fixtures; the headless host uses the GUI theme face.
 - `std/modules/pixel/src/tests/README.md`: SVG Web Platform Tests fixtures.
+- `std/modules/prism/src/debug/fonts/THIRDPARTY.md`: the font of Prism debug text.
 - `std/modules/prism/src/tests/README.md`: 3D scene fixtures.
 - `std/modules/truetype/src/tests/README.md`: real-world font parser fixtures.
 - `std/modules/video/src/tests/README.md`: video test fixtures.

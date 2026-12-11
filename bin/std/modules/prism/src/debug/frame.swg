@@ -26,8 +26,18 @@ struct Style
     public
     {
         depth:        DepthMode = .Test     // Test against the depth of the scene.
-        fadeDistance: f32     // Distance from the camera where records have faded out; zero never fades.
+        fadeDistance: f32      // Distance from the camera where records have faded out; zero never fades.
+        screen:       bool     // Positions are pixels from the top left of the view, drawn in front of everything.
     }
+}
+
+impl Style
+{
+    // Returns the style of records placed in pixels on the view, in front of the scene.
+    func onScreen()->Style => {depth: .Front, screen: true}
+
+    // Reports whether records of both styles may share a block.
+    mtd const opEquals(other: Style)->bool => .depth == other.depth and .fadeDistance == other.fadeDistance and .screen == other.screen
 }
 
 // How many records a frame of debug geometry may hold.
@@ -62,6 +72,8 @@ struct Stats
     {
         lines:   u64     // Line records drawn.
         points:  u64     // Point records drawn.
+        rects:   u64     // Rectangle records drawn, text backgrounds included.
+        glyphs:  u64     // Glyph records drawn.
         blocks:  u32     // Blocks the records used.
         dropped: u64     // Records dropped past the budget.
         bytes:   u64     // Bytes uploaded for the GPU.
@@ -77,12 +89,17 @@ enum RecordKind: u8
 {
     Line
     Point
+    Rect
+    Glyph
 }
 
 // One record as the shaders read it: two `uvec4`.
 //
 // A line holds its two ends, its packed color and its width in pixels; a point holds its center,
-// its packed color, its size in pixels and its shape.
+// its packed color, its size in pixels and its shape. A rectangle holds its anchor, its packed
+// color, its top left corner in pixels from the anchor and its width, and its height; a glyph
+// holds its anchor, its packed color, its pen position in pixels from the anchor and its glyph,
+// and its size in pixels.
 #[Swag.NoDoc]
 struct Record
 {
@@ -317,14 +334,18 @@ internal impl Writer
     // Appends `record` to the open block of `kind` and `style`, reserving one when needed.
     mtd add(kind: RecordKind, style: Style, record: Record)
     {
+        // What is placed on the view is drawn over the scene.
+        var used = style
+        if used.screen
+        {
+            used.depth = .Front
+        }
+
         var block: maybe *Block = null
         for i in OpenBlocks
         {
             let open = .open[i]
-            if open and
-               open.kind == kind and
-               open.style.depth == style.depth and
-               open.style.fadeDistance == style.fadeDistance
+            if open and open.kind == kind and open.style == used
             {
                 if open.used < BlockRecords
                 {
@@ -338,7 +359,7 @@ internal impl Writer
 
         if not block
         {
-            block = .frame.reserve(kind, style)
+            block = .frame.reserve(kind, used)
             if not block
             {
                 .frame.drop(1)

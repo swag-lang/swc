@@ -16,17 +16,19 @@ void main()
     vec3 a       = uintBitsToFloat(first.xyz);
     vec3 b       = uintBitsToFloat(second.xyz);
     float width  = max(uintBitsToFloat(second.w), 0.0);
-    vFade        = uintBitsToFloat(BLOCK_STYLE(segment / BlockRecords).x);
+    uvec4 style  = BLOCK_STYLE(segment / BlockRecords);
+    bool screen  = isScreen(style);
+    vFade        = uintBitsToFloat(style.x);
     vColor       = unpackUnorm4x8(first.w);
     vWidth       = width;
 
     // Clip W is the view depth: the segment keeps what lies past the clip depth.
-    vec4 clipA = pc.viewProjection * vec4(a, 1.0);
-    vec4 clipB = pc.viewProjection * vec4(b, 1.0);
-    float near = pc.eye.w;
+    vec4 clipA = anchorClip(a, screen);
+    vec4 clipB = anchorClip(b, screen);
+    float near = screen ? 0.0 : pc.eye.w;
     if (clipA.w < near && clipB.w < near)
     {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_Position = Culled;
         vAcross     = 0.0;
         vWorld      = a;
         return;

@@ -17,12 +17,14 @@ void main()
     vColor       = unpackUnorm4x8(first.w);
     vShape       = uint(uintBitsToFloat(second.x));
     vSize        = max(uintBitsToFloat(second.w), 1.0);
-    vFade        = uintBitsToFloat(BLOCK_STYLE(index / BlockRecords).x);
+    uvec4 style  = BLOCK_STYLE(index / BlockRecords);
+    bool screen  = isScreen(style);
+    vFade        = uintBitsToFloat(style.x);
 
-    vec4 clip = pc.viewProjection * vec4(vWorld, 1.0);
-    if (clip.w < pc.eye.w)
+    vec4 clip = anchorClip(vWorld, screen);
+    if (!screen && clip.w < pc.eye.w)
     {
-        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_Position = Culled;
         vLocal      = vec2(0.0);
         return;
     }

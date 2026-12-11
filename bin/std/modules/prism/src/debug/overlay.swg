@@ -31,6 +31,11 @@ and the last one published waits between them, so neither side waits for the oth
 frame is drawn until the next one replaces it. [[Prism.DebugDraw.IEmitter]]s add the geometry
 that follows the camera on the device thread, each frame drawn.
 
+Text is laid out on the CPU into one record per glyph, and a rectangle behind it, all placed in
+pixels from an anchor in the scene or on the view. Glyphs come from an atlas of multi-channel
+distance fields that TrueType renders once from a small embedded font, so they stay sharp at
+every size.
+
 Each frame is copied into an upload buffer of its frame slot, block after block, grouped by kind
 and depth mode. The shaders pull the records from it, six vertices a record, and each group is
 one indirect draw over its blocks, in one pass of the render graph that reads the buffer as
@@ -54,6 +59,7 @@ struct Overlay
     active:    Array!{IEmitter}     // Emitters of the frame being declared.
     slots:     [FrameRing.MaxFramesInFlight] UploadSlot
     drawer:    DrawRecorder
+    font:      FontResources
     created:   bool     // Whether the pipelines were created.
     supported: bool     // Whether the device can draw them.
 }
@@ -174,6 +180,9 @@ impl IRenderOverlay for Overlay
             .push.viewport       = {cast(f32, context.width), cast(f32, context.height), 1, 1 / Math.max(context.exposure, 1e-6)}
             .push.records        = slot.records.index
             .push.styles         = slot.styles.index
+            .push.glyphs         = me.font.glyphs.index
+            .push.atlas          = me.font.atlas.index
+            .push.sampler        = me.font.sampler.index
         }
 
         let buffer = graph.importBuffer("debug draw", slot.buffer)
@@ -194,7 +203,12 @@ impl IRenderOverlay for Overlay
             slot.release(device)
         }
 
-        .drawer.pipelines = [{}, {}, {}, {}, {}, {}]
+        .font.release(device)
+        for i in GroupCount
+        {
+            .drawer.pipelines[i] = {}
+        }
+
         .created = false
     }
 }
@@ -219,9 +233,13 @@ struct DrawPush
     styles:         u32         // Buffer descriptor of the block styles.
     pad0:           u32
     pad1:           u32
+    glyphs:         u32     // Buffer descriptor of the glyph table.
+    atlas:          u32     // Texture descriptor of the font atlas.
+    sampler:        u32     // Sampler descriptor of the font atlas.
+    pad2:           u32
 }
 
-#assert(#sizeof(DrawPush) == 112)
+#assert(#sizeof(DrawPush) == 128)
 
 // A run of blocks of one kind and depth mode, drawn by one indirect draw.
 #[Swag.NoDoc]
@@ -237,9 +255,12 @@ const DepthModes: [3] DepthMode = [.Test, .Front, .Xray]
 #[Swag.NoDoc]
 const DepthPipelines: [3] DepthPipeline = [.Test, .Front, .Hidden]
 
-// Groups of the blocks: by kind, then by depth mode.
+// Kinds of record, and groups of the blocks: by kind, then by depth mode. Rectangles draw after
+// lines and points, and glyphs last, over the backgrounds of text.
 #[Swag.NoDoc]
-const GroupCount = 6_u32
+const KindCount = 4_u32
+#[Swag.NoDoc]
+const GroupCount = KindCount * 3
 
 // Alpha of what the scene hides, drawn in the x-ray depth mode.
 #[Swag.NoDoc]
@@ -260,7 +281,7 @@ impl IOverlayRecorder for DrawRecorder
 {
     mtd impl record(commands: *CommandList)
     {
-        for kind in 2
+        for kind in KindCount
         {
             for depth in 3
             {
@@ -384,11 +405,11 @@ private impl Overlay
         return .budget
     }
 
-    const LinesVertex    = #include("shaders/lines.vert")
-    const LinesFragment  = #include("shaders/lines.frag")
-    const PointsVertex   = #include("shaders/points.vert")
-    const PointsFragment = #include("shaders/points.frag")
-    const Prelude        = #include("shaders/debug.glsl")
+    const Prelude = #include("shaders/debug.glsl")
+
+    // Vertex and fragment shaders of each kind of record.
+    const VertexShaders:   [KindCount] string = [#include("shaders/lines.vert"), #include("shaders/points.vert"), #include("shaders/rects.vert"), #include("shaders/glyphs.vert")]
+    const FragmentShaders: [KindCount] string = [#include("shaders/lines.frag"), #include("shaders/points.frag"), #include("shaders/rects.frag"), #include("shaders/glyphs.frag")]
 
     // Creates the pipelines once, when the device can draw them.
     mtd createPipelines(device: IDevice) fail
@@ -401,13 +422,19 @@ private impl Overlay
             return
         }
 
-        let slots: [2] DescriptorSlot = [{name: "DebugTable", kind: .Buffer, offset: 96}, {name: "DebugTable", kind: .Buffer, offset: 100}]
-        for kind in 2
+        try .font.create(device)
+
+        // The entries the push constants name; a device of the native model only checks them.
+        let slots: [4] DescriptorSlot = [{name: "DebugTable", kind: .Buffer, offset: 96},
+                                         {name: "DebugTable", kind: .Buffer, offset: 100},
+                                         {name: "DebugTable", kind: .Buffer, offset: 112},
+                                         {name: "debugTextures", kind: .Texture, offset: 116, samplerOffset: 120}]
+        for kind in KindCount
         {
             var vertex   = String.from(cast(string, Prelude))
             var fragment = String.from(cast(string, Prelude))
-            vertex   += cast(string, kind ? PointsVertex : LinesVertex)
-            fragment += cast(string, kind ? PointsFragment : LinesFragment)
+            vertex   += VertexShaders[kind]
+            fragment += FragmentShaders[kind]
             for depth in 3
             {
                 var desc = PipelineDesc{shaders: {cast(string, vertex), cast(string, fragment)},
@@ -461,7 +488,10 @@ private impl Overlay
             let recordBytes = cast(u64, block.used) * #sizeof(Record)
             Memory.copy(slot.data.buffer + cast(u64, position) * UploadSlot.BlockBytes, ref block.records[0], recordBytes)
 
-            let style: [4] u32 = [cast #bit (u32, block.style.fadeDistance), cast(u32, block.kind) | (cast(u32, block.style.depth) << 8), block.used, 0]
+            let flags = cast(u32, block.kind) |
+                        (cast(u32, block.style.depth) << 8) |
+                        ((block.style.screen ? 1_u32 : 0) << 16)
+            let style: [4] u32 = [cast #bit (u32, block.style.fadeDistance), flags, block.used, 0]
             Memory.copy(slot.data.buffer + styles + cast(u64, position) * UploadSlot.StyleBytes, ref style[0], UploadSlot.StyleBytes)
 
             // Vertex count, instance count, first vertex, first instance.
@@ -485,13 +515,12 @@ private impl Overlay
         for i in result.blocks
         {
             let block = frame.block(i)
-            if block.kind == .Line
+            switch block.kind
             {
-                result.lines += block.used
-            }
-            else
-            {
-                result.points += block.used
+            case .Line:  result.lines += block.used
+            case .Point: result.points += block.used
+            case .Rect:  result.rects += block.used
+            case .Glyph: result.glyphs += block.used
             }
         }
 
@@ -511,3 +540,74 @@ private impl Overlay
 // Vertices drawn for each record.
 #[Swag.NoDoc]
 const RecordVertices = 6_u32
+
+// The font atlas on the device: its texture, its sampler and its table of glyphs.
+#[Swag.NoDoc]
+struct FontResources
+{
+    texture:      TextureHandle
+    samplerState: SamplerHandle
+    table:        BufferHandle
+    atlas:        Descriptor     // The atlas, sampled.
+    sampler:      Descriptor     // Its sampler.
+    glyphs:       Descriptor     // The glyph table, as storage.
+}
+
+impl FontResources
+{
+    // Uploads the debug font, when it was built.
+    mtd create(device: IDevice) fail
+    {
+        let font = debugFont()
+        if not font.ready or .texture.isValid()
+        {
+            return
+        }
+
+        // Each glyph: its corner and its size in the atlas, packed in 16 bits each, then its
+        // edges from the pen.
+        var table: [GlyphCount * 4] u32
+        for glyph, i in font.glyphs
+        {
+            table[i * 4]     = cast(u32, glyph.x) | (cast(u32, glyph.y) << 16)
+            table[i * 4 + 1] = cast(u32, glyph.width) | (cast(u32, glyph.height) << 16)
+            table[i * 4 + 2] = cast #bit (u32, glyph.left)
+            table[i * 4 + 3] = cast #bit (u32, glyph.top)
+        }
+
+        let bytes = Swag.makeSlice(cast(*const u8, ref table[0]), #sizeof(table))
+        .table        = try device.createBuffer(BufferDesc{size: #sizeof(table), usage: .Storage}, bytes)
+        .glyphs       = try device.createBufferDescriptor(.table, 0, 0)
+        .texture      = try device.createTexture({width: font.width, height: font.height, format: .Rgba8, mipmaps: false}, font.pixels.toSlice())
+        .atlas        = try device.createTextureDescriptor(.texture)
+        .samplerState = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, mipFilter: .None})
+        .sampler      = try device.createSamplerDescriptor(.samplerState)
+    }
+
+    mtd release(device: IDevice)
+    {
+        if .glyphs.isValid()
+        {
+            device.destroyDescriptor(.glyphs)
+            device.destroyDescriptor(.atlas)
+            device.destroyDescriptor(.sampler)
+        }
+
+        if .table.isValid()
+        {
+            device.destroyBuffer(.table)
+        }
+
+        if .texture.isValid()
+        {
+            device.destroyTexture(.texture)
+        }
+
+        if .samplerState.isValid()
+        {
+            device.destroySampler(.samplerState)
+        }
+
+        deref me = {}
+    }
+}

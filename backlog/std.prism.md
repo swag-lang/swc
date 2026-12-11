@@ -590,7 +590,17 @@ modern engine that the first slice must not prevent; they are not part of that s
   vertices pull their record from storage (six vertices a record, expanded on screen with an
   antialiased edge, segments clipped at the near plane), and each group is one `drawIndirect`
   over its blocks. Depth modes: tested, in front, and x-ray (hidden parts drawn dimmed with a
-  `Greater` test, then the rest tested).
+  `Greater` test, then the rest tested). A style can also place records in pixels on the view,
+  in front of the scene, for what a tool shows over the image.
+- Decision: text follows the same path. It is laid out on the CPU into one record per glyph (pen
+  position in pixels from an anchor in the scene or on the view, size in pixels), with one
+  rectangle record behind it when its background is visible, so text shares the budget, the
+  writers and the indirect draws. The font is Roboto Mono reduced to printable ASCII (12 KB,
+  `src/debug/fonts/`), rendered once by `std/truetype` into an atlas of multi-channel signed
+  distance fields (an em of 32 texels, a reach of 4), which the glyph shader reads by the median
+  of its channels, so the edges stay sharp at every size. The atlas is a static texture the
+  overlay creates once and samples through the bindless texture and sampler tables; a glyph table
+  in storage gives each glyph its atlas box and its bearings.
 - Progress: step 1 is in place. `DebugDraw.Frame`, `Writer` (lines, polylines, points with four
   shapes, boxes, axes, circles, spheres, arrows, crosses, frusta), `Budget`, `Stats` and
   `Overlay`, with recording-device tests for packing, blocks, budgets, rewinds, eight parallel
@@ -598,15 +608,21 @@ modern engine that the first slice must not prevent; they are not part of that s
   with 8 writers in 119 ms on 4 cores (first frame, blocks allocated), keeps the 3 million the
   budget allows, and draws them in one indirect draw. `DebugDraw.Grid` is now an emitter: per
   level (minor, major, coarser), the lines within the distance where they stay 3 pixels apart,
-  each level fading out over its own distance, the colored axes through the whole grid; Swag
+  each  level fading out over its own distance, the colored axes through the whole grid; Swag
   Scope adds it to a `DebugDraw.Overlay`.
+- Progress: text. `Writer.text` and `screenText` with `TextStyle` (size, color, background color,
+  padding, horizontal and vertical alignment on the anchor, pixel offset, several lines),
+  `Writer.rect` and `screenRect`, and `DebugDraw.measureText`. Tests cover the font atlas, the
+  measures, the records and the draws through the renderer. A CPU copy of the glyph shader
+  renders the font cleanly from 9 to 64 pixels.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
-  test, front and x-ray modes); give pipelines the attachment layout of the scene color, which
-  `OverlayContext` does not carry yet. Step 2: shape templates (wire and solid) and registered
-  meshes drawn flat or as wireframe (collision views), instanced from records. Step 3: retained
-  batches in device memory for static debug geometry. Step 4: GPU culling of blocks in a compute
-  pass before the draws, icons and text. Step 5: Swag Scope views (bounds, normals, wireframe)
-  and the stats on screen. The per-record write cost and the single-threaded upload copy are
+  test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
+  which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
+  so text far below 9 pixels may shimmer; measure it on the GPU first. Step 2: shape templates
+  (wire and solid) and registered meshes drawn flat or as wireframe (collision views), instanced
+  from records. Step 3: retained batches in device memory for static debug geometry. Step 4: GPU
+  culling of blocks in a compute pass before the draws, and icons. Step 5: Swag Scope views
+  (bounds, normals, wireframe) and the stats on screen, in debug text. The per-record write cost and the single-threaded upload copy are
   the first things to measure again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.

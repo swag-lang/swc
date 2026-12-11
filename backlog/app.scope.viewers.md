@@ -198,10 +198,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: raster, video and sound registries can all route distinctive signatures without a
   claimed extension. Video covers AVI and Y4M by content. ISO-BMFF files qualify when their first
   4,096 bytes contain a complete file type and movie box with a supported video track. Audio-only,
-  HEIF and AVIF files retain their existing routes. Large audio headers can leave the first usable
-  packet outside the prefix.
-- Next: compare the remaining extension-only formats and add a bounded track-aware probe for
-  supported EBML variants. Keep ambiguous input available through manual selection.
+  HEIF and AVIF files retain their existing routes. Matroska and WebM qualify with a complete
+  Tracks element in the same prefix and at least one enabled video track the reader supports.
+  Large audio headers can leave the first usable packet outside the prefix.
+- Next: compare the remaining extension-only variants, including metadata outside the prefix.
+  Keep ambiguous input available through extension or manual selection.
 - Done when: recognizable variants open through their offered viewer after renaming, and tests
   verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047

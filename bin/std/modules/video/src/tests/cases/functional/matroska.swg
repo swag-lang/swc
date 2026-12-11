@@ -3,6 +3,51 @@
 
 using Core, Core.Errors, Pixel
 
+func webmTrackPrefix(kind: u8, codec: string, enabled: bool)->Array!{u8}
+{
+    var bytes: #returntype
+    var writer     = ByteStream.openWrite(ref bytes)
+    let isVideo    = kind == 1
+    let entryBytes = 11 + codec.count + (isVideo ? 8 : 0)
+
+    // EBML header with WebM DocType, then an open-ended Segment and its Tracks element.
+    writer.writeBytes([0x1A_u8, 0x45, 0xDF, 0xA3, 0x87, 0x42, 0x82, 0x84])
+    writer.writeBytes(cast([..] const u8, "webm"))
+    writer.writeBytes([0x18_u8, 0x53, 0x80, 0x67, 0xFF, 0x16, 0x54, 0xAE, 0x6B])
+    writer.writeBigEndian(cast(u8, 0x80 | (entryBytes + 2)))
+    writer.writeBigEndian(0xAE_u8)
+    writer.writeBigEndian(cast(u8, 0x80 | entryBytes))
+    writer.writeBytes([0xD7_u8, 0x81, 1, 0x83, 0x81, kind, 0xB9, 0x81, cast(u8, enabled), 0x86])
+    writer.writeBigEndian(cast(u8, 0x80 | codec.count))
+    writer.writeBytes(cast([..] const u8, codec))
+    if isVideo
+    {
+        // PixelWidth and PixelHeight of one 64 by 48 coded picture.
+        writer.writeBytes([0xE0_u8, 0x86, 0xB0, 0x81, 64, 0xBA, 0x81, 48])
+    }
+
+    return #move bytes
+}
+
+// Signature detection needs a complete supported video track, not just an EBML container.
+#test
+{
+    let vp8 = webmTrackPrefix(1, "V_VP8", true)
+    var format: StreamFormat
+    Swag.require(Reader.tryDetectFormat(vp8.toSlice(), ref format) and format.matches("clip.webm"))
+    Swag.require(not Reader.tryDetectFormat(vp8.toSlice()[until vp8.count - 1]))
+    let audio = webmTrackPrefix(2, "A_OPUS", true)
+    Swag.require(not Reader.tryDetectFormat(audio.toSlice()))
+    let vp9 = webmTrackPrefix(1, "V_VP9", true)
+    Swag.require(not Reader.tryDetectFormat(vp9.toSlice()))
+    let disabled = webmTrackPrefix(1, "V_VP8", false)
+    Swag.require(not Reader.tryDetectFormat(disabled.toSlice()))
+
+    let file = expect File.readAllBytes(videoFixturePath("ffmpeg-h264-two-aac.mkv"))
+    Swag.require(file.count > 4096 and Reader.tryDetectFormat(file.toSlice(), ref format))
+    Swag.require(format.matches("clip.mkv"))
+}
+
 func waitForMatroskaAudio(reader: *Reader, count: u32)
 {
     var attempts: u32

@@ -44,15 +44,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
   `interpolateLumaBothCentered` are mainly tap staging around parity calls.
   `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Evidence: passing an immutable tap-row pointer in the signed parity path saves 1,686,364
-  instructions and 5,015,996 frame references in the 1080p Main stream. All 5,486,112 SIMD
-  frame references disappear and scalar frame references rise by 470,116. The byte path is
-  unchanged and six decoded planar digests match. The same change adds 1,248 instructions
-  in Main 4:2:2 10 bits and 126 in Main 12. The Main 8- and 10-bit callers share the zero-bias
-  specialization, and the extra tap loads outweigh the staging savings in some streams.
-- Next: look for a tap layout that is profitable across the shared signed path. Attribute the
-  integer staging costs in `H264.mcChroma` and `Hevc.Decoder.filterLumaEdge`, then remeasure on
-  the same streams.
+- Evidence: the HEVC signed luma filter loads one set of taps for both row parities of an
+  eight-column strip. In the 1080p Main stream its caller and kernel execute 1.76% fewer
+  instructions and make 2,156,480 fewer stack accesses including register saves. The
+  5,486,112 SIMD frame references fall to zero, and four high-depth streams also use fewer
+  instructions and stack accesses. Six decoded plane digests match. A paired kernel benchmark
+  improves 8x8 and 16x8 blocks, with comparable 64x64 timings across 27 pairs per bias.
+- Next: attribute the integer staging costs in `H264.mcChroma` and
+  `Hevc.Decoder.filterLumaEdge`, then remeasure on the same streams.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.

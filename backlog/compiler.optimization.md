@@ -894,6 +894,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence (failed attempt): lifting the guard for `.x` carries it but spills one float register
   per trip, and the post-RA contraction then fuses all three `dot` products on the `acc.x`
   recurrence: `vec3` runs 105 ms against 76 (min of 11, interleaved, `chrt -f 50`).
+- Evidence: a scalar add directly following its next-lane load can consume that loaded lane
+  and the old carry, then update the carry. A reconstructed Vec3 loop loses three vector
+  copies per iteration with identical bits under both FMA policies. The remaining copies
+  and the higher-pressure `.x` case still need a separate control.
 - Next: let the carried register stand in a memory operand's place only where the reader can
   take a register operand without a copy, which frees float registers; then retry the `.x` lane
   with the pressure this leaves, keeping the `dot` contraction off the `acc.x` chain.

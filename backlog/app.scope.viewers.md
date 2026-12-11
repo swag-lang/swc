@@ -146,7 +146,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
 - Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
-  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
+  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF. On
+  Linux Release at `677526a0fe`, three native journeys timed the open request through the first
+  visible reader. The medians of 15 reopens per fixture were 74 ms for DOCX, 107 ms for XLSX,
+  75 ms for PPTX and 76 ms for PDF. First opens across the journeys took 82 to 506 ms. One XLSX
+  reopen took 1.26 seconds. This measures the window, classification and reader together under
+  ordinary filesystem caching.
   The FileSamples `.erf` contains raw RGB bytes. An authentic Epson R-D1 sample from the
   format_parser corpus opened in Scope at 640 × 424 in a Linux Release run and decoded a
   12-bit 3040 × 2024 sensor mosaic. Its redistribution terms remain unverified. Raw.pixls.us
@@ -171,7 +176,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Evidence: every registered viewer is a direct function callback compiled into `swagscope.exe`.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
-  offline prevent intentional document actions, but they do not contain a parser defect.
+  offline prevent intentional document actions, but they do not contain a parser defect. A
+  disposable Linux x86-64 Release worker decoded a checked-in QOI fixture with `Pixel.Image.decode`
+  and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
+  parser ran. The proof exercised bounded host reads, file and network denial, process creation
+  denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
+  cancellation of one job while a sibling decoded. Scope has yet to use this worker path.
 - Next: implement the contract below for one raster decoder family in a disposable mode of the
   same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or

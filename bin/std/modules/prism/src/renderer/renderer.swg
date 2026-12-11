@@ -489,7 +489,7 @@ impl Renderer
             try .prepareTransmissionCopy(targetDesc.width, targetDesc.height)
         }
 
-        frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.log2(Math.max(.transmissionSize.x, .transmissionSize.y)) : 0, 0}
+        frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.sqrt(.transmissionSize.x * .transmissionSize.y) : 0, 0}
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
         let waiting = profiler.beginWait("frame wait")

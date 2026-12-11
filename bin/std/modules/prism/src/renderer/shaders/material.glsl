@@ -519,10 +519,26 @@ vec3 applyVolumeAttenuation(vec3 radiance, float distance, vec3 attenuationColor
 }
 
 #ifdef MATERIAL_TRANSMISSION
+// Levels of detail the refracted lobe spans from a smooth to a fully rough surface.
+//
+// A lobe of roughness `r` spreads over `(2^(10 r) - 1) / 2^10` of the view's mean extent beyond
+// the texel it lands on: nothing for a smooth surface, about the whole view for a rough one, and in
+// between the share the Sample Viewer's `getTransmissionSample` gives it, whose source is 1024
+// texels wide. The share does not depend on the resolution, so a surface blurs alike at every size
+// of the view; the Sample Viewer's lobe is that share of the width and of the height, this one is
+// round with the same area.
+const float TransmissionLobeLevels = 10.0;
+
+// Texels of the transmission source a lobe of `roughness` covers across, one for a smooth surface.
+float transmissionFootprint(float roughness)
+{
+    return 1.0 + viewport.z * (exp2(TransmissionLobeLevels * roughness) - 1.0) / exp2(TransmissionLobeLevels);
+}
+
 // The opaque scene seen through the surface at screen coordinates `uv`, blurred by roughness.
 vec3 transmissionSample(vec2 uv, float roughness, float ior)
 {
-    float lod = viewport.z * applyIorToRoughness(roughness, ior);
+    float lod = log2(transmissionFootprint(applyIorToRoughness(roughness, ior)));
     return textureLod(transmissionSource, uv, lod).rgb;
 }
 

@@ -496,6 +496,35 @@ modern engine that the first slice must not prevent; they are not part of that s
   ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
   bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
   the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Evidence: what transmission owes in those scenes, measured on copies of the scenes with the
+  glass removed or changed, rendered by both renderers (1280x720, against one build). Most of the
+  error is not in the glass: CommercialRefrigerator scores FLIP 0.0213 with its door glass and
+  0.0197 without it, ChronographWatch 0.0149 with its cover glass and 0.0139 without it; the rest
+  is the opaque interior, its lighting and the aliasing of thin bottles and dial marks. The glass
+  part comes from how the Sample Viewer builds its transmission source: a 1024 by 1024 RGBA8
+  texture of linear radiance, so values above one are clipped (the watch hands' highlights read
+  darker through its glass), magnified without filtering at level 0 (its smooth glass shows the
+  dial resampled, Prism's shows it sharp), mipmapped by a box filter and read at level
+  `10 r`, a lobe that covers `2^(10 r) / 1024` of the width and of the height: wider than high on
+  a wide view, where a refrigerator door of uniform roughness 0.4 shows horizontal streaks in the
+  reference and round blur in Prism. Prism keeps the HDR copy at the view's resolution and a
+  round lobe; these differences stay.
+- Progress: rough transmission blurs over the same share of the view at every resolution. Prism
+  read its copy at level `log2(max(width, height)) r`, a lobe of `max(width, height)^(r - 1)` of
+  the view, which shrinks as the resolution grows (at r = 0.5, 1/36 of a 1280-pixel view and 1/62
+  of a 3840-pixel one). The lobe now covers `(2^(10 r) - 1) / 2^10` of the view's mean extent
+  `sqrt(width height)` beyond one texel (`transmissionFootprint` in `material.glsl`): the area of
+  the Sample Viewer's lobe, round, and no blur for a smooth surface at any size. Vulkan tests
+  (`tests/cases/integration/transmission.swg`) show it: behind a slab of roughness 0.7 a step
+  rises over 0.102 of a 128-pixel view and 0.100 of a 512-pixel one (0.188 and 0.150 before);
+  smooth surfaces and an index of 1 do not blur it; a volume turned 35 degrees shifts it to where
+  the refracted ray leaves the thickness, given in node units (7.8 pixels predicted, 8.1
+  measured, the same with half the thickness under a node scaled twice). Benchmark against the
+  same build without the change: TransmissionRoughnessTest FLIP 0.0120 to 0.0116,
+  CommercialRefrigerator 0.0213 and ChronographWatch 0.0149 unchanged, DragonAttenuation 0.0090
+  to 0.0088, GlassHurricaneCandleHolder 0.0131 to 0.0137, CompareTransmission, CompareVolume,
+  TransmissionTest, AttenuationTest, MosquitoInAmber, GlassVaseFlowers and USDShaderBallForGltf
+  within 0.0001.
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone; bloom for emissive strengths above the display range.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.

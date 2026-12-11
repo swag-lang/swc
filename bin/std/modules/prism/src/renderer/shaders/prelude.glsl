@@ -18,7 +18,7 @@ BLOCK(0, 0) uniform Frame
     vec4 lightDirection;     // Unit direction toward the headlight.
     vec4 lightColor;         // Radiance of the headlight, black for none.
     vec4 exposure;           // Exposure scale in X, applied before the color is stored.
-    vec4 viewport;           // Scene color width and height, levels of the transmission source.
+    vec4 viewport;           // Scene color width and height, mean extent of the transmission source.
 };
 
 BLOCK(2, 0) uniform Draw

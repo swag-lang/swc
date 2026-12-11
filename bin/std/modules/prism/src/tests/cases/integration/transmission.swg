@@ -1,0 +1,230 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Adds to `scene` a square of `halfSize` facing +Z, at depth `z`, drawn with material
+// `material`, under a node turned by `angle` radians around Y and scaled by `scale`. Its texture
+// coordinates run from 0 on the left to 1 on the right.
+func addSquare(scene: *Prism.Scene, halfSize, z: f32, material: u32, angle: f32 = 0, scale: f32 = 1)
+{
+    var primitive: Prism.Primitive
+    let corners: [4] Vector3 = [{-halfSize, -halfSize, z}, {halfSize, -halfSize, z}, {halfSize, halfSize, z}, {-halfSize, halfSize, z}]
+    primitive.positions.add(corners)
+    for 4
+    {
+        primitive.normals.add({0, 0, 1})
+    }
+
+    let texCoords: [4] Vector2 = [{0, 1}, {1, 1}, {1, 0}, {0, 0}]
+    var set: Array!{Vector2}
+    set.add(texCoords)
+    primitive.texCoordSets.add(#move set)
+
+    let indices: [6] u32 = [0, 1, 2, 0, 2, 3]
+    primitive.indices.add(indices)
+    primitive.material = material
+
+    var mesh: Prism.Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Prism.Node{mesh: cast(s32, scene.meshes.count - 1),
+                               rotation: Quaternion.fromAxisAngle({0, 1, 0}, angle),
+                               scale: {scale, scale, scale}})
+    scene.roots.add(cast(u32, scene.nodes.count - 1))
+}
+
+// Builds a wall one unit behind the origin, unlit, black left of X = 0 and white right of it,
+// and in front of it, through the origin, the square `slab` refracts with, turned by `angle`
+// radians around Y and scaled by `scale`.
+func refractingScene(slab: Prism.Material, angle: f32 = 0, scale: f32 = 1)->Prism.Scene
+{
+    var result: #returntype
+    let texels: [8] u8 = [0, 0, 0, 255, 255, 255, 255, 255]
+    result.images.add(Pixel.Image.create(2, 1, .RGBA8, texels))
+    result.samplers.add(Prism.Sampler{magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    result.textures.add(Prism.Texture{image: 0, sampler: 0})
+
+    var wall = Prism.Material{unlit: true}
+    wall.setTexture(.BaseColor, {texture: 0})
+    result.materials.add(wall)
+    result.materials.add(slab)
+
+    addSquare(ref result, 4, -1, 0)
+    addSquare(ref result, 1 / scale, 0, 1, angle, scale)
+    return result
+}
+
+// Returns a camera three units in front of the origin, looking at it along -Z.
+func frontCamera()->Prism.OrbitCamera
+{
+    var result: #returntype
+    result.distance    = 3
+    result.sceneRadius = 1.4
+    return result
+}
+
+// Draws `scene` from `frontCamera` into a square target `size` pixels wide and returns the
+// gray levels of its middle row.
+func middleRow(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *const Prism.Scene, size: u32)->Array!{f32} fail
+{
+    try renderer.upload(scene)
+    var world: Prism.RenderWorld
+    world.extract(scene)
+
+    let target = try gpu.createTarget({width: size, height: size})
+    defer gpu.destroyTarget(target)
+    try renderer.render(ref world, frontCamera(), target, {0, 0, 0, 1})
+    let image = try gpu.readTarget(target)
+
+    var result: #returntype
+    for x in size
+    {
+        let color = image.pixelColor(cast(s32, x), cast(s32, size / 2))
+        result.add((cast(f32, color.r) + cast(f32, color.g) + cast(f32, color.b)) / (3 * 255))
+    }
+
+    return result
+}
+
+// Rescales `row` so that the level at `low` reads 0 and the level at `high` reads 1.
+func normalized(row: Array!{f32}, low, high: u32)->Array!{f32}
+{
+    var result: #returntype
+    let black = row[low]
+    let white = row[high]
+    for value in row
+    {
+        result.add((value - black) / (white - black))
+    }
+
+    return result
+}
+
+// Returns the share of the width of `row` over which it rises from 10 to 90 percent.
+func edgeSpread(row: Array!{f32})->f32
+{
+    var count = 0
+    for value in row where value > 0.1 and value < 0.9
+    {
+        count += 1
+    }
+
+    return cast(f32, count) / cast(f32, row.count)
+}
+
+// Returns where `row` first crosses one half, in pixels from its left end, between pixel centers.
+func edgePosition(row: Array!{f32})->f32
+{
+    for x in 1 until row.count
+    {
+        if row[x - 1] < 0.5 and row[x] >= 0.5
+        {
+            return cast(f32, x) - 0.5 + (0.5 - row[x - 1]) / (row[x] - row[x - 1])
+        }
+    }
+
+    return -1
+}
+
+// Opens a renderer that shows linear values unchanged, lit by a dim uniform environment so that
+// what the slab reflects stays flat across the image.
+func refractionRenderer(gpu: Prism.IDevice)->Prism.Renderer fail
+{
+    var result = try Prism.Renderer.create(gpu)
+    result.settings.toneMapper = .Clamp
+    result.settings.exposure   = {0.5}
+
+    const Width  = 16
+    const Height = 8
+    var sky      = Pixel.Image.create(Width, Height, .RGBF32)
+    let texels   = cast([*] f32, sky.pixels.storage())
+    for index in Width * Height * 3
+    {
+        texels[index] = 0.25
+    }
+
+    try result.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                    irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    return result
+}
+
+// Rough transmission blurs the scene behind over the same share of the view at every resolution,
+// one that grows with roughness; a smooth surface, or one whose index of refraction is that of
+// air, does not blur it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu)
+
+    func spread(gpu: Prism.IDevice, renderer: *Prism.Renderer, slab: Prism.Material, size: u32)->f32
+    {
+        var scene = refractingScene(slab)
+        let row   = expect middleRow(gpu, renderer, ref scene, size)
+        let quart = size / 4
+        return edgeSpread(normalized(row, size / 2 - quart, size / 2 + quart))
+    }
+
+    let rough  = Prism.Material{metallic: 0, roughness: 0.7, transmission: 1}
+    let small  = spread(gpu, ref renderer, rough, 128)
+    let large  = spread(gpu, ref renderer, rough, 512)
+    let smooth = spread(gpu, ref renderer, Prism.Material{metallic: 0, roughness: 0, transmission: 1}, 256)
+    let air    = spread(gpu, ref renderer, Prism.Material{metallic: 0, roughness: 0.7, transmission: 1, ior: 1}, 256)
+
+    // A lobe of roughness 0.7 spans (2^7 - 1) / 2^10 of the view, an eighth; read from the level
+    // of detail that wide, a step rises over about four fifths of it.
+    Swag.require(large > 0.075 and large < 0.125)
+    Swag.require(Math.abs(small - large) <= 0.1 * large)
+    Swag.require(smooth * 256 <= 2 and air * 256 <= 2)
+}
+
+// A volume refracts the scene behind by the path light takes through its thickness, which is
+// given in the node's units: a slab turned away from the view shows the wall's edge where the
+// refracted ray leaves it, the same with half the thickness under a node twice as large, and a
+// thin wall does not move it.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect refractionRenderer(gpu)
+
+    const Size      = 128
+    const Thickness = 0.9_f32
+    let angle       = Angle.fromDegrees(35).radians
+
+    func edge(gpu: Prism.IDevice, renderer: *Prism.Renderer, thickness, scale: f32)->f32
+    {
+        var slab = Prism.Material{metallic: 0, roughness: 0, transmission: 1}
+        slab.volume.thickness = thickness
+        var scene = refractingScene(slab, Angle.fromDegrees(35).radians, scale)
+        let row   = expect middleRow(gpu, renderer, ref scene, Size)
+        return edgePosition(normalized(row, Size / 4, Size * 3 / 4))
+    }
+
+    // The center of the view looks at the origin along -Z; the ray refracted there leaves the
+    // volume at `exit`, which the forward pass projects to find what it shows.
+    let normal    = Vector3{Math.sin(angle), 0, Math.cos(angle)}
+    let incident  = Vector3{0, 0, -1}
+    let eta       = 1 / 1.5_f32
+    let cosine    = normal.dot(incident)
+    let k         = 1 - eta * eta * (1 - cosine * cosine)
+    let refracted = (incident * eta - normal * (eta * cosine + Math.sqrt(k))).normalized()
+    let exit      = refracted * Thickness
+    let camera    = frontCamera()
+    let depth     = camera.distance - exit.z
+    let shift     = exit.x / (depth * Math.tan(camera.verticalFov.radians * 0.5)) * Size / 2
+
+    // The pixel at `x` shows the wall at `x + shift`, so the edge appears at the middle of the
+    // view less `shift`.
+    let thin   = edge(gpu, ref renderer, 0, 1)
+    let thick  = edge(gpu, ref renderer, Thickness, 1)
+    let scaled = edge(gpu, ref renderer, Thickness / 2, 2)
+    Swag.require(Math.abs(thin - Size / 2) <= 1)
+    Swag.require(shift < -5 and Math.abs(thick - (Size / 2 - shift)) <= 1.5)
+    Swag.require(Math.abs(scaled - thick) <= 1)
+}

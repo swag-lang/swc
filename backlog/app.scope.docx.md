@@ -112,3 +112,31 @@ lives in `app.scope.viewers.003`.
 - Done when: the index keeps its code column at the right, its corresponding source column
   at the left, and the saved widths and row contents remain attached to the correct cells.
 - Related: app.scope.docx.004, app.scope.viewers.009
+
+### app.scope.docx.009 — Preserve complex-script runs in mixed DOCX paragraphs
+
+- Evidence: rule 3 of the published Russian spelling guide contains three Arabic words in
+  `w:rtl` runs with the complex-script font hint. Its minor theme identifies Arial for the
+  Arabic script. Writer displays the Arabic words with joined letters and their diacritics,
+  using a compatible installed fallback. Scope draws missing glyphs for all three words
+  while the surrounding Russian text is readable.
+  [Rules for spelling Arabisms No. 2](https://github.com/IlmanEl/Tafsir-editor/blob/65d60beedd66bb448c2892ee2f004f7ea52268da/%D0%9F%D1%80%D0%B0%D0%B2%D0%B8%D0%BB%D0%B0_%D0%BF%D1%80%D0%B0%D0%B2%D0%BE%D0%BF%D0%B8%D1%81%D0%B0%D0%BD%D0%B8%D1%8F_%D0%B0%D1%80%D0%B0%D0%B1%D0%B8%D0%B7%D0%BC%D0%BE%D0%B2_%E2%84%962.docx).
+- Next: resolve the complex-script face and theme slot from `w:rFonts`, carry run direction
+  and language into the reading projection, and use a script-capable fallback when needed.
+- Done when: all three Arabic examples are readable right-to-left within the Russian paragraph,
+  with diacritics, punctuation and logical text order preserved.
+- Related: std.gui.html.007, std.truetype.012
+
+### app.scope.docx.010 — Honor explicit left tab stops in Word body paragraphs
+
+- Evidence: page 1 of the published TGM-HET supervision protocol uses `w:tabs` and inline
+  `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
+  five values 208 px from their labels at 96 DPI. Scope uses a fixed em space for ordinary
+  body tabs, placing the values 47–98 px from their labels depending on label width and tab count.
+  [Diploma supervision protocol](https://github.com/TGM-HET/diploma_thesis-word-template/blob/d7eb75e92780dff591268faaae0a86dd086d3fa9/templates/05_Betreuungsprotokoll.docx).
+- Next: resolve explicit left stops from paragraph geometry and advance each inline tab to the
+  next applicable stop using the current text position. Preserve the handling of right-dot leaders.
+- Done when: the values for `Jahrgang`, `Betreuer/in`, `Ort`, `Datum` and `Zeit` share the saved
+  left alignment, including the lines that advance through two stops. The document text keeps
+  its logical reading and selection order.
+- Related: app.scope.docx.001

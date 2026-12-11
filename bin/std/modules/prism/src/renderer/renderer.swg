@@ -52,16 +52,18 @@ private struct GpuPrimitive
 #[Swag.NoCopy]
 struct Renderer
 {
-    device:        IDevice
-    singleSided:   PipelineHandle
-    doubleSided:   PipelineHandle
-    whiteTexture:  TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
-    flatTexture:   TextureHandle             // Stands for a missing normal texture.
-    primitives:    Array!{GpuPrimitive}
-    meshFirst:     Array!{u32}               // First primitive of each mesh in `primitives`.
-    colorTextures: Array!{TextureHandle}     // sRGB copy of each scene image a material reads as a color.
-    dataTextures:  Array!{TextureHandle}     // Linear copy of each scene image a material reads as data.
-    commands:      CommandList
+    device:              IDevice
+    singleSided:         PipelineHandle
+    doubleSided:         PipelineHandle
+    mirroredSingleSided: PipelineHandle            // `singleSided` for nodes whose transform mirrors them.
+    mirroredDoubleSided: PipelineHandle            // `doubleSided` for nodes whose transform mirrors them.
+    whiteTexture:        TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
+    flatTexture:         TextureHandle             // Stands for a missing normal texture.
+    primitives:          Array!{GpuPrimitive}
+    meshFirst:           Array!{u32}               // First primitive of each mesh in `primitives`.
+    colorTextures:       Array!{TextureHandle}     // sRGB copy of each scene image a material reads as a color.
+    dataTextures:        Array!{TextureHandle}     // Linear copy of each scene image a material reads as data.
+    commands:            CommandList
 }
 
 impl Renderer
@@ -92,9 +94,13 @@ impl Renderer
                                 attributes: attributes,
                                 uniformBlocks: blocks,
                                 samplers: samplers}
-        result.singleSided = try device.createPipeline(desc)
-        desc.cullMode      = .None
-        result.doubleSided = try device.createPipeline(desc)
+        result.singleSided         = try device.createPipeline(desc)
+        desc.cullMode              = .None
+        result.doubleSided         = try device.createPipeline(desc)
+        desc.frontFace             = .Clockwise
+        result.mirroredDoubleSided = try device.createPipeline(desc)
+        desc.cullMode              = .Back
+        result.mirroredSingleSided = try device.createPipeline(desc)
 
         // White leaves every factor as is, and the flat normal leaves the surface normal unchanged.
         let white: [4] u8 = [255, 255, 255, 255]
@@ -109,6 +115,8 @@ impl Renderer
         .release()
         .device.destroyPipeline(.singleSided)
         .device.destroyPipeline(.doubleSided)
+        .device.destroyPipeline(.mirroredSingleSided)
+        .device.destroyPipeline(.mirroredDoubleSided)
         .device.destroyTexture(.whiteTexture)
         .device.destroyTexture(.flatTexture)
     }
@@ -239,6 +247,9 @@ impl Renderer
         for node, index in scene.nodes where node.mesh != NoMesh and node.mesh + 1 < .meshFirst.count and reached[index]
         {
             let model = transforms[index]
+
+            // A mirroring transform turns the outside of its triangles toward the inside.
+            let mirrored = model.determinant() < 0
             for primitiveIndex in .meshFirst[node.mesh] until .meshFirst[node.mesh + 1]
             {
                 let primitive = .primitives[primitiveIndex]
@@ -259,7 +270,14 @@ impl Renderer
                 draw.emissive     = {material.emissive.x, material.emissive.y, material.emissive.z, 0}
                 draw.surface      = {material.metallic, material.roughness, normalScale, material.occlusionStrength}
 
-                .commands.setPipeline(material.doubleSided ? .doubleSided : .singleSided)
+                if mirrored
+                {
+                    .commands.setPipeline(material.doubleSided ? .mirroredDoubleSided : .mirroredSingleSided)
+                }
+                else
+                {
+                    .commands.setPipeline(material.doubleSided ? .doubleSided : .singleSided)
+                }
                 .commands.setVertexBuffer(0, primitive.vertices, cast(u32, #sizeof(Vertex)))
                 .commands.setIndexBuffer(primitive.indices, .U32)
                 .commands.setUniforms(1, draw)

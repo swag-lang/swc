@@ -66,7 +66,11 @@ func renderOnce(device: *RecordingDevice, scene: *const Prism.Scene, background:
     let scene = twoCubes()
     renderOnce(ref device, ref scene, {0.1, 0.2, 0.3, 1})
     Swag.require(device.submissions == 1)
-    Swag.require(device.cullModes.count == 2 and device.cullModes[0] == .Back and device.cullModes[1] == .None)
+    Swag.require(device.cullModes.count == 4)
+    for pipeline in device.pipelines
+    {
+        Swag.require(pipeline.frontFace == .CounterClockwise or pipeline.frontFace == .Clockwise)
+    }
 
     let commands = device.commands
     Swag.require(commands.count > 2)

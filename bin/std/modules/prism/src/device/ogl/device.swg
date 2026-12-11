@@ -31,6 +31,7 @@ private struct OglPipeline
     program:    GLuint
     attributes: Array!{VertexAttribute}
     cullMode:   CullMode
+    frontFace:  FrontFace
     depthTest:  bool
 }
 
@@ -437,6 +438,7 @@ impl IDevice for OglDevice
         {
             .program   = program
             .cullMode  = desc.cullMode
+            .frontFace = desc.frontFace
             .depthTest = desc.depthTest
             .attributes.clear()
             .attributes.add(desc.attributes)
@@ -501,6 +503,8 @@ impl IDevice for OglDevice
                 {
                     glDisable(GL_CULL_FACE)
                 }
+
+                glFrontFace(pipeline.frontFace == .Clockwise ? GL_CW : GL_CCW)
 
             case .SetVertexBuffer:
                 if command.slot >= MaxVertexSlots

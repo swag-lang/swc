@@ -21,10 +21,19 @@ struct RecordingDevice
     commands:    Array!{Prism.Command}       // Commands of the last submission.
     uniforms:    Array!{u8}                  // Uniform data of the last submission.
     cullModes:   Array!{Prism.CullMode}      // Cull mode of each created pipeline, in creation order.
+    pipelines:   Array!{RecordedPipeline}    // Every created pipeline, in creation order.
     textures:    Array!{RecordedTexture}     // Every created texture, in creation order.
     contents:    Array!{Array!{u8}}          // Bytes of each buffer, at index id - 1.
     submissions: u32                         // Number of submitted command lists.
     bufferQuota: u32 = Swag.U32.Max          // Buffers created before creation starts to fail.
+}
+
+// One pipeline created by a [[RecordingDevice]].
+struct RecordedPipeline
+{
+    id:        u32                 // Id of its handle.
+    cullMode:  Prism.CullMode      // Faces it discards.
+    frontFace: Prism.FrontFace     // Winding of its front faces.
 }
 
 // One texture created by a [[RecordingDevice]].
@@ -41,6 +50,17 @@ impl RecordingDevice
     {
         .kinds.add(kind)
         return cast(u32, .kinds.count)
+    }
+    // Returns the pipeline named by `id`.
+    mtd const pipeline(id: u32)->RecordedPipeline
+    {
+        for pipeline in .pipelines where pipeline.id == id
+        {
+            return pipeline
+        }
+
+        Swag.require(false, "no pipeline has this id")
+        return {}
     }
 
     // Reports whether `id` names a live resource of `kind`.
@@ -122,8 +142,11 @@ impl Prism.IDevice for RecordingDevice
     {
         Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
         .cullModes.add(desc.cullMode)
-        return {.add(.Pipeline)}
+        let id = .add(.Pipeline)
+        .pipelines.add({id, desc.cullMode, desc.frontFace})
+        return {id}
     }
+
 
     mtd impl destroyPipeline(pipeline: Prism.PipelineHandle)
     {

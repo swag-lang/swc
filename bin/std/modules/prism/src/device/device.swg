@@ -64,7 +64,17 @@ enum VertexFormat
 enum CullMode
 {
     None        // Both faces are drawn.
-    Back        // Faces wound clockwise on screen are discarded.
+    Back        // Back faces are discarded.
+}
+
+// Winding on screen of the faces a pipeline treats as front faces.
+//
+// A transform that mirrors its geometry, one with a negative determinant, reverses the winding
+// its triangles have on screen; drawing it with the other winding keeps its outside facing out.
+enum FrontFace
+{
+    CounterClockwise     // Faces wound counter-clockwise on screen are front faces.
+    Clockwise            // Faces wound clockwise on screen are front faces.
 }
 
 // Describes the pixels of a texture created by [[Prism.IDevice.createTexture]].
@@ -129,6 +139,7 @@ struct PipelineDesc
         uniformBlocks: [..] const string = []         // Uniform block names, by binding.
         samplers:      [..] const string = []         // Sampler names, by texture unit.
         cullMode:      CullMode = .Back               // Faces discarded by the rasterizer.
+        frontFace:     FrontFace = .CounterClockwise  // Winding of front faces on screen.
         depthTest:     bool = true                    // Whether fragments farther than the depth image are discarded.
     }
 }

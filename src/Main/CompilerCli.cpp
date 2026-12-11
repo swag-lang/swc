@@ -9,6 +9,7 @@
 #include "Main/ExitCodes.h"
 #include "Main/FileSystem.h"
 #include "Main/Global.h"
+#include "Main/OptimizerRemarks.h"
 #include "Main/TaskContext.h"
 #include "Support/Report/ScopedTimedLog.h"
 #include "Support/Thread/JobManager.h"
@@ -69,6 +70,8 @@ ExitCode runCompilerCli(const int argc, char* argv[])
         result = compiler.run();
         if (compiler.optimizerStats())
             compiler.optimizerStats()->print(startupCtx);
+        if (compiler.optimizerRemarks())
+            compiler.optimizerRemarks()->print(startupCtx);
         if (compiler.guardReport())
             compiler.guardReport()->print(startupCtx, cmdLine.guardSites);
     }

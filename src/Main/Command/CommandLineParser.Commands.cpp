@@ -262,6 +262,9 @@ void CommandLineParser::registerCommands()
     add(HelpOptionGroup::Development, "sema test build run smoke", "--optimizer-stats", nullptr,
         &cmdLine_->optimizerStats,
         "Report per-pass time, analysis work, and observed optimizer budgets when compilation ends, bypassing reuse of workspace artifacts and native functions");
+    add(HelpOptionGroup::Development, "sema test build run smoke", "--optimizer-remarks", nullptr,
+        &cmdLine_->optimizerRemarks,
+        "Report source-linked inlining and SLP vectorization decisions for '<pattern>[:<pass>]', bypassing reuse of workspace artifacts and native functions. Match a scoped function name or its trailing part, with '*' matching any run of characters");
     add(HelpOptionGroup::Development, "sema test build run smoke", "--guard-report", nullptr,
         &cmdLine_->guardReport,
         "Report, by safety class, the runtime guards that no compile-time proof removed from generated code when compilation ends; a configuration that emits no guards reports none; bypass native function reuse");

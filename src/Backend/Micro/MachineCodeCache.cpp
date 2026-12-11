@@ -511,7 +511,7 @@ namespace
 MachineCodeCache::MachineCodeCache(TaskContext& ctx, const SymbolFunction& function, const MicroBuilder& builder)
 {
     const CommandLine& command = ctx.cmdLine();
-    if (!function.decl() || command.optimizerStats || command.guardReport || command.guardSites || command.command == CommandKind::Syntax || builder.hasPrintPassOptions() || builder.backendBuildCfg().debugInfo || ctx.compiler().buildCfg().backend.debugInfo)
+    if (!function.decl() || command.optimizerStats || !command.optimizerRemarks.empty() || command.guardReport || command.guardSites || command.command == CommandKind::Syntax || builder.hasPrintPassOptions() || builder.backendBuildCfg().debugInfo || ctx.compiler().buildCfg().backend.debugInfo)
         return;
 #if SWC_DEV_MODE
     if (command.devFull || command.validateMicro)

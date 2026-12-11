@@ -11,6 +11,8 @@
 #include "Backend/Micro/MicroSsaState.h"
 #include "Backend/Micro/Passes/Pass.SlpVectorize.Internal.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
+#include "Main/CompilerInstance.h"
+#include "Main/OptimizerRemarks.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/PointerSet.h"
 #include "Support/Report/Assert.h"
@@ -359,6 +361,13 @@ namespace
     // ------------------------------------------------------------------
     // Whole-function context
 
+    struct SlpRemarks
+    {
+        OptimizerRemarks* report;
+        Utf8              function;
+        std::string_view  pass;
+    };
+
     struct SlpFunctionContext
     {
         LaneShape            shape;
@@ -366,6 +375,7 @@ namespace
         MicroStorage*        storage  = nullptr;
         MicroOperandStorage* operands = nullptr;
         const Encoder*       encoder  = nullptr;
+        const SlpRemarks*    remarks  = nullptr;
 
         // Single-definition map over virtual registers, for address rooting, keyed by the
         // register's packed form. Owned by the function's definition scan.
@@ -1068,17 +1078,25 @@ namespace
         return true;
     }
 
+    struct TreeBudgetStop
+    {
+        std::string_view budget;
+        uint64_t         work  = 0;
+        uint64_t         limit = 0;
+    };
+
     class TreeBuilder
     {
     public:
-        TreeBuilder(BlockScan& scan, VectorPlan& plan, const MicroPassContext& context, bool nonDestructive, bool canLoadMask) :
+        TreeBuilder(BlockScan& scan, VectorPlan& plan, const MicroPassContext& context, bool nonDestructive, bool canLoadMask, TreeBudgetStop* budgetStop) :
             scan_(&scan),
             plan_(&plan),
             nonDestructive_(nonDestructive),
             canLoadMask_(canLoadMask),
             maxTreeDepth_(std::min(MicroOptimizationLimits::configured(context.optimizer().vectorization.maxTreeDepth, K_MAX_TREE_DEPTH), K_MAX_TREE_DEPTH)),
             maxPlanInstructions_(MicroOptimizationLimits::configured(context.optimizer().vectorization.maxPlanInstructions, K_MAX_PLAN_INSTRS)),
-            stats_(context.optimizerStats)
+            stats_(context.optimizerStats),
+            budgetStop_(budgetStop)
         {
         }
 
@@ -1097,12 +1115,20 @@ namespace
                 stats_->observeBudget("slp-tree-depth", depth, maxTreeDepth_, depthStopped);
             }
             if (depthStopped)
+            {
+                if (budgetStop_)
+                    *budgetStop_ = {.budget = "tree depth", .work = depth, .limit = maxTreeDepth_};
                 return K_INVALID_ID;
+            }
             const size_t planInstructions = plan_->totalInstrs();
             if (stats_)
                 stats_->observeBudget("slp-plan-instructions", planInstructions, maxPlanInstructions_, planInstructions > maxPlanInstructions_);
             if (planInstructions > maxPlanInstructions_)
+            {
+                if (budgetStop_)
+                    *budgetStop_ = {.budget = "plan instructions", .work = planInstructions, .limit = maxPlanInstructions_};
                 return K_INVALID_ID;
+            }
 
             if (memoReg)
             {
@@ -1572,6 +1598,7 @@ namespace
         uint32_t                     maxTreeDepth_;
         uint32_t                     maxPlanInstructions_;
         MicroOptimizerFunctionStats* stats_;
+        TreeBudgetStop*              budgetStop_ = nullptr;
     };
 
     // ------------------------------------------------------------------
@@ -2156,6 +2183,20 @@ namespace
         fn.context->builder->addRelocation(relocation);
     }
 
+    MicroInstrRef seedSource(const BlockScan& scan, const SeedGroup& group)
+    {
+        const auto location = scan.locations.find(BlockScan::locationKey(group.rootKey, group.offset));
+        SWC_ASSERT(location != scan.locations.end());
+        return location->second.lastStoreRef;
+    }
+
+    void recordRemark(const SlpFunctionContext& fn, const MicroInstrRef site, const OptimizerRemarks::Kind kind, const std::string_view detail)
+    {
+        const auto&             remarks = *fn.remarks;
+        const DebugSourceInfo& source  = fn.storage->ptr(site)->debugSourceInfo;
+        remarks.report->record(*fn.context->taskContext, source.sourceCodeRef, remarks.function, {remarks.pass, kind, detail});
+    }
+
     bool vectorizeBlock(SlpFunctionContext& fn, std::optional<MicroSsaState>& localSsa, std::span<const BlockInstr> blockInstrs)
     {
         if (blockInstrs.size() < fn.shape.count())
@@ -2237,7 +2278,11 @@ namespace
                 hasIndexedFrame |= fn.roots[rootKey].kind == RootKind::IndexedFrame;
             }
             if (!hasStack || hasIndexedFrame || (!hasParameter && !hasPrivateFrame(fn, blockInstrs.back().instRef)))
+            {
+                if (fn.remarks)
+                    recordRemark(fn, scan.stores.front().instRef, OptimizerRemarks::Kind::Legality, "memory roots may overlap");
                 return false;
+            }
         }
 
         for (const uint32_t rootKey : touchedRoots)
@@ -2278,7 +2323,8 @@ namespace
         // Build the seed groups: complete 16-byte chunks of candidates.
         VectorPlan             plan;
         const bool             canLoadMask = fn.context->builder && fn.context->taskContext && fn.context->taskContext->hasCompiler();
-        TreeBuilder            builder(scan, plan, *fn.context, fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary(), canLoadMask);
+        TreeBudgetStop         budgetStop;
+        TreeBuilder            builder(scan, plan, *fn.context, fn.encoder && fn.encoder->supportsNonDestructiveFloatBinary(), canLoadMask, fn.remarks ? &budgetStop : nullptr);
         std::vector<SeedGroup> vectorized;
 
         for (auto& [rootKey, candidates] : candidatesByRoot)
@@ -2333,7 +2379,11 @@ namespace
             }
             if (hasClaimedGroupForRoot && group.offset <= lastClaimedLaneOffset)
                 continue;
+            if (fn.remarks)
+                budgetStop = {};
             group.planReg = builder.build(group.tuple, 0);
+            if (fn.remarks && group.planReg == K_INVALID_ID && !budgetStop.budget.empty())
+                recordRemark(fn, seedSource(scan, group), OptimizerRemarks::Kind::Budget, std::format("{} {} exceeds {}", budgetStop.budget, budgetStop.work, budgetStop.limit));
             if (fn.context->optimizerStats && fn.context->optimizerStats->activePass)
             {
                 ++fn.context->optimizerStats->activePass->seeds;
@@ -2413,7 +2463,11 @@ namespace
                                             return operation.kind == PlanInstr::Kind::LoadSplat && operation.imm == 0;
                                         });
             if (!onlyZeroStores)
+            {
+                if (fn.remarks)
+                    recordRemark(fn, seedSource(scan, vectorized.front()), OptimizerRemarks::Kind::Profitability, "packing needs lane arithmetic or stores of zero");
                 return false;
+            }
         }
 
         // Mark selected lanes in the location records already built by the scan. This avoids
@@ -2642,6 +2696,10 @@ namespace
         for (const SeedGroup& group : vectorized)
             if (readyPositions[group.planReg] > group.storePosition)
                 return false;
+
+        if (fn.remarks)
+            for (const SeedGroup& group : vectorized)
+                recordRemark(fn, group.storeReference, OptimizerRemarks::Kind::Applied, std::format("packed {} contiguous stores", fn.shape.count()));
 
         // ----- Materialize.
         if (!fn.nextVirtualFloatRegIndex)
@@ -3021,7 +3079,7 @@ namespace
         out.valid = true;
     }
 
-    Result runSlp(MicroPassContext& context, LaneShape shape, SlpDefinitionScan& scan, bool& outChanged)
+    Result runSlp(MicroPassContext& context, LaneShape shape, SlpDefinitionScan& scan, bool& outChanged, const SlpRemarks* remarks)
     {
         outChanged = false;
         if (!context.builder || !context.instructions || !context.operands || !context.encoder)
@@ -3039,6 +3097,7 @@ namespace
         fn.storage  = context.instructions;
         fn.operands = context.operands;
         fn.encoder  = context.encoder;
+        fn.remarks  = remarks;
 
         // Single-definition map for address rooting, and global positions.
         if (!scan.valid)
@@ -3101,9 +3160,20 @@ namespace
 Result MicroSlpVectorizePass::run(MicroPassContext& context)
 {
     const bool        exposedScalarValues = SlpVectorize::exposeScalarValues(context);
+    std::optional<SlpRemarks> remarks;
+    if (context.taskContext && context.taskContext->hasCompiler() && context.builder)
+    {
+        if (auto* report = context.taskContext->compiler().optimizerRemarks())
+        {
+            Utf8 function = context.builder->printSymbolName();
+            if (!function.empty() && report->selects(function, name()))
+                remarks.emplace(report, std::move(function), name());
+        }
+    }
+
     SlpDefinitionScan scan;
     bool              rewrote = false;
-    SWC_RESULT(runSlp(context, {4}, scan, rewrote));
+    SWC_RESULT(runSlp(context, {4}, scan, rewrote, remarks ? &*remarks : nullptr));
     // The first width may have changed the instruction stream. Keep its shared
     // scalar snapshot intact and build the second width's analysis locally.
     // The definition scan still describes the stream unless that width rewrote it.
@@ -3112,7 +3182,7 @@ Result MicroSlpVectorizePass::run(MicroPassContext& context)
     MicroPassContext doubleContext = context;
     doubleContext.ssaState         = nullptr;
     doubleContext.passChanged      = false;
-    SWC_RESULT(runSlp(doubleContext, {8}, scan, rewrote));
+    SWC_RESULT(runSlp(doubleContext, {8}, scan, rewrote, remarks ? &*remarks : nullptr));
     SlpVectorize::packRoots(context);
     context.passChanged = exposedScalarValues || context.passChanged || doubleContext.passChanged;
     return Result::Continue;

@@ -29,6 +29,7 @@
 #include "Compiler/SourceFile.h"
 #include "Main/Command/CommandLine.h"
 #include "Main/CompilerInstance.h"
+#include "Main/OptimizerRemarks.h"
 #include "Support/Core/PointerSet.h"
 #include "Support/Report/Assert.h"
 
@@ -36,6 +37,28 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
+    void recordInliningRemark(OptimizerRemarks& report, Sema& sema, const AstNodeRef callRef, const SymbolFunction& callee, const OptimizerRemarks::Kind kind, const std::string_view reason)
+    {
+        constexpr std::string_view pass   = "inlining";
+        const SymbolFunction*      caller = sema.currentFunction();
+        if (!caller)
+            return;
+
+        const Utf8 callerName = caller->getFullScopedName(sema.ctx());
+        if (callerName.empty() || !report.selects(callerName.view(), pass))
+            return;
+
+        const bool  applied    = kind == OptimizerRemarks::Kind::Applied;
+        const Utf8  calleeName = callee.getFullScopedName(sema.ctx());
+        std::string detail    = std::format("{} '{}' {}", applied ? "inlined" : "call to", calleeName, reason);
+        if (applied)
+        {
+            if (const SourceFile* source = sema.compiler().sourceViewFile(callee))
+                detail += std::format(" from '{}'", source->formattedFileName());
+        }
+        report.record(sema.ctx(), sema.node(callRef).codeRef(), callerName.view(), {.pass = pass, .kind = kind, .detail = detail});
+    }
+
     bool isInlineRecursion(Sema& sema, const SymbolFunction& fn)
     {
         // A body that makes no call of its own cannot recurse, whatever stands above it. The test
@@ -3114,6 +3137,11 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
                 continue;
             if (fn.attributes().hasMacroOrMixin())
                 return SemaError::raise(sema, bindsCopyToMove ? DiagnosticId::sema_err_move_arg_macro : DiagnosticId::sema_err_move_arg_macro_value, resolvedArg.argRef);
+            if (auto* report = sema.compiler().optimizerRemarks())
+            {
+                const std::string_view reason = bindsCopyToMove ? "needs a temporary to copy a '#move' argument" : "needs a temporary to pass a '#move' argument by value";
+                recordInliningRemark(*report, sema, callRef, fn, OptimizerRemarks::Kind::Legality, reason);
+            }
             return Result::Continue;
         }
     }
@@ -3445,6 +3473,11 @@ Result SemaInline::tryInlineCall(Sema& sema, AstNodeRef callRef, const SymbolFun
         owner->noteInlinedCost(decl->autoInlineCost);
 
     sema.setSubstitute(callRef, inlineRootRef);
+    if (isOrdinaryInline)
+    {
+        if (auto* report = sema.compiler().optimizerRemarks())
+            recordInliningRemark(*report, sema, callRef, fn, OptimizerRemarks::Kind::Applied, isAutoSelected ? "by automatic selection" : "by explicit request");
+    }
     sema.restartCurrentNode(inlineRootRef);
     return Result::Continue;
 }

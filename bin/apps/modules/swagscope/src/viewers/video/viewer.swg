@@ -202,6 +202,7 @@ struct Panel
     informationAudio:     u32
     informationSubtitles: u32
     information:          MediaInfoData
+    presentationCadence:  f64     // Verified from the opened MP4 index before publishing the reader.
 
     // Opening retains bounded metadata while progressive indexes and payloads stay in the file.
     video:               Reader
@@ -1033,11 +1034,17 @@ private impl Panel
         }
 
         data.add(.AspectRatio, videoAspectRatio(.video.displayWidth(), .video.displayHeight()))
-        let rate = .video.frameRate()
-        data.add(.FrameRate, Format.toString("% fps", rate.framesPerSecond()))
+        let rate    = .video.frameRate()
+        let average = videoRateIsAverage(ref .video)
+        data.add(average ? .AverageFrameRate : .FrameRate, Format.toString(average ? "%{f3} fps" : "% fps", rate.framesPerSecond()))
         if rate.denominator() > 1
         {
-            data.add(.ExactFrameRate, Format.toString("%/%", rate.numerator(), rate.denominator()))
+            data.add(.FrameRateRatio, Format.toString("%/%", rate.numerator(), rate.denominator()))
+        }
+
+        if .presentationCadence > 0
+        {
+            data.add(.Cadence, Format.toString("%{f3} fps", .presentationCadence))
         }
 
         if frames
@@ -1648,7 +1655,8 @@ private func openViewerReader(view: *Panel)->bool
         return false
     }
 
-    view.pendingVideo = #move video
+    view.presentationCadence = distinctPresentationCadence(ref video)
+    view.pendingVideo        = #move video
     Atomic.exchange(ref view.openState, OpenSucceeded)
     return true
 }

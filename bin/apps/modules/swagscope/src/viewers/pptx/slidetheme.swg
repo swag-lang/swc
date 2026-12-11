@@ -93,8 +93,9 @@ impl SlideTheme
         return (channel * value + 50_000) / 100_000
     }
 
-    // Resolves one DrawingML color element, including its ordered luminance transforms.
-    mtd const transformedColor(source: string)->String
+    // Resolves one DrawingML color element, including its ordered transforms.
+    // Table fills apply tint and shade in linear RGB, with 100% retaining the source color.
+    mtd const transformedColor(source: string, linearTintShade = false)->String
     {
         var scan    = Package.Scanner.create(source)
         var token: Package.Token
@@ -148,9 +149,17 @@ impl SlideTheme
 
                 let number      = catch StrConv.toU32(Format.toString("0x%", color)) orelse 0
                 let sourceColor = Color.fromArgb(0xFF000000 | number)
-                let hsl         = sourceColor.toHsl()
                 let value       = cast(f32, amount) / 100_000
-                let light       = token.isElement("tint") ? hsl.l + (1 - hsl.l) * value : hsl.l * value
+                if linearTintShade
+                {
+                    let endpoint = token.isElement("tint") ? 1.0_f32 : 0.0_f32
+                    let adjusted = Color.fromLinear(Math.Vector4.lerp({endpoint, endpoint, endpoint, 1}, sourceColor.toLinear(), value))
+                    color = Format.toString("%{X02}%{X02}%{X02}", adjusted.r, adjusted.g, adjusted.b)
+                    continue
+                }
+
+                let hsl   = sourceColor.toHsl()
+                let light = token.isElement("tint") ? hsl.l + (1 - hsl.l) * value : hsl.l * value
                 var adjusted: Color
                 if hsl.s == 0
                 {

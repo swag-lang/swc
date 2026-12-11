@@ -317,11 +317,14 @@ impl Explorer
             .ruleInset   = ExplorerGrid.CellInset
             .itemPadding = ExplorerGrid.ArchiveCellInset
             .updateFlags(remove: .Separators)
-            let text = appStrings()
+            let text    = appStrings()
+            let archive = Viewers.Archive.texts()
             .addColumn(text.explore_Name)
-            .addColumn(text.explore_Compression, align: .Right).isClickable = false
-            .addColumn(text.explore_Size, align: .Right)
+            .addColumn(archive.ui_ColPackedBytes, align: .Right).isClickable = false
+            .addColumn(archive.ui_ColRawBytes, align: .Right)
             .addColumn(text.explore_Modified, align: .Right)
+            .addColumn(archive.ui_ColMethod).isClickable   = false
+            .addColumn(archive.ui_Permissions).isClickable = false
             .sigColumnClicked += func|result|(_, column)
             {
                 result.sortBy(column, result.sortColumn == column and not result.descending)
@@ -1232,10 +1235,13 @@ impl Explorer
             .list.header.itemAt(cast(u32, position)).name = explorerColumnTitle(ExplorerColumnValues[column])
         }
 
+        let archive = Viewers.Archive.texts()
         .archiveHeader.itemAt(0).name = text.explore_Name
-        .archiveHeader.itemAt(1).name = text.explore_Compression
-        .archiveHeader.itemAt(2).name = text.explore_Size
+        .archiveHeader.itemAt(1).name = archive.ui_ColPackedBytes
+        .archiveHeader.itemAt(2).name = archive.ui_ColRawBytes
         .archiveHeader.itemAt(3).name = text.explore_Modified
+        .archiveHeader.itemAt(4).name = archive.ui_ColMethod
+        .archiveHeader.itemAt(5).name = archive.ui_Permissions
         .archiveHeader.invalidate()
         .refreshQuietMenus()
     }
@@ -3562,16 +3568,21 @@ impl ExplorerGrid
     mtd fitArchiveColumns()
     {
         let header = .explorer.archiveHeader
-        let room   = Math.max(.cell.x - 3 * .themeMetrics().header_Separator, 0)
+        let room   = Math.max(.cell.x - cast(f32, header.items.count - 1) * .themeMetrics().header_Separator, 0)
 
-        // Give a narrow cell the complete name and size first, then the date and compression.
-        let size  = room >= 176 ? Math.clamp(Math.floor(room * 0.18), 80.0, 96.0) : 0
-        let date  = room >= 320 ? Math.clamp(Math.floor(room * 0.24), 112.0, 136.0) : 0
-        let ratio = room >= 480 ? Math.min(124.0, Math.floor(room * 0.23)) : 0
-        header.setItemWidth(0, room - ratio - size - date)
-        header.setItemWidth(1, ratio)
-        header.setItemWidth(2, size)
+        // Keep the name and unpacked length first as the listing narrows. Information exposes
+        // the member's complete metadata at any width.
+        let raw         = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let date        = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed      = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method      = room >= 712 ? 108.0 : 0
+        let permissions = room >= 832 ? 114.0 : 0
+        header.setItemWidth(0, room - packed - raw - date - method - permissions)
+        header.setItemWidth(1, packed)
+        header.setItemWidth(2, raw)
         header.setItemWidth(3, date)
+        header.setItemWidth(4, method)
+        header.setItemWidth(5, permissions)
     }
 
     // Lays one album out: its cover at the left, then at its right its title over its tracks, one
@@ -4110,25 +4121,48 @@ impl ExplorerGrid
         return StrConv.toDisplaySize(entry.size)
     }
 
-    // Paints the entries `first` until `end` as rows: the glyph, the name, a thin Arc bar of how
-    // much the member packed, the size and the date in mono, a folder its count instead.
+    mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
+    {
+        let header = .explorer.archiveHeader
+        let width  = header.itemWidthAt(column)
+        let room   = width - 2 * ArchiveCellInset
+        if room <= 0 or not text.count
+        {
+            return
+        }
+
+        let scale = .deviceScale()
+        let x     = header.itemPositionAt(column)
+        var caption = text
+        var shortened: String
+        var textWidth = Painter.measureStringSnapped(text, font, deviceScale: scale)
+        if textWidth > room
+        {
+            shortened = Painter.elideString(text, font, room, scale)
+            caption   = shortened.toString()
+            textWidth = Painter.measureStringSnapped(caption, font, deviceScale: scale)
+        }
+
+        let left = right ? x + width - ArchiveCellInset - textWidth : x + ArchiveCellInset
+        painter.pushClippingRect({x, rect.y, width, rect.height})
+        painter.drawString(left, font.opticalLineTop(rect.vertCenter()), caption, font, ink)
+        painter.popClippingRect()
+    }
+
+    // Paints recorded archive readings beside the same member's name and savings bar.
     mtd paintRows(painter: *Painter, first, end: u64)
     {
-        let explorer   = .explorer
-        let header     = explorer.archiveHeader
-        let colors     = .themeColors()
-        let metrics    = .themeMetrics()
-        let body       = .theme().createDefaultFont(14)
-        let mono       = .theme().createDefaultFontFs(11)
-        let nameRight  = header.itemPositionAt(0) + header.itemWidthAt(0)
-        let ratioX     = header.itemPositionAt(1)
-        let ratioRoom  = Math.max(header.itemWidthAt(1) - 2 * ArchiveCellInset, 0)
-        let ratioWidth = Math.min(RatioWidth, ratioRoom)
-        let ratioRight = ratioX + header.itemWidthAt(1) - ArchiveCellInset
-        let sizeX      = header.itemPositionAt(2)
-        let dateX      = header.itemPositionAt(3)
-        let sizeWidth  = header.itemWidthAt(2)
-        let dateWidth  = header.itemWidthAt(3)
+        let explorer    = .explorer
+        let header      = explorer.archiveHeader
+        let colors      = .themeColors()
+        let metrics     = .themeMetrics()
+        let body        = .theme().createDefaultFont(14)
+        let mono        = .theme().createDefaultFontFs(11)
+        let nameRight   = header.itemPositionAt(0) + header.itemWidthAt(0)
+        let ratioX      = header.itemPositionAt(1) + ArchiveCellInset
+        let packedWidth = header.itemWidthAt(1)
+        let showMethod  = header.itemWidthAt(4) > 0
+        let showMode    = header.itemWidthAt(5) > 0
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -4154,47 +4188,55 @@ impl ExplorerGrid
             painter.drawString(nameX, body.opticalLineTop(centerY), entry.name, body, colors.text)
             painter.popClippingRect()
 
-            // The date as briefly as a list reads it: the time today, the day this year, the date before.
-            let date      = entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : String.from("")
-            let lineY     = mono.opticalLineTop(centerY)
-            let dateRight = dateX + dateWidth - ArchiveCellInset
-            painter.pushClippingRect({dateX, rect.y, dateWidth, rect.height})
-            painter.drawString(dateRight - Painter.measureStringSnapped(date, mono, deviceScale: .deviceScale()), lineY, date, mono, colors.faintText)
-            painter.popClippingRect()
+            let date = entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : String{}
+            .paintArchiveReading(painter, rect, 3, date, mono, colors.faintText, right: true)
 
-            var size: String
             if entry.directory
             {
-                let children = explorer.listing.isArchive ? explorer.listing.children(entry.path).count : 0
-                size = children == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, children)
+                let children = explorer.listing.children(entry.path).count
+                let count    = children == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, children)
+                .paintArchiveReading(painter, rect, 2, count, mono, colors.faintText, right: true)
             }
             else
             {
-                size = StrConv.toDisplaySize(entry.size)
-                if ratioWidth >= 3 and entry.archiveIndex < explorer.listing.archive.entries.count
-                {
-                    let member = ref explorer.listing.archive.entries[entry.archiveIndex]
+                .paintArchiveReading(painter, rect, 2, Format.toString("%", entry.size), mono, colors.faintText, right: true)
+            }
 
-                    // The bar measures what packing saved: a stored member keeps an empty track, so a
-                    // full bar never reads as a member that did not pack at all.
-                    if member.uncompressedSize
+            let member: maybe *const Viewers.Archive.ZipEntry = entry.archiveIndex < explorer.listing.archive.entries.count ?
+                                                                ref explorer.listing.archive.entries[entry.archiveIndex] : null
+            if showMethod
+            {
+                let method = member ? Viewers.Archive.memberCompression(member, compact: true) : String.from("—")
+                .paintArchiveReading(painter, rect, 4, method, mono, colors.faintText)
+            }
+
+            if showMode
+            {
+                let permissions = member ? Viewers.Archive.memberPermissions(member) : String{}
+                .paintArchiveReading(painter, rect, 5, permissions.count ? permissions.toString() : "—", mono, colors.faintText)
+            }
+
+            if not entry.directory and member and packedWidth > 0
+            {
+                let packedKnown = Viewers.Archive.memberHasPackedSize(member)
+                let packed      = packedKnown ? Format.toString("%", member.compressedSize) : String.from("—")
+                .paintArchiveReading(painter, rect, 1, packed, mono, colors.faintText, right: true)
+
+                // A stored member keeps an empty track. A whole-stream TAR.GZ has no member ratio.
+                let textWidth  = Painter.measureStringSnapped(packed, mono, deviceScale: .deviceScale())
+                let ratioWidth = Math.min(RatioWidth, packedWidth - 2 * ArchiveCellInset - textWidth - 8)
+                if packedKnown and member.uncompressedSize and ratioWidth >= 3
+                {
+                    let saved = 1 - Math.clamp(cast(f32, member.compressedSize) / cast(f32, member.uncompressedSize), 0, 1)
+                    let track = Math.Rectangle{ratioX, Math.round(centerY - 1.5), ratioWidth, 3}
+                    let fill  = Math.round(ratioWidth * saved)
+                    painter.fillRoundRect(track, 1.5, 1.5, colors.raised)
+                    if fill >= 1
                     {
-                        let saved = 1 - Math.clamp(cast(f32, member.compressedSize) / cast(f32, member.uncompressedSize), 0, 1)
-                        let track = Math.Rectangle{ratioRight - ratioWidth, Math.round(centerY - 1.5), ratioWidth, 3}
-                        let fill  = Math.round(ratioWidth * saved)
-                        painter.fillRoundRect(track, 1.5, 1.5, colors.raised)
-                        if fill >= 1
-                        {
-                            painter.fillRoundRect(Math.Rectangle{track.x, track.y, Math.max(fill, 3), 3}, 1.5, 1.5, colors.arc)
-                        }
+                        painter.fillRoundRect(Math.Rectangle{track.x, track.y, Math.max(fill, 3), 3}, 1.5, 1.5, colors.arc)
                     }
                 }
             }
-
-            let sizeRight = sizeX + sizeWidth - ArchiveCellInset
-            painter.pushClippingRect({sizeX, rect.y, sizeWidth, rect.height})
-            painter.drawString(sizeRight - Painter.measureStringSnapped(size, mono, deviceScale: .deviceScale()), lineY, size, mono, colors.faintText)
-            painter.popClippingRect()
         }
     }
 

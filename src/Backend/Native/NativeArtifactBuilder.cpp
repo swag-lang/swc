@@ -1036,7 +1036,9 @@ Result NativeArtifactBuilder::partitionIncrementalFunctionObjects() const
     for (NativeFunctionInfo& info : builder_->functionInfos)
     {
         const NativeFunctionCacheRecord* record = info.symbol ? builder_->functionCacheRecord(*info.symbol) : nullptr;
-        if (!record || info.cacheHit)
+        // Optimization can introduce relocations after the input fingerprint was made.
+        // A per-function object does not own the other sections those relocations need.
+        if (!record || info.cacheHit || !info.machineCode || !info.machineCode->codeRelocations.empty())
             continue;
 
         NativeObjDescription description;

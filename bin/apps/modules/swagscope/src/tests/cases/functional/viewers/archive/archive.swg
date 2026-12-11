@@ -149,6 +149,88 @@ func buildZipLinkFixture()->Array!{u8}
     Swag.require((expect File.readAllText(window.currentFile)) == "Ordinary archive content.\n")
 }
 
+// The archive listing and its information sheet use saved member facts before preview or extraction.
+#test
+{
+    var entries: [4] ZipFixtureEntry
+    entries[0].name       = ".ci.sh"
+    entries[0].method     = 8
+    entries[0].creator    = 3
+    entries[0].attributes = 0x81ED0000
+    for 25
+    {
+        entries[0].plain.add("printf 'archive metadata fixture'\n")
+    }
+
+    var deflater: Compress.Deflate
+    deflater.init(.BestSpeed, flags: .Zero)
+    expect deflater.compress(ref entries[0].packed, entries[0].plain.toSlice())
+    entries[1].name       = "README.md"
+    entries[1].creator    = 3
+    entries[1].attributes = 0xA1FF0000
+    entries[1].plain.add(".ci.sh")
+    entries[1].packed = entries[1].plain
+    entries[2].name       = "empty/"
+    entries[2].creator    = 3
+    entries[2].attributes = 0x41ED0010
+    entries[3].name       = "implicit/data.bin"
+    entries[3].attributes = 0x81ED0000 // MS-DOS creator does not publish POSIX mode bits.
+    let path = Testing.tempFilePath("scope-archive-metadata-", ".zip")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+
+    let archive = expect Archive.Zip.load(path)
+    let program = unwrap archive.tryFindEntry(".ci.sh")
+    Swag.require(program.uncompressedSize == entries[0].plain.count and program.compressedSize == entries[0].packed.count)
+    Swag.require(Archive.memberHasPackedSize(program) and Archive.memberCompression(program, compact: true) == appStrings().explore_Deflated)
+    Swag.require(Archive.memberPermissions(program) == "-rwxr-xr-x")
+    let link = unwrap archive.tryFindEntry("README.md")
+    Swag.require(Archive.memberPermissions(link) == "lrwxrwxrwx" and Archive.memberCompression(link, compact: true) == Archive.texts().ui_StoredShort)
+    Swag.require(Archive.memberPermissions(unwrap archive.tryFindEntry("empty")) == "drwxr-xr-x")
+    Swag.require(Archive.memberPermissions(unwrap archive.tryFindEntry("implicit/data.bin")).isEmpty())
+
+    var host: Testing.HeadlessHost
+    host.setup(1250, 750)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Details)
+    window.applyLayout()
+    discard host.render(window)
+    let header = explorer.archiveHeader
+    let strings = Archive.texts()
+    Swag.require(header.itemAt(1).name.text == strings.ui_ColPackedBytes and header.itemAt(2).name.text == strings.ui_ColRawBytes)
+    Swag.require(header.itemWidthAt(4) > 0 and header.itemWidthAt(5) > 0)
+    Swag.require(header.itemAt(4).name.text == strings.ui_ColMethod and header.itemAt(5).name.text == strings.ui_Permissions)
+
+    for ref entry, index in explorer.entries
+    {
+        if entry.name == ".ci.sh"
+        {
+            explorer.selected = index
+        }
+        else if entry.name == "empty"
+        {
+            Swag.require(entry.archiveIndex < explorer.listing.archive.entries.count)
+        }
+        else if entry.name == "implicit"
+        {
+            Swag.require(entry.archiveIndex == Swag.U64.Max)
+        }
+    }
+
+    Swag.require(explorer.selected < explorer.entries.count and explorer.entries[explorer.selected].name == ".ci.sh")
+    explorer.showInformation()
+    completeInformation(ref host, window)
+    let sheet = window.infoSheet.text()
+    Swag.require(Utf8.contains(sheet, "-rwxr-xr-x") and Utf8.contains(sheet, appStrings().explore_Deflated))
+    Swag.require(Utf8.contains(sheet, Format.toString(strings.ui_ByteCount, program.compressedSize).toString()))
+    Swag.require(Utf8.contains(sheet, Format.toString(strings.ui_ByteCount, program.uncompressedSize).toString()))
+    Swag.require(explorer.temporaryFiles.isEmpty() and window.currentFile.isEmpty())
+}
+
 // Archive hierarchy sorting keeps folders ahead of files at the root and inside each folder,
 // including explicit empty directories that have no child row to identify them.
 #test
@@ -401,6 +483,7 @@ func buildZipLinkFixture()->Array!{u8}
     Swag.require(archive.tryFindEntry("data/observations.csv") != null)
     let entry = archive.tryFindEntry("notes/README.txt")
     Swag.require(entry != null and entry.isTar and not entry.isDirectory)
+    Swag.require(Archive.memberPermissions(entry) == "-rw-r--r--" and Archive.memberHasPackedSize(entry))
     let output = Gui.Testing.tempFilePath("scope-tar-entry-", ".txt")
     defer discard catch File.delete(output)
     expect Archive.Zip.extractEntry(archiveFile, entry, output)
@@ -455,6 +538,7 @@ func buildZipLinkFixture()->Array!{u8}
     Swag.require(archive.entries.count == 3 and archive.entries[0].isGzip and archive.entries[0].isTar)
     let entry = ref archive.entries[1]
     Swag.require(entry.path == "notes/README.txt" and entry.isGzip and entry.isTar)
+    Swag.require(Archive.memberPermissions(entry) == "-rw-r--r--" and not Archive.memberHasPackedSize(entry))
     let output = Gui.Testing.tempFilePath("scope-targz-entry-", ".txt")
     defer discard catch File.delete(output)
     expect Archive.Zip.extractEntry(archiveFile, entry, output)

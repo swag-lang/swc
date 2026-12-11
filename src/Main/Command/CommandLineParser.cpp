@@ -1118,6 +1118,20 @@ Result CommandLineParser::checkCommandLine(TaskContext& ctx) const
         }
     }
 
+    for (const Utf8& request : cmdLine_->optimizerRemarks)
+    {
+        const std::string_view value = request.view();
+        const size_t           colon = value.find(':');
+        if (value.empty() || colon == 0 || (colon != std::string_view::npos && (colon + 1 == value.size() || value.find(':', colon + 1) != std::string_view::npos)))
+        {
+            Diagnostic diag = Diagnostic::get(DiagnosticId::cmd_err_optimizer_remarks_value);
+            diag.addArgument(Diagnostic::ARG_ARG, "--optimizer-remarks");
+            diag.addArgument(Diagnostic::ARG_VALUE, request);
+            diag.report(ctx);
+            return Result::Error;
+        }
+    }
+
     if (!cmdLine_->verboseVerifyFilter.empty())
         cmdLine_->verboseVerify = true;
 

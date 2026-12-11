@@ -419,6 +419,49 @@ std::string_view Symbol::name(const TaskContext& ctx) const
     return id.name;
 }
 
+namespace
+{
+    // Each '*' consumes the smallest run that lets the rest of the name match.
+    bool matchesNamePattern(std::string_view pattern, std::string_view name)
+    {
+        size_t patternIndex = 0;
+        size_t nameIndex    = 0;
+        size_t star         = std::string_view::npos;
+        size_t starEnd      = 0;
+        while (nameIndex < name.size())
+        {
+            if (patternIndex < pattern.size() && pattern[patternIndex] == '*')
+            {
+                star    = patternIndex++;
+                starEnd = nameIndex;
+            }
+            else if (patternIndex < pattern.size() && pattern[patternIndex] == name[nameIndex])
+            {
+                ++patternIndex;
+                ++nameIndex;
+            }
+            else if (star != std::string_view::npos)
+            {
+                patternIndex = star + 1;
+                nameIndex    = ++starEnd;
+            }
+            else
+                return false;
+        }
+        return std::ranges::all_of(pattern.substr(patternIndex), [](char c) { return c == '*'; });
+    }
+}
+
+bool Symbol::matchesScopedNamePattern(const std::string_view pattern, const std::string_view name)
+{
+    if (matchesNamePattern(pattern, name))
+        return true;
+    for (size_t dot = name.find('.'); dot != std::string_view::npos; dot = name.find('.', dot + 1))
+        if (matchesNamePattern(pattern, name.substr(dot + 1)))
+            return true;
+    return false;
+}
+
 Utf8 Symbol::getFullScopedName(const TaskContext& ctx) const
 {
     Utf8 result;

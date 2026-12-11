@@ -3,20 +3,61 @@
 
 using Core, Gui
 
-private func memberCompression(member: *const ZipEntry)->String
+// A TAR.GZ compresses the TAR stream as a whole; the listed lengths are TAR member bytes.
+func memberHasPackedSize(member: *const ZipEntry)->bool => not (member.isTar and member.isGzip)
+
+func memberCompression(member: *const ZipEntry, compact = false)->String
 {
     if member.isGzip
     {
-        return String.from(member.isTar ? texts().ui_GzipContainer : "GZIP")
+        return String.from(member.isTar and not compact ? texts().ui_GzipContainer : "GZIP")
     }
 
     let strings = appStrings()
     switch member.method
     {
-    case 0:  return String.from(strings.explore_Stored)
+    case 0:  return String.from(compact ? texts().ui_StoredShort : strings.explore_Stored)
     case 8:  return String.from(strings.explore_Deflated)
     default: return Format.toString(texts().ui_ZipMethod, member.method)
     }
+}
+
+// Formats exactly the recorded mode. A missing mode has no permission string.
+func memberPermissions(member: *const ZipEntry)->String
+{
+    var result: #returntype
+    if not member.unixModeKnown
+    {
+        return result
+    }
+
+    let mode = member.unixMode
+    let kind = mode & 0xF000_u16
+    switch kind
+    {
+    case 0x1000: result += 'p'
+    case 0x2000: result += 'c'
+    case 0x6000: result += 'b'
+    case 0xC000: result += 's'
+    default:     result += member.isSymbolicLink ? 'l' : (member.isDirectory ? 'd' : '-')
+    }
+
+    const Rights = "rwxrwxrwx"
+    for index in Rights.count
+    {
+        let allowed = (mode & (0x0100_u16 >> index)) != 0
+        var letter  = allowed ? Rights[index] : '-'_u8
+        switch index
+        {
+        case 2 where mode & 0x0800_u16: letter = allowed ? 's'_u8 : 'S'_u8
+        case 5 where mode & 0x0400_u16: letter = allowed ? 's'_u8 : 'S'_u8
+        case 8 where mode & 0x0200_u16: letter = allowed ? 't'_u8 : 'T'_u8
+        }
+
+        result += letter
+    }
+
+    return result
 }
 
 private func memberByteCount(bytes: u64)->String
@@ -50,12 +91,11 @@ func describeMember(sheet: *InfoSheet, member: *const ZipEntry, range: MemberRan
 
     sheet.addReading(strings.explore_Compression, memberCompression(member), mono: false)
 
-    if not (member.isTar and member.isGzip)
-    {
-        sheet.addReading(strings.explore_Compressed, memberByteCount(member.compressedSize))
-    }
-
+    let packed = memberHasPackedSize(member) ? memberByteCount(member.compressedSize) : String.from(archiveStrings.ui_NotRecorded)
+    sheet.addReading(strings.explore_Compressed, packed)
     sheet.addReading(archiveStrings.ui_Unpacked, memberByteCount(member.uncompressedSize))
+    let permissions = memberPermissions(member)
+    sheet.addReading(archiveStrings.ui_Permissions, permissions.count ? permissions.toString() : archiveStrings.ui_NotRecorded)
     if range.known
     {
         sheet.addReading(archiveStrings.ui_SourceRange, Format.toString("[%, %)", range.offset, range.offset + range.length))

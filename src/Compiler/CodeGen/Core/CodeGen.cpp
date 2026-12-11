@@ -52,28 +52,6 @@ CodeGenNodePayload CodeGen::conditionBindingPayload(TypeRef& outTypeRef, AstNode
     return payload(nodeRef);
 }
 
-namespace
-{
-    // A '*' matches any run of characters; everything else matches itself.
-    bool printMicroPatternMatches(std::string_view pattern, std::string_view name)
-    {
-        const size_t star = pattern.find('*');
-        if (star == std::string_view::npos)
-            return pattern == name;
-        if (!name.starts_with(pattern.substr(0, star)))
-            return false;
-
-        const std::string_view rest = pattern.substr(star + 1);
-        for (size_t start = star; start <= name.size(); ++start)
-        {
-            if (printMicroPatternMatches(rest, name.substr(start)))
-                return true;
-        }
-
-        return false;
-    }
-}
-
 // '--print-micro' selects a function by its scoped name or by a trailing part of it, so
 // 'Lib.Codec.decode', 'Codec.decode' and 'decode' all name the same function.
 void CodeGen::appendCommandLinePrintMicroStages(std::vector<Utf8>& stages, std::span<const Utf8> requests, std::string_view scopedName)
@@ -84,11 +62,7 @@ void CodeGen::appendCommandLinePrintMicroStages(std::vector<Utf8>& stages, std::
         const size_t           colon   = value.find(':');
         const std::string_view pattern = value.substr(0, colon);
 
-        bool matches = printMicroPatternMatches(pattern, scopedName);
-        for (size_t dot = scopedName.find('.'); !matches && dot != std::string_view::npos; dot = scopedName.find('.', dot + 1))
-            matches = printMicroPatternMatches(pattern, scopedName.substr(dot + 1));
-
-        if (matches)
+        if (Symbol::matchesScopedNamePattern(pattern, scopedName))
             stages.emplace_back(colon == std::string_view::npos ? std::string_view{"pre-emit"} : value.substr(colon + 1));
     }
 }

@@ -148,7 +148,7 @@ impl Renderer
 
     // Settings of the default studio environment: its light is smooth, so a small cube and few
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
-    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 512, sheenSize: 64, sheenSamples: 64}
+    internal const StudioOptions = EnvironmentOptions{cubeSize: 128, specularSize: 128, specularLowestSize: 4, specularSamples: 128, sheenSize: 64, sheenSamples: 64}
 
     // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail

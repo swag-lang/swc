@@ -133,8 +133,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
-  Some operations still live in compact menus, context menus, or raw key handlers with separate
-  applicability checks. Disabled actions do not consistently say why they are unavailable.
+  First and last destinations in presentations, drawings and comic books share availability with
+  their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
+  rebinding. Remaining compact-menu and pointer actions still need common applicability.
 - Next: connect the remaining operations and their applicability to the named viewer actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.

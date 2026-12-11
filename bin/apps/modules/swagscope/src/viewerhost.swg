@@ -34,6 +34,7 @@ struct ViewerSession
     localInformation:    maybe Viewer.DescribeInformation
     details:             String
     failureReason:       String
+    failureDiagnostic:   Viewer.FailureDiagnostic
 }
 
 impl ViewerSession
@@ -91,17 +92,19 @@ impl ViewerSession
         return true
     }
 
-    // Turns a session that failed into the standard error surface in `parent`, keeping only its reason.
+    // Turns a session that failed into the standard error surface in `parent` and keeps its failure.
     //
     // The windows the plugin had already created are destroyed first, so nothing it half-built
     // stays behind the explanation.
     mtd replaceWithFailure(parent: *Wnd)
     {
-        var reason = #move .failureReason
+        var reason     = #move .failureReason
+        var diagnostic = #move .failureDiagnostic
         .destroyWindows()
-        deref me       = {}
-        .failureReason = #move reason
-        .view          = ViewerErrorView.create(parent, .failureReason)
+        deref me           = {}
+        .failureReason     = #move reason
+        .failureDiagnostic = #move diagnostic
+        .view              = ViewerErrorView.create(parent, .failureReason)
     }
 
     // Destroys every window the host created for this session, the document view last.

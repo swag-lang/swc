@@ -48,6 +48,11 @@ func viewerWindowFor(view: *Wnd)->*ViewerWindow => unwrap maybeViewerWindowFor(v
 // Replaces a viewer that failed after creation with the standard error surface.
 func reportViewerFailure(view: *Wnd, reason: string) { viewerWindowFor(view).replaceFailedViewer(view, reason) }
 
+private func reportViewerFailureDiagnostic(view: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    viewerWindowFor(view).replaceFailedViewer(view, diagnostic.text(), diagnostic)
+}
+
 // The main window of Swag Scope: the document and nothing else on screen.
 //
 // Everything the window can do is an entry of its lens, which `Ctrl Space` opens; what
@@ -424,6 +429,7 @@ func viewerHostServices()->Viewer.HostServices
     with var result: #returntype
     {
         .reportFailure            = ref reportViewerFailure
+        .reportFailureDiagnostic  = ref reportViewerFailureDiagnostic
         .reportDetails            = ref reportViewerDetails
         .reportInformationChanged = ref reportViewerInformationChanged
         .reportChromeChanged      = ref reportViewerChromeChanged

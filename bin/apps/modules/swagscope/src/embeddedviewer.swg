@@ -50,6 +50,11 @@ private func reportEmbeddedFailure(view: *Wnd, reason: string)
     embeddedViewerFor(view).replaceFailure(view, reason)
 }
 
+private func reportEmbeddedFailureDiagnostic(view: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    embeddedViewerFor(view).replaceFailure(view, diagnostic.text(), diagnostic)
+}
+
 private func reportEmbeddedDetails(view: *Wnd, details: string)
 {
     for ref instance in embeddedViewerFor(view).instances where instance.view == view
@@ -110,6 +115,7 @@ private func embeddedHostServices()->Viewer.HostServices
     with var result: #returntype
     {
         .reportFailure            = ref reportEmbeddedFailure
+        .reportFailureDiagnostic  = ref reportEmbeddedFailureDiagnostic
         .reportDetails            = ref reportEmbeddedDetails
         .reportInformationChanged = ref reportEmbeddedInformationChanged
         .reportChromeChanged      = ref reportEmbeddedChromeChanged
@@ -409,20 +415,22 @@ private impl EmbeddedViewer
 
     // Replaces the instance showing `view` with an error view stating `reason`, showing it at once
     // when it is the active instance. Does nothing while `view` cannot retire yet.
-    mtd replaceFailure(view: *Wnd, reason: string)
+    mtd replaceFailure(view: *Wnd, reason: string, diagnostic: maybe *const Viewer.FailureDiagnostic = null)
     {
         for ref instance, index in .instances where instance.view == view
         {
+            var owned: Viewer.FailureDiagnostic = diagnostic ? deref diagnostic : {}
             if not instance.retireView()
             {
                 return
             }
 
             instance.destroyWindows()
-            deref instance          = {}
-            instance.failureReason  = reason
-            instance.view           = ViewerErrorView.create(.document, reason)
-            instance.view.dockStyle = .Center
+            deref instance             = {}
+            instance.failureReason     = reason
+            instance.failureDiagnostic = #move owned
+            instance.view              = ViewerErrorView.create(.document, reason)
+            instance.view.dockStyle    = .Center
             if index == .activeIndex
             {
                 .showInstance(cast(u32, index))

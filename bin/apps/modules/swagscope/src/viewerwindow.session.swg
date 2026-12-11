@@ -740,7 +740,7 @@ impl ViewerWindow
     }
 
     // Replaces a viewer that stopped after creation with the application's standard error surface.
-    mtd replaceFailedViewer(view: *Wnd, reason: string)
+    mtd replaceFailedViewer(view: *Wnd, reason: string, diagnostic: maybe *const Viewer.FailureDiagnostic = null)
     {
         var message = String.from(reason)
         if message.isEmpty()
@@ -750,6 +750,7 @@ impl ViewerWindow
 
         for ref instance, index in .instances where instance.view == view
         {
+            var owned: Viewer.FailureDiagnostic = diagnostic ? deref diagnostic : {}
             if not instance.retireView()
             {
                 return
@@ -760,8 +761,9 @@ impl ViewerWindow
 
             let errorView = ViewerErrorView.create(.documentPanel, message)
             errorView.dockStyle    = .Center
-            instance.view          = errorView
-            instance.failureReason = #move message
+            instance.view              = errorView
+            instance.failureReason     = #move message
+            instance.failureDiagnostic = #move owned
             errorView.offer(me, cast(u32, index))
 
             if index != .activeChoiceIndex

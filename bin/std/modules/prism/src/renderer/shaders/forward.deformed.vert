@@ -5,32 +5,29 @@
 //
 // Deformation data lives in two arrays of four-float elements, read by element index: the
 // frame's deformation (every instance's joint matrices, three elements each, then its morph
-// weights, four per element) and the primitive's morph offsets. Under OpenGL 3.3 both are
-// RGBA32F textures of DeformationRow texels per row; a backend with storage buffers binds the
-// same layout as buffers.
+// weights, four per element) and the primitive's morph offsets. Both are storage buffers of the
+// bindless buffer table, named by the entries in `deformBuffers`.
 
 BLOCK(2, 1) uniform Deform
 {
     ivec4 deformRange;     // First joint element, joint count, first weight element, morph target count.
     ivec4 morphLayout;     // Vertex count, elements per vertex and target, then the element of the normal and of the tangent offsets, -1 when absent; position offsets come first when present.
+    uvec4 deformBuffers;   // Buffer table entries of the frame's joint matrices and morph weights, then of the position, normal and tangent offsets, per target, then vertex.
 };
 
-SAMPLER(0, 7) uniform sampler2D deformation;      // The frame's joint matrices and morph weights.
-SAMPLER(2, 2) uniform sampler2D morphOffsets;     // Position, normal and tangent offsets, per target, then vertex.
+PRISM_BUFFER(DeformationElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(prismDeformationBuffers);
 
 layout(location = 8) in vec4 inJoints;
 layout(location = 9) in vec4 inWeights;
 
-const int DeformationRow = 1024;
-
-vec4 deformationElement(sampler2D source, int index)
+vec4 deformationElement(uint source, int index)
 {
-    return texelFetch(source, ivec2(index % DeformationRow, index / DeformationRow), 0);
+    return prismBuffer(prismDeformationBuffers, source).elements[index];
 }
 
 float morphWeight(int target)
 {
-    vec4 weights = deformationElement(deformation, deformRange.z + target / 4);
+    vec4 weights = deformationElement(deformBuffers.x, deformRange.z + target / 4);
     int lane     = target % 4;
     return lane == 0 ? weights.x : lane == 1 ? weights.y : lane == 2 ? weights.z : weights.w;
 }
@@ -48,20 +45,20 @@ void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
             continue;
         }
 
-        int first = (target * morphLayout.x + gl_VertexID) * stride;
+        int first = (target * morphLayout.x + gl_VertexIndex) * stride;
         if (hasPosition)
         {
-            position += weight * deformationElement(morphOffsets, first).xyz;
+            position += weight * deformationElement(deformBuffers.y, first).xyz;
         }
 
         if (morphLayout.z >= 0)
         {
-            normal += weight * deformationElement(morphOffsets, first + morphLayout.z).xyz;
+            normal += weight * deformationElement(deformBuffers.y, first + morphLayout.z).xyz;
         }
 
         if (morphLayout.w >= 0)
         {
-            tangent += weight * deformationElement(morphOffsets, first + morphLayout.w).xyz;
+            tangent += weight * deformationElement(deformBuffers.y, first + morphLayout.w).xyz;
         }
     }
 
@@ -81,9 +78,9 @@ void deformVertex(inout vec3 position, inout vec3 normal, inout vec3 tangent)
             }
 
             int joint = deformRange.x + int(inJoints[influence]) * 3;
-            column0 += weight * deformationElement(deformation, joint);
-            column1 += weight * deformationElement(deformation, joint + 1);
-            column2 += weight * deformationElement(deformation, joint + 2);
+            column0 += weight * deformationElement(deformBuffers.x, joint);
+            column1 += weight * deformationElement(deformBuffers.x, joint + 1);
+            column2 += weight * deformationElement(deformBuffers.x, joint + 2);
         }
 
         mat3 linear = mat3(column0.x, column1.x, column2.x,

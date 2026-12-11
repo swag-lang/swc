@@ -1,5 +1,5 @@
 // Image-based lighting from a Prism.Environment, after the Khronos glTF Sample Viewer
-// (source/shaders/ibl.glsl and pbr.frag). Insert after the #version line of a GLSL 3.30 stage,
+// (source/shaders/ibl.glsl and pbr.frag). Insert after the #version line of a GLSL 4.50 stage,
 // list the `Environment` block and the three samplers in the pipeline, and bind them with
 // Prism.EnvironmentBaker.bind.
 

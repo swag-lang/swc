@@ -164,10 +164,6 @@ impl LightGrid
     // padded to a texel.
     const PushConstantBytes = 16_u32
 
-    // Descriptor slot of the light data, for a pipeline that reads it on a device without
-    // bindless tables.
-    const DescriptorSlots: [1] DescriptorSlot = [{name: "LightData", kind: .Buffer, offset: 0}]
-
     // Name of the shadow atlas sampler [[Prism.LightGrid.glslSource]] declares.
     const SamplerName = "lightShadowAtlas"
 
@@ -186,10 +182,8 @@ impl LightGrid
     //   reaches the point, from the shadow atlas, one without a shadow.
     //
     // Insert it after the prelude of a stage that defines `PRISM_LIGHTS`. It reads the light data
-    // from the storage buffer [[Prism.LightGrid.DescriptorSlots]] names, indexed by the push
-    // constants of [[Prism.LightGrid.bind]], and the atlas through the sampler
-    // [[Prism.LightGrid.SamplerName]]. GLSL 4.50 indexes the bindless buffer table instead; an
-    // OpenGL stage below 4.30 needs `GL_ARB_shader_storage_buffer_object`.
+    // from the bindless buffer table, at the index the push constants of [[Prism.LightGrid.bind]]
+    // carry, and the atlas through the sampler [[Prism.LightGrid.SamplerName]].
     func glslSource()->string => cast(string, LightsSource)
 
     mtd opDrop()
@@ -323,9 +317,8 @@ impl LightGrid
     // Binds the uploaded grid to the following draws: the light data through the push constants,
     // and the shadow atlas to texture unit `atlasUnit` with its comparison sampler.
     //
-    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants,
-    // the slots [[Prism.LightGrid.DescriptorSlots]], and [[Prism.LightGrid.SamplerName]] at unit
-    // `atlasUnit`.
+    // A pipeline that reads them declares [[Prism.LightGrid.PushConstantBytes]] of push constants
+    // and [[Prism.LightGrid.SamplerName]] at unit `atlasUnit`.
     mtd const bind(commands: *CommandList, atlasUnit: u32)
     {
         commands.setPushConstants(LightConstants{lightData: .descriptor.index})

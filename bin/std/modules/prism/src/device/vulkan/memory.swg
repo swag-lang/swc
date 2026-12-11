@@ -1,0 +1,334 @@
+#global internal
+
+using Core, Vulkan
+
+// Size of the blocks the allocator carves resources from; larger resources get their own block.
+const VulkanBlockSize = 64_u64 * 1024 * 1024
+
+// One range of device memory given to a resource.
+//
+// `block` is the index of the block plus one, or zero for a dedicated allocation that owns its
+// memory. `mapped` points at the first byte of the range when the memory is host visible.
+struct VulkanAllocation
+{
+    memory:   VkDeviceMemory
+    offset:   u64
+    size:     u64
+    mapped:   maybe [*] u8
+    block:    u32
+    coherent: bool
+}
+
+// A free range inside a block.
+struct VulkanFreeRange
+{
+    offset: u64
+    size:   u64
+}
+
+// One `VkDeviceMemory` shared by many resources of one memory type.
+//
+// Buffers and images never share a block, so `bufferImageGranularity` never separates two
+// neighbors. Free ranges are kept sorted by offset and merged with their neighbors when released.
+struct VulkanMemoryBlock
+{
+    memory:    VkDeviceMemory
+    size:      u64
+    typeIndex: u32
+    linear:    bool
+    mapped:    maybe [*] u8
+    free:      Array!{VulkanFreeRange}
+}
+
+// Sub-allocates device memory for buffers and images.
+//
+// Every resource takes a range of a 64 MiB block of its memory type, first fit, aligned as the
+// driver requires; a resource of half a block or more gets a dedicated allocation. Host-visible
+// blocks are mapped once for their whole life, so mapping a buffer costs nothing.
+struct VulkanMemory
+{
+    vkd:            *const DeviceTable
+    device:         VkDevice
+    properties:     VkPhysicalDeviceMemoryProperties
+    atomSize:       u64                         // `nonCoherentAtomSize`, the granularity of flushes.
+    deviceAddress:  bool                        // Whether memory is allocated with device addresses.
+    blocks:         Array!{VulkanMemoryBlock}   // Blocks by index; a released block has no memory.
+    allocatedBytes: u64                         // Bytes of every live `VkDeviceMemory`.
+    usedBytes:      u64                         // Bytes handed out to resources.
+}
+
+impl VulkanMemory
+{
+    // Releases every block; resources must be destroyed first.
+    mtd release()
+    {
+        for ref block in .blocks where block.memory != cast(VkDeviceMemory, 0)
+        {
+            .vkd.vkFreeMemory(.device, block.memory, null)
+            block.memory = cast(VkDeviceMemory, 0)
+        }
+
+        .blocks.clear()
+    }
+
+    // Returns the memory type allowed by `typeBits` with every `required` flag, preferring one with
+    // the `preferred` flags too.
+    mtd const findType(typeBits: u32, required, preferred: VkMemoryPropertyFlags)->u32 fail
+    {
+        var fallback = Swag.U32.Max
+        for index in .properties.memoryTypeCount where typeBits & (1_u32 << cast(u32, index))
+        {
+            let flags = .properties.memoryTypes[index].propertyFlags
+            if (flags & required) != required
+            {
+                continue
+            }
+
+            if (flags & preferred) == preferred
+            {
+                return cast(u32, index)
+            }
+
+            if fallback == Swag.U32.Max
+            {
+                fallback = cast(u32, index)
+            }
+        }
+
+        if fallback == Swag.U32.Max
+        {
+            fail Swag.SystemError{"the Vulkan device has no memory type for this resource"}
+        }
+
+        return fallback
+    }
+
+    // Allocates a range for a resource with `requirements`, in memory of `kind`.
+    //
+    // `linear` tells buffers from images, which live in separate blocks.
+    mtd allocate(requirements: VkMemoryRequirements, kind: MemoryKind, linear: bool)->VulkanAllocation fail
+    {
+        var required, preferred: VkMemoryPropertyFlags
+        switch kind
+        {
+        case .Device:
+            preferred = .VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT
+        case .Upload:
+            required  = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            preferred = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT
+        case .Readback:
+            required  = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+            preferred = .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | .VK_MEMORY_PROPERTY_HOST_CACHED_BIT
+        }
+
+        let typeIndex = try .findType(requirements.memoryTypeBits, required, preferred)
+        let flags     = .properties.memoryTypes[typeIndex].propertyFlags
+        let coherent  = (flags & .VK_MEMORY_PROPERTY_HOST_COHERENT_BIT) != 0
+        let alignment = Math.max(requirements.alignment, 1)
+
+        if requirements.size >= VulkanBlockSize / 2
+        {
+            var result = try .allocateMemory(requirements.size, typeIndex)
+            result.coherent = coherent
+            .usedBytes += requirements.size
+            return result
+        }
+
+        for ref block, index in .blocks where block.memory != cast(VkDeviceMemory, 0) and block.typeIndex == typeIndex and block.linear == linear
+        {
+            var allocation: VulkanAllocation
+            if .take(block, cast(u32, index), requirements.size, alignment, ref allocation)
+            {
+                allocation.coherent = coherent
+                return allocation
+            }
+        }
+
+        // No block has room: add one, reusing a released slot.
+        var slot = .blocks.count
+        for block, index in .blocks where block.memory == cast(VkDeviceMemory, 0)
+        {
+            slot = index
+            break
+        }
+
+        if slot == .blocks.count
+        {
+            .blocks.add(VulkanMemoryBlock{})
+        }
+
+        let fresh = try .allocateMemory(VulkanBlockSize, typeIndex)
+        with ref .blocks[slot]
+        {
+            .memory    = fresh.memory
+            .size      = VulkanBlockSize
+            .typeIndex = typeIndex
+            .linear    = linear
+            .mapped    = fresh.mapped
+            .free.clear()
+            .free.add(VulkanFreeRange{0, VulkanBlockSize})
+        }
+
+        var allocation: VulkanAllocation
+        discard .take(ref .blocks[slot], cast(u32, slot), requirements.size, alignment, ref allocation)
+        allocation.coherent = coherent
+        return allocation
+    }
+
+    // Returns a range to its block, or frees a dedicated allocation.
+    mtd free(allocation: VulkanAllocation)
+    {
+        if allocation.memory == cast(VkDeviceMemory, 0)
+        {
+            return
+        }
+
+        .usedBytes -= allocation.size
+        if not allocation.block
+        {
+            .vkd.vkFreeMemory(.device, allocation.memory, null)
+            .allocatedBytes -= allocation.size
+            return
+        }
+
+        let block = ref .blocks[allocation.block - 1]
+        var index = 0_u64
+        while index < block.free.count and block.free[index].offset < allocation.offset
+        {
+            index += 1
+        }
+
+        block.free.insertAt(index, VulkanFreeRange{allocation.offset, allocation.size})
+
+        // Merge with the following range, then with the previous one.
+        if index + 1 < block.free.count and block.free[index].offset + block.free[index].size == block.free[index + 1].offset
+        {
+            block.free[index].size += block.free[index + 1].size
+            block.free.removeAtOrdered(index + 1)
+        }
+
+        if index > 0 and block.free[index - 1].offset + block.free[index - 1].size == block.free[index].offset
+        {
+            block.free[index - 1].size += block.free[index].size
+            block.free.removeAtOrdered(index)
+        }
+
+        // An empty block goes back to the driver, so memory follows the working set.
+        if block.free.count == 1 and block.free[0].size == block.size
+        {
+            .vkd.vkFreeMemory(.device, block.memory, null)
+            .allocatedBytes -= block.size
+            block.memory = cast(VkDeviceMemory, 0)
+            block.mapped = null
+            block.free.clear()
+        }
+    }
+
+    // Makes host writes of a range visible to the device, when the memory is not coherent.
+    mtd const flush(allocation: VulkanAllocation, offset, size: u64) fail
+    {
+        if allocation.coherent
+        {
+            return
+        }
+
+        var range = .atomRange(allocation, offset, size)
+        try check(.vkd.vkFlushMappedMemoryRanges(.device, 1, ref range), "vkFlushMappedMemoryRanges")
+    }
+
+    // Makes device writes of a range visible to the host, when the memory is not coherent.
+    mtd const invalidate(allocation: VulkanAllocation, offset, size: u64) fail
+    {
+        if allocation.coherent
+        {
+            return
+        }
+
+        var range = .atomRange(allocation, offset, size)
+        try check(.vkd.vkInvalidateMappedMemoryRanges(.device, 1, ref range), "vkInvalidateMappedMemoryRanges")
+    }
+}
+
+private impl VulkanMemory
+{
+    // Allocates one `VkDeviceMemory` of `size` bytes, mapped when it is host visible.
+    mtd allocateMemory(size: u64, typeIndex: u32)->VulkanAllocation fail
+    {
+        var flagsInfo = VkMemoryAllocateFlagsInfo{flags: .VK_MEMORY_ALLOCATE_DEVICE_ADDRESS_BIT}
+        with var info: VkMemoryAllocateInfo
+        {
+            .pNext           = me.deviceAddress ? ref flagsInfo : null
+            .allocationSize  = size
+            .memoryTypeIndex = typeIndex
+        }
+
+        var result: VulkanAllocation
+        try check(.vkd.vkAllocateMemory(.device, ref info, null, ref result.memory), "vkAllocateMemory")
+        result.size = size
+        .allocatedBytes += size
+        if .properties.memoryTypes[typeIndex].propertyFlags & .VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT
+        {
+            var mapped: maybe *void
+            try check(.vkd.vkMapMemory(.device, result.memory, 0, VK_WHOLE_SIZE, cast(VkMemoryMapFlags, 0), ref mapped), "vkMapMemory")
+            result.mapped = cast(maybe [*] u8, mapped)
+        }
+
+        return result
+    }
+
+    // Takes `size` bytes aligned to `alignment` from the first free range of `block` that holds
+    // them into `result`; returns false when no range does.
+    mtd take(block: *VulkanMemoryBlock, blockIndex: u32, size, alignment: u64, result: *VulkanAllocation)->bool
+    {
+        for ref range, index in block.free
+        {
+            let start = (range.offset + alignment - 1) & ~(alignment - 1)
+            if start + size > range.offset + range.size
+            {
+                continue
+            }
+
+            // The alignment padding stays free in front; the rest of the range stays free behind.
+            let end  = range.offset + range.size
+            let head = start - range.offset
+            if head
+            {
+                range.size = head
+                if end > start + size
+                {
+                    block.free.insertAt(index + 1, VulkanFreeRange{start + size, end - start - size})
+                }
+            }
+            else if end > start + size
+            {
+                range.offset = start + size
+                range.size   = end - start - size
+            }
+            else
+            {
+                block.free.removeAtOrdered(index)
+            }
+
+            .usedBytes += size
+            result.memory = block.memory
+            result.offset = start
+            result.size   = size
+            result.mapped = block.mapped ? block.mapped + start : null
+            result.block  = blockIndex + 1
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the mapped range of `allocation` from `offset` to `size`, widened to whole atoms.
+    mtd const atomRange(allocation: VulkanAllocation, offset, size: u64)->VkMappedMemoryRange
+    {
+        let atom  = Math.max(.atomSize, 1)
+        let start = ((allocation.offset + offset) / atom) * atom
+        var end   = ((allocation.offset + offset + size + atom - 1) / atom) * atom
+        let limit = allocation.block ? .blocks[allocation.block - 1].size : allocation.size
+        end = Math.min(end, limit)
+        return VkMappedMemoryRange{memory: allocation.memory, offset: start, size: end - start}
+    }
+}

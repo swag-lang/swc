@@ -26,8 +26,8 @@ const ProbeFragment = """
     """
 
 const FullScreenVertex = """
-    #version 330 core
-    void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }
+    #version 450
+    void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
     """
 
 // Returns an equirectangular image whose texels take the color `paint` gives their direction,
@@ -99,11 +99,11 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 // A constant environment, read from a Radiance file, stays that constant through every step: the
 // radiance cube, every level of the specular cube, the band-zero spherical harmonic alone, and
 // the shader functions, whose GGX reflectance of a white metal conserves energy exactly.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     let radiance = Vector3{0.25, 0.5, 1}
@@ -146,7 +146,7 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 
     // The shader functions, with the intensity doubled.
     environment.intensity = 2
-    var source = String.from("#version 330 core\n")
+    var source = String.from("#version 450\n")
     source += Environment.glslSource()
     source += ProbeFragment
     let blocks: [1] string = [Environment.UniformBlockName]
@@ -177,11 +177,11 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 
 // The image maps to the cube as the glTF Sample Viewer maps it: the top row to +Y, the center
 // column to +X, a quarter right of it to +Z, and the first row of face +X looks up.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     let sky    = Vector3{1, 1, 0}
@@ -236,11 +236,11 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 }
 
 // The split-sum table matches an independent integration of the same BRDF.
-#[Swag.TestTag("integration.renderer.opengl")]
+#[Swag.TestTag("integration.renderer.vulkan")]
 #test
 {
-    let device = expect OglDevice.open()
-    defer OglDevice.close(device)
+    let device = openTestDevice()
+    defer closeTestDevice(device)
     let gpu: IDevice = device
 
     const Size = 32

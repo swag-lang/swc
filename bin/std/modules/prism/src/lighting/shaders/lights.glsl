@@ -16,50 +16,22 @@
 //
 // The light data is one storage buffer of texels of four 32-bit words, read through lightTexel:
 // a header, the lights, the shadow views, the cluster ranges and the light index list. Its index
-// in the buffer table is the first push constant. GLSL 4.50 indexes the bindless buffer table,
-// set PRISM_BINDLESS_SET, binding 2; OpenGL binds the buffer to the block LightData through the
-// descriptor slot of the pipeline. The shadow atlas is a depth texture read through a comparison
-// sampler.
+// in the buffer table is the first push constant, and the prelude's PRISM_BUFFER reaches the
+// table. The shadow atlas is a depth texture read through a comparison sampler.
 
 #ifdef PRISM_LIGHTS
 
-#if __VERSION__ >= 450
-#ifndef PRISM_BINDLESS_SET
-#define PRISM_BINDLESS_SET 3
-#endif
-layout(push_constant) uniform PrismPushConstants
+PRISM_PUSH_CONSTANTS
 {
     uint lightDataIndex;
 } prismPush;
 
-layout(std430, set = PRISM_BINDLESS_SET, binding = 2) readonly buffer LightData
-{
-    uvec4 texels[];
-} prismBuffers[];
+PRISM_BUFFER(LightData) { uvec4 texels[]; } PRISM_BUFFER_INSTANCE(prismLightBuffers);
 
 uvec4 lightTexel(uint index)
 {
-    return prismBuffers[prismPush.lightDataIndex].texels[index];
+    return prismBuffer(prismLightBuffers, prismPush.lightDataIndex).texels[index];
 }
-#else
-layout(std140) uniform PrismPushConstants
-{
-    uint lightDataIndex;
-    uint lightUnused0;
-    uint lightUnused1;
-    uint lightUnused2;
-};
-
-layout(std430) readonly buffer LightData
-{
-    uvec4 lightTexels[];
-};
-
-uvec4 lightTexel(uint index)
-{
-    return lightTexels[index];
-}
-#endif
 
 SAMPLER(0, 8) uniform sampler2DShadow lightShadowAtlas;
 

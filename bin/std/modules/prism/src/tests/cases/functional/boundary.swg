@@ -98,12 +98,12 @@ func graphicsApiNamed(source: string)->string
 {
     Swag.require(graphicsApiNamed("using Core, Ogl\nfunc f() {}") == "Ogl")
     Swag.require(graphicsApiNamed("let x = Vulkan.createInstance()") == "Vulkan")
-    Swag.require(graphicsApiNamed("let device: OglDevice") == "")
+    Swag.require(graphicsApiNamed("let device: VulkanDevice") == "")
     Swag.require(graphicsApiNamed("// Vulkan holds it in a descriptor set.\nlet x = 1") == "")
     Swag.require(graphicsApiNamed("let x = 1 // Ogl\nusing Vulkan") == "Vulkan")
     Swag.require(graphicsApiNamed("") == "")
-    Swag.require(mayNameGraphicsApi("device/ogl/device.swg"))
-    Swag.require(mayNameGraphicsApi("tests/cases/integration/ogldevice.swg"))
+    Swag.require(mayNameGraphicsApi("device/vulkan/device.swg"))
+    Swag.require(mayNameGraphicsApi("tests/cases/integration/drawing.swg"))
     Swag.require(not mayNameGraphicsApi("device/device.swg"))
     Swag.require(not mayNameGraphicsApi("renderer/renderer.swg"))
 }

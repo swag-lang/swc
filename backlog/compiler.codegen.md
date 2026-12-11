@@ -26,8 +26,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   round at 3–8 s even when scheduled first. Several passes share the cost. Last-call auto-inlining
   expands the `vp8ReconstructMacroblock` chain under a 4,096-token callee limit without a caller
   growth cap, then unrolling duplicates two 4×4 loops.
-- Next: bound caller growth for last-call inlining and loops containing inlined calls. Compare the
-  same WebP fixtures and Pixel builds before and after with isolated caches.
+- Evidence: the current local helpers keep `vp8Predict4` and `vp8ReconstructMacroblock`
+  out of automatic inlining. A scheduler trace with four DevMode workers and cached dependencies
+  completed all 217 WebP jobs during a 90-second Pixel build. The macroblock job took 11.59 ms,
+  the largest WebP job (`vp8ParseResiduals`) took 1.455 s, and the largest Pixel job
+  (`LosslessFrame.reconstructCanon`) took 6.257 s. All 73 native Release WebP cases pass.
+- Next: repeat the job trace with 16 workers on a host with enough memory. Size the current
+  longest jobs and verify the WebP decode controls before changing the inlining budget.
 - Done when: at 16 workers no individual `bin/std` code-generation job takes more than a tenth
   of its module wall time, and WebP decoding shows no measurable slowdown.
 - Related: compiler.build.069

@@ -16,13 +16,14 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 ### app.scope.pptx.004 — Finish inherited PPTX typography and text effects
 
 - Evidence: the Apache POI subtitle renders `#BFBFBF` in Scope and `#8B8B8B` in Impress.
-  The published OOP lecture takes its title and subtitle alignment from the slide layout's
-  first paragraph level. The subtitle's first level specifies black, but Scope shows the
-  lighter tint specified by later levels and places both lines at the left of the frame.
+  The lecture title and subtitle take their alignment and ink from the correct slide layout
+  level. On slide 1, the right edge of `CS217` matches Impress within one pixel at a 1194 px
+  canvas width, but Scope places that line 109 px higher. Arbitrary theme-font faces and
+  text direction also remain incomplete.
   [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: isolate inherited tint, paragraph defaults and theme metrics, then test additional
-  numbering, text direction and gradient or pattern fills in source decks. Keep the existing
-  autofit case as a control.
+- Next: isolate DrawingML tint semantics and the inherited vertical anchor and metrics.
+  Then test additional numbering, text direction and gradient or pattern text fills.
+  Keep the existing autofit case as a control.
 - Done when: inherited text hierarchy, fonts and supported numbering/effects appear correctly
   in slide and reading views and unsupported effects are named.
 - Related: app.scope.pptx.002

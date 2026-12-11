@@ -31,6 +31,36 @@ private struct SlideParagraph
 {
     level: u32
     hasDirectBulletStyle: bool
+    color: String
+}
+
+private struct SlideParagraphTextStyle
+{
+    alignment: string = ""
+    color:     String
+}
+
+func drawingParagraphAlignment(value: string)->string
+{
+    switch value
+    {
+    case "l":   return "left"
+    case "ctr": return "center"
+    case "r":   return "right"
+    case "just", "dist": return "justify"
+    default:    return ""
+    }
+}
+
+private func drawingParagraphLevel(token: *const Package.Token)->u32
+{
+    for levelName, level in ["lvl1pPr", "lvl2pPr", "lvl3pPr", "lvl4pPr", "lvl5pPr", "lvl6pPr", "lvl7pPr", "lvl8pPr", "lvl9pPr"]
+        where token.isElement(levelName)
+    {
+        return cast(u32, level)
+    }
+
+    return Swag.U32.Max
 }
 
 impl SlideParagraphStyle
@@ -117,6 +147,7 @@ struct SlideShape
     placeholderIndex:        u32
     paragraphs:              Array!{SlideParagraph}
     paragraphStyles:         SlideParagraphStyles
+    listTextStyles:          Array!{SlideParagraphTextStyle}
     fontSize:                u32
     textColor:               String
     fill:                    String
@@ -197,7 +228,7 @@ impl SlideShape
         var inListStyle           = false
         var inParagraphDefaults   = false
         var inBulletColor         = false
-        var paragraphStyleLevel   = 0_u32
+        var paragraphStyleLevel   = Swag.U32.Max
         while scan.next(ref token)
         {
             if token.kind == .Start and token.isElement("extLst")
@@ -218,6 +249,7 @@ impl SlideShape
 
             if token.kind == .Start
             {
+                let listLevel = inListStyle ? drawingParagraphLevel(ref token) : Swag.U32.Max
                 if token.isElement("pic")
                 {
                     result.picture = true
@@ -264,21 +296,26 @@ impl SlideShape
                 {
                     inListStyle = not token.empty
                 }
-                else if inListStyle and (token.isElement("lvl1pPr") or token.isElement("lvl2pPr"))
+                else if listLevel < 9
                 {
-                    inParagraphDefaults = not token.empty
-                    paragraphStyleLevel = token.isElement("lvl1pPr") ? 0 : 1
-                    let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                    if let marginLeft = token.attribute("marL")
+                    paragraphStyleLevel = token.empty ? Swag.U32.Max : listLevel
+                    inParagraphDefaults = not token.empty and listLevel < 2
+                    result.listTextStyles.growResize(cast(u64, listLevel) + 1)
+                    result.listTextStyles[listLevel].alignment = drawingParagraphAlignment(token.attribute("algn") orelse "")
+                    if listLevel < 2
                     {
-                        style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
-                        style.hasMarginLeft = true
-                    }
+                        let style = result.paragraphStyles.forLevel(listLevel)
+                        if let marginLeft = token.attribute("marL")
+                        {
+                            style.marginLeft    = catch StrConv.toU64(marginLeft) orelse 0
+                            style.hasMarginLeft = true
+                        }
 
-                    if let indent = token.attribute("indent")
-                    {
-                        style.indent    = catch StrConv.toS64(indent) orelse 0
-                        style.hasIndent = true
+                        if let indent = token.attribute("indent")
+                        {
+                            style.indent    = catch StrConv.toS64(indent) orelse 0
+                            style.hasIndent = true
+                        }
                     }
                 }
                 else if inParagraphDefaults and token.isElement("buChar")
@@ -318,15 +355,6 @@ impl SlideShape
                         let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
                         style.bulletColor    = color
                         style.hasBulletColor = true
-                    }
-                }
-                else if inParagraphDefaults and token.isElement("defRPr")
-                {
-                    if let size = token.attribute("sz")
-                    {
-                        let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
-                        style.fontSize    = catch StrConv.toU32(size) orelse 0
-                        style.hasFontSize = style.fontSize > 0
                     }
                 }
                 else if token.isElement("pPr")
@@ -442,9 +470,16 @@ impl SlideShape
                 }
                 else if inText and token.isElement("defRPr")
                 {
-                    if not result.fontSize
+                    let size = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                    if inParagraphDefaults and size
                     {
-                        result.fontSize = catch StrConv.toU32(token.attribute("sz") orelse "") orelse 0
+                        let style = result.paragraphStyles.forLevel(paragraphStyleLevel)
+                        style.fontSize    = size
+                        style.hasFontSize = true
+                    }
+                    else if not inParagraphDefaults and not result.fontSize
+                    {
+                        result.fontSize = size
                     }
 
                     inTextDefaults = not token.empty
@@ -459,15 +494,20 @@ impl SlideShape
                          token.isElement("sysClr"))
                 {
                     let value = token.attribute("val") orelse ""
-                    result.textColor   = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
-                    inTextDefaultColor = not token.empty
+                    let color = token.isElement("schemeClr") ? theme.color(value) : String.from(token.isElement("sysClr") ? token.attribute("lastClr") orelse "" : value)
+                    if Package.isRgbHex(color)
+                    {
+                        deref result.textColorSlot(paragraphStyleLevel, inParagraph) = color
+                        inTextDefaultColor = not token.empty
+                    }
                 }
                 else if inTextDefaultColor and (token.isElement("tint") or token.isElement("shade") or token.isElement("alpha"))
                 {
                     let amount = catch StrConv.toU32(token.attribute("val") orelse "") orelse Swag.U32.Max
                     if amount <= 100_000
                     {
-                        result.textColor = theme.transformColor(result.textColor, amount, token.isElement("tint") or token.isElement("alpha"))
+                        let color = result.textColorSlot(paragraphStyleLevel, inParagraph)
+                        deref color = theme.transformColor(deref color, amount, token.isElement("tint") or token.isElement("alpha"))
                     }
                 }
                 else if inProperties and token.isElement("prstGeom")
@@ -708,9 +748,10 @@ impl SlideShape
                 {
                     inParagraph = false
                 }
-                else if token.isElement("lvl1pPr") or token.isElement("lvl2pPr")
+                else if inListStyle and drawingParagraphLevel(ref token) < 9
                 {
                     inParagraphDefaults = false
+                    paragraphStyleLevel = Swag.U32.Max
                 }
                 else if token.isElement("lstStyle")
                 {
@@ -757,7 +798,27 @@ impl SlideShape
             result.unsupported   = result.unsupported or text.requiresSimplified
         }
 
+        if not result.listTextStyles.isEmpty() and not result.listTextStyles[0].color.isEmpty()
+        {
+            result.textColor = result.listTextStyles[0].color
+        }
+
         return result
+    }
+
+    private mtd textColorSlot(listLevel: u32, inParagraph: bool)->*String
+    {
+        if listLevel < .listTextStyles.count
+        {
+            return ref .listTextStyles[listLevel].color
+        }
+
+        if inParagraph and not .paragraphs.isEmpty()
+        {
+            return ref .paragraphs[.paragraphs.count - 1].color
+        }
+
+        return ref .textColor
     }
 
     mtd inherit(parent: *const SlideShape)
@@ -828,6 +889,21 @@ impl SlideShape
             .textColor = parent.textColor
         }
 
+        .listTextStyles.growResize(parent.listTextStyles.count)
+        for ref style, level in parent.listTextStyles
+        {
+            let current = ref .listTextStyles[level]
+            if not current.alignment.count
+            {
+                current.alignment = style.alignment
+            }
+
+            if current.color.isEmpty()
+            {
+                current.color = style.color
+            }
+        }
+
         if not .hasFill
         {
             .fill    = parent.fill
@@ -835,9 +911,9 @@ impl SlideShape
         }
     }
 
-    mtd inheritParagraphStyles(styles: *const SlideParagraphStyles, pageWidth: f32, theme: *const SlideTheme)
+    mtd applyParagraphStyles(styles: maybe *const SlideParagraphStyles, pageWidth: f32, theme: *const SlideTheme)
     {
-        if .html.isEmpty()
+        if .paragraphs.isEmpty() or .html.isEmpty()
         {
             return
         }
@@ -846,80 +922,118 @@ impl SlideShape
         var html: String
         var at             = 0_u64
         var paragraphIndex = 0_u64
-        while at < source.count
+        while at < source.count and paragraphIndex < .paragraphs.count
         {
-            let paragraph = Utf8.indexOf(source[at to], "<p>")
+            const Styled = "<p style=\""
+            let direct    = Utf8.indexOf(source[at to], Styled)
+            let paragraph = Math.min(Utf8.indexOf(source[at to], "<p>"), direct)
             if paragraph == Swag.U64.Max
             {
-                html += source[at to]
                 break
             }
 
-            let start        = at + paragraph
-            let contentStart = start + 3
-            let end          = Utf8.indexOf(source[contentStart to], "</p>")
+            let start      = at + paragraph
+            let openingEnd = Utf8.indexOf(source[start to], '>'_rune)
+            if openingEnd == Swag.U64.Max
+            {
+                break
+            }
+
+            let contentStart = start + openingEnd + 1
+            let end = Utf8.indexOf(source[contentStart to], "</p>")
             if end == Swag.U64.Max
             {
-                html += source[at to]
                 break
             }
 
-            let contentEnd        = contentStart + end
-            let hasParagraphStyle = paragraphIndex < .paragraphs.count and .paragraphs[paragraphIndex].level <= 1
-            var style: *const SlideParagraphStyle = ref styles.level0
-            if hasParagraphStyle
+            let contentEnd = contentStart + end
+            let input      = ref .paragraphs[paragraphIndex]
+            var style: maybe *const SlideParagraphStyle
+            if styles and input.level <= 1
             {
-                style = .paragraphs[paragraphIndex].level == 0 ? ref styles.level0 : ref styles.level1
+                style = input.level == 0 ? ref styles.level0 : ref styles.level1
             }
 
-            let hasContent = contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
-            let hasBullet  = hasParagraphStyle and
-                             style.hasBulletSetting and
-                             not style.bullet.isEmpty() and
-                             not .paragraphs[paragraphIndex].hasDirectBulletStyle and
-                             hasContent
             html += source[at until start]
             var paragraphStyle: String
-            if hasParagraphStyle and .paragraphs[paragraphIndex].level > 0 and style.hasFontSize
+            var color = input.color.toString()
+            if input.level < .listTextStyles.count
             {
-                let fontPixels = cast(f32, style.fontSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
-                paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+                let defaults = ref .listTextStyles[input.level]
+                if not color.count
+                {
+                    color = defaults.color.toString()
+                }
+
+                if paragraph != direct and defaults.alignment.count
+                {
+                    paragraphStyle += Format.toString("text-align:%;", defaults.alignment)
+                }
             }
 
-            if hasParagraphStyle and style.hasMarginLeft
+            if style
             {
-                let marginLeft = cast(f32, style.marginLeft) / 9_144_000 * 100
-                paragraphStyle += Format.toString("margin-left:%{f4}vw;", marginLeft)
-            }
+                if input.level > 0 and style.hasFontSize
+                {
+                    let fontPixels = cast(f32, style.fontSize) * cast(f32, .fontScale) / 100_000 / 100 * 96 / 72
+                    paragraphStyle += Format.toString("font-size:%{f4}vw;", fontPixels / pageWidth * 100)
+                }
 
-            if hasParagraphStyle and style.hasIndent
-            {
-                let indent = cast(f32, style.indent) / 9_144_000 * 100
-                paragraphStyle += Format.toString("text-indent:%{f4}vw;", indent)
+                if style.hasMarginLeft
+                {
+                    let marginLeft = cast(f32, style.marginLeft) / 9_144_000 * 100
+                    paragraphStyle += Format.toString("margin-left:%{f4}vw;", marginLeft)
+                }
+
+                if style.hasIndent
+                {
+                    let indent = cast(f32, style.indent) / 9_144_000 * 100
+                    paragraphStyle += Format.toString("text-indent:%{f4}vw;", indent)
+                }
             }
 
             if paragraphStyle.isEmpty()
             {
-                html += "<p>"
+                html += source[start until contentStart]
+            }
+            else if paragraph == direct
+            {
+                let directStyle = source[start + Styled.count until contentStart - 2]
+                html += Format.toString("<p style=\"%;%\">", directStyle, paragraphStyle)
             }
             else
             {
                 html += Format.toString("<p style=\"%\">", paragraphStyle)
             }
 
-            if hasBullet
+            let hasContent = contentEnd > contentStart and source[contentStart until contentEnd] != "&nbsp;"
+            if style and
+               style.hasBulletSetting and
+               not style.bullet.isEmpty() and
+               not input.hasDirectBulletStyle and
+               hasContent
             {
                 let bullet      = style.bulletFont == "Wingdings" and style.bullet == "§" ? "▪" : style.bullet
                 let bulletColor = style.hasBulletColor ? style.bulletColor : theme.color("tx1")
                 html += Format.toString("<span style=\"color:#%;\">%</span> ", bulletColor, bullet)
             }
 
-            html += source[contentStart until contentEnd]
+            let content = source[contentStart until contentEnd]
+            if color.count and color != .textColor and hasContent
+            {
+                html += Format.toString("<span style=\"color:#%;\">%</span>", color, content)
+            }
+            else
+            {
+                html += content
+            }
+
             html += "</p>"
             at   = contentEnd + 4
             paragraphIndex += 1
         }
 
+        html  += source[at to]
         .html = html
     }
 

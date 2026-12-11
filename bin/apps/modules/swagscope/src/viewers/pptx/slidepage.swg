@@ -432,11 +432,6 @@ impl SlidePage
                 shape.inherit(parent)
             }
 
-            if shape.placeholderKind == "obj" and shape.placeholderIndex == 1
-            {
-                shape.inheritParagraphStyles(ref bodyParagraphStyles, pageWidth, ref theme)
-            }
-
             if not shape.fontSize
             {
                 shape.fontSize = shape.isTitle() ? theme.titleSize : theme.bodySize
@@ -446,6 +441,9 @@ impl SlidePage
             {
                 shape.textColor = theme.color("tx1")
             }
+
+            let styles = shape.placeholderKind == "obj" and shape.placeholderIndex == 1 ? ref bodyParagraphStyles : null
+            shape.applyParagraphStyles(styles, pageWidth, ref theme)
 
             if (not shape.positioned and not shape.html.isEmpty()) or
                (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))
@@ -484,6 +482,8 @@ impl SlidePage
             {
                 shape.textColor = theme.color("tx1")
             }
+
+            shape.applyParagraphStyles(null, pageWidth, ref theme)
 
             if (not shape.positioned and not shape.html.isEmpty()) or
                (shape.unsupported and (shape.positioned or not shape.html.isEmpty()))

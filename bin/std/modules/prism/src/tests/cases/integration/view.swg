@@ -149,11 +149,14 @@ func differentPixels(a, b: Pixel.Image)->u32
     var camera: Prism.OrbitCamera
     let studio = expect view.render(camera, 16, 16, {0, 0, 0, 1})
 
+    // `Image.create` leaves the pixels uninitialized: every channel is written.
     var red = Pixel.Image.create(32, 16, .RGBF32)
     let texels = cast([*] f32, red.pixels.storage())
     for index in 32 * 16
     {
-        texels[index * 3] = 0.5
+        texels[index * 3]     = 0.5
+        texels[index * 3 + 1] = 0
+        texels[index * 3 + 2] = 0
     }
 
     view.setEnvironment(#move red)

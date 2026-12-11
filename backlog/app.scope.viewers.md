@@ -245,11 +245,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
   retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
-  can read from a bounded source prefix. PDF offers only a single page.
+  can read from a bounded source prefix. Explorer can scroll through the first four pages of a
+  selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
+  cancel old work, and a damaged PDF retains its opening actions and diagnostic.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
-  neutral when no single page represents the file. Use the same page provider for a bounded
-  scrollable PDF/Office preview after first-page previews work.
+  model. Render the authored first Office page, slide or sheet and reuse its page provider
+  for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
+  page cannot represent the file.
 - Done when: every registered viewer either supplies a representative content image through its
   own decoder or deliberately declares a neutral preview; first-visible-preview latency,
   cancellation, damaged-file fallback, and both themes have focused coverage. A multipage

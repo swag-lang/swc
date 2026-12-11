@@ -78,10 +78,11 @@ modern engine that the first slice must not prevent; they are not part of that s
   `KHR_mesh_quantization` attributes decoded to floats; materials with every ratified material
   extension, `KHR_texture_transform` and `KHR_materials_variants`; textures with their samplers.
   Extensions the document uses and the importer does not read are listed in
-  `Scene.ignoredExtensions`; a required one still fails the file. Compressed geometry
-  (`EXT_meshopt_compression`, `KHR_meshopt_compression`, `KHR_draco_mesh_compression`) and other
-  texture sources (`KHR_texture_basisu`, `EXT_texture_avif`) plug in through
-  `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which std.prism.024 fills.
+  `Scene.ignoredExtensions`; a required one still fails the file. Both meshopt extensions are
+  decoded by `Prism.Meshopt` and `KHR_texture_basisu` by `Pixel.Image.decode` without a
+  registered decoder; Draco (`KHR_draco_mesh_compression`) and `EXT_texture_avif` plug in through
+  `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which also replaces a built-in
+  decoder, and have none yet (std.prism.024).
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Import cannot be
   cancelled, and animations, skins and morph targets are skipped (std.prism.025).
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
@@ -198,7 +199,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   mirroring, generation), plus the local boxes of every mesh and primitive. `extract` fills it
   from a `Prism.Scene` in root and child order; `refresh(scene, nodes)` recomputes only the moved
   nodes and their descendants; `add`, `setTransform` and `remove` change single instances under
-  stable `Prism.InstanceHandle` values (slot and generation). The renderer draws only the world
+  stable `Prism.InstanceHandle` values (slot and generation). A node with `EXT_mesh_gpu_instancing`
+  instances places one slot per instance (`instancesOf`), each drawn as its own instance until
+  std.prism.012 draws them in one call. The renderer draws only the world
   and its own uploaded resources, never the scene. Culling tests instance boxes against the
   frustum planes, then the primitive boxes of an instance that crosses a plane, so a single-node
   building such as Sponza draws only its parts in view. On the sandbox (4 shared cores, heavily
@@ -272,20 +275,30 @@ modern engine that the first slice must not prevent; they are not part of that s
   | Scene | FLIP | IoU | Likely cause |
   | --- | --- | --- | --- |
   | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
-  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set do not show (std.prism.006). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set did not show. |
   | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
   | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.020, 019). |
   | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.022). |
   | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.019). |
   | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.020). |
   | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.020). |
-  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows fail (std.prism.016). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows failed. |
   | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.019). |
 
   The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
   streaming tier fails at import for every compressed variant.
   This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
   mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Evidence: a run measured before the Sample Viewer material model landed, once the renderer
+  bound each texture's glTF sampler, read the texture coordinate set the material names and
+  applied `KHR_texture_transform`. The TextureSettingsTest rows all showed green
+  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest went from FLIP 0.129 to 0.107 and SSIM 0.944
+  to 0.982; what remains in both is lighting (std.prism.019). Lantern/glTF-Quantized, whose
+  texture coordinates go through texture transforms, goes from 27.3 to 35.2 dB PSNR. The render
+  world places every `EXT_mesh_gpu_instancing` instance: SimpleInstancing goes from FLIP 0.144 and
+  IoU 0.006 to 0.054 and 0.996. The meshopt and BasisU variants of BrainStem, FlightHelmet and
+  ChronographWatch import and score within 0.001 FLIP of their uncompressed twins (FlightHelmet
+  imports in 1.0 s from KTX2 against 0.66 s from PNG); only the three Draco scenes still fail.
 - Next: give Prism the rest of the reference's lighting so that shading differences measure
   shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
   a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
@@ -299,7 +312,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
-- Related: std.prism.006, std.prism.008, std.prism.016, std.prism.019, std.prism.020,
+- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.020,
   std.prism.022, std.prism.024, std.prism.025
 
 ### std.prism.019 — Shade like the reference glTF renderers
@@ -445,7 +458,8 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 - Evidence: import decodes every buffer and image before the first frame, the whole scene is
   uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
-  texture before showing anything. The decoders exist as standalone components:
+  texture before showing anything. The decoders exist as components that glTF import uses
+  without registration:
   `Prism.Meshopt` (`src/codec/meshopt.swg`) decodes every `KHR_`/`EXT_meshopt_compression`
   bitstream and filter, bit-exact with the reference scalar decoder on BrainStem and
   MeshoptCubeTest, at about 600 MB/s of output against 810 MB/s for the reference scalar C++

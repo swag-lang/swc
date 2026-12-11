@@ -30,7 +30,8 @@ impl Gltf.IBufferViewDecoder for InvertingViewDecoder
     }
 }
 
-// A compressed position view backed by a fallback buffer without data.
+// A compressed position view backed by a fallback buffer without data. The built-in meshopt
+// decoder rejects the inverted bytes; a registered decoder replaces it.
 #test
 {
     var inverted = expect Base64.decode(DecoderTrianglePositions)
@@ -48,7 +49,7 @@ impl Gltf.IBufferViewDecoder for InvertingViewDecoder
 "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
 "nodes": [{"mesh": 0}]}"""
     json.replace("BUFFER", Base64.encode(inverted.toSlice()))
-    Swag.require(decodeFailure(json) == "glTF required extension EXT_meshopt_compression is not supported")
+    Swag.require(decodeFailure(json).startsWith("glTF buffer view 0 cannot be decompressed: "))
 
     Gltf.registerDecoder!{InvertingViewDecoder}()
     defer Gltf.unregisterDecoder!{InvertingViewDecoder}()
@@ -72,21 +73,25 @@ impl Gltf.IImageDecoder for WhiteImageDecoder
     }
 }
 
-// A texture source from an extension is read by its decoder; without one, the optional
-// extension is listed and its image is not decoded.
+// A KTX2 texture source is read by [[Pixel.Image.decode]] without a registered decoder, and by
+// the registered decoder that replaces it.
 #test
 {
-    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_texture_basisu"],
-"buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}],
-"bufferViews": [{"buffer": 0, "byteLength": 3}],
+    let red: [8] u8 = [255, 0, 0, 255, 255, 0, 0, 255]
+    let ktx2        = expect Pixel.Image.create(2, 1, .RGBA8, red).encodeToBytes("red.ktx2")
+    var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_texture_basisu"], "extensionsRequired": ["KHR_texture_basisu"],
+"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+"bufferViews": [{"buffer": 0, "byteLength": SIZE}],
 "images": [{"bufferView": 0, "mimeType": "image/ktx2"}],
 "textures": [{"extensions": {"KHR_texture_basisu": {"source": 0}}}],
 "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]}"""
+    json.replace("BUFFER", Base64.encode(ktx2.toSlice()))
+    json.replace("SIZE", Format.toString("%", ktx2.count))
 
-    let without = expect Scene.decode(json, "")
-    Swag.require(without.ignoredExtensions.count == 1 and without.ignoredExtensions[0] == "KHR_texture_basisu")
-    Swag.require(without.images.count == 1 and without.images[0].width == 0)
-    Swag.require(without.imageOf(without.materials[0].texture(.BaseColor)) == NoImage)
+    let builtin = expect Scene.decode(json, "")
+    Swag.require(builtin.ignoredExtensions.isEmpty())
+    Swag.require(builtin.imageOf(builtin.materials[0].texture(.BaseColor)) == 0)
+    Swag.require(builtin.images[0].width == 2 and builtin.images[0].height == 1)
 
     Gltf.registerDecoder!{WhiteImageDecoder}()
     defer Gltf.unregisterDecoder!{WhiteImageDecoder}()

@@ -443,7 +443,10 @@ private func selectPages(owner: *Surface, layout: *const Layout, options: *JobOp
         return false
     }
 
-    let clips = catch layout.clips(pages.first, pages.end) as e
+    let clips = catch runWork(owner, strings().print_Preparing, func|layout, pages|()->bool fail
+    {
+        return try layout.clips(pages.first, pages.end)
+    }) as e
     {
         reportError(owner, e)
         return false

@@ -57,9 +57,9 @@ are separate product capabilities.
 
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF and source text documents. Office, Markdown,
-  HTML, and hexadecimal views still submit a raster of their visible viewport. Scrolling
-  changes what is printed, and a page range cannot reach offscreen content.
+- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
+  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
+  printed, and a page range cannot reach offscreen content.
 - Next: use the application-defined page source to paginate those viewers with their own
   layout rules and offer their page ranges in the shared dialog.
 - Done when: each of those viewers can preview and print a range spanning content beyond

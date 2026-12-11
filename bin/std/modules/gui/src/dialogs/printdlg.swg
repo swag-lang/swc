@@ -33,11 +33,20 @@ public func printPdf(from: *Surface, fileName: string)
     }
 
     var pages = Print.PdfPages{reader: ref reader}
+    printPages(from, ref pages, name, fileName)
+}
+
+// Opens the standard print workflow for pages supplied by the caller.
+//
+// `name` proposes the job and PDF file name. When `sourcePath` names the input document, PDF
+// export excludes that path. `pages` stays available until the modal call returns.
+public func printPages(from: *Surface, pages: Print.IPageSource, name: string, sourcePath: string = "")
+{
     var document: Print.Document
-    document.kind = .Pdf
-    document.name = name
-    document.pdf  = ref pages
-    show(from, ref document, fileName)
+    document.kind  = .Pages
+    document.name  = name
+    document.pages = pages
+    show(from, ref document, sourcePath)
 }
 
 // Opens the standard print workflow for a plain text file.

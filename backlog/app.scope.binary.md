@@ -181,3 +181,20 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: users can locate declared types, members, annotations and referenced records, jump
   to their raw bytes, and inspect unaffected records when a table or reference is malformed.
 - Related: app.scope.binary.002, app.scope.binary.006, app.scope.hexa.019
+
+### app.scope.binary.018 — Inspect XZ stream metadata and block ranges
+
+- Evidence: Binary identifies the published XZ Utils 5.8.1 release TAR.XZ by its signature.
+  XZ Utils lists one stream and one block, 1,461,872 packed bytes, 11,571,200 declared
+  decoded bytes, and a SHA-256 block check. The block occupies `[12, 1461844)`. Its
+  header records LZMA2 with a 16 MiB dictionary, and the stream Index and footer have
+  valid metadata CRCs.
+  [XZ Utils 5.8.1 release TAR.XZ](https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.xz) ·
+  [XZ file format](https://github.com/tukaani-project/xz/blob/v5.8.1/doc/xz-file-format.txt)
+- Next: read bounded Stream Footer, Index and Block Header records. Report exact source
+  ranges, declared decoded sizes, check identifiers, and supported filter parameters.
+  Account for stream padding and concatenation within explicit report bounds.
+- Done when: a complete XZ stream's metadata agrees with `xz --list --verbose`. The
+  report names which metadata CRC checks ran and labels stored block checks separately.
+  Malformed or incomplete indexes retain the signature and a bounded diagnostic.
+- Related: app.scope.binary.006, app.scope.archive.001

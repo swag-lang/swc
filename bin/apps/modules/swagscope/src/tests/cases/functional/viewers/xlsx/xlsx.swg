@@ -3,6 +3,19 @@
 
 using Core, Gui, Gui.Testing, Viewers
 
+private struct XlsxFailureCapture
+{
+    kind:   Viewer.FailureKind
+    detail: String
+}
+
+private func captureXlsxFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureDiagnostic)
+{
+    let captured = cast(*XlsxFailureCapture, unwrap wnd.userData)
+    captured.kind   = diagnostic.kind
+    captured.detail = diagnostic.detail
+}
+
 // Sheet and cell order follow the workbook and cell references, not ZIP member order.
 #test
 {
@@ -67,9 +80,24 @@ using Core, Gui, Gui.Testing, Viewers
 // Missing relationship metadata is a damaged workbook, not an empty sheet.
 #test
 {
+    let fileName = scopeTestDataPath("viewer.damaged.xlsx")
     var loadError: Swag.Error
-    discard catch Xlsx.Workbook.load(scopeTestDataPath("viewer.damaged.xlsx")) into loadError
+    discard catch Xlsx.Workbook.load(fileName) into loadError
     Swag.require(loadError.value() is Errors.InvalidFormatError)
+
+    var host: HeadlessHost
+    host.setup(640, 360)
+    var result = openTestViewer(Xlsx.viewerPlugin(), ref host.root, fileName,
+                                services: {reportFailureDiagnostic: ref captureXlsxFailureDiagnostic})
+    let view = assume cast(*Xlsx.Panel, result.view)
+    var failure: XlsxFailureCapture
+    view.userData = ref failure
+    completeViewerBackgroundLoad(ref host, ref view.load)
+
+    Swag.require(view.failure.kind == .InvalidContent)
+    Swag.require(failure.kind == view.failure.kind)
+    Swag.require(failure.detail == view.failure.detail)
+    Swag.require(not failure.detail.isEmpty(), failure.detail)
 }
 
 // A sparse worksheet retains its authored row and column coordinates.

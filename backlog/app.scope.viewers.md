@@ -385,7 +385,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
   category and decoder detail from the worker into the host; a malformed Y4M test checks the
   `InvalidContent` category and original parser reason. The table reader uses the same structured
   handoff for invalid UTF-8 in a CSV file. Archive also reports malformed ZIP open failures with
-  their category and parser detail. MIDI preserves the category and parser detail for a malformed
+  their category and parser detail. XLSX reports a malformed workbook's category and parser detail
+  to its host. MIDI preserves the category and parser detail for a malformed
   score. Font preserves the category and parser detail for a damaged CFF table. Image preserves
   the category and parser detail for an invalid PNG. Partial content in PDF, Office, RTF and
   notebooks still uses viewer-specific surfaces.

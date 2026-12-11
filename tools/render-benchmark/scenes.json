@@ -34,6 +34,57 @@
       "description": "Compressed geometry and textures, instancing and very many nodes."
     }
   ],
+  "camera": {
+    "fit": "bounds",
+    "yaw": -30,
+    "pitch": 15,
+    "verticalFov": 45,
+    "margin": 1.1
+  },
+  "background": [
+    0.05,
+    0.05,
+    0.06
+  ],
+  "reference": {
+    "engine": "Khronos glTF Sample Viewer",
+    "packages": [
+      {
+        "name": "@khronosgroup/gltf-viewer",
+        "version": "1.2.0",
+        "integrity": "sha512-zP7xCPzzamETiW6tjZh/DIuOsx8mTtYK3NY6fbahAJc8YF5posrHnSz8jaZTo1ar2VGO8eJTBa5OiS7oDym6Dw=="
+      },
+      {
+        "name": "gl-matrix",
+        "version": "3.4.4",
+        "integrity": "sha512-latSnyDNt/8zYUB6VIJ6PCh2jBjJX6gnDsoCZ7LyW7GkqrD51EWwa9qCoGixj8YqBtETQK/xY7OmpTF8xz1DdQ=="
+      }
+    ],
+    "files": [
+      {
+        "role": "environment",
+        "name": "Cannon_Exterior.hdr",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Environments/3a030b54c2e4f0f4d469eec2f98f47398c9a2a30/Cannon_Exterior.hdr",
+        "sha256": "7d65926ed2fa41c121738af2addf1fd5f1ae42d12ff77255e2679777f06c984b"
+      },
+      {
+        "role": "image",
+        "name": "lut_sheen_E.png",
+        "url": "https://raw.githubusercontent.com/KhronosGroup/glTF-Sample-Renderer/d59d1d612ab6a6c242ff561b753fd4623a0ee4bd/assets/images/lut_sheen_E.png",
+        "sha256": "7f21d7754dd3a2a972d9d1298ee3e67e20c5b2f21969095d322a1bc20f8b2f04"
+      }
+    ],
+    "settings": {
+      "toneMap": "KHR_PBR_NEUTRAL",
+      "exposure": 1,
+      "useIBL": true,
+      "iblIntensity": 1,
+      "environmentRotation": 90,
+      "usePunctual": true,
+      "internalMSAA": 4,
+      "animation": "first-frame"
+    }
+  },
   "scenes": [
     {
       "name": "BoxInterleaved",

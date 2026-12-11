@@ -56,3 +56,40 @@ nothing about real hardware. Compare reports only from the same machine, driver 
 
 A scene that requires an extension Prism does not read fails at import, and the report says
 which one: those failures are part of the measure.
+
+`run.py reference --corpus ... --cache ...` renders every selected scene with the reference renderer below, from the camera of the manifest, into an external cache, and skips the scenes already cached. It needs Node.js and Playwright with its Chromium.
+
+## Reference renderer
+
+The `reference` entry of the manifest pins the reference renderer, and every setting listed here
+is part of the cache key:
+
+| Setting | Value |
+| --- | --- |
+| Engine | `@khronosgroup/gltf-viewer` 1.2.0, the engine of the Khronos glTF Sample Viewer, and `gl-matrix` 3.4.4, both from registry.npmjs.org, checked against their npm integrity hashes. |
+| Browser | Playwright's Chromium, headless, WebGL 2 on SwiftShader without a GPU. The version and the WebGL renderer string are recorded with each image and in the report. |
+| Environment | `Cannon_Exterior.hdr` of the low-resolution branch of KhronosGroup/glTF-Sample-Environments at commit 3a030b54, SHA-256 pinned, rotated 90 degrees (the viewer's default, front face +Z), intensity 1, not drawn behind the scene. |
+| BRDF table | `lut_sheen_E.png` of KhronosGroup/glTF-Sample-Renderer at tag v1.1.0, SHA-256 pinned (the npm package does not ship it). |
+| Lights | Image-based lighting on; the scene's `KHR_lights_punctual` lights on; no default directional lights. |
+| Tone mapping | Khronos PBR Neutral, exposure 1, then a 2.2 gamma encoding, as the viewer does. |
+| Output | Floating-point main framebuffer, 4x MSAA, RGB8 read back from the canvas. |
+| Animation | The animations the viewer selects (all that do not target the same property), at time 0. Prism does not animate yet, so its frame shows the rest pose. |
+| Materials | Every material extension the viewer implements enabled; the default variant of `KHR_materials_variants`. |
+
+The viewer clears to a display color and writes it unchanged where nothing covers it, so the
+reference is rendered over black and over white: the frame over black is the premultiplied color,
+and their difference is the coverage. The cache keeps both per scene under
+`<cache>/images/<key>/`, with a `meta.json` naming the scene, the camera, the browser and the
+WebGL renderer. The key is the SHA-256 of the scene's name, variant and file digests, the
+resolved camera, the image size, the whole `reference` entry and the sources of
+`reference/page.html` and `reference/render.cjs`; changing any of them renders the scene again.
+
+Prism renders the same scene with its clear color at zero alpha, so its frame is also a
+premultiplied color with its coverage. Both frames are composited over the manifest's
+`background` display color, `(0.05, 0.05, 0.06)`, before scoring.
+
+Prism's lighting does not match the reference yet: it lights with one directional key light
+that follows the camera and a sky and ground hemisphere, and maps tones with `x / (1 + x)` and a
+2.2 gamma. The reference settings are the target of std.prism.019: image-based lighting from the
+pinned environment and the Khronos PBR Neutral tone mapper.
+

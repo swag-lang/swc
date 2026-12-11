@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Prism render benchmark: reference renderer</title>
+<link rel="icon" href="data:,">
+<style>html,body{margin:0;overflow:hidden}canvas{display:block}</style>
+<script type="importmap">{"imports":{"gl-matrix":"/node_modules/gl-matrix/esm/index.js"}}</script>
+<script src="/libs/draco_decoder_gltf.js"></script>
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<script type="module">
+// Renders one glTF scene with the Khronos glTF Sample Viewer engine. The job, given as JSON in the
+// URL fragment, fixes the image size, the camera, the environment and every rendering parameter.
+// `window.bench` resolves to a function that renders the scene cleared to a display color and
+// returns its RGB pixels, top row first, in base64; rendering over black and over white gives the
+// coverage of the scene.
+import { GltfView, GltfState } from "/dist/gltf-viewer.module.js";
+import { mat4 } from "gl-matrix";
+
+const job = JSON.parse(decodeURIComponent(location.hash.slice(1)));
+const settings = job.settings;
+const canvas = document.getElementById("canvas");
+canvas.width = job.width;
+canvas.height = job.height;
+
+async function setup() {
+    const context = canvas.getContext("webgl2", { alpha: false, antialias: false, preserveDrawingBuffer: true });
+    const view = new GltfView(context);
+    const loader = view.createResourceLoader();
+    const state = view.createState();
+    const parameters = state.renderingParameters;
+    parameters.toneMap = GltfState.ToneMaps[settings.toneMap];
+    parameters.exposure = settings.exposure;
+    parameters.useIBL = settings.useIBL;
+    parameters.iblIntensity = settings.iblIntensity;
+    parameters.environmentRotation = settings.environmentRotation;
+    parameters.renderEnvironmentMap = false;
+    parameters.usePunctual = settings.usePunctual;
+    parameters.useDirectionalLightsWithDisabledIBL = false;
+    parameters.internalMSAA = settings.internalMSAA;
+    parameters.floatingPointFramebuffer = true;
+
+    state.environment = await loader.loadEnvironment(job.environment);
+    const gltf = await loader.loadGltf(job.model, undefined, false);
+    state.gltf = gltf;
+    state.sceneIndex = gltf.scene ?? 0;
+    if (state.sceneIndex >= gltf.scenes.length) {
+        state.sceneIndex = 0;
+    }
+
+    if (gltf.scenes.length > 0) {
+        gltf.scenes[state.sceneIndex].applyTransformHierarchy(gltf);
+        if (settings.animation === "first-frame") {
+            // The viewer's own selection: every animation that does not target a property another one targets.
+            for (let index = 0; index < gltf.animations.length; index++) {
+                if (!gltf.nonDisjointAnimations(state.animationIndices).includes(index)) {
+                    state.animationIndices.push(index);
+                }
+            }
+        }
+    }
+
+    const camera = state.userCamera;
+    camera.perspective.yfov = job.camera.yfov;
+    camera.perspective.znear = job.camera.znear;
+    camera.perspective.zfar = job.camera.zfar;
+    camera.perspective.aspectRatio = job.width / job.height;
+    camera.transform = mat4.targetTo(mat4.create(), job.camera.eye, job.camera.target, [0, 1, 0]);
+
+    const debugInfo = context.getExtension("WEBGL_debug_renderer_info");
+    const gpu = debugInfo ? context.getParameter(debugInfo.UNMASKED_RENDERER_WEBGL) : context.getParameter(context.RENDERER);
+
+    // Draws until the state settles, as the viewer's own regression runner does.
+    const render = async (clearColor) => {
+        parameters.clearColor = clearColor;
+        state.animationTimer.setFixedTime(0);
+        view.renderFrame(state, job.width, job.height);
+        const deadline = performance.now() + 20000;
+        do {
+            if (performance.now() > deadline) {
+                throw new Error("the scene did not settle within 20 s");
+            }
+            await new Promise(requestAnimationFrame);
+            view.renderFrame(state, job.width, job.height);
+        } while (state.needsRedraw);
+        // Read in the task of the last draw, while the drawing buffer still holds it.
+        const pixels = new Uint8Array(job.width * job.height * 4);
+        context.readPixels(0, 0, job.width, job.height, context.RGBA, context.UNSIGNED_BYTE, pixels);
+        const rgb = new Uint8Array(job.width * job.height * 3);
+        for (let y = 0; y < job.height; y++) {
+            const source = (job.height - 1 - y) * job.width * 4;
+            for (let x = 0; x < job.width; x++) {
+                rgb.set(pixels.subarray(source + x * 4, source + x * 4 + 3), (y * job.width + x) * 3);
+            }
+        }
+        let text = "";
+        for (let offset = 0; offset < rgb.length; offset += 0x8000) {
+            text += String.fromCharCode(...rgb.subarray(offset, offset + 0x8000));
+        }
+        return btoa(text);
+    };
+
+    return { gpu, render };
+}
+
+window.bench = setup();
+</script>
+</body>
+</html>

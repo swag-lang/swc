@@ -30,8 +30,10 @@ private struct GpuMaterial
 // pipeline and material, then runs two passes: the forward pass draws linear, pre-exposed
 // radiance into a multisampled 16-bit float scene color, and the output pass tone maps it with
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background
-// into the target. Shading follows the glTF metallic-roughness model with one directional light
-// that follows the camera and a sky and ground ambient term. Every material texture is applied:
+// into the target. Shading follows the glTF metallic-roughness model with a sky and ground ambient
+// term. The world's punctual lights are assigned to clusters of the view by a [[Prism.LightGrid]]
+// and evaluated by its shader functions; a world without lights gets a directional light that
+// follows the camera. Every material texture is applied:
 // base color, metallic-roughness, tangent-space normal, ambient occlusion and emissive.
 #[Swag.NoCopy]
 struct Renderer
@@ -49,6 +51,7 @@ struct Renderer
     colorTextures:    Array!{TextureHandle}      // sRGB copy of each scene image a material reads as a color.
     dataTextures:     Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
     graph:            RenderGraph
+    lightGrid:        LightGrid                  // Lights of the current frame, by cluster.
 
     // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:        Array!{DrawItem}
@@ -86,7 +89,8 @@ impl Renderer
             {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
             {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
             {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
-        var desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
+        let fragment = withChunk(cast(string, FragmentShader), LightGrid.glslSource())
+        var desc = PipelineDesc{shaders: {cast(string, VertexShader), fragment},
                                 attributes: attributes,
                                 uniformBlocks: ForwardPass.UniformBlocks,
                                 samplers: ForwardPass.Samplers}
@@ -117,6 +121,7 @@ impl Renderer
     {
         .release()
         .graph.release(.device)
+        .lightGrid.release(.device)
         for pipeline in .forwardPipelines
         {
             .device.destroyPipeline(pipeline)
@@ -268,6 +273,25 @@ impl Renderer
         .cull(world, CullPlanes.from(frame.viewProjection))
         .sortDraws(world)
 
+        // Assign the scene's lights to clusters. A scene with lights is lit by them alone; the
+        // key light stands in for them in a scene without any.
+        let range = camera.depthRange()
+        var lightView: LightView
+        lightView.view       = camera.viewMatrix()
+        lightView.projection = camera.projectionMatrix(aspect)
+        lightView.nearPlane  = range.nearPlane
+        lightView.farPlane   = range.farPlane
+        lightView.width      = targetDesc.width
+        lightView.height     = targetDesc.height
+        lightView.exposure   = .settings.exposure.scale
+        .lightGrid.build(world, lightView)
+
+        try .lightGrid.upload(.device)
+        if world.lightCount()
+        {
+            frame.lightColor = {}
+        }
+
         // Overlays are prepared before anything of the frame is recorded.
         for overlay in overlays
         {
@@ -283,7 +307,6 @@ impl Renderer
         outputPass.uniforms.toneMapper = cast(s32, .settings.toneMapper)
         if overlays.count
         {
-            let range = camera.depthRange()
             with ref overlayPass.context
             {
                 .viewProjection        = frame.viewProjection
@@ -434,6 +457,15 @@ private impl Renderer
         .drawItems.resize(kept)
         Slice.sort(.drawKeys.toSlice())
     }
+}
+
+// Returns `source` with `chunk` inserted after its first line, the `#version` line of a GLSL stage.
+private func withChunk(source: string, chunk: string)->String
+{
+    let lineEnd = Utf8.indexOf(source, "\n")
+    var result  = String.from(source)
+    result.insert(lineEnd == Swag.U64.Max ? source.count : lineEnd + 1, chunk)
+    return result
 }
 
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.

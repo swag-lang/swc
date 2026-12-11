@@ -157,9 +157,10 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var renderer = expect Renderer.create(ref device)
     render(ref device, ref renderer, ref scene)
 
-    // The renderer's white and flat stand-ins come first, then the images in order.
+    // The renderer's white and flat stand-ins come first, then the images in order, then the
+    // light grid's stand-in for a shadow atlas, created by the first frame.
     let textures = device.textures
-    Swag.require(textures.count == 6)
+    Swag.require(textures.count == 7 and textures[6].desc.format == .Depth32Float)
     Swag.require(textures[0].desc.format == .Rgba8 and textures[1].desc.format == .Rgba8)
     Swag.require(textures[2].desc.format == .Rgba8Srgb and textures[3].desc.format == .Rgba8)
     Swag.require(textures[4].desc.format == .Rgba8Srgb and textures[5].desc.format == .Rgba8)
@@ -300,13 +301,14 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 }
 
 // Uploading replaces the previous scene, releasing exactly what it created, and only the nodes
-// the roots reach are drawn. The scene color target stays pooled between frames.
+// the roots reach are drawn. The scene color target stays pooled between frames, and so do the
+// light grid's buffer, its comparison sampler and its stand-in for a shadow atlas.
 #test
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
     Swag.require(device.liveCount() == 7)
-    let fixed = device.liveCount() + 1
+    let fixed = device.liveCount() + 4
 
     var three: Scene
     for 3
@@ -352,6 +354,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(device.liveCount() == 7)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
+    // The frame still creates the light grid's buffer.
+    device.bufferQuota = 1
     let gpu: IDevice = ref device
     let target = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)

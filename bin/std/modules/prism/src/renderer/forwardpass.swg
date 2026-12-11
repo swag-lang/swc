@@ -71,9 +71,15 @@ impl ForwardPass
     const EmissiveUnit          = 4_u32
     const MaterialUnitCount     = 5_u32
 
+    // The light grid: its uniform block, then its light buffer and shadow atlas after the
+    // material maps.
+    const LightBinding = 3_u32
+    const LightUnit    = 5_u32
+
     // Names of the uniform blocks and samplers, by binding and unit.
-    const UniformBlocks: [3] string = ["Frame", "Material", "Draw"]
-    const Samplers: [5] string      = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap"]
+    const UniformBlocks: [4] string = ["Frame", "Material", "Draw", LightGrid.UniformBlockName]
+    const Samplers: [7] string      = ["baseColorMap", "metallicRoughnessMap", "normalMap", "occlusionMap", "emissiveMap",
+                                       LightGrid.SamplerNames[0], LightGrid.SamplerNames[1]]
 }
 
 impl IRenderPass for ForwardPass
@@ -84,6 +90,7 @@ impl IRenderPass for ForwardPass
         let world    = .world
         commands.beginPass(graph.target(.color), {0, 0, 0, 0})
         commands.setUniforms(FrameBinding, .frame)
+        renderer.lightGrid.bind(commands, LightUnit, LightBinding)
 
         var variant   = Swag.U32.Max
         var material  = Swag.U32.Max

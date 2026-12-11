@@ -85,6 +85,10 @@ void main()
     vec3 diffuse  = (1.0 - f) * (1.0 - metallic) * albedo.rgb / Pi;
     vec3 color    = (diffuse + specular) * lightColor.rgb * nl;
 
+    // The punctual lights of the scene, with their shadows.
+    vec3 geometric = normalize(gl_FrontFacing ? worldNormal : -worldNormal);
+    color += lightsMetallicRoughness(worldPosition, gl_FragCoord.xy, n, geometric, v, albedo.rgb, metallic, roughness, vec3(0.04), 1.0);
+
     // A sky and ground gradient stands in for image-based lighting.
     vec3 ambient = mix(groundColor.rgb, skyColor.rgb, n.y * 0.5 + 0.5);
     color += ambient * ((1.0 - metallic) * albedo.rgb + f0) * occlusion;

@@ -39,7 +39,7 @@ struct ZipEntry
     isGzip:           bool              // Payload must first be decoded from a GZIP stream.
     isZstdTar:        bool              // Payload belongs to a Zstandard-compressed TAR stream.
     tarVersion:       File.Version      // Observed source revision for offsets in a compressed TAR.
-    modified:         Time.DateTime     // Last modification recorded for the entry, in the archive's local time; zero when none.
+    modified:         Time.DateTime     // Recorded modification as local wall time; zero if unavailable.
 }
 
 impl ZipEntry
@@ -786,6 +786,7 @@ private impl Zip
         hasPath:     bool
         hasLinkPath: bool
         hasSize:     bool
+        hasMtime:    bool
     }
 
     // Signatures of the records the reader walks.
@@ -906,6 +907,27 @@ private impl Zip
         return result
     }
 
+    // The twelve-byte field bounds the octal second count well within the calendar range.
+    func tarDateTime(bytes: [..] const u8)->Time.DateTime
+    {
+        var result: #returntype
+        let field = cast([..] const u8, Latin1.trim(tarField(bytes)))
+        if not field.count
+        {
+            return result
+        }
+
+        for byte in field where byte < '0' or byte > '7'
+        {
+            return result
+        }
+
+        let seconds = catch tarOctal(field) { return result; }
+        let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
+        let stamp   = Time.Timestamp.fromTicks(epoch.ticks + seconds * Time.TicksPerSecond)
+        return stamp.toDateTime().toLocal()
+    }
+
     func tarField(bytes: [..] const u8)->string
     {
         var length = 0_u64
@@ -938,7 +960,7 @@ private impl Zip
         return result
     }
 
-    // Reads bounded POSIX PAX records, retaining paths, link targets and size overrides.
+    // Reads bounded POSIX PAX records and detects modification times that supersede the TAR field.
     func tarPaxOverrides(bytes: [..] const u8)->TarOverrides fail
     {
         var result: #returntype
@@ -1020,6 +1042,10 @@ private impl Zip
             {
                 result.size    = try tarDecimal(value)
                 result.hasSize = true
+            }
+            else if key == "mtime"
+            {
+                result.hasMtime = true
             }
 
             at = end
@@ -1427,6 +1453,7 @@ private impl Zip
                 let overrides = try tarPaxOverrides(bytes[dataAt until dataAt + headerSize])
                 if kind == 'g'
                 {
+                    globalPax.hasMtime = globalPax.hasMtime or overrides.hasMtime
                     if overrides.hasPath
                     {
                         globalPax.path    = #move overrides.path
@@ -1446,6 +1473,7 @@ private impl Zip
                 }
                 else
                 {
+                    pendingPax.hasMtime = pendingPax.hasMtime or overrides.hasMtime
                     if overrides.hasPath
                     {
                         pendingPax.path    = #move overrides.path
@@ -1504,6 +1532,7 @@ private impl Zip
                 }
             }
 
+            let useHeaderTime = not globalPax.hasMtime and not pendingPax.hasMtime
             pendingPax = {}
             if kind == '5'
             {
@@ -1546,6 +1575,11 @@ private impl Zip
                 let mode = tarMode(header[100 until 108])
                 entry.unixMode      = mode.mode
                 entry.unixModeKnown = mode.known
+                if useHeaderTime
+                {
+                    entry.modified = tarDateTime(header[136 until 148])
+                }
+
                 if not entry.isDirectory
                 {
                     if size > Swag.U64.Max - result.uncompressedSize or

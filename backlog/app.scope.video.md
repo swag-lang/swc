@@ -96,13 +96,17 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 - Done when: source and effective geometry are visible, overrides are reversible, existing
   pan/zoom remains bounded, and subtitles and screenshots follow the chosen display transform.
 
-### app.scope.video.007 — Color, HDR, range, chroma, and deinterlace decisions are invisible
+### app.scope.video.007 — Extend source color and deinterlace diagnostics
 
-- Evidence: the information panel names the codec but not matrix, primaries, transfer, full versus
-  limited range, chroma location, bit depth, HDR metadata, tone mapping, or interlace handling.
-  std.video.006 covers missing interlaced H.264 decode, not the viewer controls and diagnostics.
-- Next: surface stream color/interlace metadata and conversion path, then add safe temporary
-  override and comparison controls as the video/pixel pipelines support them.
+- Evidence: for ISO-BMFF AVC, the Technical sheet reports the initial SPS range and H.273 color
+  codes when declared. The original Sony A7M3 clip identifies limited range, BT.709 primaries
+  and matrix, and IEC 61966-2-4 transfer, matching the FFmpeg header trace.
+  [Published camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Sony%20ILCE-7M3%20%28A7M3%29.mp4)
+  The sheet still lacks per-frame and other codec/container color information, chroma location,
+  bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
+- Next: extend source and effective color inspection to other codecs and to changing declarations
+  within a clip. Add temporary override and deinterlace controls as the video and pixel pipelines
+  support them.
 - Done when: source and output color facts are inspectable, unspecified values state defaults,
   HDR/tone-map and deinterlace modes are explicit, overrides reset cleanly, and a test chart verifies
   range and matrix handling.

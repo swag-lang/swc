@@ -28,14 +28,22 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.010 — Render SVG alpha and luminance masks
 
-- Evidence: the parser retains nested group paint ranges in flattened order. Masks still need
-  off-screen group composition and luminance-to-alpha conversion for `DstIn`.
-- Next: retain paint ranges for mask definitions, parse `mask-type="alpha"` and group references,
-  and apply `DstIn` once per group. Bound the off-screen target to the raster tile, guard
-  reference cycles, and declare supported children and units. Follow with luminance resolve,
-  `maskUnits` and `maskContentUnits`.
-- Done when: alpha and luminance masks honor their coordinate systems, black hides, white reveals,
-  gradients fade continuously, unresolved references leave content unmasked, and CPU and GPU agree.
+- Evidence: the Adwaita 51.0 `video-display.svg` applies `mask="url(#j)"` to one clipped
+  group of four white corner marks. A viewBox-sized rectangle has 50% opacity and its
+  filter converts it to white while preserving alpha. At the same viewport size, Chromium
+  composites every mark at half strength. Scope paints the marks white, matching a Chromium
+  diagnostic with only the group mask reference removed.
+  [Adwaita icon package, `scalable/devices/video-display.svg`](https://deb.debian.org/debian/pool/main/a/adwaita-icon-theme/adwaita-icon-theme_51.0-1_all.deb)
+- Evidence: the parser retains nested group paint ranges in flattened order. Named filter
+  graphs and `DstIn` provide primitives for group masking.
+- Next: retain mask definitions and group references. Start with the Adwaita luminance mask,
+  including its alpha-preserving color matrix, default units, and clip. Rasterize the group
+  and mask into bounded tiles, convert luminance and alpha to coverage, then apply `DstIn`
+  once to the completed group. Guard mask reference cycles and add explicit alpha masks,
+  authored units, bounds, and gradient masks.
+- Done when: the four monitor marks match the browser render. Alpha and luminance masks honor
+  their coordinate systems, black hides, white reveals, gradients fade continuously, and CPU
+  and GPU agree on the declared mask subset.
 - Related: std.pixel.image.008, std.pixel.018
 
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management

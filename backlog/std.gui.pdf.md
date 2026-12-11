@@ -103,11 +103,16 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.010 — Apply PDF text clipping and extend outline rendering
 
-- Evidence: modes 4–6 still use filled fallback and mode 7 remains invisible without applying its
-  clip. Some font programs and vertical runs cannot use the outline stroke path. Save and reopen
-  preserve modes 0–3, so those fixtures can protect the existing behavior.
-- Next: add glyph outlines to the clip for modes 4–7, then extend stroke support to other font
-  programs and vertical runs. Preserve text clipping in the writer, including Type3 limitations.
+- Evidence: on physical page 167 of Adobe's PDF Reference 1.0, Figure 12.4 uses mode 7
+  and an embedded Type 1C glyph to limit a red image to the contours of the letter L. Okular
+  renders the letter. Scope previously painted the entire red rectangle. Mode 7 now applies
+  the combined contours of a complete horizontal text object backed by embedded fonts, from
+  `ET` until the graphics state restores its preceding clip. Unresolved, vertical and
+  unembedded glyphs retain the previous rendering. Modes 4–6 still use the filled fallback.
+  Save and reopen preserve modes 0–3.
+  [Adobe PDF Reference 1.0](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/5dfd7142be9b37fdfcd3e6d223ff1aca4c1af170/docs/pdfstandards/pdfreference1.0.pdf)
+- Next: add clipping for modes 4–6, resolve substitute and vertical outlines, and extend stroke
+  support. Preserve text clipping in the writer, including Type3 limitations.
 - Done when: clipping modes affect subsequent paint, supported strokes retain width and color,
   and save/reopen preserves those effects or reports the unsupported case.
 

@@ -1439,7 +1439,94 @@ private func appendSimpleType3(parser: *PdfParser, page: *Page, resourcesId: u32
     return true
 }
 
-private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode)
+// Stores the outlines of a clipping-only text object until its `ET`. An incomplete outline
+// must not cut away content based on just the glyphs we could resolve.
+private struct TextClip
+{
+    path:       LinePathList
+    fonts:      FontCache
+    glyphs:     u64
+    segments:   u64
+    incomplete: bool
+}
+
+impl TextClip
+{
+    mtd reset()
+    {
+        if not .glyphs and not .incomplete
+        {
+            return
+        }
+
+        .path.clear()
+        .glyphs     = 0
+        .segments   = 0
+        .incomplete = false
+    }
+
+    mtd append(resource: *const FontResource, item: *const Item)->bool fail
+    {
+        const ReferenceSize = 64_u32
+        const GlyphLimit    = 4096_u64
+        const SegmentLimit  = 65536_u64
+        if resource.usesVerticalText() or
+           resource.programBytes().count == 0 or
+           item.textCodes.isEmpty() or
+           item.textCodes.count > GlyphLimit - .glyphs or
+           item.textCodes.count != item.textAdvances.count
+        {
+            return false
+        }
+
+        let face  = try TypeFace.create(resource.programKey(), resource.programBytes())
+        let font  = .fonts.createFont(face, ReferenceSize)
+        let scale = item.fontSize / cast(f32, ReferenceSize)
+        var position: f32
+        for code, index in item.textCodes
+        {
+            let glyph = resource.glyphFor(font, code)
+            if not glyph.found
+            {
+                return false
+            }
+
+            let shape  = try face.buildGlyphOutline(glyph.index, ReferenceSize)
+            var placed = Transform2{scale, 0, 0, scale, position, item.fontSize}
+            placed.multiply(item.transform)
+            for contour in shape.outline.toSlice()
+            {
+                if contour.elements.count > SegmentLimit - .segments
+                {
+                    return false
+                }
+
+                .segments += contour.elements.count
+                let copy = .path.newPath()
+                deref copy = deref contour
+                copy.transform(placed)
+            }
+
+            position += item.textAdvances[index]
+        }
+
+        .glyphs += item.textCodes.count
+        return true
+    }
+
+    mtd apply(page: *Page, state: *GraphicsState)
+    {
+        if not .incomplete and .path.count()
+        {
+            state.intersectClip(.path.controlBounds())
+            state.clipPath = page.addClipPath(#move .path, false, state.clipPath)
+        }
+
+        .reset()
+    }
+}
+
+private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state: *GraphicsState, bytes: string, depth: u32, decode: PageDecode, textClip: *TextClip)
 {
     let index = fontIndex(parser, page, resourcesId, state.fontName.toString())
     let font  = index < page.fonts.count ? ref page.fonts[index] : null
@@ -1471,7 +1558,9 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
                        item.textCodes.count and
                        ((font.cidMap.isActive() and font.hasWritableCidProgram()) or
                         (vertical and font.programBytes().count))
-    if not item.text.isEmpty() or mappedGlyphs
+    let keepRun     = not item.text.isEmpty() or mappedGlyphs
+    let clippingRun = decode == .Complete and renderMode >= 4 and renderMode <= 7 and bytes.count
+    if keepRun or clippingRun
     {
         var combined = Transform2{state.horizScale, 0, 0, 1, 0, state.rise}
         combined.multiply(state.textMatrix)
@@ -1483,8 +1572,7 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
         let baselineY = page.height - baseline.y
 
         // Keep the run for search and selection after its Type3 glyphs have been painted.
-        // Preserve the existing paint fallback for clipping modes while retaining the flag that
-        // says their glyph outlines still need to join the page clip.
+        // Filled and stroked clipping modes retain their existing paint fallback.
         item.invisibleText      = paintedType3 or renderMode == 3 or renderMode == 7
         item.textRenderMode     = cast(u8, renderMode)
         item.textClips          = renderMode >= 4
@@ -1507,7 +1595,21 @@ private func appendText(parser: *PdfParser, page: *Page, resourcesId: u32, state
             item.standardFont = font.standard
         }
 
-        appendPaintedItem(parser, page, state, #move item, depth, decode)
+        if clippingRun and not textClip.incomplete
+        {
+            var complete: bool
+            if renderMode == 7 and font
+            {
+                catch { complete = try textClip.append(font, ref item) }
+            }
+
+            textClip.incomplete = not complete
+        }
+
+        if keepRun
+        {
+            appendPaintedItem(parser, page, state, #move item, depth, decode)
+        }
     }
 
     advanceText(state, vertical ? advance : advance * state.horizScale, vertical)
@@ -2465,6 +2567,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
     var stack:          Array!{GraphicsState}
     var path:           LinePathList
     var current:        maybe *LinePath
+    var textClip:       TextClip
     var jpeg           = InlineJpegCache{bytes: [], image: {}}
     var xobjects:       XObjectLookup
     var tilingPatterns: HashTable!{u32, RectangularTilingPattern}
@@ -2904,6 +3007,10 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "BT":
             state.textMatrix = Transform2.Identity
             state.lineMatrix = Transform2.Identity
+            textClip.reset()
+
+        case "ET":
+            textClip.apply(page, ref state)
 
         case "Tf":
             if ops.count >= 2
@@ -2976,14 +3083,14 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
         case "Tj":
             if ops.count
             {
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
             }
 
         case "'":
             if ops.count
             {
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
             }
 
         case "\"":
@@ -2992,7 +3099,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 state.wordSpacing = operandNumber(ref content, ops, ops.count - 3)
                 state.charSpacing = operandNumber(ref content, ops, ops.count - 2)
                 moveTextLine(ref state, 0, -state.leading)
-                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode)
+                appendText(parser, page, resourcesId, ref state, content.stringValue(ops[ops.count - 1].node), depth, decode, ref textClip)
             }
 
         case "TJ":
@@ -3013,7 +3120,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                         let id = content.resolve(value)
                         if id != InvalidNode and content.nodes[id].kind == .String
                         {
-                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode)
+                            appendText(parser, page, resourcesId, ref state, content.nodes[id].text.toString(), depth, decode, ref textClip)
                         }
                         else if id != InvalidNode
                         {

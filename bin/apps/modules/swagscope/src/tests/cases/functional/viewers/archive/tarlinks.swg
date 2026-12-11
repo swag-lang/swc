@@ -23,11 +23,13 @@ func writeTarText(header: [..] u8, offset: u64, text: string)
     }
 }
 
-func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true)
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "",
+                     ustar = true, modified: string = "")
 {
-    Swag.require(name.count <= 100 and target.count <= 100)
+    Swag.require(name.count <= 100 and target.count <= 100 and modified.count <= 12)
     var header: [512] u8
     writeTarText(header[0 until header.count], 0, name)
+    writeTarText(header[0 until header.count], 136, modified)
     writeTarText(header[0 until header.count], 157, target)
     if ustar
     {
@@ -56,9 +58,9 @@ func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = 
     bytes.resize((bytes.count + 511) & ~511_u64)
 }
 
-func paxTarget(target: string)->String
+func paxRecord(key, value: string)->String
 {
-    let body = Format.toString(" linkpath=%\n", target)
+    let body = Format.toString(" %=%\n", key, value)
     var length = body.count + 1
     while true
     {
@@ -95,13 +97,13 @@ const Regular = "links/source.txt"
 func buildTarLinks(longTarget: string)->Array!{u8}
 {
     var bytes: #returntype
-    appendTarMember(ref bytes, "pax-global", 'g', paxTarget(Regular))
-    var overrides = paxTarget("earlier.txt")
-    overrides += paxTarget(longTarget)
+    appendTarMember(ref bytes, "pax-global", 'g', paxRecord("linkpath", Regular))
+    var overrides = paxRecord("linkpath", "earlier.txt")
+    overrides += paxRecord("linkpath", longTarget)
     appendTarMember(ref bytes, "pax-local", 'x', overrides)
     appendTarMember(ref bytes, "links/readme", '2', target: "header.txt")
     appendTarMember(ref bytes, "links/hard", '1', target: "overridden.txt")
-    appendTarMember(ref bytes, "pax-cleared", 'x', paxTarget(""))
+    appendTarMember(ref bytes, "pax-cleared", 'x', paxRecord("linkpath", ""))
     appendTarMember(ref bytes, "links/hard-local", '1', target: "source.txt")
     appendTarMember(ref bytes, Regular, '0', Content)
     bytes.resize(bytes.count + 1024)
@@ -317,4 +319,62 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     discard expect File.writeAllBytes(fileName, badChecksum.toSlice())
     let ordinaryGzip = expect Archive.Zip.load(fileName)
     Swag.require(ordinaryGzip.entries.count == 1 and ordinaryGzip.entries[0].isGzip and not ordinaryGzip.entries[0].isTar)
+}
+
+// TAR dates use recorded octal seconds, including zero, and a stored directory keeps its own date.
+#test
+{
+    const Earlier = "14544400201"
+    const Later   = "14544660213"
+    var tar: Array!{u8}
+    appendTarMember(ref tar, "recorded/", '5', modified: Earlier)
+    appendTarMember(ref tar, "recorded/child.txt", '0', Content, modified: Later)
+    appendTarMember(ref tar, "implicit/child.txt", '0', Content, modified: Later)
+    appendTarMember(ref tar, "epoch.txt", '0', modified: "00000000000")
+    appendTarMember(ref tar, "blank.txt", '0')
+    appendTarMember(ref tar, "invalid.txt", '0', modified: "0129")
+    const BinaryTime = [0x80_u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1]
+    appendTarMember(ref tar, "base-256.txt", '0', modified: cast(string, BinaryTime[0 until BinaryTime.count]))
+    appendTarMember(ref tar, "pax-local", 'x', paxRecord("mtime", "1704067201.5"))
+    appendTarMember(ref tar, "pax.txt", '0', modified: Earlier)
+    appendTarMember(ref tar, "after-pax.txt", '0', modified: Earlier)
+    appendTarMember(ref tar, "pax-global", 'g', paxRecord("mtime", "1704067201.5"))
+    appendTarMember(ref tar, "global.txt", '0', modified: Earlier)
+    tar.resize(tar.count + 1024)
+
+    let fileName = Testing.tempFilePath("scope-tar-dates-", ".tar.gz")
+    defer discard catch File.delete(fileName)
+    discard expect File.writeAllBytes(fileName, gzipTar(tar.toSlice()).toSlice())
+    var listing = expect ExplorerListing.load(fileName, null)
+    let earlier = Time.DateTime{2024, 1, 1, 0, 0, 1}.toLocal()
+    let later   = Time.DateTime{2024, 1, 2, 1, 2, 3}.toLocal()
+    let epoch   = Time.DateTime{1970, 1, 1}.toLocal()
+    Swag.require((unwrap listing.archive.tryFindEntry("epoch.txt")).modified == epoch)
+    Swag.require((unwrap listing.archive.tryFindEntry("after-pax.txt")).modified == earlier)
+    for path in ["blank.txt", "invalid.txt", "base-256.txt", "pax.txt", "global.txt"]
+    {
+        let member = unwrap listing.archive.tryFindEntry(path)
+        Swag.require(not member.modified.year)
+    }
+
+    let folders = listing.children("")
+    var datedFolders: u64
+    for ref folder in folders where folder.directory
+    {
+        if folder.name == "recorded"
+        {
+            Swag.require(folder.when == earlier and folder.modified == earlier.toString(.DateTimeIso))
+            datedFolders += 1
+        }
+        else if folder.name == "implicit"
+        {
+            Swag.require(folder.when == later)
+            datedFolders += 1
+        }
+    }
+
+    Swag.require(datedFolders == 2)
+    let children = listing.children("recorded/")
+    Swag.require(children.count == 1 and children[0].when == later)
+    Swag.require(children[0].modified == later.toString(.DateTimeIso))
 }

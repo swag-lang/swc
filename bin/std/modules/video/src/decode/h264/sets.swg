@@ -101,13 +101,19 @@ struct Sps
     cropRight:            s32
     cropTop:              s32
     cropBottom:           s32
-    fullRange:            bool
     sampleAspectWidth:    u32 = 1
     sampleAspectHeight:   u32 = 1
     frameRate:            FrameRate
-    matrixCoefficients:   u8  = 2     // H.273 matrix_coefficients; 2 means unspecified.
-    hasScaling:           bool
-    scaling4:             [96] u8     // Six weight lists of Table 7-2, in zig-zag scan order.
+
+    hasVideoSignal:          bool     // The full-range flag is explicitly present.
+    hasColorDescription:     bool     // The SPS contains the three colour codes.
+    fullRange:               bool
+    colorPrimaries:          u8 = 2     // H.273 colour_primaries.
+    transferCharacteristics: u8 = 2     // H.273 transfer_characteristics.
+    matrixCoefficients:      u8 = 2     // H.273 matrix_coefficients; 2 means unspecified.
+
+    hasScaling: bool
+    scaling4:   [96] u8     // Six weight lists of Table 7-2, in zig-zag scan order.
 
     // 8x8 weight lists of Table 7-2, in zig-zag scan order: intra then inter for luma, and in
     // 4:4:4 the same pair for Cb and then for Cr. A 4:2:0 stream leaves the last four flat.
@@ -262,6 +268,9 @@ impl Sps
         .sampleAspectWidth  = 1
         .sampleAspectHeight = 1
         .frameRate          = {}
+
+        .hasVideoSignal      = false
+        .hasColorDescription = false
 
         .profile = cast(u8, bits.read(8))
         bits.skip(8)          // Constraint flags and reserved bits.
@@ -440,11 +449,14 @@ impl Sps
             if bits.bit()
             {
                 bits.skip(3)
-                .fullRange = bits.bit() != 0
+                .hasVideoSignal = true
+                .fullRange      = bits.bit() != 0
                 if bits.bit()
                 {
-                    bits.skip(16)     // Primaries and transfer characteristic.
-                    .matrixCoefficients = cast(u8, bits.read(8))
+                    .hasColorDescription     = true
+                    .colorPrimaries          = cast(u8, bits.read(8))
+                    .transferCharacteristics = cast(u8, bits.read(8))
+                    .matrixCoefficients      = cast(u8, bits.read(8))
                 }
             }
 

@@ -32,6 +32,16 @@ struct Texts
     ui_FrameMediaPts:          string = "Media PTS · %{f6} s · % ticks at 1/% s"
     ui_FrameSyncSample:        string = "Container sync sample · %"
     ui_FrameTimingUnavailable: string = "Indexed frame timing is unavailable."
+    ui_AvcColor:               string = "Initial AVC Sequence Color"
+    ui_AvcColorRange:          string = "Sample range"
+    ui_AvcColorFull:           string = "Full"
+    ui_AvcColorLimited:        string = "Limited"
+    ui_AvcColorPrimaries:      string = "Primaries"
+    ui_AvcColorTransfer:       string = "Transfer"
+    ui_AvcColorMatrix:         string = "Matrix"
+    ui_AvcColorUnspecified:    string = "Unspecified"
+    ui_AvcColorNamedCode:      string = "% · H.273 %"
+    ui_AvcColorCode:           string = "H.273 %"
     cmd_LoopStart:             string = "Start Loop Here"     // Lens command marking where the looped passage starts.
     cmd_LoopEnd:               string = "End Loop Here"       // Lens command marking where it ends, playback then repeating it.
     cmd_EditLoopRange:         string = "Edit Loop Range…"

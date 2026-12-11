@@ -434,11 +434,46 @@ private impl Panel
     }
 }
 
+private func avcColorCodeText(code: u8, name: string)->String
+{
+    let strings = texts()
+    if code == 2
+    {
+        return Format.toString(strings.ui_AvcColorNamedCode, strings.ui_AvcColorUnspecified, code)
+    }
+
+    if name.count
+    {
+        return Format.toString(strings.ui_AvcColorNamedCode, name, code)
+    }
+
+    return Format.toString(strings.ui_AvcColorCode, code)
+}
+
 impl Panel
 {
     mtd describeInformation(sheet: *InfoSheet)
     {
         .information.describe(sheet)
+
+        let color = .video.streamInfo().avcColor
+        if color.range == .Unspecified
+        {
+            return
+        }
+
+        let strings = texts()
+        sheet.addSection(strings.ui_AvcColor)
+        sheet.addReading(strings.ui_AvcColorRange, color.range == .Full ? strings.ui_AvcColorFull : strings.ui_AvcColorLimited, mono: false)
+        if color.hasColorDescription
+        {
+            let primaries = color.primaries == 1 ? "BT.709" : (color.primaries == 9 ? "BT.2020" : "")
+            let transfer  = color.transfer == 1 ? "BT.709" : (color.transfer == 11 ? "IEC 61966-2-4" : "")
+            let matrix    = color.matrix == 1 ? "BT.709" : (color.matrix == 9 ? "BT.2020 NCL" : "")
+            sheet.addReading(strings.ui_AvcColorPrimaries, avcColorCodeText(color.primaries, primaries), mono: false)
+            sheet.addReading(strings.ui_AvcColorTransfer, avcColorCodeText(color.transfer, transfer), mono: false)
+            sheet.addReading(strings.ui_AvcColorMatrix, avcColorCodeText(color.matrix, matrix), mono: false)
+        }
     }
 
     mtd frameSeconds(index: u64)->f64 => .video.frameTimestamp(index)

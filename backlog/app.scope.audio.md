@@ -122,16 +122,19 @@ the professional listening and inspection surface; decoder and output-engine wor
   `DESCRIPTION`, `ENCODER`, `LICENSE` and `WEBSITE`. mpv exposes their values and labels the
   original `DESCRIPTION` field as `comment`.
   [Published Ogg Vorbis track](https://raw.githubusercontent.com/wesnoth/wesnoth/9b3950b708e38a1ed4858ca778835f6eea6784bb/data/core/music/underground.ogg)
+  Native FLAC has its own literal source comments in Vorbis block order. Scope and mpv show
+  `Software=Edison` and `COMMENTS=Recorded on 11/25/2014 in Edison.` from the
+  [original LMMS percussion loop](https://raw.githubusercontent.com/LMMS/assets/bc09e0745c69c73bd6c3112122031e4963ce3876/Samples/Sample%20library/Loops/Industrial%20Percussion%20Loop%20%28Wet%29%20-%20140%20BPM.flac).
   The Technical sheet shows the Broadcast Wave source date, time, originator, timestamp in
   sample frames and extension version from the WAV `bext` chunk. FFprobe reads the originator,
   date, time and reference in [Microlag's published bass loop](https://raw.githubusercontent.com/stargatedaw/stargate-sample-pack/dbfd6ec52d4ed53b60bdbea5fc6adf295127c027/stargate-sample-pack/microlag/Loops/Bass_C_Minor_76BPM.wav).
   BWF coding history, UMID, BWF loudness and iXML production fields remain unexposed, as do
-  original ID3 and native FLAC fields, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
+  original ID3 fields, the FLAC vendor string, ID3v1, MP4 and Ogg FLAC tags, codec profile, container,
   trim and interpreted ReplayGain/R128 facts.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: extend original-field inspection to ID3 and native FLAC. Add AAC-in-M4A metadata alongside
+- Next: extend original-field inspection to ID3. Add AAC-in-M4A metadata alongside
   app.scope.viewers.009 and keep stream facts separate from descriptive tags.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata

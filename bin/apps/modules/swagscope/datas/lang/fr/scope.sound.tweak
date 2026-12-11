@@ -66,3 +66,5 @@ ui_BroadcastVersion Version BWF
 
 ui_OggSourceComments Commentaires Ogg du fichier
 ui_OggCommentsOmitted Commentaires Ogg omis · %
+ui_FlacSourceComments Commentaires FLAC du fichier
+ui_FlacCommentsOmitted Commentaires FLAC omis · %

@@ -516,6 +516,82 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     Swag.require(Math.isEqualEpsilon(view.elapsed, 2, 0.001) and wave.sceneStart == 1 and wave.sceneSpan == 2)
 }
 
+// The inspected waveform maps both channels, the playhead and the loop through one source range.
+#test
+{
+    Swag.require(Sound.acquireEngine(.NoSound))
+    defer Sound.releaseEngine()
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.wav"), false)
+    let view   = assume cast(*Sound.Panel, window.currentView)
+    waitForSoundOpen(ref host, view)
+    finishWaveform(view)
+    view.seekSeconds(1)
+    let wave   = view.waveform
+    let points = wave.readyCount
+    let back   = view.backHistory.count
+
+    window.lens.open(">Inspect Waveform Range")
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.sound.waveformRange")
+    window.lens.close()
+    let form   = view.createWaveformRangeDialog()
+    let submit = unwrap form.dialog.validateResult
+    Swag.require(form.start.text() == "1.000000" and form.end.text() == "3.000000")
+    form.start.setText("0:01.250")
+    form.end.setText("1.125")
+    Swag.require(not submit(form.dialog, Dialog.BtnOk))
+    form.end.setText("6.125")
+    Swag.require(not submit(form.dialog, Dialog.BtnOk))
+    Swag.require(not wave.showsInspection())
+    form.end.setText("0:03.250")
+    Swag.require(submit(form.dialog, Dialog.BtnCancel))
+    Swag.require(not wave.showsInspection())
+    Swag.require(submit(form.dialog, Dialog.BtnOk))
+    form.dialog.surface!.destroy()
+    Swag.require(wave.showsInspection() and wave.axis().start == 1.25 and wave.axis().span == 2)
+    Swag.require(wave.sourcePosition == 1 and
+                 view.elapsed == 1 and
+                 not view.playing and
+                 view.backHistory.count == back)
+    Swag.require(wave.readyCount == points and not view.waveformTask.isPending())
+
+    // Both lanes seek to the midpoint, and the transport remains paused.
+    wave.toggleChannels()
+    let bounds = wave.surfaceRect()
+    for lane in [0.2_f32, 0.65_f32]
+    {
+        var target = Math.Point{bounds.center().x, bounds.y + bounds.height * lane}
+        host.surface.surfaceToScreen(ref target)
+        host.click(target)
+        Swag.require(Math.isEqualEpsilon(view.elapsed, 2.25, 0.001) and not view.playing)
+        Swag.require(Math.isEqualEpsilon(wave.axis().fraction(wave.sourcePosition), 0.5, 0.001))
+    }
+
+    view.setLoopStart()
+    view.seekSeconds(4)
+    view.setLoopEnd()
+    Swag.require(Math.isEqualEpsilon(wave.loopStart, 2.25, 0.001) and wave.loopEnd == 4)
+    Swag.require(wave.axis().fraction(wave.loopStart) > 0 and wave.axis().fraction(wave.loopEnd) > 1)
+    Swag.require(host.render(window).isValid())
+
+    wave.setSceneAxis(-1, 7)
+    Swag.require(not wave.canInspectRange() and not wave.showsInspection())
+    Swag.require(wave.axis().start == -1 and wave.axis().span == 7)
+    wave.setSceneAxis(0, 0)
+    Swag.require(wave.showsInspection() and wave.axis().start == 1.25 and wave.axis().span == 2)
+    Swag.require(wave.sourcePosition == 4 and wave.separateChannels)
+
+    window.lens.open(">Show Full Waveform")
+    Swag.require(window.lens.chosenEntry()!.bindId == "scope.sound.waveformFull")
+    window.lens.runChosen()
+    Swag.require(not wave.showsInspection() and wave.axis().start == 0 and wave.axis().span == 6)
+    Swag.require(wave.sourcePosition == 4 and
+                 wave.loopEnd == 4 and
+                 wave.separateChannels and
+                 wave.readyCount == points)
+}
+
 // Answers a sound that has been played through with the continuation stored on the view.
 func answerSoundEnd(wnd: *Wnd)->Viewer.Continuation
 {
@@ -874,7 +950,7 @@ func soundInformation(bytes: [..] const u8)->String
     view.setLoopStart()
     view.seekSeconds(1.5)
     view.setLoopEnd()
-    Swag.require(Math.abs(view.waveform.loopStart - 0.5 / view.duration) < 0.01 and view.waveform.loopEnd > view.waveform.loopStart)
+    Swag.require(Math.abs(view.waveform.loopStart - 0.5) < 0.01 and view.waveform.loopEnd > view.waveform.loopStart)
     Swag.require(Utf8.contains(view.details.toString(), Format.toString(Sound.texts().ui_Loop, "0:00", "0:01").toString()), view.details)
 
     view.seekSeconds(1.6)

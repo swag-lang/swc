@@ -48,7 +48,8 @@ func storeWavSize(bytes: *Array!{u8}, at: u64, value: u32)
     view.dockStyle = .Center
     host.root.applyLayout()
     view.seekSeconds(270)
-    Swag.require(Math.abs(view.elapsed - 270) < 0.01 and view.waveform.progress > 0.89)
+    let wave = view.waveform
+    Swag.require(Math.abs(view.elapsed - 270) < 0.01 and wave.axis().fraction(wave.sourcePosition) > 0.89)
     var image = host.render(ref host.root)
     Swag.require(image.isValid())
 }

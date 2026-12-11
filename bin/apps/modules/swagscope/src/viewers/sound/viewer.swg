@@ -233,6 +233,21 @@ struct WaveformAction {}
 impl WaveformAction
 {
     newCmdId("ToggleChannels")
+    newCmdId("InspectRange")
+    newCmdId("FullWaveform")
+}
+
+// The portion of the recording mapped to the width of the waveform, in source seconds.
+struct WaveformAxis
+{
+    start: f32
+    span:  f32
+}
+
+impl WaveformAxis
+{
+    mtd fraction(seconds: f32)->f32 => .span > 0 ? (seconds - .start) / .span : 0
+    mtd seconds(fraction: f32)->f32 => .start + fraction * .span
 }
 
 // Plots the waveform of a sound as bars, the played part apart from the rest.
@@ -248,9 +263,10 @@ struct WaveformView
     duration:         f32
     sceneStart:       f32
     sceneSpan:        f32
-    progress:         f32          // Played fraction, from 0 to 1.
-    loopStart:        f32 = -1     // Fraction where the looped passage starts, negative without one.
-    loopEnd:          f32 = -1     // Fraction where it ends, negative while only its start is set.
+    inspection:       WaveformAxis     // A local time window, suspended while a scene supplies its own axis.
+    sourcePosition:   f32
+    loopStart:        f32 = -1     // Source seconds, negative without a loop start.
+    loopEnd:          f32 = -1     // Source seconds, negative while only the start is set.
 }
 
 impl WaveformView
@@ -258,7 +274,7 @@ impl WaveformView
     // Returns how many bars the wave stands as across its width.
     mtd barCount()->u64 => cast(u64, Math.max(Math.floor((.clientRect().width + BarGap) / (BarWidth + BarGap)), 1))
 
-    // Returns how many bars stand in Arc when `progress` of the recording has been played.
+    // Returns how many bars stand in Arc at the given portion of the displayed range.
     mtd playedBars(progress: f32)->f32 => Math.ceil(Math.clamp(progress, 0, 1) * cast(f32, .barCount()))
 
     mtd channelCommand()->string => .separateChannels ? texts().cmd_CombineWaveform : texts().cmd_SeparateWaveforms
@@ -272,13 +288,60 @@ impl WaveformView
         }
     }
 
-    private mtd showChannelMenu(at: Math.Point)
+    mtd canInspectRange()->bool => .duration > 0 and .sceneSpan <= 0
+    mtd showsInspection()->bool => .canInspectRange() and .inspection.span > 0
+
+    mtd axis()->WaveformAxis
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        menu.addItem(.channelCommand(), WaveformAction.ToggleChannels, .theme().icon(.AudioTracks, .themeMetrics().menuPopup_IconSize))
-        if menu.doModal(at, autoDestroy: true, dispatchCommand: false) == WaveformAction.ToggleChannels
+        if .sceneSpan > 0
         {
-            .toggleChannels()
+            return {.sceneStart, .sceneSpan}
+        }
+
+        return .showsInspection() ? .inspection : WaveformAxis{0, .duration}
+    }
+
+    mtd setInspection(start, end: f32)->bool
+    {
+        if not .canInspectRange() or start < 0 or end <= start or end > .duration
+        {
+            return false
+        }
+
+        .inspection = {start, end - start}
+        .invalidate()
+        return true
+    }
+
+    mtd clearInspection()
+    {
+        .inspection = {}
+        .invalidate()
+    }
+
+    private mtd showWaveformMenu(at: Math.Point)
+    {
+        let menu     = MenuCtrl.createPopup(me, owner: me)
+        let iconSize = .themeMetrics().menuPopup_IconSize
+        if .canSeparate
+        {
+            menu.addItem(.channelCommand(), WaveformAction.ToggleChannels, .theme().icon(.AudioTracks, iconSize))
+        }
+
+        if .canInspectRange()
+        {
+            menu.addItem(texts().cmd_InspectWaveformRange, WaveformAction.InspectRange, .theme().icon(.ZoomIn, iconSize))
+            if .showsInspection()
+            {
+                menu.addItem(texts().cmd_ShowFullWaveform, WaveformAction.FullWaveform, .theme().icon(.ZoomOut, iconSize))
+            }
+        }
+
+        switch menu.doModal(at, autoDestroy: true, dispatchCommand: false)
+        {
+        case WaveformAction.ToggleChannels: .toggleChannels()
+        case WaveformAction.InspectRange:   .panel!.promptWaveformRange()
+        case WaveformAction.FullWaveform:   .clearInspection()
         }
     }
 
@@ -304,11 +367,12 @@ impl WaveformView
         .invalidate()
     }
 
-    // Sets the played fraction, and repaints only when a bar changes color.
-    mtd setProgress(progress: f32)
+    // Stores source time so a different viewport can map the current playhead without seeking.
+    mtd setSourcePosition(seconds: f32)
     {
-        let repaint = .playedBars(progress) != .playedBars(.progress)
-        .progress = progress
+        let axis    = .axis()
+        let repaint = .playedBars(axis.fraction(seconds)) != .playedBars(axis.fraction(.sourcePosition))
+        .sourcePosition = seconds
         if repaint
         {
             .invalidate()
@@ -469,26 +533,35 @@ private impl IWnd for WaveformView
         let painter = evt.paintContext.painter
         let colors  = .themeColors()
         let room    = .clientRect()
-        let height  = .separateChannels ? room.height : Math.min(room.height, WaveHeight)
+        let axis    = .axis()
+        let inspect = .showsInspection()
+        let subset  = .sceneSpan > 0 or inspect
+        let font    = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+        let ruler   = inspect and room.height >= font.height * 3 ? font.height + 5 : 0
+        let height  = .separateChannels ? room.height - ruler : Math.min(room.height - ruler, WaveHeight)
         let bars    = Math.Rectangle{room.x, room.y, room.width, height}
         let count   = .barCount()
-        let played  = Math.clamp(.progress, 0, 1) * cast(f32, count)
+        let stride  = inspect ? room.width / cast(f32, count) : BarWidth + BarGap
+        let played  = .playedBars(axis.fraction(.sourcePosition))
 
         painter.setParams(.Antialiased)
 
         // A looped passage stands as a faint band behind its bars, its start alone as a line.
-        if .loopStart >= 0
+        if .loopStart >= 0 and axis.span > 0
         {
-            var band = colors.arc
-            band.a = 48
-            let left = bars.x + Math.clamp(.loopStart, 0, 1) * bars.width
-            if .loopEnd > .loopStart
+            let first = axis.fraction(.loopStart)
+            let last  = axis.fraction(.loopEnd)
+            let left  = bars.x + Math.clamp(first, 0, 1) * bars.width
+            if .loopEnd > .loopStart and last > 0 and first < 1
             {
-                painter.fillRect(Math.Rectangle{left, bars.y, bars.x + Math.clamp(.loopEnd, 0, 1) * bars.width - left, bars.height}, band)
+                var band = colors.arc
+                band.a = 48
+                let right = bars.x + Math.clamp(last, 0, 1) * bars.width
+                painter.fillRect(Math.Rectangle{left, bars.y, right - left, bars.height}, band)
             }
-            else
+            else if .loopEnd <= .loopStart and first >= 0 and first <= 1
             {
-                painter.fillRect(Math.Rectangle{left, bars.y, 1, bars.height}, colors.arc)
+                painter.fillRect(Math.Rectangle{Math.min(left, bars.right() - 1), bars.y, 1, bars.height}, colors.arc)
             }
         }
 
@@ -496,7 +569,6 @@ private impl IWnd for WaveformView
         var bottomLane = Math.Rectangle{}
         if .separateChannels
         {
-            let font        = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
             let laneHeight  = bars.height * 0.5
             let labelHeight = laneHeight >= font.height + BarWidth ? font.height : 0
             topLane    = {bars.x, bars.y + labelHeight, bars.width, laneHeight - labelHeight}
@@ -514,10 +586,10 @@ private impl IWnd for WaveformView
             {
                 var first = bar * .samples.count / count
                 var last  = (bar + 1) * .samples.count / count
-                if .sceneSpan > 0 and .duration > 0
+                if subset and .duration > 0
                 {
-                    let begin = .sceneStart + .sceneSpan * cast(f32, bar) / cast(f32, count)
-                    let end   = .sceneStart + .sceneSpan * cast(f32, bar + 1) / cast(f32, count)
+                    let begin = axis.seconds(cast(f32, bar) / cast(f32, count))
+                    let end   = axis.seconds(cast(f32, bar + 1) / cast(f32, count))
                     if end <= 0
                     {
                         continue
@@ -528,8 +600,9 @@ private impl IWnd for WaveformView
                         break
                     }
 
+                    let endPoint = Math.min(.duration, end) / .duration * cast(f32, .samples.count)
                     first = cast(u64, Math.max(0, begin) / .duration * cast(f32, .samples.count))
-                    last  = cast(u64, Math.min(.duration, end) / .duration * cast(f32, .samples.count))
+                    last  = cast(u64, inspect ? Math.ceil(endPoint) : endPoint)
                 }
 
                 last = Math.max(last, first + 1)
@@ -556,7 +629,7 @@ private impl IWnd for WaveformView
                     }
                 }
 
-                let x     = bars.x + cast(f32, bar) * (BarWidth + BarGap)
+                let x     = bars.x + cast(f32, bar) * stride + (inspect ? (stride - BarWidth) * 0.5 : 0)
                 let color = cast(f32, bar) < played ? colors.arc : colors.strongLine
                 paintWaveBar(painter, topLane, x, peaks[0], color)
                 if .separateChannels
@@ -565,14 +638,39 @@ private impl IWnd for WaveformView
                 }
             }
         }
+
+        if ruler > 0
+        {
+            let format = axis.span < 0.001 ? "%{f6} s" : "%{f3} s"
+            let start  = Format.toString(format, axis.start)
+            let end    = Format.toString(format, axis.seconds(1))
+            let span   = Format.toString(texts().ui_WaveformRangeSpan, Format.toString(format, axis.span))
+            let startW = Painter.measureString(start, font).width
+            let endW   = Painter.measureString(end, font).width
+            let spanW  = Painter.measureString(span, font).width
+            let y      = bars.bottom() + 5
+            if room.width >= startW + endW + 8
+            {
+                painter.drawString(room.x, y, start, font, colors.softText)
+                painter.drawString(room.right() - endW, y, end, font, colors.softText)
+            }
+
+            if room.width >= spanW + 2 * Math.max(startW, endW) + 16
+            {
+                painter.drawString(room.center().x - spanW * 0.5, y, span, font, colors.softText)
+            }
+        }
     }
 
     // A click on the wave plays from the place it chose.
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
-        if evt.kind == .Pressed and evt.button == .Right and .canSeparate
+        if evt.kind == .Pressed and
+           evt.button == .Right and
+           .panel != null and
+           (.canSeparate or .canInspectRange())
         {
-            .showChannelMenu(evt.surfacePos)
+            .showWaveformMenu(evt.surfacePos)
             return
         }
 
@@ -584,8 +682,7 @@ private impl IWnd for WaveformView
 
         let x        = .surfaceToLocal(evt.surfacePos).x
         let fraction = Math.clamp(x / Math.max(.clientRect().width, 1), 0, 1)
-        let seconds  = .sceneSpan > 0 ? .sceneStart + fraction * .sceneSpan : fraction * .duration
-        .panel.jumpTo(seconds)
+        .panel.jumpTo(.axis().seconds(fraction))
     }
 }
 
@@ -1134,8 +1231,7 @@ impl Panel
             .timeline.setValueWithoutGesture(.elapsed)
         }
 
-        let w = .waveform
-        w.setProgress(w.sceneSpan > 0 ? (.elapsed - w.sceneStart) / w.sceneSpan : (.duration > 0 ? .elapsed / .duration : 0))
+        .waveform.setSourcePosition(.elapsed)
     }
 
     mtd ensureVoice()->bool
@@ -1356,6 +1452,72 @@ impl Panel
         discard .createTimeDialog().doModal()
     }
 
+    // Edits the viewport independently of the transport, keeping the opening playhead as the
+    // origin of any relative address entered while the recording is playing.
+    mtd createWaveformRangeDialog()->{dialog: *FormDlg, start: *EditBox, end: *EditBox}
+    {
+        let strings = texts()
+        let origin  = .playbackPosition()
+        let length  = .duration
+        let initial = .waveform.showsInspection() ? .waveform.inspection : WaveformAxis{Math.min(origin, Math.max(length - 2, 0)), Math.min(2, length)}
+        let last    = Math.floor(cast(f64, initial.seconds(1)) * 1_000_000) / 1_000_000
+        let dialog  = FormDlg.create(unwrap .surface, {title: strings.cmd_InspectWaveformRange, confirmButtonText: strings.ui_ShowWaveformRange})
+        let start   = dialog.form.addTextField(strings.ui_WaveformRangeStart, Format.toString("%{f6}", initial.start), help: strings.ui_WaveformRangeStartHelp)
+        let end     = dialog.form.addTextField(strings.ui_WaveformRangeEnd, Format.toString("%{f6}", last), help: strings.ui_WaveformRangeEndHelp)
+        dialog.form.computeLayout()
+
+        start.setValidator(func|origin, length|(field)->EditBoxCheckResult
+        {
+            return Viewer.parseTimeAddress(field.text(), origin, length) >= 0 ? .Valid : .InvalidVisible
+        })
+        end.setValidator(func|start, origin, length|(field)->EditBoxCheckResult
+        {
+            let first = cast(f32, Viewer.parseTimeAddress(start.text(), origin, length))
+            let last  = cast(f32, Viewer.parseTimeAddress(field.text(), origin, length))
+            return last >= 0 and last > first ? .Valid : .InvalidVisible
+        })
+        start.sigTextChanged += func|end|(_)
+        {
+            discard end.revalidate()
+        }
+
+        dialog.validateResult = func|wave = .waveform, start, end, origin, length|(_, result)->bool
+        {
+            if result != Dialog.BtnOk
+            {
+                return true
+            }
+
+            if start.revalidate() != .Valid
+            {
+                start.setFocus()
+                return false
+            }
+
+            if end.revalidate() != .Valid
+            {
+                end.setFocus()
+                return false
+            }
+
+            let first = cast(f32, Viewer.parseTimeAddress(start.text(), origin, length))
+            let last  = cast(f32, Viewer.parseTimeAddress(end.text(), origin, length))
+            return wave.setInspection(first, last)
+        }
+
+        start.selectAll()
+        start.setFocus()
+        return {dialog, start, end}
+    }
+
+    mtd promptWaveformRange()
+    {
+        if .surface and .waveform.canInspectRange()
+        {
+            discard .createWaveformRangeDialog().dialog.doModal()
+        }
+    }
+
     // Gives the lens the transport and the sound of the recording.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
@@ -1383,6 +1545,15 @@ impl Panel
         if .waveform.canSeparate
         {
             entries.add(.waveform.channelCommand(), .AudioTracks, func|view = me|() { view.waveform.toggleChannels() }, bindId: "scope.sound.waveformChannels")
+        }
+
+        if .waveform.canInspectRange()
+        {
+            entries.add(strings.cmd_InspectWaveformRange, .ZoomIn, func|view = me|() { view.promptWaveformRange() }, bindId: "scope.sound.waveformRange")
+            if .waveform.showsInspection()
+            {
+                entries.add(strings.cmd_ShowFullWaveform, .ZoomOut, func|view = me|() { view.waveform.clearInspection() }, bindId: "scope.sound.waveformFull")
+            }
         }
 
         entries.add(strings.cmd_NavigationBack, .GoTo, func|view = me|() { view.navigateBack() }, disabled: .backHistory.isEmpty(), bindId: "scope.sound.navigationBack")
@@ -1507,9 +1678,8 @@ impl Panel
     // Shows the looped passage on the wave and in the summary.
     mtd refreshLoop()
     {
-        let length = Math.max(.duration, 0.001)
-        .waveform.loopStart = .loopStart >= 0 ? .loopStart / length : -1
-        .waveform.loopEnd   = .loopEnd >= 0 ? .loopEnd / length : -1
+        .waveform.loopStart = .loopStart
+        .waveform.loopEnd   = .loopEnd
         .waveform.invalidate()
         .refreshDetails()
     }
@@ -1551,7 +1721,9 @@ impl Panel
 
     mtd seekRelative(seconds: f32) => .jumpTo(.playbackPosition() + seconds)
 
-    mtd canGoToBeginning()->bool => .duration > 0 and (.engineReady or .sceneSilent) and (.sceneSeek != null or .playbackPosition() > 0)
+    mtd canGoToBeginning()->bool => .duration > 0 and
+                                    (.engineReady or .sceneSilent) and
+                                    (.sceneSeek != null or .playbackPosition() > 0)
 
     mtd goToBeginning()
     {

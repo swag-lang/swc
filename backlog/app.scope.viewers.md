@@ -296,6 +296,58 @@ and open one ordinary file through the real decoder before enabling it in the ap
   boundary. Its examples identify primary content, navigation and inspectable omissions.
 - Related: app.scope.viewers.009, app.scope.viewers.011
 
+#### Qualification and first reader candidates
+
+The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
+Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
+Archive, which lists members without interpreting document or page order. Compound `.msg`,
+`.vsd` and `.mpp` reach the Binary OLE signature summary. DjVu, DICOM Part 10, DWG and binary DXF
+have generic Binary and Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
+
+Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
+plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
+reader would show the envelope, searchable and selectable plain text, and attachment names,
+types and sizes. Bound part nesting, part count and decoded bytes. Preserve readable parts when
+an encoding or boundary is damaged and identify the affected part. Use explicit local attachment
+preview. Leave message accounts, remote assets, active HTML and automatically opened links
+outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
+and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
+
+Qualify XPS and OpenXPS next with independently authored two-page packages whose ZIP order differs
+from their declared page order. Show page count, fit and navigation with authored page sizes,
+static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
+is available. Report missing local fonts, unsupported markup and external relationships at the
+affected page. Keep resources local and leave printing, signing and conversion outside the first
+reader. DjVu starts with inspection of single-page `DJVU` and bundled `DJVM` page order, dimension
+and chunk records. Generate original bitonal and continuous-tone pages for separate JB2 and IW44
+decoder qualification. Keep external files and indirect bundles outside the first slice.
+
+Use a synthetic DICOM Part 10 file with Explicit VR Little Endian, fictional UIDs and generated
+pixels. Inspect tags, value representations and offsets, and identify unsupported transfer
+syntaxes. A later image slice can qualify a single uncompressed grayscale frame and its windowing.
+Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
+
+For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
+`viewer.chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry
+for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
+`007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
+inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
+redistribution. Treat `.vsdx` as a separate OPC qualification with two named pages, authored
+order, simple labelled shapes and layers, and explicit omissions for unsupported shapes and linked
+resources. For Project, start with authored MSPDI XML containing saved tasks, hierarchy, dates,
+dependencies and a milestone. A read-only outline can expose those records without recalculating
+schedules. `.mpp` awaits a bounded compound reader and a redistributable specimen.
+[Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
+
+For CAD, qualify a generated ASCII R12 DXF with known extents and layers, `LINE`, `ARC`, `CIRCLE`
+and `TEXT` entities, and an unsupported entity. The first useful view would fit the model-space
+plan and expose layer and entity records, with a named omission for unsupported geometry. Leave
+binary DXF, DWG, external references, 3D and editing outside the initial slice.
+
+Record each fixture's exact variant, licence, source or generation method and checksum. Keep
+product parsing offline in Swag, and carry the byte limits and cancellation contract from
+[app.scope.viewers.011](app.scope.viewers.md) into any reader work.
+
 ## Format coverage
 
 `Today` uses **full** for a dedicated renderer, **structure** for a decoded `Binary` tree,

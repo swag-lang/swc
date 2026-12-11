@@ -476,20 +476,16 @@ impl Decoder
         let p0a = cast(s32, a[-crossStep])
         let p1a = cast(s32, a[-2 * crossStep])
         let p2a = cast(s32, a[-3 * crossStep])
-        let p3a = cast(s32, a[-4 * crossStep])
         let q0a = cast(s32, a[0])
         let q1a = cast(s32, a[crossStep])
         let q2a = cast(s32, a[2 * crossStep])
-        let q3a = cast(s32, a[3 * crossStep])
 
         let p0d = cast(s32, d[-crossStep])
         let p1d = cast(s32, d[-2 * crossStep])
         let p2d = cast(s32, d[-3 * crossStep])
-        let p3d = cast(s32, d[-4 * crossStep])
         let q0d = cast(s32, d[0])
         let q1d = cast(s32, d[crossStep])
         let q2d = cast(s32, d[2 * crossStep])
-        let q3d = cast(s32, d[3 * crossStep])
 
         let dp0  = Math.abs(p2a - 2 * p1a + p0a)
         let dp3  = Math.abs(p2d - 2 * p1d + p0d)
@@ -505,9 +501,8 @@ impl Decoder
             return
         }
 
-        let strong0 = .strongFilterDecision(2 * dpq0, beta, tc, p3a, p0a, q0a, q3a)
-        let strong3 = .strongFilterDecision(2 * dpq3, beta, tc, p3d, p0d, q0d, q3d)
-        let strong  = strong0 and strong3
+        let strong  = .strongFilterDecision(a, crossStep, 2 * dpq0, beta, tc, p0a, q0a) and
+                      .strongFilterDecision(d, crossStep, 2 * dpq3, beta, tc, p0d, q0d)
         let filterP = dp < ((beta + (beta >> 1)) >> 3)
         let filterQ = dq < ((beta + (beta >> 1)) >> 3)
 
@@ -637,13 +632,16 @@ impl Decoder
     }
 
     // Decides whether one line of an edge takes the wide filter, clause 8.7.2.5.6.
-    private mtd const strongFilterDecision(dpq, beta, tc, p3, p0, q0, q3: s32)->bool
+    #[Swag.Inline]
+    private mtd const strongFilterDecision(line: [*] const u16, crossStep: s64, dpq, beta, tc, p0, q0: s32)->bool
     {
         if dpq >= (beta >> 2)
         {
             return false
         }
 
+        let p3 = cast(s32, line[-4 * crossStep])
+        let q3 = cast(s32, line[3 * crossStep])
         if Math.abs(p3 - p0) + Math.abs(q0 - q3) >= (beta >> 3)
         {
             return false

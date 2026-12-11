@@ -169,6 +169,8 @@ elf_ProgramsDesc  ce que le chargeur projette en mémoire
 elf_SectionsDesc  ce avec quoi l'éditeur de liens travaille
 elf_Dynamic       Section dynamique
 elf_DynamicDesc   ce qui est indiqué au chargeur dynamique
+elf_X86IsaNeeded  ISA x86 requise
+elf_X86IsaUsed    ISA x86 utilisée
 elf_NoSections    les en-têtes de section sont hors du fichier
 
 ar_Archive        Archive

@@ -60,7 +60,9 @@ are separate product capabilities.
 
 - Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
   page and reading direction for the same archive revision, independently of viewport size.
-  Remaining readers still use scroll pixels or child-index paths where logical addresses are absent.
+  Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
+  and Resume when the opened revision still matches. Other readers still use scroll pixels or
+  child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot

@@ -96,8 +96,14 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   1080 × 1920. The viewer still lacks aspect, rotation, clean-aperture, crop, mirror and
   stretch overrides.
   [Original camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Nokia%206.1.mp4)
-- Next: expose the source clean aperture and display transform when available. Add reversible
-  viewer overrides and Fit, Fill, Actual Pixels and declared-aspect modes.
+  On the published p5.js MOV, Scope displays the authored 4:3 aspect and offers no aspect
+  override. mpv changes the displayed shape from 4:3 to 16:9 and resets to the authored aspect
+  while staying on presentation frame 61 at 1.993422 s. The reset restores the same picture.
+  [Published p5.js video](https://raw.githubusercontent.com/processing/p5.js-website/1648d3ddc25e2b34adb971d766ac1fa22833166e/public/assets/fingers.mov)
+  [mpv aspect override](https://github.com/mpv-player/mpv/blob/v0.40.0/DOCS/man/options.rst#L1595-L1614)
+- Next: add a display-aspect override with a reset to the authored ratio. Keep the current frame
+  and clock position when changing it. Expose the source clean aperture and display transform
+  when available, then add other reversible overrides and Fit, Fill and Actual Pixels modes.
 - Done when: source and effective geometry are visible, overrides are reversible, existing
   pan/zoom remains bounded, and subtitles and screenshots follow the chosen display transform.
 

@@ -490,6 +490,21 @@ impl RollView
         .scroll.setScrollPos(.scrollPos.x, newCenterY - .clientRect().height * 0.5)
     }
 
+    // The track lanes share the view's height. Only piano-roll rows can change their scale.
+    mtd canZoomPitchIn()  => not .showsTrackLanes() and .pitchZoom < MaxPitchZoom
+    mtd canZoomPitchOut() => not .showsTrackLanes() and .pitchZoom > MinPitchZoom
+
+    mtd stepPitchZoom(target: f32)
+    {
+        if target > .pitchZoom ? .canZoomPitchIn() : .canZoomPitchOut()
+        {
+            .applyPitchZoom(target)
+        }
+    }
+
+    mtd zoomPitchIn()  => .stepPitchZoom(.pitchZoom * ZoomStep)
+    mtd zoomPitchOut() => .stepPitchZoom(.pitchZoom / ZoomStep)
+
     mtd zoomToFit()
     {
         .fit       = true
@@ -927,8 +942,8 @@ impl IWnd for RollView
         {
             switch evt.key
             {
-            case .Add, .OemPlus:       .applyPitchZoom(.pitchZoom * ZoomStep)
-            case .Subtract, .OemMinus: .applyPitchZoom(.pitchZoom / ZoomStep)
+            case .Add, .OemPlus:       .zoomPitchIn()
+            case .Subtract, .OemMinus: .zoomPitchOut()
             default: evt.accepted = false
             }
 
@@ -982,11 +997,11 @@ impl IWnd for RollView
         {
             if evt.delta.y > 0
             {
-                .applyPitchZoom(.pitchZoom * WheelZoomStep)
+                .stepPitchZoom(.pitchZoom * WheelZoomStep)
             }
             else if evt.delta.y < 0
             {
-                .applyPitchZoom(.pitchZoom / WheelZoomStep)
+                .stepPitchZoom(.pitchZoom / WheelZoomStep)
             }
 
             return

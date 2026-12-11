@@ -144,7 +144,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
   First and last destinations in presentations, drawings and comic books share availability with
   their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
-  rebinding. Remaining compact-menu and pointer actions still need common applicability.
+  rebinding. MIDI exposes vertical zoom in the Piano Roll with the same bounds as the
+  keyboard and wheel. The commands are unavailable in Tracks view. Remaining compact-menu
+  and pointer actions still need common applicability.
 - Next: connect the remaining operations and their applicability to the named viewer actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.

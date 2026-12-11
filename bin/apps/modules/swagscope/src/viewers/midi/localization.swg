@@ -11,6 +11,8 @@ struct Texts
     ui_TrackName:            string = "Track %"
     ui_ZoomOut:              string = "Zoom Out"
     ui_ZoomIn:               string = "Zoom In"
+    cmd_ZoomPitchIn:         string = "Zoom In Vertically"
+    cmd_ZoomPitchOut:        string = "Zoom Out Vertically"
     ui_Fit:                  string = "Fit Complete Score"
     ui_ZoomMenu:             string = "Zoom…"
     ui_PitchLabels:          string = "Pitch Labels"

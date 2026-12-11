@@ -278,3 +278,18 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   cues and loop modes agree with reference readers, invalid metadata is handled explicitly,
   and metadata inspection skips the audio payload.
 - Related: std.audio.019, std.audio.021, app.scope.audio.004, app.scope.audio.008
+
+### std.audio.027 — Read fixed-width PCM in Apple Core Audio Format
+
+- Evidence: `SoundFile` dispatch has no CAF reader. Scope opens the original CAF used for Signal
+  iOS's end-of-call tone as unrecognized binary. Audacity opens it as mono audio. FFmpeg and
+  libsndfile agree on all 52,920 little-endian signed PCM16 frames at 44,100 Hz, for 1.2 seconds.
+  [Published CAF](https://raw.githubusercontent.com/signalapp/Signal-iOS/6303e7f2a1b82e98584639bcdddbf238344f0b73/Signal/Sounds/end_call_tone_cept.caf)
+  · [Signal playback resource mapping](https://github.com/signalapp/Signal-iOS/blob/6303e7f2a1b82e98584639bcdddbf238344f0b73/SignalServiceKit/Util/Sounds.swift#L189-L193)
+  · [FFmpeg CAF demuxer](https://github.com/FFmpeg/FFmpeg/blob/n7.1.5/libavformat/cafdec.c)
+- Next: recognize CAF version 1, parse bounded 64-bit chunk extents, and map fixed-width
+  interleaved `lpcm` descriptions and data to the existing PCM read and seek path. Start with
+  signed PCM16 and report unsupported payloads as CAF with the codec identified.
+- Done when: the published tone opens with the correct rate, channel count and frames; preloaded
+  and streamed reads match a reference decoder at the start, arbitrary seeks and the last frame;
+  malformed chunk extents and unsupported encodings receive explicit diagnostics.

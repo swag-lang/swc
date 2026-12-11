@@ -917,38 +917,6 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
 
-### compiler.optimization.169 — Bring the accumulated recursion of `fib` to gcc's time
-
-- Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
-  loop, and the post-RA rotation repeats the `n < 2` test on the back edge: `fib` has clang's
-  seven instructions and one taken branch per level. With `n` read from a mutable global,
-  `fib(42)` runs in 626-782 ms against clang -O2's
-  703-742 ms and gcc -O2's 419-496 ms (4-vCPU host, `taskset -c 2`, benchmark harness,
-  gcc 13.3, clang 18.1.3). Parity with clang is reached; only gcc is ahead, because it inlines
-  one level of the recursion into the loop.
-- Rejected: guarding each remaining self-call with the callee's base case (`cmp param, K; jcc
-  call; ret = param; jmp join`, read from the entry before the accumulation). It skips the leaf
-  calls but adds a compare, two jumps and two labels on every other call, and the allocator
-  then keeps the loop-carried values in caller-saved registers spilled around the call
-  (frame 0x8 -> 0x18). `fib(36)` executes 489.2M -> 480.8M instructions (-1.7%); timings stay
-  inside the noise of the host. Do not retry a call-site base-case guard.
-- Evidence: on Linux `fib(36)` returns 14,930,352 with 489.1M executed instructions. A scratch
-  Swag body that expands the first recursive call once takes 442.6M. GCC 14.2 `-O2` reports an
-  inline of the recursive call and takes 425.6M on the same input. The ordinary Release benchmark
-  also calls `fib` at run time when its entry passes a literal.
-- Evidence: the Linux entry edge now returns its input before allocating the frame when
-  the base case would have reached the accumulator's shared return. The framed path
-  keeps its original epilogue. Actual ELF unwinding confirms the leaf has the incoming
-  stack state. At `fib(36)` this drops 489.1M to 415.3M executed instructions and paired
-  median CPU time from 52.5 to 45.8 ms (52.1 ms for the unchanged control). It is within
-  3% of GCC 14.2 with `-O2 -fno-inline`; GCC `-O2` takes 28.9 ms on the same input. A
-  separate `countPaths` recurrence also keeps its checksum with the shorter leaf path.
-- Next: try one bounded expansion of a proven recursive body before the existing accumulator
-  rewrite. Compare saved calls against callee-saved traffic and code growth on the real loop
-  and an independent recursive control before enabling the transformation.
-- Done when: `fib` is within 10% of gcc -O2 with the call made at run time, or its code is
-  shown to need whole-body self-inlining that no ordinary function should pay for.
-
 ### compiler.optimization.175 — Reduce the remaining LZ4 decode instruction gap
 
 - Evidence: on a 24 MiB source-text corpus, default and compact raw blocks have 2.52M and

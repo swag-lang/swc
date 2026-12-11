@@ -181,6 +181,7 @@
         <ClCompile Include="src\Unittest\Micro\Test.Micro.LoopInvariantCodeMotion.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.LoopLoadForward.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.LoopUnroll.cpp"/>
+        <ClCompile Include="src\Unittest\Micro\Test.Micro.AccumulateRecursion.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.FrameCompact.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.MemToReg.cpp"/>
         <ClCompile Include="src\Unittest\Micro\Test.Micro.PassManager.cpp"/>

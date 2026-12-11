@@ -102,14 +102,16 @@ modern engine that the first slice must not prevent; they are not part of that s
 ### std.prism.009 — Schedule the frame as one graph of CPU jobs and GPU passes
 
 - Evidence: `Prism.Renderer.render` records one forward pass on the calling thread, and
-  `Prism.View` runs it on a dedicated thread. Shadows, depth prepasses and post-processing need
+  `Prism.View` runs it on a raw `Threading.Thread` that polls for requests instead of a runtime
+  `Swag.Executor`. Shadows, depth prepasses and post-processing need
   ordered passes, resource lifetimes and barriers, and the CPU work feeding them (culling,
   sorting, recording) must spread over every core.
 - Next: express a frame as nodes of the runtime task graph (language.parallelism.017): CPU jobs
   that read the render world and record command lists, and GPU passes that declare the targets and
   buffers they read and write. From those declarations derive the order of submission, the
   barriers through the device contract, and the reuse of memory for transient targets. Pin
-  submission nodes to the thread that owns the device.
+  submission nodes to the thread that owns the device, a `Swag.Executor` that replaces the thread
+  of `Prism.View`.
 - Done when: the forward renderer and a shadow pass run as such a graph, adding a pass needs no
   manual barrier or lifetime code, and CPU recording time falls as workers are added.
 - Related: std.prism.014, std.prism.015, language.parallelism.017

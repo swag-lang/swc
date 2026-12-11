@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Gui, Viewers
+using Core, Gui, Pixel, Viewers
 
 #test
 {
@@ -31,7 +31,7 @@ using Core, Gui, Viewers
                  Utf8.contains(rendered, "ValueError"),
                  rendered)
     Swag.require(Utf8.contains(rendered, "Rich output omitted") and
-                 Utf8.contains(rendered, "not rendered, executed or fetched"))
+                 Utf8.contains(rendered, "inspect unavailable MIME representations"))
     Swag.require(not Utf8.contains(rendered, "<img") and
                  not Utf8.contains(rendered, "![map]") and
                  not Utf8.contains(rendered, "[external]"))
@@ -114,7 +114,7 @@ using Core, Gui, Viewers
     let rendered = reading.toString()
     Swag.require(Utf8.contains(rendered, "north    3         6.9") and
                  Utf8.contains(rendered, "Rich output omitted") and
-                 Utf8.contains(rendered, "not rendered, executed or fetched"))
+                 Utf8.contains(rendered, "inspect unavailable MIME representations"))
     Swag.require(not Utf8.contains(rendered, "<table>") and
                  not Utf8.contains(rendered, "<svg>") and
                  not Utf8.contains(rendered, "active content"))
@@ -147,6 +147,37 @@ using Core, Gui, Viewers
     Swag.require(Utf8.contains(rendered, "16512") and not Utf8.contains(rendered, "nested"))
     Swag.require(notice < rendered.count and
                  not Utf8.contains(rendered[notice + 1 to], "Rich output omitted"))
+}
+
+// Saved images retain their original bytes, and malformed MIME falls back to readable text.
+#test
+{
+    let red       = Image.create(1, 1, .RGBA8, [0xFF_u8, 0, 0, 0xFF])
+    let bytes     = expect Png.encodeToBytes(red)
+    let png       = Base64.encode(bytes.toSlice())
+    let jpegBytes = (expect ImageCodecs.jpgEncoder().encode(ref red)).toArray()
+    let jpeg      = Base64.encode(jpegBytes.toSlice())
+    let half      = png.count / 2
+    let input     = Format.toString(#raw """
+        {"cells":[{"cell_type":"code","source":[],"outputs":[
+            {"output_type":"display_data","data":{"image/png":"%","text/plain":"first alternative"}},
+            {"output_type":"execute_result","data":{"image/png":["%","%"],"text/plain":"second alternative"}},
+            {"output_type":"display_data","data":{"image/png":"unusable","image/jpeg":"%","text/plain":"JPEG alternative"}},
+            {"output_type":"display_data","data":{"image/png":{"invalid":[true]},"text/plain":"readable fallback"}}
+        ]}],"nbformat":4}
+        """, png, png.toString()[until half], png.toString()[half to], jpeg)
+    let document  = expect Notebook.parseNotebook(input)
+    let rendered  = Notebook.renderMarkdown(ref document)
+    let markup    = Format.toString("![Saved image](data:image/png;base64,%)", png)
+    let first     = Utf8.indexOf(rendered, markup)
+    Swag.require(first < rendered.count)
+    let second = Utf8.indexOf(rendered.toString()[first + markup.count to], markup)
+    let notice = Utf8.indexOf(rendered, "Rich output omitted")
+    Swag.require(second < rendered.count and first + markup.count + second < notice)
+    let jpegMarkup = Format.toString("![Saved image](data:image/jpeg;base64,%)", jpeg)
+    Swag.require(Utf8.contains(rendered.toString(), jpegMarkup.toString()))
+    Swag.require(Utf8.contains(rendered, "readable fallback"))
+    Swag.require(not Utf8.contains(rendered, "first alternative") and not Utf8.contains(rendered, "second alternative"))
 }
 
 #test

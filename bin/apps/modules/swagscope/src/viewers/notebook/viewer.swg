@@ -15,6 +15,12 @@ struct MimeData
     textPlain: Array!{String}
     #[Serialization.NoSerialize]
     hasOmittedRepresentation: bool
+    #[Serialization.NoSerialize]
+    hasRasterRepresentation: bool
+    #[Serialization.NoSerialize]
+    png: String
+    #[Serialization.NoSerialize]
+    jpeg: String
 }
 
 impl Serialization.ISerialize for MimeData
@@ -28,7 +34,18 @@ impl Serialization.ISerialize for MimeData
     {
         if decoder is NotebookDecoder as json
         {
-            .hasOmittedRepresentation = not json.serializer.objectHasOnlyProperties(["text/plain"])
+            .hasOmittedRepresentation = not json.serializer.objectHasOnlyProperties(["text/plain", "image/png", "image/jpeg"])
+            if let source = try json.serializer.objectPropertySource("image/png")
+            {
+                .hasRasterRepresentation = true
+                .png = readStoredRaster(source)
+            }
+
+            if let source = try json.serializer.objectPropertySource("image/jpeg")
+            {
+                .hasRasterRepresentation = true
+                .jpeg = readStoredRaster(source)
+            }
         }
     }
 }
@@ -356,12 +373,12 @@ private func startsWithHeading(source: string)->bool
     return not headings.isEmpty() and headings[0].sourceOffset == 0
 }
 
-// Converts decoded notebook cells into a reader document. Rich output and all executable content
-// are deliberately represented as source notices; no kernel, widget, script, or resource runs.
+// Converts notebook cells to an inert reading document with bounded stored raster outputs.
 func renderMarkdown(document: *const Document)->String
 {
     let labels = texts()
-    var result: #returntype
+    var result:  #returntype
+    var rasters: SavedRasterBudget
     for cell, index in document.cells
     {
         let number = index + 1
@@ -388,7 +405,9 @@ func renderMarkdown(document: *const Document)->String
                                       fenced(source.toString()))
             for output in cell.outputs
             {
-                var plainText = joinLines(output.text)
+                let mimeOutput = output.outputType == "display_data" or output.outputType == "execute_result"
+                let raster     = mimeOutput ? rasters.render(ref output.data, labels.ui_SavedRaster) : String{}
+                var plainText  = joinLines(output.text)
                 if not plainText.count
                 {
                     plainText = joinLines(output.data.textPlain)
@@ -396,7 +415,11 @@ func renderMarkdown(document: *const Document)->String
 
                 let plain = boundedText(plainText.toString())
                 let trace = boundedText(joinLines(output.traceback).toString())
-                if plain.count
+                if not raster.isEmpty()
+                {
+                    result += Format.toString("**%**\n\n%\n\n", labels.ui_Output, raster)
+                }
+                else if plain.count
                 {
                     result += Format.toString("**%**\n\n", labels.ui_Output)
                     result += fenced(plain.toString())
@@ -415,8 +438,8 @@ func renderMarkdown(document: *const Document)->String
                     result += Format.toString("**% · %**\n\n%\n\n", labels.ui_Error, output.errorName, fenced(error.toString()))
                 }
 
-                let mimeOutput = output.outputType == "display_data" or output.outputType == "execute_result"
                 if output.data.hasOmittedRepresentation or
+                   (output.data.hasRasterRepresentation and raster.isEmpty()) or
                    (not mimeOutput and
                     not plain.count and
                     not trace.count and

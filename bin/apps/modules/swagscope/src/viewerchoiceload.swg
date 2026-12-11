@@ -9,7 +9,7 @@ struct ViewerClassifiedFile
     folderFiles:      Array!{String}
     isDirectory:      bool
     exists:           bool
-    metadata:         File.FileInfo
+    observed:         ViewerFileWatch.Observation
     privacy:          File.MountPrivacy
 }
 
@@ -58,14 +58,10 @@ impl ViewerChoiceLoad
             if operation.result.exists and not operation.result.isDirectory
             {
                 operation.result.choices = operation.index!.choices(operation.result.absoluteFileName)
-                var infoErrorOutcome: Swag.Error
-                var info: #decltype(expect File.info(operation.result.absoluteFileName))
-                catch { info = try File.info(operation.result.absoluteFileName) } into infoErrorOutcome
-                let infoError = infoErrorOutcome.value()
-                if infoError == null
+                operation.result.observed = ViewerFileWatch.observe(operation.result.absoluteFileName)
+                if operation.result.observed.availability == .Present
                 {
-                    operation.result.fileSize = StrConv.toDisplaySize(info.size)
-                    operation.result.metadata = #move info
+                    operation.result.fileSize = StrConv.toDisplaySize(ViewerFileWatch.observedSize(ref operation.result.observed))
                 }
             }
 

@@ -1,0 +1,81 @@
+#global public
+#global namespace File
+
+// Identifies a file and its observed revision on the local host.
+//
+// The host can reuse an identity after deletion or a filesystem remount. A version
+// also records the file size and native-resolution timestamps to distinguish revisions
+// of one file. It does not read or hash file content. The default value identifies no file.
+#[Swag.Opaque]
+struct Version
+{
+    internal
+    {
+        enum Host
+        {
+            None
+            Linux
+            Windows
+        }
+
+        host:      Host
+        volume:    u64
+        id:        [2] u64
+        sizeBytes: u64
+        modified:  [2] s64
+        changed:   [2] s64
+    }
+}
+
+impl Version
+{
+    // Returns the observed file size in bytes.
+    mtd const size()->u64 => .sizeBytes
+
+    // Reports whether both observations name the same file object on the same host filesystem.
+    mtd const sameFile(other: Version)->bool =>
+        .host != .None and
+        .host == other.host and
+        .volume == other.volume and
+        .id[0] == other.id[0] and
+        .id[1] == other.id[1]
+
+    // Reports whether identity, size and observed revision timestamps agree.
+    mtd const sameVersion(other: Version)->bool =>
+        .sameFile(other) and
+        .sizeBytes == other.sizeBytes and
+        .modified[0] == other.modified[0] and
+        .modified[1] == other.modified[1] and
+        .changed[0] == other.changed[0] and
+        .changed[1] == other.changed[1]
+
+    // Returns a token for equality checks against the same file version on this host.
+    //
+    // The token may be persisted across application runs. It is empty for the default value.
+    // The format is opaque and can change. Compare tokens as whole strings.
+    mtd const token()->String
+    {
+        if .host == .None
+        {
+            return ""
+        }
+
+        return Format.toString("1/%/%/%/%/%/%/%/%/%",
+                               cast(u32, .host),
+                               .volume,
+                               .id[0],
+                               .id[1],
+                               .sizeBytes,
+                               .modified[0],
+                               .modified[1],
+                               .changed[0],
+                               .changed[1])
+    }
+}
+
+// Gets the observed version of the regular file at `fileName`, following symbolic links.
+//
+// The query reads metadata only and may succeed even if the file content cannot be read.
+// Missing targets report [[Core.Errors.FileNotFoundError]]. Non-regular files report
+// [[Core.Errors.BadParameterError]]. Other host or filesystem errors are propagated.
+func version(fileName: string)->Version fail => try versionNative(fileName)

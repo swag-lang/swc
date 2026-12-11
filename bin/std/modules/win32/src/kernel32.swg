@@ -384,6 +384,55 @@ struct FILETIME
     }
 }
 
+enum FILE_INFO_BY_HANDLE_CLASS
+{
+    FileBasicInfo    = 0
+    FileStandardInfo = 1
+    FileIdInfo       = 18
+}
+
+struct FILE_BASIC_INFO
+{
+    public
+    {
+        CreationTime:   LARGE_INTEGER
+        LastAccessTime: LARGE_INTEGER
+        LastWriteTime:  LARGE_INTEGER
+        ChangeTime:     LARGE_INTEGER
+        FileAttributes: DWORD
+    }
+}
+
+struct FILE_STANDARD_INFO
+{
+    public
+    {
+        AllocationSize: LARGE_INTEGER
+        EndOfFile:      LARGE_INTEGER
+        NumberOfLinks:  DWORD
+        DeletePending:  BOOLEAN
+        Directory:      BOOLEAN
+    }
+}
+
+struct FILE_ID_128
+{
+    public Identifier: [16] BYTE
+}
+
+struct FILE_ID_INFO
+{
+    public
+    {
+        VolumeSerialNumber: u64
+        FileId:             FILE_ID_128
+    }
+}
+
+#assert(#sizeof(FILE_BASIC_INFO) == 40)
+#assert(#sizeof(FILE_STANDARD_INFO) == 24)
+#assert(#sizeof(FILE_ID_INFO) == 24)
+
 struct WIN32_FILE_ATTRIBUTE_DATA
 {
     public
@@ -756,6 +805,7 @@ internal namespace Win32Priv
         func CreateFileW(lpFileName: LPCWSTR, dwDesiredAccess: DWORD, dwShareMode: DWORD, lpSecurityAttributes: maybe *SECURITY_ATTRIBUTES, dwCreationDisposition: DWORD, dwFlagsAndAttributes: DWORD, hTemplateFile: HANDLE)->HANDLE
         func SetFilePointer(hFile: HANDLE, lDistanceToMove: LONG, lpDistanceToMoveHigh: PLONG, dwMoveMethod: DWORD)->DWORD
         func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD)->BOOL
+        func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD)->BOOL
         func GetFileSize(hFile: HANDLE, lpFileSizeHigh: LPDWORD)->DWORD
         func GetFileSizeEx(hFile: HANDLE, lpFileSize: *LARGE_INTEGER)->BOOL
         func SetEndOfFile(hFile: HANDLE)->BOOL
@@ -1553,6 +1603,14 @@ internal namespace Win32Priv
     func SetFilePointerEx(hFile: HANDLE, liDistanceToMove: LARGE_INTEGER, lpNewFilePointer: maybe *LARGE_INTEGER, dwMoveMethod: DWORD) fail
     {
         if not Win32Priv.SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod)
+        {
+            try failWinError(GetLastError())
+        }
+    }
+
+    func GetFileInformationByHandleEx(hFile: HANDLE, fileInformationClass: FILE_INFO_BY_HANDLE_CLASS, lpFileInformation: LPVOID, dwBufferSize: DWORD) fail
+    {
+        if not Win32Priv.GetFileInformationByHandleEx(hFile, fileInformationClass, lpFileInformation, dwBufferSize)
         {
             try failWinError(GetLastError())
         }

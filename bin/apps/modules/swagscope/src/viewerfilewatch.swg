@@ -19,11 +19,13 @@ struct ViewerFileWatch
     struct Observation
     {
         availability = Availability.Present
+        version:       File.Version
+        hasVersion:    bool
         info:          File.FileInfo
     }
 
     load:          Viewer.BackgroundLoad!{Observation}
-    current:       File.FileInfo
+    current:       Observation
     availability = Availability.Present
     candidate:     Observation
     hasCandidate:  bool
@@ -32,46 +34,84 @@ struct ViewerFileWatch
 
 impl ViewerFileWatch
 {
-    func sameFile(a, b: File.FileInfo)->bool =>
+    func observedSize(observed: *const Observation)->u64 =>
+        observed.hasVersion ? observed.version.size() : observed.info.size
+
+    private func agrees(a, b: *const Observation)->bool
+    {
+        if a.availability != b.availability or a.hasVersion != b.hasVersion
+        {
+            return false
+        }
+
+        if a.availability != .Present
+        {
+            return true
+        }
+
+        return a.hasVersion ? a.version.sameVersion(b.version) : sameMetadata(a.info, b.info)
+    }
+
+    func sameMetadata(a, b: File.FileInfo)->bool =>
         a.size == b.size and
         a.lastWriteTime == b.lastWriteTime and
         a.creationTime == b.creationTime
 
-    private func observe(fileName: string)->Observation
+    func observe(fileName: string)->Observation
     {
-        let info = catch File.info(fileName) as error
+        let version = catch File.version(fileName) as error
         {
-            return {availability: error is Errors.FileNotFoundError ? .Missing : .Unavailable}
+            if error is Errors.FileNotFoundError or error is Errors.BadParameterError
+            {
+                return {availability: .Missing}
+            }
+
+            // Some filesystems can supply basic metadata without exposing a file identity.
+            let info = catch File.info(fileName) as metadataError
+            {
+                return {availability: metadataError is Errors.FileNotFoundError ? .Missing : .Unavailable}
+            }
+
+            return {availability: info.isDirectory() ? .Missing : .Present, info}
         }
 
-        return {availability: info.isDirectory() ? .Missing : .Present, info}
+        return {version, hasVersion: true}
     }
 
-    func classify(previous, next: File.FileInfo)->Change
+    func classify(previous, next: Observation)->Change
     {
-        if sameFile(previous, next)
+        if agrees(ref previous, ref next)
         {
             return .None
         }
 
-        if previous.creationTime.year and next.creationTime.year and previous.creationTime != next.creationTime
+        if previous.hasVersion and next.hasVersion
+        {
+            if not previous.version.sameFile(next.version)
+            {
+                return .Replaced
+            }
+        }
+        else if previous.info.creationTime.year and next.info.creationTime.year and previous.info.creationTime != next.info.creationTime
         {
             return .Replaced
         }
 
         // A larger file may also have been rewritten. Its length alone cannot establish an append.
-        if next.size > previous.size
+        let previousSize = observedSize(ref previous)
+        let nextSize     = observedSize(ref next)
+        if nextSize > previousSize
         {
             return .Grew
         }
 
-        return next.size < previous.size ? .Shrank : .Modified
+        return nextSize < previousSize ? .Shrank : .Modified
     }
 
-    mtd reset(info: #move File.FileInfo)
+    mtd reset(observed: #move Observation)
     {
-        .current       = #move info
-        .availability  = .Present
+        .availability  = observed.availability
+        .current       = #move observed
         .hasCandidate  = false
         .ignorePending = .load.started
     }
@@ -101,8 +141,7 @@ impl ViewerFileWatch
             return .None
         }
 
-        if not .hasCandidate or observed.availability != .candidate.availability or
-           (observed.availability == .Present and not sameFile(observed.info, .candidate.info))
+        if not .hasCandidate or not agrees(ref observed, ref .candidate)
         {
             .candidate    = #move observed
             .hasCandidate = true
@@ -121,6 +160,6 @@ impl ViewerFileWatch
             return .availability == .Missing ? .Missing : .Unavailable
         }
 
-        return previousAvailability == .Present ? classify(.current, observed.info) : .Restored
+        return previousAvailability == .Present ? classify(.current, observed) : .Restored
     }
 }

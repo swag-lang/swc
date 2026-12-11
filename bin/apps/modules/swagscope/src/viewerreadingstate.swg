@@ -82,9 +82,14 @@ impl ViewerReadingState
             return true
         }
 
-        if .fileIdentity.count and .fileIdentity == viewerFileIdentity(fileName)
+        if .fileIdentity.count
         {
-            return true
+            let current = viewerFileIdentity(fileName)
+            if viewerFileIdentityMatches(fileName, .fileIdentity, current)
+            {
+                .fileIdentity = current
+                return true
+            }
         }
 
         // Old or changed resume records must not fall back to their pixel scroll positions.
@@ -335,7 +340,7 @@ impl ViewerReadingState
 
     private mtd const restorePdf(view: *Viewers.PdfDocument.Panel)
     {
-        let sameContent = not .fileIdentity.isEmpty() and .fileIdentity == view.fileIdentity
+        let sameContent = viewerFileIdentityMatches(view.fileName, .fileIdentity, view.fileIdentity)
         if not sameContent and not .liveReload
         {
             return
@@ -483,11 +488,36 @@ impl ViewerReadingState
     }
 }
 
-// Shares the file identity already used to reject stale durable text bookmarks.
-internal func viewerFileIdentity(fileName: string)->String
+private const FileVersionPrefix = "file-version/"
+
+// Captures the opened file object and the revision a saved reading place describes.
+func viewerFileIdentity(fileName: string)->String
+{
+    let version = catch File.version(fileName) { return ""; }
+    var result = String.from(FileVersionPrefix)
+    result += version.token()
+    return result
+}
+
+// Upgrades old records only when their original metadata still describes the current path.
+func viewerFileIdentityMatches(fileName, saved, current: string)->bool
+{
+    return current.count and
+           (saved == current or
+            (saved.count and not Utf8.startsWith(saved, FileVersionPrefix) and
+             saved == legacyViewerFileIdentity(fileName) and current == viewerFileIdentity(fileName)))
+}
+
+func legacyViewerFileIdentity(fileName: string)->String
 {
     let absolute = catch Path.absolute(fileName) { return "" }
     let info     = catch File.info(absolute) { return "" }
+    if info.attributes.has(.ReparsePoint)
+    {
+        // Old records described the link entry and cannot verify its target.
+        return ""
+    }
+
     return Format.toString("%\n%\n%\n%",
                            absolute,
                            info.size,

@@ -87,12 +87,13 @@ are separate product capabilities.
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029
 
-### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
+### app.scope.viewers.005 — Add permission, append, and snapshot policies to automatic reload
 
-- Evidence: `ViewerFileWatch` distinguishes stable metadata changes and temporary path loss. Birth
-  time is only a hint for replacement, and an increase in file size does not establish an append.
-- Next: use stable file identity and distinguish permission loss from other observation errors.
-  Let viewers declare reload, append-following or labelled snapshot behavior.
+- Evidence: `ViewerFileWatch` uses native file identity to distinguish replacement when the
+  filesystem provides it. File metadata can remain readable after content access is lost, and
+  an increase in file size does not establish an append.
+- Next: distinguish loss of content access and verify that growth is an append. Let viewers
+  declare reload, append-following, or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.

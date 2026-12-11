@@ -128,8 +128,28 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
         scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
     }
 
-    scene.materials.add(Material{baseColorTexture: 0, normalTexture: 0, emissiveTexture: 1, normalScale: 0.5})
-    scene.materials.add(Material{baseColorTexture: 1, occlusionTexture: 1, metallicRoughnessTexture: 9, normalScale: 0.7})
+    // Texture `n` reads image `n`; texture 9 does not exist.
+    for image in 3
+    {
+        scene.textures.add(Texture{image: cast(u32, image)})
+    }
+
+    with var mapped = Material{normalScale: 0.5}
+    {
+        .setTexture(.BaseColor, {texture: 0})
+        .setTexture(.Normal, {texture: 0})
+        .setTexture(.Emissive, {texture: 1})
+    }
+
+    with var partial = Material{normalScale: 0.7}
+    {
+        .setTexture(.BaseColor, {texture: 1})
+        .setTexture(.Occlusion, {texture: 1})
+        .setTexture(.MetallicRoughness, {texture: 9})
+    }
+
+    scene.materials.add(mapped)
+    scene.materials.add(partial)
     place(ref scene, triangle(0))
     place(ref scene, triangle(1))
 
@@ -237,7 +257,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     // Image rows run down, so the first vertex sits at the bottom of the texture.
     var mapped = triangle(NoMaterial)
     let texCoords: [3] Vector2 = [{0, 1}, {1, 1}, {0, 0}]
-    mapped.texCoords.add(texCoords)
+    mapped.texCoordSets.resize(1)
+    mapped.texCoordSets[0].add(texCoords)
     place(ref scene, #move mapped)
 
     // A face without area leaves an arbitrary up normal.

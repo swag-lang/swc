@@ -153,7 +153,7 @@ impl Renderer
 
         // Only the default material remains: a world draws nothing it does not know.
         .materials.clear()
-        .materials.add(.gpuMaterial({}))
+        .materials.add(.gpuMaterial(null, {}))
     }
 
     // Copies the geometry, images and materials of `scene` to the GPU, replacing the previous
@@ -183,11 +183,11 @@ impl Renderer
         dataUse.resize(scene.images.count)
         for material in scene.materials
         {
-            mark(ref colorUse, material.baseColorTexture)
-            mark(ref colorUse, material.emissiveTexture)
-            mark(ref dataUse, material.metallicRoughnessTexture)
-            mark(ref dataUse, material.normalTexture)
-            mark(ref dataUse, material.occlusionTexture)
+            mark(ref colorUse, scene.imageOf(material.texture(.BaseColor)))
+            mark(ref colorUse, scene.imageOf(material.texture(.Emissive)))
+            mark(ref dataUse, scene.imageOf(material.texture(.MetallicRoughness)))
+            mark(ref dataUse, scene.imageOf(material.texture(.Normal)))
+            mark(ref dataUse, scene.imageOf(material.texture(.Occlusion)))
         }
 
         .colorTextures.resize(scene.images.count)
@@ -213,10 +213,10 @@ impl Renderer
         .materials.clear()
         for material in scene.materials
         {
-            .materials.add(.gpuMaterial(material))
+            .materials.add(.gpuMaterial(scene, material))
         }
 
-        .materials.add(.gpuMaterial({}))
+        .materials.add(.gpuMaterial(scene, {}))
         let defaultMaterial = cast(u32, scene.materials.count)
 
         for mesh in scene.meshes
@@ -341,10 +341,13 @@ impl Renderer
 private impl Renderer
 {
     // Returns what the forward pass binds for `material`.
-    mtd const gpuMaterial(material: Material)->GpuMaterial
+    mtd const gpuMaterial(scene: maybe *const Scene, material: Material)->GpuMaterial
     {
+        // The image a slot of the material reads; none without a scene.
+        func imageOf(scene: maybe *const Scene, material: Material, slot: TextureSlot)->u32 => scene ? scene.imageOf(material.texture(slot)) : Swag.U32.Max
+
         // Without a normal texture the scale is zero, so the flat normal is exact.
-        let normalTexture = .texture(.dataTextures, material.normalTexture, .flatTexture)
+        let normalTexture = .texture(.dataTextures, imageOf(scene, material, .Normal), .flatTexture)
         let normalScale   = normalTexture.id != .flatTexture.id ? material.normalScale : 0
 
         var result: #returntype
@@ -353,11 +356,11 @@ private impl Renderer
         result.uniforms.surface   = {material.metallic, material.roughness, normalScale, material.occlusionStrength}
         result.doubleSided        = material.doubleSided
 
-        result.textures[ForwardPass.BaseColorUnit]         = .texture(.colorTextures, material.baseColorTexture, .whiteTexture)
-        result.textures[ForwardPass.MetallicRoughnessUnit] = .texture(.dataTextures, material.metallicRoughnessTexture, .whiteTexture)
+        result.textures[ForwardPass.BaseColorUnit]         = .texture(.colorTextures, imageOf(scene, material, .BaseColor), .whiteTexture)
+        result.textures[ForwardPass.MetallicRoughnessUnit] = .texture(.dataTextures, imageOf(scene, material, .MetallicRoughness), .whiteTexture)
         result.textures[ForwardPass.NormalUnit]            = normalTexture
-        result.textures[ForwardPass.OcclusionUnit]         = .texture(.dataTextures, material.occlusionTexture, .whiteTexture)
-        result.textures[ForwardPass.EmissiveUnit]          = .texture(.colorTextures, material.emissiveTexture, .whiteTexture)
+        result.textures[ForwardPass.OcclusionUnit]         = .texture(.dataTextures, imageOf(scene, material, .Occlusion), .whiteTexture)
+        result.textures[ForwardPass.EmissiveUnit]          = .texture(.colorTextures, imageOf(scene, material, .Emissive), .whiteTexture)
         return result
     }
 
@@ -436,7 +439,8 @@ private impl Renderer
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
-    let count = primitive.positions.count
+    let count     = primitive.positions.count
+    let texCoords = primitive.texCoords()
     var result: #returntype
     result.resize(count)
     for ref vertex, index in result
@@ -447,9 +451,9 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
             vertex.normal = primitive.normals[index]
         }
 
-        if index < primitive.texCoords.count
+        if index < texCoords.count
         {
-            vertex.texCoord = primitive.texCoords[index]
+            vertex.texCoord = texCoords[index]
         }
 
         if index < primitive.tangents.count
@@ -463,7 +467,7 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         computeNormals(ref result, primitive.indices)
     }
 
-    if primitive.tangents.count != count and primitive.texCoords.count == count
+    if primitive.tangents.count != count and primitive.texCoords().count == count
     {
         computeTangents(ref result, primitive.indices)
     }

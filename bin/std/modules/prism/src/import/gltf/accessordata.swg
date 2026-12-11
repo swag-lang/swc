@@ -38,6 +38,26 @@ func componentSize(componentType: u32)->u32
     }
 }
 
+// The encodings an attribute accepts, one bit per component type and normalization.
+#[Swag.EnumFlags]
+enum Encoding: u32
+{
+    None    = 0
+    Float   = 1 << 0
+    Unorm8  = 1 << 1
+    Unorm16 = 1 << 2
+    Snorm8  = 1 << 3
+    Snorm16 = 1 << 4
+    Uint8   = 1 << 5
+    Uint16  = 1 << 6
+    Sint8   = 1 << 7
+    Sint16  = 1 << 8
+    Uint32  = 1 << 9
+
+    Normalized = Unorm8 | Unorm16 | Snorm8 | Snorm16
+    Integer    = Uint8 | Uint16 | Sint8 | Sint16
+}
+
 // The validated elements of one accessor, read in place from its buffer view.
 struct AccessorData
 {
@@ -51,6 +71,28 @@ struct AccessorData
 
 impl AccessorData
 {
+    // Returns the single encoding of the accessor's components.
+    mtd const encoding()->Encoding
+    {
+        switch .componentType
+        {
+        case ComponentFloat:         return .Float
+        case ComponentUnsignedByte:  return .normalized ? .Unorm8 : .Uint8
+        case ComponentUnsignedShort: return .normalized ? .Unorm16 : .Uint16
+        case ComponentByte:          return .normalized ? .Snorm8 : .Sint8
+        case ComponentShort:         return .normalized ? .Snorm16 : .Sint16
+        default:                     return .Uint32
+        }
+    }
+
+    // Reports whether the accessor holds `components` components in one of the `allowed` encodings.
+    mtd const isShaped(components: u32, allowed: Encoding)->bool => .components == components and (.encoding() & allowed) != .None
+
+    // Read the first two, three or four components of one element as floats.
+    mtd const vector2(element: u64)->Vector2 => {.float(element, 0), .float(element, 1)}
+    mtd const vector3(element: u64)->Vector3 => {.float(element, 0), .float(element, 1), .float(element, 2)}
+    mtd const vector4(element: u64)->Vector4 => {.float(element, 0), .float(element, 1), .float(element, 2), .float(element, 3)}
+
     // Reads one component as a float, normalizing integer components when the accessor says so.
     mtd const float(element: u64, component: u32)->f32
     {

@@ -25,6 +25,7 @@ enum FormatKind
     Icon           // A Windows icon containing one or more image resources.
     Png            // A PNG image, read as its chunk chain.
     Dicom          // A DICOM Part 10 file, read as metadata and image properties.
+    Sqlite         // A SQLite 3 database, read as an on-disk header.
 }
 
 // One opened file and everything that could be extracted from it.
@@ -77,6 +78,7 @@ impl Document
         case .Icon:       reportIconContainer(ref .image, ref .report, ref .previews)
         case .Png:        reportPngImage(ref .image, ref .report)
         case .Dicom:      reportDicom(ref .image, ref .report)
+        case .Sqlite:     reportSqlite(ref .image, ref .report)
         case .Unknown:    reportUnknown(ref .image, ref .report)
         }
 
@@ -329,6 +331,11 @@ func detectFormat(image: *BinaryImage)->FormatKind
         return .Dicom
     }
 
+    if isSqliteDatabase(image.bytes)
+    {
+        return .Sqlite
+    }
+
     // A ZIP is recognized by the record at its end as well as by the one at its start, so it is
     // asked last: a file that begins with something more specific is that thing first.
     if isZipArchive(image)
@@ -413,7 +420,6 @@ func signatureName(image: *BinaryImage)->String
                       Signature{4, "ftyp", texts.sig_IsoMedia},
                       Signature{0, JavaMagic, texts.sig_JavaClass},
                       Signature{0, "dex\n", texts.sig_Dalvik},
-                      Signature{0, "SQLite format 3", texts.sig_Sqlite},
                       Signature{0, "Microsoft C/C++ MSF 7.00", texts.sig_Pdb},
                       Signature{0, "wOF2", texts.sig_Woff2},
                       Signature{0, "wOFF", texts.sig_Woff}]

@@ -75,6 +75,32 @@ rep_EntropyLow    structuré ou textuel
 rep_NotListed     % entrées supplémentaires non listées
 rep_Unknown       Binaire non reconnu
 rep_UnknownDesc   aucun lecteur ne reconnaît ce fichier
+sqlite_Header En-tête de la base
+sqlite_PageSize Taille de page
+sqlite_PageSizeInvalid Taille de page SQLite invalide
+sqlite_WriteVersion Format en écriture
+sqlite_ReadVersion Format en lecture
+sqlite_Rollback Journal d’annulation
+sqlite_Wal Journal WAL
+sqlite_UnknownCode Code inconnu
+sqlite_ReservedBytes Octets réservés par page
+sqlite_ChangeCounter Compteur de modifications
+sqlite_DeclaredPages Pages déclarées
+sqlite_CountStale Le nombre de pages dans l’en-tête est absent ou obsolète.
+sqlite_MissingPages Les pages déclarées dépassent la fin du fichier.
+sqlite_PhysicalPages Pages dans le fichier
+sqlite_PartialPage Le fichier ne contient pas un nombre entier de pages.
+sqlite_FreelistHead Tête des pages libres
+sqlite_FreelistPages Pages libres
+sqlite_SchemaVersion Version du schéma
+sqlite_SchemaFormat Format du schéma
+sqlite_Encoding Encodage du texte
+sqlite_UserVersion Version utilisateur
+sqlite_ApplicationId Identifiant de l’application
+sqlite_ValidFor Compteur de validité
+sqlite_LibraryVersion Version SQLite d’écriture
+sqlite_WalScope L’en-tête indique le mode WAL. Seul le fichier principal de la base est inspecté.
+
 dicom_FileMeta Informations du fichier
 dicom_ImageProperties Propriétés de l’image
 dicom_InvalidMeta Les métadonnées du fichier s’arrêtent sur un élément invalide.

@@ -244,7 +244,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
   drawing page when it contains text. These previews omit authored layout and images.
   ODS and XLSX draw up to five visible columns and six visible populated rows from the first
   visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
-  retain empty positions between cells. PDF offers only a single page.
+  retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
+  can read from a bounded source prefix. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded

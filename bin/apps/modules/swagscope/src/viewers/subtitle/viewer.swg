@@ -15,6 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Subtitle)
         .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .textual      = true
         .smokeFixture = "viewer.srt"
         .addSelectors(".srt;.vtt;.ass;.ssa;.lrc;.sub")

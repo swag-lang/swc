@@ -13,7 +13,7 @@ private struct GpuPrimitive
     material:    u32               // Index in `Renderer.materials`, never `NoMaterial`.
     key:         u64               // Shader key bits of the material and the vertex streams.
     center:      Vector3           // Center of the local box, for sorting transparent draws.
-    pipelines:   [6] u32           // Pipeline cache index by pass and mirroring, once resolved.
+    pipelines:   [12] u32          // Pipeline cache index by pass, mirroring and deformation, once resolved.
 }
 
 // What the passes bind for one material.
@@ -90,6 +90,7 @@ struct Renderer
     colorTextures:      Array!{TextureHandle}    // sRGB copy of each scene image a material reads as a color.
     dataTextures:       Array!{TextureHandle}    // Linear copy of each scene image a material reads as data.
     multisample:        bool                     // Whether the resolved pipelines of `primitives` assume several samples.
+    deformation:        DeformationResources     // Skinning and morphing data of the primitives and of the frame.
     graph:              RenderGraph
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
@@ -126,8 +127,10 @@ impl Renderer
     internal const CullBatch = 16384_u64
 
     // Pipelines of a primitive before any is resolved.
-    private const Unresolved: [6] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
-                                         PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
+    private const Unresolved: [12] u32 = [PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing,
+                                          PipelineCache.Missing, PipelineCache.Missing, PipelineCache.Missing]
 
     // Settings of the default studio environment: its light is smooth, so a small cube and few
     // samples prefilter it without visible error, at a fraction of the Sample Viewer's cost.
@@ -182,6 +185,7 @@ impl Renderer
         .device.destroySampler(.defaultSampler)
         .device.destroySampler(.clampSampler)
         .device.destroyTexture(.transmissionCopy)
+        .deformation.destroy(.device)
         for cached in .environments
         {
             Memory.delete(cached.environment)
@@ -246,6 +250,7 @@ impl Renderer
             .device.destroySampler(sampler)
         }
 
+        .deformation.release(.device)
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
@@ -360,6 +365,8 @@ impl Renderer
                     gpu.extraStride = cast(u32, (extraSets * 2 + (hasColors ? 4 : 0)) * #sizeof(f32))
                     gpu.extras      = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, extras.buffer), extras.count * #sizeof(f32)))
                 }
+
+                try .deformation.addPrimitive(.device, primitive)
             }
         }
 
@@ -369,15 +376,16 @@ impl Renderer
         .multisample = .settings.samples > 1
         for index in .primitives.count
         {
-            let gpu = ref .primitives[index]
+            let gpu      = ref .primitives[index]
+            let deformed = .deformation.deforms(cast(u32, index))
             if .materials[gpu.material].transparent
             {
-                discard try .pipelineFor(gpu, .Transparent, false)
+                discard try .pipelineFor(gpu, .Transparent, false, deformed)
             }
             else
             {
-                discard try .pipelineFor(gpu, .Depth, false)
-                discard try .pipelineFor(gpu, .Opaque, false)
+                discard try .pipelineFor(gpu, .Depth, false, deformed)
+                discard try .pipelineFor(gpu, .Opaque, false, deformed)
             }
         }
     }
@@ -418,6 +426,7 @@ impl Renderer
         // Keep what the camera may see, then order the draws of each pass.
         .cull(world, CullPlanes.from(frame.viewProjection))
         try .sortDraws(world, eye, forward)
+        try .deformation.uploadFrame(.device, world)
 
         let transmits = .needsTransmission()
         if transmits
@@ -582,15 +591,21 @@ private impl Renderer
     }
 
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
-    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool)->u32 fail
+    // A `deformed` draw skins and morphs its vertices first.
+    mtd pipelineFor(gpu: *GpuPrimitive, pass: ShadingPass, mirrored: bool, deformed: bool)->u32 fail
     {
-        let slot = cast(u64, pass) * 2 + (mirrored ? 1 : 0)
+        let slot = (cast(u64, pass) * 2 + (mirrored ? 1 : 0)) * 2 + (deformed ? 1 : 0)
         if gpu.pipelines[slot] != PipelineCache.Missing
         {
             return gpu.pipelines[slot]
         }
 
-        let key   = ShaderKey.forPass(gpu.key, pass, mirrored, .multisample)
+        var key = ShaderKey.forPass(gpu.key, pass, mirrored, .multisample)
+        if deformed
+        {
+            key.bits |= ShaderKey.DeformedBit
+        }
+
         var index = .pipelines.find(key)
         if index == PipelineCache.Missing
         {
@@ -609,6 +624,11 @@ private impl Renderer
         defines += shaderDefines(key)
 
         var vertex = defines
+        if key.has(ShaderKey.DeformedBit)
+        {
+            vertex += cast(string, DeformationResources.VertexSource)
+        }
+
         vertex += cast(string, VertexShader)
 
         var fragment = defines
@@ -638,7 +658,7 @@ private impl Renderer
         }
 
         let pass = key.pass()
-        let desc = PipelineDesc{shaders: {vertex, fragment},
+        var desc = PipelineDesc{shaders: {vertex, fragment},
                                 attributes: attributes[0 until attributeCount],
                                 uniformBlocks: ForwardPass.UniformBlocks,
                                 samplers: ForwardPass.Samplers,
@@ -649,6 +669,12 @@ private impl Renderer
                                 colorWrite: pass != .Depth,
                                 alphaToCoverage: pass == .Depth and key.has(ShaderKey.MultisampleBit),
                                 blend: pass == .Transparent ? .Alpha : .Opaque}
+        if key.has(ShaderKey.DeformedBit)
+        {
+            var storage: DeformedPipelineDesc
+            return try .device.createPipeline(.deformation.preparePipeline(desc, ref storage))
+        }
+
         return try .device.createPipeline(desc)
     }
 
@@ -742,10 +768,11 @@ private impl Renderer
             let gpu      = ref .primitives[item.primitive]
             let material = gpu.material
             let mirrored = world.mirrored[item.instance]
+            let deformed = world.isDeformed(item.instance) and .deformation.deforms(item.primitive)
             .drawItems[kept] = deref item
             if .materials[material].transparent
             {
-                let shading  = try .pipelineFor(gpu, .Transparent, mirrored)
+                let shading  = try .pipelineFor(gpu, .Transparent, mirrored, deformed)
                 let center   = world.transforms[item.instance].transformPoint(gpu.center)
                 let distance = (center - eye).dot(forward)
                 .drawPipelines.add(DrawPipelines{PipelineCache.Missing, shading})
@@ -753,8 +780,8 @@ private impl Renderer
             }
             else
             {
-                let depth   = try .pipelineFor(gpu, .Depth, mirrored)
-                let shading = try .pipelineFor(gpu, .Opaque, mirrored)
+                let depth   = try .pipelineFor(gpu, .Depth, mirrored, deformed)
+                let shading = try .pipelineFor(gpu, .Opaque, mirrored, deformed)
                 .drawPipelines.add(DrawPipelines{depth, shading})
                 .drawKeys.add(((cast(u64, shading) & PipelineMask) << PipelineShift) | ((material & MaterialMask) << MaterialShift) | kept)
             }
@@ -864,6 +891,11 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.MultisampleBit)
     {
         result += "#define ALPHA_TO_COVERAGE\n"
+    }
+
+    if key.has(ShaderKey.DeformedBit)
+    {
+        result += "#define DEFORMED\n"
     }
 
     return result

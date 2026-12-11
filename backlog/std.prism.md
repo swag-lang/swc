@@ -83,8 +83,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   `KHR_texture_basisu` by `Pixel.Image.decode` without a registered decoder; `EXT_texture_avif`
   plugs in through `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which also
   replaces a built-in decoder, and has none yet.
-  Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Import cannot be
-  cancelled, and animations, skins and morph targets are skipped (std.prism.025).
+  Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Animations,
+  skins, morph targets and up to four `JOINTS_n`/`WEIGHTS_n` sets import (std.prism.025);
+  `KHR_animation_pointer` channels are listed as ignored and skipped. Import cannot be cancelled.
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
   read `KHR_animation_pointer` with std.prism.025.
 - Done when: a cancelled import fails promptly, and every scene of the benchmark ladder whose
@@ -511,10 +512,35 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
-- Evidence: the importer ignores animations, skins and morph targets, so the animation tier
-  renders in its bind pose and cannot move.
-- Next: import animation channels with their interpolations, evaluate them as task-graph jobs,
-  skin and morph on the GPU, and expose playback in Swag Scope.
+- Evidence: the importer reads animations (LINEAR, STEP and CUBICSPLINE samplers on
+  translation, rotation, scale and morph weights), skins, morph targets (position, normal and
+  tangent deltas with default weights) and joint influences into `Scene.animations`,
+  `Scene.skins`, `Primitive.targets` and `Primitive.influences`. `src/animation/` evaluates them:
+  an `AnimationRig` is built once per scene, an `AnimationInstance` poses one copy of it from
+  `AnimationPlayer`s (time, speed, loop, pause, weighted blending over the rest pose) and writes
+  node transforms, joint palettes, morph weights and bounds into the `RenderWorld`; an `Animator`
+  runs instances in batches of task-graph jobs without steady-state allocation. Deformation data
+  lives in one array of the render world, one range per instance (three columns per joint, then
+  the weights), uploaded once per frame; the forward pass selects a `Deformed` pipeline variant
+  whose vertex shader (`forward.deformed.vert`) skins with four influences and adds morph
+  deltas. On OpenGL 3.3 the array and the morph deltas are RGBA32F textures behind
+  `ElementArray`, the one place a storage buffer replaces them on the explicit device. Bounds are
+  conservative: per-joint boxes of the skinned vertices under the posed joints, grown by the
+  morph deltas at the current weights. `RenderWorld.extract` poses skinned scenes at rest, so a
+  scene without players draws as the importer saw it. A node placed several times
+  (`EXT_mesh_gpu_instancing`) deforms every placement with the pose of the node, each in its own
+  range, in the render world and in an `AnimationInstance`. `Prism.View.setAnimation` poses the scene of
+  a view, and Swag Scope plays it (app.scope.model.007). Fixtures `animated-morph-cube.glb`,
+  `interpolation-test.glb`, `rigged-figure.glb` and `fox.glb` cover import, interpolation against
+  hand-computed keyframes, OpenGL skinning and morphing equal to the same cube moved by its node,
+  and posed frames that differ. AnimatedMorphCube, BrainStem, CesiumMan, Fox, RiggedFigure,
+  RecursiveSkeletons, InterpolationTest and MorphStressTest import and render posed at a quarter,
+  half and three quarters of their first clip. The `stress` test animates 1000 Fox instances in
+  about 7.2 ms per frame on a loaded four-core sandbox, with no parallel gain measurable there.
+- Next: measure the Animator on an idle machine and against the frame budget; move pose and
+  palette evaluation to a compute pass once the explicit device has storage buffers, keeping the
+  per-instance ranges; skin with more than four influences; read `KHR_animation_pointer`; compare
+  frames with the glTF Sample Viewer at fixed times in the benchmark.
 - Done when: every animation-tier scene plays as in the glTF Sample Viewer, and a thousand
   skinned characters animate within frame budget.
 - Related: std.prism.009, std.prism.015

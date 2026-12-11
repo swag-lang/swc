@@ -27,6 +27,7 @@ enum FormatKind
     Dicom          // A DICOM Part 10 file, read as metadata and image properties.
     Sqlite         // A SQLite 3 database, read as an on-disk header.
     Cfb            // An OLE compound file, read as a directory catalog.
+    DjVu           // A DjVu page or bundled document.
 }
 
 // One opened file and everything that could be extracted from it.
@@ -83,6 +84,7 @@ impl Document
         case .Dicom:      reportDicom(ref .image, ref .report, ref .previews)
         case .Sqlite:     reportSqlite(ref .image, ref .report)
         case .Cfb:        reportCompoundFile(ref .image, ref .report)
+        case .DjVu:       reportDjvu(ref .image, ref .report)
         case .Unknown:
             if not reportEml(fileName, ref .image, ref .report) and not reportProjectXml(ref .image, ref .report)
             {
@@ -337,6 +339,11 @@ func detectFormat(image: *BinaryImage)->FormatKind
     if isDicomPart10(image.bytes)
     {
         return .Dicom
+    }
+
+    if isDjvuFile(image.bytes)
+    {
+        return .DjVu
     }
 
     if isSqliteDatabase(image.bytes)

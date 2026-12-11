@@ -151,6 +151,13 @@ project_Tasks Tâches
 project_Task Tâche %
 project_Predecessor Prédécesseur
 project_InspectionLimit L’inspection du projet est limitée à 256 tâches.
+djvu_Document Document DjVu
+djvu_Directory Répertoire du document
+djvu_Page Page %
+djvu_InvalidChunk L’inspection DjVu s’arrête à un bloc invalide.
+djvu_InvalidComponent Le répertoire pointe vers un composant invalide ou répété.
+djvu_InspectionLimit L’inspection DjVu a atteint sa limite de taille.
+djvu_DirectoryOutsideScope L’inspection des pages accepte les fichiers DjVu groupés de version 1.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

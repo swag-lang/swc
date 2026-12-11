@@ -166,6 +166,14 @@ struct Texts
     project_Predecessor:    string = "Predecessor"
     project_InspectionLimit: string = "The project inspection is limited to 256 tasks."
 
+    djvu_Document:              string = "DjVu document"
+    djvu_Directory:             string = "Document directory"
+    djvu_Page:                  string = "Page %"
+    djvu_InvalidChunk:          string = "The DjVu inspection stops at an invalid chunk."
+    djvu_InvalidComponent:      string = "The directory points to an invalid or repeated component."
+    djvu_InspectionLimit:       string = "The DjVu inspection reached its size limit."
+    djvu_DirectoryOutsideScope: string = "Page inspection is available for version 1 bundled DjVu files."
+
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.
     xps_PageUnits:             string = "units at 96 per inch"                                                // Fixed-page coordinates use device-independent units.

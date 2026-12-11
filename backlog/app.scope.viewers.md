@@ -414,10 +414,12 @@ fills. Their declared reading order reverses the physical ZIP member order. Arch
 default. Binary shows authored page order and dimensions and previews supported filled polygons
 on the first two pages. It names omissions for individual pages and reports malformed or external
 relationships. Next, add fitted page navigation, local images and glyphs, and selectable text
-when Unicode text is available. DjVu has a single-page JB2 fixture and a bundled DJVM fixture
-with that page followed by an IW44 color page. Native Hex tests cover dimensions, page order
-and chunk offsets, with decoding verified separately using DjVuLibre. Start with inspection of
-those records. Keep external files and indirect bundles outside the first slice.
+when Unicode text is available. DjVu Binary inspects a single-page JB2 fixture and a bundled
+version-1 DJVM. It preserves directory page order when physical FORM order differs, and exposes
+page dimensions, resolution and chunk offsets. Inspection is bounded to 128 components and 64
+chunks per page; repeated components, malformed chunks and indirect-directory bundles are named
+without creating invalid pages. DjVuLibre independently verifies decoding. Keep external files
+and indirect bundles outside this slice.
 
 Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale frame in
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,

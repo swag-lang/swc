@@ -21,51 +21,71 @@ struct Traversal
     visitedFaces:    Array!{bool}
     visitedVertices: Array!{bool}
     degrees:         Array!{u32}
+    vertexLimit:     u32     // Vertices below it have a visited flag and a value slot.
+    valueCount:      u32
+    faceFlags:       maybe [*] bool
+    vertexFlags:     maybe [*] bool
+    points:          maybe [*] u32
+    corners:         maybe [*] u32
+    vertexToData:    maybe [*] u32
 }
 
 impl Traversal
 {
+    // Sizes the visited flags, and the sequences for the most values a traversal can visit: one
+    // per vertex. [[Prism.Draco.Traversal.finish]] trims them to the values visited.
     mtd init()
     {
+        let encoding = unwrap .encoding
         .visitedFaces.resize(cast(u64, .view.faceCount()))
-        .visitedVertices.resize(cast(u64, .view.vertexCount()))
+        .visitedVertices.resize(cast(u64, .view.vertexCount))
+        .vertexLimit = cast(u32, Math.min(.visitedVertices.count, encoding.vertexToData.count))
+        .valueCount  = 0
+        .pointIds!.resize(cast(u64, .vertexLimit))
+        encoding.dataToCorner.resize(cast(u64, .vertexLimit))
+        .faceFlags    = .visitedFaces.storage()
+        .vertexFlags  = .visitedVertices.storage()
+        .points       = .pointIds.storage()
+        .corners      = encoding.dataToCorner.storage()
+        .vertexToData = encoding.vertexToData.storage()
     }
 
-    #[Swag.Inline]
-    mtd const isFaceVisited(corner: u32)->bool
-    {
-        if corner == Invalid
-        {
-            return true
-        }
-
-        return .visitedFaces[corner / 3]
-    }
-
-    #[Swag.Inline]
-    mtd const isVertexVisited(vertex: u32)->bool => .visitedVertices[vertex]
-
-    // Visits `vertex` from `corner` unless it was visited already.
-    mtd visit(vertex, corner: u32) fail
+    mtd finish()
     {
         let encoding = unwrap .encoding
-        if cast(u64, vertex) >= .visitedVertices.count or cast(u64, vertex) >= encoding.vertexToData.count
+        .pointIds!.resize(cast(u64, .valueCount))
+        encoding.dataToCorner.resize(cast(u64, .valueCount))
+        encoding.valueCount = .valueCount
+    }
+
+    #[Swag.Inline]
+    mtd const isFaceVisited(corner: u32)->bool => corner == Invalid or .faceFlags![corner / 3]
+
+    #[Swag.Inline]
+    mtd const isVertexVisited(vertex: u32)->bool => .vertexFlags![vertex]
+
+    // Visits `vertex` from `corner` unless it was visited already.
+    #[Swag.Inline]
+    mtd visit(vertex, corner: u32) fail
+    {
+        if vertex >= .vertexLimit
         {
             fail InvalidFormatError{"Draco traversal reaches an invalid vertex"}
         }
 
-        if .visitedVertices[vertex]
+        if .vertexFlags![vertex]
         {
             return
         }
 
-        .visitedVertices[vertex] = true
-        .pointIds!.add(.faces[corner])
-        encoding.dataToCorner.add(corner)
-        encoding.vertexToData[vertex] = encoding.valueCount
-        encoding.valueCount += 1
+        .vertexFlags[vertex]   = true
+        .points![.valueCount]  = .faces[corner]
+        .corners![.valueCount] = corner
+        .vertexToData![vertex] = .valueCount
+        .valueCount += 1
     }
 
+    #[Swag.Inline]
     mtd checkVertex(vertex: u32) fail
     {
         if cast(u64, vertex) >= .visitedVertices.count
@@ -77,40 +97,43 @@ impl Traversal
     // Walks every face in order, extending each unvisited one depth first.
     mtd depthFirst() fail
     {
+        let view      = .view
+        let faceFlags = .visitedFaces.storage()
         var stack: Array!{u32}
-        for face in .view.faceCount()
+        for face in view.faceCount()
         {
-            if .visitedFaces[face]
+            if faceFlags[face]
             {
                 continue
             }
 
+            // The next and previous corners of a face's first corner.
             let start = face * 3
-            stack.clear()
+            stack.count = 0
             stack.add(start)
-            try .visit(.view.vertex(next(start)), next(start))
-            try .visit(.view.vertex(previous(start)), previous(start))
-            while not stack.isEmpty()
+            try .visit(view.vertex(start + 1), start + 1)
+            try .visit(view.vertex(start + 2), start + 2)
+            while stack.count
             {
-                var corner = stack.back()
+                var corner = stack.storage()[stack.count - 1]
                 if .isFaceVisited(corner)
                 {
-                    discard stack.popBack()
+                    stack.count -= 1
                     continue
                 }
 
                 while true
                 {
-                    .visitedFaces[corner / 3] = true
-                    let vertex = .view.vertex(corner)
+                    faceFlags[corner / 3] = true
+                    let vertex = view.vertex(corner)
                     try .checkVertex(vertex)
                     if not .isVertexVisited(vertex)
                     {
-                        let isOnBoundary = .view.isOnBoundary(vertex)
+                        let isOnBoundary = view.isOnBoundary(vertex)
                         try .visit(vertex, corner)
                         if not isOnBoundary
                         {
-                            corner = .view.rightCorner(corner)
+                            corner = view.rightCorner(corner)
                             if corner == Invalid
                             {
                                 fail InvalidFormatError{"Draco interior vertex has an open edge"}
@@ -120,13 +143,13 @@ impl Traversal
                         }
                     }
 
-                    let right = .view.rightCorner(corner)
-                    let left  = .view.leftCorner(corner)
+                    let right = view.rightCorner(corner)
+                    let left  = view.leftCorner(corner)
                     if .isFaceVisited(right)
                     {
                         if .isFaceVisited(left)
                         {
-                            discard stack.popBack()
+                            stack.count -= 1
                             break
                         }
 
@@ -138,7 +161,7 @@ impl Traversal
                     }
                     else
                     {
-                        deref stack.backPtr() = left
+                        stack.storage()[stack.count - 1] = left
                         stack.add(right)
                         break
                     }
@@ -150,8 +173,9 @@ impl Traversal
     // Visits first the faces whose tip vertex the most visited neighbours can predict.
     mtd maxPredictionDegree() fail
     {
+        let faceFlags = .visitedFaces.storage()
         var stacks: [3] Array!{u32}
-        .degrees.resize(cast(u64, .view.vertexCount()))
+        .degrees.resize(cast(u64, .view.vertexCount))
         if .degrees.isEmpty()
         {
             return
@@ -191,7 +215,7 @@ impl Traversal
 
                 while true
                 {
-                    .visitedFaces[corner / 3] = true
+                    faceFlags[corner / 3] = true
                     try .visit(.view.vertex(corner), corner)
                     let right          = .view.rightCorner(corner)
                     let left           = .view.leftCorner(corner)

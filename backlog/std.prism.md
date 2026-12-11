@@ -486,8 +486,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   every attribute prediction of 2.2 (difference, parallelogram, multi- and constrained
   multi-parallelogram, portable texture coordinates, geometric normals, wrap and octahedron
   transforms). It decodes all 253 Draco primitives of the 16 glTF-Draco sample models with the
-  same triangles as their plain glTF variant within quantization, at about 2.8 Mtri/s or 29 MB/s
-  of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
+  same triangles as their plain glTF variant within quantization, at about 4 Mtri/s or 41 MB/s
+  of compressed input (134,483 faces in 33.7 ms, one thread, Linux release), with vertex fans
+  gathered once, rANS decoded in registers and SIMD for its tables and zigzag decoding. `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
   `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
   unless another decoder is registered. Missing: UASTC to ASTC and ETC2 blocks and BC7

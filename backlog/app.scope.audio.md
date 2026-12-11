@@ -34,17 +34,21 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
-  The window stays fixed during playback and uses the existing 4,096-column cache. **Go to Sample
-  Frame** seeks by the zero-based decoded sample frame on a local voice and shows the current
-  frame when reopened. Scope and Audacity locate sample frame 480123 at 48 kHz on the published
+  The window stays fixed during playback. Narrow mono or stereo PCM16 ranges show signed
+  samples from one background-decoded window of at most 1,024 frames when the viewport has
+  room for them. The wider overview uses the 4,096-column peak cache. The 64-frame view of
+  the original VSCO snare at 44.1 kHz shows the same changes of sign as Audacity.
+  [Published WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/VSCO%201%20Percussion/drums/snare/OldSnare/snare_f.wav)
+  **Go to Sample Frame** seeks by the zero-based decoded sample frame on a local voice and
+  shows the current frame when reopened. Scope and Audacity locate sample frame 480123 at 48 kHz on the published
   *Voices Around a Fire*. A linked scene uses its shared time axis.
   [Published WAV](https://raw.githubusercontent.com/mdn/shared-assets/9c53b4017b49dc4fdadba1cdd764943ede9ce4a9/audio/voices-around-a-fire.wav)
   With the published recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
   Scope and Audacity can both expand 10.000–12.000 seconds and show the transient near 11.6 seconds.
   Scope uses about 133 cached peak bins for that interval. Audacity can zoom further to the
   surrounding samples.
-- Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
-  prioritization, then present individual samples when zoom and decoder coverage allow it.
+- Next: add multiresolution min/max/RMS waveform tiles, a bounded cache and panning. Extend
+  the signed-sample view to other sample formats and indexed decoders where practical.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
   synchronized, sample and frame jumps work, detail refines asynchronously, and memory is
   independent of recording duration.

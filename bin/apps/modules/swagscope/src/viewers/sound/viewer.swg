@@ -83,8 +83,9 @@ private
 
     // Slices the payload is reduced to. It is read back one column of pixels at a time, so it only
     // has to stay ahead of the widest plot a window can give it; past that the columns repeat.
-    const WaveformPointCount = 4096_u64
-    const StereoSpeakerMask  = 0x0003_u32     // WAVE front-left and front-right positions.
+    const WaveformPointCount  = 4096_u64
+    const WaveformDetailLimit = 1024_u64
+    const StereoSpeakerMask   = 0x0003_u32     // WAVE front-left and front-right positions.
 
     // The page of a recording, after `scope.sound`: the cover, the name and who made it, then the
     // wave as a row of bars, with a band under it that keeps the bars clear of the transport.
@@ -250,7 +251,26 @@ impl WaveformAxis
     mtd seconds(fraction: f32)->f32 => .start + fraction * .span
 }
 
-// Plots the waveform of a sound as bars, the played part apart from the rest.
+struct WaveformFrameRange
+{
+    first: u64
+    count: u64
+}
+
+impl WaveformFrameRange
+{
+    mtd const matches(other: WaveformFrameRange)->bool => .first == other.first and .count == other.count
+}
+
+struct WaveformDetail
+{
+    frames:     WaveformFrameRange
+    sampleRate: u32
+    channels:   u32
+    samples:    Array!{s16}
+}
+
+// Plots peak bars or individual samples, with the played part apart from the rest.
 struct WaveformView
 {
     using wnd:        Wnd
@@ -263,7 +283,8 @@ struct WaveformView
     duration:         f32
     sceneStart:       f32
     sceneSpan:        f32
-    inspection:       WaveformAxis     // A local time window, suspended while a scene supplies its own axis.
+    inspection:       WaveformAxis       // A local time window, suspended while a scene supplies its own axis.
+    detail:           WaveformDetail     // The bounded, decoded portion inside the current inspection.
     sourcePosition:   f32
     loopStart:        f32 = -1     // Source seconds, negative without a loop start.
     loopEnd:          f32 = -1     // Source seconds, negative while only the start is set.
@@ -309,6 +330,7 @@ impl WaveformView
         }
 
         .inspection = {start, end - start}
+        .panel?.syncWaveformDetail()
         .invalidate()
         return true
     }
@@ -316,6 +338,7 @@ impl WaveformView
     mtd clearInspection()
     {
         .inspection = {}
+        .panel?.syncWaveformDetail()
         .invalidate()
     }
 
@@ -524,6 +547,41 @@ private func paintWaveBar(painter: *Painter, lane: Math.Rectangle, x, peak: f32,
     painter.fillRoundRect(Math.Rectangle{x, lane.vertCenter() - height * 0.5, BarWidth, height}, BarWidth * 0.5, BarWidth * 0.5, ink)
 }
 
+private impl WaveformView
+{
+    // A stem runs from zero to its signed sample without interpolating another value.
+    mtd paintDetailLane(painter: *Painter, lane: Math.Rectangle, axis: WaveformAxis, channel: u32)
+    {
+        let colors   = .themeColors()
+        let center   = lane.center().y
+        let gain     = lane.height * 0.5 / 32768
+        let markDots = lane.width >= cast(f32, .detail.frames.count) * 4
+        painter.drawLine(lane.x, center, lane.right(), center, colors.line, 1)
+
+        let samples = .detail.samples.toSlice()
+        for frame in .detail.frames.count
+        {
+            let first = frame * .detail.channels
+            var value = cast(f32, samples[first + channel])
+            if not .separateChannels and .detail.channels == 2
+            {
+                value = (value + cast(f32, samples[first + 1])) * 0.5
+            }
+
+            let time     = cast(f64, .detail.frames.first + frame) / cast(f64, .detail.sampleRate)
+            let fraction = Math.clamp(cast(f32, ((time - axis.start) / axis.span)), 0, 1)
+            let x        = lane.x + fraction * lane.width
+            let y        = center - value * gain
+            let ink      = time < .sourcePosition ? colors.arc : colors.softText
+            painter.drawLine(x, center, x, y, ink, 1)
+            if markDots
+            {
+                painter.fillCircle(x, y, 1.25, ink)
+            }
+        }
+    }
+}
+
 private impl IWnd for WaveformView
 {
     // Draws the wave as a row of bars, the played ones in Arc, over the band of a looped passage.
@@ -580,7 +638,16 @@ private impl IWnd for WaveformView
             }
         }
 
-        if not .samples.isEmpty()
+        let showDetail = inspect and not .detail.samples.isEmpty() and cast(f32, .detail.frames.count) <= bars.width
+        if showDetail
+        {
+            .paintDetailLane(painter, topLane, axis, 0)
+            if .separateChannels
+            {
+                .paintDetailLane(painter, bottomLane, axis, 1)
+            }
+        }
+        else if not .samples.isEmpty()
         {
             for bar in count
             {
@@ -641,10 +708,12 @@ private impl IWnd for WaveformView
 
         if ruler > 0
         {
-            let format = axis.span < 0.001 ? "%{f6} s" : "%{f3} s"
+            let format = showDetail or axis.span < 0.001 ? "%{f6} s" : "%{f3} s"
             let start  = Format.toString(format, axis.start)
             let end    = Format.toString(format, axis.seconds(1))
-            let span   = Format.toString(texts().ui_WaveformRangeSpan, Format.toString(format, axis.span))
+            let length = Format.toString(format, axis.span)
+            let span   = showDetail ? Format.toString(texts().ui_WaveformDetailSpan, length, .detail.frames.count) :
+                         Format.toString(texts().ui_WaveformRangeSpan, length)
             let startW = Painter.measureString(start, font).width
             let endW   = Painter.measureString(end, font).width
             let spanW  = Painter.measureString(span, font).width
@@ -726,12 +795,14 @@ struct Panel
     openFinished: bool
     opened:       bool
 
-    waveformTask:  Swag.Task
-    waveformLock:  Swag.Mutex
-    waveformBuilt: u64
-    levels:        SoundLevels     // Written by the waveform worker; read once it has finished.
-    levelsRead:    bool            // Whether the whole recording was measured, set with `levels`.
-    levelsShown:   bool            // Whether the sheet has been told the levels are known.
+    waveformTask:          Swag.Task
+    waveformDetailTask:    Swag.Task!{WaveformDetail}
+    waveformDetailRequest: WaveformFrameRange
+    waveformLock:          Swag.Mutex
+    waveformBuilt:         u64
+    levels:                SoundLevels     // Written by the waveform worker; read once it has finished.
+    levelsRead:            bool            // Whether the whole recording was measured, set with `levels`.
+    levelsShown:           bool            // Whether the sheet has been told the levels are known.
 
     voice:             maybe *Voice
     timer:             maybe *Timer
@@ -1037,7 +1108,7 @@ impl Panel
         .waveform.invalidate()
     }
 
-    // Finishes teardown once neither task can touch the sound or waveform storage.
+    // Finishes teardown once no worker can touch the sound or waveform storage.
     mtd finishRetire()
     {
         if .retired
@@ -1047,6 +1118,7 @@ impl Panel
 
         .openTask.wait()
         .waveformTask.wait()
+        .waveformDetailTask.wait()
         .retired = true
     }
 
@@ -1078,9 +1150,10 @@ impl Panel
 
             .openTask.cancel()
             .waveformTask.cancel()
+            .waveformDetailTask.cancel()
         }
 
-        if .openTask.isPending() or .waveformTask.isPending()
+        if .openTask.isPending() or .waveformTask.isPending() or .waveformDetailTask.isPending()
         {
             return false
         }
@@ -1089,7 +1162,7 @@ impl Panel
         return true
     }
 
-    // Tears the view down for window destruction, which, unlike file selection, may wait for both workers.
+    // Tears the view down for window destruction, which can wait for the workers.
     mtd retireBlocking()
     {
         discard .retire()
@@ -1194,6 +1267,95 @@ impl Panel
 
         .waveform.readyCount = ready
         .waveform.invalidate()
+    }
+
+    // Snaps a small mono or stereo PCM16 inspection to decoded sample-frame boundaries.
+    private mtd waveformDetailWindow()->WaveformFrameRange
+    {
+        let channels = .sound.numChannels()
+        if not .waveform.showsInspection() or
+           .sound.sampleEncoding() != .Pcm16 or
+           not channels or
+           channels > 2
+        {
+            return {}
+        }
+
+        let axis  = .waveform.inspection
+        let rate  = cast(f64, .sound.sampleRateHz())
+        let first = cast(u64, Math.round(cast(f64, axis.start) * rate))
+        let last  = Math.min(.sound.sampleFrameCount(), cast(u64, Math.round(cast(f64, axis.seconds(1)) * rate)))
+        if last <= first or last - first > WaveformDetailLimit
+        {
+            return {}
+        }
+
+        return {first, count: last - first}
+    }
+
+    // Keeps one small range in flight. A result for an old range cannot replace the visible one.
+    mtd syncWaveformDetail()
+    {
+        if .retireRequested
+        {
+            return
+        }
+
+        let wanted = .waveformDetailWindow()
+        let same   = .waveformDetailRequest.matches(wanted)
+        if not .waveform.detail.samples.isEmpty() and not .waveform.detail.frames.matches(wanted)
+        {
+            .waveform.detail = {}
+            .waveform.invalidate()
+        }
+
+        if .waveformDetailTask.isDone()
+        {
+            var detail = catch .waveformDetailTask.take()
+            {
+                return
+            }
+
+            if same
+            {
+                .waveform.detail = #move detail
+                .waveform.invalidate()
+            }
+        }
+
+        if same or .waveformDetailTask.isPending()
+        {
+            return
+        }
+
+        .waveformDetailRequest = wanted
+        if not wanted.count
+        {
+            return
+        }
+
+        .waveformDetailTask.submit(func|view = me, wanted|()->WaveformDetail fail
+        {
+            let version   = view.fileVersion
+            let versioned = version.sameFile(version)
+            if versioned and not version.sameVersion(try File.version(view.openFileName))
+            {
+                return {}
+            }
+
+            var detail = WaveformDetail{frames: wanted,
+                                        sampleRate: view.sound.sampleRateHz(),
+                                        channels: view.sound.numChannels()}
+            detail.samples.resize(wanted.count * detail.channels)
+            try view.sound.decodePcm16(wanted.first, detail.samples.toSlice())
+            if versioned and not version.sameVersion(try File.version(view.openFileName))
+            {
+                return {}
+            }
+
+            return detail
+        },
+                                   priority: .Background)
     }
 
     // Shows the state of the transport after a gesture or a change of state, then where playback stands.
@@ -2028,6 +2190,7 @@ impl IWnd for Panel
         }
 
         .syncWaveform()
+        .syncWaveformDetail()
         if not .playing or (not .voice and not .sceneSilent)
         {
             return

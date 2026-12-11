@@ -1,0 +1,147 @@
+#global public
+
+using Core
+
+// Summarizes one measure over the recent frames of a [[Prism.FrameProfiler]], in milliseconds.
+//
+// The zero value has no samples. A measure taken several times in one frame, such as two passes
+// with the same name, counts as one sample: their sum.
+struct TimingStats
+{
+    public
+    {
+        minimum: f64     // Smallest sample.
+        median:  f64     // Middle sample, or the mean of the two middle ones.
+        p95:     f64     // Sample that 95 percent of the samples do not exceed.
+        maximum: f64     // Largest sample.
+        mean:    f64     // Average of the samples.
+        samples: u32     // Frames summarized, at most [[Prism.FrameProfiler.HistoryFrames]].
+    }
+}
+
+// Time one GPU pass of a frame took, measured by timestamp queries.
+//
+// The pass is the one its render graph declared under `name`. Its time starts before the
+// barriers that precede it and ends after those that follow it, so the passes of one queue add
+// up to the GPU time of the frame.
+struct PassTiming
+{
+    public
+    {
+        name:    string = ""       // Name the render graph gave the pass; valid while its profiler lives.
+        queue:   QueueKind         // Queue the pass ran on.
+        startMs: f64               // Start, from the start of the first pass of the frame.
+        endMs:   f64               // End, from the start of the first pass of the frame.
+        gpuMs:   f64               // Duration on the GPU.
+        recent:  TimingStats       // Durations of the passes of this name over the recent frames.
+    }
+}
+
+// Time one CPU job of a frame took, from [[Prism.FrameProfiler.beginJob]] to
+// [[Prism.FrameProfiler.endJob]].
+struct JobTiming
+{
+    public
+    {
+        name:     string = ""      // Name of the job; valid while its profiler lives.
+        thread:   u64              // Identifier of the thread that ran it.
+        parent:   u32              // One more than the index of the job it belongs to, zero for a frame job.
+        waits:    bool             // Whether the job waits rather than works ([[Prism.FrameProfiler.beginWait]]).
+        startMs:  f64              // Start, from the start of the frame.
+        endMs:    f64              // End, from the start of the frame.
+        cpuMs:    f64              // Duration.
+        critical: bool             // Whether the job is on the critical path of the frame.
+        recent:   TimingStats      // Durations of the jobs of this name and parent kind over the recent frames.
+    }
+}
+
+// What one frame cost, job by job on the CPU and pass by pass on the GPU.
+//
+// A [[Prism.FrameProfiler]] fills it when the GPU results of the frame have come back, a few
+// frames after its submission; [[Prism.Renderer.frameStats]] and [[Prism.View.frameStats]]
+// return the last one complete.
+//
+// A frame starts when the previous one ends, at the submission of its work. The jobs with no
+// parent run one after another on the thread that drives the frame, and a job whose children run
+// in parallel lasts at least as long as its longest child, so the critical path of the CPU is
+// those frame jobs that work, each through its longest child; the jobs that wait, for the GPU or
+// for a frame slot, are left out. The GPU runs the passes after the submission, one after another
+// on a queue: the critical path of the frame is the CPU one followed by the GPU time, the latency
+// of a frame whose CPU and GPU work do not overlap.
+struct FrameStats
+{
+    public
+    {
+        frameIndex:     u64        // Number of frames the profiler ended before this one.
+        frameMs:        f64        // From the end of the previous frame to the end of this one; zero for the first.
+        cpuMs:          f64        // From the start of the first job to the end of the last.
+        jobsMs:         f64        // Sum of the frame jobs, those without a parent, that work.
+        waitMs:         f64        // Sum of the frame jobs that wait.
+        gpuMs:          f64        // From the start of the first pass to the end of the last.
+        passesMs:       f64        // Sum of the passes.
+        criticalPathMs: f64        // Frame jobs, then the GPU time.
+        gpuTimed:       bool       // Whether the passes were timed: the device has timestamps and profiling is on.
+        droppedJobs:    u32        // Jobs not recorded because the frame held [[Prism.FrameProfiler.MaxJobs]].
+        startNs:        u64        // Profiler clock at the start of the frame, in nanoseconds.
+        submitNs:       u64        // Profiler clock when the frame was submitted, in nanoseconds.
+        jobs:           Array!{JobTiming}     // Jobs in the order they started.
+        passes:         Array!{PassTiming}    // Timed passes in the order they ran.
+
+        recentFrame:        TimingStats       // `frameMs` over the recent frames.
+        recentCpu:          TimingStats       // `cpuMs` over the recent frames.
+        recentGpu:          TimingStats       // `gpuMs` over the recent frames.
+        recentCriticalPath: TimingStats       // `criticalPathMs` over the recent frames.
+    }
+}
+
+impl FrameStats
+{
+    // Returns the summed GPU time of the passes named `name`, zero when none ran.
+    mtd const passMs(name: string)->f64
+    {
+        var result: f64 = 0
+        for pass in .passes where pass.name == name
+        {
+            result += pass.gpuMs
+        }
+
+        return result
+    }
+
+    // Returns the summed CPU time of the jobs named `name`, zero when none ran.
+    mtd const jobMs(name: string)->f64
+    {
+        var result: f64 = 0
+        for job in .jobs where job.name == name
+        {
+            result += job.cpuMs
+        }
+
+        return result
+    }
+
+    // Replaces the content with a copy of `other`, reusing the storage already held.
+    mtd copyFrom(other: *const FrameStats)
+    {
+        .jobs.clear()
+        .passes.clear()
+        .jobs.add(other.jobs.toSlice())
+        .passes.add(other.passes.toSlice())
+        .frameIndex         = other.frameIndex
+        .frameMs            = other.frameMs
+        .cpuMs              = other.cpuMs
+        .jobsMs             = other.jobsMs
+        .waitMs             = other.waitMs
+        .gpuMs              = other.gpuMs
+        .passesMs           = other.passesMs
+        .criticalPathMs     = other.criticalPathMs
+        .gpuTimed           = other.gpuTimed
+        .droppedJobs        = other.droppedJobs
+        .startNs            = other.startNs
+        .submitNs           = other.submitNs
+        .recentFrame        = other.recentFrame
+        .recentCpu          = other.recentCpu
+        .recentGpu          = other.recentGpu
+        .recentCriticalPath = other.recentCriticalPath
+    }
+}

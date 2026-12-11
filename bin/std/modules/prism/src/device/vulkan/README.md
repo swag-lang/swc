@@ -108,8 +108,9 @@ backlog entries std.prism.029 and std.prism.030. OpenGL was removed: there is no
   variant eagerly. `depthBias` and `slopeBias` set the rasterizer's depth bias.
 - Clip depth runs from -1 to 1 (depth clip control) and the viewport is not flipped, so a
   counter-clockwise front face is `VK_FRONT_FACE_CLOCKWISE`. Row zero of `readTarget` is clip y -1.
-- Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, scaled by
-  `timestampPeriod`.
+- Mipmaps are built with blits. Timestamps use `vkCmdWriteTimestamp2`, masked to the
+  `timestampValidBits` of the graphics queue and scaled by `timestampPeriod`. A queue without
+  valid bits fails the submission that writes one; a copy-only queue cannot reset queries.
 
 ## Not done yet
 

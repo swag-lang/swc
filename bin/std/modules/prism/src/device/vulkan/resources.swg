@@ -23,7 +23,7 @@ struct VulkanQueue
     submitted:      u64                              // Last timeline value signaled by a submission.
     completed:      u64                              // Last timeline value known to be reached.
     graphics:       bool
-    timestampValid: bool
+    timestampMask:  u64                              // Bits of the timestamps the queue writes; zero when it writes none.
     idle:           Array!{VkCommandBuffer}          // Command buffers ready for recording.
     busy:           Array!{VulkanBusyCommands}       // Command buffers of submissions not known complete.
 }

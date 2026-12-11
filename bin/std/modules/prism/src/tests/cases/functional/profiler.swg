@@ -1,0 +1,361 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// Nanoseconds in a millisecond, to move a test clock.
+const Millisecond = 1_000_000_u64
+
+// A pass that clears the target of its resource.
+struct ClearingPass
+{
+    resource: GraphResource
+}
+
+impl IRenderPass for ClearingPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        commands.beginPass(graph.target(.resource), {0, 0, 0, 0})
+        commands.endPass()
+    }
+}
+
+// Declares and runs one frame of a draw pass, an orphan pass and a present pass on `graph`,
+// measured by `profiler` in frame slot `slot`.
+func runFrame(gpu: IDevice, graph: *RenderGraph, profiler: *FrameProfiler, display: TargetHandle, slot: u32)
+{
+    profiler.beginFrame(gpu, slot)
+    graph.profiler = profiler
+    graph.begin()
+    let color   = graph.createTarget("color", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+    let unused  = graph.createTarget("unused", {width: 4, height: 4, format: .Rgba16Float, sampled: true})
+    let output  = graph.importTarget("display", display)
+    var draw    = ClearingPass{color}
+    var orphan  = ClearingPass{unused}
+    var present = ClearingPass{output}
+    graph.write(graph.addPass("draw"), color)
+    graph.write(graph.addPass("orphan"), unused)
+    let last = graph.addPass("present")
+    graph.read(last, color)
+    graph.write(last, output)
+
+    let recorders: [3] IRenderPass = [ref draw, ref orphan, ref present]
+    expect graph.execute(gpu, recorders)
+    profiler.endFrame(gpu, graph.submissions())
+}
+
+// Returns a scene of one triangle facing the camera.
+func triangleScene()->Scene
+{
+    var result:    #returntype
+    var primitive: Primitive
+    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices: [3] u32     = [0, 1, 2]
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    result.meshes.add(#move mesh)
+    result.materials.add(Material{})
+    result.nodes.add(Node{mesh: 0})
+    result.roots.add(0)
+    return result
+}
+
+// Renders `scene` `frames` times with `renderer` into a new target of `device`.
+func renderFrames(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene, frames: u32)
+{
+    let gpu: IDevice = device
+    expect renderer.upload(scene)
+    var world: RenderWorld
+    world.extract(scene)
+    let target = expect gpu.createTarget({width: 8, height: 8})
+    defer gpu.destroyTarget(target)
+
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+    for frames
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+}
+
+// Jobs measured with a controlled clock report their times, their parents, the critical path
+// through the longest child without the waits, and summaries of the recent frames.
+#test
+{
+    var now: u64
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    let gpu: IDevice = ref device
+
+    var profiler = FrameProfiler.create(func|ref now|()->u64 => now)
+    defer profiler.release(gpu)
+    Swag.require(not profiler.hasFrameStats())
+
+    // Frame 0: extract, then record two passes, then submit.
+    let extract = profiler.beginJob("extract")
+    now = 2 * Millisecond
+    profiler.endJob(extract)
+    let record = profiler.beginJob("record")
+    let depth  = profiler.beginJob("depth", record)
+    now = 3 * Millisecond
+    profiler.endJob(depth)
+    let forward = profiler.beginJob("forward", record)
+    now = 6 * Millisecond
+    profiler.endJob(forward)
+    profiler.endJob(record)
+    let submit = profiler.beginJob("submit")
+    now = 7 * Millisecond
+    profiler.endJob(submit)
+    let readback = profiler.beginWait("readback")
+    now = 8 * Millisecond
+    profiler.endJob(readback)
+    profiler.beginFrame(gpu, 0)
+    profiler.endFrame(gpu, [])
+
+    // A device without timestamps publishes the frame at once.
+    Swag.require(profiler.hasFrameStats())
+    let first = profiler.frameStats()
+    Swag.require(first.frameIndex == 0 and first.frameMs == 0 and not first.gpuTimed)
+    Swag.require(first.jobs.count == 6 and first.passes.count == 0 and first.droppedJobs == 0)
+    Swag.require(first.jobs[2].name == "depth" and first.jobs[2].parent == 2 and first.jobs[2].startMs == 2)
+    Swag.require(first.jobs[3].name == "forward" and first.jobs[3].cpuMs == 3 and first.jobs[3].endMs == 6)
+    Swag.require(first.jobsMs == 7 and first.waitMs == 1 and first.cpuMs == 8 and first.criticalPathMs == 7)
+    Swag.require(first.jobs[5].waits and not first.jobs[4].waits)
+    Swag.require(first.jobMs("record") == 4 and first.jobMs("missing") == 0)
+    for job in first.jobs
+    {
+        Swag.require(job.critical == (job.name != "depth" and job.name != "readback"))
+        Swag.require(job.thread == Env.Process.currentThreadId())
+    }
+
+    // Frame 1 starts where frame 0 ended.
+    let again = profiler.beginJob("extract")
+    now = 9 * Millisecond
+    profiler.endJob(again)
+    profiler.beginFrame(gpu, 1)
+    now = 10 * Millisecond
+    profiler.endFrame(gpu, [])
+    let second = profiler.frameStats()
+    Swag.require(second.frameIndex == 1 and second.frameMs == 2 and second.jobs[0].startMs == 0)
+    Swag.require(second.recentFrame.samples == 1 and second.recentFrame.median == 2)
+    let recent = second.jobs[0].recent
+    Swag.require(recent.samples == 2 and recent.minimum == 1 and recent.maximum == 2)
+    Swag.require(recent.median == 1.5 and recent.mean == 1.5 and recent.p95 == 2)
+
+    // Off, marks name nothing and frames are not published.
+    profiler.setEnabled(false)
+    Swag.require(not profiler.beginJob("ignored").isValid())
+    profiler.beginFrame(gpu, 0)
+    now = 11 * Millisecond
+    profiler.endFrame(gpu, [])
+    Swag.require(profiler.frameStats().frameIndex == 1)
+
+    // Jobs past the capacity of a frame are counted, not recorded.
+    profiler.setEnabled(true)
+    for FrameProfiler.MaxJobs + 3
+    {
+        profiler.endJob(profiler.beginJob("many"))
+    }
+
+    profiler.beginFrame(gpu, 1)
+    now = 13 * Millisecond
+    profiler.endFrame(gpu, [])
+    let crowded = profiler.frameStats()
+    Swag.require(crowded.frameIndex == 3 and crowded.frameMs == 2)
+    Swag.require(crowded.jobs.count == FrameProfiler.MaxJobs and crowded.droppedJobs == 3)
+}
+
+// The render graph times every live pass between two timestamps around its barriers, and the
+// frame reports each pass and their sum within the GPU time.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    Swag.require(device.submissions.count == 2)
+    for submission, index in device.submissions
+    {
+        // Reset both queries, start before the barriers, end after everything.
+        let queries = submission.queries
+        Swag.require(queries.count == 3)
+        Swag.require(queries[0].command.kind == .ResetQueries and queries[0].command.first == index * 2 and queries[0].command.count == 2)
+        Swag.require(queries[1].command.kind == .WriteTimestamp and queries[1].command.first == index * 2)
+        Swag.require(queries[1].before == 0 and queries[1].barriers == 0)
+        Swag.require(queries[2].command.kind == .WriteTimestamp and queries[2].command.first == index * 2 + 1)
+        Swag.require(queries[2].before == submission.commands.count and queries[2].barriers == submission.barriers.count)
+    }
+
+    // The recording device completes every submission: the frame is published at its end.
+    let stats = profiler.frameStats()
+    Swag.require(stats.gpuTimed and stats.passes.count == 2)
+    Swag.require(stats.passes[0].name == "draw" and stats.passes[1].name == "present")
+    var sum: f64 = 0
+    for pass, index in stats.passes
+    {
+        let queries = device.submissions[index].queries
+        let elapsed = queries[2].time - queries[1].time
+        Swag.require(pass.queue == .Graphics and pass.gpuMs == cast(f64, elapsed) / 1_000_000.0 and pass.gpuMs > 0)
+        sum += pass.gpuMs
+    }
+
+    let span = device.submissions[1].queries[2].time - device.submissions[0].queries[1].time
+    Swag.require(stats.passesMs == sum and stats.passesMs <= stats.gpuMs)
+    Swag.require(stats.gpuMs == cast(f64, span) / 1_000_000.0)
+    Swag.require(stats.passes[1].endMs == stats.gpuMs and stats.passes[0].startMs == 0)
+    Swag.require(stats.criticalPathMs == stats.jobsMs + stats.gpuMs)
+
+    // The graph marks its phases, and the recording of each live pass as a job of the recording.
+    let record = stats.jobs[1]
+    Swag.require(stats.jobs[0].name == "compile graph" and record.name == "record")
+    Swag.require(stats.jobs[2].parent == 2 and stats.jobs[3].parent == 2)
+    Swag.require(stats.jobs[stats.jobs.count - 1].name == "submit")
+    gpu.destroyTarget(display)
+}
+
+// Results come back only once the GPU completed the frame, without the profiler waiting for it,
+// and frames are published in order.
+#test
+{
+    var device: RecordingDevice
+    device.holdQueues = true
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    runFrame(gpu, ref graph, ref profiler, display, 1)
+    Swag.require(not profiler.hasFrameStats() and device.waited == 0)
+
+    device.completeAll()
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    Swag.require(profiler.frameStats().frameIndex == 1 and profiler.frameStats().gpuTimed)
+    Swag.require(profiler.frameStats().recentGpu.samples == 2 and device.waited == 0)
+
+    // A frame slot the GPU has not finished in time loses its GPU results, not the frame.
+    runFrame(gpu, ref graph, ref profiler, display, 0)
+    Swag.require(profiler.frameStats().frameIndex == 2 and not profiler.frameStats().gpuTimed)
+    Swag.require(profiler.frameStats().jobs.count > 0 and device.waited == 0)
+    gpu.destroyTarget(display)
+}
+
+// The renderer measures its own jobs and times every pass of its frame.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    let scene    = triangleScene()
+    renderFrames(ref device, ref renderer, ref scene, 2)
+
+    let stats = renderer.frameStats()
+    Swag.require(stats.frameIndex == 1 and stats.gpuTimed and stats.frameMs > 0)
+    for name in ["depth prepass", "forward", "output"]
+    {
+        Swag.require(stats.passMs(name) > 0)
+    }
+
+    for name in ["cull", "sort", "lights", "frame wait", "declare passes", "compile graph", "record", "submit"]
+    {
+        var found = false
+        for job in stats.jobs where job.name == name and not job.parent
+        {
+            found = true
+        }
+
+        Swag.require(found)
+    }
+
+    // Every pass list of the last frame starts and ends with a timestamp.
+    for index in device.submissions.count - stats.passes.count until device.submissions.count
+    {
+        Swag.require(device.submissions[index].queries.count == 3)
+    }
+
+    var sum: f64 = 0
+    for pass in stats.passes
+    {
+        sum += pass.gpuMs
+    }
+
+    Swag.require(stats.passesMs == sum and sum <= stats.gpuMs)
+}
+
+// A device without timestamps renders untimed frames and records no query.
+#test
+{
+    var device: RecordingDevice
+    device.featureSet.timestamps = false
+    var renderer = expect Renderer.create(ref device)
+    let scene    = triangleScene()
+    renderFrames(ref device, ref renderer, ref scene, 1)
+
+    let stats = renderer.frameStats()
+    Swag.require(renderer.profiler().hasFrameStats() and not stats.gpuTimed)
+    Swag.require(stats.passes.isEmpty() and stats.jobs.count > 0 and stats.criticalPathMs == stats.jobsMs)
+    for submission in device.submissions
+    {
+        Swag.require(submission.queries.isEmpty())
+    }
+}
+
+// A trace of several frames is a JSON document with one event per frame, job and pass, and names
+// escaped.
+#test
+{
+    var device: RecordingDevice
+    let gpu:    IDevice = ref device
+    let display         = expect gpu.createTarget({width: 4, height: 4})
+    var profiler = FrameProfiler.create()
+    defer profiler.release(gpu)
+    var graph: RenderGraph
+    defer graph.release(gpu)
+
+    var trace:  FrameTrace
+    var events: u64 = 6     // Names of the two processes and of the four tracks.
+    for 2
+    {
+        profiler.endJob(profiler.beginJob("odd \"name\"\\\n"))
+        runFrame(gpu, ref graph, ref profiler, display, 0)
+        let stats = profiler.frameStats()
+        trace.add(stats)
+        events += 1 + stats.jobs.count + stats.passes.count
+    }
+
+    Swag.require(trace.frameCount() == 2)
+    let json = trace.toJson()
+    var reader: Serialization.Read.Json
+    let nodes = expect reader.indexValues(json.toSlice(), 100_000)
+    let text  = json.toString()
+    var list  = Swag.U64.Max
+    for node, index in nodes where node.keyEnd and text[node.keyStart until node.keyEnd] == "\"traceEvents\""
+    {
+        list = index
+    }
+
+    var count: u64
+    var escaped: u64
+    for node in nodes where node.parent == list
+    {
+        count += 1
+    }
+
+    for node in nodes where node.kind == .String and text[node.start until node.end] == "\"odd \\\"name\\\"\\\\\\u000a\""
+    {
+        escaped += 1
+    }
+
+    Swag.require(list != Swag.U64.Max and count == events and escaped == 2)
+    gpu.destroyTarget(display)
+}

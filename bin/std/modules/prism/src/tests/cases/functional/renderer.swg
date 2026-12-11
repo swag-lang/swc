@@ -346,6 +346,9 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
 
+    // Measured frames would add a query pool per frame in flight.
+    renderer.profiler().setEnabled(false)
+
     // The baker's four passes, three samplers and BRDF table; the output, background and copy
     // pipelines; two samplers; the four textures of the studio environment; the empty shadow
     // atlas, its comparison and plain samplers, and the table of linearly transformed cosines
@@ -565,6 +568,9 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    render(ref device, ref renderer, ref scene)
+
+    // The second frame takes the second frame slot, with its own timestamp queries.
     render(ref device, ref renderer, ref scene)
     let created = device.liveCount()
 

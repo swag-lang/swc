@@ -154,10 +154,16 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 - Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
   journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
-  The FileSamples `.erf` contains raw RGB bytes. Use an authentic Epson R-D1 fixture for ERF.
+  The FileSamples `.erf` contains raw RGB bytes. An authentic Epson R-D1 sample from the
+  format_parser corpus opened in Scope at 640 × 424 in a Linux Release run and decoded a
+  12-bit 3040 × 2024 sensor mosaic. Its redistribution terms remain unverified. Raw.pixls.us
+  catalog item 2680 has a separately recorded CC0 licence and checksum.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
-- Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
-  themes/DPI and visual states. Start with the weakest document readers, then archive and media
+  [R-D1 test source](https://github.com/WeTransfer/format_parser/blob/c8c8661041c9e0698d0d2acc6516d87707844fa7/spec/fixtures/ERF/RAW_EPSON_RD1.ERF)
+  [CC0 R-D1 manifest](https://github.com/ktnyt/Loupe/blob/b3ea98f53e691b2ed69101828942fe35662bdf46/docs/raw-sample-manifest.json)
+- Next: obtain the redistributable R-D1 fixture and bind it to the preview and sensor checks.
+  Map fixtures to content assertions, resource ceilings, interaction, accessibility, themes/DPI
+  and visual states. Start with the weakest document readers, then archive and media
   variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
   fields, safe and rejected links, malformed package parts, bounded loading and replacement.
   Compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.

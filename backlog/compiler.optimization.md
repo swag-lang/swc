@@ -687,38 +687,23 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `native` lifecycle tests.
 - Related: compiler.optimization.117.
 
-### compiler.optimization.138 — Generalize loop reductions and prove vector memory access
+### compiler.optimization.138 — Extend loop reductions and finish vector memory profitability
 
-- Evidence: `Pass.SlpVectorize` works within a basic block. `Pass.LoopUnroll` handles
-  fixed-bound 32-bit XOR, unsigned-byte sums, and conditional or unconditional unsigned
-  32-bit sums into a 64-bit accumulator. The sums accept dynamic bounds and retain scalar
-  tails. Byte sums can rebase a signed index after a wrap check and hoist pure invariant
-  address calculations, as in WebP row prediction. More reduction forms need a general
-  analysis. Loops that write memory also need alias proofs or runtime checks.
-  Any unit-stride elementwise loop (global or pointer bases, several inputs and stores, invariant
-  scalars, invariant loads guarded by a runtime range check) over f32/f64 or 32/64-bit integer
-  lanes vectorizes the same way: float add, subtract, multiply and divide; integer add, subtract,
-  and/or/xor, 32-bit multiply and constant shifts. Every pair of accesses involving a store is
-  proved apart statically or guarded by a runtime window check. Narrow (8 and 16-bit) lanes,
-  conversions and compare-select bodies stay scalar.
-  Integer accumulators that take `acc op= element` (add, and, or, xor over 32 or 64-bit lanes,
-  directly or through a copy-in/writeback temporary) keep one vector accumulator per register
-  of the group, folded into the register before the scalar remainder. A running value that is
-  stored or read inside the loop stays scalar. Min/max reductions (setcc plus conditional
-  moves) and float sums (which would reorder rounding) are still open.
-  The unit-stride float row update `c[j] = c[j] op (s op b[j])` (f32/f64; add, subtract,
-  multiply) vectorizes in groups of four 256-bit registers, then single registers
-  (contracted to FMA), behind a runtime overlap check, keeping the original loop for rows
-  shorter than one register, close overlaps and remainders: the 256x256 matmul runs at
-  7.0 ms against 11.4 ms with groups of two 128-bit registers (clang -O2 with AVX2 and FMA
-  9.5, gcc -O3 for the host CPU 11.1, clang -O2 13.2). Other shapes that write memory
-  still need the general alias proofs or checks.
-- Next: add loop vectorization that recognizes associative reductions, versions
-  alias/alignment checks, and generates masked or peeled tails using the explicit SIMD
-  operation set.
-- Done when: sum/min/max/bitwise reductions and an unknown-length byte loop vectorize under
-  the supported target policy with scalar-equivalent results and profitable cost decisions.
-- Related: std.core.043, std.core.048.
+- Evidence: the existing vectorizer retains scalar tails and proves disjointness or checks
+  a runtime address window for accesses involving a store. It handles dynamic-bound byte sums,
+  wrapping integer sums and bitwise reductions, 32-bit signed/unsigned min and max, and
+  narrow 8/16-bit elementwise arithmetic. The `reduce` and `bytes` kernels in
+  `tools/codegen-benchmark` isolate two of these shapes. The byte kernel still trails GCC and
+  Clang despite emitting four-register AVX2 groups.
+- Next: compare the byte kernel's alignment, window checks, and executed memory operations
+  with GCC and Clang. Use the same input and a scalar control before changing the cost model.
+  Extend min/max beyond 32-bit lanes where the target has a profitable implementation and
+  recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
+  separate arithmetic policy in compiler.optimization.145.
+- Done when: the byte kernel's remaining gap is measured or removed, and supported additional
+  reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
+  results across short lengths, tails, and overlap.
+- Related: compiler.optimization.145, std.core.043, std.core.048.
 
 ### compiler.optimization.142 — Weigh float store selects by how often their branch mispredicts
 

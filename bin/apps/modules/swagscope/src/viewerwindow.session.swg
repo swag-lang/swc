@@ -1207,7 +1207,14 @@ impl ViewerWindow
             return .readingState.viewer
         }
 
-        return .fileViewer(file)
+        let chosen = .fileViewer(file)
+        if not chosen.count and .reloading and .fileWatch.current.hasVersion and
+           .readingState.matchesHexVersion(.fileWatch.current.version)
+        {
+            return "hex"
+        }
+
+        return chosen
     }
 
     // A missing or no-longer-applicable session choice leaves the classified default in charge.

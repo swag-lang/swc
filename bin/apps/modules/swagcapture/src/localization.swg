@@ -289,6 +289,8 @@ struct AppStrings
     act_PauseAnimation:           string = "Pause"                        // Pauses an animation in the editor.
     act_PreviousFrame:            string = "Previous Frame"               // Steps the playhead back one frame.
     act_NextFrame:                string = "Next Frame"                   // Steps the playhead forward one frame.
+    act_SeekBackward:             string = "Back 10 Seconds"
+    act_SeekForward:              string = "Forward 10 Seconds"
     act_ShowFromHere:             string = "Show From Here"               // The selected forms appear at the playhead.
     act_ShowUntilHere:            string = "Show Until Here"              // The selected forms disappear at the playhead.
     act_ShowAlways:               string = "Show All the Time"            // The selected forms show for the whole animation.

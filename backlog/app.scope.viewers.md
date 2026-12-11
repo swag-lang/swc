@@ -60,7 +60,9 @@ are separate product capabilities.
 
 - Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
   page and reading direction for the same archive revision, independently of viewport size.
-  Remaining readers still use scroll pixels or child-index paths where logical addresses are absent.
+  Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
+  and Resume when the opened revision still matches. Other readers still use scroll pixels or
+  child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -223,7 +225,9 @@ and open one ordinary file through the real decoder before enabling it in the ap
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
   package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
   drawing page when it contains text. These previews omit authored layout and images.
-  ODS and XLSX show neutral file facts. PDF offers only a single page.
+  ODS and XLSX draw up to five visible columns and six visible populated rows from the first
+  visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
+  retain empty positions between cells. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded

@@ -47,13 +47,17 @@ private
 // binary readers recognized in it.
 struct Loaded
 {
-    document:  Document
-    structure: Structure
+    document:    Document
+    structure:   Structure
+    fileVersion: File.Version
 }
 
 // Opens `fileName`, makes its first window resident and reads its structure, outside the GUI thread.
 private func loadDocument(fileName: string)->Loaded fail
 {
+    var before: File.Version
+    catch { before = try File.version(fileName) }
+
     var result: #returntype
     if not result.document.open(fileName)
     {
@@ -67,6 +71,17 @@ private func loadDocument(fileName: string)->Loaded fail
     }
 
     result.structure = Structure.read(fileName)
+
+    // The live reader reopens the path. Only retain a revision that brackets its initial reads.
+    catch
+    {
+        let after = try File.version(fileName)
+        if before.sameVersion(after)
+        {
+            result.fileVersion = after
+        }
+    }
+
     return result
 }
 
@@ -326,6 +341,7 @@ struct Panel
     analysis:          AnalysisOperation
     analysisTimer:     maybe *Timer     // Refreshes the progress of a running analysis.
     fileName:          String
+    fileVersion:       File.Version
     details:           String
     structure:         Structure     // What the binary readers recognized; the tabs and the inspector read it.
     load:              Viewer.BackgroundLoad!{Loaded}
@@ -371,6 +387,7 @@ private impl IWnd for Panel
             return
         }
 
+        .fileVersion = loaded.fileVersion
         .grid.exchangeDocument(ref loaded.document)
         .grid.doc.reportFailure = func|view = me|(reason) { view.services.failed(view, reason) }
 

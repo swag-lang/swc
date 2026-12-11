@@ -1,7 +1,6 @@
 using Gui
 
-// The commands of the timeline of a timed capture: playback, frame stepping, and the time span of
-// the selected forms.
+// The commands of a timed capture: playback, seeking, and the kept spans of the media and forms.
 struct ActionTimeline {}
 
 impl ActionTimeline
@@ -9,6 +8,8 @@ impl ActionTimeline
     newCmdId("Play")
     newCmdId("PrevFrame")
     newCmdId("NextFrame")
+    newCmdId("SeekBackward")
+    newCmdId("SeekForward")
     newCmdId("ShowFrom")
     newCmdId("ShowUntil")
     newCmdId("ShowAlways")
@@ -26,6 +27,8 @@ impl IActionUI for ActionTimeline
         let main         = mainWndOf(cxt)
         let capture      = main.getCapture()
         let timed        = capture and capture.isTimed() and capture.frames and not main.libraryMode
+        let video        = timed and capture!.media == .Video
+        let frame        = video and main.timeline ? main.timeline.navigationFrame(unwrap capture) : (capture?.playhead orelse 0)
         let selected     = timed and capture!.selection.count
         let playhead     = timed ? capture!.playheadTime() : 0
         var canShowFrom  = selected
@@ -55,12 +58,24 @@ impl IActionUI for ActionTimeline
         case .PrevFrame:
             evt.name     = appStrings().act_PreviousFrame
             evt.icon     = main.theme().icon(.SearchPrevious)
-            evt.disabled = not timed or capture!.playhead == 0
+            evt.disabled = not timed or frame == 0
 
         case .NextFrame:
             evt.name     = appStrings().act_NextFrame
             evt.icon     = main.theme().icon(.SearchNext)
-            evt.disabled = not timed or capture!.playhead >= capture.timeline.frameCount - 1
+            evt.disabled = not timed or frame >= capture!.timeline.frameCount - 1
+
+        case .SeekBackward:
+            evt.name     = appStrings().act_SeekBackward
+            evt.icon     = main.theme().icon(.SeekBackward)
+            evt.disabled = not video
+            evt.hidden   = not video
+
+        case .SeekForward:
+            evt.name     = appStrings().act_SeekForward
+            evt.icon     = main.theme().icon(.SeekForward)
+            evt.disabled = not video
+            evt.hidden   = not video
 
         case .ShowFrom:
             evt.name     = appStrings().act_ShowFromHere
@@ -110,13 +125,21 @@ impl IActionUI for ActionTimeline
         case .Play:
             main.timeline?.togglePlay()
 
-        case .PrevFrame:
-            catch capture.stepFrame(-1)
-            main.timeline?.invalidate()
+        case .PrevFrame, .NextFrame:
+            let step = cxt.id == .NextFrame ? 1_s64 : -1_s64
+            if capture.media == .Video and main.timeline
+            {
+                main.timeline.stepVideoFrame(step)
+            }
+            else
+            {
+                catch capture.stepFrame(step)
+                main.timeline?.invalidate()
+            }
 
-        case .NextFrame:
-            catch capture.stepFrame(1)
-            main.timeline?.invalidate()
+        case .SeekBackward, .SeekForward:
+            const SeekStep = 10_000_000_s64   // Ten seconds in the timeline's microseconds.
+            main.timeline?.seekVideoBy(cxt.id == .SeekForward ? SeekStep : -SeekStep)
 
         case .ShowFrom:
             capture.setSelectionSpan(start: true)

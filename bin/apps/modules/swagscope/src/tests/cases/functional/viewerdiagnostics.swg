@@ -99,6 +99,36 @@ private func requireSlideDiagnostic(path, key: string, kind: Viewer.FailureKind,
     Swag.require(false, "The error should offer hexadecimal inspection.")
 }
 
+// A table reader preserves the decoding category and detail for malformed UTF-8.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-diagnostics-table-", ".csv")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, [0xFF_u8])
+
+    var host: Testing.HeadlessHost
+    host.setup(900, 600)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+
+    let index = window.activeChoiceIndex
+    Swag.require(window.choices[index].key == "table")
+    let failed = ref window.instances[index]
+    Swag.require(failed.failureDiagnostic.kind == .InvalidContent)
+    Swag.require(not failed.failureDiagnostic.detail.isEmpty())
+    let error = expect cast(*ViewerErrorView, window.currentView)
+    Swag.require(error.reasonLabel.text() == failed.failureDiagnostic.text())
+    var offersHex = false
+    for alternative in error.alternativeChoices where window.choices[alternative].key == "hex"
+    {
+        offersHex = true
+    }
+
+    Swag.require(offersHex)
+}
+
 // The shared slide reader reports a named legacy format.
 #test
 {

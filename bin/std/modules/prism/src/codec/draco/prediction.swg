@@ -235,9 +235,10 @@ struct Prediction
     orientations:    Array!{bool}
     maxPredicted:    s64 = -1
     flips:           RansBitDecoder
-    clamped:         Array!{s32}
     predictions:     Array!{s32}
     zero:            Array!{s32}
+    positions:       Array!{s32}     // The parent position of every entry, then zeros for a missing one.
+    positionCount:   u32
 }
 
 impl Prediction
@@ -266,7 +267,7 @@ impl Prediction
             for context in 4
             {
                 let count = try reader.readVarint32()
-                if count > .view.base!.cornerCount()
+                if count > .view.cornerCount
                 {
                     fail InvalidFormatError{"Draco prediction has more crease flags than corners"}
                 }
@@ -279,10 +280,7 @@ impl Prediction
                 .creaseFlags[context].resize(cast(u64, count))
                 var decoder: RansBitDecoder
                 try decoder.start(reader)
-                for ref flag in .creaseFlags[context]
-                {
-                    deref flag = decoder.decodeBit()
-                }
+                decoder.decodeInto(.creaseFlags[context].toSlice())
             }
 
         case MethodTexCoords:
@@ -293,12 +291,14 @@ impl Prediction
             }
 
             .orientations.resize(cast(u64, count))
+            // A zero bit flips the orientation of the entry before.
             var decoder: RansBitDecoder
             try decoder.start(reader)
+            decoder.decodeInto(.orientations.toSlice())
             var orientation = true
             for ref flag in .orientations
             {
-                if not decoder.decodeBit()
+                if not deref flag
                 {
                     orientation = not orientation
                 }
@@ -350,19 +350,17 @@ impl Prediction
         switch .transform
         {
         case TransformWrap:
+            // The prediction never overlaps the entry it corrects.
+            let minValue = cast(s64, .minValue)
+            let maxValue = cast(s64, .maxValue)
             for component in .components
             {
-                .clamped[component] = Math.clamp(prediction[component], .minValue, .maxValue)
-            }
-
-            for component in .components
-            {
-                var value = cast(s64, .clamped[component]) + cast(s64, values[component])
-                if value > .maxValue
+                var value = cast(s64, Math.clamp(prediction[component], .minValue, .maxValue)) + cast(s64, values[component])
+                if value > maxValue
                 {
                     value -= .maxDifference
                 }
-                else if value < .minValue
+                else if value < minValue
                 {
                     value += .maxDifference
                 }
@@ -466,7 +464,6 @@ impl Prediction
     mtd computeOriginalValues(values: [*] s32, size: u64, entryToPoint: [..] const u32) fail
     {
         let components = cast(u64, .components)
-        .clamped.resize(components)
         .zero.resize(components)
         .predictions.resize(components * 4)
         let mapSize = cast(u64, .dataToCorner.count)
@@ -519,7 +516,7 @@ impl Prediction
     mtd multiParallelogram(values: [*] s32, mapSize: u64) fail
     {
         let components = cast(u64, .components)
-        let limit      = cast(u64, .view.base!.cornerCount()) + 1
+        let limit      = cast(u64, .view.cornerCount) + 1
         let sums       = unwrap .predictions.buffer
         let single     = .predictions.buffer + components
         .originalValue(unwrap .zero.buffer, values)
@@ -575,7 +572,7 @@ impl Prediction
     mtd constrainedMultiParallelogram(values: [*] s32, mapSize: u64) fail
     {
         let components = cast(u64, .components)
-        let limit      = cast(u64, .view.base!.cornerCount()) + 1
+        let limit      = cast(u64, .view.cornerCount) + 1
         var sums: Array!{s32}
         sums.resize(components)
         var flagPositions: [4] u64
@@ -656,34 +653,38 @@ impl Prediction
         }
     }
 
-    // Returns the portable position of the point that holds the entry `entry` of the attribute.
-    mtd const positionOf(entry: u32, entryToPoint: [..] const u32)->[3] s64
+    // Reads the portable position of the point that holds each entry of the attribute, once for
+    // every prediction that reads them. An entry that has no position reads as zeros.
+    mtd cachePositions(entryToPoint: [..] const u32)
     {
-        var result: [3] s64
-        if cast(u64, entry) >= entryToPoint.count
+        let count = entryToPoint.count
+        .positionCount = cast(u32, count)
+        .positions.resize((count + 1) * 3)
+        let target       = .positions.storage()
+        let pointToValue = .parent.pointToValue
+        let values       = .parent.values
+        for point, entry in entryToPoint
         {
-            return result
-        }
+            if cast(u64, point) >= pointToValue.count
+            {
+                continue
+            }
 
-        let point = entryToPoint[entry]
-        if cast(u64, point) >= .parent.pointToValue.count
-        {
-            return result
-        }
+            let at = cast(u64, pointToValue[point]) * 3
+            if at + 3 > values.count
+            {
+                continue
+            }
 
-        let at = cast(u64, .parent.pointToValue[point]) * 3
-        if at + 3 > .parent.values.count
-        {
-            return result
+            target[entry * 3]     = values[at]
+            target[entry * 3 + 1] = values[at + 1]
+            target[entry * 3 + 2] = values[at + 2]
         }
-
-        for component in 3
-        {
-            result[component] = cast(s64, .parent.values[at + component])
-        }
-
-        return result
     }
+
+    // Returns the cached position of the entry `entry`.
+    #[Swag.Inline]
+    mtd const positionOf(entry: u32)->[*] const s32 => .positions.storage() + cast(u64, Math.min(entry, .positionCount)) * 3
 
     // Predicts texture coordinates by projecting the entry's position on the edge of the two known
     // corners of its triangle, with the side of the edge the encoder recorded.
@@ -694,6 +695,9 @@ impl Prediction
             fail InvalidFormatError{"Draco texture coordinate prediction needs two components"}
         }
 
+        // Orientations are used from the last one.
+        var remaining = .orientations.count
+        .cachePositions(entryToPoint)
         for entry in mapSize
         {
             let dataId     = cast(u32, entry)
@@ -714,14 +718,14 @@ impl Prediction
                     continue
                 }
 
-                let tip      = .positionOf(dataId, entryToPoint)
-                let nextPos  = .positionOf(nextData, entryToPoint)
-                let previous = .positionOf(beforeData, entryToPoint)
+                let tip      = .positionOf(dataId)
+                let nextPos  = .positionOf(nextData)
+                let previous = .positionOf(beforeData)
                 var pn, cn: [3] s64
                 for component in 3
                 {
-                    pn[component] = previous[component] - nextPos[component]
-                    cn[component] = tip[component] - nextPos[component]
+                    pn[component] = cast(s64, previous[component]) - cast(s64, nextPos[component])
+                    cn[component] = cast(s64, tip[component]) - cast(s64, nextPos[component])
                 }
 
                 let pnNorm = cast #wrap (u64, pn[0] * pn[0] + pn[1] * pn[1] + pn[2] * pn[2])
@@ -754,20 +758,21 @@ impl Prediction
                     var cx: [3] s64
                     for component in 3
                     {
-                        let xPos = nextPos[component] + (cnDotPn * pn[component]) / divisor
-                        cx[component] = tip[component] - xPos
+                        let xPos = cast(s64, nextPos[component]) + (cnDotPn * pn[component]) / divisor
+                        cx[component] = cast(s64, tip[component]) - xPos
                     }
 
                     let cxNorm = cast #wrap (u64, cx[0] * cx[0] + cx[1] * cx[1] + cx[2] * cx[2])
                     let root   = cast #wrap (s64, intSqrt(cxNorm * pnNorm))
                     let cxU    = pnV * root
                     let cxV    = -pnU * root
-                    if .orientations.isEmpty()
+                    if not remaining
                     {
                         fail InvalidFormatError{"Draco texture coordinate prediction runs out of orientations"}
                     }
 
-                    let orientation = .orientations.popBack()
+                    remaining -= 1
+                    let orientation = .orientations[remaining]
                     var u, v: u64
                     if orientation
                     {
@@ -809,29 +814,48 @@ impl Prediction
             fail InvalidFormatError{"Draco normal prediction needs two components"}
         }
 
-        let limit = cast(u64, .view.base!.cornerCount()) + 1
+        // The position of the vertex of every corner, then zeros for a missing corner, gathered
+        // once for the swings around every entry.
+        .cachePositions(entryToPoint)
+        let cornerCount = .view.cornerCount
+        var cornerPositions: Array!{s32}
+        cornerPositions.resize((cast(u64, cornerCount) + 1) * 3)
+        let positions = cornerPositions.storage()
+        for corner in cornerCount
+        {
+            let position = .positionOf(.dataOf(.view.vertex(corner)))
+            let at       = cast(u64, corner) * 3
+            positions[at]     = position[0]
+            positions[at + 1] = position[1]
+            positions[at + 2] = position[2]
+        }
+
+        let limit = cast(u64, cornerCount) + 1
         for entry in mapSize
         {
-            let start  = .dataToCorner[entry]
-            let center = .positionOf(.dataOf(.view.vertex(start)), entryToPoint)
-            var normal: [3] s64
+            let start   = .dataToCorner[entry]
+            let center  = positions + cast(u64, Math.min(start, cornerCount)) * 3
+            let centerX = cast(s64, center[0])
+            let centerY = cast(s64, center[1])
+            let centerZ = cast(s64, center[2])
+            var normalX, normalY, normalZ: u64
             var corner = start
             var left   = true
             var steps  = 0_u64
             while corner != Invalid
             {
-                let nextPos     = .positionOf(.dataOf(.view.vertex(next(corner))), entryToPoint)
-                let previousPos = .positionOf(.dataOf(.view.vertex(previous(corner))), entryToPoint)
-                var u, v: [3] u64
-                for component in 3
-                {
-                    u[component] = cast #wrap (u64, nextPos[component] - center[component])
-                    v[component] = cast #wrap (u64, previousPos[component] - center[component])
-                }
-
-                normal[0] = cast #wrap (s64, cast #wrap (u64, normal[0]) + (u[1] * v[2] - u[2] * v[1]))
-                normal[1] = cast #wrap (s64, cast #wrap (u64, normal[1]) + (u[2] * v[0] - u[0] * v[2]))
-                normal[2] = cast #wrap (s64, cast #wrap (u64, normal[2]) + (u[0] * v[1] - u[1] * v[0]))
+                // The area-weighted normal of the face, in wrapping arithmetic as the reference decoder.
+                let nextPos     = positions + cast(u64, Math.min(next(corner), cornerCount)) * 3
+                let previousPos = positions + cast(u64, Math.min(previous(corner), cornerCount)) * 3
+                let uX          = cast #wrap (u64, cast(s64, nextPos[0]) - centerX)
+                let uY          = cast #wrap (u64, cast(s64, nextPos[1]) - centerY)
+                let uZ          = cast #wrap (u64, cast(s64, nextPos[2]) - centerZ)
+                let vX          = cast #wrap (u64, cast(s64, previousPos[0]) - centerX)
+                let vY          = cast #wrap (u64, cast(s64, previousPos[1]) - centerY)
+                let vZ          = cast #wrap (u64, cast(s64, previousPos[2]) - centerZ)
+                normalX += uY * vZ - uZ * vY
+                normalY += uZ * vX - uX * vZ
+                normalZ += uX * vY - uY * vX
 
                 if left
                 {
@@ -859,6 +883,7 @@ impl Prediction
             }
 
             // The sum of absolute values saturates rather than overflows.
+            var normal: [3] s64 = [cast #wrap (s64, normalX), cast #wrap (s64, normalY), cast #wrap (s64, normalZ)]
             var absSum = 0_s64
             for component in 3
             {
@@ -927,29 +952,19 @@ func rotate(s, t: *s32, count: s32)
     }
 }
 
-// Integer square root, rounded down, by Newton iterations from a power of two above it.
+// Integer square root, rounded down. The float root is within one of it, and the exact root
+// below 2^32 is then found by comparing squares.
 func intSqrt(number: u64)->u64
 {
-    if number == 0
+    var result = Math.min(cast(u64, Math.sqrt(cast(f64, number))), 0xFFFFFFFF)
+    while result * result > number
     {
-        return 0
+        result -= 1
     }
 
-    var remaining = number
-    var result    = 1_u64
-    while remaining >= 2
+    while result < 0xFFFFFFFF and (result + 1) * (result + 1) <= number
     {
-        result *= 2
-        remaining /= 4
-    }
-
-    while true
-    {
-        result = (result + number / result) / 2
-        if result * result <= number
-        {
-            break
-        }
+        result += 1
     }
 
     return result

@@ -172,7 +172,7 @@ impl Decoder
 
         result.pointCount = .pointCount
         result.indices    = #move .faces
-        for state in .attributes
+        for ref state in .attributes
         {
             var attribute: Attribute
             attribute.uniqueId       = state.uniqueId
@@ -187,8 +187,30 @@ impl Decoder
             }
 
             try .reserveBytes(cast(u64, .pointCount) * elementSize)
+            let mapping = .decoders[state.decoder].pointToValue.toSlice()
+            if mapping.count < cast(u64, .pointCount)
+            {
+                fail InvalidFormatError{"Draco point has no attribute value"}
+            }
+
+            var isIdentity = state.entryCount == cast(u64, .pointCount)
+            for entry, point in mapping where cast(u64, entry) != point
+            {
+                isIdentity = false
+                break
+            }
+
+            // Values already in point order become the attribute as they are.
+            if isIdentity
+            {
+                attribute.data = #move state.values
+                result.attributes.add(#move attribute)
+                continue
+            }
+
             attribute.data.resize(cast(u64, .pointCount) * elementSize)
-            let mapping = ref .decoders[state.decoder].pointToValue
+            let source = state.values.storage()
+            let target = attribute.data.storage()
             for point in .pointCount
             {
                 let entry = cast(u64, mapping[point])
@@ -197,7 +219,27 @@ impl Decoder
                     fail InvalidFormatError{"Draco point has no attribute value"}
                 }
 
-                Memory.copy(unwrap attribute.data.buffer + point * elementSize, unwrap state.values.buffer + entry * elementSize, elementSize)
+                // The common element sizes copy as words.
+                switch elementSize
+                {
+                case 4:
+                    cast([*] u32, target)[point] = cast([*] const u32, source)[entry]
+                case 8:
+                    cast([*] u64, target)[point] = cast([*] const u64, source)[entry]
+                case 12:
+                    let values = cast([*] const u32, source) + entry * 3
+                    let slot   = cast([*] u32, target) + point * 3
+                    slot[0] = values[0]
+                    slot[1] = values[1]
+                    slot[2] = values[2]
+                case 16:
+                    let values = cast([*] const u64, source) + entry * 2
+                    let slot   = cast([*] u64, target) + point * 2
+                    slot[0] = values[0]
+                    slot[1] = values[1]
+                default:
+                    Memory.copy(target + point * elementSize, source + entry * elementSize, elementSize)
+                }
             }
 
             result.attributes.add(#move attribute)

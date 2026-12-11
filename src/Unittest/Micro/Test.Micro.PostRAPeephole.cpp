@@ -49,7 +49,7 @@ namespace
     Result runFrameDwordSubtractPass(MicroBuilder& builder, Encoder& encoder, bool hasFrameObject)
     {
         MicroPostRaPeepholePass pass;
-        MicroPassManager       passes;
+        MicroPassManager        passes;
         passes.addStartPass(pass);
 
         MicroPassContext context;
@@ -1168,9 +1168,9 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsDeadFrameDwordSubtract)
     constexpr std::array shapes = {Shape::Exact, Shape::LiveResult, Shape::PartialOverwrite, Shape::AliasedSource,
                                    Shape::DifferentOffset, Shape::NarrowStore, Shape::AtomicLoad, Shape::AtomicStore,
                                    Shape::EnteringLabel, Shape::UnknownFrame};
-    const MicroReg     stack  = CallConv::get(CallConvKind::C).stackPointer;
-    constexpr MicroReg value  = MicroReg::intReg(0);
-    constexpr MicroReg amount = MicroReg::intReg(10);
+    const MicroReg       stack  = CallConv::get(CallConvKind::C).stackPointer;
+    constexpr MicroReg   value  = MicroReg::intReg(0);
+    constexpr MicroReg   amount = MicroReg::intReg(10);
     for (const Shape shape : shapes)
     {
         MicroBuilder builder(ctx);
@@ -2230,10 +2230,10 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsTableAddressOverOneIndependentInstruction)
 
     constexpr std::array shapes = {Shape::AddCopy, Shape::AddReadFlags, Shape::AddReadAddress, Shape::AddWriteIndex, Shape::AddLabel, Shape::AddCall,
                                    Shape::LeaLoad, Shape::LeaWriteIndex, Shape::LeaVolatile, Shape::LeaReadAddress, Shape::LeaPartialDefinition, Shape::LeaTwoFullDefinitions, Shape::LeaOpaqueExit};
-    constexpr MicroReg table = MicroReg::intReg(11);
-    constexpr MicroReg index = MicroReg::intReg(9);
-    constexpr MicroReg value = MicroReg::intReg(8);
-    const MicroReg     stack = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg   table  = MicroReg::intReg(11);
+    constexpr MicroReg   index  = MicroReg::intReg(9);
+    constexpr MicroReg   value  = MicroReg::intReg(8);
+    const MicroReg       stack  = CallConv::get(CallConvKind::Swag).stackPointer;
     for (const Shape shape : shapes)
     {
         MicroBuilder builder(ctx);
@@ -2290,9 +2290,9 @@ SWC_TEST_BEGIN(PostRAPeephole_FoldsTableAddressOverOneIndependentInstruction)
 
         X64Encoder encoder(ctx);
         SWC_RESULT(runPostRaPeepholePass(builder, &encoder));
-        const auto indexed = subtract ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
+        const auto indexed  = subtract ? MicroInstrOpcode::OpBinaryRegAmcMem : MicroInstrOpcode::LoadZeroExtAmcRegMem;
         const bool expected = shape == Shape::AddCopy || shape == Shape::LeaLoad || shape == Shape::LeaTwoFullDefinitions;
-        uint32_t matches = 0;
+        uint32_t   matches  = 0;
         for (const MicroInstr& inst : builder.instructions().view())
         {
             if (inst.op != indexed)

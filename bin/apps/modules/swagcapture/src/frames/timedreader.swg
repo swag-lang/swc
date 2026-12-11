@@ -4,16 +4,16 @@ using Core, Pixel, Video
 #[Swag.NoCopy]
 struct TimedReader
 {
-    frames:  Frames.Reader
-    animation: ImageReader
+    frames:          Frames.Reader
+    animation:       ImageReader
     animationFrames: Array!{u32}
     animationTimes:  Array!{u64}
-    video:   Reader
-    picture: Image
-    media:   CaptureMedia
-    width:   s32
-    height:  s32
-    endTime: u64
+    video:           Reader
+    picture:         Image
+    media:           CaptureMedia
+    width:           s32
+    height:          s32
+    endTime:         u64
 }
 
 impl TimedReader
@@ -43,9 +43,9 @@ impl TimedReader
     func fromAnimation(reader: #move ImageReader)->TimedReader
     {
         var result: #returntype
-        result.media     = .Animation
-        result.width     = reader.info.canvasWidth
-        result.height    = reader.info.canvasHeight
+        result.media  = .Animation
+        result.width  = reader.info.canvasWidth
+        result.height = reader.info.canvasHeight
         for ref frame, index in reader.info.frames where frame.kind == .Animation
         {
             result.animationFrames.add(cast(u32, index))

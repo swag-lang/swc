@@ -2108,7 +2108,7 @@ private var g_MsdfRoundingGlyph: GlyphDesc = {uv: Math.Rectangle{0.1640625, 0, 0
 #test
 {
     var cache: FontCache
-    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     let font = cache.createFont(face, 40, .Msdf)
     var run  = Painter.shapeRun("e", font)
     run.glyphs[0].desc = ref g_MsdfRoundingGlyph

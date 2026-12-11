@@ -12,6 +12,6 @@ using Swag, Core, Core.Math
 // reproducible whatever the test order without any arrangement between tests.
 func makeTextTestFont(cache: *FontCache, size: u32, mode: FontRenderMode)->*Font
 {
-    let face = expect TypeFace.load(getTestFixturePath("segoe-ui.ttf"))
+    let face = expect TypeFace.load(getTestFixturePath("segoeui.ttf"))
     return cache.createFont(face, size, mode)
 }

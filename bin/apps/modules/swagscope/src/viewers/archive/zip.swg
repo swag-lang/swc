@@ -57,7 +57,7 @@ struct Zip
     compressedSize:   u64     // Sum over the file entries; directories do not count
     uncompressedSize: u64     // Sum over the file entries; directories do not count
     comment:          String
-    debianVersion:    String            // Version found in a Debian package marker.
+    debianVersion:    String     // Version found in a Debian package marker.
 }
 
 private func sameAsciiName(left, right: string)->bool
@@ -662,8 +662,7 @@ impl Zip
         return plain
     }
 
-    private func loadDecodedTarEntry(decoded: [..] const u8, entry: *const ZipEntry,
-                                     sourceRange: maybe *MemberRange)->Array!{u8} fail
+    private func loadDecodedTarEntry(decoded: [..] const u8, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
     {
         if entry.dataOffset > decoded.count or entry.uncompressedSize > decoded.count - entry.dataOffset
         {
@@ -732,7 +731,7 @@ impl Zip
             if not cached
             {
                 let memberWork = Math.min(entry.compressedSize, PreviewLimit) + Math.min(entry.uncompressedSize, PreviewLimit)
-                let work = entry.isZstdTar ? ZstdTarWorkLimit : (entry.isGzip ? GzipWorkLimit : memberWork)
+                let work       = entry.isZstdTar ? ZstdTarWorkLimit : (entry.isGzip ? GzipWorkLimit : memberWork)
                 try pool.reserve(destination, entry.uncompressedSize, work)
             }
         }
@@ -782,16 +781,17 @@ impl Zip
 // The fixed values of the ZIP format, and the readers the loader is built from.
 private impl Zip
 {
-    const TarBlockSize      = 512_u64
-    const TarExtensionLimit = 1024 * 1024_u64
-    const GzipHeaderLimit   = 1024 * 1024_u64
-    const GzipInputLimit    = PreviewLimit
-    const GzipWorkLimit     = GzipInputLimit + PreviewLimit
+    const TarBlockSize       = 512_u64
+    const TarExtensionLimit  = 1024 * 1024_u64
+    const GzipHeaderLimit    = 1024 * 1024_u64
+    const GzipInputLimit     = PreviewLimit
+    const GzipWorkLimit      = GzipInputLimit + PreviewLimit
     const ZstdTarInputLimit  = 64 * 1024 * 1024_u64
     const ZstdTarOutputLimit = 128 * 1024 * 1024_u64
+
     // Covers decoded capacity growth, the member copy and Core's buffered frame batches.
-    const ZstdTarWorkLimit   = ZstdTarInputLimit + 3 * ZstdTarOutputLimit + 16 * 1024 * 1024_u64
-    const ArchiveCopyChunk  = 1024 * 1024_u64
+    const ZstdTarWorkLimit = ZstdTarInputLimit + 3 * ZstdTarOutputLimit + 16 * 1024 * 1024_u64
+    const ArchiveCopyChunk = 1024 * 1024_u64
 
     struct GzipDocument
     {
@@ -857,7 +857,8 @@ private impl Zip
 
         const EndBytes = 2 * TarBlockSize
         let kind = header[156]
-        if fileSize < TarBlockSize + EndBytes or not header[0] or
+        if fileSize < TarBlockSize + EndBytes or
+           not header[0] or
            (kind != 0 and kind != '0' and kind != '1' and kind != '2' and kind != '5')
         {
             return false
@@ -868,7 +869,7 @@ private impl Zip
             return false
         }
 
-        let size = catch tarOctal(header[124 until 136]) { return false; }
+        let size      = catch tarOctal(header[124 until 136]) { return false; }
         let available = (fileSize - TarBlockSize - EndBytes) & ~(TarBlockSize - 1)
         if size > available or ((kind == '1' or kind == '2' or kind == '5') and size)
         {
@@ -1216,8 +1217,7 @@ private impl Zip
     }
 
     // Reads a bounded compressed stream from the same open revision used for its member offsets.
-    func readCompressedFile(file: *File.FileStream, version: File.Version, limit: u64,
-                            tooLarge, changed: string)->Array!{u8} fail
+    func readCompressedFile(file: *File.FileStream, version: File.Version, limit: u64, tooLarge, changed: string)->Array!{u8} fail
     {
         let size = try file.size()
         if size > limit
@@ -1265,14 +1265,13 @@ private impl Zip
         return decoded
     }
 
-    func indexCompressedTar(decoded: *Array!{u8}, size: u64, version: File.Version, zstd: bool,
-                            pool: maybe *PreviewPool, generation: u64)->Zip fail
+    func indexCompressedTar(decoded: *Array!{u8}, size: u64, version: File.Version, zstd: bool, pool: maybe *PreviewPool, generation: u64)->Zip fail
     {
         var result = try loadTarBytes(decoded.toSlice())
         for ref entry in result.entries
         {
-            entry.isGzip    = not zstd
-            entry.isZstdTar = zstd
+            entry.isGzip        = not zstd
+            entry.isZstdTar     = zstd
             entry.sourceVersion = version
         }
 
@@ -1300,7 +1299,7 @@ private impl Zip
 
         let generation = pool ? try pool.reserveListingWork(ZstdTarWorkLimit) : 0_u64
         defer pool?.releaseListingWork(ZstdTarWorkLimit)
-        let size = try file.size()
+        let size    = try file.size()
         var decoded = try decodeZstdTarFile(ref file, version)
         if not isTarHeader(decoded.toSlice(), decoded.count)
         {
@@ -1448,7 +1447,12 @@ private impl Zip
 
             let kind     = header[156]
             let linkKind = kind == '1' ? LinkKind.Hard : (kind == '2' ? LinkKind.Symbolic : LinkKind.None)
-            if kind != 0 and kind != '0' and kind != '5' and kind != 'x' and kind != 'g' and linkKind == .None
+            if kind != 0 and
+               kind != '0' and
+               kind != '5' and
+               kind != 'x' and
+               kind != 'g' and
+               linkKind == .None
             {
                 fail Errors.UnsupportedFormatError{Errors.mkString(Format.toString(texts().err_TarType, kind))}
             }

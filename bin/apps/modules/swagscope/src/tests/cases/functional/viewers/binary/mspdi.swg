@@ -26,14 +26,16 @@ func projectGroup(report: *const Binary.Report, name: string)->maybe *const Bina
     Swag.require(field.level + 1 == collect.level and collect.level == done.level)
     Swag.require(field.offset < collect.offset and collect.offset < review.offset and review.offset < done.offset)
 
-    let bytes = doc.image.bytes
-    let start = Utf8.indexOf(bytes, "<Start>2025-06-04T08:00:00")
-    let link  = Utf8.indexOf(bytes, "<PredecessorUID>2")
-    let mark  = Utf8.indexOf(bytes, "<Milestone>1")
+    let bytes    = doc.image.bytes
+    let start    = Utf8.indexOf(bytes, "<Start>2025-06-04T08:00:00")
+    let link     = Utf8.indexOf(bytes, "<PredecessorUID>2")
+    let mark     = Utf8.indexOf(bytes, "<Milestone>1")
     let startRow = ref doc.report.rows[doc.report.rowAt(start)]
     let linkRow  = ref doc.report.rows[doc.report.rowAt(link)]
     let markRow  = ref doc.report.rows[doc.report.rowAt(mark)]
-    Swag.require(startRow.offset == start and startRow.label == "Start" and startRow.value == "2025-06-04T08:00:00")
+    Swag.require(startRow.offset == start and
+                 startRow.label == "Start" and
+                 startRow.value == "2025-06-04T08:00:00")
     Swag.require(linkRow.offset == link and linkRow.label == "PredecessorUID" and linkRow.value == "2")
     Swag.require(markRow.offset == mark and markRow.label == "Milestone" and markRow.value == "1")
 

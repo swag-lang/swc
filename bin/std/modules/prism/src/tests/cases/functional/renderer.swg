@@ -35,18 +35,24 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
         {
         case .SetPipeline:
             draw.pipeline = command.pipeline.id
+
         case .SetVertexBuffer:
             draw.vertices = command.buffer.id
             draw.stride   = command.stride
+
         case .SetUniforms where command.slot == 1:
             draw.material = command.dataOffset
+
         case .SetUniforms where command.slot == 2:
             draw.uniforms = command.dataOffset
+
         case .SetTexture:
             draw.textures[command.slot] = command.texture.id
+
         case .DrawIndexed:
             draw.indexCount = command.count
             result.add(draw)
+
         default:
             break
         }
@@ -83,7 +89,7 @@ func readVector4(bytes: [..] const u8, offset: u64)->Vector4
 // Returns a triangle in the XY plane facing +Z, with `material`.
 func triangle(material: u32)->Primitive
 {
-    var result: #returntype
+    var result:  #returntype
     let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
     let indices: [3] u32     = [0, 1, 2]
     result.positions.add(corners)
@@ -172,7 +178,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2)
-    let first: [5] u32  = [firstColor, white, firstData, white, secondColor]
+    let first:  [5] u32 = [firstColor, white, firstData, white, secondColor]
     let second: [5] u32 = [secondColor, white, flat, secondData, white]
     for unit in 5
     {
@@ -353,7 +359,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
     let gpu: IDevice = ref device
-    let target = expect gpu.createTarget({width: 8, height: 8})
+    let target       = expect gpu.createTarget({width: 8, height: 8})
     defer gpu.destroyTarget(target)
     var world: RenderWorld
     world.extract(ref scene)

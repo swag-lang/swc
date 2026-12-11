@@ -59,10 +59,9 @@ internal impl WorldBox
         // Each world axis gathers the local half extents weighted by the absolute linear part.
         let m = transform.m
         let e = .extent
-        return {transform.transformPoint(.center),
-                {Math.abs(m[0, 0]) * e.x + Math.abs(m[1, 0]) * e.y + Math.abs(m[2, 0]) * e.z,
-                 Math.abs(m[0, 1]) * e.x + Math.abs(m[1, 1]) * e.y + Math.abs(m[2, 1]) * e.z,
-                 Math.abs(m[0, 2]) * e.x + Math.abs(m[1, 2]) * e.y + Math.abs(m[2, 2]) * e.z}}
+        return {transform.transformPoint(.center), {Math.abs(m[0, 0]) * e.x + Math.abs(m[1, 0]) * e.y + Math.abs(m[2, 0]) * e.z,
+                                                    Math.abs(m[0, 1]) * e.x + Math.abs(m[1, 1]) * e.y + Math.abs(m[2, 1]) * e.z,
+                                                    Math.abs(m[0, 2]) * e.x + Math.abs(m[1, 2]) * e.y + Math.abs(m[2, 2]) * e.z}}
     }
 
     // Returns the corners' box as [[Prism.Bounds]].
@@ -82,9 +81,9 @@ internal impl WorldBox
 // How a box lies against a frustum.
 internal enum Containment
 {
-    Outside      // Wholly outside one plane.
-    Partial      // Crosses at least one plane; it may still miss at a corner.
-    Inside       // Inside every plane.
+    Outside     // Wholly outside one plane.
+    Partial     // Crosses at least one plane; it may still miss at a corner.
+    Inside      // Inside every plane.
 }
 
 // The six inward planes of a view frustum, laid out for the box test.
@@ -161,11 +160,11 @@ struct RenderWorld
 {
     // One entry per instance slot. A free slot places `NoMesh`.
     transforms:     Array!{Matrix4x4}
-    normalMatrices: Array!{Matrix4x4}       // Inverse transpose of each transform.
-    boxes:          Array!{WorldBox}        // World box of each instance.
-    meshes:         Array!{u32}             // Mesh each instance places, or `NoMesh`.
-    mirrored:       Array!{bool}            // Whether each transform mirrors its geometry.
-    generations:    Array!{u32}             // Generation of the handle naming each slot.
+    normalMatrices: Array!{Matrix4x4}     // Inverse transpose of each transform.
+    boxes:          Array!{WorldBox}      // World box of each instance.
+    meshes:         Array!{u32}           // Mesh each instance places, or `NoMesh`.
+    mirrored:       Array!{bool}          // Whether each transform mirrors its geometry.
+    generations:    Array!{u32}           // Generation of the handle naming each slot.
     freeSlots:      Array!{u32}
     liveCount:      u64
     localBoxes:     Array!{WorldBox}        // Box of each instance in its own space: its mesh's, or the deformed one.
@@ -179,17 +178,17 @@ struct RenderWorld
 
     // Local boxes of the meshes the instances place.
     meshBoxes:      Array!{WorldBox}
-    meshFirst:      Array!{u32}             // First primitive of each mesh, then the primitive count.
+    meshFirst:      Array!{u32}     // First primitive of each mesh, then the primitive count.
     primitiveBoxes: Array!{WorldBox}
     targetFirst:    Array!{u32}             // First box of each mesh in `targetBoxes`, then their count.
     targetBoxes:    Array!{Bounds}          // Box of the position offsets of each morph target.
 
     // Extraction state of the last extracted scene, indexed like its nodes.
-    nodeInstances:  Array!{InstanceHandle}
-    nodeParents:    Array!{u32}
-    nodeWorlds:     Array!{Matrix4x4}
-    nodeReached:    Array!{bool}
-    deformedNodes:  Array!{u32}             // Nodes whose instance is deformed.
+    nodeInstances: Array!{InstanceHandle}
+    nodeParents:   Array!{u32}
+    nodeWorlds:    Array!{Matrix4x4}
+    nodeReached:   Array!{bool}
+    deformedNodes: Array!{u32}     // Nodes whose instance is deformed.
 }
 
 impl RenderWorld
@@ -321,7 +320,7 @@ impl RenderWorld
         .reserveDeformation(slot, jointCount, weightCount)
 
         .generations[slot] += 1
-        .liveCount += 1
+        .liveCount         += 1
         .place(slot, transform)
         return {slot, .generations[slot]}
     }

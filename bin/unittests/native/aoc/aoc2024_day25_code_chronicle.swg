@@ -107,8 +107,8 @@ struct ParseResult
 func parseInit()->ParseResult
 {
     var r: ParseResult
-    r.locks = cast(maybe [*] Heights, test-alloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
-    r.keys  = cast(maybe [*] Heights, test-alloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
+    r.locks = cast(maybe [*] Heights, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
+    r.keys  = cast(maybe [*] Heights, testAlloc(cast(u64, MaxSchematics) * #sizeof(Heights)))
     return r
 }
 

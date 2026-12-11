@@ -253,8 +253,8 @@ struct Capture
     // Editing state, rebuilt at run time rather than stored with the capture.
     #[NoSerialize]
     {
-        privateSource:      File.MountPrivacy
-        privateSourceLost:  bool
+        privateSource:     File.MountPrivacy
+        privateSourceLost: bool
 
         // Frames of a timed capture, open for seeks, exports, and editable RGB pictures.
         frames:   maybe *TimedReader

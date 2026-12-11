@@ -66,7 +66,8 @@ using Core, Gui, Gui.Testing, Viewers
     let text = window.infoSheet.text()
     Swag.require(Utf8.contains(text, "Author\nJohannes") and
                  Utf8.contains(text, "Created\n2016-06-02") and
-                 Utf8.contains(text, "Application\nMicrosoft Excel"), text)
+                 Utf8.contains(text, "Application\nMicrosoft Excel"),
+                 text)
 }
 
 // The information sheet of an opened office document gives what its package says of it.

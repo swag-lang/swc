@@ -1785,9 +1785,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                     !write->ops(operands)[1].reg.isVirtualFloat())
                     continue;
 
-                const uint64_t lo     = offset;
-                const uint64_t hi     = offset + getNumBytes(MicroOpBits::B128);
-                uint64_t       usedHi = lo;
+                const uint64_t lo          = offset;
+                const uint64_t hi          = offset + getNumBytes(MicroOpBits::B128);
+                uint64_t       usedHi      = lo;
                 bool           usable      = true;
                 bool           lowDword    = false;
                 bool           laneCarrier = true;
@@ -1810,7 +1810,7 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                                           innerInst && innerInst->op == MicroInstrOpcode::LoadRegMem && innerInst->ops(operands)[0].reg.isAnyInt();
                             lowDword |= laneCarrier && inner.bits == MicroOpBits::B32;
                         }
-                        const bool        reads     = !inner.isWrite ||
+                        const bool reads = !inner.isWrite ||
                                            (innerInst && (innerInst->op == MicroInstrOpcode::OpBinaryMemReg ||
                                                           innerInst->op == MicroInstrOpcode::OpBinaryMemImm ||
                                                           innerInst->op == MicroInstrOpcode::OpUnaryMem));

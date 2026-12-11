@@ -25,8 +25,8 @@ struct HashTable!{K, V}
 
 func allocateStorage!{K, V}(table: *HashTable!{K, V}, capacity: u64)
 {
-    table.entries  = cast(maybe [*] HashEntry!{K, V}, test-alloc(capacity * #sizeof(HashEntry!{K, V})))
-    table.states   = cast(maybe [*] u8, test-alloc(capacity * #sizeof(u8)))
+    table.entries  = cast(maybe [*] HashEntry!{K, V}, testAlloc(capacity * #sizeof(HashEntry!{K, V})))
+    table.states   = cast(maybe [*] u8, testAlloc(capacity * #sizeof(u8)))
     table.capacity = capacity
     table.count    = 0
 

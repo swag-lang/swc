@@ -1292,13 +1292,13 @@ SWC_TEST_BEGIN(PostRALoopHoist_LatchReloadMovesAfterGuardedEffects)
         IndirectLocalWrite,
         CallEveryTrip,
     };
-    constexpr uint64_t slot = 0x80;
-    const CallConv&     conv = CallConv::get(CallConvKind::Swag);
-    const MicroReg      reg  = conv.intTransientRegs.back();
-    const MicroReg      sp   = conv.stackPointer;
-    const MicroReg      step = conv.intPersistentRegs.front();
-    const MicroReg      alias = conv.intPersistentRegs.back();
-    const MicroReg      local = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
+    constexpr uint64_t slot  = 0x80;
+    const CallConv&    conv  = CallConv::get(CallConvKind::Swag);
+    const MicroReg     reg   = conv.intTransientRegs.back();
+    const MicroReg     sp    = conv.stackPointer;
+    const MicroReg     step  = conv.intPersistentRegs.front();
+    const MicroReg     alias = conv.intPersistentRegs.back();
+    const MicroReg     local = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
     for (const Case variant : {Case::GuardedCall, Case::GuardedIndirectWrite, Case::GuardedWriteWithoutCall, Case::ClobberedValueRead, Case::SlotOverwritten,
                                Case::CopiedBaseSlotOverwritten, Case::IndirectStackWrite, Case::IndirectLocalWrite, Case::CallEveryTrip})
     {
@@ -1373,23 +1373,23 @@ SWC_TEST_BEGIN(PostRALoopHoist_SpillReloadSinksToReturnEdge)
         CopiedBaseOverwrite,
         PartialOverwrite,
     };
-    constexpr uint64_t slot = 0x80;
-    const CallConv&     conv = CallConv::get(CallConvKind::Swag);
-    const MicroReg      sp = conv.stackPointer;
-    const MicroReg      reg = conv.intTransientRegs.back();
-    const MicroReg      alias = conv.intTransientRegs[3];
-    const MicroReg      tag = conv.intPersistentRegs[0];
-    const MicroReg      step = conv.intPersistentRegs[2];
-    const MicroReg      local = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
-    const MicroReg      escapedTo = conv.intPersistentRegs.back();
+    constexpr uint64_t slot      = 0x80;
+    const CallConv&    conv      = CallConv::get(CallConvKind::Swag);
+    const MicroReg     sp        = conv.stackPointer;
+    const MicroReg     reg       = conv.intTransientRegs.back();
+    const MicroReg     alias     = conv.intTransientRegs[3];
+    const MicroReg     tag       = conv.intPersistentRegs[0];
+    const MicroReg     step      = conv.intPersistentRegs[2];
+    const MicroReg     local     = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
+    const MicroReg     escapedTo = conv.intPersistentRegs.back();
     for (const Case variant : {Case::StoredValue, Case::DifferentValue, Case::ReadBeforeJump, Case::ReadInTest, Case::ReadOnContinue,
                                Case::SharedReturn, Case::IndirectOverwrite, Case::CopiedBaseOverwrite, Case::PartialOverwrite})
     {
         MicroBuilder builder(ctx);
-        const auto   top = builder.createLabel();
+        const auto   top    = builder.createLabel();
         const auto   tagged = builder.createLabel();
-        const auto   join = builder.createLabel();
-        const auto   exit = builder.createLabel();
+        const auto   join   = builder.createLabel();
+        const auto   exit   = builder.createLabel();
         const auto   resume = builder.createLabel();
         if (variant == Case::CopiedBaseOverwrite)
             builder.emitLoadRegReg(local, sp, MicroOpBits::B64);
@@ -1443,7 +1443,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_SpillReloadSinksToReturnEdge)
         if (oldLoad && oldLoad->op == MicroInstrOpcode::LoadRegMem)
             return Result::Error;
         const auto* sunk = builder.instructions().ptr(builder.instructions().findNextInstructionRef(branch));
-        const auto* ops = sunk && sunk->op == MicroInstrOpcode::LoadRegMem ? sunk->ops(builder.operands()) : nullptr;
+        const auto* ops  = sunk && sunk->op == MicroInstrOpcode::LoadRegMem ? sunk->ops(builder.operands()) : nullptr;
         if (!ops || ops[0].reg != reg || ops[1].reg != sp || ops[2].opBits != MicroOpBits::B64 || ops[3].valueU64 != slot)
             return Result::Error;
     }
@@ -1467,8 +1467,8 @@ SWC_TEST_BEGIN(PostRALoopHoist_GuardedDwordSubtractKeepsRefillEffects)
     };
 
     constexpr uint64_t slot     = 0x80;
-    const CallConv&     conv     = CallConv::get(CallConvKind::Swag);
-    const MicroReg      sp       = conv.stackPointer;
+    const CallConv&    conv     = CallConv::get(CallConvKind::Swag);
+    const MicroReg     sp       = conv.stackPointer;
     constexpr MicroReg position = MicroReg::intReg(10);
     constexpr MicroReg start    = MicroReg::intReg(11);
     constexpr MicroReg alias    = MicroReg::intReg(12);
@@ -1512,7 +1512,7 @@ SWC_TEST_BEGIN(PostRALoopHoist_GuardedDwordSubtractKeepsRefillEffects)
         builder.placeLabel(join);
         const auto merge = builder.instructions().lastInstructionRef();
         builder.emitOpBinaryRegMem(position, sp, variant == Case::DifferentSlot ? slot + 4 : slot, MicroOp::Subtract, MicroOpBits::B32);
-        const auto folded = builder.instructions().lastInstructionRef();
+        const auto    folded = builder.instructions().lastInstructionRef();
         MicroInstrRef nearbyCompare;
         if (variant == Case::Refill)
         {

@@ -73,7 +73,7 @@ struct ModelView
 
     late
     {
-        info:          *Wnd
+        info: *Wnd
         optionsButton: *IconButton
     }
 
@@ -87,13 +87,13 @@ struct ModelView
     poll:          maybe *Timer
     frameWidth:    u32
     frameHeight:   u32
-    stale:         bool = true      // Whether the camera or the size changed since the last request.
+    stale:         bool = true     // Whether the camera or the size changed since the last request.
     dragging:      bool
     dragOrigin:    Math.Point
     nodeCount:     u64
     meshCount:     u64
     triangleCount: u64
-    sceneRadius:   f32 = 1
+    sceneRadius:   f32  = 1
 
     // Playback of the scene's clips: the player the render thread poses the scene with, and the
     // clock that advances it.
@@ -269,10 +269,10 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        let strings  = texts()
-        let visible  = g_ViewerSettings.gridVisible
-        let cellText = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : Format.toString(strings.ui_GridCellAuto, .gridCellSize())
-        let cellStep = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
+        let strings   = texts()
+        let visible   = g_ViewerSettings.gridVisible
+        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : Format.toString(strings.ui_GridCellAuto, .gridCellSize())
+        let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
         let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
         page.addToggle(strings.ui_Grid, visible, func|view = me|(on) { view.setGridVisible(on) }, icon: .theme().icon(.Grid, themeRowIconSize(.themeMetrics())))
         page.addStepper(strings.ui_GridCellSize, cellText, func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)

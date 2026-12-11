@@ -27,10 +27,17 @@ using Core, Gui, Viewers
     Swag.require(tree.failure.kind == .None and tree.rows.count == 9)
     let entries = ref tree.document.entries
     Swag.require(entries[0].kind == .Text and tree.document.value(0) == "\"Café\"")
-    Swag.require(entries[2].path == "tool.sample.enabled" and entries[2].kind == .Boolean and entries[2].parent == 1)
+    Swag.require(entries[2].path == "tool.sample.enabled" and
+                 entries[2].kind == .Boolean and
+                 entries[2].parent == 1)
     Swag.require(entries[2].valueStart == Utf8.indexOf(Source, "true") + 3 and tree.document.value(2) == "true")
-    Swag.require(entries[3].kind == .Array and entries[4].kind == .Integer and entries[5].kind == .Float and entries[6].kind == .InlineTable)
-    Swag.require(entries[7].parent == 1 and entries[8].parent == 7 and entries[8].path == "tool.sample.extras.\"flag.name\"")
+    Swag.require(entries[3].kind == .Array and
+                 entries[4].kind == .Integer and
+                 entries[5].kind == .Float and
+                 entries[6].kind == .InlineTable)
+    Swag.require(entries[7].parent == 1 and
+                 entries[8].parent == 7 and
+                 entries[8].path == "tool.sample.extras.\"flag.name\"")
 
     tree.list.expand(tree.rows[1])
     tree.list.selectLine(2)

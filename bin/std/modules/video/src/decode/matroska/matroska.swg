@@ -3275,7 +3275,7 @@ impl IDecoder for Decoder
         let path = source.path()
         if path.count
         {
-            var region             = try source.mapFile()
+            var region = try source.mapFile()
             .fileIndex             = Memory.new!{FileIndex}()
             .fileIndex.region      = #move region
             .fileIndex.progressive = Memory.new!{Layout}()

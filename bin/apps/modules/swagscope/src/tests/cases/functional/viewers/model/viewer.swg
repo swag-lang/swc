@@ -77,8 +77,7 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
 
     var host: Testing.HeadlessHost
     host.setup(640, 360)
-    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path,
-                                services: {reportFailureDiagnostic: ref captureModelFailureDiagnostic})
+    var result = openTestViewer(Viewers.Model.viewerPlugin(), ref host.root, path, services: {reportFailureDiagnostic: ref captureModelFailureDiagnostic})
     let view   = assume cast(*Viewers.Model.ModelView, result.view)
     var failure: ModelFailureCapture
     view.userData = ref failure
@@ -100,9 +99,9 @@ func showFirstFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *V
     let view = assume cast(*Viewers.Model.ModelView, window.currentView)
     Swag.require(view.nodeCount == 1 and view.meshCount == 1 and view.triangleCount == 682)
 
-    let image  = showFirstFrame(ref host, window, view)
-    let rect   = view.surfaceRect()
-    let ground = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
+    let image        = showFirstFrame(ref host, window, view)
+    let rect         = view.surfaceRect()
+    let ground       = image.pixelColor(cast(s32, rect.x + 4), cast(s32, rect.y + 4))
     var green, brown = 0
     for y in 0 until 40
     {

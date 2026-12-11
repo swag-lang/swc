@@ -426,16 +426,28 @@ namespace
     {
         MicroBuilder builder(ctx);
         builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
-        const CallConv& conv = CallConv::get(kind);
-        uint32_t nextIndex = 1;
-        const auto reg = [&] { return MicroReg::virtualIntReg(nextIndex++); };
-        constexpr auto word = MicroOpBits::B64;
-        constexpr auto dword = MicroOpBits::B32;
-        const auto immediate = [](const uint64_t value) { return ApInt(value, 64); };
-        const auto bin = [&](const MicroReg dst, const MicroReg src, const MicroOp op) { builder.emitOpBinaryRegReg(dst, src, op, word); };
-        const auto imm = [&](const MicroReg dst, const uint64_t src, const MicroOp op) { builder.emitOpBinaryRegImm(dst, immediate(src), op, word); };
-        const auto copy = [&](const MicroReg dst, const MicroReg src) { builder.emitLoadRegReg(dst, src, word); };
-        const auto jump = [&](const MicroCond cond, const MicroLabelRef target) { builder.emitJumpToLabel(cond, dword, target); };
+        const CallConv& conv      = CallConv::get(kind);
+        uint32_t        nextIndex = 1;
+        const auto      reg       = [&] {
+            return MicroReg::virtualIntReg(nextIndex++);
+        };
+        constexpr auto word      = MicroOpBits::B64;
+        constexpr auto dword     = MicroOpBits::B32;
+        const auto     immediate = [](const uint64_t value) {
+            return ApInt(value, 64);
+        };
+        const auto bin = [&](const MicroReg dst, const MicroReg src, const MicroOp op) {
+            builder.emitOpBinaryRegReg(dst, src, op, word);
+        };
+        const auto imm = [&](const MicroReg dst, const uint64_t src, const MicroOp op) {
+            builder.emitOpBinaryRegImm(dst, immediate(src), op, word);
+        };
+        const auto copy = [&](const MicroReg dst, const MicroReg src) {
+            builder.emitLoadRegReg(dst, src, word);
+        };
+        const auto jump = [&](const MicroCond cond, const MicroLabelRef target) {
+            builder.emitJumpToLabel(cond, dword, target);
+        };
         const auto seed = reg(), code = reg(), scratch = reg(), turns = reg();
         copy(seed, conv.intArgRegs[3]);
         copy(code, conv.intArgRegs[0]);
@@ -452,8 +464,8 @@ namespace
         }
         const auto counter = reg();
         builder.emitLoadRegImm(counter, immediate(0), word);
-        const auto header = builder.createLabel(), done = builder.createLabel(), latch = builder.createLabel();
-        const auto otherwise = builder.createLabel(), table = builder.createLabel();
+        const auto                     header = builder.createLabel(), done = builder.createLabel(), latch = builder.createLabel();
+        const auto                     otherwise = builder.createLabel(), table = builder.createLabel();
         SmallVector<MicroLabelRef, 64> cases;
         for (uint32_t i = 0; i < caseCount; ++i)
             cases.push_back(builder.createLabel());

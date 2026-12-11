@@ -50,7 +50,7 @@ namespace
 
         const bool  applied    = kind == OptimizerRemarks::Kind::Applied;
         const Utf8  calleeName = callee.getFullScopedName(sema.ctx());
-        std::string detail    = std::format("{} '{}' {}", applied ? "inlined" : "call to", calleeName, reason);
+        std::string detail     = std::format("{} '{}' {}", applied ? "inlined" : "call to", calleeName, reason);
         if (applied)
         {
             if (const SourceFile* source = sema.compiler().sourceViewFile(callee))
@@ -1295,13 +1295,13 @@ namespace
 
     struct InlineBindingUse
     {
-        uint8_t count        = 0;
-        bool    nonCountOf   = false;
-        bool    address      = false;
-        bool    buffer       = false;
-        bool    mutableUse   = false;
-        bool    indexOrFor   = false;
-        bool    pointerLevel = false;
+        uint8_t count                    = 0;
+        bool    nonCountOf               = false;
+        bool    address                  = false;
+        bool    buffer                   = false;
+        bool    mutableUse               = false;
+        bool    indexOrFor               = false;
+        bool    pointerLevel             = false;
         bool    otherThanReturnedElement = false;
     };
 
@@ -1311,10 +1311,10 @@ namespace
 
     struct InlineBindingUseContext
     {
-        const AstNode* parent     = nullptr;
-        bool           mutableUse = false;
-        bool           foreachUse = false;
-        bool           bufferUse  = false;
+        const AstNode* parent          = nullptr;
+        bool           mutableUse      = false;
+        bool           foreachUse      = false;
+        bool           bufferUse       = false;
         bool           returnedElement = false;
     };
 
@@ -1386,10 +1386,10 @@ namespace
             // Assignment and address-taking apply to the whole operand subtree; an
             // index expression in that subtree can itself refer to another parameter.
             InlineBindingUseContext childContext;
-            childContext.parent     = &node;
-            childContext.mutableUse = context.mutableUse || (assignStmt && assignStmt->nodeLeftRef == childRef) || (takesAddress && unary->nodeExprRef == childRef);
-            childContext.foreachUse = context.foreachUse || (foreachStmt && foreachStmt->nodeExprRef == childRef);
-            childContext.bufferUse  = context.bufferUse || (memberBuffer && member->nodeLeftRef == childRef) || intrinsicBuffer;
+            childContext.parent          = &node;
+            childContext.mutableUse      = context.mutableUse || (assignStmt && assignStmt->nodeLeftRef == childRef) || (takesAddress && unary->nodeExprRef == childRef);
+            childContext.foreachUse      = context.foreachUse || (foreachStmt && foreachStmt->nodeExprRef == childRef);
+            childContext.bufferUse       = context.bufferUse || (memberBuffer && member->nodeLeftRef == childRef) || intrinsicBuffer;
             childContext.returnedElement = indexExpr && indexExpr->nodeExprRef == childRef && context.parent && context.parent->is(AstNodeId::ReturnStmt);
             collectInlineBindingUses(sema, outUses, sourceAst, childRef, childContext);
         }
@@ -2007,8 +2007,8 @@ namespace
             {
                 // A by-value nullable pointer is read at the call site. Only a direct
                 // immutable local of the declared type can replace that snapshot.
-                const Symbol* source = sema.viewSymbol(binding.exprRef).singleSymbol();
-                const bool stableLocal = sema.node(binding.exprRef).is(AstNodeId::Identifier) && source &&
+                const Symbol* source      = sema.viewSymbol(binding.exprRef).singleSymbol();
+                const bool    stableLocal = sema.node(binding.exprRef).is(AstNodeId::Identifier) && source &&
                                          source->isLetVariable() && source->cast<SymbolVariable>().hasExtraFlag(SymbolVariableFlagsE::FunctionLocal);
                 mat.forNullableType = sourceTypeRef != param.typeRef() || !stableLocal || use.mutableUse || sema.viewConstant(binding.exprRef).hasConstant();
             }
@@ -2044,7 +2044,7 @@ namespace
             // observe the identity of the snapshot or take an element's address.
             const TypeRef elementTypeRef = paramType.payloadArrayElemTypeRef();
             canShareArrayDirectly        = !use.otherThanReturnedElement && elementTypeRef == context.fn->returnTypeRef() &&
-                                           sema.typeMgr().get(elementTypeRef).isScalarNumeric();
+                                    sema.typeMgr().get(elementTypeRef).isScalarNumeric();
         }
 
         // Generated source can read, repeat, or modify a parameter without naming it

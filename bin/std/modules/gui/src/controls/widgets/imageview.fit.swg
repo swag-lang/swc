@@ -47,7 +47,9 @@ impl ImageView
         let density = painter.contentScale()
         let width   = Math.max(1, cast(s32, Math.round(rect.width * density)))
         let height  = Math.max(1, cast(s32, Math.round(rect.height * density)))
-        if rect.isEmpty() or width > .image.width or height > .image.height or
+        if rect.isEmpty() or
+           width > .image.width or
+           height > .image.height or
            (width == .image.width and height == .image.height)
         {
             return {}
@@ -92,7 +94,7 @@ impl ImageView
 
         if not matches
         {
-            let image  = ref .image
+            let image = ref .image
             fit.width  = width
             fit.height = height
             fit.task.submit(func|image, width, height|()->Image
@@ -103,7 +105,8 @@ impl ImageView
                 }
 
                 return image.resized(width, height, .Area)
-            }, .taskNotifier(ref fit.task))
+            },
+                            .taskNotifier(ref fit.task))
         }
 
         return {}

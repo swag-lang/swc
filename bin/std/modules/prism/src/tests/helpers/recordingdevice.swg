@@ -12,16 +12,57 @@ enum RecordedKind
     Target
     Pipeline
     Sampler
+    QueryPool
+}
+
+// States of the resource named by one id: its only state, or the color image of a target, and
+// the depth image of a target.
+struct RecordedState
+{
+    main:    Prism.ResourceState
+    depth:   Prism.ResourceState
+    pending: u32                    // One more than the queue a transfer released the resource to.
+}
+
+// One entry of a bindless table of a [[RecordingDevice]]; a zero id is a free entry.
+struct RecordedEntry
+{
+    id:     u32
+    target: bool
 }
 
 // A device that runs nothing: it hands out handles, checks every handle it is given, and keeps the
 // commands of every submission, so the portable layer can be tested without a graphics driver.
+//
+// It also plays an explicit backend. It tracks the state of every resource in submission order:
+// in an explicit list, each barrier must start from the state the resource is in, and each
+// command must find its resources in the states it needs; in a tracked list, commands move their
+// resources into those states, as a backend does. It keeps the bindless tables and checks that
+// every descriptor a draw or dispatch indexes through the slots of its pipeline is live, and it
+// keeps one timeline per queue whose completion the tests control.
 struct RecordingDevice
 {
     kinds:          Array!{RecordedKind}          // Kind of the resource named by each id, at index id - 1.
-    commands:       Array!{Prism.Command}         // Commands of the last submission.
+    commands:       Array!{Prism.Command}         // Commands of the last submission, without its barriers.
     uniforms:       Array!{u8}                    // Uniform data of the last submission.
     submissions:    Array!{RecordedSubmission}    // Every submitted command list, in order.
+    batches:        Array!{RecordedBatch}         // Every submission of several lists, in order.
+    states:         Array!{RecordedState}         // States of each resource, at index id - 1.
+    tables:         [3] Array!{RecordedEntry}     // Bindless tables, by descriptor kind; entry zero is null.
+    descriptorUses: Array!{Prism.Descriptor}      // Every entry a draw or dispatch indexed, in order.
+    bufferDescs:    Array!{Prism.BufferDesc}      // Description of each buffer, at index id - 1.
+    flushes:        u32                           // Upload ranges flushed.
+    timestamps:     u32                           // Timestamps written.
+    queueValues:    [3] u64                       // Last value submitted on each queue.
+    queueDone:      [3] u64                       // Last value complete on each queue.
+    holdQueues:     bool                          // Whether submissions stay incomplete until waited for.
+    lenient:        bool                          // Whether a state violation is recorded instead of failing the test.
+    violations:     Array!{string}                // State violations seen while lenient.
+    waited:         u32                           // Waits that had to block.
+    featureSet:     Prism.DeviceFeatures = {name: "recording", shaderLanguage: .Spirv, bindless: .Native, compute: true,
+                                            storageBuffers: true, indirect: true, timestamps: true, asyncCompute: true,
+                                            transferQueue: true, maxPushConstantBytes: 128, maxBindlessTextures: 1024,
+                                            maxBindlessSamplers: 64, maxBindlessBuffers: 1024, maxDescriptorSlots: 16}
     cullModes:      Array!{Prism.CullMode}        // Cull mode of each created pipeline, in creation order.
     pipelines:      Array!{RecordedPipeline}      // Every created pipeline, in creation order.
     textures:       Array!{RecordedTexture}       // Every created texture, in creation order.
@@ -36,8 +77,28 @@ struct RecordingDevice
 // One command list submitted to a [[RecordingDevice]].
 struct RecordedSubmission
 {
-    commands: Array!{Prism.Command}     // Recorded commands.
+    commands: Array!{Prism.Command}     // Recorded commands, without the barriers.
     uniforms: Array!{u8}                // Uniform data the commands point into.
+    barriers: Array!{RecordedBarrier}   // Recorded barriers, in order.
+    explicit: bool                      // Whether the list stated its own barriers.
+    queue:    Prism.QueueKind           // Queue the list ran on.
+}
+
+// One barrier of a [[RecordedSubmission]].
+struct RecordedBarrier
+{
+    barrier: Prism.Barrier
+    before:  u32                        // Index in `commands` of the command the barrier precedes.
+}
+
+// One call of the submission of several lists.
+struct RecordedBatch
+{
+    queue:      Prism.QueueKind
+    first:      u32                     // First list in `submissions`.
+    count:      u32                     // Lists submitted.
+    waits:      Array!{Prism.SubmitTicket}
+    ticket:     Prism.SubmitTicket      // Ticket returned.
 }
 
 // One pipeline created by a [[RecordingDevice]].
@@ -49,22 +110,311 @@ struct RecordedPipeline
     depthTest:  bool                // Whether it tests depth.
     depthWrite: bool                // Whether it writes depth.
     blend:      Prism.BlendMode     // How it combines colors with the target.
+    compute:    bool                // Whether it is a compute pipeline.
+    slots:      Array!{RecordedSlot}    // Where it reads descriptor indices.
+}
+
+// Where a pipeline of a [[RecordingDevice]] reads one descriptor index.
+struct RecordedSlot
+{
+    kind:          Prism.DescriptorKind
+    offset:        u32
+    samplerOffset: u32
 }
 
 // One texture created by a [[RecordingDevice]].
 struct RecordedTexture
 {
-    id:   u32                   // Id of its handle.
+    id:   u32     // Id of its handle.
     desc: Prism.TextureDesc     // Description it was created with.
 }
 
 impl RecordingDevice
 {
-    // Returns the id of a new resource of `kind`.
+    // Returns the id of a new resource of `kind`, in its resting state.
     mtd add(kind: RecordedKind)->u32
     {
         .kinds.add(kind)
+        switch kind
+        {
+        case .Texture: .states.add(RecordedState{main: .ShaderRead})
+        case .Target:  .states.add(RecordedState{main: .ColorTarget, depth: .DepthWrite})
+        case .Buffer:  .states.add(RecordedState{main: .AnyRead})
+        default:       .states.add(RecordedState{})
+        }
+
         return cast(u32, .kinds.count)
+    }
+
+    // Returns the state of the image `aspect` of the resource `id`.
+    mtd const stateOf(id: u32, aspect: Prism.TargetAspect = .Color)->Prism.ResourceState
+    {
+        return aspect == .Depth ? .states[id - 1].depth : .states[id - 1].main
+    }
+
+    // Returns the bindless table of `kind`, with its null entry.
+    mtd table(kind: Prism.DescriptorKind)->*Array!{RecordedEntry}
+    {
+        let table = ref .tables[cast(u32, kind)]
+        if table.isEmpty()
+        {
+            table.add(RecordedEntry{})
+        }
+
+        return table
+    }
+
+    // Returns the live entries of the table of `kind`.
+    mtd const liveEntries(kind: Prism.DescriptorKind)->u32
+    {
+        var result = 0_u32
+        for entry in .tables[cast(u32, kind)] where entry.id
+        {
+            result += 1
+        }
+
+        return result
+    }
+
+    // Returns the barriers of every submission, in order.
+    mtd const allBarriers()->Array!{Prism.Barrier}
+    {
+        var result: #returntype
+        for submission in .submissions
+        {
+            for recorded in submission.barriers
+            {
+                result.add(recorded.barrier)
+            }
+        }
+
+        return result
+    }
+
+    // Writes an entry into the table of `kind` and returns its descriptor.
+    mtd addEntry(kind: Prism.DescriptorKind, entry: RecordedEntry)->Prism.Descriptor
+    {
+        let table = .table(kind)
+        for index in 1 until table.count where not table[index].id
+        {
+            table[index] = entry
+            return {kind, cast(u32, index)}
+        }
+
+        table.add(entry)
+        return {kind, cast(u32, table.count - 1)}
+    }
+
+    // Fails the test when `condition` is false, or records the violation when lenient.
+    mtd check(condition: bool, message: string)
+    {
+        if condition
+        {
+            return
+        }
+
+        Swag.require(.lenient, message)
+        .violations.add(message)
+    }
+
+    // Makes the resource `id` meet `state` for a command: an explicit list must have moved it there,
+    // a tracked list moves it.
+    mtd use(explicit: bool, id: u32, aspect: Prism.TargetAspect, state: Prism.ResourceState, message: string)
+    {
+        let held = ref .states[id - 1]
+        let place = aspect == .Depth ? ref held.depth : ref held.main
+        if not explicit
+        {
+            deref place = state
+            return
+        }
+
+        // Every read of a buffer is allowed in its resting state, as it is in Direct3D 12.
+        let current = deref place
+        let anyRead = current == .AnyRead and not state.isWrite()
+        .check(current == state or anyRead, message)
+    }
+
+    // Checks a barrier against the state of its resource, then applies it.
+    mtd applyBarrier(barrier: Prism.Barrier, queue: Prism.QueueKind)
+    {
+        let kind: RecordedKind = barrier.resource == .Buffer ? .Buffer : (barrier.resource == .Texture ? .Texture : .Target)
+        let id = barrier.resourceId()
+        Swag.require(.owns(id, kind), "a barrier names a resource the device does not own")
+        Swag.require(barrier.after != .Undefined, "a barrier moves a resource to the undefined state")
+        let held  = ref .states[id - 1]
+        let place = barrier.aspect == .Depth and kind == .Target ? ref held.depth : ref held.main
+        if barrier.isQueueTransfer() and queue == barrier.toQueue
+        {
+            // The acquiring half of a transfer, after the releasing half moved the state.
+            .check(held.pending == cast(u32, barrier.toQueue) + 1, "a queue acquires a resource no queue released to it")
+            .check(deref place == barrier.after, "the halves of a queue transfer disagree")
+            held.pending = 0
+            return
+        }
+
+        .check(barrier.before == .Undefined or barrier.before == deref place, "a barrier does not start from the state of its resource")
+        deref place = barrier.after
+        if barrier.isQueueTransfer()
+        {
+            .check(queue == barrier.fromQueue, "a queue releases a resource it does not own")
+            held.pending = cast(u32, barrier.toQueue) + 1
+        }
+    }
+
+    // Requires every descriptor the slots of `pipeline` index to be live, in the state it is read
+    // in, and records it.
+    mtd useSlots(explicit: bool, pipeline: Prism.PipelineHandle, uniforms: [..] const u8, push, pushSize: u64)
+    {
+        for recorded in .pipelines where recorded.id == pipeline.id
+        {
+            for slot in recorded.slots
+            {
+                Swag.require(slot.offset + 4 <= pushSize, "a draw has push constants too short for the slots of its pipeline")
+                var index: u32
+                Memory.copy(ref index, uniforms.buffer + push + slot.offset, 4)
+                .descriptorUses.add(Prism.Descriptor{slot.kind, index})
+                if not index
+                {
+                    continue
+                }
+
+                let table = .table(slot.kind)
+                Swag.require(index < table.count and table[index].id, "a draw indexes a free descriptor")
+                let entry = table[index]
+                if slot.kind == .Buffer
+                {
+                    let state = .states[entry.id - 1].main
+                    .check(not explicit or state == .ShaderRead or state == .ShaderWrite or state == .AnyRead, "a storage buffer is read in another state")
+                }
+                else
+                {
+                    .use(explicit, entry.id, .Color, .ShaderRead, "a texture is sampled in another state")
+                }
+            }
+        }
+    }
+
+    // Records one list run on `queue`, checking every handle and state.
+    mtd record(list: *const Prism.CommandList, queue: Prism.QueueKind)
+    {
+        .commands.clear()
+        .uniforms.clear()
+        .uniforms.add(list.data.toSlice())
+        let explicit = list.isExplicit()
+        var barriers: Array!{RecordedBarrier}
+        var pass:     Prism.TargetHandle
+        var pipeline: Prism.PipelineHandle
+        var push, pushSize: u64
+        for command in list.commands
+        {
+            switch command.kind
+            {
+            case .Barrier:
+                Swag.require(not pass.isValid(), "a barrier is recorded inside a pass")
+                for barrier in list.barriersOf(command)
+                {
+                    .applyBarrier(barrier, queue)
+                    barriers.add(RecordedBarrier{barrier, cast(u32, .commands.count)})
+                }
+
+                continue
+            case .BeginPass:
+                Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
+                pass = command.target
+                .use(explicit, pass.id, .Color, .ColorTarget, "a pass draws into a color image in another state")
+                .use(explicit, pass.id, .Depth, .DepthWrite, "a pass draws into a depth image in another state")
+            case .EndPass:
+                pass = {}
+            case .SetTargetTexture:
+                Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
+                Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
+                Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
+                .use(explicit, command.target.id, .Color, .ShaderRead, "a target is sampled in another state")
+            case .SetPipeline:
+                Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
+                pipeline = command.pipeline
+            case .SetVertexBuffer, .SetIndexBuffer:
+                Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
+                .use(explicit, command.buffer.id, .Color, .VertexInput, "a vertex buffer is read in another state")
+            case .SetTexture:
+                Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
+                Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
+                .use(explicit, command.texture.id, .Color, .ShaderRead, "a texture is sampled in another state")
+            case .BeginTexturePass:
+                discard .viewSize({command.texture, command.level, command.face})
+                Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
+                .use(explicit, command.texture.id, .Color, .ColorTarget, "a pass draws into a texture in another state")
+                pass = {Swag.U32.Max}
+            case .GenerateMipmaps:
+                Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
+                .use(explicit, command.texture.id, .Color, .CopyDest, "mips are built into a texture in another state")
+            case .SetUniforms:
+                break
+            case .SetPushConstants:
+                push     = command.dataOffset
+                pushSize = command.dataSize
+            case .Draw, .DrawIndexed, .DrawIndirect, .DrawIndexedIndirect:
+                Swag.require(pass.isValid(), "a draw is recorded outside a pass")
+                Swag.require(not .pipelineCompute(pipeline), "a draw binds a compute pipeline")
+                .useSlots(explicit, pipeline, list.data.toSlice(), push, pushSize)
+                if command.kind == .DrawIndirect or command.kind == .DrawIndexedIndirect
+                {
+                    Swag.require(.owns(command.buffer.id, .Buffer), "an indirect draw reads an unknown buffer")
+                    .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
+                }
+            case .Dispatch, .DispatchIndirect:
+                Swag.require(not pass.isValid(), "a dispatch is recorded inside a pass")
+                Swag.require(pipeline.isValid() and .pipelineCompute(pipeline), "a dispatch has no compute pipeline")
+                .useSlots(explicit, pipeline, list.data.toSlice(), push, pushSize)
+                if command.kind == .DispatchIndirect
+                {
+                    Swag.require(.owns(command.buffer.id, .Buffer), "an indirect dispatch reads an unknown buffer")
+                    .use(explicit, command.buffer.id, .Color, .IndirectArgument, "indirect arguments are read in another state")
+                }
+            case .CopyBuffer:
+                Swag.require(.owns(command.buffer.id, .Buffer) and .owns(command.destination.id, .Buffer), "a copy names an unknown buffer")
+                Swag.require(command.offset + command.size <= .bufferDescs[command.buffer.id - 1].size, "a copy reads past its source")
+                Swag.require(command.dataOffset + command.size <= .bufferDescs[command.destination.id - 1].size, "a copy writes past its destination")
+                .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
+                .use(explicit, command.destination.id, .Color, .CopyDest, "a copy writes a buffer in another state")
+            case .CopyBufferToTexture:
+                Swag.require(.owns(command.buffer.id, .Buffer), "a copy names an unknown buffer")
+                let (width, height) = .viewSize({command.texture, command.level, command.face})
+                let bytes = cast(u64, width) * height * .texture(command.texture.id).format.bytesPerTexel()
+                Swag.require(command.offset + bytes <= .bufferDescs[command.buffer.id - 1].size, "a copy to a texture reads past its buffer")
+                .use(explicit, command.buffer.id, .Color, .CopySource, "a copy reads a buffer in another state")
+                .use(explicit, command.texture.id, .Color, .CopyDest, "a copy writes a texture in another state")
+            case .WriteTimestamp, .ResetQueries:
+                Swag.require(.owns(command.pool.id, .QueryPool), "an unknown query pool is used")
+                if command.kind == .WriteTimestamp
+                {
+                    .timestamps += 1
+                }
+            }
+
+            .commands.add(command)
+        }
+
+        Swag.require(not pass.isValid(), "a list ends inside a pass")
+        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms, barriers: #move barriers, explicit: explicit, queue: queue})
+    }
+
+    // Reports whether the pipeline `pipeline` is a compute pipeline.
+    mtd const pipelineCompute(pipeline: Prism.PipelineHandle)->bool
+    {
+        for recorded in .pipelines where recorded.id == pipeline.id
+        {
+            return recorded.compute
+        }
+
+        return false
+    }
+
+    // Marks every submission of every queue complete.
+    mtd completeAll()
+    {
+        .queueDone = .queueValues
     }
 
     // Returns the last submission whose pass draws into a target of `format`.
@@ -82,6 +432,7 @@ impl RecordingDevice
         Swag.require(false, "no pass draws into a target of this format")
         return {}
     }
+
     // Returns the pipeline named by `id`.
     mtd const pipeline(id: u32)->RecordedPipeline
     {
@@ -147,9 +498,18 @@ impl RecordingDevice
 
 impl Prism.IDevice for RecordingDevice
 {
-    mtd impl createBuffer(_: Prism.BufferUsage, data: [..] const u8)->Prism.BufferHandle fail
+    mtd impl features()->Prism.DeviceFeatures => .featureSet
+
+    mtd impl createBuffer(usage: Prism.BufferUsage, data: [..] const u8)->Prism.BufferHandle fail
     {
         Swag.require(data.count > 0, "an empty buffer is created")
+        return try .createBuffer(Prism.BufferDesc{size: data.count, usage: usage}, data)
+    }
+
+    mtd impl createBuffer(desc: Prism.BufferDesc, data: [..] const u8)->Prism.BufferHandle fail
+    {
+        Swag.require(desc.size > 0 and data.count <= desc.size, "a buffer is smaller than its data")
+        Swag.require(.featureSet.storageBuffers or not desc.usage.has(.Storage), "a storage buffer is created without storage buffers")
         if .bufferQuota == 0
         {
             fail Swag.SystemError{"the recording device is out of buffers"}
@@ -159,7 +519,165 @@ impl Prism.IDevice for RecordingDevice
         let id = .add(.Buffer)
         .contents.resize(id)
         .contents[id - 1].add(data)
+        .contents[id - 1].resize(desc.size)
+        .bufferDescs.resize(id)
+        .bufferDescs[id - 1] = desc
+        if desc.memory == .Readback
+        {
+            .states[id - 1].main = .CopyDest
+        }
+
         return {id}
+    }
+
+    mtd impl mapBuffer(buffer: Prism.BufferHandle)->[..] u8 fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is mapped")
+        if .bufferDescs[buffer.id - 1].memory == .Device
+        {
+            fail Swag.SystemError{"a buffer of device memory cannot be mapped"}
+        }
+
+        return .contents[buffer.id - 1].toSlice()
+    }
+
+    mtd impl flushBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is flushed")
+        Swag.require(.bufferDescs[buffer.id - 1].memory == .Upload and offset + size <= .bufferDescs[buffer.id - 1].size, "the flushed range is not upload memory")
+        .flushes += 1
+    }
+
+    mtd impl invalidateBuffer(buffer: Prism.BufferHandle, offset, size: u64) fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "an unknown buffer is invalidated")
+        Swag.require(.bufferDescs[buffer.id - 1].memory == .Readback and offset + size <= .bufferDescs[buffer.id - 1].size, "the invalidated range is not readback memory")
+    }
+
+    mtd impl bufferAddress(buffer: Prism.BufferHandle)->u64
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "the address of an unknown buffer is read")
+        return .bufferDescs[buffer.id - 1].deviceAddress ? cast(u64, buffer.id) << 32 : 0
+    }
+
+    mtd impl createComputePipeline(desc: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
+    {
+        if not .featureSet.compute
+        {
+            fail Swag.SystemError{"the recording device has no compute"}
+        }
+
+        Swag.require(desc.shaders.glslCompute.count > 0 or desc.shaders.spirvCompute.count > 0, "a compute pipeline has no shader")
+        let id = .add(.Pipeline)
+        var recorded = RecordedPipeline{id: id, compute: true}
+        for slot in desc.descriptorSlots
+        {
+            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
+        }
+
+        .pipelines.add(#move recorded)
+        return {id}
+    }
+
+    mtd impl createTextureDescriptor(texture: Prism.TextureHandle)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(texture.id, .Texture), "a descriptor names an unknown texture")
+        return .addEntry(.Texture, {id: texture.id})
+    }
+
+    mtd impl createTargetDescriptor(target: Prism.TargetHandle)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(target.id, .Target) and .targetDescs[target.id - 1].sampled, "a descriptor names a target that is not sampled")
+        return .addEntry(.Texture, {id: target.id, target: true})
+    }
+
+    mtd impl createSamplerDescriptor(sampler: Prism.SamplerHandle)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(sampler.id, .Sampler), "a descriptor names an unknown sampler")
+        return .addEntry(.Sampler, {id: sampler.id})
+    }
+
+    mtd impl createBufferDescriptor(buffer: Prism.BufferHandle, offset, size: u64)->Prism.Descriptor fail
+    {
+        Swag.require(.owns(buffer.id, .Buffer), "a descriptor names an unknown buffer")
+        Swag.require(offset + size <= .bufferDescs[buffer.id - 1].size, "a buffer descriptor reaches past its buffer")
+        if not .featureSet.storageBuffers
+        {
+            fail Swag.SystemError{"the recording device has no storage buffers"}
+        }
+
+        return .addEntry(.Buffer, {id: buffer.id})
+    }
+
+    mtd impl destroyDescriptor(descriptor: Prism.Descriptor)
+    {
+        if not descriptor.isValid()
+        {
+            return
+        }
+
+        let table = .table(descriptor.kind)
+        Swag.require(descriptor.index < table.count and table[descriptor.index].id, "a free descriptor is destroyed")
+        table[descriptor.index] = {}
+    }
+
+    mtd impl createQueryPool(count: u32)->Prism.QueryPoolHandle fail
+    {
+        Swag.require(count > 0, "an empty query pool is created")
+        return {.add(.QueryPool)}
+    }
+
+    mtd impl destroyQueryPool(pool: Prism.QueryPoolHandle)
+    {
+        .remove(pool.id, .QueryPool)
+    }
+
+    mtd impl readTimestamps(pool: Prism.QueryPoolHandle, first: u32, results: [..] u64) fail
+    {
+        Swag.require(.owns(pool.id, .QueryPool), "an unknown query pool is read")
+        for ref result, index in results
+        {
+            deref result = (first + index) * 1000
+        }
+    }
+
+    mtd impl submit(desc: Prism.SubmitDesc)->Prism.SubmitTicket fail
+    {
+        let queue = cast(u32, desc.queue)
+        var batch = RecordedBatch{queue: desc.queue, first: cast(u32, .submissions.count), count: cast(u32, desc.lists.count)}
+        for wait in desc.waits
+        {
+            Swag.require(wait.value <= .queueValues[cast(u32, wait.queue)], "a submission waits for work never submitted")
+            batch.waits.add(wait)
+        }
+
+        for list in desc.lists
+        {
+            .record(list, desc.queue)
+        }
+
+        .queueValues[queue] += 1
+        if not .holdQueues
+        {
+            .queueDone[queue] = .queueValues[queue]
+        }
+
+        batch.ticket = {desc.queue, .queueValues[queue]}
+        .batches.add(#move batch)
+        return {desc.queue, .queueValues[queue]}
+    }
+
+    mtd impl isComplete(ticket: Prism.SubmitTicket)->bool => ticket.value <= .queueDone[cast(u32, ticket.queue)]
+
+    mtd impl wait(ticket: Prism.SubmitTicket) fail
+    {
+        let queue = cast(u32, ticket.queue)
+        Swag.require(ticket.value <= .queueValues[queue], "a wait names work never submitted")
+        if ticket.value > .queueDone[queue]
+        {
+            .waited += 1
+            .queueDone[queue] = ticket.value
+        }
     }
 
     mtd impl destroyBuffer(buffer: Prism.BufferHandle)
@@ -224,7 +742,7 @@ impl Prism.IDevice for RecordingDevice
         let id = .add(.Target)
         .targetDescs.resize(id)
         .targetDescs[id - 1] = desc
-        .targetsCreated += 1
+        .targetsCreated      += 1
         return {id}
     }
 
@@ -246,12 +764,19 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
         Swag.require(desc.shaders.glslVertex.count > 0 and desc.shaders.glslFragment.count > 0, "a pipeline has no shader")
+        Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
         .cullModes.add(desc.cullMode)
         let id = .add(.Pipeline)
-        .pipelines.add({id, desc.cullMode, desc.frontFace, desc.depthTest, desc.depthWrite, desc.blend})
+        var recorded = RecordedPipeline{id: id, cullMode: desc.cullMode, frontFace: desc.frontFace, depthTest: desc.depthTest,
+                                        depthWrite: desc.depthWrite, blend: desc.blend}
+        for slot in desc.descriptorSlots
+        {
+            recorded.slots.add(RecordedSlot{slot.kind, slot.offset, slot.samplerOffset})
+        }
+
+        .pipelines.add(#move recorded)
         return {id}
     }
-
 
     mtd impl destroyPipeline(pipeline: Prism.PipelineHandle)
     {
@@ -260,41 +785,7 @@ impl Prism.IDevice for RecordingDevice
 
     mtd impl submit(list: *const Prism.CommandList) fail
     {
-        .commands.clear()
-        .uniforms.clear()
-        .uniforms.add(list.data.toSlice())
-        var pass: Prism.TargetHandle
-        for command in list.commands
-        {
-            switch command.kind
-            {
-            case .BeginPass:
-                Swag.require(.owns(command.target.id, .Target), "a pass names an unknown target")
-                pass = command.target
-            case .SetTargetTexture:
-                Swag.require(.owns(command.target.id, .Target), "an unknown target is sampled")
-                Swag.require(.targetDescs[command.target.id - 1].sampled, "a target that is not sampled is read")
-                Swag.require(command.target.id != pass.id, "a pass reads the target it draws into")
-            case .SetPipeline:
-                Swag.require(.owns(command.pipeline.id, .Pipeline), "an unknown pipeline is bound")
-            case .SetVertexBuffer, .SetIndexBuffer:
-                Swag.require(.owns(command.buffer.id, .Buffer), "an unknown buffer is bound")
-            case .SetTexture:
-                Swag.require(.owns(command.texture.id, .Texture), "an unknown texture is bound")
-                Swag.require(command.sampler.id == 0 or .owns(command.sampler.id, .Sampler), "an unknown sampler is bound")
-            case .BeginTexturePass:
-                discard .viewSize({command.texture, command.level, command.face})
-                Swag.require(.texture(command.texture.id).renderable, "a pass draws into a texture that is not renderable")
-            case .GenerateMipmaps:
-                Swag.require(.owns(command.texture.id, .Texture), "the mips of an unknown texture are built")
-            default:
-                Swag.require(command.kind != .BeginPass)
-            }
-
-            .commands.add(command)
-        }
-
-        .submissions.add(RecordedSubmission{commands: .commands, uniforms: .uniforms})
+        .record(list, .Graphics)
     }
 
     mtd impl readTarget(target: Prism.TargetHandle)->Pixel.Image fail

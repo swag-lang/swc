@@ -63,7 +63,9 @@ impl ViewerResumePoint
             }
 
         case Viewers.Pptx.Panel as view:
-            if not view.presentation.fileVersion.size() or not view.view or view.slide >= view.presentation.slides.count
+            if not view.presentation.fileVersion.size() or
+               not view.view or
+               view.slide >= view.presentation.slides.count
             {
                 return false
             }

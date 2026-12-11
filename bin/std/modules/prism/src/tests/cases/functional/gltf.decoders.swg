@@ -106,7 +106,10 @@ impl Gltf.IPrimitiveDecoder for TriangleDecoder
     mtd impl decodePrimitive(_: [..] const u8, requests: [..] const Gltf.AttributeRequest)->Gltf.DecodedPrimitive fail
     {
         Swag.require(requests.count == 1)
-        Swag.require(requests[0].id == 7 and requests[0].components == 3 and requests[0].componentType == 5126 and requests[0].count == 3)
+        Swag.require(requests[0].id == 7 and
+                     requests[0].components == 3 and
+                     requests[0].componentType == 5126 and
+                     requests[0].count == 3)
 
         var result: #returntype
         result.indices.add([0_u32, 1, 2])

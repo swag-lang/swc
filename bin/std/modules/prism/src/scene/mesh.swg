@@ -139,9 +139,9 @@ struct Mesh
 {
     public
     {
-        name:       String               // Name given by the source file, possibly empty.
-        primitives: Array!{Primitive}    // Parts of the mesh, one per material.
-        weights:    Array!{f32}          // Default morph target weights, one per target, or empty for zeros.
+        name:       String     // Name given by the source file, possibly empty.
+        primitives: Array!{Primitive}     // Parts of the mesh, one per material.
+        weights:    Array!{f32}     // Default morph target weights, one per target, or empty for zeros.
     }
 }
 

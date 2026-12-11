@@ -1127,7 +1127,8 @@ func resolveImageSpace(parser: *PdfParser, spaceRaw, resourcesId: u32, depth: u3
                     result.baseComponents = gray ? 1 : 3
                 }
             }
-            else if forPaint and alternate == "DeviceCMYK" and
+            else if forPaint and
+                    alternate == "DeviceCMYK" and
                     parser.dictRaw(parser.dict(resourcesId, "ColorSpace"), "DefaultCMYK") == InvalidNode
             {
                 let transform = parser.resolve(values[3])
@@ -1435,9 +1436,16 @@ private func loadSampledTint(parser: *PdfParser, id, channels: u32, result: *Sam
 
     let size = parser.integer(parser.nodes[tableSize].values[0])
     let bits = parser.integer(parser.dict(id, "BitsPerSample"))
-    if size < 1 or size > 4096 or
-       (bits != 1 and bits != 2 and bits != 4 and bits != 8 and
-        bits != 12 and bits != 16 and bits != 24 and bits != 32)
+    if size < 1 or
+       size > 4096 or
+       (bits != 1 and
+        bits != 2 and
+        bits != 4 and
+        bits != 8 and
+        bits != 12 and
+        bits != 16 and
+        bits != 24 and
+        bits != 32)
     {
         return false
     }
@@ -1538,7 +1546,7 @@ private func sampledPaintTint(parser: *PdfParser, id: u32, tint: f32, components
         return false
     }
 
-    var local: SampledTint
+    var local:     SampledTint
     var transform: *const SampledTint = ref local
     if let entry = parser.sampledPaintTints.tryFind(id)
     {
@@ -1571,7 +1579,8 @@ private func sampledPaintTint(parser: *PdfParser, id: u32, tint: f32, components
 private func sampledTintTable(parser: *PdfParser, id, channels: u32, colors: [..] [3] u8, low, high: f32)->bool
 {
     var transform: SampledTint
-    if not Math.isFinite(low) or not Math.isFinite(high) or
+    if not Math.isFinite(low) or
+       not Math.isFinite(high) or
        not loadSampledTint(parser, id, channels, ref transform)
     {
         return false

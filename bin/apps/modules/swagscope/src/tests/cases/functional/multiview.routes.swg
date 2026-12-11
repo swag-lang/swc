@@ -221,7 +221,7 @@ using Core, Gui, Audio
     workspace.selectView(0)
     explorer.draggingFile = true
 
-    var own = explorer.surfaceRect().center()
+    var own  = explorer.surfaceRect().center()
     var peer = workspace.localToSurface(workspace.viewRect(scene, 1).center())
     host.surface.surfaceToScreen(ref own)
     host.surface.surfaceToScreen(ref peer)

@@ -51,6 +51,7 @@ func cfbFixture(version: u16)->Array!{u8}
     cfbWrite(bytes, 56, 4, 4096)
     cfbWrite(bytes, 60, 4, EndSector)
     cfbWrite(bytes, 68, 4, EndSector)
+
     // The directory starts at sector 3 and goes backwards to sector 1.
     cfbWrite(bytes, size, 4, 0xFFFF_FFFD)
     cfbWrite(bytes, size + 4, 4, EndSector)
@@ -76,10 +77,10 @@ func cfbFixture(version: u16)->Array!{u8}
     defer host.shutdown()
     Swag.require(window.currentView is Binary.Panel)
     let panel = assume cast(*Binary.Panel, window.currentView)
-    let doc = ref panel.doc
+    let doc   = ref panel.doc
     Swag.require(doc.kind == .Cfb and not doc.image.truncated and doc.previews.isEmpty())
-    let rows = ref doc.report.rows
-    let workbook = ref rows[doc.report.rowAt(1024)]
+    let rows       = ref doc.report.rows
+    let workbook   = ref rows[doc.report.rowAt(1024)]
     let properties = ref rows[doc.report.rowAt(2304)]
     Swag.require(workbook.label == "Workbook" and workbook.value == "5000" and workbook.length == 128)
     Swag.require(workbook.offset == 1024 and workbook.detail == Binary.texts().cfb_Stream)
@@ -109,7 +110,7 @@ func cfbFixture(version: u16)->Array!{u8}
     defer discard catch File.delete(file)
     let strings = Binary.texts()
     let offsets = [512_u64 + 12, 2176 + 72, 72, 48]
-    let values = [3_u64, 2, 1, 1000]
+    let values  = [3_u64, 2, 1, 1000]
     let details = [strings.cfb_InvalidAllocation, strings.cfb_InvalidDirectory, strings.cfb_ExtendedFat, strings.cfb_InvalidAllocation]
     for offset, index in offsets
     {
@@ -157,8 +158,8 @@ func cfbFixture(version: u16)->Array!{u8}
     discard expect File.writeAllBytes(file, bytes.toSlice())
     var doc: Binary.Document
     Swag.require(doc.open(file) and doc.kind == .Cfb)
-    let cabinet = ref doc.report.rows[doc.report.rowAt(1024)]
-    let table = ref doc.report.rows[doc.report.rowAt(2432)]
+    let cabinet  = ref doc.report.rows[doc.report.rowAt(1024)]
+    let table    = ref doc.report.rows[doc.report.rowAt(2432)]
     let embedded = ref doc.report.rows[doc.report.rowAt(2304)]
     Swag.require(cabinet.label == "product.cab" and cabinet.storedName == Cabinet and cabinet.value == "5000")
     Swag.require(table.label == "_StringData" and table.storedName == Table)

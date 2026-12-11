@@ -24,24 +24,24 @@ private struct FrameRequest
 struct View
 {
     thread: Threading.Thread
-    wake:   Sync.Event          // Signaled when the owner leaves work for the worker.
-    ready:  Sync.Event          // Signaled when the worker started, or published a frame.
-    mutex:  Swag.Mutex          // Guards every field below.
+    wake:   Sync.Event     // Signaled when the owner leaves work for the worker.
+    ready:  Sync.Event     // Signaled when the worker started, or published a frame.
+    mutex:  Swag.Mutex     // Guards every field below.
 
     stopping:     bool
     scene:        maybe *Scene     // Scene waiting to be uploaded, owned.
     wanted:       FrameRequest
-    settings:     RenderSettings   // Settings of following requests.
+    settings:     RenderSettings     // Settings of following requests.
     overlays:     Array!{IRenderOverlay}
-    overlaysSet:  bool             // Whether `overlays` changed since the worker last took them.
-    players:      Array!{AnimationPlayer}   // Clips that pose the scene in following frames.
-    playersSet:   bool             // Whether `players` changed since the worker last took them.
+    overlaysSet:  bool     // Whether `overlays` changed since the worker last took them.
+    players:      Array!{AnimationPlayer}     // Clips that pose the scene in following frames.
+    playersSet:   bool     // Whether `players` changed since the worker last took them.
     requested:    bool
     serial:       u64
     frame:        Pixel.Image
     frameSerial:  u64
     framePending: bool
-    failure:      String           // Why the device or the last frame failed.
+    failure:      String     // Why the device or the last frame failed.
 }
 
 impl View
@@ -198,7 +198,7 @@ private impl View
 {
     func worker(thread: *const Threading.Thread)
     {
-        let view = cast(*View, unwrap thread.userParam)
+        let view   = cast(*View, unwrap thread.userParam)
         let device = catch openDevice() as error
         {
             view.failure = Format.toString("cannot open a graphics device: %", Errors.message(error))
@@ -218,13 +218,13 @@ private impl View
         view.ready.signal()
 
         // The scene is kept for later updates; frames draw from the world extracted from it.
-        var scene:   Scene
-        var world:   RenderWorld
-        var rig:     AnimationRig
-        var pose:    AnimationInstance
-        var players: Array!{AnimationPlayer}
-        var posed    = false     // Whether the world holds the pose of `players`.
-        var target:  TargetHandle
+        var scene:         Scene
+        var world:         RenderWorld
+        var rig:           AnimationRig
+        var pose:          AnimationInstance
+        var players:       Array!{AnimationPlayer}
+        var posed:         bool     // Whether the world holds the pose of `players`.
+        var target:        TargetHandle
         var width, height: u32
         defer device.destroyTarget(target)
 

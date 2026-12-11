@@ -5,7 +5,7 @@ using Swag, Core
 // Each initial position reaches the first glyph once, through either the parent or its span.
 #test
 {
-    let fontPath = getTestFixturePath("segoe-ui.ttf")
+    let fontPath = getTestFixturePath("segoeui.ttf")
     let options  = Svg.ParseOptions{fontFileName: fontPath.toString()}
     let source   = expect File.readAllText(getTestFixturePath("svg.text.initial-tspan.svg"))
     let control  = expect File.readAllText(getTestFixturePath("svg.text.initial-tspan.control.svg"))

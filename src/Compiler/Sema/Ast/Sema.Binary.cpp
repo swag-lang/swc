@@ -363,12 +363,12 @@ namespace
     template<typename Lane>
     void foldPackedIntegerDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor, bool signedLanes)
     {
-        const auto bytes = dividend.cst()->getArray();
+        const auto                          bytes = dividend.cst()->getArray();
         std::array<Lane, 32 / sizeof(Lane)> values{};
         SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(Lane) == 0);
         std::memcpy(values.data(), bytes.data(), bytes.size());
 
-        const size_t         laneCount       = bytes.size() / sizeof(Lane);
+        const size_t         laneCount = bytes.size() / sizeof(Lane);
         decltype(values)     divisors{};
         const ConstantValue& constantDivisor = *divisor.cst();
         if (constantDivisor.isArray())
@@ -383,7 +383,7 @@ namespace
         }
 
         const std::span lanes{values.data(), laneCount};
-        const bool remainder = op == TokenId::SymPercent;
+        const bool      remainder = op == TokenId::SymPercent;
         for (size_t index = 0; index < laneCount; ++index)
         {
             SWC_ASSERT(divisors[index] != 0);
@@ -395,7 +395,7 @@ namespace
 
             // Widen narrow signed lanes. In a full qword the minimum divided by
             // -1 wraps to the input and must not reach the host division.
-            using SignedLane = std::make_signed_t<Lane>;
+            using SignedLane           = std::make_signed_t<Lane>;
             const int64_t value        = std::bit_cast<SignedLane>(lanes[index]);
             const int64_t divisorValue = std::bit_cast<SignedLane>(divisors[index]);
             if constexpr (sizeof(Lane) == sizeof(int64_t))

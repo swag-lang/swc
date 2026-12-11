@@ -50,7 +50,7 @@ struct ViewerReadingState
     pdfPositionGap:         f32
     comicRightToLeft:       bool
     seconds:                f64
-    soundSampleFrame:       u64 = Swag.U64.Max
+    soundSampleFrame:       u64  = Swag.U64.Max
     playing:                bool
     muted:                  bool
     volume:                 f32  = 1
@@ -573,7 +573,9 @@ impl ViewerReadingState
             view.setVolume(.volume)
             view.setMuted(.muted)
             view.setPlaybackRate(.playbackRate)
-            if .soundSampleFrame != Swag.U64.Max and not .fileIdentity.isEmpty() and view.canGoToSampleFrame()
+            if .soundSampleFrame != Swag.U64.Max and
+               not .fileIdentity.isEmpty() and
+               view.canGoToSampleFrame()
             {
                 if not view.goToSampleFrame(.soundSampleFrame, remember: false)
                 {

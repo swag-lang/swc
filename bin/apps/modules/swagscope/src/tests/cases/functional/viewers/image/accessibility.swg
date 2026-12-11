@@ -29,7 +29,7 @@ func imageAction(nodes: [..] const Accessibility.Node, name: string)->maybe *con
     Swag.require(source.perform(root.id, .Focus) and view.hasFocus())
     Swag.require(source.snapshot()[0].state.has(.Focused))
 
-    let fit = unwrap imageAction(initial.toSlice(), Picture.texts().ui_TipFit)
+    let fit  = unwrap imageAction(initial.toSlice(), Picture.texts().ui_TipFit)
     let zoom = unwrap imageAction(initial.toSlice(), appStrings().cmd_ZoomIn)
     Swag.require(zoom.parent == root.id and zoom.actions.has(.Invoke))
     let before = view.zoomPercent()
@@ -39,7 +39,7 @@ func imageAction(nodes: [..] const Accessibility.Node, name: string)->maybe *con
     view.imageView.setZoom(4)
     view.imageView.setPanOffset({})
     let commands = source.snapshot()
-    let pan = unwrap imageAction(commands.toSlice(), Picture.texts().ui_PanRight)
+    let pan      = unwrap imageAction(commands.toSlice(), Picture.texts().ui_PanRight)
     Swag.require(pan.actions.has(.Invoke) and source.perform(pan.id, .Invoke))
     let moved = view.imageView.panOffset.x
     Swag.require(moved > 0)

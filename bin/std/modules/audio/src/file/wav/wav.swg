@@ -162,7 +162,8 @@ internal func matchesFileHeader(bytes: [..] const u8)->bool
     }
 
     let header = catch decodeChunkHeader(bytes) { return false }
-    return header.chunkID == .SND_WAV_FOURCC_RIFF and header.chunkSize >= 4 and
+    return header.chunkID == .SND_WAV_FOURCC_RIFF and
+           header.chunkSize >= 4 and
            bytes[8 until 12] == cast([..] const u8, "WAVE")
 }
 
@@ -526,14 +527,14 @@ public struct BroadcastMetadata
 {
     public
     {
-        present:             bool     // A single complete broadcast extension was read.
-        description:         String   // Description text stored in the 256-byte field.
-        originator:          String   // Organization, person or software named in the file.
-        originatorReference: String   // Reference string assigned by the originator.
-        originationDate:     String   // File's original date spelling, usually YYYY-MM-DD.
-        originationTime:     String   // File's original 24-hour time spelling.
-        timeReference:       u64      // First sample's sample-frame count since midnight at the file's rate.
-        version:             u16      // Broadcast extension revision.
+        present:             bool       // A single complete broadcast extension was read.
+        description:         String     // Description text stored in the 256-byte field.
+        originator:          String     // Organization, person or software named in the file.
+        originatorReference: String     // Reference string assigned by the originator.
+        originationDate:     String     // File's original date spelling, usually YYYY-MM-DD.
+        originationTime:     String     // File's original 24-hour time spelling.
+        timeReference:       u64        // First sample's sample-frame count since midnight at the file's rate.
+        version:             u16        // Broadcast extension revision.
     }
 }
 
@@ -575,15 +576,14 @@ func readBroadcastMetadata(stream: *File.FileStream)->BroadcastMetadata fail
     }
 
     return {
-        present:             true,
-        description:         readText(bytes[until 256]),
-        originator:          readText(bytes[256 until 288]),
+        present: true,
+        description: readText(bytes[until 256]),
+        originator: readText(bytes[256 until 288]),
         originatorReference: readText(bytes[288 until 320]),
-        originationDate:     readText(bytes[320 until 330]),
-        originationTime:     readText(bytes[330 until 338]),
-        timeReference:       Math.make64(readU32(bytes, 342), readU32(bytes, 338)),
-        version:             cast(u16, readU16(bytes, 346)),
-    }
+        originationDate: readText(bytes[320 until 330]),
+        originationTime: readText(bytes[330 until 338]),
+        timeReference: Math.make64(readU32(bytes, 342), readU32(bytes, 338)),
+        version: cast(u16, readU16(bytes, 346))}
 }
 
 // Indexes the blocks of an ADPCM `data` chunk as a streamed packet sound.

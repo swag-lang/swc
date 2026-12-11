@@ -190,7 +190,7 @@ namespace
 
         uint32_t fileIndex(const SourceFile& file)
         {
-            const Utf8 path = DebugPath::normalizedString(file.path());
+            const Utf8 path     = DebugPath::normalizedString(file.path());
             auto [entry, added] = fileIndices_.try_emplace(path, static_cast<uint32_t>(files_.size() + 1));
             if (added)
                 files_.push_back(path);
@@ -446,7 +446,7 @@ namespace
 
         void inlineCall(const FunctionSource& source, const uint32_t index)
         {
-            const InlineSource& site = source.inlineSites[index];
+            const InlineSource& site  = source.inlineSites[index];
             auto&               bytes = info_.bytes;
             code(Abbreviation::InlinedCall);
             bytes.appendLe64(inlineOrigins_.at(site.callee));
@@ -602,18 +602,18 @@ namespace
             }
         }
 
-        const DebugInfoObjectRequest*             request_ = nullptr;
-        std::vector<const SymbolFunction*>                  inlineCallees_;
+        const DebugInfoObjectRequest*                         request_ = nullptr;
+        std::vector<const SymbolFunction*>                    inlineCallees_;
         std::unordered_map<const SymbolFunction*, SourceLine> inlineDeclarations_;
         std::unordered_map<const SymbolFunction*, uint64_t>   inlineOrigins_;
-        NativeSectionData                         info_, abbreviations_, lines_, ranges_, locations_;
-        std::vector<Utf8>                         files_;
-        std::unordered_map<Utf8, uint32_t>        fileIndices_;
-        std::vector<FunctionSource>               functions_;
-        std::vector<TypeRef>                      types_;
-        std::unordered_set<uint32_t>              queuedTypes_;
-        std::vector<std::pair<uint32_t, TypeRef>> typePatches_;
-        std::unordered_map<uint32_t, uint64_t>    typeOffsets_;
+        NativeSectionData                                     info_, abbreviations_, lines_, ranges_, locations_;
+        std::vector<Utf8>                                     files_;
+        std::unordered_map<Utf8, uint32_t>                    fileIndices_;
+        std::vector<FunctionSource>                           functions_;
+        std::vector<TypeRef>                                  types_;
+        std::unordered_set<uint32_t>                          queuedTypes_;
+        std::vector<std::pair<uint32_t, TypeRef>>             typePatches_;
+        std::unordered_map<uint32_t, uint64_t>                typeOffsets_;
     };
 }
 

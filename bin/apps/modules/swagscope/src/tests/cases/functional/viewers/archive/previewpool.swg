@@ -53,8 +53,8 @@ func openPooledMember(host: *Testing.HeadlessHost, explorer: *Explorer, name: st
     let child = buildZipEntries(inner[0 until inner.count])
 
     var outer: [3] ZipFixtureEntry
-    outer[0] = {name: "first.zip", plain: child, packed: child}
-    outer[1] = {name: "second.zip", plain: child, packed: child}
+    outer[0]      = {name: "first.zip", plain: child, packed: child}
+    outer[1]      = {name: "second.zip", plain: child, packed: child}
     outer[2].name = "docs/readme.txt"
     outer[2].plain.add("Outer report.\n")
     outer[2].packed = outer[2].plain

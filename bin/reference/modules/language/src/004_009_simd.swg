@@ -142,9 +142,9 @@ lowerings. Unary '+' is the identity for every vector shape.
     let products = cast([2] u64, (factors1 * factors2))
     Swag.require(products[0] == 0xFFFF_FFFF_FFFF_FFFE and products[1] == 0x2_0000_0001)
 
-    let words       = Swag.vecSplat(511_u16)
-    let quotient    = cast([8] u16, words / 255_u16)
-    let remainder   = cast([8] u16, words % 255_u16)
+    let words     = Swag.vecSplat(511_u16)
+    let quotient  = cast([8] u16, words / 255_u16)
+    let remainder = cast([8] u16, words % 255_u16)
     Swag.require(quotient[0] == 2 and remainder[7] == 1)
 
     let signedWords     = Swag.vecSplat(-511_s16)
@@ -152,7 +152,7 @@ lowerings. Unary '+' is the identity for every vector shape.
     let signedRemainder = cast([8] s16, signedWords % -255_s16)
     Swag.require(signedQuotient[0] == 2 and signedRemainder[7] == -1)
 
-    const divisors     = cast(#simd [8] u16, [1, 2, 3, 5, 7, 15, 255, 511])
+    const divisors = cast(#simd [8] u16, [1, 2, 3, 5, 7, 15, 255, 511])
     let laneQuotients  = cast([8] u16, words / divisors)
     let laneRemainders = cast([8] u16, words % divisors)
     Swag.require(laneQuotients == [511, 255, 170, 102, 73, 34, 2, 1])

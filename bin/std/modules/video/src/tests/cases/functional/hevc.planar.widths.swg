@@ -15,14 +15,14 @@ func planarSample(column, row: s32, maximum: u32)->u16
 #test
 {
     const Widths: [12] s32 = [15, 16, 17, 31, 32, 33, 47, 48, 49, 63, 64, 65]
-    const Depths: [3] u32 = [8, 10, 12]
+    const Depths: [3] u32  = [8, 10, 12]
     for depth in Depths
     {
         var source: Hevc.Frame
         var sequence = Hevc.Sps{width: 80, height: 6, subWidthC: 1, subHeightC: 1, cropLeft: 1, cropTop: 1, bitDepthLuma: depth}
         source.prepare(ref sequence, monochrome: true)
-        let maximum = (1_u32 << depth) - 1
-        let shift = depth - 8
+        let maximum  = (1_u32 << depth) - 1
+        let shift    = depth - 8
         let rounding = shift ? 1_u32 << (shift - 1) : 0_u32
         for row in 6
         {

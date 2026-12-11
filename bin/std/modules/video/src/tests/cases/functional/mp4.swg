@@ -153,7 +153,9 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     let entry  = Mp4.Box{data: 0, end: bytes.count}
     Swag.require(not (expect track.parseCodecConfiguration(ref source, entry, Mp4.AvcConfigId)))
     Swag.require(track.colorDescription.kind == .Nclx and track.colorDescription.range == .Full)
-    Swag.require(track.colorDescription.primaries == 273 and track.colorDescription.transfer == 1 and track.colorDescription.matrix == 6)
+    Swag.require(track.colorDescription.primaries == 273 and
+                 track.colorDescription.transfer == 1 and
+                 track.colorDescription.matrix == 6)
 
     bytes[81] = 18
     bytes[89] = 'c'
@@ -175,7 +177,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
 
     var source = ByteSource.openMemory(Swag.makeSlice(ref bytes[0], bytes.count))
     var track: Mp4.Track
-    let entry = Mp4.Box{data: 0, end: bytes.count}
+    let entry  = Mp4.Box{data: 0, end: bytes.count}
     expect track.parseStillSampleProperties(ref source, entry)
     Swag.require(track.colorDescription.kind == .None)
 
@@ -192,6 +194,7 @@ func mp4AssertCompositionCountRejected(compositionSamples: u32) fail
     {
         bytes[86 + index] = value
     }
+
     expect shortTrack.parseStillSampleProperties(ref source, {data: 0, end: bytes.count - 1})
     Swag.require(shortTrack.colorDescription.kind == .None)
 }

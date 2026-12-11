@@ -26,7 +26,9 @@ func restorePxr24Float(planes: [*] const u8, output: [*] u8, width: u64)
     for column in width
     {
         // The low eight bits of each FLOAT were discarded before differencing.
-        let delta = (cast(u32, planes[column]) << 24) | (cast(u32, middle[column]) << 16) | (cast(u32, low[column]) << 8)
+        let delta = (cast(u32, planes[column]) << 24) |
+                    (cast(u32, middle[column]) << 16) |
+                    (cast(u32, low[column]) << 8)
         value = cast #wrap(u32, cast(u64, value) + delta)
         let sample = Math.nativeToLittleEndian(value)
         Memory.copy(output + column * 4, ref sample, 4)

@@ -64,7 +64,10 @@ impl ThumbnailFraming
 
     func labelImage(image: *Image)
     {
-        if not image.isValid() or (image.width == 1 and image.height == 1) or Swag.isCancelled() or isSpecimen(image)
+        if not image.isValid() or
+           (image.width == 1 and image.height == 1) or
+           Swag.isCancelled() or
+           isSpecimen(image)
         {
             return
         }

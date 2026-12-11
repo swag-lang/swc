@@ -6,11 +6,11 @@ using Core
 // Describes the purpose of a virtual node inside a control.
 enum Role
 {
-    Grid     // A control whose content is arranged in rows and cells.
-    Row      // One row in a grid.
-    Cell     // One addressable item in a row.
-    Graphic  // An image or drawing with a name and optional description.
-    Button   // An action that can be invoked.
+    Grid        // A control whose content is arranged in rows and cells.
+    Row         // One row in a grid.
+    Cell        // One addressable item in a row.
+    Graphic     // An image or drawing with a name and optional description.
+    Button      // An action that can be invoked.
 }
 
 // Identifies a node in one source independently of its position on screen.
@@ -39,11 +39,11 @@ enum State
 #[Swag.EnumFlags]
 enum Action
 {
-    None      // There is no available operation.
-    Focus     // Move keyboard focus to the node.
+    None       // There is no available operation.
+    Focus      // Move keyboard focus to the node.
     ExtendSelection     // Extend the current selection to the node.
-    Copy      // Copy the active selection in the source's default format.
-    Invoke   // Run the named action.
+    Copy       // Copy the active selection in the source's default format.
+    Invoke     // Run the named action.
 }
 
 // Owns the current description of one node, independently of the source's lifetime.

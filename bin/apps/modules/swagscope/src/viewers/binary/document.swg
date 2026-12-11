@@ -66,26 +66,59 @@ impl Document
 
         switch .kind
         {
-        case .PeImage:    reportPeImage(ref .image, ref .report)
-        case .CoffObject: reportCoffObject(ref .image, ref .report)
-        case .Archive:    reportArchive(ref .image, ref .report)
-        case .Elf:        reportElfImage(ref .image, ref .report)
-        case .MachO:      reportMachO(ref .image, ref .report)
-        case .Wasm:       reportWasmModule(ref .image, ref .report)
+        case .PeImage:
+            reportPeImage(ref .image, ref .report)
+
+        case .CoffObject:
+            reportCoffObject(ref .image, ref .report)
+
+        case .Archive:
+            reportArchive(ref .image, ref .report)
+
+        case .Elf:
+            reportElfImage(ref .image, ref .report)
+
+        case .MachO:
+            reportMachO(ref .image, ref .report)
+
+        case .Wasm:
+            reportWasmModule(ref .image, ref .report)
+
         case .Zip:
             reportZipArchive(ref .image, ref .report)
             reportXpsPackage(fileName, .image.fileSize, ref .report, ref .previews)
             reportVsdxPackage(fileName, .image.fileSize, ref .report)
-        case .Riff:       reportRiffContainer(ref .image, ref .report)
-        case .Midi:       reportMidiFile(ref .image, ref .report)
-        case .Font:       reportSfntFont(ref .image, ref .report)
-        case .Scc:        reportSccContainer(ref .image, ref .report, fileName)
-        case .Icon:       reportIconContainer(ref .image, ref .report, ref .previews)
-        case .Png:        reportPngImage(ref .image, ref .report)
-        case .Dicom:      reportDicom(ref .image, ref .report, ref .previews)
-        case .Sqlite:     reportSqlite(ref .image, ref .report)
-        case .Cfb:        reportCompoundFile(ref .image, ref .report)
-        case .DjVu:       reportDjvu(ref .image, ref .report)
+
+        case .Riff:
+            reportRiffContainer(ref .image, ref .report)
+
+        case .Midi:
+            reportMidiFile(ref .image, ref .report)
+
+        case .Font:
+            reportSfntFont(ref .image, ref .report)
+
+        case .Scc:
+            reportSccContainer(ref .image, ref .report, fileName)
+
+        case .Icon:
+            reportIconContainer(ref .image, ref .report, ref .previews)
+
+        case .Png:
+            reportPngImage(ref .image, ref .report)
+
+        case .Dicom:
+            reportDicom(ref .image, ref .report, ref .previews)
+
+        case .Sqlite:
+            reportSqlite(ref .image, ref .report)
+
+        case .Cfb:
+            reportCompoundFile(ref .image, ref .report)
+
+        case .DjVu:
+            reportDjvu(ref .image, ref .report)
+
         case .Unknown:
             if not reportEml(fileName, ref .image, ref .report) and
                not reportProjectXml(ref .image, ref .report) and

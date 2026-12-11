@@ -45,7 +45,7 @@ using Swag, Core
 // Every face of a collection loads independently, and the index selects which one.
 #test
 {
-    let bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    let bytes = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     let count = expect Face.countFaces(bytes.toSlice())
     Swag.require(count == 2)
 
@@ -67,7 +67,7 @@ using Swag, Core
 // Copies and loaded faces keep the snapshot alive through the last owner.
 #test
 {
-    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    var bytes = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     var allocator: Swag.Allocator
     allocator.setup()
     defer allocator.releaseAll()
@@ -119,7 +119,7 @@ using Swag, Core
         return
     }
 
-    let bytes  = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    let bytes  = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     let source = FontSource.copy(bytes.toSlice())
     var ready:   u32
     var tasks:   [2] Swag.Task!{bool}
@@ -161,7 +161,7 @@ using Swag, Core
 // A large collection member survives changes to either the file or the caller's buffer.
 #test
 {
-    var bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    var bytes = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     Swag.require(bytes.count >= MinFontCompactionSize)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-collection-%.ttc", Guid128.random().toString()))
     defer discard catch File.delete(path)
@@ -172,7 +172,7 @@ using Swag, Core
     let memorySnapshot = expect copyFontMember(bytes.toSlice(), 1)
     Swag.require(Slice.equals(snapshot.bytes.toSlice(), memorySnapshot.toSlice()))
 
-    let original = loadFontBytes("arial-regular-regularbd.ttf")
+    let original = loadFontBytes("arial-bold.ttf")
     let expected = expect Face.load(original.toSlice())
     defer expected.destroy()
     let fileFace = expect Face.loadFile(path, 1)
@@ -248,7 +248,7 @@ using Swag, Core
 // A table range outside the file rejects only the member that references it.
 #test
 {
-    var bytes     = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    var bytes     = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     let directory = cast(u64, readBigU32(ref bytes, 12))
     writeBigU32(ref bytes, directory + 20, cast(u32, bytes.count) + 1)
 
@@ -267,7 +267,7 @@ using Swag, Core
 // Loading a collection without an index takes its first face.
 #test
 {
-    let bytes = buildFontCollection(["arial-regular-regularbd.ttf", "arial-regular.ttf"])
+    let bytes = buildFontCollection(["arial-bold.ttf", "arial-regular.ttf"])
 
     let first = expect Face.load(bytes.toSlice())
     defer first.destroy()
@@ -303,7 +303,7 @@ using Swag, Core
 // An index beyond the collection is reported rather than read out of bounds.
 #test
 {
-    let bytes = buildFontCollection(["arial-regular.ttf", "arial-regular-regularbd.ttf"])
+    let bytes = buildFontCollection(["arial-regular.ttf", "arial-bold.ttf"])
     var errRangeOutcome: Swag.Error
     catch checkFaceLoadAt(bytes.toSlice(), 2) into errRangeOutcome
     let errRange = errRangeOutcome.value()

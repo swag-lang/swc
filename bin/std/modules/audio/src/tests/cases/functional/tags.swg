@@ -385,7 +385,7 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
 // A FLAC file names its recording in a Vorbis comment block, whatever the case of its field names.
 #test
 {
-    let file = flacWithComments(["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"])
+    let file     = flacWithComments(["title=Clair de lune", "ARTIST=Debussy", "Album=Suite bergamasque", "DATE=1905-01-01", "albumartist=Various Artists", "TRACKNUMBER=3", "genre=Impressionism"])
     let fileName = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag_audio_tags_%.flac", Guid64.random()).toString())
     defer discard catch File.delete(fileName)
     discard expect File.writeAllBytes(fileName, file.toSlice())
@@ -413,7 +413,9 @@ func flacWithComments(fields: [..] const string)->Array!{u8}
     discard expect File.writeAllBytes(path, file.toSlice())
 
     let usual = SoundTags.read(path, SoundTagReadFlags.OggComments)
-    Swag.require(usual.title == "Percussion loop" and usual.flacComments.isEmpty() and not usual.skippedFlacComments)
+    Swag.require(usual.title == "Percussion loop" and
+                 usual.flacComments.isEmpty() and
+                 not usual.skippedFlacComments)
     let tags = SoundTags.read(path, SoundTagReadFlags.FlacComments)
     Swag.require(tags.title == usual.title and tags.picture.isEmpty() and tags.oggComments.isEmpty())
     Swag.require(tags.flacComments.count == 5 and tags.skippedFlacComments == 2)

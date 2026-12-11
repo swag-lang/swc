@@ -21,8 +21,7 @@ const HuffModes: [128] u8 = [
     11, 0, 10, 3, 11, 15, 12, 7, 11, 18, 10, 5, 11, 14, 12, 9, 11, 0, 10, 4, 11, 16, 12, 8, 11, 18, 10, 6, 11, 2, 12, 13,
     11, 0, 10, 3, 11, 17, 12, 7, 11, 18, 10, 5, 11, 14, 12, 9, 11, 0, 10, 4, 11, 1, 12, 8, 11, 18, 10, 6, 11, 2, 12, 13,
     11, 0, 10, 3, 11, 19, 12, 7, 11, 18, 10, 5, 11, 14, 12, 9, 11, 0, 10, 4, 11, 16, 12, 8, 11, 18, 10, 6, 11, 2, 12, 13,
-    11, 0, 10, 3, 11, 17, 12, 7, 11, 18, 10, 5, 11, 14, 12, 9, 11, 0, 10, 4, 11, 1, 12, 8, 11, 18, 10, 6, 11, 2, 12, 13
-]
+    11, 0, 10, 3, 11, 17, 12, 7, 11, 18, 10, 5, 11, 14, 12, 9, 11, 0, 10, 4, 11, 1, 12, 8, 11, 18, 10, 6, 11, 2, 12, 13]
 
 // Length in bits of each mode's prefix code.
 const ModeCodeBits: [19] u8 = [4, 6, 5, 5, 5, 5, 5, 5, 5, 5, 3, 2, 3, 5, 5, 7, 6, 6, 4]
@@ -81,8 +80,7 @@ const EndpointValues: [756] u8 = [
     172, 173, 174, 175, 176, 177, 178, 179, 180, 181, 182, 183, 184, 185, 186, 187, 188, 189, 190, 191, 192, 193, 194, 195,
     196, 197, 198, 199, 200, 201, 202, 203, 204, 205, 206, 207, 208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 219,
     220, 221, 222, 223, 224, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 239, 240, 241, 242, 243,
-    244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255
-]
+    244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 254, 255]
 
 // Subset of each texel for the 30 two-subset patterns shared with BC7.
 const Patterns2: [480] u8 = [
@@ -115,8 +113,7 @@ const Patterns2: [480] u8 = [
     1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1,
     1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0,
     1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0,
-    1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0
-]
+    1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0]
 
 // Subset of each texel for the 11 three-subset patterns shared with BC7.
 const Patterns3: [176] u8 = [
@@ -130,8 +127,7 @@ const Patterns3: [176] u8 = [
     2, 0, 0, 0, 2, 0, 0, 0, 2, 1, 1, 1, 2, 1, 1, 1,
     2, 0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2, 2, 0, 1, 2,
     1, 1, 1, 1, 0, 0, 0, 0, 2, 2, 2, 2, 1, 1, 1, 1,
-    0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2
-]
+    0, 0, 2, 2, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 2, 2]
 
 // Subset of each texel for the 19 two-subset patterns of mode 7.
 const Patterns2Mode7: [304] u8 = [
@@ -153,28 +149,24 @@ const Patterns2Mode7: [304] u8 = [
     1, 1, 0, 0, 1, 1, 0, 0, 1, 1, 0, 0, 1, 0, 0, 0,
     1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 1, 0, 0, 0,
     0, 0, 1, 1, 0, 1, 1, 0, 1, 1, 0, 0, 1, 0, 0, 0,
-    1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0
-]
+    1, 1, 1, 1, 0, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0]
 
 // First texel of each subset, whose weight is stored without its top bit.
 const Anchors2: [60] u8 = [
     0, 2, 0, 3, 1, 0, 0, 3, 7, 0, 0, 2, 3, 0, 7, 0,
     0, 11, 2, 0, 0, 7, 11, 0, 3, 0, 8, 0, 0, 4, 12, 0,
     1, 0, 8, 0, 0, 1, 0, 2, 0, 4, 8, 0, 1, 0, 0, 2,
-    4, 0, 0, 1, 4, 0, 1, 0, 4, 0, 1, 0
-]
+    4, 0, 0, 1, 4, 0, 1, 0, 4, 0, 1, 0]
 
 const Anchors3: [33] u8 = [
     0, 8, 10, 8, 0, 12, 4, 0, 12, 8, 0, 4, 3, 0, 2,
     0, 1, 3, 0, 2, 1, 1, 9, 0, 1, 2, 0, 4, 0, 8,
-    0, 6, 2
-]
+    0, 6, 2]
 
 const Anchors2Mode7: [38] u8 = [
     0, 4, 0, 2, 2, 0, 0, 7, 8, 0, 0, 1, 0, 3, 0, 1,
     2, 0, 0, 1, 0, 8, 2, 0, 0, 1, 0, 7, 12, 0, 2, 0,
-    9, 0, 0, 2, 4, 0
-]
+    9, 0, 0, 2, 4, 0]
 
 // Subset of every texel of a single-subset block.
 const ZeroPattern: [16] u8 = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
@@ -241,7 +233,7 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
     let low    = deref cast(*const u64, block)
     let high   = deref cast(*const u64, block + 8)
     let mode   = cast(u32, HuffModes[block[0] & 127])
-    var bit  = cast(u32, ModeCodeBits[mode])
+    var bit    = cast(u32, ModeCodeBits[mode])
 
     if mode == SolidMode
     {
@@ -262,12 +254,12 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
     if subsets == 3
     {
         pattern = cast(u32, bitsAt(low, high, bit, 4))
-        bit += 4
+        bit     += 4
     }
     else if subsets == 2
     {
         pattern = cast(u32, bitsAt(low, high, bit, 5))
-        bit += 5
+        bit     += 5
     }
 
     // Dual-plane modes give one component its own weights.
@@ -278,7 +270,8 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
     case 6, 11, 13:
         planeSelector = cast(u32, bitsAt(low, high, bit, 2))
         planes        = 2
-        bit += 2
+        bit           += 2
+
     case 17:
         planeSelector = 3
         planes        = 2
@@ -322,15 +315,15 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
             }
 
             packed[i] = cast(u32, bitsAt(low, high, bit, width))
-            bit += width
+            bit       += width
         }
     }
 
     let unquantized = cast([*] const u8, EndpointValues.buffer) + ModeEndpointTable[mode]
     var endpoints: [24] u8
-    var digits     = 0_u32
-    var remaining  = 0_u32
-    var nextPacked = 0_u32
+    var digits      = 0_u32
+    var remaining   = 0_u32
+    var nextPacked  = 0_u32
     for i in valueCount
     {
         var value = cast(u32, bitsAt(low, high, bit, plainBits))
@@ -344,8 +337,8 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
                 remaining  = bundleSize
             }
 
-            value |= (digits % radix) << plainBits
-            digits /= radix
+            value     |= (digits % radix) << plainBits
+            digits    /= radix
             remaining -= 1
         }
 
@@ -386,7 +379,7 @@ func decodeBlock(block: [*] const u8, pixels: *[16] u32)
 
         let width = isAnchor ? weightBits - 1 : weightBits
         weights[i] = cast(u8, bitsAt(low, high, bit, width))
-        bit += width
+        bit        += width
     }
 
     // Interpolate the palette of every subset at each weight level.

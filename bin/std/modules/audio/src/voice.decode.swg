@@ -17,10 +17,10 @@ impl Voice
             return
         }
 
-        let file      = unwrap .file
-        let versioned = .sourceVersion.sameFile(.sourceVersion)
-        let share     = versioned ? (File.FileShare.Read | .Delete) : File.FileShare.Read
-        let context = Swag.getContext()
+        let file              = unwrap .file
+        let versioned         = .sourceVersion.sameFile(.sourceVersion)
+        let share             = versioned ? (File.FileShare.Read | .Delete) : File.FileShare.Read
+        let context           = Swag.getContext()
         let previousAllocator = context.allocator
         if versioned
         {

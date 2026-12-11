@@ -273,7 +273,9 @@ python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$
 `--python`, then runs `prismbench` once per view, scores it and writes `results.json` and
 `report.html` to `--output`. `--fixture`, `--rig` and `--camera` select views; `--width`,
 `--height` and `--spp` override the image size and the pinned sample count for a quick local run,
-and are part of the cache key. `compare` reads GI results too, with `--relative` (0.02) bounding
+and are part of the cache key. `--prism-option=-screen-space --prism-option=true` runs the views
+with Prism's screen-space occlusion, reflections and diffuse light (std.prism.023), which the
+direct frames leave out. `compare` reads GI results too, with `--relative` (0.02) bounding
 the rise of the relative errors and of the response error.
 
 On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the

@@ -1,0 +1,359 @@
+// Declarations shared by the screen-space lighting passes (std.prism.023): the view they work in,
+// the decoding of the G-buffer, position reconstruction, noise, the sampling of reflection and
+// diffuse rays, and the hierarchical depth tracer. Inserted after the Prism prelude, before the
+// pass's own source.
+//
+// Conventions. A texel `p` of a full-resolution image has the coordinates `uv = (p + 0.5) / size`,
+// and `ndc.xy = uv * 2 - 1`: row zero is clip y -1, as the device rasterizes. A stored depth `d`
+// runs from 0 at the near plane to 1 at the far plane, `ndc.z = d * 2 - 1`. View space looks down
+// -Z; a linear depth is the positive distance along the view axis. Normals of the G-buffer are in
+// world space.
+
+const float Pi = 3.14159265358979;
+
+// The frame as the screen-space passes see it, one record of the view buffer per frame in flight,
+// in std430 layout. Matrices hold the row-vector transforms of Prism, which GLSL multiplies as
+// `matrix * vector`.
+struct ScreenView
+{
+    mat4  viewProjection;            // World to clip, jittered as this frame draws.
+    mat4  inverseViewProjection;     // Clip to world, of the jittered transform.
+    mat4  view;                      // World to view.
+    mat4  inverseView;               // View to world.
+    mat4  previousViewProjection;    // World to clip of the previous frame, without jitter.
+    vec4  projection;                // Scales of view X and Y to clip, then the depth terms m22 and m32.
+    vec4  viewport;                  // Width and height of the full-resolution images, then their inverses.
+    vec4  jitter;                    // Offset of this frame's projection in clip units, then the previous one's.
+    vec4  camera;                    // World position of the camera, then the frame index.
+    vec4  exposure;                  // Exposure of this frame, of the previous one, and their ratio.
+    uvec4 samplers;                  // Nearest and linear clamped samplers, in the sampler table.
+};
+
+PRISM_BUFFER(ScreenViews) { ScreenView record; } PRISM_BUFFER_INSTANCE(prismScreenViews);
+
+#define SCREEN_VIEW(index) prismBuffer(prismScreenViews, index).record
+
+// Storage images of the table, by format: the screen-space passes write their results as storage
+// textures, which needs a device with storage textures.
+PRISM_IMAGE(rgba16f, image2D, prismImagesRgba16f);
+PRISM_IMAGE(rgba32f, image2D, prismImagesRgba32f);
+PRISM_IMAGE(rg32f, image2D, prismImagesRg32f);
+PRISM_IMAGE(r32f, image2D, prismImagesR32f);
+
+#define IMAGE_RGBA16F(index) prismImage(prismImagesRgba16f, index)
+#define IMAGE_RGBA32F(index) prismImage(prismImagesRgba32f, index)
+#define IMAGE_RG32F(index) prismImage(prismImagesRg32f, index)
+#define IMAGE_R32F(index) prismImage(prismImagesR32f, index)
+
+// Reads texel `p` of level `level` of a 2D texture of the table.
+vec4 fetchTexel(uint textureIndex, ivec2 p, int level)
+{
+    return texelFetch(prismTextures2D[nonuniformEXT(textureIndex)], p, level);
+}
+
+// Samples a 2D texture of the table with a sampler of the table at level `lod`.
+vec4 sampleTexture(uint textureIndex, uint samplerIndex, vec2 uv, float lod)
+{
+    return textureLod(prismTexture2D(none, textureIndex, samplerIndex), uv, lod);
+}
+
+// Returns the size of level `level` of a 2D texture of the table.
+ivec2 textureExtent(uint textureIndex, int level)
+{
+    return textureSize(prismTextures2D[nonuniformEXT(textureIndex)], level);
+}
+
+// Returns the texture coordinates of the center of texel `p` of an image of `size` texels.
+vec2 texelCenter(ivec2 p, vec2 size)
+{
+    return (vec2(p) + 0.5) / size;
+}
+
+// Returns the positive view depth of a stored depth `d`.
+float linearDepth(ScreenView view, float d)
+{
+    return view.projection.w / (d * 2.0 - 1.0 + view.projection.z);
+}
+
+// Returns the view-space position seen at texture coordinates `uv` with stored depth `d`.
+vec3 viewPosition(ScreenView view, vec2 uv, float d)
+{
+    float depth = linearDepth(view, d);
+    vec2  ndc   = uv * 2.0 - 1.0 - view.jitter.xy;
+    return vec3(ndc * depth / view.projection.xy, -depth);
+}
+
+// Returns the world position seen at texture coordinates `uv` with stored depth `d`.
+vec3 worldPosition(ScreenView view, vec2 uv, float d)
+{
+    vec4 world = view.inverseViewProjection * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0);
+    return world.xyz / world.w;
+}
+
+// Returns texture coordinates and stored depth of world point `world`, as this frame projects it.
+vec3 projectWorld(ScreenView view, vec3 world)
+{
+    vec4 clip = view.viewProjection * vec4(world, 1.0);
+    vec3 ndc  = clip.xyz / clip.w;
+    return vec3(ndc.xy * 0.5 + 0.5, ndc.z * 0.5 + 0.5);
+}
+
+// Returns the texture coordinates of world point `world` in the previous frame.
+vec2 previousCoordinates(ScreenView view, vec3 world)
+{
+    vec4 clip = view.previousViewProjection * vec4(world, 1.0);
+    return clip.xy / clip.w * 0.5 + 0.5;
+}
+
+// Returns the positive view depth world point `world` had in the previous frame, for a static point.
+float previousDepth(ScreenView view, vec3 world)
+{
+    return (view.previousViewProjection * vec4(world, 1.0)).w;
+}
+
+// Returns the unit vector a G-buffer stores in two octahedral coordinates of the range 0 to 1.
+vec3 decodeOctahedral(vec2 encoded)
+{
+    vec2  f = encoded * 2.0 - 1.0;
+    vec3  n = vec3(f, 1.0 - abs(f.x) - abs(f.y));
+    float t = clamp(-n.z, 0.0, 1.0);
+    n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
+    return normalize(n);
+}
+
+// Returns the octahedral coordinates of unit vector `n`, in the range 0 to 1.
+vec2 encodeOctahedral(vec3 n)
+{
+    n /= abs(n.x) + abs(n.y) + abs(n.z);
+    vec2 folded = n.z >= 0.0 ? n.xy : (1.0 - abs(n.yx)) * vec2(n.x >= 0.0 ? 1.0 : -1.0, n.y >= 0.0 ? 1.0 : -1.0);
+    return folded * 0.5 + 0.5;
+}
+
+// One texel of the G-buffer: the shading normal in world space and the perceptual roughness.
+struct GBufferSample
+{
+    vec3  normal;
+    float roughness;
+};
+
+GBufferSample readGBuffer(uint normalsIndex, ivec2 p)
+{
+    vec4 texel = fetchTexel(normalsIndex, p, 0);
+    GBufferSample result;
+    result.normal    = decodeOctahedral(texel.xy);
+    result.roughness = texel.z;
+    return result;
+}
+
+// A hash of a texel and a frame to a number from 0 to 1, after Jimenez's interleaved gradient
+// noise, which spreads its error to high frequencies that a small blur and accumulation remove.
+float interleavedGradientNoise(vec2 p, uint frame)
+{
+    p += float(frame % 64u) * 5.588238;
+    return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
+}
+
+// Two numbers from 0 to 1 for texel `p` and sample `index` of frame `frame`: a hashed start
+// stepped along the R2 sequence, so successive samples of one texel stay well spread.
+vec2 sampleNoise(ivec2 p, uint frame, uint index)
+{
+    uvec2 q    = uvec2(p) * uvec2(1597334677u, 3812015801u) ^ uvec2(frame * 2654435769u);
+    uint  hash = (q.x ^ q.y) * 1597334677u;
+    vec2  base = vec2(hash >> 16, hash & 0xffffu) / 65536.0;
+    return fract(base + float(index + frame) * vec2(0.7548776662, 0.5698402910));
+}
+
+// Returns a frame of unit vectors whose third axis is `n`.
+mat3 tangentFrame(vec3 n)
+{
+    vec3 up        = abs(n.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 tangent   = normalize(cross(up, n));
+    vec3 bitangent = cross(n, tangent);
+    return mat3(tangent, bitangent, n);
+}
+
+// GGX distribution of the half vector at `nh`, for `alpha` the square of the perceptual roughness.
+float ggxDistribution(float nh, float alpha)
+{
+    float a2 = alpha * alpha;
+    float f  = nh * nh * (a2 - 1.0) + 1.0;
+    return a2 / (Pi * f * f);
+}
+
+// Smith masking of one direction at cosine `nx` for GGX.
+float smithMasking(float nx, float alpha)
+{
+    float a2 = alpha * alpha;
+    return 2.0 * nx / (nx + sqrt(a2 + (1.0 - a2) * nx * nx));
+}
+
+// Height-correlated Smith visibility, the denominator of the specular term included.
+float smithVisibility(float nl, float nv, float alpha)
+{
+    float a2 = alpha * alpha;
+    float gv = nl * sqrt(nv * nv * (1.0 - a2) + a2);
+    float gl = nv * sqrt(nl * nl * (1.0 - a2) + a2);
+    return 0.5 / max(gv + gl, 1e-6);
+}
+
+// Samples a half vector of the GGX distribution of normals visible from `v`, in the tangent frame
+// where the normal is +Z (Heitz 2018), for two numbers `u` from 0 to 1.
+vec3 sampleVisibleNormal(vec3 v, float alpha, vec2 u)
+{
+    vec3  vh   = normalize(vec3(alpha * v.x, alpha * v.y, v.z));
+    float len2 = vh.x * vh.x + vh.y * vh.y;
+    vec3  t1   = len2 > 0.0 ? vec3(-vh.y, vh.x, 0.0) * inversesqrt(len2) : vec3(1.0, 0.0, 0.0);
+    vec3  t2   = cross(vh, t1);
+    float r    = sqrt(u.x);
+    float phi  = 2.0 * Pi * u.y;
+    float p1   = r * cos(phi);
+    float p2   = r * sin(phi);
+    float s    = 0.5 * (1.0 + vh.z);
+    p2 = (1.0 - s) * sqrt(1.0 - p1 * p1) + s * p2;
+    vec3 nh = p1 * t1 + p2 * t2 + sqrt(max(0.0, 1.0 - p1 * p1 - p2 * p2)) * vh;
+    return normalize(vec3(alpha * nh.x, alpha * nh.y, max(0.0, nh.z)));
+}
+
+// Density of a reflected direction `l` drawn by `sampleVisibleNormal`, per solid angle.
+float visibleNormalDensity(float nv, float nh, float alpha)
+{
+    return ggxDistribution(nh, alpha) * smithMasking(nv, alpha) / (4.0 * max(nv, 1e-4));
+}
+
+// Samples a direction of the cosine-weighted hemisphere around +Z.
+vec3 sampleCosine(vec2 u)
+{
+    float r   = sqrt(u.x);
+    float phi = 2.0 * Pi * u.y;
+    return vec3(r * cos(phi), r * sin(phi), sqrt(max(0.0, 1.0 - u.x)));
+}
+
+// Hierarchical depth tracing.
+//
+// The hierarchical depth holds, for each level, the nearest and farthest stored depth of the
+// texels it covers in R and G. Its first level is half the size of the next power of two above
+// the full-resolution image, so texel `c` of level `l` covers texels `c * 2^(l+1)` to
+// `(c + 1) * 2^(l+1) - 1` of the image exactly; texels past the image repeat its edge.
+//
+// A ray is a segment in the space of texture coordinates and stored depth, where a straight line
+// of the world stays straight. The tracer climbs to coarser levels while the ray passes in front
+// of the nearest depth of its cell, and descends where it may meet a surface; on the finest level
+// a crossing within `thickness` of the surface's view depth is a hit.
+
+struct TraceResult
+{
+    bool hit;
+    vec3 position;     // Texture coordinates and stored depth where the ray stopped.
+};
+
+// Returns the parameter along `direction` where the ray from `origin` leaves the cell `cell` of a
+// level whose cells span `cellSize` texture units.
+float cellExit(vec2 origin, vec2 direction, vec2 cell, vec2 cellSize)
+{
+    vec2 boundary = (cell + step(0.0, direction)) * cellSize;
+    vec2 t        = (boundary - origin) / direction;
+    t.x = direction.x == 0.0 ? 1e30 : t.x;
+    t.y = direction.y == 0.0 ? 1e30 : t.y;
+    return min(t.x, t.y);
+}
+
+TraceResult traceHierarchicalDepth(ScreenView view, uint hzbIndex, uint depthIndex, int levels, vec3 origin, vec3 end, float thickness, int maxIterations)
+{
+    TraceResult result;
+    result.hit      = false;
+    result.position = origin;
+
+    vec3 direction = end - origin;
+    vec2 size      = view.viewport.xy;
+
+    // Cells of level l span 2^(l+1) texels of the image.
+    vec2  texelUv = view.viewport.zw;
+    float t       = 0.0;
+    {
+        // Leave the starting texel, so the ray does not hit the surface it starts on.
+        vec2 startCell = floor(origin.xy * size);
+        t = cellExit(origin.xy, direction.xy, startCell, texelUv) + 1e-4;
+    }
+
+    int level = 0;
+    for (int i = 0; i < maxIterations && level >= 0; ++i)
+    {
+        if (t > 1.0)
+            return result;
+
+        vec3 position = origin + direction * t;
+        if (any(lessThan(position.xy, vec2(0.0))) || any(greaterThanEqual(position.xy, vec2(1.0))))
+            return result;
+
+        vec2  cellSize = texelUv * float(2 << level);
+        vec2  cell     = floor(position.xy / cellSize);
+        float nearest  = fetchTexel(hzbIndex, ivec2(cell), level).x;
+        float exitT    = cellExit(origin.xy, direction.xy, cell, cellSize);
+        if (position.z < nearest)
+        {
+            // In front of everything in the cell: go to where the ray reaches the nearest depth,
+            // or leave the cell, whichever comes first.
+            float planeT = direction.z > 0.0 ? (nearest - origin.z) / direction.z : 1e30;
+            if (planeT < exitT)
+            {
+                t     = max(planeT, t);
+                level = level - 1;
+            }
+            else
+            {
+                t     = exitT + 1e-5;
+                level = min(level + 1, levels - 1);
+            }
+        }
+        else
+        {
+            level = level - 1;
+        }
+
+        if (level < 0)
+        {
+            // On the finest texel: a hit when the ray is behind the surface by less than its
+            // thickness, else continue past the texel.
+            position         = origin + direction * t;
+            ivec2 texel      = ivec2(position.xy * size);
+            float sceneDepth = linearDepth(view, fetchTexel(depthIndex, texel, 0).x);
+            float rayDepth   = linearDepth(view, position.z);
+            if (rayDepth >= sceneDepth - 1e-4 * sceneDepth && rayDepth <= sceneDepth * (1.0 + thickness))
+            {
+                result.hit      = true;
+                result.position = position;
+                return result;
+            }
+
+            t     = cellExit(origin.xy, direction.xy, floor(position.xy * size), texelUv) + 1e-5;
+            level = 0;
+        }
+    }
+
+    return result;
+}
+
+// Returns the segment, in texture coordinates and stored depth, of a ray from world point
+// `origin` along unit `direction` for `distance`, cut at the near plane.
+void projectRay(ScreenView view, vec3 origin, vec3 direction, float distance, out vec3 start, out vec3 end)
+{
+    vec3 viewOrigin    = (view.view * vec4(origin, 1.0)).xyz;
+    vec3 viewDirection = mat3(view.view) * direction;
+    float nearDepth    = view.projection.w / (-1.0 + view.projection.z);
+    if (viewDirection.z > 0.0)
+    {
+        // Toward the camera: stop short of the near plane.
+        distance = min(distance, (-nearDepth * 1.001 - viewOrigin.z) / viewDirection.z);
+    }
+
+    start = projectWorld(view, origin);
+    end   = projectWorld(view, origin + direction * max(distance, 0.0));
+}
+
+// Returns how much a screen-space result at texture coordinates `uv` is trusted near the border
+// of the image, fading to zero over `margin` of it.
+float borderFade(vec2 uv, float margin)
+{
+    vec2 distance = min(uv, 1.0 - uv);
+    return clamp(min(distance.x, distance.y) / margin, 0.0, 1.0);
+}

@@ -1,0 +1,159 @@
+#global internal
+
+using Core, Core.Math
+
+// Per-frame constants of the G-buffer pass that only it reads, in std140 layout.
+struct GBufferTemporal
+{
+    unjitteredViewProjection: Matrix4x4     // World to clip of this frame, without jitter.
+    previousViewProjection:   Matrix4x4     // World to clip of the previous frame, without jitter.
+}
+
+// Writes the depth, the shading normal, the roughness and the motion of the opaque and masked
+// draws into the G-buffer, for the screen-space passes (std.prism.023).
+//
+// The G-buffer is a target of its own, single-sampled whatever the scene color has, so that the
+// screen-space passes read one sample per pixel: color image zero holds the octahedral normal in
+// RG and the perceptual roughness in B (`Rgb10A2`), color image one the motion since the previous
+// frame in texture units (`Rg16Float`), and its depth image is sampled. Motion comes from the
+// previous transform of each instance, the previous view, and for skinned and morphed draws the
+// previous frame's joints and weights, all without the jitter of the projection.
+struct GBufferPass
+{
+    renderer: *const Renderer
+    world:    *const RenderWorld
+    frame:    FrameUniforms
+    temporal: GBufferTemporal
+    gbuffer:  GraphResource
+}
+
+impl IRenderPass for GBufferPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        commands.beginPass(graph.target(.gbuffer), {0, 0, 0, 0})
+        commands.setUniforms(ForwardPass.FrameBinding, .frame)
+        commands.setUniforms(ScreenSpaceLighting.TemporalBinding, .temporal)
+        recordDraws(.renderer, .world, .renderer.drawKeys.toSlice(), .GBuffer, commands)
+        commands.endPass()
+    }
+}
+
+// Which descriptor of a graph resource a [[ScreenDispatch]] writes into its push constants.
+enum ScreenBindingKind
+{
+    Texture     // The sampled descriptor of a texture the graph created, or of a history image.
+    Storage     // The storage descriptor of one level of a storage texture.
+    Color       // The descriptor of one color image of a target declared with descriptors.
+    Depth       // The descriptor of the depth image of a target declared with descriptors.
+}
+
+// One descriptor that a [[ScreenDispatch]] learns during the execution of the graph.
+struct ScreenBinding
+{
+    word:     u32                  // Index of the 32-bit push constant word it fills.
+    resource: GraphResource
+    kind:     ScreenBindingKind
+    index:    u32                  // Level of a storage view, or color image of a target.
+}
+
+// Records one dispatch of a screen-space compute pass.
+//
+// Its push constants are prepared when the frame is declared, except the descriptors of the
+// graph's resources, which exist only during the execution: each binding fills one word.
+struct ScreenDispatch
+{
+    pipeline:     PipelineHandle
+    constants:    [16] u32
+    bindings:     [8] ScreenBinding
+    bindingCount: u32
+    groupsX:      u32
+    groupsY:      u32
+}
+
+impl ScreenDispatch
+{
+    // Bytes of push constants of every screen-space compute pipeline.
+    const PushConstantBytes = 64_u32
+
+    // Returns a dispatch of `pipeline` over `width` by `height` texels, with the push constants
+    // `constants`, in groups of eight by eight.
+    func of!{T}(pipeline: PipelineHandle, constants: T, width, height: u32)->ScreenDispatch
+    {
+        Swag.assert(#sizeof(T) <= PushConstantBytes)
+        var result = ScreenDispatch{pipeline: pipeline, groupsX: (width + 7) / 8, groupsY: (height + 7) / 8}
+        Memory.copy(cast(*u8, ref result.constants), cast(*const u8, ref constants), #sizeof(T))
+        return result
+    }
+
+    // Fills word `offset / 4` with the descriptor `kind` of `resource` when the pass records.
+    mtd bind(offset: u64, resource: GraphResource, kind: ScreenBindingKind, index: u32 = 0)
+    {
+        Swag.assert(.bindingCount < 8)
+        .bindings[.bindingCount] = {cast(u32, offset / 4), resource, kind, index}
+        .bindingCount += 1
+    }
+}
+
+impl IRenderPass for ScreenDispatch
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        var constants = .constants
+        for i in .bindingCount
+        {
+            let binding = .bindings[i]
+            var descriptor: Descriptor
+            switch binding.kind
+            {
+            case .Texture: descriptor = graph.textureDescriptor(binding.resource)
+            case .Storage: descriptor = graph.storageDescriptor(binding.resource, binding.index)
+            case .Color:   descriptor = graph.colorDescriptor(binding.resource, binding.index)
+            case .Depth:   descriptor = graph.depthDescriptor(binding.resource)
+            }
+
+            constants[binding.word] = descriptor.index
+        }
+
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(constants)
+        commands.dispatch(.groupsX, .groupsY)
+    }
+}
+
+// Push constants of the debug view, as `shaders/debugview.frag` declares them.
+struct ScreenDebugConstants
+{
+    source:   u32
+    mode:     u32
+    nearest:  u32
+    exposure: f32
+    size:     [2] f32
+    range:    f32
+}
+
+// Draws one screen-space result over the display instead of the lit frame, as
+// [[Prism.ScreenSpaceSettings.debugView]] asks.
+struct ScreenDebugPass
+{
+    pipeline:  PipelineHandle
+    display:   GraphResource
+    source:    GraphResource
+    kind:      ScreenBindingKind     // `Texture` for a history image, `Color` for a G-buffer image.
+    color:     u32                   // Color image of the G-buffer shown.
+    constants: ScreenDebugConstants
+}
+
+impl IRenderPass for ScreenDebugPass
+{
+    mtd impl record(graph: *const RenderGraph, commands: *CommandList)
+    {
+        var constants = .constants
+        constants.source = .kind == .Color ? graph.colorDescriptor(.source, .color).index : graph.textureDescriptor(.source).index
+        commands.resumePass(graph.target(.display))
+        commands.setPipeline(.pipeline)
+        commands.setPushConstants(constants)
+        commands.draw(3)
+        commands.endPass()
+    }
+}

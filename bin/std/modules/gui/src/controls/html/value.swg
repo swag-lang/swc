@@ -776,7 +776,7 @@ private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: [..] const S
 }
 
 // Parses a length, a percentage, a keyword size, or a math expression.
-func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext)->{ length: HtmlLength, matched: bool }
+func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext, foldAbsoluteCalc = true)->{ length: HtmlLength, matched: bool }
 {
     var result: #returntype
     let trimmed = Latin1.trim(text)
@@ -874,7 +874,7 @@ func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthCont
     }
 
     let node = ref pool.calc[root]
-    if node.op == .Value and not node.percent and not node.vw and not node.vh
+    if foldAbsoluteCalc and node.op == .Value and not node.percent and not node.vw and not node.vh
     {
         result.length  = HtmlLength.pixels(node.pixels)
         result.matched = true

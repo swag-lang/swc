@@ -94,11 +94,10 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.007 — Right-to-left text is drawn left-to-right
 
-- Intent: there is no notion of direction anywhere: `dir` is an attribute like any other,
-  `direction` and `unicode-bidi` are not property names, `text-align: start` is a synonym for
-  left, and an Arabic or Hebrew text node is measured and drawn in logical order, which for RTL
-  scripts is backwards. Part of the limit sits below this engine — the toolkit's text stack
-  shapes no complex scripts — but the engine does not even reorder what the stack could draw.
+- Evidence: `dir` and `direction` map logical margin and padding in horizontal flow. The
+  text layout still draws Arabic and Hebrew in logical order and treats `text-align: start`
+  as left. `dir="auto"` and `unicode-bidi` are unhandled, and the toolkit's text stack lacks
+  complex script shaping.
 - Next: carry paragraph direction into bidirectional run ordering and start/end alignment while
   identifying the residual shaping limit.
 - Done when: the paragraph direction follows `dir`/`direction`, RTL runs within a line are
@@ -331,18 +330,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   layout and the same document keeps its screen navigation in the interactive view.
 - Related: std.gui.html.026
 
-### std.gui.html.031 — Lay out logical CSS box margins and padding
-
-- Evidence: the Rust 1.90.0 ownership chapter is left-aligned in Scope at 100%. Chromium centers
-  the same 750 px `main` using `margin-inline-start: auto` and `margin-inline-end: auto`.
-  `HtmlComputedStyle` resolves physical margin and padding properties only.
-  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: map the logical margin and padding longhands and shorthands to physical edges using the
-  computed direction. Preserve source order and specificity when logical and physical rules meet.
-- Done when: the chapter centers at the same viewport width, LTR and RTL fixtures place logical
-  edges correctly, and the engine documents the writing modes it supports.
-- Related: std.gui.html.007
-
 ### std.gui.html.032 — Resolve CSS rem values against the computed root font size
 
 - Evidence: the Rust 1.90.0 ownership chapter uses `html { font-size: 62.5% }` and
@@ -354,3 +341,15 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   `rem` in `font-size` against the initial size. Recheck implicit roots and media-query units.
 - Done when: font, offset, box and `calc()` values agree with the reference at authored root
   sizes and still scale with viewer zoom.
+
+### std.gui.html.035 — Support vertical writing modes in HTML layout
+
+- Evidence: `HtmlComputedStyle` maps logical margin and padding for horizontal writing. Layout
+  has one horizontal inline axis and writes each line on a vertical stack. Documents using
+  `writing-mode: vertical-rl` or `vertical-lr` still use horizontal text flow.
+  [CSS Writing Modes](https://www.w3.org/TR/css-writing-modes-4/#block-flow).
+- Next: carry the computed writing mode into box and line layout, then use its axes for logical
+  margins, padding and vertical line placement.
+- Done when: vertical right-to-left and left-to-right columns match browser-checked CJK examples,
+  and selection geometry and keyboard movement follow the displayed axes.
+- Related: std.gui.html.007, app.scope.epub.005

@@ -112,10 +112,10 @@ public:
         if (paramIndex >= 64 || fieldName.empty())
             return;
         ReturnFieldBorrow entry{static_cast<uint8_t>(paramIndex), std::string(fieldName)};
-        if (std::ranges::find(returnFieldBorrows_, entry) == returnFieldBorrows_.end())
-            returnFieldBorrows_.push_back(std::move(entry));
+        if (!std::ranges::contains(borrowEffectsView().returnFieldBorrows, entry))
+            ensureBorrowEffects().returnFieldBorrows.push_back(std::move(entry));
     }
-    std::span<const ReturnFieldBorrow> returnFieldBorrows() const noexcept { return returnFieldBorrows_; }
+    std::span<const ReturnFieldBorrow> returnFieldBorrows() const noexcept { return borrowEffectsView().returnFieldBorrows; }
     std::span<const ReturnFieldBorrow> importedReturnFieldBorrows() const noexcept;
 
     bool hasFreedParamField(size_t paramIndex, std::string_view fieldName) const noexcept;
@@ -128,9 +128,9 @@ public:
     void                               markParamFieldPossiblyWritten(size_t paramIndex, std::string_view fieldName);
     void                               suppressInferredFreedParamFields();
     void                               addResetParamField(size_t paramIndex, std::string_view fieldName);
-    std::span<const ReturnFieldBorrow> freedParamFields() const noexcept { return freedParamFields_; }
-    std::span<const ReturnFieldBorrow> resetParamFields() const noexcept { return resetParamFields_; }
-    std::span<const ReturnFieldBorrow> writtenParamFields() const noexcept { return writtenParamFields_; }
+    std::span<const ReturnFieldBorrow> freedParamFields() const noexcept { return borrowEffectsView().freedParamFields; }
+    std::span<const ReturnFieldBorrow> resetParamFields() const noexcept { return borrowEffectsView().resetParamFields; }
+    std::span<const ReturnFieldBorrow> writtenParamFields() const noexcept { return borrowEffectsView().writtenParamFields; }
     std::span<const ReturnFieldBorrow> importedFreedParamFields() const noexcept;
     std::span<const ReturnFieldBorrow> importedResetParamFields() const noexcept;
     std::span<const ReturnFieldBorrow> importedWrittenParamFields() const noexcept;
@@ -234,22 +234,22 @@ public:
             s_freesMaskVersion.fetch_add(1, std::memory_order_release);
     }
 
-    std::span<const SymbolVariable* const> freedGlobals() const noexcept { return freedGlobals_; }
+    std::span<const SymbolVariable* const> freedGlobals() const noexcept { return borrowEffectsView().freedGlobals; }
     bool                                   hasFreedGlobal(const SymbolVariable& global) const noexcept;
     void                                   addFreedGlobal(const SymbolVariable& global);
-    std::span<const SymbolVariable* const> writtenGlobals() const noexcept { return writtenGlobals_; }
+    std::span<const SymbolVariable* const> writtenGlobals() const noexcept { return borrowEffectsView().writtenGlobals; }
     bool                                   hasWrittenGlobal(const SymbolVariable& global) const noexcept;
     void                                   addWrittenGlobal(const SymbolVariable& global);
     bool                                   hasResetGlobal(std::string_view key) const noexcept;
     void                                   addResetGlobalCandidate(const SymbolVariable& global);
     void                                   removeResetGlobalCandidate(const SymbolVariable& global);
-    std::span<const SymbolVariable* const> resetGlobalCandidates() const noexcept { return resetGlobalCandidates_; }
-    std::span<const SymbolVariable* const> resetGlobals() const noexcept { return resetGlobals_; }
+    std::span<const SymbolVariable* const> resetGlobalCandidates() const noexcept { return borrowEffectsView().resetGlobalCandidates; }
+    std::span<const SymbolVariable* const> resetGlobals() const noexcept { return borrowEffectsView().resetGlobals; }
     void                                   addResetGlobal(const SymbolVariable& global);
-    std::span<const std::string>           resetGlobalKeys() const noexcept { return resetGlobalKeys_; }
+    std::span<const std::string>           resetGlobalKeys() const noexcept { return borrowEffectsView().resetGlobalKeys; }
     void                                   addResetGlobalKey(std::string_view key);
     void                                   removeResetGlobalKey(std::string_view key);
-    std::span<const std::string>           returnGlobalKeys() const noexcept { return returnGlobalKeys_; }
+    std::span<const std::string>           returnGlobalKeys() const noexcept { return borrowEffectsView().returnGlobalKeys; }
     void                                   addReturnGlobalKey(std::string_view key);
     std::span<const std::string>           importedReturnGlobalKeys() const noexcept;
     std::span<const std::string>           importedFreeGlobalKeys() const noexcept;
@@ -281,11 +281,11 @@ public:
         returnsPayloadParamsMask_ |= 1ULL << paramIndex;
 
         const ParamField entry{static_cast<uint8_t>(paramIndex), &field};
-        if (std::ranges::find(returnedPayloadParamFields_, entry) == returnedPayloadParamFields_.end())
-            returnedPayloadParamFields_.push_back(entry);
+        if (!std::ranges::contains(borrowEffectsView().returnedPayloadParamFields, entry))
+            ensureBorrowEffects().returnedPayloadParamFields.push_back(entry);
     }
 
-    std::span<const ParamField> returnedPayloadParamFields() const noexcept { return returnedPayloadParamFields_.span(); }
+    std::span<const ParamField> returnedPayloadParamFields() const noexcept { return borrowEffectsView().returnedPayloadParamFields.span(); }
     bool                        returnsPayloadParamProjectionUnknown(size_t paramIndex) const noexcept
     {
         if (paramIndex >= 64)
@@ -320,11 +320,11 @@ public:
         reallocatesParamsMask_ |= 1ULL << paramIndex;
 
         const ParamField entry{static_cast<uint8_t>(paramIndex), &field};
-        if (std::ranges::find(reallocatedParamFields_, entry) == reallocatedParamFields_.end())
-            reallocatedParamFields_.push_back(entry);
+        if (!std::ranges::contains(borrowEffectsView().reallocatedParamFields, entry))
+            ensureBorrowEffects().reallocatedParamFields.push_back(entry);
     }
 
-    std::span<const ParamField> reallocatedParamFields() const noexcept { return reallocatedParamFields_.span(); }
+    std::span<const ParamField> reallocatedParamFields() const noexcept { return borrowEffectsView().reallocatedParamFields.span(); }
     bool                        reallocatesParamProjectionUnknown(size_t paramIndex) const noexcept
     {
         if (paramIndex >= 64)
@@ -371,11 +371,15 @@ public:
             return;
 
         const PendingBorrowStore store{nodeRef, leftRef, static_cast<uint8_t>(intoIndex), static_cast<uint8_t>(storedIndex), indirect};
-        if (std::ranges::find(pendingBorrowStores_, store) == pendingBorrowStores_.end())
-            pendingBorrowStores_.push_back(store);
+        if (!std::ranges::contains(borrowEffectsView().pendingBorrowStores, store))
+            ensureBorrowEffects().pendingBorrowStores.push_back(store);
     }
 
-    std::vector<PendingBorrowStore> takePendingBorrowStores() { return std::exchange(pendingBorrowStores_, {}); }
+    std::vector<PendingBorrowStore> takePendingBorrowStores()
+    {
+        BorrowEffects* effects = borrowEffects_.load(std::memory_order_acquire);
+        return effects ? std::exchange(effects->pendingBorrowStores, {}) : std::vector<PendingBorrowStore>{};
+    }
 
     const std::vector<SymbolVariable*>& localVariables() const { return localVariables_; }
     bool                                containsLocalVariable(const SymbolVariable& var) const noexcept { return localVariableSet_.contains(&var); }
@@ -490,10 +494,11 @@ public:
     template<typename Visit>
     void visitJitOrder(Visit&& visit) const
     {
-        refreshJitOrderCache();
+        JitCaches& caches = ensureJitCaches();
+        refreshJitOrderCache(caches);
 
-        const std::shared_lock lock(jitOrderCacheMutex_);
-        for (SymbolFunction* function : jitOrderCache_)
+        const std::shared_lock lock(caches.orderMutex);
+        for (SymbolFunction* function : caches.order)
             visit(function);
     }
 
@@ -501,10 +506,11 @@ public:
     template<typename Pred>
     bool allInJitOrder(Pred&& pred) const
     {
-        refreshJitOrderCache();
+        JitCaches& caches = ensureJitCaches();
+        refreshJitOrderCache(caches);
 
-        const std::shared_lock lock(jitOrderCacheMutex_);
-        for (SymbolFunction* function : jitOrderCache_)
+        const std::shared_lock lock(caches.orderMutex);
+        for (SymbolFunction* function : caches.order)
         {
             if (!pred(function))
                 return false;
@@ -546,8 +552,8 @@ public:
         SmallVector<std::pair<uint32_t, uint64_t>, 2> shardVersions;
     };
 
-    ConstantJitTargets& constantJitTargets() const noexcept { return constantJitTargets_; }
-    std::shared_mutex&  constantJitTargetsMutex() const noexcept { return constantJitTargetsMutex_; }
+    ConstantJitTargets& constantJitTargets() const noexcept { return ensureJitCaches().constantTargets; }
+    std::shared_mutex&  constantJitTargetsMutex() const noexcept { return ensureJitCaches().constantTargetsMutex; }
 
     bool  isJitWaitSatisfied(TaskStateKind kind) const noexcept;
     void* jitPatchAddress() const noexcept { return jitPatchedAddress_.load(std::memory_order_acquire); }
@@ -695,24 +701,73 @@ private:
     std::vector<SymbolVariable*>     localVariables_;
     PointerSet<const SymbolVariable> localVariableSet_;
 
-    void refreshJitOrderCache() const;
+    // Most functions are never reached by a compile-time call, so the caches that serve one
+    // live outside the symbol. Each keeps its own lock; the record itself is published once.
+    struct JitCaches
+    {
+        std::vector<SymbolFunction*> order;
+        std::atomic<uint64_t>        orderVersion  = 0;
+        uint64_t                     orderEpochSum = 0;
+        std::shared_mutex            orderMutex;
+
+        std::vector<uint64_t> globalInitOffsets;
+        std::atomic<bool>     globalInitOffsetsComputed = false;
+        std::mutex            globalInitOffsetsMutex;
+
+        ConstantJitTargets constantTargets;
+        std::shared_mutex  constantTargetsMutex;
+    };
+
+    JitCaches& ensureJitCaches() const noexcept;
+    void       refreshJitOrderCache(JitCaches& caches) const;
+
+    enum class WriteSummary : uint8_t
+    {
+        Unknown,
+        Candidate,
+        Writes,
+        ReadOnly,
+    };
+
+    // A body analysis records these about its parameters' fields, the globals it touches and
+    // its callees; most functions record none of them, and an imported one reads its
+    // attributes instead, so the lists live outside the symbol until the first entry.
+    struct BorrowEffects
+    {
+        std::vector<ReturnFieldBorrow>     returnFieldBorrows;
+        std::vector<ReturnFieldBorrow>     freedParamFields;
+        std::vector<ReturnFieldBorrow>     resetParamFields;
+        std::vector<ReturnFieldBorrow>     writtenParamFields;
+        std::vector<const SymbolVariable*> freedGlobals;
+        std::vector<const SymbolVariable*> writtenGlobals;
+        std::vector<const SymbolFunction*> writeSummaryCallees;
+        std::vector<std::string>           returnGlobalKeys;
+        std::vector<const SymbolVariable*> resetGlobalCandidates;
+        std::vector<const SymbolVariable*> resetGlobals;
+        std::vector<std::string>           resetGlobalKeys;
+        std::vector<PendingBorrowStore>    pendingBorrowStores;
+        SmallVector4<ParamField>           reallocatedParamFields;
+        SmallVector4<ParamField>           returnedPayloadParamFields;
+    };
+
+    static const BorrowEffects K_NO_BORROW_EFFECTS;
+
+    const BorrowEffects& borrowEffectsView() const noexcept
+    {
+        const BorrowEffects* effects = borrowEffects_.load(std::memory_order_acquire);
+        return effects ? *effects : K_NO_BORROW_EFFECTS;
+    }
+
+    BorrowEffects& ensureBorrowEffects() noexcept;
 
     static inline std::atomic<uint64_t> s_freesMaskVersion{0};
     static inline std::atomic<uint64_t> s_callGraphVersion{0};
 
-    mutable std::vector<SymbolFunction*> jitOrderCache_;
-    mutable std::atomic<uint64_t>        jitOrderCacheVersion_  = 0;
-    mutable uint64_t                     jitOrderCacheEpochSum_ = 0;
-    std::atomic<uint32_t>                callGraphEpoch_        = 0;
-    mutable std::atomic<uint32_t>        inlinedCost_           = 0;
-    mutable std::shared_mutex            jitOrderCacheMutex_;
+    std::atomic<uint32_t>         callGraphEpoch_ = 0;
+    mutable std::atomic<uint32_t> inlinedCost_    = 0;
 
-    mutable std::vector<uint64_t> globalInitOffsetsCache_;
-    mutable std::atomic<bool>     globalInitOffsetsComputed_ = false;
-    mutable std::mutex            globalInitOffsetsMutex_;
-
-    mutable ConstantJitTargets constantJitTargets_;
-    mutable std::shared_mutex  constantJitTargetsMutex_;
+    // Created by the first compile-time call that walks this function; kept until the symbol dies.
+    mutable std::atomic<JitCaches*> jitCaches_ = nullptr;
 
     std::vector<SymbolFunction*> callDependencies_;
     PointerSet<SymbolFunction>   callDependencySet_;
@@ -723,33 +778,9 @@ private:
     uint32_t numComputedLocals_ = 0;
     uint32_t localStackOffset_  = 0;
 
-    uint64_t                           returnBorrowsParamsMask_ = 0;
-    std::vector<ReturnFieldBorrow>     returnFieldBorrows_;
-    std::vector<ReturnFieldBorrow>     freedParamFields_;
-    std::vector<ReturnFieldBorrow>     resetParamFields_;
-    std::vector<ReturnFieldBorrow>     writtenParamFields_;
-    std::vector<const SymbolVariable*> freedGlobals_;
-    std::vector<const SymbolVariable*> writtenGlobals_;
-    bool                               unknownCallMayWriteParamFields_ = false;
-    uint64_t                           returnsStorageParamsMask_       = 0;
-    bool                               observesExternalBorrows_        = false;
-    bool                               borrowEffectsComputed_          = false;
-    bool                               returnStorageBlind_             = false;
-
-    enum class WriteSummary : uint8_t
-    {
-        Unknown,
-        Candidate,
-        Writes,
-        ReadOnly,
-    };
-    std::atomic<WriteSummary>          writeSummary_ = WriteSummary::Unknown;
-    std::vector<const SymbolFunction*> writeSummaryCallees_;
-    std::atomic<uint64_t>              earlyReadParams_ = 0;
-    std::vector<std::string>           returnGlobalKeys_;
-    std::vector<const SymbolVariable*> resetGlobalCandidates_;
-    std::vector<const SymbolVariable*> resetGlobals_;
-    std::vector<std::string>           resetGlobalKeys_;
+    uint64_t              returnBorrowsParamsMask_  = 0;
+    uint64_t              returnsStorageParamsMask_ = 0;
+    std::atomic<uint64_t> earlyReadParams_          = 0;
 
     uint64_t storesParamsMask_     = 0;
     uint64_t storesIntoParamPairs_ = 0;
@@ -757,8 +788,6 @@ private:
     uint64_t returnsIndirectParamsMask_    = 0;
     uint64_t storesIndirectParamsMask_     = 0;
     uint64_t storesIndirectIntoParamPairs_ = 0;
-
-    std::vector<PendingBorrowStore> pendingBorrowStores_;
 
     std::atomic<uint64_t> freesParamsMask_         = 0;
     std::atomic<uint64_t> freesIndirectParamsMask_ = 0;
@@ -769,8 +798,20 @@ private:
     uint64_t returnsPayloadParamsMask_                  = 0;
     uint64_t returnsPayloadUnknownProjectionParamsMask_ = 0;
 
-    SmallVector4<ParamField> reallocatedParamFields_;
-    SmallVector4<ParamField> returnedPayloadParamFields_;
+    // Installed by the first entry. The entries themselves follow the publication rules of the
+    // masks they complete: body analysis writes them before SemaCompleted.
+    std::atomic<BorrowEffects*> borrowEffects_ = nullptr;
+
+    std::atomic<WriteSummary> writeSummary_                   = WriteSummary::Unknown;
+    bool                      unknownCallMayWriteParamFields_ = false;
+    bool                      observesExternalBorrows_        = false;
+    bool                      borrowEffectsComputed_          = false;
+    bool                      returnStorageBlind_             = false;
+
+    // One-byte state packed beside the flags above instead of padding the code-generation fields.
+    bool                               nativeCacheChecked_ = false;
+    bool                               nativeCacheHit_     = false;
+    mutable AtomicEnumFlags<JitStateE> jitState_;
 
     TypeRef      returnType_                  = TypeRef::invalid();
     uint8_t      rtAttributeBitIndex_         = K_INVALID_RT_ATTRIBUTE_BIT_INDEX;
@@ -792,9 +833,7 @@ private:
     // functions a program imports are never generated, and a lowered one keeps its machine code.
     std::atomic<MicroBuilder*> microInstrBuilder_ = nullptr;
     MachineCode                loweredMicroCode_;
-    std::atomic<uint64_t>      callClobbers_       = MicroInstr::K_CALL_CLOBBERS_ALL;
-    bool                       nativeCacheChecked_ = false;
-    bool                       nativeCacheHit_     = false;
+    std::atomic<uint64_t>      callClobbers_ = MicroInstr::K_CALL_CLOBBERS_ALL;
 
     mutable std::shared_mutex            callDependenciesMutex_;
     mutable std::shared_mutex            closureAdapterMutex_;
@@ -802,11 +841,10 @@ private:
     mutable std::atomic<SymbolFunction*> closureAdapterPublished_ = nullptr;
     std::shared_mutex                    emitMutex_;
 
-    JITMemory                          jitExecMemory_;
-    mutable std::atomic<void*>         jitPatchedAddress_ = nullptr;
-    mutable std::atomic<void*>         jitEntryAddress_   = nullptr;
-    mutable AtomicEnumFlags<JitStateE> jitState_;
-    std::atomic<uint64_t>              jitReadyVersion_{0};
+    JITMemory                  jitExecMemory_;
+    mutable std::atomic<void*> jitPatchedAddress_ = nullptr;
+    mutable std::atomic<void*> jitEntryAddress_   = nullptr;
+    std::atomic<uint64_t>      jitReadyVersion_{0};
 
     mutable std::atomic<GenericData*> genericData_ = nullptr;
 };

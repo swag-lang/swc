@@ -300,9 +300,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   with CR, LF and CRLF handled in the file encoding. It checks the source revision, reveals
   occurrences on activation and cancels loading when the pane closes. The selected match
   can expand 12, 24 or 48 Unicode code points on each side on the same line and reports clipping.
+  A whole-file overview shows where the completed results occur. Choosing a populated interval
+  reveals its first match. Empty intervals leave the selected result in place. Duplicate and
+  overlapping matches retain their individual rows and source ranges.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: add a whole-file overview and an optional matches-only projection over immutable source
-  ranges.
+- Next: add an optional matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane

@@ -13,30 +13,12 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: result counts and scopes are explicit, previous/next works independently from
   document search, ancestor paths stay visible, and clearing restores expansion and selection.
 
-### app.scope.binary.005 — Compare structured reports using format-specific identities
-
-- Evidence: structured comparison aligns rows by ancestor labels and field labels. It cannot
-  distinguish a moved section from unrelated content or apply a format-specific offset policy.
-- Next: define stable field and section identities for PE, ELF and Mach-O before widening to
-  symbols, resources, chunks and archive entries.
-- Done when: paired reports distinguish added, removed, changed and moved rows, optionally ignore
-  irrelevant offsets, retain a path to the raw bytes, and respect their comparison budget.
-- Related: app.scope.hexa.003
-
-### app.scope.binary.014 — A program database is only identified
-
-- Evidence: `.pdb` matches only the MSF 7.00 signature. The PE report already shows the CodeView
-  GUID and age a PDB must match, and this repository writes PDBs (`src/Backend/Linker/Writer.PDB.cpp`).
-- Next: add an MSF reader that reports the superblock and stream directory, then decode the PDB
-  info stream for its GUID and age.
-- Done when: the MSF superblock, the stream directory, the named streams and the GUID/age that
-  must match the image's CodeView record are reported by the `Binary` viewer.
-
 ### app.scope.binary.002 — Report navigation has no address spaces or landmarks
 
 - Evidence: the compact report menu jumps to a file offset through the shared
-  `parseFileOffset` grammar and walks visited rows backward or forward. It cannot name an RVA or
-  virtual address, enumerate archive members, sections, or symbols as landmarks, resolve
+  `parseFileOffset` grammar and walks visited rows backward or forward. Format rows can display
+  addresses, but navigation cannot accept an RVA or VA, enumerate archive members, sections or
+  symbols as landmarks, resolve
   ambiguous mappings, or restore a separate expansion and scroll snapshot for each history entry.
 - Next: define format-provided address spaces and named landmarks, then extend the file-offset jump
   and row history with those mappings and view-state snapshots.
@@ -69,6 +51,16 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 - Done when: JSON preserves hierarchy and typed fields, CSV/TSV preserves one row per record,
   text remains localized, exports include format/version/source identity and warnings, and huge
   reports do not require a second in-memory copy.
+
+### app.scope.binary.005 — Compare structured reports using format-specific identities
+
+- Evidence: structured comparison aligns rows by ancestor labels and field labels. It cannot
+  distinguish a moved section from unrelated content or apply a format-specific offset policy.
+- Next: define stable field and section identities for PE, ELF and Mach-O before widening to
+  symbols, resources, chunks and archive entries.
+- Done when: paired reports distinguish added, removed, changed and moved rows, optionally ignore
+  irrelevant offsets, retain a path to the raw bytes, and respect their comparison budget.
+- Related: app.scope.hexa.003
 
 ### app.scope.binary.006 — Parser damage and suspicious structures are not summarized as findings
 
@@ -106,7 +98,9 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 
 - Evidence: the `Binary` viewer matches only the Matroska and `ftyp` signatures
   (`viewers/binary/document.swg`), while `std/video` already parses ISO-BMFF boxes and EBML
-  elements for playback.
+  elements for playback. [Bento4](https://github.com/axiomatic-systems/Bento4#included-applications)
+  exposes the MP4 box hierarchy and track summaries. The [Matroska schema](https://github.com/Matroska-Org/matroska-specification/blob/master/ebml_matroska.xml)
+  names the EBML elements and their allowed parents.
 - Next: add bounded ISO-BMFF box and EBML element walkers as `Binary` format readers, reusing
   the `std/video` mp4 and matroska parsing where it exposes structure, then derive track summaries.
 - Done when: the ISO-BMFF box tree, the Matroska EBML tree, and the track, codec, duration and
@@ -115,17 +109,55 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 ### app.scope.binary.012 — SQLite databases are only identified
 
 - Evidence: `.db` and `.sqlite` match only the `SQLite format 3` signature; the schema and table
-  pages are not read, although the file format is documented and stable.
+  pages are not read. [DB Browser for SQLite](https://github.com/sqlitebrowser/sqlitebrowser#what-it-is)
+  exposes schema navigation and record browsing.
 - Next: report the database header, then walk the page-1 `sqlite_schema` b-tree under page and
   cell budgets to list tables and indexes.
-- Done when: the schema, the tables and their row counts are listed, and a table is browsable
-  through a bounded window over its pages.
+- Done when: the schema and tables are listed, a table is browsable through a bounded window
+  over its pages, and counts distinguish complete scans from partial results. A live database
+  with an unapplied write-ahead log makes the snapshot scope explicit.
 
 ### app.scope.binary.013 — Certificates and keys are not decoded
 
 - Evidence: `.pem`, `.der`, `.crt`, `.cer` and `.p12` show base64 or bytes; the `Binary`
-  viewer has no ASN.1 reader.
+  viewer has no ASN.1 reader. [OpenSSL](https://github.com/openssl/openssl/blob/master/doc/man1/openssl-asn1parse.pod)
+  exposes structural inspection of both PEM and DER inputs.
 - Next: add a bounded DER TLV walker (unwrapping PEM base64 first) that produces the report
   tree, then an X.509 summary over it.
 - Done when: an ASN.1 tree and a decoded X.509 summary — subject, issuer, validity, key, and
   extensions — are shown, with no validation claim of any kind.
+
+### app.scope.binary.014 — A program database is only identified
+
+- Evidence: `.pdb` matches only the MSF 7.00 signature. The PE report already shows the CodeView
+  GUID and age a PDB must match, and this repository writes PDBs (`src/Backend/Linker/Writer.PDB.cpp`).
+  [llvm-pdbutil](https://github.com/llvm/llvm-project/blob/main/llvm/tools/llvm-pdbutil/llvm-pdbutil.cpp)
+  exposes the stream directory and named streams.
+- Next: add an MSF reader that reports the superblock and stream directory, then decode the PDB
+  info stream for its GUID and age.
+- Done when: the MSF superblock, the stream directory, the named streams and the GUID/age that
+  must match the image's CodeView record are reported by the `Binary` viewer.
+
+### app.scope.binary.016 — Inspect Compound File Binary directories and streams
+
+- Evidence: `.doc`, `.xls`, `.ppt` and `.msi` are Binary selectors and `document.swg` recognizes
+  the OLE signature, but has no Compound File Binary reader. [olefile](https://github.com/decalage2/olefile#features)
+  lists storages, opens their streams and reads property streams.
+- Next: parse the header, FAT, mini-FAT and directory within sector and chain limits, then expose
+  the stream tree and known property streams.
+- Done when: both regular and mini-streams are listed by path and source sector ranges, a selected
+  stream can use the appropriate read-only viewer, and invalid or cyclic allocation yields bounded
+  diagnostics. MSI stream inspection preserves the distinction between installer tables and CAB
+  payloads.
+- Related: app.scope.archive.005, app.scope.binary.006, app.scope.binary.009
+
+### app.scope.binary.017 — Inspect managed bytecode metadata in Java class and Android DEX files
+
+- Evidence: `.class` and `.dex` have Binary selectors and signatures, but no structural dispatch.
+  [JADX](https://github.com/skylot/jadx#readme) inspects both JVM classes and DEX entries from
+  standalone files and archives.
+- Next: read class/DEX headers, constant pools and section maps, followed by type/member tables
+  and bounded reference resolution.
+- Done when: users can locate declared types, members, annotations and referenced records, jump
+  to their raw bytes, and inspect unaffected records when a table or reference is malformed.
+- Related: app.scope.binary.002, app.scope.binary.006, app.scope.hexa.019

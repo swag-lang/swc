@@ -9,12 +9,13 @@ Shared provenance and resource budgets for nested previews live in
 - Evidence: the Archive and Explorer paths share a ZIP/ZIP64, ustar/PAX and GZIP reader. xz,
   zstd, 7z and RAR still route to binary identification. [Libarchive](https://github.com/libarchive/libarchive#supported-formats)
   handles compressed TAR through separate stream filters and supports 7z and RAR/RAR5.
-- Next: add bounded xz and zstd stream decoders, then reuse the existing entry model for 7z and RAR.
+- Next: wire Core's existing Zstandard decoder and add a bounded xz decoder, then reuse the
+  entry model for 7z and RAR. Use a streaming filter when reading large compressed TAR files.
   Track whole-archive integrity checking in app.scope.archive.002.
 - Done when: the new formats share entry provenance and the resource budget for nested previews
   and extraction. Solid and multi-volume variants report whether listing and member reads are
   available before beginning extraction.
-- Related: app.scope.viewers.020, app.scope.archive.002
+- Related: app.scope.viewers.020, app.scope.archive.002, std.core.062
 
 ### app.scope.archive.002 — ZIP reading lacks a complete variant and integrity contract
 
@@ -35,12 +36,12 @@ Shared provenance and resource budgets for nested previews live in
   TAR.GZ call `decodeGzipFile` again, rebuilding the complete expanded stream for each selection.
   [RFC 1952](https://www.rfc-editor.org/rfc/rfc1952#section-2.2) defines a GZIP file as a series
   of members, each carrying its own trailer.
-- Next: propagate exact compressed bytes consumed by each Deflate stream into a cancellable
-  per-member iterator, then back repeated TAR entry reads with a bounded spool or index.
+- Next: replace the private gzip decoding with Core's shared member-aware reader, then back
+  repeated TAR reads with a bounded spool or index once Core exposes incremental output.
 - Done when: concatenated members and TAR records crossing member boundaries browse and verify,
   integrity errors identify the affected member, and revisiting an entry does not inflate the entire
   archive again under the shared scratch budget.
-- Related: app.scope.archive.002, app.scope.viewers.020
+- Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
 ### app.scope.archive.004 — Show archive metadata and member capabilities before extraction
 

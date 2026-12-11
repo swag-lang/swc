@@ -38,8 +38,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.004 — Apply per-column differential formats in structured tables
 
-- Evidence: BookTour repeats its data and totals column DXFs in cell XFs, so those cells cannot
-  establish table-style precedence. `tableStyle.xlsx` stores distinct totals DXFs across `B2:E7`.
+- Evidence: values with matching direct cell and table styles cannot establish precedence. Apache
+  POI's [tableStyle.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/tableStyle.xlsx)
+  stores distinct totals DXFs across `B2:E7`.
 - Next: test a workbook where the table definition is the sole source of per-column formatting.
   Apply the table DXFs with the correct precedence against direct cell formatting.
 - Done when: table-only data and totals formatting is visible in the fixture, and omitted
@@ -47,8 +48,8 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.005 — Inspect remaining worksheet validation rules and prompts
 
-- Evidence: `Products2!G9` in [BookTour.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/BookTour.xlsx)
-  has a formula-dependent list. Scope displays the saved value and reports the unavailable list.
+- Evidence: the validation fixtures cover saved literal and range lists and leave unsupported
+  formula-dependent choice sources unavailable while preserving the saved value.
 - Next: check saved input prompts and validation rules beyond the supported literal and range
   lists. Determine which formula-backed lists can be inspected without evaluating formulas.
 - Done when: fixtures cover the supported prompts and rule details, and unavailable choices are
@@ -72,8 +73,9 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 ### app.scope.xlsx.012 — Preserve pie and doughnut label placement
 
-- Next: compare individual label positions and legend typography on `WithThreeCharts.xlsx` and
-  a labelled multi-ring doughnut fixture. Coordinate depth and wall effects with app.scope.xlsx.018.
+- Next: compare individual label positions and legend typography on
+  [WithThreeCharts.xlsx](https://github.com/apache/poi/blob/trunk/test-data/spreadsheet/WithThreeCharts.xlsx)
+  and a labelled multi-ring doughnut fixture. Coordinate depth and wall effects with app.scope.xlsx.018.
 - Done when: fixture labels and legends follow their authored placement and typography, with
   omitted effects reported.
 - Related: app.scope.xlsx.018
@@ -82,7 +84,8 @@ Reading and inspecting Excel workbooks in XLSX format.
 
 - Next: compare automatic axes and authored smooth line segments with Calc. Use
   [123233_charts.xlsx](https://github.com/apache/poi/blob/0d74b63842846bab98681fba664a9153bdd288ae/test-data/spreadsheet/123233_charts.xlsx)
-  and fixtures that distinguish default axes from explicit bounds and smoothed segments from lines.
+  as a baseline for line-chart grouping, then contrast explicit bounds and enabled smoothing in
+  focused fixtures.
 - Done when: tests cover the chosen automatic scaling and smoothing while series styles and
   authored axis titles remain intact.
 
@@ -115,3 +118,52 @@ Reading and inspecting Excel workbooks in XLSX format.
   paired scripts. The standalone equation in Basic features remains a regression reference.
 - Done when: supported structures preserve math layout and inline placement, and unsupported
   math is identified at the drawing.
+
+### app.scope.xlsx.026 — Navigate defined names and inspect their stored targets
+
+- Evidence: `readDefinedNames` is used when binding validation sources and data bars. The lens
+  accepts cell addresses, but there is no workbook- and sheet-scoped name index. Apache POI's
+  [XSSFWorkbook](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xssf/usermodel/XSSFWorkbook.java)
+  provides separate name and print-area accessors.
+- Next: retain bounded names and their scope, expose a filterable catalogue, and route direct
+  range destinations through the existing cell-address navigation.
+- Done when: workbook and sheet names with the same spelling resolve with the correct precedence,
+  direct and multi-area ranges identify their sheets and cells, and formulas or external targets
+  can be inspected without evaluating or opening them.
+- Related: app.scope.ods.002
+
+### app.scope.xlsx.027 — Inspect workbook formulas independently of displayed values
+
+- Evidence: opening materializes worksheet model data and package properties on a worker. Cell
+  search compares displayed text and honors visibility/filter state. Cached cell values are
+  readable even where formulas remain inert, but the lens has no formula-specific search or
+  formula/reference inspection.
+- Next: expose stored formula source and cached-result status at the selected cell. Add a
+  formula-only search and static address parsing for direct cell and range references.
+- Done when: a formula, saved value, missing cache and unsupported source are distinguishable,
+  relative/shared formulas resolve to their own cells where supported, and reference navigation
+  never evaluates formulas or fetches linked workbooks.
+- Related: app.scope.xlsx.026, app.scope.viewers.016
+
+### app.scope.xlsx.028 — Preview and print saved worksheet ranges
+
+- Evidence: the generic print path rasterizes the visible viewer subtree. `readDefinedNames`
+  does not expose saved print areas or titles. [Apache POI's workbook model](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xssf/usermodel/XSSFWorkbook.java)
+  exposes print areas, and Calc's workbook view treats scaling and repeat rows as print settings.
+- Next: parse print areas, row/column titles and common page settings, then hand a bounded range
+  to the common pagination path when available.
+- Done when: a saved or explicitly selected sheet range can preview across multiple pages with
+  repeated headers, authored margins and scope shown, and unsupported print settings are explained.
+- Related: app.scope.xlsx.026, app.scope.viewers.002
+
+### app.scope.xlsx.029 — Open selected worksheets within a bounded workbook budget
+
+- Evidence: grids paint visible rows, but `Workbook.load` parses and keeps the model for every
+  sheet, then binds validation, references and drawings before delivery. Large or graphic-heavy
+  unselected sheets therefore delay the first sheet; switching prepares another view of already
+  retained data.
+- Next: separate workbook part, style and sheet discovery from worksheet decoding. Keep a
+  bounded active-sheet cache and schedule cross-sheet work for features that actually use it.
+- Done when: opening the active sheet can complete before unrelated sheets are decoded; search,
+  saved links, filters and chart references can load needed sheets within cancellable budgets.
+- Related: app.scope.viewers.004, app.scope.viewers.009

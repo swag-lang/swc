@@ -51,7 +51,7 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: the partitioning improvement has concurrent read/write coverage and a measured
   compilation-time benefit with its memory cost explicitly bounded.
 
-### compiler.frontend.004 — An imported generic method once lost its own parameter
+### compiler.frontend.004 — Preserve parameters when specializing an imported generic method
 
 - Evidence: a forced standard-library rebuild once stopped with `unknown symbol 'arr'` inside
   `Array.opSet(arr: const [..] T) where Reflection.canCopy(T)` of the generated core API
@@ -59,31 +59,26 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   just-republished core API. The parameter is declared on the line above, and an unchanged
   rerun passed. Isolated replays, `--randomize` seeds and multi-process rounds never
   reproduced it, so the race looks internal to sema of a generic method instantiated from an
-  imported API that several modules share.
-- Next: the DevMode compiler stops at the wait itself when a body waits on one of its own
-  parameters (`Sema::waitIdentifier`), naming the function. When it fires, keep the failing
-  process's full log and rerun that exact command under `--randomize --seed` sweeps.
+  imported API that several modules share. A warm Swag Capture build hit the same `Array.opSet`
+  diagnostic with `T = FileInfo`; a forced dependency rebuild and the following warm build passed.
+- Next: compare eligible retained dependency artifacts against a forced rebuild. The DevMode
+  `Sema::waitIdentifier` check names a body that waits on its own parameter. Preserve that report
+  and the import state on recurrence, then replay with controlled scheduler seeds.
 - Done when: the ordering is proved safe by construction or the race is reproduced and fixed
-  with a regression case in the `workspace` suite.
-- Related: compiler.frontend.001
+  with a regression case in the `workspace` suite covering retained and rebuilt dependencies.
+- Related: compiler.frontend.001, compiler.build.119.
 
-### compiler.frontend.005 — Reject invalid closure captures without a host exception
+### compiler.frontend.005 — Reject invalid by-reference captures without a host exception
 
-- Evidence: while compiling a Swag Capture journey with both a by-reference capture of a `let String` and an unqualified `.main` capture expression, `swc.exe` reported the source diagnostics but also raised `0xC0000005` during semantic parsing at the capture expression. Correcting the source removed the exception.
-- Evidence: Linux Release also faults in `buildClosureCaptureSymbols` while resolving
-  `func|layout = .layout, target|` passed directly to the generic print worker. The closure
-  has only value captures. A standalone native test reproduced the fault as an assertion on an
-  invalid capture type when `.value` was captured through an explicit alias in a generic callback.
-  Closure capture initializers now resolve in the enclosing function context before entering the
-  closure body; the regression passes in JIT and native execution with both DevMode and Release
-  compilers. Binding `.layout` to a named local before capturing it avoids the original fault.
-- Reductions: the by-reference capture of a `let string` remains an expected-diagnostic fixture.
-  Resolving closure capture initializers in the enclosing scope makes the former `.main` negative
-  case valid; it now runs as a positive native regression beside the generic `.value` capture.
-- Next: recover the original Swag Capture journey and reduce its by-reference `let String` capture
-  to explain the remaining host exception.
-- Done when: the remaining by-reference failure is explained and regression coverage verifies its
-  intended behavior under both compiler executables.
+- Evidence: a Windows Swag Capture build raised a host exception while diagnosing a closure with
+  a by-reference `let String` capture. The nearby implicit-receiver alias now resolves in the
+  enclosing context, and generic value-capture and valid `.main` cases have native regressions.
+  The by-reference rejection has its own diagnostic fixture; that fixture has yet to account for
+  the host exception in the application path.
+- Next: reduce the original by-reference capture with its application types and report both its
+  source diagnostic and the compiler frame if the host exception recurs.
+- Done when: the reduced build rejects the invalid capture without a host exception in both
+  compiler configurations, and valid enclosing-context captures still compile.
 
 ### compiler.frontend.007 — Suppress dependent errors while keeping independent diagnostics
 
@@ -170,3 +165,15 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
   source.
 - Done when: the silent error is reduced to a cause and a reproducer, and fixed; or the job
   reports its origin and a long loop shows no failure.
+
+### compiler.frontend.017 — Attach precise source replacements to actionable diagnostics
+
+- Evidence: `Diagnostic` carries located elements and can append a did-you-mean note. Neither the
+  note nor the spans encode an actual insertion, removal or replacement. [Clang attaches bounded
+  edits through `FixItHint`](https://github.com/llvm/llvm-project/blob/main/clang/include/clang/Basic/Diagnostic.h#L78).
+- Next: represent a diagnostic edit with its originating source version and physical byte range.
+  Start with an unambiguous parser correction and a uniquely resolved misspelled identifier.
+  Connect suggestions to explicit preview or an editor action using the existing output grammar.
+- Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
+  and ambiguous, stale or generated-only ranges do not produce a misleading applicable edit.
+- Related: compiler.query.003, compiler.query.004, compiler.command.002.

@@ -4,8 +4,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.002 — Complete PPTX group transforms and remaining slide geometry
 
-- Evidence: nested unrotated groups work with uniform scaling. Rotated group transforms, custom
-  geometry, unsupported graphic frames and SmartArt remain simplified.
+- Evidence: nested unrotated groups work with uniform scaling; canvas tests cover common
+  connectors. Rotated or non-uniform group transforms, custom geometry, unsupported graphic frames
+  and SmartArt remain simplified.
 - Next: add rotated-group and additional preset-geometry fixtures, preserving authored bounds
   and readable fallback for other shapes. Use the existing grouped and connector controls.
 - Done when: common grouped drawings and connectors preserve authored placement and appearance,
@@ -31,7 +32,9 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.006 — Add a full-screen reading mode
 
-- Evidence: SwagScope provides an outline, slide gallery in the outline, previous/next controls, Page Up/Down, Home/End, notes, and text mode. It has no full-screen slide-show mode.
+- Evidence: the shared shell has full screen. The presentation panel has title/gallery navigation,
+  page jumps and a notes mode, but no dedicated slide-show mode with author-defined slide order
+  and hidden-slide behavior.
 - Next: add a full-screen read-only mode with keyboard navigation, Escape to return, and the current notes/navigation behavior preserved.
 - Done when: a reader can start at the selected slide, advance and go back through the deck in full screen, and exit without losing the selected slide.
 - Related: app.scope.pptx.005
@@ -63,3 +66,25 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 - Next: add a common cached scatter family and preserve theme-based chart colors with bounded fixtures and visual tests.
 - Done when: the next common chart family and its authored colors render with bounded parsing, while unsupported chart forms retain readable values and are reported as simplified.
 - Related: app.scope.pptx.008
+
+### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides
+
+- Evidence: `Presentation` separates hidden slides, and the panel navigates only the visible array.
+  The order parser deliberately skips extension section lists. [Apache POI's slide model](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xslf/usermodel/XSLFSlide.java)
+  exposes a slide's hidden state independently of its identity.
+- Next: preserve source slide IDs and section names, then add a deliberate “show hidden slides”
+  reading choice and resolve supported internal links against the source order.
+- Done when: default playback follows authored visible order, the reader can inspect hidden
+  slides and sections on request, and links, page addresses and the reading position stay stable.
+- Related: app.scope.pptx.005, app.scope.pptx.006
+
+### app.scope.pptx.012 — Search slide text and speaker notes across a deck
+
+- Evidence: slides and notes share a panel and authored speaker text is available through the
+  lens. The outline only filters slide titles and the shared presentation adapter does not
+  register content search for either deck format.
+- Next: add a bounded index of visible slide text, stored alternative descriptions and notes,
+  with targets that identify slide ID and text region.
+- Done when: PPTX and ODP can search slide text and notes independently, selecting a result opens
+  the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
+- Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016

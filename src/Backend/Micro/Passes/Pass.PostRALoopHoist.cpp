@@ -2278,6 +2278,151 @@ namespace
         return true;
     }
 
+    // A guard comparing a position with a saved start can subtract the
+    // start immediately on the no-refill edge. The refill edge recovers the
+    // original dword and flags, then reads the same frame slot after any writes.
+    bool reuseGuardedDwordSubtract(MicroPassContext& context, const CallConv& conv)
+    {
+        using namespace MicroOptimizationLimits::PostRALoopHoist;
+
+        if (!context.builder->hasLabelReferences())
+            return false;
+
+        auto& storage  = *context.instructions;
+        auto& operands = *context.operands;
+        const auto isFrameSubtract = [&](const MicroInstr& inst) {
+            if (inst.op != MicroInstrOpcode::OpBinaryRegMem)
+                return false;
+            const auto* ops = inst.ops(operands);
+            return ops[1].reg == conv.stackPointer && ops[2].opBits == MicroOpBits::B32 && ops[3].microOp == MicroOp::Subtract;
+        };
+        if (!std::ranges::any_of(storage.view(), isFrameSubtract))
+            return false;
+
+        const auto& cfg = context.builder->controlFlowGraph();
+        if (!cfg.hasLoop() || cfg.hasUnsupportedControlFlowForCfgLiveness() || !cfg.supportsDeadCodeLiveness() || !cfg.addressTakenLabelIndices().empty())
+            return false;
+        const auto refs = cfg.instructionRefs();
+        const auto comesFromPrevious = [&](uint32_t index) {
+            const auto& preds = cfg.predecessors(index);
+            return preds.size() == 1 && preds.front() == index - 1;
+        };
+        const auto&               relocations = context.builder->codeRelocations();
+        std::optional<FlatKeySet> relocatedRefs;
+        bool                      changed = false;
+        for (uint32_t index = 3; index + 1 < refs.size(); ++index)
+        {
+            const auto* jump = storage.ptr(refs[index]);
+            if (jump->op != MicroInstrOpcode::JumpCond)
+                continue;
+            const auto* branch = jump->ops(operands);
+            if (branch[0].cpuCond != MicroCond::AboveOrEqual)
+                continue;
+            const uint32_t join = cfg.indexOfLabel(branch[2].valueU64);
+            if (join == MicroControlFlowGraph::K_NO_INDEX || join <= index + 1 || join - index > K_MAX_GUARDED_DWORD_REFILL_LENGTH || join + 1 >= refs.size())
+                continue;
+            const auto& entries = cfg.predecessors(join);
+            if (entries.size() != 2 || std::ranges::find(entries, index) == entries.end() || std::ranges::find(entries, join - 1) == entries.end() || !comesFromPrevious(join + 1))
+                continue;
+            const auto* second = storage.ptr(refs[join + 1]);
+            if (!isFrameSubtract(*second))
+                continue;
+            const auto* finalOps = second->ops(operands);
+            const MicroReg position = finalOps[0].reg;
+            const auto*    load     = storage.ptr(refs[index - 2]);
+            const auto*    compare  = storage.ptr(refs[index - 1]);
+            const auto*    before   = storage.ptr(refs[index - 3]);
+            if (load->op != MicroInstrOpcode::LoadRegMem || compare->op != MicroInstrOpcode::CmpRegReg || before->op != MicroInstrOpcode::OpBinaryRegReg ||
+                !comesFromPrevious(index) || !comesFromPrevious(index - 1) || !comesFromPrevious(index - 2))
+                continue;
+            const auto* loadOps = load->ops(operands);
+            const auto* cmpOps  = compare->ops(operands);
+            const auto* prevOps = before->ops(operands);
+            const auto  start   = loadOps[0].reg;
+            if (!position.isInt() || !start.isInt() || position == start || isFrameBaseRegister(position, conv) || isFrameBaseRegister(start, conv) ||
+                loadOps[1].reg != conv.stackPointer || loadOps[2].opBits != MicroOpBits::B32 || loadOps[3].valueU64 != finalOps[4].valueU64 ||
+                cmpOps[0].reg != position || cmpOps[1].reg != start || cmpOps[2].opBits != MicroOpBits::B32 ||
+                prevOps[0].reg != position || prevOps[2].opBits != MicroOpBits::B32 || prevOps[3].microOp != MicroOp::Subtract)
+                continue;
+
+            const uint64_t slotOffset = finalOps[4].valueU64;
+            bool           linear     = true;
+            bool           refills    = false;
+            for (uint32_t cold = index + 1; cold < join; ++cold)
+            {
+                const auto& next      = cfg.successors(cold);
+                const auto& inst      = *storage.ptr(refs[cold]);
+                const auto  instFlags = MicroInstr::info(inst.op).flags;
+                // An explicit jump to the next label would skip the relocated read.
+                if (!comesFromPrevious(cold) || next.size() != 1 || next.front() != cold + 1 ||
+                    instFlags.has(MicroInstrFlagsE::JumpInstruction) || instFlags.has(MicroInstrFlagsE::IsCallInstruction) ||
+                    MicroPassHelpers::regTouch(inst, operands, conv.stackPointer, context.encoder).def)
+                {
+                    linear = false;
+                    break;
+                }
+                if (inst.op == MicroInstrOpcode::LoadMemReg)
+                {
+                    const auto* ops = inst.ops(operands);
+                    refills |= ops[0].reg == conv.stackPointer && ops[2].opBits == MicroOpBits::B32 && ops[3].valueU64 == slotOffset;
+                }
+            }
+            if (!linear || !refills)
+                continue;
+
+            if (!relocations.empty())
+            {
+                if (!relocatedRefs)
+                {
+                    relocatedRefs.emplace();
+                    relocatedRefs->reserve(relocations.size());
+                    for (const MicroRelocation& relocation : relocations)
+                    {
+                        if (relocation.instructionRef.isValid())
+                            relocatedRefs->insert(relocation.instructionRef.get());
+                    }
+                }
+                if (relocatedRefs->contains(refs[index - 1].get()) ||
+                    relocatedRefs->contains(refs[index - 2].get()) ||
+                    relocatedRefs->contains(refs[join + 1].get()))
+                    continue;
+            }
+
+            // Both reads see the same slot along the taken edge because the
+            // only intervening operations are the compare and the branch.
+
+            const std::array finalRead{finalOps[0], finalOps[1], finalOps[2], finalOps[3], finalOps[4]};
+            MicroInstrOperand subtract[4] = {cmpOps[0], cmpOps[1], cmpOps[2], {}};
+            subtract[3].microOp           = MicroOp::Subtract;
+            // The preceding dword subtraction zero-extended position, so
+            // the dword LEA also restores the same full register on refill.
+            MicroInstrOperand recover[8]  = {};
+            recover[0].reg                = position;
+            recover[1].reg                = position;
+            recover[2].reg                = start;
+            recover[3].opBits             = MicroOpBits::B32;
+            recover[4].opBits             = MicroOpBits::B64;
+            recover[5].valueU64           = 1;
+            MicroInstr recovery;
+            recovery.op          = MicroInstrOpcode::LoadAddrAmcRegMem;
+            recovery.numOperands = 8;
+            if (MicroPassHelpers::violatesEncoderConformance(context, recovery, recover))
+                continue;
+
+            storage.insertDerivedBefore(operands, refs[index - 1], MicroInstrOpcode::OpBinaryRegReg, subtract);
+            storage.insertDerivedBefore(operands, refs[index + 1], MicroInstrOpcode::LoadAddrAmcRegMem, recover);
+            storage.insertDerivedBefore(operands, refs[join], MicroInstrOpcode::OpBinaryRegMem, finalRead);
+            storage.erase(refs[index - 1]);
+            storage.erase(refs[join + 1]);
+            // Resume past the erased read and the next guard's three-instruction lookback.
+            index   = join + 4;
+            changed = true;
+        }
+        if (changed)
+            context.builder->invalidateControlFlowGraph();
+        return changed;
+    }
+
     // A folded memory operand can keep an invariant scalar in memory even
     // when a saved persistent register is idle throughout the loop. Reuse
     // that register at an identical entry read, replacing rather than adding
@@ -3029,6 +3174,9 @@ Result MicroPostRaLoopHoistPass::run(MicroPassContext& context)
     }
     if (context.optimizerStats)
         context.optimizerStats->observeBudget("post-ra-hoist-levels", levels, K_MAX_LEVELS, stopped, stopped && context.builder ? std::string_view{context.builder->printSymbolName()} : std::string_view{});
+
+    if (reuseGuardedDwordSubtract(context, conv))
+        context.passChanged = true;
 
     while (hoistFoldedBitwiseOperand(context, conv))
         context.passChanged = true;

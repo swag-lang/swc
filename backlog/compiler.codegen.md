@@ -89,6 +89,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
   the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
   The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Evidence: Zstd’s refill guard now reuses its loaded dword on the no-refill path. The refill
+  still reads the slot after possible writes. On two byte-exact 1 MiB short-block inputs,
+  `decodeFour` executes about 1.35 million fewer instructions and makes 1.92–1.93 million
+  fewer frame accesses at the same code size. The default 128 KiB path and `decodePairs`
+  retain their measured instruction counts.
 - Next: prove disjointness for the carried dword through initialization and one inner loop,
   then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover

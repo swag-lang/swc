@@ -457,6 +457,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the shared-test proof and return path of a sunk spill reload.
         inline constexpr uint32_t K_MAX_RETURN_RELOAD_WINDOW = 32;
 
+        // [analysis-budget] Bound the linear refill path for guarded dword reuse.
+        inline constexpr uint32_t K_MAX_GUARDED_DWORD_REFILL_LENGTH = 24;
+
         // [analysis-budget] Bound raw-bit copy tracing for an invariant spill source.
         inline constexpr uint32_t K_MAX_SPILL_SOURCE_LOOKBACK = 16;
 

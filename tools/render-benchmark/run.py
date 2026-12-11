@@ -1,4 +1,4 @@
-"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer from the same camera."""
+"""Fetch the pinned 3D scene corpus, render it with Prism and with a reference renderer, and score the difference."""
 
 import argparse
 import base64
@@ -413,20 +413,26 @@ def measure(args, scene, camera, frame):
 
 
 def score(manifest, result, frame, reference_folder, output):
-    """Compares the coverage of a Prism frame with its reference and writes both frames over the background."""
+    """Computes the metrics of a Prism frame against its reference image and writes the report's images."""
     background = manifest["background"]
     stem = f"{result['scene']}.{result['variant']}"
     images = {}
     if frame is not None:
         rgba = benchimage.read_netpbm(frame)
+        prism = benchimage.composite(rgba[:, :, :3], rgba[:, :, 3], background)
         prism_alpha = rgba[:, :, 3]
-        images["prism"] = benchimage.composite(rgba[:, :, :3], prism_alpha, background)
+        images["prism"] = prism
     if reference_folder is not None:
         color = benchimage.read_png(reference_folder / "color.png")
         reference_alpha = benchimage.read_png(reference_folder / "coverage.png")[:, :, 0]
         images["reference"] = benchimage.composite(color, reference_alpha, background)
     if len(images) == 2:
-        result["metrics"] = {"iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
+        errors = benchimage.flip(images["reference"], images["prism"])
+        images["flip"] = benchimage.heat_map(errors)
+        result["metrics"] = {"flip": round(float(errors.mean()), 5),
+                             "ssim": round(benchimage.ssim(images["reference"], images["prism"]), 5),
+                             "psnr": round(benchimage.psnr(images["reference"], images["prism"]), 3),
+                             "iou": round(benchimage.iou(reference_alpha, prism_alpha), 5)}
     for role, image in images.items():
         name = f"{stem}.png" if role == "prism" else f"{stem}.{role}.png"
         benchimage.write_png(output / name, image)
@@ -468,7 +474,7 @@ def run(args, manifest):
             status = result["status"] if result["status"] == "ok" else f"error {result['stage']}: {result['message']}"
             metrics = result.get("metrics")
             if metrics:
-                status += f" iou={metrics['iou']:.4f}"
+                status += f" flip={metrics['flip']:.4f} ssim={metrics['ssim']:.4f} iou={metrics['iou']:.4f}"
             print(f"[{index}/{len(scenes)}] {key} {status}", flush=True)
 
     parity = check_parity(manifest, results)
@@ -521,9 +527,11 @@ def write_html(manifest, report, output):
                          f"frame {result['frame_median_us'] / 1000:.2f} ms median, {result['triangles']} triangles")
             else:
                 facts = f"{html.escape(result['stage'])}: {html.escape(str(result['message']))}"
-            iou = (result.get("metrics") or {}).get("iou")
+            metrics = result.get("metrics")
+            scores = (f", FLIP {metrics['flip']:.4f}, SSIM {metrics['ssim']:.4f}, PSNR {metrics['psnr']:.2f} dB, "
+                      f"silhouette IoU {metrics['iou']:.4f}" if metrics else "")
             rows.append(f"<div class='scene'><h3>{html.escape(result['scene'])} <small>{html.escape(result['variant'])}"
-                        f"</small></h3><p>{facts}{f', silhouette IoU {iou:.4f}' if iou is not None else ''}</p>"
+                        f"</small></h3><p>{facts}{scores}</p>"
                         f"<div class='pair'>{images}</div></div>")
     page = ("<!DOCTYPE html><html><head><meta charset='utf-8'><title>Prism render benchmark</title><style>"
             "body{font-family:sans-serif;background:#16171a;color:#ddd;margin:2em}"

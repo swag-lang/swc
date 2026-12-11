@@ -121,3 +121,21 @@ to `far = distance + 2 radius`, and the aspect ratio is the image's. `prismbench
 renderers reaches `minimumIoU` and prints `camera parity` lines. OrientationTest, whose arrows
 point along each axis, is the witness.
 
+## Metrics
+
+`benchimage.py` implements the metrics with numpy only, on display (sRGB) values in [0, 1]:
+
+- **FLIP**, the mean of the LDR FLIP error map of Andersson et al. (2020), for a 0.7 m wide 4K
+  monitor seen from 0.7 m (67 pixels per degree). Lower is better; 0 means identical, 1 is the
+  difference between pure green and pure blue. The tests check it against values computed by
+  NVIDIA's `flip-evaluator` 1.6.0.1.
+- **SSIM**, the mean structural similarity of Wang et al. (2004) on BT.601 luma, with an 11x11
+  Gaussian window of sigma 1.5.
+- **PSNR** in dB over the three channels, capped at 99 for identical images.
+- **IoU**, the intersection over union of the pixels at least half covered in each frame. A low
+  IoU points at geometry, camera, skinning or culling; a high IoU with a high FLIP points at
+  shading.
+
+Without a GPU, OpenGL runs on llvmpipe and WebGL on SwiftShader: such times rank changes on the
+same machine and say nothing about real hardware. Each frame time includes reading the image back
+to the CPU.

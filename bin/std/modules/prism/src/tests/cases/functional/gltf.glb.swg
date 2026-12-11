@@ -1,0 +1,107 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// GLB identifiers, as little-endian words.
+const Magic    = 0x46546C67_u32
+const JsonKind = 0x4E4F534A_u32
+const BinKind  = 0x004E4942_u32
+
+// A triangle whose positions are buffer 0, which has no URI and is the GLB binary chunk.
+const TriangleJson = #raw """{"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36}],
+"bufferViews": [{"buffer": 0, "byteLength": 36}],
+"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [{"mesh": 0}]}"""
+
+// Appends `value` to `bytes`, least significant byte first.
+func appendU32(bytes: *Array!{u8}, value: u32)
+{
+    for index in 4
+    {
+        bytes.add(Math.byteAt(value, index))
+    }
+}
+
+// Appends a chunk of `kind` holding `data` to `bytes`, declaring `declared` bytes when it is not
+// zero, the size of `data` otherwise.
+func appendChunk(bytes: *Array!{u8}, kind: u32, data: [..] const u8, declared = 0_u32)
+{
+    appendU32(bytes, declared != 0 ? declared : cast(u32, data.count))
+    appendU32(bytes, kind)
+    bytes.add(data)
+}
+
+// Returns a GLB container of `version` with the chunks `chunks`, whose header declares
+// `declared` bytes when it is not zero, the real size otherwise.
+func container(chunks: [..] const u8, version = 2_u32, declared = 0_u32)->Array!{u8}
+{
+    var result: #returntype
+    appendU32(ref result, Magic)
+    appendU32(ref result, version)
+    appendU32(ref result, declared != 0 ? declared : cast(u32, 12 + chunks.count))
+    result.add(chunks)
+    return result
+}
+
+// Returns the binary chunk of the triangle: three float corners.
+func trianglePositions()->Array!{u8}
+{
+    var result: #returntype
+    let corners: [9] f32 = [0, 0, 0, 1, 0, 0, 0, 1, 0]
+    for value in corners
+    {
+        appendU32(ref result, cast #bit(u32, value))
+    }
+
+    return result
+}
+
+// The binary chunk is found after chunks of unknown types, which are skipped.
+#test
+{
+    var chunks: Array!{u8}
+    appendChunk(ref chunks, JsonKind, TriangleJson)
+    let unknown: [4] u8 = [1, 2, 3, 4]
+    appendChunk(ref chunks, 0x12345678, unknown)
+    appendChunk(ref chunks, BinKind, trianglePositions().toSlice())
+
+    let bytes = container(chunks.toSlice())
+    let scene = expect Scene.decode(bytes.toSlice(), "")
+    Swag.require(scene.triangleCount() == 1)
+    requireVector(scene.meshes[0].primitives[0].positions[1], {1, 0, 0})
+}
+
+// Each malformed container part is reported with where it fails.
+#test
+{
+    var empty: Array!{u8}
+    Swag.require(decodeBytesFailure(container(empty.toSlice()).toSlice()) == "GLB file is shorter than its header")
+
+    var json: Array!{u8}
+    appendChunk(ref json, JsonKind, TriangleJson)
+    let size = 12 + json.count
+    Swag.require(decodeBytesFailure(container(json.toSlice(), version: 1).toSlice()) == "GLB version 1 is not supported")
+    Swag.require(decodeBytesFailure(container(json.toSlice(), declared: 4000).toSlice()) ==
+                 Format.toString("GLB header declares 4000 bytes but the file holds %", size))
+    Swag.require(decodeBytesFailure(container(json.toSlice(), declared: 16).toSlice()) ==
+                 Format.toString("GLB header declares 16 bytes but the file holds %", size))
+
+    // The JSON chunk is the only one, so buffer 0 has no data.
+    Swag.require(decodeBytesFailure(container(json.toSlice()).toSlice()) == "glTF buffer 0 has no URI and no GLB binary chunk")
+
+    var oversized: Array!{u8}
+    appendChunk(ref oversized, JsonKind, TriangleJson, declared: 4000)
+    Swag.require(decodeBytesFailure(container(oversized.toSlice()).toSlice()) == "GLB chunk at byte 12 extends past the end of the file")
+
+    var binaryFirst: Array!{u8}
+    appendChunk(ref binaryFirst, BinKind, trianglePositions().toSlice())
+    Swag.require(decodeBytesFailure(container(binaryFirst.toSlice()).toSlice()) == "GLB file does not start with a JSON chunk")
+
+    // A later chunk that runs past the end is found while looking for the binary chunk.
+    var truncated: Array!{u8}
+    appendChunk(ref truncated, JsonKind, TriangleJson)
+    appendChunk(ref truncated, BinKind, trianglePositions().toSlice(), declared: 4000)
+    Swag.require(decodeBytesFailure(container(truncated.toSlice()).toSlice()) ==
+                 Format.toString("GLB chunk at byte % extends past the end of the file", size))
+}

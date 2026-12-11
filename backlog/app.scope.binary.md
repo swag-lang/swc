@@ -153,14 +153,16 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
   the header and loaded prefix. It reports storage hierarchy, stored names, declared stream sizes
   and directory record offsets. The official 7-Zip 25.01 x64 MSI has 38 matching stream records
   in Scope and olefile, including the 496-byte SummaryInformation record at `0x001E7300`.
-  The copied report retains the stored packed names whose glyphs are blank in the Binary grid.
+  For Windows Installer database roots, Scope displays decoded stream and table names. On the
+  public 7-Zip 25.01 x86 MSI, `product.cab` and the table names agree with `msiinfo`. Copied reports
+  preserve the stored spelling alongside each decoded name.
   The catalog leaves stream payloads untouched. Extended DIFAT and directories outside the bounded
   prefix report a limit. Olefile can also open streams and read property sets.
   [7-Zip 25.01 release](https://github.com/ip7z/7zip/releases/tag/25.01) ·
-  [olefile](https://github.com/decalage2/olefile#features) ·
+  [olefile](https://github.com/decalage2/olefile#features) · [msitools](https://gitlab.gnome.org/GNOME/msitools) ·
   [Microsoft Compound File Binary specification](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-cfb/)
 - Next: traverse extended DIFAT, FAT and mini-FAT chains with explicit budgets and add bounded
-  stream previews and property sets. Decode MSI table and cabinet stream names for display.
+  stream previews, property sets and read-only MSI table records.
 - Done when: the catalog supports wider allocation layouts and a selected stream exposes the
   source sector ranges and an appropriate read-only viewer. Invalid or cyclic allocation remains
   bounded, and MSI inspection distinguishes installer tables from CAB payloads.

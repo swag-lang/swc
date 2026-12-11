@@ -818,6 +818,8 @@ namespace
         ENCODE_CASE("vec_shrv16_vex", "C5 E9 D1 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightV16, MicroOpBits::B128););
         ENCODE_CASE("vec_shrv32_vex", "C5 E9 D2 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightV32, MicroOpBits::B128););
         ENCODE_CASE("vec_shrv64_vex", "C5 E9 D3 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightV64, MicroOpBits::B128););
+        ENCODE_CASE("vec_shr_each64_vex", "C4 E2 E9 45 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightEach64, MicroOpBits::B128););
+        ENCODE_CASE("vec_shr_each64_vex_ymm", "C4 E2 ED 45 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightEach64, MicroOpBits::B256););
         ENCODE_CASE("vec_sarv16_vex", "C5 E9 E1 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightAV16, MicroOpBits::B128););
         ENCODE_CASE("vec_sarv32_vex", "C5 E9 E2 CB", b.emitOpBinaryRegRegReg(XMM1, XMM2, XMM3, MicroOp::VecShiftRightAV32, MicroOpBits::B128););
         return Result::Continue;

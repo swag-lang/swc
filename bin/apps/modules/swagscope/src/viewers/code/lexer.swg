@@ -63,6 +63,7 @@ enum SourceLanguage
     Dockerfile
     Nix
     PlainText
+    Diff
 }
 
 // The language an interpreter line names.
@@ -220,6 +221,7 @@ func detectLanguage(fileName: string)->SourceLanguage
     case ".mk", ".mak", ".make":                                       return .Makefile
     case ".dockerfile":                                                return .Dockerfile
     case ".nix":                                                       return .Nix
+    case ".diff", ".patch":                                            return .Diff
     }
 
     let shebang = fileShebang(fileName)
@@ -256,7 +258,7 @@ func detectionEvidence(fileName: string)->String
          ".gsh", ".ex", ".exs", ".erl", ".hrl", ".clj", ".cljs", ".cljc", ".edn", ".jl",
          ".f", ".for", ".f77", ".f90", ".f95", ".f03", ".f08", ".pas", ".pp", ".lpr", ".d",
          ".di", ".mm", ".m", ".tcl", ".tk", ".awk", ".vim", ".tex", ".sty", ".cls", ".bib",
-         ".proto", ".graphql", ".gql", ".gradle", ".mk", ".mak", ".make", ".dockerfile", ".nix":
+         ".proto", ".graphql", ".gql", ".gradle", ".mk", ".mak", ".make", ".dockerfile", ".nix", ".diff", ".patch":
         return Format.toString("extension %", extension)
     }
 
@@ -331,6 +333,7 @@ func displayName(language: SourceLanguage)->string
     case .Dockerfile:  return "Dockerfile"
     case .Nix:         return "Nix"
     case .PlainText:   return texts().ui_PlainText
+    case .Diff:        return "Diff"
     }
 }
 
@@ -349,6 +352,10 @@ struct GenericLexer
         Number
         Function
         Preprocessor
+        PatchFile
+        PatchHunk
+        PatchAdded
+        PatchRemoved
     }
 
     // The construct a line ends inside, which the next line starts in.
@@ -798,10 +805,7 @@ private impl GenericLexer
                 "assert", "else", "false", "if", "in", "inherit", "let", "null", "or", "rec",
                 "then", "true", "with"])
 
-        case .Xml, .Html:
-            return
-
-        case .PlainText:
+        case .Xml, .Html, .PlainText, .Diff:
             return
         }
     }
@@ -811,7 +815,8 @@ private impl GenericLexer
 func genericSyntaxColors()->[GenericLexer.Style.count] Color
 {
     return [Color{}, Color.fromArgb(0xFF6A9955), Color.fromArgb(0xFF569CD6), Color.fromArgb(0xFF4EC9B0),
-            Color.fromArgb(0xFFCE9178), Color.fromArgb(0xFFB5CEA8), Color.fromArgb(0xFFDCDCAA), Color.fromArgb(0xFFC586C0)]
+            Color.fromArgb(0xFFCE9178), Color.fromArgb(0xFFB5CEA8), Color.fromArgb(0xFFDCDCAA), Color.fromArgb(0xFFC586C0),
+            Color.fromArgb(0xFF569CD6), Color.fromArgb(0xFFC586C0), Color{}, Color{}]
 }
 
 impl IRichEditLexer for GenericLexer
@@ -820,11 +825,13 @@ impl IRichEditLexer for GenericLexer
 
     mtd impl setupTheme(ed: *RichEditCtrl)
     {
-        let ground = ed.themeColors().richEdit_Bk
+        let theme = ed.themeColors()
         var colors = genericSyntaxColors()
+        colors[cast(u64, Style.PatchAdded)]   = theme.added
+        colors[cast(u64, Style.PatchRemoved)] = theme.removed
         for ref color, style in colors where style != cast(u64, Style.Default)
         {
-            color.ensureContrast(ground, 4.5)
+            color.ensureContrast(theme.richEdit_Bk, 4.5)
             ed.styles[style].colFg = deref color
         }
     }

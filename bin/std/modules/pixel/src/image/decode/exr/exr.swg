@@ -1,7 +1,7 @@
-//! Format: OpenEXR scanline and single-level tiled decoder.
-//! Supported: Single-part and multipart RGB, RGBA, or Y scanline images and single-level tiled images,
+//! Format: OpenEXR scanline and tiled decoder.
+//! Supported: Single-part and multipart RGB, RGBA, or Y scanline and level-zero tiled images,
 //!            with half/float channels and no compression, RLE, ZIPS, ZIP, or PIZ lossless compression.
-//! Not supported: Mipmap/ripmap levels, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
+//! Not supported: Lower mipmap/ripmap levels, deep, subsampled, UINT, PXR24/B44/DWA/HTJ2K data,
 //!                or layered channel names.
 //! Role: This file reconstructs high-dynamic-range channels into half/full-float Pixel images.
 //
@@ -12,6 +12,8 @@ using Core, Core.Errors, Core.Math
 const Magic = 20000630_u32
 const RleCompression   = 1_u8
 const ParallelZipBytes = 512_u64 * 1024
+const MipmapLevels     = 1_u8
+const RipmapLevels     = 2_u8
 
 #[Swag.Inline]
 func scanlinesPerChunk(compression: u8)->u64
@@ -34,6 +36,50 @@ struct TileDescription
 {
     width, height:  u32
     mode, rounding: u8
+}
+
+func levelTileCount(extent: u64, tileSize: u32)->u64 => (extent - 1) / tileSize + 1
+
+func nextLevelExtent(extent: u64, rounding: u8)->u64 => Math.max(1_u64, (extent + rounding) / 2)
+
+func axisTileCount(extent: u64, tileSize: u32, rounding: u8)->u64
+{
+    var current = extent
+    var count   = levelTileCount(current, tileSize)
+    while current > 1
+    {
+        current = nextLevelExtent(current, rounding)
+        count += levelTileCount(current, tileSize)
+    }
+
+    return count
+}
+
+impl TileDescription
+{
+    mtd const tableChunkCount(width, height: u64)->u64
+    {
+        if .mode == RipmapLevels
+        {
+            // Ripmaps store every pair of axis levels. Each axis sum fits in 32 bits for signed 32-bit data windows.
+            return axisTileCount(width, .width, .rounding) * axisTileCount(height, .height, .rounding)
+        }
+
+        var levelWidth  = width
+        var levelHeight = height
+        var count       = levelTileCount(width, .width) * levelTileCount(height, .height)
+        if .mode == MipmapLevels
+        {
+            while levelWidth > 1 or levelHeight > 1
+            {
+                levelWidth  = nextLevelExtent(levelWidth, .rounding)
+                levelHeight = nextLevelExtent(levelHeight, .rounding)
+                count += levelTileCount(levelWidth, .width) * levelTileCount(levelHeight, .height)
+            }
+        }
+
+        return count
+    }
 }
 
 internal struct Decoder { bytes: maybe [..] const u8; parts: Array!{Part}; multipart, tiledVersion: bool }
@@ -805,16 +851,17 @@ struct ScanlineScratch
 
 struct Part
 {
-    channels:       Array!{Channel}
-    compression:    u8
-    info:           ImageFrameInfo
-    yMin:           s32
-    rowBytes:       u64
-    chunkCount:     u64
-    tableOffset:    u64
-    tiled:          bool
-    tile:           TileDescription
-    tilesX, tilesY: u64
+    channels:        Array!{Channel}
+    compression:     u8
+    info:            ImageFrameInfo
+    yMin:            s32
+    rowBytes:        u64
+    chunkCount:      u64
+    tableChunkCount: u64
+    tableOffset:     u64
+    tiled:           bool
+    tile:            TileDescription
+    tilesX, tilesY:  u64
 }
 
 impl Part
@@ -900,9 +947,10 @@ impl Part
 
                 tileDescription.width    = readU32(payload.buffer)
                 tileDescription.height   = readU32(payload.buffer + 4)
-                tileDescription.mode     = payload[8] & 3
-                tileDescription.rounding = (payload[8] >> 2) & 1
-                if not tileDescription.width or not tileDescription.height or payload[8] & 0xF8
+                tileDescription.mode     = payload[8] & 0x0F
+                tileDescription.rounding = payload[8] >> 4
+                if not tileDescription.width or not tileDescription.height or
+                   tileDescription.mode > RipmapLevels or tileDescription.rounding > 1
                 {
                     fail InvalidFormatError{"OpenEXR tile description is invalid"}
                 }
@@ -941,11 +989,6 @@ impl Part
         if not result.tiled and hasTileDescription
         {
             fail InvalidFormatError{"OpenEXR scanline image has a tile description"}
-        }
-
-        if result.tiled and tileDescription.mode != 0
-        {
-            fail UnsupportedFormatError{"OpenEXR mipmap and ripmap levels are not supported"}
         }
 
         if result.compression > PizCompression
@@ -1022,23 +1065,20 @@ impl Part
         try options.checkImage(result.info.width, result.info.height, format)
         if result.tiled
         {
-            result.tile   = tileDescription
-            result.tilesX = (cast(u64, width) + tileDescription.width - 1) / tileDescription.width
-            result.tilesY = (cast(u64, height) + tileDescription.height - 1) / tileDescription.height
-            if result.tilesX and result.tilesY > Swag.U64.Max / result.tilesX
-            {
-                fail InvalidFormatError{"OpenEXR tile grid is too large"}
-            }
-
-            result.chunkCount = result.tilesX * result.tilesY
+            result.tile            = tileDescription
+            result.tilesX          = levelTileCount(cast(u64, width), tileDescription.width)
+            result.tilesY          = levelTileCount(cast(u64, height), tileDescription.height)
+            result.chunkCount      = result.tilesX * result.tilesY
+            result.tableChunkCount = tileDescription.tableChunkCount(cast(u64, width), cast(u64, height))
         }
         else
         {
             let linesPerChunk = scanlinesPerChunk(result.compression)
-            result.chunkCount = (cast(u64, height) + linesPerChunk - 1) / linesPerChunk
+            result.chunkCount      = (cast(u64, height) + linesPerChunk - 1) / linesPerChunk
+            result.tableChunkCount = result.chunkCount
         }
 
-        if hasChunkCount and declaredChunks != result.chunkCount
+        if hasChunkCount and declaredChunks != result.tableChunkCount
         {
             fail InvalidFormatError{"OpenEXR chunk count disagrees with the image data"}
         }
@@ -1048,13 +1088,13 @@ impl Part
 
     mtd readChunkTable(fileSize, offset: u64)->u64 fail
     {
-        if offset > fileSize or .chunkCount > (fileSize - offset) / 8
+        if offset > fileSize or .tableChunkCount > (fileSize - offset) / 8
         {
             fail InvalidFormatError{"OpenEXR chunk offset table is truncated"}
         }
 
         .tableOffset = offset
-        return offset + .chunkCount * 8
+        return offset + .tableChunkCount * 8
     }
 
     #[Swag.Inline]
@@ -1134,7 +1174,8 @@ impl Part
     {
         var chunkOffset = readU64(buffer.buffer + .tableOffset + chunkIndex * 8)
         let headerSize  = multipart ? 24_u64 : 20_u64
-        if chunkOffset > buffer.count or headerSize > buffer.count - chunkOffset
+        if chunkOffset < .tableOffset + .tableChunkCount * 8 or
+           chunkOffset > buffer.count or headerSize > buffer.count - chunkOffset
         {
             fail InvalidFormatError{"OpenEXR tile chunk offset points outside the file"}
         }
@@ -1162,7 +1203,7 @@ impl Part
 
         if levelX or levelY
         {
-            fail UnsupportedFormatError{"OpenEXR non-base tile levels are not supported"}
+            fail InvalidFormatError{"OpenEXR base tile offset points to another level"}
         }
 
         if packedSize > buffer.count - chunkOffset
@@ -1570,6 +1611,7 @@ impl Part
         {
             var seenTiles: Array!{bool}
             var scratch:   ScanlineScratch = {}
+            // Level (0, 0) occupies the first slots in both mipmap and ripmap offset tables.
             for chunkIndex in .chunkCount
             {
                 let chunk = try .readTileChunk(buffer, chunkIndex, index, multipart, ref seenTiles, options.maxDecodedBytes)

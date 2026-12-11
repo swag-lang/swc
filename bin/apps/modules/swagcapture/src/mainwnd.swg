@@ -985,7 +985,7 @@ impl MainWnd
                     editor.linkedUpToDate = true
                     editor.changed        = true
                     .saveCapture(editor)
-                    .recentWnd.updateRecent()
+                    .updateRecent()
                 }
             }
 
@@ -1094,7 +1094,7 @@ impl MainWnd
             editor.linkedUpToDate = true
             editor.changed        = true
             .saveCapture(editor)
-            .recentWnd.updateRecent()
+            .updateRecent()
         }
 
         if job.snapshot.privateMode

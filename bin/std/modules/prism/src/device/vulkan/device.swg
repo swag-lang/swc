@@ -1,0 +1,636 @@
+#global public
+
+using Core, Vulkan
+
+// Vertex buffer slots a command list may bind.
+internal const MaxVertexSlots = 8_u32
+
+// Largest push constant block, the minimum every Vulkan device offers.
+internal const MaxPushConstantBytes = 128_u32
+
+// Largest bindless table, whatever the driver allows: the descriptor pool holds every entry.
+internal const MaxTableEntries = 16384_u32
+
+// Name of the Khronos validation layer.
+private const ValidationLayerName = "VK_LAYER_KHRONOS_validation"
+
+// Options of [[Prism.VulkanDevice.open]].
+struct VulkanDeviceOptions
+{
+    public
+    {
+        validation:      bool                // Whether to run under the Khronos validation layer, which must be installed.
+        cacheDirectory:  string = ""         // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
+        shaderDirectory: string = ""         // Precompiled shaders; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
+        shaderSources:   string = ""         // Where to write the source of every shader the device compiles, for `tools/shaders.py`; empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else nowhere.
+        compileShaders:  bool = true         // Whether a shader missing from the precompiled set compiles with shaderc, when the library is installed.
+    }
+}
+
+// Counters a [[Prism.VulkanDevice]] keeps for tests and diagnostics.
+struct VulkanDeviceStats
+{
+    public
+    {
+        validationMessages: u32     // Warnings and errors the validation layer reported.
+        variantMisses:      u32     // Pipelines specialized at their first draw for formats they did not state.
+        stateMismatches:    u32     // Explicit barriers whose `before` state differs from the device's record.
+        allocatedBytes:     u64     // Bytes of device memory allocated from the driver.
+        usedBytes:          u64     // Bytes of that memory given to resources.
+    }
+}
+
+// The Vulkan 1.3 implementation of [[Prism.IDevice]], the one backend of Prism.
+//
+// [[Prism.VulkanDevice.open]] picks the first Vulkan 1.3 device with dynamic rendering,
+// synchronization2, timeline semaphores, descriptor indexing and depth clip control, and fails
+// without one. The device has no thread affinity, but it is used from one thread at a time.
+//
+// Shaders arrive as GLSL 4.50 written against the Prism prelude. The device looks their SPIR-V up
+// in the shader cache, which holds the precompiled shaders of Prism, and compiles a missing one
+// with shaderc when the library is installed; it then gives the uniform blocks and samplers of
+// [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
+// of Prism produce it, and row zero of a target is its bottom row, at clip y -1.
+//
+// Memory comes from a sub-allocator of 64 MiB blocks. Each submission records every list into
+// one command buffer and signals the timeline semaphore of its queue; tickets are timeline
+// values. Explicit lists translate their barriers to synchronization2 barriers and nothing
+// else; tracked lists get the barriers the device derives from its record of resource states,
+// and leave every resource they touched in its resting state.
+struct VulkanDevice
+{
+    loader:          Loader
+    instance:        VkInstance
+    vki:             InstanceTable
+    messenger:       VkDebugUtilsMessengerEXT
+    physical:        VkPhysicalDevice
+    device:          VkDevice
+    vkd:             DeviceTable
+    limits:          VkPhysicalDeviceLimits
+    memory:          VulkanMemory
+    queues:          Array!{VulkanQueue}        // Distinct queues; the first is the graphics queue.
+    kindQueue:       [3] u32                    // Queue index of each queue kind.
+    caps:            DeviceFeatures
+    name:            String
+    counters:        VulkanDeviceStats
+    options:         VulkanDeviceOptions
+    cacheDirectory:  String
+    sampleCounts:    u32                         // Sample counts both color and depth targets support, one bit each.
+    maxAnisotropy:   f32
+    timestampPeriod: f64
+    deviceAddress:   bool
+
+    buffers:         Array!{VulkanBuffer}
+    textures:        Array!{VulkanTexture}
+    targets:         Array!{VulkanTarget}
+    pipelines:       Array!{VulkanPipeline}
+    samplers:        Array!{VkSampler}
+    queryPools:      Array!{VulkanQueryPool}
+
+    compiler:        Shader.Compiler
+    hasCompiler:     bool                        // Whether shaderc loaded.
+    shaderCache:     Shader.Cache
+    shaderSources:   String                      // Directory receiving compiled sources, or empty.
+    pipelineCache:   VkPipelineCache
+
+    // The bindless tables: one descriptor set bound by every command buffer.
+    bindless:        PipelineLayout              // Layout of set zero and the push constants, from the prelude.
+    bindlessPool:    VkDescriptorPool
+    bindlessSet:     VkDescriptorSet
+    tableSize:       u32
+    tableNext:       [3] u32                     // First never used index of each table.
+    tableFree:       [3] Array!{u32}             // Released indices of each table.
+    tableKinds:      Array!{u8}                  // Texture entries naming a cube, by index.
+    pushStages:      VkShaderStageFlags          // Stages of the push constant range of every layout.
+
+    // Resources behind the null entries and the default bindings of legacy draws.
+    null2D:          VulkanImage
+    nullCube:        VulkanImage
+    nullBuffer:      VkBuffer
+    nullAllocation:  VulkanAllocation
+    nullRange:       u64                         // Bytes of the null buffer a uniform block reads.
+    repeatSampler:   VkSampler                   // Default sampling of a 2D texture.
+    clampSampler:    VkSampler                   // Default sampling of a cube or a target.
+
+    // Work recorded outside lists, such as initial uploads, submitted before the next submission.
+    uploads:         VkCommandBuffer
+    chunks:          Array!{VulkanChunk}
+    descriptorPools: Array!{VulkanDescriptorPool}
+    garbage:         Array!{VulkanGarbage}
+    readback:        VulkanChunk                 // Host buffer of readTarget and readTexture.
+}
+
+impl VulkanDevice
+{
+    // Creates a Vulkan device.
+    //
+    // Fails when the system has no Vulkan loader, no device with the features Prism needs, or,
+    // with `validation`, no validation layer. Without shaderc, the device runs from the
+    // precompiled shaders alone, and creating a pipeline whose shaders are not in the set fails.
+    func open(options: VulkanDeviceOptions = {})->*VulkanDevice fail
+    {
+        // Tables of entry points start unresolved: the device starts as zeroed memory, which is
+        // the default of every other field.
+        let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
+        Memory.clear(result, #sizeof(VulkanDevice))
+        defer #fail VulkanDevice.close(result)
+        result.options = options
+        result.cacheDirectory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
+        if options.compileShaders
+        {
+            catch result.loadCompiler()
+        }
+        try result.createInstance()
+        try result.pickPhysicalDevice()
+        try result.createDevice()
+        try result.createCaches()
+        try result.createTables()
+        try result.createDefaults()
+        result.describe()
+        return result
+    }
+
+    // Waits for the device, then releases every resource, the device and the instance.
+    func close(device: *VulkanDevice)
+    {
+        Memory.delete(device)
+    }
+
+    // Returns the counters of the device.
+    mtd stats()->VulkanDeviceStats
+    {
+        var result = .counters
+        result.allocatedBytes = .memory.allocatedBytes
+        result.usedBytes      = .memory.usedBytes
+        return result
+    }
+
+    mtd opDrop()
+    {
+        if .device != cast(VkDevice, 0)
+        {
+            discard .vkd.vkDeviceWaitIdle(.device)
+            .destroyEverything()
+            .vkd.vkDestroyDevice(.device, null)
+        }
+
+        if .messenger != cast(VkDebugUtilsMessengerEXT, 0)
+        {
+            .vki.vkDestroyDebugUtilsMessengerEXT!(.instance, .messenger, null)
+        }
+
+        if .instance != cast(VkInstance, 0)
+        {
+            .vki.vkDestroyInstance(.instance, null)
+        }
+    }
+}
+
+#[Swag.CallingConvention(.C)]
+private func onValidationMessage(severity: VkDebugUtilsMessageSeverityFlagBitsEXT,
+                                 _: VkDebugUtilsMessageTypeFlagsEXT,
+                                 data: maybe *const VkDebugUtilsMessengerCallbackDataEXT,
+                                 user: maybe *void)->VkBool32
+{
+    if severity & (.VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT)
+    {
+        let device = cast(*VulkanDevice, unwrap user)
+        discard Swag.atomicAdd(ref device.counters.validationMessages, 1)
+        let message = data ? data.pMessage : null
+        Console.printf("vulkan validation: %\n", message ? cast(string, cast(const cstring, message)) : "")
+    }
+
+    return VK_FALSE
+}
+
+internal impl VulkanDevice
+{
+    // Creates the instance, under the validation layer and its messenger when asked.
+    mtd createInstance() fail
+    {
+        .loader = try Loader.load()
+        if .loader.instanceVersion() < VK_API_VERSION_1_3
+        {
+            fail Swag.SystemError{"the Vulkan loader is older than 1.3"}
+        }
+
+        let globalTable = .loader.globalTable
+        if .options.validation
+        {
+            let layers = try enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
+            var found = false
+            for layer in layers where toString(layer.layerName) == ValidationLayerName
+            {
+                found = true
+            }
+
+            if not found
+            {
+                fail Swag.SystemError{"the Khronos validation layer is not installed"}
+            }
+        }
+
+        with var messengerInfo: VkDebugUtilsMessengerCreateInfoEXT
+        {
+            .messageSeverity = .VK_DEBUG_UTILS_MESSAGE_SEVERITY_WARNING_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT
+            .messageType     = .VK_DEBUG_UTILS_MESSAGE_TYPE_GENERAL_BIT_EXT | .VK_DEBUG_UTILS_MESSAGE_TYPE_VALIDATION_BIT_EXT
+            .pfnUserCallback = ref onValidationMessage
+            .pUserData       = me
+        }
+
+        with var application: VkApplicationInfo
+        {
+            .pApplicationName = "swag prism".buffer
+            .pEngineName      = "prism".buffer
+            .apiVersion       = VK_API_VERSION_1_3
+        }
+
+        let layerNames: [1] maybe [*] const u8     = [ValidationLayerName.buffer]
+        let extensionNames: [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
+        with var info: VkInstanceCreateInfo
+        {
+            .pApplicationInfo = ref application
+        }
+
+        if .options.validation
+        {
+            info.pNext                   = ref messengerInfo
+            info.enabledLayerCount       = 1
+            info.ppEnabledLayerNames     = layerNames.buffer
+            info.enabledExtensionCount   = 1
+            info.ppEnabledExtensionNames = extensionNames.buffer
+        }
+
+        try check(globalTable.vkCreateInstance(ref info, null, ref .instance), "vkCreateInstance")
+        .vki = try .loader.loadInstance(.instance)
+        if .options.validation
+        {
+            try check(.vki.vkCreateDebugUtilsMessengerEXT!(.instance, ref messengerInfo, null, ref .messenger), "vkCreateDebugUtilsMessengerEXT")
+        }
+    }
+
+    // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
+    mtd pickPhysicalDevice() fail
+    {
+        let vki      = ref .vki
+        let instance = .instance
+        let devices  = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
+        var best: VkPhysicalDevice
+        var bestDiscrete = false
+        for physical in devices where .isSuitable(physical)
+        {
+            var properties: VkPhysicalDeviceProperties
+            vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+            let discrete = properties.deviceType == .VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU
+            if best == cast(VkPhysicalDevice, 0) or (discrete and not bestDiscrete)
+            {
+                best         = physical
+                bestDiscrete = discrete
+            }
+        }
+
+        if best == cast(VkPhysicalDevice, 0)
+        {
+            fail Swag.SystemError{"no Vulkan 1.3 device offers dynamic rendering, timeline semaphores, descriptor indexing and depth clip control"}
+        }
+
+        .physical = best
+    }
+
+    // Returns whether `physical` has every feature and extension Prism needs.
+    mtd isSuitable(physical: VkPhysicalDevice)->bool
+    {
+        var properties: VkPhysicalDeviceProperties
+        .vki.vkGetPhysicalDeviceProperties(physical, ref properties)
+        if properties.apiVersion < VK_API_VERSION_1_3
+        {
+            return false
+        }
+
+        var clipControl: VkPhysicalDeviceDepthClipControlFeaturesEXT
+        var features13 = VkPhysicalDeviceVulkan13Features{pNext: ref clipControl}
+        var features12 = VkPhysicalDeviceVulkan12Features{pNext: ref features13}
+        var features   = VkPhysicalDeviceFeatures2{pNext: ref features12}
+        .vki.vkGetPhysicalDeviceFeatures2(physical, ref features)
+        if not features13.dynamicRendering or not features13.synchronization2 or not features12.timelineSemaphore or not clipControl.depthClipControl
+        {
+            return false
+        }
+
+        if not features12.runtimeDescriptorArray or not features12.descriptorBindingPartiallyBound or not features12.descriptorBindingVariableDescriptorCount or
+           not features12.descriptorBindingSampledImageUpdateAfterBind or not features12.descriptorBindingStorageBufferUpdateAfterBind or
+           not features12.descriptorBindingUpdateUnusedWhilePending or not features12.shaderSampledImageArrayNonUniformIndexing or
+           not features12.hostQueryReset
+        {
+            return false
+        }
+
+        var familyCount: u32
+        .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, null)
+        var families: Array!{VkQueueFamilyProperties}
+        families.resize(familyCount)
+        .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, families.buffer)
+        let wanted = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
+        var graphics = false
+        for family in families where (family.queueFlags & wanted) == wanted
+        {
+            graphics = true
+        }
+
+        return graphics
+    }
+
+    // Creates the device with one queue of each distinct family Prism uses.
+    mtd createDevice() fail
+    {
+        var properties: VkPhysicalDeviceProperties
+        .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
+        .limits          = properties.limits
+        .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
+        .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+
+        var familyCount: u32
+        .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
+        var families: Array!{VkQueueFamilyProperties}
+        families.resize(familyCount)
+        .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, families.buffer)
+
+        // A graphics family, then a compute family without graphics and a transfer-only family.
+        let graphicsBits = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
+        var graphics, compute, transfer = Swag.U32.Max
+        for family, index in families
+        {
+            let flags = family.queueFlags
+            if graphics == Swag.U32.Max and (flags & graphicsBits) == graphicsBits
+            {
+                graphics = cast(u32, index)
+            }
+            else if compute == Swag.U32.Max and (flags & .VK_QUEUE_COMPUTE_BIT) and not (flags & .VK_QUEUE_GRAPHICS_BIT)
+            {
+                compute = cast(u32, index)
+            }
+            else if transfer == Swag.U32.Max and (flags & .VK_QUEUE_TRANSFER_BIT) and not (flags & (.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT))
+            {
+                transfer = cast(u32, index)
+            }
+        }
+
+        var priority = 1.0_f32
+        var queueInfos: [3] VkDeviceQueueCreateInfo
+        var queueCount = 0_u32
+        for family in [graphics, compute, transfer] where family != Swag.U32.Max
+        {
+            queueInfos[queueCount] = {queueFamilyIndex: family, queueCount: 1, pQueuePriorities: ref priority}
+            queueCount += 1
+        }
+
+        var supported: VkPhysicalDeviceFeatures
+        .vki.vkGetPhysicalDeviceFeatures(.physical, ref supported)
+        var probe12 = VkPhysicalDeviceVulkan12Features{}
+        var probe   = VkPhysicalDeviceFeatures2{pNext: ref probe12}
+        .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
+        .deviceAddress = probe12.bufferDeviceAddress != 0
+
+        var clipControl = VkPhysicalDeviceDepthClipControlFeaturesEXT{depthClipControl: VK_TRUE}
+        with var features13: VkPhysicalDeviceVulkan13Features
+        {
+            .pNext            = ref clipControl
+            .dynamicRendering = VK_TRUE
+            .synchronization2 = VK_TRUE
+        }
+
+        with var features12: VkPhysicalDeviceVulkan12Features
+        {
+            .pNext                                         = ref features13
+            .timelineSemaphore                             = VK_TRUE
+            .hostQueryReset                                = VK_TRUE
+            .descriptorIndexing                            = probe12.descriptorIndexing
+            .runtimeDescriptorArray                        = VK_TRUE
+            .descriptorBindingPartiallyBound               = VK_TRUE
+            .descriptorBindingVariableDescriptorCount      = VK_TRUE
+            .descriptorBindingSampledImageUpdateAfterBind  = VK_TRUE
+            .descriptorBindingStorageBufferUpdateAfterBind = VK_TRUE
+            .descriptorBindingUpdateUnusedWhilePending     = VK_TRUE
+            .shaderSampledImageArrayNonUniformIndexing     = VK_TRUE
+            .shaderStorageBufferArrayNonUniformIndexing    = probe12.shaderStorageBufferArrayNonUniformIndexing
+            .bufferDeviceAddress                           = probe12.bufferDeviceAddress
+        }
+
+        var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
+        features.features.samplerAnisotropy         = supported.samplerAnisotropy
+        features.features.multiDrawIndirect         = supported.multiDrawIndirect
+        features.features.fragmentStoresAndAtomics  = supported.fragmentStoresAndAtomics
+        features.features.vertexPipelineStoresAndAtomics = supported.vertexPipelineStoresAndAtomics
+        .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
+
+        let extensions: [1] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer]
+        with var info: VkDeviceCreateInfo
+        {
+            .pNext                   = ref features
+            .queueCreateInfoCount    = queueCount
+            .pQueueCreateInfos       = queueInfos.buffer
+            .enabledExtensionCount   = 1
+            .ppEnabledExtensionNames = extensions.buffer
+        }
+
+        try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
+        .vkd = try .loader.loadDevice(.instance, .device)
+
+        var memoryProperties: VkPhysicalDeviceMemoryProperties
+        .vki.vkGetPhysicalDeviceMemoryProperties(.physical, ref memoryProperties)
+        .memory = VulkanMemory{vkd: ref .vkd, device: .device, properties: memoryProperties, atomSize: properties.limits.nonCoherentAtomSize, deviceAddress: .deviceAddress}
+
+        // Queues, each with its timeline and its command pool.
+        for index in queueCount
+        {
+            .queues.add(VulkanQueue{family: queueInfos[index].queueFamilyIndex})
+            let queue = .queues.backPtr()
+            queue.graphics       = index == 0
+            queue.timestampValid = families[queue.family].timestampValidBits != 0
+            .vkd.vkGetDeviceQueue(.device, queue.family, 0, ref queue.queue)
+
+            var timelineInfo = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+            var semaphoreInfo = VkSemaphoreCreateInfo{pNext: ref timelineInfo}
+            try check(.vkd.vkCreateSemaphore(.device, ref semaphoreInfo, null, ref queue.timeline), "vkCreateSemaphore")
+            var poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, queueFamilyIndex: queue.family}
+            try check(.vkd.vkCreateCommandPool(.device, ref poolInfo, null, ref queue.pool), "vkCreateCommandPool")
+        }
+
+        .kindQueue[0] = 0
+        .kindQueue[1] = compute != Swag.U32.Max ? 1 : 0
+        .kindQueue[2] = transfer != Swag.U32.Max ? (compute != Swag.U32.Max ? 2 : 1) : 0
+
+        // Counts need not be contiguous: lavapipe offers 1 and 4, not 2.
+        .sampleCounts = cast(u32, properties.limits.framebufferColorSampleCounts & properties.limits.framebufferDepthSampleCounts) | 1
+    }
+
+    // Opens the shader cache and loads the pipeline cache saved by an earlier run.
+    mtd loadCompiler() fail
+    {
+        .compiler    = try Shader.Compiler.load()
+        .hasCompiler = true
+    }
+
+    // Opens the shader cache over the precompiled set, and the pipeline cache.
+    mtd createCaches() fail
+    {
+        catch Directory.create(.cacheDirectory, true)
+        var precompiled = String.from(.options.shaderDirectory)
+        if precompiled.isEmpty()
+        {
+            precompiled = Env.variable("SWAG_PRISM_SHADERS")
+        }
+
+        if precompiled.isEmpty()
+        {
+            let executable = Env.executablePath()
+            if let directory = Path.directoryName(executable)
+            {
+                precompiled = Path.combine(directory, "prism-shaders")
+            }
+        }
+
+        .shaderSources = String.from(.options.shaderSources)
+        if .shaderSources.isEmpty()
+        {
+            .shaderSources = Env.variable("SWAG_PRISM_SHADER_SOURCES")
+        }
+
+        if .shaderSources.count
+        {
+            try Directory.create(.shaderSources, true)
+        }
+
+        .shaderCache = try Shader.Cache.open(.cacheDirectory, precompiled)
+
+        var data: Array!{u8}
+        let path = .pipelineCachePath()
+        if File.exists(path)
+        {
+            data = catch File.readAllBytes(path) orelse Array!{u8}{}
+        }
+
+        var info = VkPipelineCacheCreateInfo{initialDataSize: data.count, pInitialData: data.buffer}
+        try check(.vkd.vkCreatePipelineCache(.device, ref info, null, ref .pipelineCache), "vkCreatePipelineCache")
+    }
+
+    // Returns the file of the pipeline cache, named after the device.
+    mtd pipelineCachePath()->String
+    {
+        var properties: VkPhysicalDeviceProperties
+        .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
+        let fileName = Format.toString("vulkan-%-%-%.cache", properties.vendorID, properties.deviceID, properties.driverVersion)
+        return Path.combine(.cacheDirectory, fileName)
+    }
+
+    // Saves the pipeline cache, ignoring failures: the cache only saves time.
+    mtd savePipelineCache()
+    {
+        var size: u64
+        if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, null) != .VK_SUCCESS or not size
+        {
+            return
+        }
+
+        var data: Array!{u8}
+        data.resize(size)
+        if .vkd.vkGetPipelineCacheData(.device, .pipelineCache, ref size, data.buffer) != .VK_SUCCESS
+        {
+            return
+        }
+
+        data.resize(size)
+        discard catch File.writeAllBytes(.pipelineCachePath(), data.toSlice())
+    }
+
+    // Fills the features the device reports.
+    mtd describe()
+    {
+        with ref .caps
+        {
+            .name                 = me.name
+            .compute              = true
+            .storageBuffers       = true
+            .indirect             = true
+            .timestamps           = me.queues[0].timestampValid and me.limits.timestampComputeAndGraphics
+            .deviceAddress        = me.deviceAddress
+            .asyncCompute         = me.kindQueue[1] != 0
+            .transferQueue        = me.kindQueue[2] != 0
+            .maxPushConstantBytes = MaxPushConstantBytes
+            .maxBindlessTextures  = me.tableSize
+            .maxBindlessSamplers  = me.tableSize
+            .maxBindlessBuffers   = me.tableSize
+        }
+    }
+
+    // Destroys every resource the device still owns, after the device went idle.
+    mtd destroyEverything()
+    {
+        let device: IDevice = me
+        for index in .buffers.count
+        {
+            device.destroyBuffer({cast(u32, index + 1)})
+        }
+
+        for index in .textures.count
+        {
+            device.destroyTexture({cast(u32, index + 1)})
+        }
+
+        for index in .targets.count
+        {
+            device.destroyTarget({cast(u32, index + 1)})
+        }
+
+        for index in .pipelines.count
+        {
+            device.destroyPipeline({cast(u32, index + 1)})
+        }
+
+        for index in .samplers.count
+        {
+            device.destroySampler({cast(u32, index + 1)})
+        }
+
+        for index in .queryPools.count
+        {
+            device.destroyQueryPool({cast(u32, index + 1)})
+        }
+
+        .collect(true)
+        for chunk in .chunks
+        {
+            .vkd.vkDestroyBuffer(.device, chunk.buffer, null)
+            .memory.free(chunk.allocation)
+        }
+
+        .vkd.vkDestroyBuffer(.device, .readback.buffer, null)
+        .memory.free(.readback.allocation)
+        for pool in .descriptorPools
+        {
+            .vkd.vkDestroyDescriptorPool(.device, pool.pool, null)
+        }
+
+        .destroyImage(ref .null2D)
+        .destroyImage(ref .nullCube)
+        .vkd.vkDestroyBuffer(.device, .nullBuffer, null)
+        .memory.free(.nullAllocation)
+        .vkd.vkDestroySampler(.device, .repeatSampler, null)
+        .vkd.vkDestroySampler(.device, .clampSampler, null)
+        .vkd.vkDestroyDescriptorPool(.device, .bindlessPool, null)
+        .bindless.destroy(.vkd, .device)
+        if .pipelineCache != cast(VkPipelineCache, 0)
+        {
+            .savePipelineCache()
+            .vkd.vkDestroyPipelineCache(.device, .pipelineCache, null)
+        }
+
+        for queue in .queues
+        {
+            .vkd.vkDestroyCommandPool(.device, queue.pool, null)
+            .vkd.vkDestroySemaphore(.device, queue.timeline, null)
+        }
+
+        .memory.release()
+    }
+}

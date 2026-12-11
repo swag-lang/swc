@@ -214,7 +214,8 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
 // The overlay draws each block of shapes as one draw of its shape, an instance a shape: faces
 // first, then edges. A registered mesh joins the shape buffer, read as storage by the pass, and
-// the buffer it replaces is destroyed once no frame in flight reads it.
+// the buffer it replaces is destroyed once no frame in flight reads it. Culling is off, so the
+// upload holds the arguments.
 #test
 {
     var scene:     Scene
@@ -247,6 +248,8 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
         drawn.release(gpu)
         Memory.delete(overlay)
     }
+
+    overlay.setCulling(false)
 
     let quad:  [4] Vector3 = [{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}]
     let faces: [6] u32     = [0, 1, 2, 0, 2, 3]
@@ -314,9 +317,24 @@ func instanceOf(block: *const DebugDraw.Block, index: u32)->DebugDraw.Instance
 
     Swag.require(wired == 300)
 
-    // The pass reads the shape buffer, whose descriptors the draws name.
+    // The pass reads the shape buffer, whose descriptors the draws of shapes name in their push
+    // constants. Their pipelines exist once a frame drew, and declaring where they read the
+    // indices makes the next frame record every index its draws use.
     let shapes = overlay.library.buffer
     Swag.require(device.owns(shapes.id, .Buffer) and device.stateOf(shapes.id) == .AnyRead)
+    let shapeSlots: [2] RecordedSlot = [{kind: .Buffer, offset: cast(u32, #offsetof(DebugDraw.DrawPush.edges))},
+                                        {kind: .Buffer, offset: cast(u32, #offsetof(DebugDraw.DrawPush.vertices))}]
+    for kind in [cast(u32, DebugDraw.RecordKind.Wire), cast(u32, DebugDraw.RecordKind.Solid)]
+    {
+        for depth in 3
+        {
+            device.declareSlots(overlay.drawer.pipelines[kind * 3 + depth], shapeSlots)
+        }
+    }
+
+    device.descriptorUses.clear()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    Swag.require(overlay.library.buffer.id == shapes.id)
     var named = 0_u32
     for use in device.descriptorUses where use.kind == .Buffer
     {

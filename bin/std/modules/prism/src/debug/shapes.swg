@@ -263,11 +263,24 @@ private impl Writer
     mtd addShape(kind: RecordKind, style: Style, shape: u32, instance: Instance)
     {
         let block = .room(kind, style, shape, 2)
-        if block
+        if not block
         {
-            Memory.copy(ref block.records[block.used], ref instance, #sizeof(Instance))
-            block.used += 2
+            return
         }
+
+        Memory.copy(ref block.records[block.used], ref instance, #sizeof(Instance))
+        block.used += 2
+
+        // The shape lies within its radius times the norm of its transform from its origin.
+        var norm: f32 = 0
+        for row in instance.rows
+        {
+            norm += row.x * row.x + row.y * row.y + row.z * row.z
+        }
+
+        enclose(block, {instance.rows[0].w, instance.rows[1].w, instance.rows[2].w})
+        block.reach  = Math.max(block.reach, Math.sqrt(norm))
+        block.pixels = Math.max(block.pixels, instance.width * 0.5 + 1)
     }
 
     // Adds the closed curve `center + cos(t) * u + sin(t) * v`, with `segments` lines.

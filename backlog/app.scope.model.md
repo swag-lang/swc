@@ -16,14 +16,14 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
   display density, frames the scene with an orbit camera that turns on a left drag and dollies on
   the wheel, and reports node, mesh and triangle counts in localized strings.
-  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.opengl`) checks the
+  `tests/cases/functional/viewers/model/viewer.swg` (tag `integration.renderer.vulkan`) checks the
   counts and rendered pixels of `tests/datas/viewer.glb`, and the located failure of a malformed
   file, on Linux only.
-- Next: run that test and the Scope smoke on Windows, where the render context comes from a hidden
-  WGL window (std.prism.003), and fix what differs.
+- Next: run that test and the Scope smoke on Windows, with the Vulkan loader of the system, and fix
+  what differs.
 - Done when: the viewer test passes on Windows and Linux, and a glTF file opened from the Explorer
   on Windows shows its scene.
-- Related: std.prism.003, std.prism.004, std.prism.006
+- Related: std.prism.004, std.prism.006, std.prism.030
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
@@ -49,9 +49,23 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 ### app.scope.model.004 — Show inspection display modes
 
 - Evidence: shading alone hides broken normals, UV seams, and stray geometry.
-- Next: add wireframe over shading, unlit base color, normals as colors and as line glyphs, a UV
-  checker, bounding boxes, and a ground grid with axes, rendered by `prism` and drawn with the
-  palette roles of the active theme.
+- Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
+  vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
+  and the debug drawing statistics are drawn through `Prism.DebugDraw` (std.prism.027): the first
+  three as retained batches written when the scene shows (`viewers/model/debugviews.swg`), the
+  statistics by an emitter, in debug text at the bottom left. All the options of the viewer share
+  one model: the options sheet groups Light (environment background, exposure, environment
+  rotation), Inspection (grid with its cell and major cell, bounds, normals, wireframe, debug
+  statistics, frame rate) and Animation; every on-off option is a `ViewSwitch` with a toggle and
+  a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
+  exposure and the environment rotation are lens commands each way, and the settings persist
+  with the main window. The view renders continuously, asking for the next frame as soon as one
+  comes back, and the frame rate (frames per second and milliseconds a frame, measured on the
+  render thread) joins the statistics in the debug text. The drawings and the text are not
+  checked on a GPU yet: the Vulkan tests of the viewer need a Vulkan driver.
+- Next: draw the views with the palette roles of the active theme instead of fixed colors, make
+  the normals and wireframe follow a playing animation, build the batches on the import worker
+  for very large scenes, and add unlit base color, normals as colors and a UV checker.
 - Done when: each mode is a lens command, modes combine where it makes sense, and goldens cover
   them with one theme per scenario.
 - Related: app.scope.model.001, std.prism.008

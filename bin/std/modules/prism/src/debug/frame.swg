@@ -77,8 +77,24 @@ struct Stats
         wires:   u64     // Shapes drawn as wire.
         solids:  u64     // Shapes drawn as solid.
         blocks:  u32     // Blocks the records used.
+        batches: u32     // Retained batches drawn, counted in the records above.
         dropped: u64     // Records dropped past the budget.
         bytes:   u64     // Bytes uploaded for the GPU.
+    }
+}
+
+internal impl Stats
+{
+    // Adds the records of `other`, without its bytes.
+    mtd add(other: Stats)
+    {
+        .lines  += other.lines
+        .points += other.points
+        .rects  += other.rects
+        .glyphs += other.glyphs
+        .wires  += other.wires
+        .solids += other.solids
+        .blocks += other.blocks
     }
 }
 
@@ -123,6 +139,10 @@ struct Block
     style:   Style
     shape:   u32     // Shape of the instances of a wire or solid block.
     used:    u32
+    low:     Vector3     // Corner of the box around the anchors of the records, or the origins of the shapes.
+    high:    Vector3
+    reach:   f32     // Largest scale of the shapes, which their own radius multiplies.
+    pixels:  f32     // Farthest the records reach from their anchors, in pixels.
     records: [BlockRecords] Record
 }
 
@@ -244,10 +264,14 @@ internal impl Frame
             .blocks[index] = block
         }
 
-        block.kind  = kind
-        block.style = style
-        block.shape = shape
-        block.used  = 0
+        block.kind   = kind
+        block.style  = style
+        block.shape  = shape
+        block.used   = 0
+        block.low    = {Swag.F32.Max, Swag.F32.Max, Swag.F32.Max}
+        block.high   = {-Swag.F32.Max, -Swag.F32.Max, -Swag.F32.Max}
+        block.reach  = 0
+        block.pixels = 0
         return block
     }
 
@@ -342,11 +366,41 @@ internal impl Writer
     mtd add(kind: RecordKind, style: Style, record: Record)
     {
         let block = .room(kind, style, 0, 1)
-        if block
+        if not block
         {
-            block.records[block.used] = record
-            block.used += 1
+            return
         }
+
+        block.records[block.used] = record
+        block.used += 1
+
+        // The box the culling tests: anchors, and how far from them the records draw on screen.
+        enclose(block, record.a)
+        switch kind
+        {
+        case .Line:
+            enclose(block, record.b)
+            block.pixels = Math.max(block.pixels, record.width * 0.5 + 1)
+
+        case .Point:
+            block.pixels = Math.max(block.pixels, record.width * 0.5 + 1)
+
+        case .Rect:
+            block.pixels = Math.max(block.pixels, Math.abs(record.b.x) + Math.abs(record.b.y) + record.b.z + record.width)
+
+        case .Glyph:
+            block.pixels = Math.max(block.pixels, Math.abs(record.b.x) + Math.abs(record.b.y) + 2 * record.width)
+
+        default:
+            break
+        }
+    }
+
+    // Grows the box of `block` to hold `point`.
+    func enclose(block: *Block, point: Vector3)
+    {
+        block.low  = {Math.min(block.low.x, point.x), Math.min(block.low.y, point.y), Math.min(block.low.z, point.z)}
+        block.high = {Math.max(block.high.x, point.x), Math.max(block.high.y, point.y), Math.max(block.high.z, point.z)}
     }
 
     // Returns an open block of `kind`, `style` and `shape` with room for `count` records,

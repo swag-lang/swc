@@ -1,0 +1,71 @@
+// Renders every glTF scene under a directory through the Vulkan device, writing the source of
+// each shader the device compiles, the input of the precompiled set Prism ships.
+// Run with:
+//   bin/swc run -f bin/std/modules/prism/tools/collect-shaders.swgs -bc release --run-arg SCENES --run-arg SOURCES
+//   python3 tools/shaders.py compile --dialect implicit --output prism-shaders SOURCES/*
+// Scenes render at one and four samples, under the validation layer.
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core
+
+#main
+{
+    let arguments = Env.arguments()
+    if arguments.count < 3
+    {
+        Console.print("usage: collect-shaders <scene directory> <source directory>\n")
+        return
+    }
+
+    let scenes  = arguments[arguments.count - 2]
+    let sources = arguments[arguments.count - 1]
+    let device  = expect Prism.VulkanDevice.open({validation: true, shaderSources: sources})
+    let gpu: Prism.IDevice = device
+    let count    = expect renderAll(gpu, scenes)
+    let messages = device.stats().validationMessages
+    Prism.VulkanDevice.close(device)
+    Console.printf("collect-shaders: % scenes, % validation messages\n", count, messages)
+}
+
+// Draws each scene of `scenes` once per sample count, and returns how many scenes it drew.
+func renderAll(gpu: Prism.IDevice, scenes: string)->u32 fail
+{
+    var renderer = try Prism.Renderer.create(gpu)
+    let target   = try gpu.createTarget({width: 64, height: 64})
+    defer gpu.destroyTarget(target)
+
+    var result = 0_u32
+    let files  = try Directory.enumerateFiles(scenes, recurse: true)
+    for file in files
+    {
+        let extension = Path.extension(file.fullName) orelse ""
+        if extension != ".glb" and extension != ".gltf"
+        {
+            continue
+        }
+
+        var scene = catch Prism.Scene.load(file.fullName) orelse Prism.Scene{}
+        if scene.nodes.isEmpty()
+        {
+            continue
+        }
+
+        var world: Prism.RenderWorld
+        try renderer.upload(ref scene)
+        world.extract(ref scene)
+        var camera: Prism.OrbitCamera
+        camera.fit(scene.bounds())
+
+        let samples: [2] u32 = [1, 4]
+        for count in samples
+        {
+            renderer.settings.samples = count
+            try renderer.render(ref world, camera, target, {0, 0, 0, 1})
+        }
+
+        result += 1
+    }
+
+    return result
+}

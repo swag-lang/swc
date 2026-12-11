@@ -24,21 +24,117 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// Display preferences of the 3D model viewer, persisted with the main window.
+// Display preferences of the 3D model viewer, persisted with the main window: how the scene is
+// lit, then the drawings that help inspect it, in the order the options sheet shows them.
 struct ViewerSettings
 {
-    #[Properties.Name("Grid")]
-    gridVisible: bool
-    #[Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
-    gridCellSize: f32
-    #[Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
-    gridMajorEvery: u32 = 10
-    #[Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
+    #[Properties.Category("Light"), Properties.Name("Environment Background"), Properties.Description("Shows the light around the scene instead of the theme color.")]
     environmentBackground: bool
-    #[Properties.Name("Exposure"), Properties.Description("Stops above or below the scene's own light."), Properties.MinMax(-6, 6)]
+    #[Properties.Category("Light"), Properties.Name("Exposure"), Properties.Description("Stops above or below the scene's own light."), Properties.MinMax(-6, 6)]
     exposureStops: f32
-    #[Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
+    #[Properties.Category("Light"), Properties.Name("Environment Rotation"), Properties.Description("Degrees, counter-clockwise seen from above."), Properties.MinMax(-180, 180)]
     environmentRotation: f32
+    #[Properties.Category("Inspection"), Properties.Name("Grid")]
+    gridVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Grid Cell Size"), Properties.Description("Zero follows the size of the scene.")]
+    gridCellSize: f32
+    #[Properties.Category("Inspection"), Properties.Name("Grid Cells per Major Cell"), Properties.MinMax(2, 100)]
+    gridMajorEvery: u32 = 10
+    #[Properties.Category("Inspection"), Properties.Name("Bounds"), Properties.Description("Draws the box of each placed mesh and of the whole scene.")]
+    boundsVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Normals"), Properties.Description("Draws a short line along the normal of the vertices.")]
+    normalsVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Wireframe"), Properties.Description("Draws the outline and the creases of each placed mesh.")]
+    wireframeVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Debug Statistics"), Properties.Description("Shows what the debug drawing holds in a corner of the view.")]
+    statisticsVisible: bool
+    #[Properties.Category("Inspection"), Properties.Name("Frame Rate"), Properties.Description("Shows the frames per second and the milliseconds a frame in a corner of the view.")]
+    frameRateVisible: bool
+}
+
+// A setting of the model viewer that is on or off: a toggle in the options and a command of the
+// lens, worded by what it shows.
+enum ViewSwitch: u8
+{
+    EnvironmentBackground
+    Grid
+    Bounds
+    Normals
+    Wireframe
+    Statistics
+    FrameRate
+}
+
+// Switches of the inspection drawings, in the order the options and the lens list them.
+const InspectionSwitches: [?] ViewSwitch = [.Grid, .Bounds, .Normals, .Wireframe, .Statistics, .FrameRate]
+
+impl ViewerSettings
+{
+    // Reports whether `option` is on.
+    mtd const isOn(option: ViewSwitch)->bool
+    {
+        switch option
+        {
+        case .EnvironmentBackground: return .environmentBackground
+        case .Grid:       return .gridVisible
+        case .Bounds:     return .boundsVisible
+        case .Normals:    return .normalsVisible
+        case .Wireframe:  return .wireframeVisible
+        case .Statistics: return .statisticsVisible
+        case .FrameRate:  return .frameRateVisible
+        }
+    }
+
+    // Turns `option` on or off.
+    mtd setOn(option: ViewSwitch, on: bool)
+    {
+        switch option
+        {
+        case .EnvironmentBackground: .environmentBackground = on
+        case .Grid:       .gridVisible = on
+        case .Bounds:     .boundsVisible = on
+        case .Normals:    .normalsVisible = on
+        case .Wireframe:  .wireframeVisible = on
+        case .Statistics: .statisticsVisible = on
+        case .FrameRate:  .frameRateVisible = on
+        }
+    }
+
+    // Brings values read from an older or edited profile back within what the options offer.
+    mtd sanitize()
+    {
+        .exposureStops       = Math.clamp(.exposureStops, -ExposureMax, ExposureMax)
+        .environmentRotation = Math.clamp(.environmentRotation, -180, 180)
+        .gridCellSize        = Math.max(.gridCellSize, 0)
+        .gridMajorEvery      = Math.clamp(.gridMajorEvery, 2, 100)
+    }
+}
+
+// How a switch is named in the options and in the lens, and what flips it.
+struct SwitchWording
+{
+    label:  string     // Name of the toggle in the options.
+    show:   string     // Command of the lens that turns it on.
+    hide:   string     // Command of the lens that turns it off.
+    icon:   ThemeIcons
+    key:    Input.Key     // Key that flips it, or `None`.
+    bindId: WndId
+}
+
+// Returns the wording of `option` in the current language.
+func switchWording(option: ViewSwitch)->SwitchWording
+{
+    let strings = texts()
+    switch option
+    {
+    case .EnvironmentBackground: return {strings.ui_EnvironmentBackground, strings.cmd_ShowEnvironmentBackground, strings.cmd_HideEnvironmentBackground, .Appearance, .None, "scope.model.environmentBackground"}
+    case .Grid:       return {strings.ui_Grid, strings.cmd_ShowGrid, strings.cmd_HideGrid, .Grid, .G, "scope.model.grid"}
+    case .Bounds:     return {strings.ui_Bounds, strings.cmd_ShowBounds, strings.cmd_HideBounds, .FitView, .B, "scope.model.bounds"}
+    case .Normals:    return {strings.ui_Normals, strings.cmd_ShowNormals, strings.cmd_HideNormals, .Whitespace, .N, "scope.model.normals"}
+    case .Wireframe:  return {strings.ui_Wireframe, strings.cmd_ShowWireframe, strings.cmd_HideWireframe, .Outline, .W, "scope.model.wireframe"}
+    case .Statistics: return {strings.ui_Statistics, strings.cmd_ShowStatistics, strings.cmd_HideStatistics, .Histogram, .None, "scope.model.statistics"}
+    case .FrameRate:  return {strings.ui_FrameRate, strings.cmd_ShowFrameRate, strings.cmd_HideFrameRate, .PlaybackSpeed, .None, "scope.model.frameRate"}
+    }
 }
 
 var g_ViewerSettings: ViewerSettings
@@ -85,8 +181,10 @@ private func nearestStep!{T}(values: [..] const T, value: T)->u32
 A 3D scene shown as its own picture, after `scope.model`.
 
 The file is imported in the background, then the scene is rendered by `Prism` on a thread of its
-own and the window only shows the frames that come back, at the density of the display. Dragging
-turns the camera around the scene and the wheel brings it closer.
+own and the window only shows the frames that come back, at the density of the display. Like a
+rendering engine, the window asks for the next frame as soon as one comes back, every frame
+interval, whether or not anything changed, so what moves by itself keeps moving and the frame
+rate reads true. Dragging turns the camera around the scene and the wheel brings it closer.
 */
 struct ModelView
 {
@@ -101,14 +199,17 @@ struct ModelView
     view:          maybe *Prism.View
     debug:         maybe *Prism.DebugDraw.Overlay     // Debug drawing the view borrows until it closes.
     grid:          maybe *Prism.DebugDraw.Grid        // Grid the debug drawing emits each frame.
+    views:         DebugViews     // Bounds, normals, wireframe and statistics over the scene.
     load:          Viewer.BackgroundLoad!{Prism.Scene}
     services:      Viewer.HostServices
     failure:       Viewer.FailureDiagnostic
     camera:        Prism.OrbitCamera
     texture:       Texture
-    poll:          maybe *Timer
+    poll:          maybe *Timer     // Ticks every frame interval: collects what came back and asks for the next frame.
     frameWidth:    u32
     frameHeight:   u32
+    framesShown:   u64             // Frames that came back and were shown.
+    inFlight:      bool            // Whether a frame was asked for and has not come back yet.
     stale:         bool = true     // Whether the camera or the size changed since the last request.
     dragging:      bool
     dragOrigin:    Math.Point
@@ -122,7 +223,6 @@ struct ModelView
     clipNames:      Array!{String}
     clipDurations:  Array!{f32}
     player:         Prism.AnimationPlayer
-    animationTimer: maybe *Timer
     animationClock: Time.Stopwatch
 }
 
@@ -166,6 +266,7 @@ impl ModelView
             .sigPressed += func|view = result|(_) { view.showOptions() }
         }
 
+        result.views.attach(debug)
         result.load.start(host.fileName(), ref loadScene, result)
         return result
     }
@@ -181,6 +282,7 @@ impl ModelView
         .triangleCount = scene.triangleCount()
         .sceneRadius   = scene.bounds().radius()
         .camera.fit(scene.bounds())
+        .views.build(scene, .sceneRadius, g_ViewerSettings)
         .prepareAnimation(scene)
         .view!.setScene(#move scene)
         .stale = true
@@ -190,7 +292,11 @@ impl ModelView
     // Returns the line the host shows about this file.
     mtd identity()->String => Format.toString(texts().ui_Identity, .triangleCount, .meshCount, .nodeCount)
 
-    // Asks the render thread for a frame of the current size and camera, and polls until it comes.
+    // Interval between two frames asked for.
+    const FrameInterval: Time.Duration = 16_ms
+
+    // Asks the render thread for a frame of the current size and camera, and starts the ticks
+    // that collect it and ask for the next ones.
     mtd requestFrame()
     {
         let rect    = .clientRect()
@@ -205,13 +311,39 @@ impl ModelView
         let ground     = .themeColors().view_Bk
         let background = Vector4{ground.r / 255.0, ground.g / 255.0, ground.b / 255.0, 1}
         .grid!.set(.gridSettings())
+        .views.show(g_ViewerSettings)
         .view!.setRenderSettings(renderSettings())
         .view.request(.camera, width, height, background)
-        .stale = false
+        .stale    = false
+        .inFlight = true
         if not .poll
         {
-            .poll = .addTimer(Viewer.BackgroundPollInterval)
+            .poll = .addTimer(FrameInterval)
         }
+    }
+
+    // Shows the frame that came back, if any, then asks for the next one once none is on its way,
+    // with the clip moved by the time elapsed.
+    mtd tickFrame()
+    {
+        if .collectFrame()
+        {
+            .inFlight    = false
+            .framesShown += 1
+            .invalidate()
+        }
+
+        if .inFlight
+        {
+            return
+        }
+
+        if .isAnimationPlaying()
+        {
+            .advanceAnimation()
+        }
+
+        .requestFrame()
     }
 
     // Uploads the newest rendered frame, if one came back.
@@ -258,13 +390,6 @@ impl ModelView
         return cast(f32, Math.pow(10.0, Math.floor(Math.log10(cast(f64, radius) * 0.2))))
     }
 
-    // Shows or hides the grid and draws the scene again.
-    mtd setGridVisible(on: bool)
-    {
-        g_ViewerSettings.gridVisible = on
-        .gridChanged()
-    }
-
     // Moves the cell size `step` entries along the 1-2-5 series, where the first entry follows the scene.
     mtd stepGridCellSize(step: s32)
     {
@@ -287,7 +412,7 @@ impl ModelView
         .invalidate()
     }
 
-    // Opens the display options: the grid, its cell and its major cell.
+    // Opens the display options: the light, the inspection drawings and the playback.
     mtd showOptions()
     {
         let sheet = OptionSheet.View.create(.optionsButton, func|view = me|(page) { view.describeOptions(page) }, owner: me)
@@ -296,19 +421,8 @@ impl ModelView
 
     mtd describeOptions(page: *OptionSheet.Page)
     {
-        let strings   = texts()
-        let visible   = g_ViewerSettings.gridVisible
-        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : Format.toString(strings.ui_GridCellAuto, .gridCellSize())
-        let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
-        let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
-        page.addToggle(strings.ui_Grid, visible, func|view = me|(on) { view.setGridVisible(on) }, icon: .theme().icon(.Grid, themeRowIconSize(.themeMetrics())))
-        page.addStepper(strings.ui_GridCellSize, cellText, func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
-        page.addStepper(strings.ui_GridMajorEvery,
-                        Format.toString("%", g_ViewerSettings.gridMajorEvery),
-                        func|view = me|(step) { view.stepGridMajor(step) },
-                        majorStep > 0,
-                        majorStep + 1 < MajorSteps.count)
         .describeLightOptions(page)
+        .describeInspectionOptions(page)
         .describeAnimationOptions(page)
     }
 
@@ -318,7 +432,8 @@ impl ModelView
         let strings  = texts()
         let stops    = g_ViewerSettings.exposureStops
         let rotation = g_ViewerSettings.environmentRotation
-        page.addToggle(strings.ui_EnvironmentBackground, g_ViewerSettings.environmentBackground, func|view = me|(on) { view.setEnvironmentBackground(on) })
+        page.addHeading(strings.ui_Light)
+        .addSwitchRow(page, .EnvironmentBackground)
         page.addStepper(strings.ui_Exposure,
                         Format.toString(stops > 0 ? strings.ui_ExposureRaised : strings.ui_ExposureStops, stops),
                         func|view = me|(step) { view.stepExposure(step) },
@@ -327,10 +442,40 @@ impl ModelView
         page.addStepper(strings.ui_EnvironmentRotation, Format.toString(strings.ui_Degrees, rotation), func|view = me|(step) { view.stepEnvironmentRotation(step) })
     }
 
-    // Shows the environment or the theme color behind the scene.
-    mtd setEnvironmentBackground(on: bool)
+    // Adds the grid with its cell and major cell, then the other inspection drawings.
+    mtd describeInspectionOptions(page: *OptionSheet.Page)
     {
-        g_ViewerSettings.environmentBackground = on
+        let strings   = texts()
+        let cellText  = g_ViewerSettings.gridCellSize > 0 ? Format.toString("%", .gridCellSize()) : String.from(strings.ui_GridCellAuto)
+        let cellStep  = cast(s32, nearestStep(CellSizes, g_ViewerSettings.gridCellSize))
+        let majorStep = cast(s32, nearestStep(MajorSteps, g_ViewerSettings.gridMajorEvery))
+        page.addHeading(strings.ui_Inspection)
+        .addSwitchRow(page, .Grid)
+        page.addStepper(strings.ui_GridCellSize, cellText, func|view = me|(step) { view.stepGridCellSize(step) }, cellStep > 0, cellStep + 1 < CellSizes.count)
+        page.addStepper(strings.ui_GridMajorEvery,
+                        Format.toString("%", g_ViewerSettings.gridMajorEvery),
+                        func|view = me|(step) { view.stepGridMajor(step) },
+                        majorStep > 0,
+                        majorStep + 1 < MajorSteps.count)
+        for option in InspectionSwitches where option != .Grid
+        {
+            .addSwitchRow(page, option)
+        }
+    }
+
+    // Adds the toggle of `option` to the options.
+    mtd addSwitchRow(page: *OptionSheet.Page, option: ViewSwitch)
+    {
+        let wording = switchWording(option)
+        let icon    = .theme().icon(wording.icon, themeRowIconSize(.themeMetrics()))
+        page.addToggle(wording.label, g_ViewerSettings.isOn(option), func|view = me, option|(on) { view.setSwitch(option, on) }, icon: icon)
+    }
+
+    // Turns `option` on or off, and draws the scene again.
+    mtd setSwitch(option: ViewSwitch, on: bool)
+    {
+        g_ViewerSettings.setOn(option, on)
+        .views.show(g_ViewerSettings)
         .gridChanged()
     }
 
@@ -359,17 +504,35 @@ impl ModelView
         .gridChanged()
     }
 
-    // Gives the lens the options and the grid.
+    // Gives the lens every option, in the order of the options sheet: a switch reads as the
+    // command that flips it, a stepper as one command each way.
     mtd describeLens(entries: *Viewer.LensEntries)
     {
         let strings = texts()
+        let stops   = g_ViewerSettings.exposureStops
         entries.add(appStrings().cmd_Options, .Settings, func|view = me|() { view.showOptions() }, bindId: "scope.model.options")
-        entries.add(g_ViewerSettings.gridVisible ? strings.cmd_HideGrid : strings.cmd_ShowGrid,
-                    .Grid,
-                    func|view = me|() { view.setGridVisible(not g_ViewerSettings.gridVisible) },
-                    checked: g_ViewerSettings.gridVisible,
-                    defaultKey: {modifiers: .None, key: .G},
-                    bindId: "scope.model.grid")
+        .addSwitchEntry(entries, .EnvironmentBackground)
+        entries.add(strings.cmd_IncreaseExposure, .Plus, func|view = me|() { view.stepExposure(1) }, disabled: stops >= ExposureMax, bindId: "scope.model.exposureUp")
+        entries.add(strings.cmd_DecreaseExposure, .Minus, func|view = me|() { view.stepExposure(-1) }, disabled: stops <= -ExposureMax, bindId: "scope.model.exposureDown")
+        entries.add(strings.cmd_TurnEnvironmentLeft, .Undo, func|view = me|() { view.stepEnvironmentRotation(1) }, bindId: "scope.model.environmentLeft")
+        entries.add(strings.cmd_TurnEnvironmentRight, .Redo, func|view = me|() { view.stepEnvironmentRotation(-1) }, bindId: "scope.model.environmentRight")
+        for option in InspectionSwitches
+        {
+            .addSwitchEntry(entries, option)
+        }
+    }
+
+    // Adds the row that flips `option`, named for what choosing it does.
+    mtd addSwitchEntry(entries: *Viewer.LensEntries, option: ViewSwitch)
+    {
+        let wording = switchWording(option)
+        let on      = g_ViewerSettings.isOn(option)
+        entries.add(on ? wording.hide : wording.show,
+                    wording.icon,
+                    func|view = me, option|() { view.setSwitch(option, not g_ViewerSettings.isOn(option)) },
+                    checked: on,
+                    defaultKey: {modifiers: .None, key: wording.key},
+                    bindId: wording.bindId)
     }
 }
 
@@ -378,7 +541,6 @@ impl IWnd for ModelView
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
         .stopTimer(ref .poll)
-        .stopTimer(ref .animationTimer)
         if .texture.isValid()
         {
             .app().renderer.removeTexture(ref .texture)
@@ -433,16 +595,9 @@ impl IWnd for ModelView
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
-        if .animationTimer and evt.timer == .animationTimer
+        if evt.timer == .poll
         {
-            .advanceAnimation()
-            return
-        }
-
-        if .collectFrame()
-        {
-            .stopTimer(ref .poll)
-            .invalidate()
+            .tickFrame()
         }
     }
 
@@ -503,9 +658,6 @@ impl IWnd for ModelView
 // and the options sheet pauses it or picks another clip.
 impl ModelView
 {
-    // Frames of animation per second the window asks for while a clip plays.
-    const AnimationInterval: Time.Duration = 16_ms
-
     // Remembers the clips of `scene` and starts playing the first one, if any.
     mtd prepareAnimation(scene: Prism.Scene)
     {
@@ -526,13 +678,15 @@ impl ModelView
         .applyAnimation()
     }
 
+    // Reports whether a clip plays: each frame asked for then moves it.
+    mtd isAnimationPlaying()->bool => .player.clip != Prism.NoAnimation and not .player.paused
+
     // Hands the player to the render thread, and keeps a clock running while it plays.
     mtd applyAnimation()
     {
         if .player.clip == Prism.NoAnimation
         {
             .view!.setAnimation([])
-            .stopTimer(ref .animationTimer)
             return
         }
 
@@ -542,19 +696,14 @@ impl ModelView
         .invalidate()
         if .player.paused
         {
-            .stopTimer(ref .animationTimer)
             .animationClock.stop()
             return
         }
 
         .animationClock.restart()
-        if not .animationTimer
-        {
-            .animationTimer = .addTimer(AnimationInterval)
-        }
     }
 
-    // Moves the clip by the time elapsed since the last tick and asks for the new pose.
+    // Moves the clip by the time elapsed since the last frame asked for, for the next one.
     mtd advanceAnimation()
     {
         let elapsed = cast(f32, .animationClock.elapsedMicroseconds()) / 1000000
@@ -562,8 +711,6 @@ impl ModelView
         .player.advance(elapsed, .clipDurations[.player.clip])
         let players: [1] Prism.AnimationPlayer = [.player]
         .view!.setAnimation(players)
-        .stale = true
-        .invalidate()
     }
 
     // Plays or pauses the clip.
@@ -589,7 +736,8 @@ impl ModelView
         }
 
         let strings = texts()
-        page.addToggle(strings.ui_Animation, not .player.paused, func|view = me|(on) { view.setAnimationPlaying(on) })
+        page.addHeading(strings.ui_Animation)
+        page.addToggle(strings.ui_Play, not .player.paused, func|view = me|(on) { view.setAnimationPlaying(on) })
         page.addLink(strings.ui_Clip, .clipLabel(.player.clip), func|view = me|(clips) { view.describeClips(clips) })
     }
 

@@ -1,19 +1,14 @@
 // Declarations shared by the forward shaders, inserted right after the `#version` line.
 //
-// Resource bindings are spelled through macros so that one source serves OpenGL 3.3, where the
-// device binds blocks and samplers by name, and GLSL 4.50 for SPIR-V, where each takes the set
-// and binding written here: set 0 for what a frame binds once (the frame constants, the
-// environment, the transmission source), set 1 for a material (its record and its maps), set 2
-// for a draw.
-#if __VERSION__ >= 450
+// Resource bindings are spelled through macros that name the set and binding of each resource:
+// set 0 for what a frame binds once (the frame constants, the environment, the transmission
+// source), set 1 for a material (its record and its maps), set 2 for a draw. The device gives the
+// blocks and samplers a pipeline lists the bindings of its own layout, by name; the numbers here
+// keep the stages of one pipeline in agreement until the forward pass moves to push constants and
+// the bindless tables (std.prism.029).
 #define BLOCK(set_, binding_) layout(std140, set = set_, binding = binding_)
 #define SAMPLER(set_, binding_) layout(set = set_, binding = binding_)
 #define VARYING(location_) layout(location = location_)
-#else
-#define BLOCK(set_, binding_) layout(std140)
-#define SAMPLER(set_, binding_)
-#define VARYING(location_)
-#endif
 
 BLOCK(0, 0) uniform Frame
 {

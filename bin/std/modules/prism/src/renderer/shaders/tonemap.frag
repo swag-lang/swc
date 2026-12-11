@@ -1,4 +1,4 @@
-#version 330 core
+#version 450
 
 layout(std140) uniform Output
 {

@@ -182,3 +182,79 @@ using Core, Core.Math
 
     Swag.require(draws == 2)
 }
+
+// Eight writers fill a batch of four million lines, which uploads once: the frames after the
+// first upload nothing, the culling pass writing the indirect arguments.
+#[Swag.TestTag("stress")]
+#test
+{
+    const Jobs  = 8_u32
+    const Lines = 500_000_u32
+
+    let overlay                = Memory.new!{DebugDraw.Overlay}()
+    let drawn:  IRenderOverlay = overlay
+    var device: RecordingDevice
+    let gpu:    IDevice        = ref device
+    defer
+    {
+        drawn.release(gpu)
+        Memory.delete(overlay)
+    }
+
+    let built = Memory.new!{DebugDraw.Frame}()
+    defer Memory.delete(built)
+    built.reset({maxRecords: DebugDraw.Budget.MaxRecords})
+    var watch: Time.Stopwatch
+    watch.start()
+    var jobs: Threading.TaskGraph
+    for job in Jobs
+    {
+        discard jobs.add(func|built, job|(_)
+        {
+            var writer = built.writer()
+            for i in Lines
+            {
+                let x = cast(f32, job * Lines + i) * 0.001
+                writer.line({x, 0, 0}, {x, 1, 0}, {1, 1, 1, 1})
+            }
+        })
+    }
+
+    expect jobs.run()
+    discard overlay.addBatch(built)
+    let added = cast(f64, watch.elapsedMicroseconds()) / 1000
+    Swag.require(built.recordCount() == Jobs * Lines)
+
+    var scene:     Scene
+    let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    let indices: [3] u32 = [0, 1, 2]
+    primitive.indices.add(indices)
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    scene.nodes.add(Node{mesh: 0})
+    scene.roots.add(0)
+    var renderer = expect Renderer.create(gpu)
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: 16, height: 8})
+    defer gpu.destroyTarget(target)
+    var camera: OrbitCamera
+    camera.fit(scene.bounds())
+
+    let overlays: [1] IRenderOverlay = [drawn]
+    watch.restart()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let uploaded = cast(f64, watch.elapsedMicroseconds()) / 1000
+    watch.restart()
+    expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
+    let next  = cast(f64, watch.elapsedMicroseconds()) / 1000
+    let stats = overlay.stats()
+    Console.printf("debug draw batch of % lines: % ms to write and add with % writers, % ms for the frame that uploads it, % ms for the next, % bytes written\n", Jobs * Lines, added, Jobs, uploaded, next, stats.bytes)
+    Swag.require(stats.lines == Jobs * Lines and
+                 stats.batches == 1 and
+                 stats.bytes == 0)
+}

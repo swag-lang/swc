@@ -1,0 +1,846 @@
+#global internal
+
+using Core, Core.Math
+
+// A node of a bounding volume hierarchy as the shaders read it: 32 bytes.
+struct BvhNode
+{
+    lo:    Vector3
+    first: u32         // First item of a leaf; for an inner node, its left child, which the right one follows.
+    hi:    Vector3
+    count: u32         // Items of a leaf; zero for an inner node.
+}
+
+// One vertex of a traced primitive as the shaders read it: 48 bytes.
+struct TracedVertex
+{
+    position: Vector3
+    u:        f32
+    normal:   Vector3
+    v:        f32
+    tangent:  Vector4     // Zero when the primitive has no texture coordinates.
+}
+
+// One triangle of a traced primitive: three indices in the vertex array, and its index within
+// its primitive, which names its emissive triangle record.
+struct TracedTriangle
+{
+    a:        u32
+    b:        u32
+    c:        u32
+    original: u32
+}
+
+// One primitive: the root of its hierarchy and its material.
+struct TracedPrimitive
+{
+    root:          u32
+    firstTriangle: u32
+    material:      u32
+    triangleCount: u32
+}
+
+// One material as the shaders read it: 96 bytes.
+struct TracedMaterial
+{
+    baseColor: Vector4     // Linear base color and opacity.
+    emission:  Vector3     // Emitted radiance, the emissive strength applied.
+    flags:     u32         // `UnlitFlag`, `DoubleSidedFlag`, `MaskedFlag`.
+    surface:   Vector4     // Metallic, roughness, normal scale, specular factor.
+    textures:  [4] u32     // Texture entries of the base color, metallic-roughness, normal and emissive maps.
+    samplers:  [4] u32     // Their sampler entries.
+    extra:     Vector4     // Alpha cutoff.
+}
+
+// One instance of a primitive in the world: 112 bytes.
+struct TracedInstance
+{
+    toWorld:   [3] Vector4     // Rows of the affine transform to the world, for column vectors.
+    toObject:  [3] Vector4     // Rows of its inverse.
+    primitive: u32
+    firstLight: u32            // First emissive triangle record of the instance, `NoLight` for none.
+    padding:   [2] u32
+}
+
+// One emissive triangle in the world: 80 bytes.
+struct EmissiveTriangle
+{
+    a:        Vector3
+    area:     f32
+    b:        Vector3
+    material: u32
+    c:        Vector3
+    flags:    u32
+    uvA:      Vector2
+    uvB:      Vector2
+    uvC:      Vector2
+    padding:  Vector2
+}
+
+// One punctual light as the shaders read it: 64 bytes.
+struct TracedLight
+{
+    position:   Vector3
+    range:      f32
+    direction:  Vector3
+    kind:       u32
+    radiance:   Vector3
+    unused:     f32
+    spotScale:  f32
+    spotOffset: f32
+    padding:    [2] f32
+}
+
+// Per-frame constants of the traced passes, in std430 layout.
+struct TraceFrameData
+{
+    inverseViewProjection:  Matrix4x4
+    viewProjection:         Matrix4x4
+    previousViewProjection: Matrix4x4
+    environmentRotation:    Matrix4x4     // Turns world directions into environment directions.
+    cameraPosition:         Vector4       // Exposure scale in W.
+    environment:            Vector4       // Intensity, then the bits of the cube entry and its sampler entry.
+    counts:                 [4] u32       // Emissive triangles, punctual lights, environment grid width and height.
+}
+
+// Push constants of the traced compute passes: the tables of `shaders/raytrace.glsl`.
+struct TraceConstants
+{
+    sceneTables: [4] u32     // Primitive nodes, vertices, triangles, primitives.
+    worldTables: [4] u32     // Instance nodes, instances, materials, frame constants.
+    lightTables: [4] u32     // Emissive triangles, their alias table, punctual lights, environment alias table.
+    passTables:  [4] u32
+    passParams:  [4] u32     // Width and height of the frame, frame or sample index, flags.
+}
+
+// Items a leaf of a hierarchy holds at most, and the depth at which a branch stops splitting.
+const BvhLeafItems = 4_u64
+const BvhMaxDepth  = 40_u32
+
+// Returns component `axis` of `v`.
+func axisOf(v: Vector3, axis: u32)->f32 => axis == 0 ? v.x : (axis == 1 ? v.y : v.z)
+
+// Returns the surface area of a non-empty box, the cost measure of the hierarchy.
+func boxArea(box: Bounds)->f32
+{
+    if box.isEmpty()
+    {
+        return 0
+    }
+
+    let size = box.size()
+    return 2 * (size.x * size.y + size.y * size.z + size.z * size.x)
+}
+
+// Builds a bounding volume hierarchy over `boxes`, appending its nodes to `nodes`, and returns
+// the index of its root.
+//
+// Splits are chosen by the surface area heuristic over twelve bins of the centers along the
+// longest axis of their box (Wald 2007). `order` receives the item indices in leaf order; a
+// leaf's `first` is `base` plus its first position in `order`. Node indices count from the start
+// of `nodes`, so several hierarchies can share one array.
+func buildBvh(boxes: [..] const Bounds, base: u32, nodes: *Array!{BvhNode}, order: *Array!{u32})->u32
+{
+    const Bins = 12_u64
+
+    struct Task
+    {
+        node:  u32
+        start: u64
+        end:   u64
+        depth: u32
+    }
+
+    order.clear()
+    for index in boxes.count
+    {
+        order.add(cast(u32, index))
+    }
+
+    let root = cast(u32, nodes.count)
+    nodes.add(BvhNode{})
+    // Depth first, the pending tasks are at most one per level plus one.
+    var tasks: [BvhMaxDepth + 2] Task
+    var pending = 1_u64
+    tasks[0] = Task{root, 0, boxes.count, 0}
+    while pending
+    {
+        pending -= 1
+        let task = tasks[pending]
+        var bounds, centers: Bounds
+        for i in task.start until task.end
+        {
+            let box = boxes[order[i]]
+            bounds.add(box)
+            centers.add(box.center())
+        }
+
+        let count = task.end - task.start
+        let node  = ref nodes[task.node]
+        node.lo    = bounds.isEmpty() ? Vector3{1, 1, 1} : bounds.min
+        node.hi    = bounds.isEmpty() ? Vector3{-1, -1, -1} : bounds.max
+        node.first = base + cast(u32, task.start)
+        node.count = cast(u32, count)
+        if count <= BvhLeafItems or task.depth >= BvhMaxDepth
+        {
+            continue
+        }
+
+        let extent = centers.size()
+        var axis   = 0_u32
+        if extent.y > extent.x and extent.y >= extent.z
+        {
+            axis = 1
+        }
+        else if extent.z > extent.x and extent.z > extent.y
+        {
+            axis = 2
+        }
+
+        let low   = axisOf(centers.min, axis)
+        let width = axisOf(extent, axis)
+        var split = task.start + count / 2
+        if width > 0
+        {
+            func binOf(center: Vector3, axis: u32, low, width: f32)->u64
+            {
+                return Math.min(cast(u64, (axisOf(center, axis) - low) / width * Bins), Bins - 1)
+            }
+
+            var binBoxes:  [Bins] Bounds
+            var binCounts: [Bins] u64
+            for i in task.start until task.end
+            {
+                let box = boxes[order[i]]
+                let bin = binOf(box.center(), axis, low, width)
+                binBoxes[bin].add(box)
+                binCounts[bin] += 1
+            }
+
+            // Cost of each split after bin `k`: area times items on each side.
+            var leftAreas:  [Bins] f32
+            var leftCounts: [Bins] u64
+            var running:    Bounds
+            var seen        = 0_u64
+            for k in Bins
+            {
+                running.add(binBoxes[k])
+                seen += binCounts[k]
+                leftAreas[k]  = boxArea(running)
+                leftCounts[k] = seen
+            }
+
+            var best     = Swag.F32.Max
+            var bestBin  = Bins
+            var right:   Bounds
+            var rightCount = 0_u64
+            for k in reversed(Bins - 1)
+            {
+                right.add(binBoxes[k + 1])
+                rightCount += binCounts[k + 1]
+                if leftCounts[k] == 0 or rightCount == 0
+                {
+                    continue
+                }
+
+                let cost = leftAreas[k] * cast(f32, leftCounts[k]) + boxArea(right) * cast(f32, rightCount)
+                if cost < best
+                {
+                    best    = cost
+                    bestBin = k
+                }
+            }
+
+            if bestBin < Bins
+            {
+                // A leaf is kept when no split is cheaper than testing every item.
+                if count <= 16 and best >= boxArea(bounds) * cast(f32, count)
+                {
+                    continue
+                }
+
+                var i = task.start
+                var j = task.end
+                while i < j
+                {
+                    if binOf(boxes[order[i]].center(), axis, low, width) <= bestBin
+                    {
+                        i += 1
+                    }
+                    else
+                    {
+                        j -= 1
+                        let swapped = order[i]
+                        order[i] = order[j]
+                        order[j] = swapped
+                    }
+                }
+
+                split = i
+            }
+        }
+
+        if split == task.start or split == task.end
+        {
+            split = task.start + count / 2
+        }
+
+        let left = cast(u32, nodes.count)
+        nodes.add(BvhNode{})
+        nodes.add(BvhNode{})
+        nodes[task.node].first = left
+        nodes[task.node].count = 0
+        tasks[pending]     = Task{left + 1, split, task.end, task.depth + 1}
+        tasks[pending + 1] = Task{left, task.start, split, task.depth + 1}
+        pending += 2
+    }
+
+    return root
+}
+
+// Returns the rows of `transform`, a matrix for row vectors, as an affine map for column vectors.
+func affineRows(transform: Matrix4x4)->[3] Vector4
+{
+    var result: [3] Vector4
+    for row in 3
+    {
+        result[row] = {transform.m[0, row], transform.m[1, row], transform.m[2, row], transform.m[3, row]}
+    }
+
+    return result
+}
+
+// Returns `values` as the 16-byte elements a storage array holds.
+func elementsOf!{T}(values: [..] const T)->[..] const Vector4
+{
+    #assert(#sizeof(T) % #sizeof(Vector4) == 0)
+    return Swag.makeSlice(cast([*] const Vector4, cast([*] const void, values.buffer)), values.count * #sizeof(T) / #sizeof(Vector4))
+}
+
+// Returns the alias table entries of an equirectangular radiance image, as `shaders/raytrace.glsl`
+// samples the environment: a `width` by `height` grid of cells from the zenith down, each chosen
+// with a probability proportional to its mean luminance times its solid angle.
+//
+// A floor of a thousandth of the mean weight keeps every direction reachable, which keeps the
+// estimate unbiased where the grid underestimates a small bright source.
+func environmentTable(image: Pixel.Image, width, height: u32)->Array!{AliasEntry}
+{
+    const Taps = 4
+
+    let pixels = image.convertedTo(.RGBAF32)
+    let texels = cast([*] const f32, pixels.pixels.toSlice().buffer)
+    let columns = cast(u32, pixels.width)
+    let rows    = cast(u32, pixels.height)
+
+    var weights: Array!{f32}
+    weights.resize(cast(u64, width) * height)
+    var total = 0.0_f64
+    for row in height
+    {
+        let sine = Math.sin((cast(f32, row) + 0.5) / cast(f32, height) * Math.ConstF32.Pi)
+        for column in width
+        {
+            var sum = 0.0_f32
+            for ty in Taps
+            {
+                for tx in Taps
+                {
+                    let u = (cast(f32, column) + (cast(f32, tx) + 0.5) / Taps) / cast(f32, width)
+                    let v = (cast(f32, row) + (cast(f32, ty) + 0.5) / Taps) / cast(f32, height)
+                    let x = Math.min(cast(u32, u * cast(f32, columns)), columns - 1)
+                    let y = Math.min(cast(u32, v * cast(f32, rows)), rows - 1)
+
+                    // Pixel.Image stores the bottom row first; the first grid row is the zenith.
+                    let index = (cast(u64, rows - 1 - y) * columns + x) * 4
+                    sum += 0.2126 * texels[index] + 0.7152 * texels[index + 1] + 0.0722 * texels[index + 2]
+                }
+            }
+
+            let weight = Math.max(sum / (Taps * Taps), 0) * sine
+            weights[cast(u64, row) * width + column] = weight
+            total += weight
+        }
+    }
+
+    let floor = cast(f32, total / cast(f64, weights.count) * 0.001) + 1e-12
+    for index in weights.count
+    {
+        weights[index] += floor
+    }
+
+    var table: AliasTable
+    table.build(weights.toSlice())
+    return table.entries
+}
+
+// The scene of the traced passes: what they need to cast rays against the world, shade what
+// the rays hit, and sample its lights.
+//
+// The shaders traverse two levels of bounding volume hierarchies in software
+// (`shaders/raytrace.glsl`): one per primitive over its triangles in object space, built on the
+// CPU once at upload with the surface area heuristic, and one over the instances of the world,
+// rebuilt on the CPU for every traced frame from the world's boxes. The same split, a bottom
+// level per primitive and a top level of instances with a per-instance table, is the one ray
+// queries over acceleration structures will use: only the traversal changes.
+//
+// The light list gathers the emissive triangles of the world, each with its world vertices,
+// area and the power its material emits (emissive color times strength times the average of its
+// emissive map at its corners and center), and an alias table chooses them in proportion to it.
+// Punctual lights are listed as they are. The environment is chosen through an alias table over
+// a grid of its radiance.
+//
+// Skinned and morphed instances are traced in their rest pose.
+struct RayScene
+{
+    // Static: built at upload.
+    blasNodes:     Array!{BvhNode}
+    vertices:      Array!{TracedVertex}
+    triangles:     Array!{TracedTriangle}
+    primitives:    Array!{TracedPrimitive}
+    materials:     Array!{TracedMaterial}
+    emission:      Array!{Array!{Vector3}}     // Emitted radiance of each triangle of each primitive; empty for none.
+    descriptors:   Array!{Descriptor}          // Table entries of the material textures and samplers.
+    described:     Array!{u64}                 // Handle each entry of `descriptors` names, textures then samplers by kind bit.
+
+    // Per frame: built by `prepareFrame`.
+    tlasNodes:     Array!{BvhNode}
+    instances:     Array!{TracedInstance}
+    instanceBoxes: Array!{Bounds}
+    instanceOrder: Array!{u32}
+    ordered:       Array!{TracedInstance}     // `instances` in the order of the leaves of `tlasNodes`.
+    lights:        Array!{EmissiveTriangle}
+    lightWeights:  Array!{f32}
+    lightTable:    AliasTable
+    punctual:      Array!{TracedLight}
+    frame:         TraceFrameData
+
+    // GPU copies.
+    blasNodeArray:   ElementArray
+    vertexArray:     ElementArray
+    triangleArray:   ElementArray
+    primitiveArray:  ElementArray
+    materialArray:   ElementArray
+    tlasNodeArray:   ElementArray
+    instanceArray:   ElementArray
+    lightArray:      ElementArray
+    lightTableArray: ElementArray
+    punctualArray:   ElementArray
+    frameArray:      ElementArray
+    environmentArray: ElementArray
+    environmentCube:  Descriptor
+    environmentSampler: Descriptor
+    environmentShown: maybe *const Environment     // Environment whose table `environmentArray` holds.
+    uploaded:         bool                         // Whether `upload` ran since the last release.
+}
+
+impl RayScene
+{
+    // Flags of `TracedMaterial.flags`.
+    const UnlitFlag       = 1_u32
+    const DoubleSidedFlag = 2_u32
+    const MaskedFlag      = 4_u32
+
+    // Emissive triangle record of an instance without emission.
+    const NoLight = 0xFFFFFFFF_u32
+
+    // Grid of the environment's alias table.
+    const EnvironmentWidth  = 128_u32
+    const EnvironmentHeight = 64_u32
+
+    // Reports whether `device` runs the traced passes: compute and storage buffers.
+    func isSupported(device: IDevice)->bool
+    {
+        let features = device.features()
+        return features.compute and features.storageBuffers
+    }
+
+    // Releases the GPU copies and forgets the scene.
+    mtd release(device: IDevice)
+    {
+        for descriptor in .descriptors
+        {
+            device.destroyDescriptor(descriptor)
+        }
+
+        .descriptors.clear()
+        .described.clear()
+        .blasNodeArray.release(device)
+        .vertexArray.release(device)
+        .triangleArray.release(device)
+        .primitiveArray.release(device)
+        .materialArray.release(device)
+        .tlasNodeArray.release(device)
+        .instanceArray.release(device)
+        .lightArray.release(device)
+        .lightTableArray.release(device)
+        .punctualArray.release(device)
+        .frameArray.release(device)
+        .environmentArray.release(device)
+        device.destroyDescriptor(.environmentCube)
+        device.destroyDescriptor(.environmentSampler)
+        .environmentCube    = {}
+        .environmentSampler = {}
+        .environmentShown   = null
+        .blasNodes.clear()
+        .vertices.clear()
+        .triangles.clear()
+        .primitives.clear()
+        .materials.clear()
+        .emission.clear()
+        .uploaded = false
+    }
+
+    // Builds the primitive hierarchies and the material table of `scene`, as `renderer` uploaded
+    // it, and copies them to the GPU.
+    mtd upload(device: IDevice, scene: *const Scene, renderer: *const Renderer) fail
+    {
+        .release(device)
+        let defaultMaterial = cast(u32, scene.materials.count)
+        for index in renderer.materials.count
+        {
+            let material = index < scene.materials.count ? scene.materials[index] : Material{}
+            .materials.add(try .tracedMaterial(device, renderer, cast(u32, index), material))
+        }
+
+        var boxes: Array!{Bounds}
+        var order: Array!{u32}
+        for mesh in scene.meshes
+        {
+            for primitive in mesh.primitives
+            {
+                let material = primitive.material < defaultMaterial ? primitive.material : defaultMaterial
+                let firstVertex = cast(u32, .vertices.count)
+                for vertex in buildVertices(primitive)
+                {
+                    .vertices.add(TracedVertex{vertex.position, vertex.texCoord.x, vertex.normal, vertex.texCoord.y, vertex.tangent})
+                }
+
+                // Triangles of the primitive, in object space.
+                let triangleCount = primitive.triangleCount()
+                boxes.clear()
+                for t in triangleCount
+                {
+                    var box: Bounds
+                    for corner in 3
+                    {
+                        box.add(primitive.positions[primitive.indices[t * 3 + corner]])
+                    }
+
+                    boxes.add(box)
+                }
+
+                let firstTriangle = cast(u32, .triangles.count)
+                let root = buildBvh(boxes.toSlice(), firstTriangle, ref .blasNodes, ref order)
+                for t in order
+                {
+                    let i = cast(u64, t) * 3
+                    .triangles.add(TracedTriangle{firstVertex + primitive.indices[i], firstVertex + primitive.indices[i + 1], firstVertex + primitive.indices[i + 2], t})
+                }
+
+                .primitives.add(TracedPrimitive{root, firstTriangle, material, cast(u32, triangleCount)})
+                .emission.add(emissionOf(scene, primitive, material < defaultMaterial ? scene.materials[material] : Material{}))
+            }
+        }
+
+        // An empty scene still binds one node of each table, which rays miss.
+        if .blasNodes.isEmpty()
+        {
+            .blasNodes.add(BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}})
+            .vertices.add(TracedVertex{})
+            .triangles.add(TracedTriangle{})
+            .primitives.add(TracedPrimitive{})
+        }
+
+        try .blasNodeArray.write(device, elementsOf(.blasNodes.toSlice()))
+        try .vertexArray.write(device, elementsOf(.vertices.toSlice()))
+        try .triangleArray.write(device, elementsOf(.triangles.toSlice()))
+        try .primitiveArray.write(device, elementsOf(.primitives.toSlice()))
+        try .materialArray.write(device, elementsOf(.materials.toSlice()))
+        .uploaded = true
+    }
+
+    // Builds the instance hierarchy, the light list and the frame constants of `world` seen
+    // through `frame`, and copies them to the GPU. `headlight` is a directional light standing
+    // in for the lights of a world without any, black for none.
+    mtd prepareFrame(device: IDevice, world: *const RenderWorld, frame: TraceFrameData, environment: *const Environment, environmentTable: [..] const AliasEntry, cubeSampler: SamplerHandle, headlight: TracedLight) fail
+    {
+        Swag.assert(.uploaded, "upload a scene before tracing it")
+        .frame = frame
+        .instances.clear()
+        .instanceBoxes.clear()
+        .lights.clear()
+        .lightWeights.clear()
+        for slot in world.slotCount()
+        {
+            let mesh = world.meshes[slot]
+            if mesh == NoMesh
+            {
+                continue
+            }
+
+            let transform = world.transforms[slot]
+            let inverse   = transform.inverted()
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1]
+            {
+                var instance = TracedInstance{toWorld: affineRows(transform), toObject: affineRows(inverse), primitive: cast(u32, primitive), firstLight: NoLight}
+                if not .emission[primitive].isEmpty()
+                {
+                    instance.firstLight = cast(u32, .lights.count)
+                    .addLights(cast(u32, primitive), transform)
+                }
+
+                .instances.add(instance)
+                .instanceBoxes.add(world.primitiveBoxes[primitive].transformed(transform).toBounds())
+            }
+        }
+
+        .tlasNodes.clear()
+        discard buildBvh(.instanceBoxes.toSlice(), 0, ref .tlasNodes, ref .instanceOrder)
+        .ordered.clear()
+        for index in .instanceOrder
+        {
+            .ordered.add(.instances[index])
+        }
+
+        if .ordered.isEmpty()
+        {
+            .tlasNodes[0] = BvhNode{lo: {1, 1, 1}, hi: {-1, -1, -1}}
+            .ordered.add(TracedInstance{})
+        }
+
+        // Punctual lights as the world places them.
+        .punctual.clear()
+        for light in world.lights.records where light.live
+        {
+            .punctual.add(TracedLight{light.position, light.range, light.direction, cast(u32, light.kind), light.radiance, 0, light.spotScale, light.spotOffset})
+        }
+
+        if .punctual.isEmpty() and not headlight.radiance.isZero()
+        {
+            .punctual.add(headlight)
+        }
+
+        .lightTable.build(.lightWeights.toSlice())
+        .frame.counts = [cast(u32, .lights.count), cast(u32, .punctual.count), 0, 0]
+        if .lights.isEmpty()
+        {
+            .lights.add(EmissiveTriangle{})
+            .lightTable.entries.add(AliasEntry{})
+        }
+
+        if .punctual.isEmpty()
+        {
+            .punctual.add(TracedLight{})
+        }
+
+        try .prepareEnvironment(device, environment, environmentTable, cubeSampler)
+        .frame.environmentRotation = environment.uniforms().rotation
+        .frame.environment = {environment.intensity, cast #bit (f32, .environmentCube.index), cast #bit (f32, .environmentSampler.index), 0}
+        .frame.counts[2]   = EnvironmentWidth
+        .frame.counts[3]   = EnvironmentHeight
+        try .tlasNodeArray.write(device, elementsOf(.tlasNodes.toSlice()))
+        try .instanceArray.write(device, elementsOf(.ordered.toSlice()))
+        try .lightArray.write(device, elementsOf(.lights.toSlice()))
+        try .lightTableArray.write(device, elementsOf(.lightTable.entries.toSlice()))
+        try .punctualArray.write(device, elementsOf(.punctual.toSlice()))
+        let frameElements = Swag.makeSlice(cast([*] const Vector4, cast(*const void, ref .frame)), #sizeof(TraceFrameData) / #sizeof(Vector4))
+        try .frameArray.write(device, frameElements)
+    }
+
+    // Reports whether a primitive of the uploaded scene emits light.
+    mtd const hasLights()->bool
+    {
+        for emission in .emission where not emission.isEmpty()
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Returns the tables of `shaders/raytrace.glsl` for this frame.
+    mtd const constants()->TraceConstants
+    {
+        var result: #returntype
+        result.sceneTables = [.blasNodeArray.descriptor.index, .vertexArray.descriptor.index, .triangleArray.descriptor.index, .primitiveArray.descriptor.index]
+        result.worldTables = [.tlasNodeArray.descriptor.index, .instanceArray.descriptor.index, .materialArray.descriptor.index, .frameArray.descriptor.index]
+        result.lightTables = [.lightArray.descriptor.index, .lightTableArray.descriptor.index, .punctualArray.descriptor.index, .environmentArray.descriptor.index]
+        return result
+    }
+}
+
+private impl RayScene
+{
+    // Returns the table entry of a texture or a sampler, created the first time it is met.
+    mtd describe(device: IDevice, handle: u32, sampler: bool)->u32 fail
+    {
+        if handle == 0
+        {
+            return 0
+        }
+
+        let key = cast(u64, handle) | (sampler ? 1_u64 << 32 : 0)
+        for described, index in .described where described == key
+        {
+            return .descriptors[index].index
+        }
+
+        let descriptor = sampler ? try device.createSamplerDescriptor(SamplerHandle{handle}) : try device.createTextureDescriptor(TextureHandle{handle})
+        .descriptors.add(descriptor)
+        .described.add(key)
+        return descriptor.index
+    }
+
+    mtd tracedMaterial(device: IDevice, renderer: *const Renderer, index: u32, material: Material)->TracedMaterial fail
+    {
+        var result: #returntype
+        result.baseColor = material.baseColor
+        result.emission  = material.emissive * material.emissiveStrength
+        result.surface   = {material.metallic, material.roughness, material.normalScale, material.specular.factor}
+        result.extra     = {material.alphaCutoff, 0, 0, 0}
+        if material.unlit
+        {
+            result.flags |= UnlitFlag
+        }
+
+        if material.doubleSided
+        {
+            result.flags |= DoubleSidedFlag
+        }
+
+        if material.alphaMode == .Mask
+        {
+            result.flags |= MaskedFlag
+        }
+
+        let slots: [4] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Emissive]
+        for slot, i in slots
+        {
+            let (texture, sampler) = renderer.materialTexture(index, slot)
+            result.textures[i] = try .describe(device, texture.id, false)
+            result.samplers[i] = try .describe(device, sampler.id, true)
+        }
+
+        return result
+    }
+
+    // Returns the radiance each triangle of `primitive` emits under `material`, averaged over its
+    // emissive map: empty when it emits nothing.
+    func emissionOf(scene: *const Scene, primitive: *const Primitive, material: Material)->Array!{Vector3}
+    {
+        var result: #returntype
+        let radiance = material.emissive * material.emissiveStrength
+        if radiance.isZero() or material.unlit
+        {
+            return result
+        }
+
+        let reference = material.textures[cast(u32, TextureSlot.Emissive)]
+        let image     = scene.imageOf(reference)
+        let texCoords = primitive.texCoords()
+        let count     = primitive.triangleCount()
+        result.resize(count)
+        if image >= scene.images.count or texCoords.count != primitive.positions.count or scene.images[image].width == 0
+        {
+            for index in result.count
+            {
+                result[index] = radiance
+            }
+
+            return result
+        }
+
+        // The average of the map at the corners and the center, decoded from sRGB.
+        let map = ref scene.images[image]
+        func decode(value: u8)->f32
+        {
+            let x = cast(f32, value) / 255
+            return x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4)
+        }
+
+        func fetch(map: *const Pixel.Image, uv: Vector2)->Vector3
+        {
+            let u = uv.x - Math.floor(uv.x)
+            let v = uv.y - Math.floor(uv.y)
+            let x = Math.min(cast(s32, u * cast(f32, map.width)), map.width - 1)
+            let y = Math.min(cast(s32, v * cast(f32, map.height)), map.height - 1)
+            let color = map.pixelColor(x, y)
+            return {decode(color.r), decode(color.g), decode(color.b)}
+        }
+
+        for t in result.count
+        {
+            let a = texCoords[primitive.indices[t * 3]]
+            let b = texCoords[primitive.indices[t * 3 + 1]]
+            let c = texCoords[primitive.indices[t * 3 + 2]]
+            let sum = fetch(map, a) + fetch(map, b) + fetch(map, c) + fetch(map, (a + b + c) * (1 / 3.0))
+            let average = sum * 0.25
+
+            // A small floor keeps a triangle whose samples miss a bright detail reachable.
+            result[t] = {radiance.x * Math.max(average.x, 0.01), radiance.y * Math.max(average.y, 0.01), radiance.z * Math.max(average.z, 0.01)}
+        }
+
+        return result
+    }
+
+    // Adds the emissive triangles of `primitive` placed by `transform` to the light list, in the
+    // order of its triangles.
+    mtd addLights(primitive: u32, transform: Matrix4x4)
+    {
+        let record   = .primitives[primitive]
+        let material = .materials[record.material]
+        let sides    = material.flags & DoubleSidedFlag ? 2.0_f32 : 1.0_f32
+        let emission = .emission[primitive].toSlice()
+        let first    = .lights.count
+        .lights.resize(first + record.triangleCount)
+        .lightWeights.resize(first + record.triangleCount)
+
+        // Triangle records are in hierarchy order; each knows its index in the primitive.
+        for i in record.firstTriangle until record.firstTriangle + record.triangleCount
+        {
+            let triangle = .triangles[i]
+            let va = .vertices[triangle.a]
+            var vb = .vertices[triangle.b]
+            var vc = .vertices[triangle.c]
+            let a  = transform.transformPoint(va.position)
+            var b  = transform.transformPoint(vb.position)
+            var c  = transform.transformPoint(vc.position)
+
+            // The front of the light is the side its vertex normals face.
+            let cross  = (b - a).cross(c - a)
+            let normal = transform.transformDirection(va.normal + vb.normal + vc.normal)
+            if cross.dot(normal) < 0
+            {
+                let swapped = b
+                b = c
+                c = swapped
+                let swappedVertex = vb
+                vb = vc
+                vc = swappedVertex
+            }
+
+            let area = cross.length() * 0.5
+            let radiance = emission[triangle.original]
+            .lights[first + triangle.original] = EmissiveTriangle{a, area, b, record.material, c, material.flags,
+                                                                  {va.u, va.v}, {vb.u, vb.v}, {vc.u, vc.v}, {}}
+            let luminance = 0.2126 * radiance.x + 0.7152 * radiance.y + 0.0722 * radiance.z
+            .lightWeights[first + triangle.original] = Math.max(luminance, 0) * area * Math.ConstF32.Pi * sides
+        }
+    }
+
+    // Uploads the alias table of the environment when it changed, and its cube's table entries.
+    mtd prepareEnvironment(device: IDevice, environment: *const Environment, table: [..] const AliasEntry, cubeSampler: SamplerHandle) fail
+    {
+        if .environmentShown == environment
+        {
+            return
+        }
+
+        device.destroyDescriptor(.environmentCube)
+        device.destroyDescriptor(.environmentSampler)
+        .environmentCube    = try device.createTextureDescriptor(environment.radiance.texture)
+        .environmentSampler = try device.createSamplerDescriptor(cubeSampler)
+        try .environmentArray.write(device, elementsOf(table))
+        .environmentShown = environment
+    }
+}

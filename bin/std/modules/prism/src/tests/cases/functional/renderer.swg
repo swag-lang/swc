@@ -313,8 +313,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     var renderer = expect Renderer.create(ref device)
     render(ref device, ref renderer, ref scene)
 
-    let draws = recordedDraws(device)
+    // Draws are sorted by pipeline, and a primitive without normals has its own: take them back
+    // in the order of their vertex buffers, which the upload created primitive by primitive.
+    var draws = recordedDraws(device)
     Swag.require(draws.count == 4)
+    draws.sort(func(x, y: RecordedDraw)->s32 => x.vertices < y.vertices ? -1 : x.vertices > y.vertices ? 1 : 0)
 
     // Read the attributes of vertex `index` of `draw` in its vertex buffer.
     func normal(device: RecordingDevice, draw: RecordedDraw, index: u64)->Vector3

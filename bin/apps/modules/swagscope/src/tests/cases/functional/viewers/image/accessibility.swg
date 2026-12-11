@@ -24,7 +24,7 @@ func imageAction(nodes: [..] const Accessibility.Node, name: string)->maybe *con
     let initial = source.snapshot()
     Swag.require(initial.count > 1)
     let root = ref initial[0]
-    Swag.require(root.id.role == .Graphic and root.parent == root.id and root.name == "png/sample.png")
+    Swag.require(root.id.role == .Graphic and root.parent == root.id and root.name == "sample.png")
     Swag.require(root.value == view.details and not root.bounds.isEmpty())
     Swag.require(source.perform(root.id, .Focus) and view.hasFocus())
     Swag.require(source.snapshot()[0].state.has(.Focused))

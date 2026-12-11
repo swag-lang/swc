@@ -76,7 +76,7 @@ internal func homeWindow(host: *Testing.HeadlessHost, light: bool, height = 640,
 {
     var host: Testing.HeadlessHost
     let window = homeWindow(ref host, false, height: 760)
-    let datas  = Path.directoryName(homeFixture("epub/sample.epub")) orelse ""
+    let datas  = scopeTestFixtureDirectory(#curlocation)
     let zip    = homeFixture("zip/archive.zip")
     let cbz    = homeFixture("cbz/comic.cbz")
     let epub   = homeFixture("epub/sample.epub")

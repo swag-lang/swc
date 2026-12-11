@@ -68,7 +68,7 @@ private func visioRowCount(report: *const Binary.Report, label: string, value: s
 // North Basin follows the page manifest even when the ZIP stores the second page first.
 #test
 {
-    let path  = scopeTestFixturePath("qualification/vsdx/north-basin.vsdx")
+    let path  = scopeTestFixturePath("vsdx/north-basin.vsdx")
     let texts = Binary.texts()
     var doc: Binary.Document
     Swag.require(doc.open(path) and doc.kind == .Zip and doc.report.formatName == "VSDX")

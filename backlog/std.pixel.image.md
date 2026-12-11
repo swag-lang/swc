@@ -512,3 +512,19 @@ ships; history lives in Git, not here.
   untouched original selects the same face with WOFF2 support, and unavailable data keeps
   the configured fallback usable.
 - Related: std.pixel.image.077, std.truetype.002
+
+### std.pixel.image.081 — Preserve SVG gradient opacity across compound contours
+
+- Evidence: Firefox’s published About logo has a bright wedge in Scope along its upper
+  right edge. At the matched viewport, 960 of 1,816 opaque pixels in that part of the
+  original differ from Chromium by at least 16 levels in one channel. Removing only
+  the tiny second contour of the final translucent gradient path leaves one such pixel.
+  An isolated gradient reproduces the wedge over black. A solid fill at the same opacity
+  keeps its two contours and matches the browser there.
+  [Original Firefox branding SVG](https://raw.githubusercontent.com/mozilla-firefox/firefox/83b2c00a829bad5584e0dc9ce412ce6a18215c93/browser/branding/official/content/about-logo.svg)
+- Next: trace gradient fill coverage across SVG contour partitioning and paths sent to
+  the painter. Apply the brush over the coverage defined by the complete path and its
+  authored fill rule, including small secondary contours and holes.
+- Done when: the original logo agrees with the browser in the wedge region and independent
+  transparent-gradient cases with holes and small secondary contours retain their winding,
+  visible coverage and opacity in CPU and OpenGL rendering.

@@ -15,6 +15,11 @@ Reading and inspecting Excel workbooks in XLSX format.
   after Scope resolves Calibri to Carlito. Scope wraps before `visualization`; Calc wraps before
   `pages`. The bitmap logo and black area remain visible in both readers.
   [Microsoft Power BI workbook, obviEnce ©](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/powerbi-service-samples/IT%20Spend%20Analysis%20Sample-no-PV.xlsx).
+- Evidence: the Credit Card Repayment Model stores zero in I13:I14. Its accounting format 44
+  places a dollar symbol at the left and a dash with two reserved digit positions at the right.
+  Calc displays that layout, while Scope draws `0` at the right in each cell. Both viewers
+  retain the green conditional fill and format the positive amount immediately above.
+  [Credit Card Repayment Model](https://github.com/armstrong-ian/debt-repayment-optimizer/blob/d2db75ee1c1532d0a25acda9d01450615d357654/CreditCard_Repayment_Model.xlsx).
 - Next: extend accounting layout to other fill patterns and the zero section’s `?` placeholders.
   Verify Normal-font width conversion and wrapped line metrics at saved widths and heights. Check
   more workbook locales, stacked upright cell text and remaining chart bounds, legend positions,
@@ -22,7 +27,8 @@ Reading and inspecting Excel workbooks in XLSX format.
 - Done when: accounting symbols and amounts preserve their authored placement, wrapped labels fit
   at the demonstrated saved sizes, tests establish locale and width conversions, upright text and
   chart cases retain authored placement, and unsupported constructs are named without evaluating
-  formulas or sacrificing bounded sheet rendering.
+  formulas or sacrificing bounded sheet rendering. The saved zero cells I13:I14 display the
+  authored currency symbol and dash with the reserved spacing.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage

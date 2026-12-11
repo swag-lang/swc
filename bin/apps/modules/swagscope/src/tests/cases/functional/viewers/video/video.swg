@@ -735,6 +735,18 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     Swag.require(view.frameIndex == 10)
 }
 
+// The container section identifies the declaration, including a QuickTime range left unspecified.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    let sheet = InfoSheet.create(ref host.root)
+    Film.describeIsoBmffColor(sheet, {})
+    Swag.require(sheet.text().isEmpty())
+    Film.describeIsoBmffColor(sheet, {kind: .Nclc, primaries: 6, transfer: 1, matrix: 273})
+    Swag.require(Utf8.contains(sheet.text(), "ISO-BMFF Sample Entry Color\nColor declaration\nnclc\nSample range\nUnspecified\nPrimaries\nSMPTE 170M · H.273 6\nTransfer\nBT.709 · H.273 1\nMatrix\nH.273 273"), sheet.text())
+}
+
 #test
 {
     let fileName = expect videoPreviewFile(Format.toString("scope-video-%.mp4", Guid64.random()))

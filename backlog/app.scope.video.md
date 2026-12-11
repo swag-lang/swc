@@ -102,8 +102,14 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   codes when declared. The original Sony A7M3 clip identifies limited range, BT.709 primaries
   and matrix, and IEC 61966-2-4 transfer, matching the FFmpeg header trace.
   [Published camera clip](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/Sony%20ILCE-7M3%20%28A7M3%29.mp4)
-  The sheet still lacks per-frame and other codec/container color information, chroma location,
-  bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
+  The selected ISO-BMFF visual sample entry has a separate `colr` section. The published
+  [seascape MP4](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mp4/uuid540.mp4)
+  declares `nclx` BT.709 codes and limited range in the container. The published
+  [QuickTime rendition](https://raw.githubusercontent.com/drewnoakes/metadata-extractor-images/7b56b649039c57903bcd5cbe9846ab81eb518ec4/mov/xmp480qt.mov)
+  declares `nclc` codes 6, 1 and 6 without a range field. MediaInfo attributes the QuickTime
+  range to the AVC stream alone and the three codes to both the stream and container.
+  The sheet still lacks ICC declarations, per-frame and other codec/container color information,
+  chroma location, bit depth, HDR metadata, tone mapping, interlace handling and effective conversion details.
 - Next: extend source and effective color inspection to other codecs and to changing declarations
   within a clip. Add temporary override and deinterlace controls as the video and pixel pipelines
   support them.

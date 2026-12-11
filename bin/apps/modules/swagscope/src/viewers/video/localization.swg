@@ -38,6 +38,8 @@ struct Texts
     ui_IsoBmffBrands:          string = "Compatible brands"
     ui_IsoBmffNoBrands:        string = "None declared"
     ui_IsoBmffBrandsOmitted:   string = "Compatible brands omitted · %"
+    ui_IsoBmffColor:           string = "ISO-BMFF Sample Entry Color"
+    ui_IsoBmffColorKind:       string = "Color declaration"
     ui_AvcColor:               string = "Initial AVC Sequence Color"
     ui_AvcColorRange:          string = "Sample range"
     ui_AvcColorFull:           string = "Full"

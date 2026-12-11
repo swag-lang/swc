@@ -43,6 +43,24 @@ public struct FaceMetadata
     }
 }
 
+// Holds the display names and identification records declared for one SFNT face.
+//
+// These strings belong to this value. An absent or unreadable record is empty.
+public struct FaceIdentity
+{
+    public
+    {
+        fullName:         String     // Full font name from name ID 4.
+        postScriptName:   String     // PostScript name from name ID 6.
+        uniqueIdentifier: String     // Unique font identifier from name ID 3.
+        manufacturer:     String     // Manufacturer's name from name ID 8.
+        vendorId:         String     // Four printable ASCII bytes from OS/2 `achVendID`, with original padding.
+        description:      String     // Description from name ID 10.
+        license:          String     // License text declared at name ID 13.
+        licenseUrl:       String     // License URL declared at name ID 14.
+    }
+}
+
 // Holds one glyph's vertical advance and top side bearing in font design units.
 public struct GlyphVerticalMetrics
 {
@@ -432,6 +450,14 @@ public impl Face
     // Swag.print(metadata.familyName.toString(), ": ", metadata.styleName.toString())
     // ```
     func metadataAt(bytes: [..] const u8, faceIndex: u32)->FaceMetadata fail => try metadataIn(bytes, faceIndex)
+
+    // Reads optional identity, description, and license records without loading glyphs.
+    //
+    // The container and zero-based `faceIndex` follow [[TrueType.Face.metadataAt]].
+    // An unsupported container or invalid face header or index fails. Missing or unreadable
+    // fields are empty. Each name uses the same platform, encoding and language preference
+    // as [[TrueType.Face.metadataAt]]. The result owns its strings and retains no source bytes.
+    func identityAt(bytes: [..] const u8, faceIndex: u32)->FaceIdentity fail => try identityIn(bytes, faceIndex)
 
     // Releases this face and every resource borrowed from it.
     //

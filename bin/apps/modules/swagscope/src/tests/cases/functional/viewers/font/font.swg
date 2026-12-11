@@ -42,6 +42,9 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     Swag.require(bold != regular and view.document.typeFace.isBold())
     Swag.require(bold.styleName == "Bold" and view.document.hasCharacter('ع'))
     Swag.require(view.faceButton.text() == view.faceNames[1] and view.faceIndex == 1)
+    let sheet = InfoSheet.create(ref host.root)
+    view.describeInformation(sheet)
+    Swag.require(Utf8.contains(sheet.text(), "PostScript name\nSwagScopeArabicFixture-Bold"))
 
     // The name index borrows the current member's bytes after the old face is released.
     let glyphIndex = bold.glyphIndex('ع')
@@ -411,8 +414,7 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     host.finishAnimations()
 }
 
-// The information sheet gives what the face says of itself: its version, its designer and its
-// notice, each as the face writes it.
+// The information sheet uses the selected face's own descriptive, identity and legal text.
 #test
 {
     var host: Testing.HeadlessHost
@@ -432,6 +434,15 @@ func containsCharacter(characters: [..] const rune, expected: rune)->bool
     {
         Swag.require(Utf8.contains(text, Format.toString("Designer\n%", face.designer).toString()), text)
     }
+
+    Swag.require(Utf8.contains(text, "Full name\nSwag Scope Arabic Fixture Regular"), text)
+    Swag.require(Utf8.contains(text, "PostScript name\nSwagScopeArabicFixture-Regular"), text)
+    Swag.require(Utf8.contains(text, "Unique identifier\nSwagScopeFixtureArabic-Regular-1"), text)
+    Swag.require(Utf8.contains(text, "Manufacturer\nMonotype Imaging Inc."), text)
+    Swag.require(Utf8.contains(text, "Vendor ID\nGOOG"), text)
+    Swag.require(Utf8.contains(text, "Description\nDesigned by Monotype Design Team"), text)
+    Swag.require(Utf8.contains(text, "License\nThis Font Software is licensed under the SIL Open Font License, Version 1.1."), text)
+    Swag.require(Utf8.contains(text, "License URL\nhttp://scripts.sil.org/OFL"), text)
 
     // The sheet counts what the face maps of each block the character map jumps to.
     Swag.require(Utf8.contains(text, "Coverage\nBasic Latin\n14 characters"), text)

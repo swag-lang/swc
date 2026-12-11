@@ -3,8 +3,15 @@ using Swag, Core
 const NAME_ID_COPYRIGHT          = 0_u16
 const NAME_ID_FAMILY             = 1_u16
 const NAME_ID_STYLE              = 2_u16
+const NAME_ID_UNIQUE_IDENTIFIER  = 3_u16
+const NAME_ID_FULL               = 4_u16
 const NAME_ID_VERSION            = 5_u16
+const NAME_ID_POSTSCRIPT         = 6_u16
+const NAME_ID_MANUFACTURER       = 8_u16
 const NAME_ID_DESIGNER           = 9_u16
+const NAME_ID_DESCRIPTION        = 10_u16
+const NAME_ID_LICENSE            = 13_u16
+const NAME_ID_LICENSE_URL        = 14_u16
 const NAME_ID_TYPOGRAPHIC_FAMILY = 16_u16
 const NAME_ID_TYPOGRAPHIC_STYLE  = 17_u16
 
@@ -1224,6 +1231,46 @@ func metadataIn(data: [..] const u8, faceIndex: u32)->FaceMetadata fail
     if italic
     {
         result.style |= .Italic
+    }
+
+    return result
+}
+
+// Reads optional identity text separately from the names needed by the system font catalog.
+#[Swag.Propagate]
+func identityIn(data: [..] const u8, faceIndex: u32)->FaceIdentity fail
+{
+    if data.count >= 4 and readU32(data, 0) == TAG_WOFF
+    {
+        let sfnt = inflateWoff(data)
+        return identityIn(sfnt.toSlice(), faceIndex)
+    }
+
+    let faceOffset = findFaceOffset(data, faceIndex)
+    var result: #returntype
+    if let names = catch findTableAt(data, faceOffset, TAG_NAME) orelse null
+    {
+        result.fullName         = catch decodeBestName(names, NAME_ID_FULL) orelse {}
+        result.postScriptName   = catch decodeBestName(names, NAME_ID_POSTSCRIPT) orelse {}
+        result.uniqueIdentifier = catch decodeBestName(names, NAME_ID_UNIQUE_IDENTIFIER) orelse {}
+        result.manufacturer     = catch decodeBestName(names, NAME_ID_MANUFACTURER) orelse {}
+        result.description      = catch decodeBestName(names, NAME_ID_DESCRIPTION) orelse {}
+        result.license          = catch decodeBestName(names, NAME_ID_LICENSE) orelse {}
+        result.licenseUrl       = catch decodeBestName(names, NAME_ID_LICENSE_URL) orelse {}
+    }
+
+    if let os2 = catch findTableAt(data, faceOffset, TAG_OS2) orelse null
+    {
+        if os2.count >= 62
+        {
+            let vendor = os2[58 until 62]
+            for byte in vendor where byte < 0x20 or byte > 0x7E
+            {
+                return result
+            }
+
+            result.vendorId = String.from(cast(string, vendor))
+        }
     }
 
     return result

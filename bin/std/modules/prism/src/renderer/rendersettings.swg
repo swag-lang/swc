@@ -43,13 +43,29 @@ impl Exposure
     mtd const compensated(stops: f32)->Exposure => {.scale * Math.exp2(stops)}
 }
 
-// How a [[Prism.Renderer]] turns the light of a scene into display colors.
+// What a frame shows where no surface is drawn.
+enum BackgroundMode
+{
+    Color           // The background color given to [[Prism.Renderer.render]].
+    Environment     // The environment that lights the scene, as seen from the camera.
+}
+
+// How a [[Prism.Renderer]] lights a scene and turns its light into display colors.
+//
+// Surfaces are lit by the renderer's environment ([[Prism.Renderer.setEnvironment]], a neutral
+// studio by default), scaled by `environmentIntensity` and turned about the vertical axis by
+// `environmentRotation`, plus an optional headlight, a white directional light that comes from
+// above and to the left of the viewer wherever the camera stands.
 struct RenderSettings
 {
     public
     {
-        exposure:   Exposure                       // Camera exposure applied to scene radiance.
-        toneMapper: ToneMapper = .PbrNeutral       // Curve from exposed radiance to display range.
-        samples:    u32 = 4                        // Samples per pixel of the scene color, for anti-aliasing.
+        exposure:             Exposure                    // Camera exposure applied to scene radiance.
+        toneMapper:           ToneMapper = .PbrNeutral    // Curve from exposed radiance to display range.
+        samples:              u32 = 4                     // Samples per pixel of the scene color, for anti-aliasing.
+        background:           BackgroundMode = .Color     // What shows where no surface is drawn.
+        environmentIntensity: f32 = 1                     // Scale of the environment's radiance, linear.
+        environmentRotation:  Angle                       // Counter-clockwise turn of the environment about +Y, seen from above.
+        headlight:            f32                         // Irradiance of the headlight on a surface facing it; zero for none.
     }
 }

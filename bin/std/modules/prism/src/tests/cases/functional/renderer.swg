@@ -11,8 +11,9 @@ struct RecordedDraw
     stride:     u32         // Bytes between two vertices.
     material:   u64         // Offset of the material uniforms in the submitted data.
     uniforms:   u64         // Offset of the per-draw uniforms in the submitted data.
-    textures:   [5] u32     // Texture id bound to each unit.
-    indexCount: u32         // Indices drawn.
+    textures:   [TextureSlotCount] u32     // Texture id bound to each material unit by its material, zero for none.
+    samplers:   [TextureSlotCount] u32     // Sampler id bound with each texture.
+    indexCount: u32                        // Indices drawn.
 }
 
 // Byte offsets of the normal and the tangent in one vertex of the forward pipeline.
@@ -23,12 +24,17 @@ const TangentOffset = 32_u64
 const BaseColorOffset   = 0_u64
 const NormalScaleOffset = 40_u64
 
-// Returns the draws of the last forward pass of `device`, with what each one binds.
+// Returns the draws of the last pass of `device` into the scene color, with what each one binds.
 func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
+{
+    return drawsOf(device.lastPassInto(.Rgba16Float))
+}
+
+// Returns the draws of `pass`, with what each one binds.
+func drawsOf(pass: RecordedSubmission)->Array!{RecordedDraw}
 {
     var result: #returntype
     var draw:   RecordedDraw
-    let pass = device.lastPassInto(.Rgba16Float)
     for command in pass.commands
     {
         switch command.kind
@@ -39,11 +45,15 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
             draw.vertices = command.buffer.id
             draw.stride   = command.stride
         case .SetUniforms where command.slot == 1:
+            // A material binds every texture it reads.
             draw.material = command.dataOffset
+            Swag.init(draw.textures)
+            Swag.init(draw.samplers)
         case .SetUniforms where command.slot == 2:
             draw.uniforms = command.dataOffset
-        case .SetTexture:
+        case .SetTexture where command.slot < TextureSlotCount:
             draw.textures[command.slot] = command.texture.id
+            draw.samplers[command.slot] = command.sampler.id
         case .DrawIndexed:
             draw.indexCount = command.count
             result.add(draw)
@@ -54,6 +64,9 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
 
     return result
 }
+
+// Returns the texture unit of `slot`.
+func unit(slot: TextureSlot)->u32 => cast(u32, slot)
 
 // Returns the uniform data of the last forward pass of `device`.
 func forwardUniforms(device: RecordingDevice)->Array!{u8}
@@ -118,7 +131,8 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 }
 
 // Each image gets one texture per role materials read it in, sRGB for colors and linear for
-// data, and a texture a material does not have binds a neutral stand-in.
+// data; a material binds only the textures it has, each with the device sampler of its glTF
+// sampler, and its shader is compiled for exactly those textures.
 #test
 {
     var scene: Scene
@@ -128,10 +142,11 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
         scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
     }
 
-    // Texture `n` reads image `n`; texture 9 does not exist.
+    // Texture `n` reads image `n`; texture 9 does not exist. Texture 1 clamps.
+    scene.samplers.add(Sampler{wrapS: .ClampToEdge, wrapT: .MirroredRepeat, minFilter: .Nearest, mipmapFilter: .None})
     for image in 3
     {
-        scene.textures.add(Texture{image: cast(u32, image)})
+        scene.textures.add(Texture{image: cast(u32, image), sampler: image == 1 ? 0 : NoSampler})
     }
 
     with var mapped = Material{normalScale: 0.5}
@@ -155,35 +170,53 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
+    let before = device.textures.count
     render(ref device, ref renderer, ref scene)
 
-    // The renderer's white and flat stand-ins come first, then the images in order.
+    // The images in order, each once per role; the third is read by no material.
     let textures = device.textures
-    Swag.require(textures.count == 6)
-    Swag.require(textures[0].desc.format == .Rgba8 and textures[1].desc.format == .Rgba8)
-    Swag.require(textures[2].desc.format == .Rgba8Srgb and textures[3].desc.format == .Rgba8)
-    Swag.require(textures[4].desc.format == .Rgba8Srgb and textures[5].desc.format == .Rgba8)
-    let white       = textures[0].id
-    let flat        = textures[1].id
-    let firstColor  = textures[2].id
-    let firstData   = textures[3].id
-    let secondColor = textures[4].id
-    let secondData  = textures[5].id
+    Swag.require(textures.count == before + 4)
+    Swag.require(textures[before].desc.format == .Rgba8Srgb and textures[before + 1].desc.format == .Rgba8)
+    Swag.require(textures[before + 2].desc.format == .Rgba8Srgb and textures[before + 3].desc.format == .Rgba8)
+    Swag.require(textures[before].desc.levels == 1 and textures[before].desc.mipmaps)
+    let firstColor  = textures[before].id
+    let firstData   = textures[before + 1].id
+    let secondColor = textures[before + 2].id
+    let secondData  = textures[before + 3].id
 
     let draws = recordedDraws(device)
     Swag.require(draws.count == 2)
-    let first: [5] u32  = [firstColor, white, firstData, white, secondColor]
-    let second: [5] u32 = [secondColor, white, flat, secondData, white]
-    for unit in 5
+    var first, second: [TextureSlotCount] u32
+    first[unit(.BaseColor)]  = firstColor
+    first[unit(.Normal)]     = firstData
+    first[unit(.Emissive)]   = secondColor
+    second[unit(.BaseColor)] = secondColor
+    second[unit(.Occlusion)] = secondData
+    for unit in TextureSlotCount
     {
         Swag.require(draws[0].textures[unit] == first[unit])
         Swag.require(draws[1].textures[unit] == second[unit])
     }
 
-    // Without a normal texture the normal scale is zero, so the flat stand-in is exact.
+    // A texture without a sampler reads trilinearly and anisotropically, repeating; the glTF
+    // sampler of texture 1 becomes a device sampler.
+    let plain = device.sampler(draws[0].samplers[unit(.BaseColor)])
+    Swag.require(plain.addressU == .Repeat and plain.mipFilter == .Linear and plain.maxAnisotropy == 16)
+    let clamped = device.sampler(draws[1].samplers[unit(.BaseColor)])
+    Swag.require(clamped.addressU == .ClampToEdge and clamped.addressV == .MirroredRepeat)
+    Swag.require(clamped.minFilter == .Nearest and clamped.mipFilter == .None and clamped.maxAnisotropy == 1)
+    Swag.require(draws[0].samplers[unit(.Emissive)] == draws[1].samplers[unit(.BaseColor)])
+
+    // Each shader reads only the maps of its material.
+    let mappedShader  = device.pipeline(draws[0].pipeline).fragment
+    let partialShader = device.pipeline(draws[1].pipeline).fragment
+    Swag.require(mappedShader.contains("#define HAS_BASE_COLOR_MAP\n") and mappedShader.contains("#define HAS_NORMAL_MAP\n"))
+    Swag.require(mappedShader.contains("#define HAS_EMISSIVE_MAP\n") and not mappedShader.contains("#define HAS_OCCLUSION_MAP\n"))
+    Swag.require(partialShader.contains("#define HAS_OCCLUSION_MAP\n") and not partialShader.contains("#define HAS_METALLIC_ROUGHNESS_MAP\n"))
+
     let uniforms = forwardUniforms(device)
     Swag.require(readF32(uniforms.toSlice(), draws[0].material + NormalScaleOffset) == 0.5)
-    Swag.require(readF32(uniforms.toSlice(), draws[1].material + NormalScaleOffset) == 0)
+    Swag.require(readF32(uniforms.toSlice(), draws[1].material + NormalScaleOffset) == 0.7)
 }
 
 // A primitive without a material draws single-sided with the default white surface.
@@ -300,13 +333,19 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 }
 
 // Uploading replaces the previous scene, releasing exactly what it created, and only the nodes
-// the roots reach are drawn. The scene color target stays pooled between frames.
+// the roots reach are drawn. The scene color target stays pooled between frames, and compiled
+// pipelines stay cached.
 #test
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    Swag.require(device.liveCount() == 7)
-    let fixed = device.liveCount() + 1
+
+    // The baker's four passes, three samplers and BRDF table; the output, background and copy
+    // pipelines; two samplers; the four textures of the studio environment.
+    Swag.require(device.liveCount() == 8 + 3 + 2 + 4)
+
+    // The scene color, then the depth and shading pipelines of the default material.
+    let fixed = device.liveCount() + 1 + 2
 
     var three: Scene
     for 3
@@ -343,13 +382,14 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
-    Swag.require(device.liveCount() == 11)
+    let created = device.liveCount()
+    Swag.require(created == 17 + 2 + 4)
 
     device.bufferQuota = 3
     var error: Swag.Error
     discard catch renderer.upload(ref scene) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(device.liveCount() == 7)
+    Swag.require(device.liveCount() == created - 4)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
     let gpu: IDevice = ref device

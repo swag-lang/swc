@@ -36,6 +36,8 @@ struct EnvironmentOptions
         specularLowestSize:  u32 = 16                       // Face size of the last level of the specular cube, the roughest.
         specularSamples:     u32 = 1024                     // GGX samples per texel of the specular cube.
         irradianceSize:      u32 = 32                       // Largest face size of the radiance level projected for diffuse light.
+        sheenSize:           u32 = 128                      // Face size of the first level of the sheen cube, at most `cubeSize`; its last level is `specularLowestSize`.
+        sheenSamples:        u32 = 64                       // Charlie samples per texel of the sheen cube.
         format:              TextureFormat = .Rgba16Float   // Format of the cubes, `Rgba16Float` or `Rgba32Float`.
     }
 }
@@ -46,16 +48,18 @@ struct EnvironmentUniforms
     public
     {
         rotation: Matrix4x4     // Turns world directions into environment directions.
-        params:   Vector4       // Intensity, number of levels of the specular cube, zero, zero.
+        params:   Vector4       // Intensity, levels of the specular cube, levels of the sheen cube, zero.
     }
 }
 
 // Lighting from a distant environment, prefiltered for physically based image-based lighting.
 //
-// An environment holds three textures of one device, created by [[Prism.EnvironmentBaker.bake]]:
+// An environment holds four textures of one device, created by [[Prism.EnvironmentBaker.bake]]:
 // - `radiance`, the unfiltered radiance cube with a full mip chain, to draw as a background;
 // - `specular`, the radiance convolved with the GGX lobe, level `i` of `n` for the perceptual
 //   roughness `i / (n - 1)`;
+// - `sheen`, the radiance convolved with the "Charlie" sheen lobe, level `i` of `n` for the sheen
+//   roughness `i / (n - 1)`, for `KHR_materials_sheen`;
 // - `irradiance`, nine spherical-harmonic coefficients of the light a Lambertian surface reflects,
 //   one per texel of a row, in an RGBA32 float texture.
 //
@@ -65,7 +69,7 @@ struct EnvironmentUniforms
 #[Swag.NoCopy]
 struct Environment
 {
-    device: IDevice
+    device: maybe IDevice     // Null for an environment that holds nothing.
 
     public
     {
@@ -77,6 +81,7 @@ struct Environment
     {
         radiance:   CubeMap           // Unfiltered radiance.
         specular:   CubeMap           // GGX-prefiltered radiance.
+        sheen:      CubeMap           // Charlie-prefiltered radiance.
         irradiance: TextureHandle     // Spherical-harmonic coefficients of the diffuse light.
     }
 }
@@ -86,7 +91,7 @@ impl Environment
     private const IblSource = #include("shaders/ibl.glsl")
 
     // Names of the samplers [[Prism.Environment.glslSource]] declares, in the unit order of [[Prism.EnvironmentBaker.bind]].
-    const SamplerNames: [3] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable"]
+    const SamplerNames: [4] string = ["environmentSpecularMap", "environmentIrradianceMap", "environmentBrdfTable", "environmentSheenMap"]
 
     // Name of the uniform block [[Prism.Environment.glslSource]] declares, filled with [[Prism.EnvironmentUniforms]].
     const UniformBlockName = "Environment"
@@ -98,6 +103,8 @@ impl Environment
     // Sample Viewer:
     // - `iblDiffuseLight(n)` is the radiance a white Lambertian surface of normal `n` reflects;
     // - `iblSpecularLight(n, v, roughness)` is the prefiltered radiance reflected toward `v`;
+    // - `iblSheenLight(n, v, sheenRoughness)` is the radiance a white sheen layer reflects, and
+    //   `iblSheenAlbedo(nv, sheenRoughness)` the share of light that layer takes from the ones under it;
     // - `iblGgxFresnel(n, v, roughness, f0, specularWeight)` is the split-sum reflectance with
     //   multiple-scattering energy compensation;
     // - `iblMetallicRoughness(n, v, baseColor, metallic, roughness, f0Dielectric, specularWeight)`
@@ -111,14 +118,85 @@ impl Environment
     {
         // The inverse of a rotation is its transpose.
         let toWorld = Matrix4x4.createTRS({}, .rotation, {1, 1, 1})
-        return {toWorld.transposed(), {.intensity, cast(f32, .specular.levels), 0, 0}}
+        return {toWorld.transposed(), {.intensity, cast(f32, .specular.levels), cast(f32, .sheen.levels), 0}}
+    }
+
+    // Returns the equirectangular radiance of a neutral photographic studio, `width` by `width / 2`
+    // texels, laid out as [[Prism.EnvironmentBaker.bake]] reads it.
+    //
+    // It is the environment a [[Prism.Renderer]] lights with when the caller gives none: a gray
+    // cyclorama, brighter overhead than toward the horizon, over a darker floor, lit by three soft
+    // boxes: a key light high on the +X+Z side, a weaker fill low on the opposite side, and a top
+    // light. Every light is white and soft-edged, so the image has no hue to tint materials and no
+    // radiance beyond a 16-bit float, and its average radiance is close to one, so that a white
+    // diffuse surface reads near white under the default exposure. It is computed, not loaded, so
+    // that the module ships no image and any backend gets the same light.
+    func studioImage(width: s32 = 256)->Pixel.Image
+    {
+        // A soft box: its center direction, its angular half size and its radiance.
+        struct SoftBox
+        {
+            direction: Vector3
+            halfAngle: f32
+            radiance:  f32
+        }
+
+        func toward(azimuthDegrees, elevationDegrees: f32)->Vector3
+        {
+            let azimuth   = Math.toRadians(azimuthDegrees)
+            let elevation = Math.toRadians(elevationDegrees)
+            return {Math.cos(elevation) * Math.cos(azimuth), Math.sin(elevation), Math.cos(elevation) * Math.sin(azimuth)}
+        }
+
+        let boxes: [3] SoftBox = [{toward(45, 35), 0.38, 9},
+                                  {toward(-140, 15), 0.45, 2.5},
+                                  {toward(0, 90), 0.5, 3}]
+
+        let columns = Math.max(width, 4)
+        let rows    = columns / 2
+        var result  = Pixel.Image.create(columns, rows, .RGBF32)
+        let texels  = cast([*] f32, result.pixels.storage())
+        for row in rows
+        {
+            // The first row looks at the zenith; Pixel.Image stores the bottom row first.
+            let theta = (cast(f32, row) + 0.5) / cast(f32, rows) * Math.ConstF32.Pi
+            for column in columns
+            {
+                let phi = ((cast(f32, column) + 0.5) / cast(f32, columns) - 0.5) * Math.ConstF32.TwoPi
+                let d   = Vector3{Math.sin(theta) * Math.cos(phi), Math.cos(theta), Math.sin(theta) * Math.sin(phi)}
+
+                // Cyclorama and floor, joined by a soft horizon.
+                let sky     = 0.55 + 0.25 * Math.max(d.y, 0)
+                let horizon = Math.smoothstep(-0.08, 0.08, d.y)
+                var value   = 0.18 + (sky - 0.18) * horizon
+                for box in boxes
+                {
+                    let angle = Math.acos(Math.clamp(d.dot(box.direction), -1, 1))
+                    value += box.radiance * (1 - Math.smoothstep(box.halfAngle * 0.7, box.halfAngle, angle))
+                }
+
+                let index = cast(u64, (rows - 1 - row) * columns + column) * 3
+                texels[index]     = value
+                texels[index + 1] = value
+                texels[index + 2] = value
+            }
+        }
+
+        return result
     }
 
     mtd opDrop()
     {
-        .device.destroyTexture(.radiance.texture)
-        .device.destroyTexture(.specular.texture)
-        .device.destroyTexture(.irradiance)
+        let device = .device
+        if not device
+        {
+            return
+        }
+
+        device.destroyTexture(.radiance.texture)
+        device.destroyTexture(.specular.texture)
+        device.destroyTexture(.sheen.texture)
+        device.destroyTexture(.irradiance)
     }
 }
 
@@ -146,6 +224,7 @@ struct EnvironmentBaker
     equirectPipeline:   PipelineHandle
     specularPipeline:   PipelineHandle
     irradiancePipeline: PipelineHandle
+    sheenPipeline:      PipelineHandle
     equirectSampler:    SamplerHandle     // Wraps around the horizon, clamps at the poles.
     cubeSampler:        SamplerHandle     // Trilinear, clamped.
     tableSampler:       SamplerHandle     // Bilinear, clamped, one level.
@@ -153,13 +232,15 @@ struct EnvironmentBaker
 
     public readonly
     {
-        brdfTable: TextureHandle     // Split-sum GGX scale in red and bias in green, by cosine along `s` and roughness along `t`.
+        brdfTable: TextureHandle     // Split-sum GGX scale and bias of F0 in red and green, sheen scale in blue and sheen albedo in alpha, by cosine along `s` and roughness along `t`.
     }
 }
 
 impl EnvironmentBaker
 {
     private const VertexShader     = #include("shaders/fullscreen.vert")
+    private const BrdfSource       = #include("shaders/brdf.glsl")
+    private const SheenShader      = #include("shaders/charlie.frag")
     private const FilterSource     = #include("shaders/filter.glsl")
     private const EquirectShader   = #include("shaders/equirect.frag")
     private const SpecularShader   = #include("shaders/specular.frag")
@@ -184,6 +265,7 @@ impl EnvironmentBaker
         result.equirectPipeline   = try result.createPass(cast(string, EquirectShader), withIbl: false)
         result.specularPipeline   = try result.createPass(cast(string, SpecularShader), withIbl: false)
         result.irradiancePipeline = try result.createPass(cast(string, IrradianceShader), withIbl: true)
+        result.sheenPipeline      = try result.createPass(cast(string, SheenShader), withIbl: false)
         let brdfPipeline = try result.createPass(cast(string, BrdfShader), withIbl: false)
         defer device.destroyPipeline(brdfPipeline)
 
@@ -192,7 +274,7 @@ impl EnvironmentBaker
         result.tableSampler    = try device.createSampler({addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge, mipFilter: .None})
 
         let size = options.brdfTableSize
-        result.brdfTable = try device.createTexture({width: size, height: size, format: .Rg16Float, mipmaps: false, renderable: true}, [])
+        result.brdfTable = try device.createTexture({width: size, height: size, format: .Rgba16Float, mipmaps: false, renderable: true}, [])
         with result.commands
         {
             .clear()
@@ -212,6 +294,7 @@ impl EnvironmentBaker
         .device.destroyPipeline(.equirectPipeline)
         .device.destroyPipeline(.specularPipeline)
         .device.destroyPipeline(.irradiancePipeline)
+        .device.destroyPipeline(.sheenPipeline)
         .device.destroySampler(.equirectSampler)
         .device.destroySampler(.cubeSampler)
         .device.destroySampler(.tableSampler)
@@ -260,27 +343,31 @@ impl EnvironmentBaker
         var result = Environment{device: .device}
         result.radiance = try createCube(.device, cubeSize, 0, options.format)
         result.specular = try createSpecularCube(.device, Math.min(options.specularSize, cubeSize), options.specularLowestSize, options.format)
+        result.sheen = try createSpecularCube(.device, Math.min(options.sheenSize, cubeSize), options.specularLowestSize, options.format)
         result.irradiance = try createIrradiance(.device)
 
         let maxValue = options.format == .Rgba16Float ? HalfMax : Swag.F32.Max
         .commands.clear()
         .recordEquirect(ref .commands, equirect, result.radiance, maxValue)
         .recordSpecular(ref .commands, result.radiance, result.specular, options.specularSamples)
+        .recordSheen(ref .commands, result.radiance, result.sheen, options.sheenSamples)
         .recordIrradiance(ref .commands, result.radiance, result.irradiance, options.irradianceSize)
         try .device.submit(ref .commands)
         return result
     }
 
-    // Binds `environment` to following draws: its specular cube, its irradiance and the BRDF table
-    // to texture units `firstUnit` to `firstUnit + 2`, and its uniforms to block `binding`.
+    // Binds `environment` to following draws: its specular cube, its irradiance, the BRDF table and
+    // its sheen cube to texture units `firstUnit` to `firstUnit + 3`, and its uniforms to block
+    // `binding`.
     //
     // The pipeline lists [[Prism.Environment.SamplerNames]] at those units and
     // [[Prism.Environment.UniformBlockName]] at that binding.
-    mtd bind(commands: *CommandList, environment: *const Environment, firstUnit, binding: u32)
+    mtd const bind(commands: *CommandList, environment: *const Environment, firstUnit, binding: u32)
     {
         commands.setTexture(firstUnit, environment.specular.texture, .cubeSampler)
         commands.setTexture(firstUnit + 1, environment.irradiance, .tableSampler)
         commands.setTexture(firstUnit + 2, .brdfTable, .tableSampler)
+        commands.setTexture(firstUnit + 3, environment.sheen.texture, .cubeSampler)
         commands.setUniforms(binding, environment.uniforms())
     }
 
@@ -326,6 +413,30 @@ impl EnvironmentBaker
                 commands.setTexture(0, source.texture, .cubeSampler)
                 commands.setUniforms(0, FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
                                                        {roughness, Math.max(lodBias, 0), cast(f32, size), Swag.F32.Max}})
+                commands.draw(3)
+                commands.endPass()
+            }
+        }
+    }
+
+    // Records the passes that prefilter every level of `destination` with the "Charlie" sheen lobe
+    // from the radiance `source`, which must hold its full mip chain.
+    //
+    // Level `i` of `n` of `destination` gets the sheen roughness `i / (n - 1)`. Each texel takes
+    // `samples` samples.
+    mtd recordSheen(commands: *CommandList, source, destination: CubeMap, samples: u32)
+    {
+        for level in destination.levels
+        {
+            let size      = Math.max(destination.size >> level, 1)
+            let roughness = destination.levels > 1 ? cast(f32, level) / cast(f32, destination.levels - 1) : 0
+            for face in 6
+            {
+                commands.beginTexturePass({destination.texture, level, face}, {})
+                commands.setPipeline(.sheenPipeline)
+                commands.setTexture(0, source.texture, .cubeSampler)
+                commands.setUniforms(0, FilterUniforms{[cast(s32, face), cast(s32, Math.max(samples, 1)), cast(s32, source.size), 0],
+                                                       {roughness, 0, cast(f32, size), Swag.F32.Max}})
                 commands.draw(3)
                 commands.endPass()
             }
@@ -392,6 +503,7 @@ private impl EnvironmentBaker
     mtd createPass(fragment: string, withIbl: bool)->PipelineHandle fail
     {
         var source = String.from("#version 330 core\n")
+        source += cast(string, BrdfSource)
         source += cast(string, FilterSource)
         if withIbl
         {

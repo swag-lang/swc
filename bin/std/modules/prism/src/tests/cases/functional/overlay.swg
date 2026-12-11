@@ -30,7 +30,7 @@ impl IRenderOverlay for ProbeOverlay
     }
 }
 
-// Overlays draw in a pass of their own between the scene and the output, into the scene color
+// Overlays draw in a pass of their own between the forward pass and the output, into the scene color
 // they keep, and a frame without overlays has no such pass.
 #test
 {
@@ -57,18 +57,19 @@ impl IRenderOverlay for ProbeOverlay
     var camera: OrbitCamera
     camera.fit(scene.bounds())
 
+    let baked = device.submissions.count
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-    Swag.require(device.submissions.count == 2)
+    Swag.require(device.submissions.count == baked + 3)
 
     var probe: ProbeOverlay
     let overlays: [1] IRenderOverlay = [ref probe]
     renderer.settings.exposure = {0.5}
     expect renderer.render(ref world, camera, target, {0, 0, 0, 1}, overlays)
-    Swag.require(device.submissions.count == 5 and probe.prepared == 1 and probe.released == 0)
+    Swag.require(device.submissions.count == baked + 7 and probe.prepared == 1 and probe.released == 0)
 
     // The overlay pass resumes the scene color the forward pass drew into.
-    let forward = device.submissions[2].commands
-    let drawn   = device.submissions[3].commands
+    let forward = device.submissions[baked + 4].commands
+    let drawn   = device.submissions[baked + 5].commands
     Swag.require(drawn[0].kind == .BeginPass and drawn[0].keep and drawn[0].target.id == forward[0].target.id)
     Swag.require(drawn[1].kind == .Draw and drawn[1].count == 6 and drawn[2].kind == .EndPass)
 

@@ -35,6 +35,7 @@ struct GraphResourceEntry
     name:     string             // Name for diagnostics.
     desc:     TargetDesc         // Description of a transient target.
     physical: TargetHandle       // Target used this frame: the imported one, or one of the pool.
+    texture:  TextureHandle      // Texture of a resource declared with `importTexture`.
     imported: bool               // Whether the target belongs to the caller and outlives the frame.
     written:  bool               // Whether a pass declared so far writes it.
     needed:   bool               // Whether a live pass, or the caller, uses its content.
@@ -135,6 +136,17 @@ impl RenderGraph
         return {cast(u32, .resources.count)}
     }
 
+    // Declares a renderable texture of the caller that passes draw into and read.
+    //
+    // Unlike an imported target, the texture is not a result of the frame: a pass that writes it
+    // runs only when a later live pass reads it. It is how a pass hands a mip-chained texture,
+    // such as the copy of the opaque scene that transmission refracts, to the passes after it.
+    mtd importTexture(name: string, texture: TextureHandle)->GraphResource
+    {
+        .resources.add(GraphResourceEntry{name: name, texture: texture})
+        return {cast(u32, .resources.count)}
+    }
+
     // Declares a target that lives within the frame, created or reused by the graph.
     mtd createTarget(name: string, desc: TargetDesc)->GraphResource
     {
@@ -164,6 +176,9 @@ impl RenderGraph
 
     // Returns the physical target of `resource` during [[RenderGraph.execute]].
     mtd const target(resource: GraphResource)->TargetHandle => .resources[resource.id - 1].physical
+
+    // Returns the texture of a resource declared with [[RenderGraph.importTexture]].
+    mtd const texture(resource: GraphResource)->TextureHandle => .resources[resource.id - 1].texture
 
     // Reports whether the pass `pass` ran in the last execution.
     mtd const isLive(pass: GraphPass)->bool => .passes[pass.id - 1].live
@@ -273,7 +288,7 @@ private impl RenderGraph
             {
                 let access   = .accesses[i]
                 let resource = ref .resources[access.resource]
-                if resource.imported or resource.physical.isValid()
+                if resource.imported or resource.texture.isValid() or resource.physical.isValid()
                 {
                     continue
                 }
@@ -283,7 +298,7 @@ private impl RenderGraph
                 resource.physical        = .pool[entry].handle
             }
 
-            for resource, index in .resources where not resource.imported and resource.physical.isValid() and resource.lastUse == passIndex
+            for resource, index in .resources where not resource.imported and not resource.texture.isValid() and resource.physical.isValid() and resource.lastUse == passIndex
             {
                 .pool[holders[index]].held = false
             }

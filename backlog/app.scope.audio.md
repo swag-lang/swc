@@ -35,6 +35,10 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Evidence: one 4,096-column envelope represents the entire file, including when a shared scene
   supplies a narrower time axis. The time jump accepts source time; it has no sample-frame address
   or high-resolution redraw.
+  With the published recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
+  Scope can jump to 10 seconds, but its envelope still spans the whole song.
+  Audacity can select and expand 10.000–12.000 seconds, making the transient near 11.6 seconds
+  visible against the surrounding samples.
 - Next: build multiresolution min/max/RMS waveform tiles with a bounded cache and visible-range
   prioritization. Extend the time jump with sample and frame addresses.
 - Done when: zoom reaches individual samples where the decoder permits, pan and overview stay
@@ -61,7 +65,9 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 - Evidence: details report channel count, but the waveform and playback present one fixed mix. There
   is no per-channel waveform, mute/solo, stereo L/R/M/S view, phase inversion, downmix policy, or
-  channel layout map.
+  channel layout map. Audacity and FFmpeg show distinct left and right envelopes over 10.000–12.000
+  seconds of [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
+  where Scope only shows the mixed waveform.
 - Next: preserve per-channel waveform aggregates and add a diagnostic channel mixer that feeds only
   the viewer voice.
 - Done when: named channels have separate colors/lanes, mute/solo and common L/R/M/S views are
@@ -108,9 +114,12 @@ the professional listening and inspection surface; decoder and output-engine wor
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
-- Next: define audio metadata separately from decoded samples and surface it through
-  app.scope.viewers.006. Use AAC-in-M4A fixtures to define container, codec and tag fields
-  alongside the playback coverage check in app.scope.viewers.009.
+  The published Vorbis recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
+  opens with a filename and placeholder sleeve. FFprobe finds its title, artist, album, licence,
+  BPM and cover picture, and FFmpeg can extract the picture.
+- Next: expose Ogg comments and attached art in the existing sound information and sleeve using
+  this recording as a compatibility check. Then apply the same metadata contract to AAC-in-M4A
+  alongside app.scope.viewers.009.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.

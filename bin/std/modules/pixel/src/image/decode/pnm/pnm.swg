@@ -159,6 +159,73 @@ impl Input
     }
 }
 
+// Recognizes the header fields following the two-character portable anymap signature.
+internal func hasAnymapHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 3 or bytes[0] != 'P' or (not isSpace(bytes[2]) and bytes[2] != '#')
+    {
+        return false
+    }
+
+    var input = Input{bytes, 2}
+    let kind  = bytes[1]
+    if kind == '7'
+    {
+        let newline = Utf8.indexOf(bytes, '\n'_rune)
+        if newline == Swag.U64.Max
+        {
+            return false
+        }
+
+        var magicLine = Input{bytes[2 until newline], 0}
+        if magicLine.readWord().count
+        {
+            return false
+        }
+
+        input.offset = newline + 1
+        let field = input.readWord()
+        return field == "WIDTH" or
+               field == "HEIGHT" or
+               field == "DEPTH" or
+               field == "MAXVAL" or
+               field == "TUPLTYPE"
+    }
+
+    if kind < '1' or kind > '6'
+    {
+        return false
+    }
+
+    let fieldCount = kind == '1' or kind == '4' ? 2 : 3
+    for fieldCount
+    {
+        let value = input.readWord()
+        if not value.count or input.offset == bytes.count
+        {
+            return false
+        }
+
+        var nonzero = false
+        for digit in value
+        {
+            if not Latin1.isDigit(digit)
+            {
+                return false
+            }
+
+            nonzero = nonzero or digit != '0'
+        }
+
+        if not nonzero
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 #[Swag.Inline]
 private func normalize(value, sourceMax, targetMax: u32)->u32 fail
 {

@@ -286,6 +286,7 @@ impl ViewerWindow
                 .pendingFile.clear()
                 .reloading = false
                 .fileWatch.availability = .Missing
+                .fileWatch.hasCandidate = false
                 .updateLoadingIndicator()
                 return
             }
@@ -1228,7 +1229,7 @@ impl ViewerWindow
     {
         .home.hide()
 
-        .fileWatch.reset(#move classified.metadata)
+        .fileWatch.reset(#move classified.observed)
         if not .fileWatchTimer
         {
             .fileWatchTimer = .addTimer(250_ms)

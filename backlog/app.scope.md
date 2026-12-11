@@ -123,10 +123,13 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.024 — Search for files below the current Explorer folder
 
-- Evidence: the Explorer find field filters the materialized immediate children. It cannot find
-  a file under a descendant without opening each folder. [Dolphin search](https://userbase.kde.org/Dolphin/File_Management#Searching_for_Files_in_Dolphin)
+- Evidence: in the extracted libjpeg-turbo 3.1.1 release, querying `jconfig` at the root shows
+  `0 of 17 items` in Scope Release (`f35a4760d0`). Thunar 4.20.2 shows `jconfig.h.in`,
+  `jconfig.txt` and `jconfigint.h.in` with `src` as their location. Scope shows those same
+  three files when the query runs inside `src`. [libjpeg-turbo 3.1.1](https://github.com/libjpeg-turbo/libjpeg-turbo/releases/tag/3.1.1)
 - Next: add an explicit current-folder versus descendants scope and stream local name/path
-  matches into a virtual list. Apply the existing privacy policy and define link and mount traversal.
+  matches into a virtual list with their relative locations. Apply the existing privacy policy
+  and define link and mount traversal.
 - Done when: users can locate and reveal matching files below the folder, abort an unfinished
   traversal, and see skipped or unreadable locations. Opening or leaving a result keeps the
   previous folder and scroll position available.

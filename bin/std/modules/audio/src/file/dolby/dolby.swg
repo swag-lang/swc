@@ -11,10 +11,50 @@ using Core, Core.Errors
 // Bytes the walk peeks at each frame: the sync frame fields both formats state their shape in.
 private const HeaderBytes = 8_u64
 
+internal func matchesAc3FileHeader(bytes: [..] const u8)->bool => matchesFileHeader(bytes, ref ac3FrameInfo, enhanced: false)
+
+internal func matchesEac3FileHeader(bytes: [..] const u8)->bool => matchesFileHeader(bytes, ref eac3FrameInfo, enhanced: true)
+
+private func matchesFileHeader(bytes: [..] const u8,
+                               readFrame: func([..] const u8)->FrameInfo fail,
+                               enhanced: bool)->bool
+{
+    func hasIdentifier(header: [..] const u8, enhanced: bool)->bool
+    {
+        if header.count < HeaderBytes or header[0] != 0x0B or header[1] != 0x77
+        {
+            return false
+        }
+
+        let id = header[5] >> 3
+        return enhanced ? id >= 11 and id <= 16 and (header[2] >> 6) == 0 : id <= 10
+    }
+
+    if not hasIdentifier(bytes, enhanced)
+    {
+        return false
+    }
+
+    let first = catch readFrame(bytes) { return false }
+    if first.frameBytes < HeaderBytes or first.frameBytes >= bytes.count
+    {
+        return first.frameBytes >= HeaderBytes and first.frameBytes == bytes.count
+    }
+
+    let remaining = bytes[first.frameBytes until]
+    if not hasIdentifier(remaining, enhanced)
+    {
+        return false
+    }
+
+    let next = catch readFrame(remaining) { return false }
+    return next.sampleRate == first.sampleRate and next.channels == first.channels and next.speakerMask == first.speakerMask
+}
+
 // Opens a native AC-3 or E-AC-3 elementary stream as a streamed packet sound.
 //
-// The two formats share a sync word and differ in how the frame states its own length, so which
-// one a file is comes from the caller's extension rather than from a guess.
+// The two formats share a sync word and differ in how the frame states its own length. The
+// caller selects the format before opening the file.
 internal func openElementaryStream(path: string, encoding: SoundFileEncoding)->SoundFile fail
 {
     var source    = try ByteSource.openFile(path)

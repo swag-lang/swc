@@ -1045,6 +1045,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(window.searchBox.isValid() and window.searchMatches.count == 3)
 
     window.searchBox.setText("(")
+    completeViewerSearch(ref host, window)
     Swag.require(not window.searchBox.isValid() and window.searchTimer == null)
     Swag.require(window.searchCountLabel.text() == "!" and window.searchCountLabel.toolTip == appStrings().ui_SearchInvalidRegularExpression)
 

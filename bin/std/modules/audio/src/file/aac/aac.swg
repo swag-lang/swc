@@ -87,6 +87,23 @@ private func readAdtsHeader(bytes: [..] const u8)->AdtsHeader fail
     return result
 }
 
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 7 or bytes[0] != 0xFF or (bytes[1] & 0xF6) != 0xF0
+    {
+        return false
+    }
+
+    let first = catch readAdtsHeader(bytes) { return false }
+    if first.frameBytes <= first.headerBytes or first.frameBytes >= bytes.count
+    {
+        return first.frameBytes > first.headerBytes and first.frameBytes == bytes.count
+    }
+
+    let next = catch readAdtsHeader(bytes[first.frameBytes until]) { return false }
+    return next.frameBytes > next.headerBytes and next.sampleRate == first.sampleRate and next.channels == first.channels
+}
+
 // Builds the decoder configuration an ADTS stream implies.
 //
 // A transport frame states the profile, the sampling frequency, and the channel configuration in

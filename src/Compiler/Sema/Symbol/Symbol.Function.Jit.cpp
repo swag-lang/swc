@@ -601,6 +601,12 @@ void SymbolFunction::resetJitState() noexcept
     jitReadyVersion_.store(0, std::memory_order_release);
 }
 
+void SymbolFunction::retainJitCodeUntilExit() noexcept
+{
+    const std::scoped_lock lock(emitMutex_);
+    jitExecMemory_.retainUntilExit();
+}
+
 Result SymbolFunction::ensureClosureAdapter(TaskContext& ctx, SymbolFunction*& outAdapter)
 {
     outAdapter = nullptr;

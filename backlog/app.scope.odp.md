@@ -28,9 +28,12 @@ Reading and inspecting OpenDocument presentations.
 
 - Evidence: positioned text, images and basic shapes work. Embedded charts and objects are
   simplified, and gradients, advanced shapes and slide media lack a faithful static depiction.
-  [LibreOffice Impress](https://help.libreoffice.org/latest/en-US/text/simpress/main0503.html).
-- Next: compare a deck with a style-inherited table, an embedded chart and an authored poster
-  image. Render supported saved values, bounds and static media fallbacks through the fitted canvas.
+  On slide 2 of Linux Terminal for Beginners, Scope omits the bitmap background and stacks the
+  two option columns and illustrations in a scrolling flow. Impress keeps their positions on
+  one fitted slide. [Published lesson](https://github.com/Tornike-Skhulukhia/linux_terminal_for_beginners/blob/0e6467c4611e7d8bce7149da5ee6b3b116a0c281/1/1.odp).
+- Next: resolve the slide’s named bitmap fill and keep known element bounds when one paint
+  operation is unsupported. Then cover a style-inherited table, an embedded chart and an authored
+  poster image through the same fitted canvas.
 - Done when: representative chart/table content and posters keep their authored placement,
   unsupported media and animation are named, and the text and notes views remain usable.
 - Related: app.scope.odg.002, app.scope.pptx.008, app.scope.pptx.010

@@ -154,6 +154,18 @@ internal func decodeChunkHeader(bytes: [..] const u8)->ChunkHeader fail
     return result
 }
 
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 12
+    {
+        return false
+    }
+
+    let header = catch decodeChunkHeader(bytes) { return false }
+    return header.chunkID == .SND_WAV_FOURCC_RIFF and header.chunkSize >= 4 and
+           bytes[8 until 12] == cast([..] const u8, "WAVE")
+}
+
 // RIFF's fact sample-frame count is little-endian on every host.
 internal func decodeFactFrameCount(bytes: [..] const u8)->u32 fail
 {

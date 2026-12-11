@@ -57,9 +57,9 @@ are separate product capabilities.
 
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF and source text documents. Office, Markdown,
-  HTML, and hexadecimal views still submit a raster of their visible viewport. Scrolling
-  changes what is printed, and a page range cannot reach offscreen content.
+- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
+  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
+  printed, and a page range cannot reach offscreen content.
 - Next: use the application-defined page source to paginate those viewers with their own
   layout rules and offer their page ranges in the shared dialog.
 - Done when: each of those viewers can preview and print a range spanning content beyond
@@ -87,12 +87,13 @@ are separate product capabilities.
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029
 
-### app.scope.viewers.005 — Automatic reload does not classify changes or offer a snapshot policy
+### app.scope.viewers.005 — Add permission, append, and snapshot policies to automatic reload
 
-- Evidence: `ViewerFileWatch` distinguishes stable metadata changes and temporary path loss. Birth
-  time is only a hint for replacement, and an increase in file size does not establish an append.
-- Next: use stable file identity and distinguish permission loss from other observation errors.
-  Let viewers declare reload, append-following or labelled snapshot behavior.
+- Evidence: `ViewerFileWatch` uses native file identity to distinguish replacement when the
+  filesystem provides it. File metadata can remain readable after content access is lost, and
+  an increase in file size does not establish an append.
+- Next: distinguish loss of content access and verify that growth is an append. Let viewers
+  declare reload, append-following, or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -100,8 +101,8 @@ are separate product capabilities.
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
-- Evidence: canonical path, timestamps, file identity, hashes, detection evidence and warnings
-  lack a contract shared by all viewers.
+- Evidence: the information sheet can show how the active viewer was offered. Canonical path,
+  exact timestamps and size, file identity, hashes, and warnings lack a shared inspection contract.
 - Next: extend the existing information surface with host-owned facts, optional viewer
   properties and warnings, cancellable hashing and links to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
@@ -169,9 +170,8 @@ immediately, and coalesce elapsed-time updates independently of painting.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
   offline prevent intentional document actions, but they do not contain a parser defect.
-- Next: define a brokered open/render/report contract over host-owned read-only ranges, then move one
-  high-risk decoder family into a disposable mode of the same executable with CPU, memory, time,
-  file, network, process, and write limits before generalizing the boundary.
+- Next: implement the contract below for one raster decoder family in a disposable mode of the
+  same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and
@@ -179,19 +179,28 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Related: app.scope.viewers.004, app.scope.viewers.009, platform.portability.040,
   platform.portability.072
 
-### app.scope.viewers.013 — Three decoder families cannot claim files independently of their extension
+The host opens the source and grants reads by offset and length against that open file. It passes
+the format hint, source length, and resource limits to the worker. Requests carry a protocol version
+and a job ID. A render request names the page or frame, region, and maximum output dimensions.
+The worker reports metadata, a bounded raster, or a typed outcome tied to that job ID.
 
-- Evidence: `choices` reads the head of a file once and lets a descriptor claim it from its own
-  bytes, and `html`, `code`, `pdf`, `font`, `midi`, `archive`, and `text` do. `image`, `video`,
-  and `sound` cannot: `Pixel.Image.decode`, `Video.Reader.open`, and `Audio.SoundFile.load` select
-  a codec from the filename extension alone.
-  A JPEG named `.dat` is therefore still offered as bytes only, and a viewer that claimed it from
-  its signature would then fail to open it.
-- Next: give the three decoder registries a content-based lookup, as a signature predicate declared
-  beside the extension list each codec already publishes plus one `decoderFor(bytes)` entry point
-  per module, then add the missing probes.
-- Done when: a raster image, a video container, and a sound file are each offered their own viewer through a copy renamed to an extension
-  nothing claims, and every viewer a probe offers can open the file it claimed.
+Validate ranges, message sizes, dimensions, and pixel stride before allocating or publishing data.
+Retire the job on cancellation, timeout, or process exit, and discard late messages. The worker
+gets no window, clipboard, history, writable path, or ambient file authority. Require operating
+system enforcement for file, network, subprocess, CPU, and memory limits before starting the
+decoder. Exercise crash, timeout, cancellation, and invalid response handling with a test worker
+and open one ordinary file through the real decoder before enabling it in the application.
+
+### app.scope.viewers.013 — Recognize more media from a bounded file prefix
+
+- Evidence: raster, video and sound registries can all route distinctive signatures without a
+  claimed extension. Video covers AVI and Y4M by content. Generic ISO-BMFF and EBML signatures
+  do not identify which supported tracks the file carries. Large audio headers can leave the
+  first usable packet outside the bounded prefix.
+- Next: compare the remaining extension-only formats and add bounded track-aware probes for
+  supported ISO-BMFF and EBML variants. Keep ambiguous input available through manual selection.
+- Done when: recognizable variants open through their offered viewer after renaming, and tests
+  verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
@@ -209,9 +218,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: DOCX, ODT, ODS, ODP, ODG, PPTX and XLSX show neutral file facts in Explorer.
-  A coverless EPUB can show text from its first spine document, but does not render the authored
-  page layout and images. PDF offers only a single page in the Explorer preview.
+- Evidence: DOCX, ODT, ODS, ODG and XLSX show neutral file facts in Explorer. A coverless EPUB and
+  PPTX or ODP presentations can show decoded text from their first readable content. Their previews
+  omit the authored layout and images. PDF offers only a single page in the Explorer preview.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
   model. Start with the first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded
@@ -234,21 +243,16 @@ immediately, and coalesce elapsed-time updates independently of painting.
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
   releases its index without changing the file.
 
-### app.scope.viewers.017 — Regular-expression search has no declared resource budget
+### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
-- Evidence: the generic file path reads chunks on timers but retains the complete source before
-  evaluating a regular expression on the GUI thread. This preserves cross-chunk matches and
-  document anchors at the cost of unbounded source retention. `Viewer.collectTextMatches` already
-  skips zero-width matches and returns non-overlapping spans. `Parser.RegExp` has bounded DFA
-  caches and a step budget. Scope caps retained results and can cancel between reads. It has no
-  whole-query memory budget or cancellation during evaluation, and cannot distinguish engine
-  exhaustion from no match.
-- Next: move evaluation behind a cancellable, budgeted query operation, retaining the existing
-  anchor and nonzero-span semantics, and add adversarial plus boundary-spanning fixtures.
-- Done when: regex compilation and matching have explicit time, memory, stack, and result
-  limits; cancellation meets a measured latency; zero-length and overlapping matches advance
-  deterministically; boundary-spanning results are correct or the documented maximum look-behind
-  is enforced; and exhaustion is reported separately from no match.
+- Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
+  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
+  rows, and Explorer's filename filter, still use separate evaluation paths.
+- Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
+  user's request through file I/O, engine shutdown, and status publication.
+- Done when: each search path declares its memory, work, stack, and result limits. Replacement
+  cancels obsolete queries within the measured latency, nonzero spans advance deterministically,
+  and resource exhaustion has its own status.
 - Related: app.scope.viewers.016, app.scope.viewers.004, app.scope.viewers.009
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance

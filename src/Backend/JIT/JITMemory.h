@@ -22,6 +22,9 @@ public:
     JITMemory& operator=(JITMemory&& other) noexcept;
 
     void     reset();
+    // Forget this code without unregistering its unwind table: code that cannot be stopped
+    // may still run and unwind through it until the process exits.
+    void     retainUntilExit() noexcept;
     uint32_t size() const { return size_; }
     bool     empty() const { return ptr_ == nullptr; }
     void*    entryPoint() const { return ptr_; }

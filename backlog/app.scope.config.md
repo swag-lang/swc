@@ -9,7 +9,9 @@ TOML trees and section/key inspection for INI, properties, and environment files
   block scalars, multi-document streams, and duplicate keys are not exposed; TOML tables, arrays of
   tables, dotted keys, dates, integers, and spelling diagnostics likewise remain flat text.
   [yq](https://github.com/mikefarah/yq#use-the--p--input-format-flag-to-specify-a-format-type)
-  exposes both formats to path-based inspection.
+  exposes both formats to path-based inspection. Scope displays ripgrep's Cargo manifest as
+  syntax-colored source. `tomlq` resolves `package.edition.workspace` to a boolean and
+  `workspace.members` to an array in the same file. [Source](https://github.com/BurntSushi/ripgrep/blob/master/Cargo.toml)
 - Next: define format-specific parsers behind one synchronized path/tree/source contract, shipping
   TOML before the substantially larger and riskier YAML surface.
 - Done when: nodes retain exact spelling and source ranges, paths are searchable and copyable,

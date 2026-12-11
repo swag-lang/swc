@@ -98,6 +98,10 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 
 ### std.truetype.012 — Arabic text is not shaped
 
+- Evidence: with the published Amiri Regular face at 64 px, Scope Linux Release draws
+  `سلام` as isolated forms in input order. FreeType with RAQM and HarfBuzz draws the
+  right-to-left sequence with the joined initial and medial forms and lam-alef shaping.
+  [Amiri Regular](https://github.com/google/fonts/blob/0971bed9ebd93c249db44ee5a31ec097da47fe24/ofl/amiri/Amiri-Regular.ttf)
 - Next: implement Arabic joining forms, direction-aware cluster processing, and required
   feature application end to end.
 - Done when: representative Arabic text receives joining forms, direction-aware cluster order,
@@ -137,6 +141,10 @@ here. Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [c
 - Evidence: `Face.loadColorGlyph` composites ordered version-0 layers from `COLR` versions 0 and 1
   with `CPAL` version-0 or version-1 colors. `loadChar` and `loadGlyph(..., .Render)` produce
   grayscale glyphs, so a caller must select the color path and palette explicitly.
+- Evidence: Scope Linux Release renders the released Bungee Color Regular specimen
+  `Ag3` as monochrome at 64 px, while FreeType 2.13.3 with embedded color enabled
+  shows the red fills and orange highlights of the same glyphs and font bytes.
+  [Bungee Color Regular](https://github.com/google/fonts/blob/0971bed9ebd93c249db44ee5a31ec097da47fe24/ofl/bungeecolor/BungeeColor-Regular.ttf)
 - Next: integrate palette and color-glyph selection into a higher-level text or emoji drawing path.
 - Done when: the chosen text or emoji presentation is rendered in color automatically by that path,
   while ordinary monochrome glyph rendering remains available.

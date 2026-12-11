@@ -177,3 +177,43 @@ This file owns lexer, parser, semantic analysis, type resolution, and diagnostic
 - Done when: selecting a suggestion repairs the diagnosed source span on the matching version,
   and ambiguous, stale or generated-only ranges do not produce a misleading applicable edit.
 - Related: compiler.query.003, compiler.query.004, compiler.command.002.
+
+### compiler.frontend.018 — An outer implementation hides methods on its nested type
+
+- Evidence: Linux Release `swc sema -bc release -j 1` reports `sema_err_unknown_symbol` at both
+  calls to `read` below. Removing only `impl Outer` makes `check` resolve the method.
+
+  ```swag
+  struct Outer
+  {
+      struct Nested
+      {
+          value: u32
+      }
+  }
+
+  impl Outer.Nested
+  {
+      mtd read()->u32 => .value
+  }
+
+  func check()->u32
+  {
+      var value: Outer.Nested
+      return value.read()
+  }
+
+  impl Outer
+  {
+      func check()->u32
+      {
+          var value: Nested
+          return value.read()
+      }
+  }
+  ```
+
+- Next: trace the symbol table chosen for a qualified nested `impl` when the parent type also
+  has an `impl` block.
+- Done when: both calls resolve the same method regardless of declaration order, with a focused
+  semantic regression test.

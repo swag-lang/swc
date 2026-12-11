@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Odp
 
-using Core, Gui
+using Core, Gui, Pixel
 
 func viewerPlugin()->Viewer.Plugin
 {
@@ -15,8 +15,25 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Odp)
         .create       = func(host) { Pptx.createPresentationViewer(host, ref load) }
         .smokeFixture = "viewer.odp"
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".odp")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let presentation = catch loadPresentation(fileName, textPreview: true) { return {} }
+    if presentation.slides.isEmpty()
+    {
+        return {}
+    }
+
+    return try Pptx.renderPreviewSlide(ref presentation.slides[0], "ODP", maxSide)
 }

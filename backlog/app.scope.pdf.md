@@ -20,7 +20,10 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 
 - Evidence: the outline, thumbnail gallery and page-label jumps record `PdfView.readingPosition`.
   `Panel.revealMatch` calls `revealTextMatch` directly. `Reader.loadPageLinks` exposes annotations,
-  but the app does not expose their navigation.
+  but the app does not expose their navigation. Clicking the visible Introduction link inside
+  its annotation rectangle on page 2 of the Gnuplot 6 manual leaves the Scope view on page 2.
+  The annotation names page 23, which contains that heading in the Poppler render.
+  [Gnuplot 6.0.2 documentation package](https://deb.debian.org/debian/pool/main/g/gnuplot/gnuplot-doc_6.0.2+dfsg1-1_all.deb).
 - Next: route local annotation hits and search reveals through the same navigation contract as
   `PdfDocument.Panel.showBookmark`. Report unresolved destinations and disclose external targets
   before opening them.

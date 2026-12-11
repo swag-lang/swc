@@ -10,6 +10,8 @@ SWC_BEGIN_NAMESPACE();
 
 void DataSegment::LargeBlockStorageDeleter::operator()(std::byte* ptr) const noexcept
 {
+    if (retained)
+        return;
     if (proximitySize)
         Os::freeProximityMemory(ptr, proximitySize);
     else
@@ -281,6 +283,14 @@ void DataSegment::fill(const std::byte value) const
     store_.fill(value);
     for (const LargeBlock& block : largeBlocks_)
         std::memset(block.storage.get(), std::to_integer<int>(value), block.size);
+}
+
+void DataSegment::retainPayloadUntilExit() noexcept
+{
+    const std::unique_lock lock(mutex_);
+    store_.retainPagesUntilExit();
+    for (LargeBlock& block : largeBlocks_)
+        block.storage.get_deleter().retained = true;
 }
 
 std::vector<DataSegmentRelocation> DataSegment::copyRelocations() const

@@ -19,24 +19,41 @@ private enum SoundFileLoader
     Ogg
 }
 
-private struct SoundFileFormatSpec
+private impl SoundFileLoader
 {
-    extension: string
-    loader:    SoundFileLoader
+    mtd matchesHeader(bytes: [..] const u8)->bool
+    {
+        switch #complete me
+        {
+        case .Wav:  return Audio.Wav.matchesFileHeader(bytes)
+        case .Flac: return Audio.Flac.matchesFileHeader(bytes)
+        case .Mp3:  return Audio.Mp3.matchesFileHeader(bytes)
+        case .Aac:  return Audio.Aac.matchesFileHeader(bytes)
+        case .Ac3:  return Dolby.matchesAc3FileHeader(bytes)
+        case .Eac3: return Dolby.matchesEac3FileHeader(bytes)
+        case .Dts:  return Audio.Dts.matchesFileHeader(bytes)
+        case .Ogg:  return Audio.Ogg.matchesFileHeader(bytes)
+        }
+    }
 }
 
-private const SoundFileFormats: [11] SoundFileFormatSpec = [
-    SoundFileFormatSpec{".wav", .Wav},
-    SoundFileFormatSpec{".flac", .Flac},
-    SoundFileFormatSpec{".mp3", .Mp3},
-    SoundFileFormatSpec{".aac", .Aac},
-    SoundFileFormatSpec{".ac3", .Ac3},
-    SoundFileFormatSpec{".eac3", .Eac3},
-    SoundFileFormatSpec{".ec3", .Eac3},
-    SoundFileFormatSpec{".dts", .Dts},
-    SoundFileFormatSpec{".ogg", .Ogg},
-    SoundFileFormatSpec{".oga", .Ogg},
-    SoundFileFormatSpec{".opus", .Ogg}]
+private struct SoundFileFormatSpec
+{
+    extensions: [..] const string
+    loader:     SoundFileLoader
+}
+
+private const SoundFileFormats: [8] SoundFileFormatSpec = [
+    SoundFileFormatSpec{[".wav"], .Wav},
+    SoundFileFormatSpec{[".flac"], .Flac},
+    SoundFileFormatSpec{[".mp3"], .Mp3},
+    SoundFileFormatSpec{[".aac"], .Aac},
+    SoundFileFormatSpec{[".ac3"], .Ac3},
+    SoundFileFormatSpec{[".eac3", ".ec3"], .Eac3},
+    SoundFileFormatSpec{[".dts"], .Dts},
+    SoundFileFormatSpec{[".ogg", ".oga", ".opus"], .Ogg}]
+
+private const SoundFileProbeBytes = 4 * 1024_u64
 
 // Returns how long `frames` sample frames last at `sampleRateHz`, divided in double precision
 // and rounded once, as a voice computes its position. A voice that has played the last frame
@@ -45,15 +62,34 @@ private const SoundFileFormats: [11] SoundFileFormatSpec = [
 // duration a step past that position: a player waiting for the end would never reach it.
 private func frameSeconds(frames: u64, sampleRateHz: u32)->f32 => cast(f32, cast(f64, frames) / cast(f64, sampleRateHz))
 
-private func findSoundFileFormat(path: string)->u64
+private func findSoundFileFormat(path: string)->maybe *const SoundFileFormatSpec
 {
     let extension = Path.lowercaseExtension(path)
-    for format, index in SoundFileFormats where extension == format.extension
+    for ref format in SoundFileFormats where Slice.contains(format.extensions, extension)
     {
-        return index
+        return format
     }
 
-    return Swag.U64.Max
+    return null
+}
+
+private func probeSoundFileFormat(bytes: [..] const u8)->maybe *const SoundFileFormatSpec
+{
+    let head = bytes[until Math.min(bytes.count, SoundFileProbeBytes)]
+    for ref format in SoundFileFormats where format.loader.matchesHeader(head)
+    {
+        return format
+    }
+
+    return null
+}
+
+private func probeSoundFileFormat(path: string)->maybe *const SoundFileFormatSpec
+{
+    var file = catch File.openRead(path) { return null }
+    var head: [SoundFileProbeBytes] u8
+    let size = catch file.read(head) { return null }
+    return probeSoundFileFormat(head[until size])
 }
 
 private func maxPacketChannelCount(encoding: SoundFileEncoding)->u32
@@ -177,17 +213,19 @@ struct SoundFile
 
 impl SoundFile
 {
-    // Returns the filename extensions accepted by [[Audio.SoundFile.load]].
+    // Returns the filename extensions that select a decoder in [[Audio.SoundFile.load]].
     //
     // Entries are lowercase and dot-prefixed. The returned array is owned by the caller and
     // can be used to build file-dialog filters or format-viewer registries.
     func decodableExtensions()->Array!{String}
     {
         var result: #returntype
-        result.reserve(SoundFileFormats.count)
         for format in SoundFileFormats
         {
-            result.add(String.from(format.extension))
+            for extension in format.extensions
+            {
+                result.add(String.from(extension))
+            }
         }
 
         return result
@@ -197,7 +235,27 @@ impl SoundFile
     //
     // The comparison is case-insensitive and does not open the file or validate its contents.
     // An empty name or a name without an extension returns `false`.
-    func canLoad(fileName: string)->bool => findSoundFileFormat(fileName) != Swag.U64.Max
+    func canLoad(fileName: string)->bool => findSoundFileFormat(fileName) != null
+
+    // Identifies the sound format from the first 4 KiB of `bytes` using its file header.
+    //
+    // Returns false if the prefix is empty, insufficient or unrecognized. If supplied, `extension`
+    // receives the decoder's static, lowercase, dot-prefixed extension on success and is unchanged
+    // on failure. The probe opens no file. Use [[Audio.SoundFile.load]] to validate the full source.
+    func tryDetectFormat(bytes: [..] const u8, extension: maybe *string = null)->bool
+    {
+        if let format = probeSoundFileFormat(bytes)
+        {
+            if extension
+            {
+                deref extension = format.extensions[0]
+            }
+
+            return true
+        }
+
+        return false
+    }
 
     // Returns the source path used to load this sound.
     mtd const sourcePath()->string => .path
@@ -362,17 +420,19 @@ impl SoundFile
     //
     // `preloadData` keeps the complete PCM, float, or G.711 WAVE payload in memory. Otherwise,
     // voices stream it from `path`. Packet formats, including ADPCM WAVE, are always streamed.
-    // Unsupported extensions, encodings, and malformed files fail.
+    // A recognized extension selects the decoder. Without one, the selection follows
+    // [[Audio.SoundFile.tryDetectFormat]]. Unrecognized formats, unsupported encodings, and malformed
+    // files fail.
     #[Swag.Propagate]
     func load(path: string, preloadData = true)->SoundFile fail
     {
-        let format = findSoundFileFormat(path)
-        if format == Swag.U64.Max
+        let format = findSoundFileFormat(path) orelse probeSoundFileFormat(path)
+        if not format
         {
             fail UnsupportedFormatError{"unsupported file extension"}
         }
 
-        switch #complete SoundFileFormats[format].loader
+        switch #complete format.loader
         {
         case .Flac: return Flac.openFile(path)
         case .Mp3:  return Mp3.openFile(path)

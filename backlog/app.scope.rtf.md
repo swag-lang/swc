@@ -34,3 +34,24 @@ Reading and inspecting Rich Text Format documents.
 - Done when: supported page starts, table cell bounds and spans, headers, footers, footnotes and
   field results remain readable in order, and unsupported destinations have a local notice.
 - Related: app.scope.rtf.002, app.scope.viewers.002
+
+### app.scope.rtf.004 — Preserve escaped line endings in Cocoa RTF
+
+- Evidence: the Cocoa-generated MacVim credits contain 35 escaped physical line endings and no
+  `\par` words. Writer preserves their short lines and blank separators. Scope joins the entire
+  document into one paragraph. [MacVim application credits](https://github.com/macvim-dev/macvim/blob/7b9155244998bd0361f0ac63b23f88d06c9c2562/src/MacVim/Credits.rtf).
+- Next: distinguish backslash followed by a physical line ending from ordinary source whitespace.
+  Preserve the intended paragraph break for LF and CRLF forms while honoring destination skips.
+- Done when: the credits headings, names and paragraph spacing stay distinct, and plain source
+  newlines with no escape still act as lexical whitespace.
+- Related: app.scope.rtf.002
+
+### app.scope.rtf.005 — Read RTF files with a terminal NUL after the root group
+
+- Evidence: Scope rejects the shipped VLC installer license as damaged. Writer renders seven
+  pages. The original ends in CRLF and a single NUL after the closing root brace, which the
+  reader rejects in its trailing-whitespace check. [VLC installer license](https://github.com/videolan/vlc/blob/e398e863db98ff5ea867fda3e2ed02a5bd11e918/extras/package/win32/msi/LICENSE.rtf).
+- Next: accept the observed single terminal NUL after a balanced root group and trailing
+  whitespace. Test unmatched groups and additional bytes after the terminator independently.
+- Done when: the source license opens with its heading and paragraphs, and malformed suffixes
+  and unbalanced roots retain their explicit failure.

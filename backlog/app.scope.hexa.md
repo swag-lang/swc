@@ -96,11 +96,17 @@ occurrences, and the information band inspects common scalar readings at the exa
 ### app.scope.hexa.010 — Row layout and reading presentation are only partly configurable
 
 - Evidence: row width is auto or 8/16/32/64 bytes. Raw-byte grouping is fixed at eight, and
-  grouping and scalar interpretation are coupled.
-- Next: make row width, visual grouping and scalar interpretation independently configurable and
-  persist presentation alongside byte order and font scale.
+  grouping and scalar interpretation are coupled. At offset zero of ABeeZee-Regular.ttf, Scope
+  displays eight bytes per row and identifies the sfnt structures. The inspector mixes the
+  format's byte order with a separate little-endian `u32`. GHex switches its full numeric panel
+  between byte orders on the same bytes, changing signed 32-bit from 65,536 to 256.
+  [Font](https://github.com/google/fonts/blob/main/ofl/abeezee/ABeeZee-Regular.ttf)
+- Next: make row width, visual grouping and raw scalar interpretation independently configurable
+  and persist presentation alongside byte order and font scale. Label the format's declared
+  byte order separately from the active order used for raw interpretations.
 - Done when: bounded custom row widths, 1/2/4/8/16-byte groups, sector or structure separators,
-  address radix and control-character style remain readable at the minimum window size.
+  address radix and control-character style remain readable at the minimum window size. A single
+  byte-order switch updates all visible raw numeric widths and leaves declared fields intact.
 
 ### app.scope.hexa.011 — Copy is capped text, not bounded binary interchange
 

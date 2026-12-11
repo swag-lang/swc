@@ -28,7 +28,9 @@ using Core, Gui, Pixel
     window.searchBox.setText("c.t")
     journey.waitFor("pattern matched", func|window|()->bool => window.searchComplete and window.searchMatches.count == 1)
     window.searchBox.setText("(")
-    Swag.require(not window.searchBox.isValid() and window.searchMatches.isEmpty())
+    journey.waitFor("invalid pattern reported", func|window|()->bool => window.searchComplete and
+                                                                        not window.searchBox.isValid() and
+                                                                        window.searchMatches.isEmpty())
 
     window.sendCommandEvent(ViewerCommands.RegularExpression)
     window.searchBox.setText("cat")

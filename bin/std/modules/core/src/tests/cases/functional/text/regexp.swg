@@ -1903,3 +1903,58 @@ func buildSubject(rng: *Rng)->String
     let spans = re.findAll("x@y, a@b")
     Swag.require(spans.count == 2)
 }
+
+// Limited compilation rejects an oversized pattern or expansion and invalidates the old program.
+#test
+{
+    var expression = expect Parser.RegExp.create("old")
+    var tooLong: Swag.Error
+    let short      = Parser.RegExpCompileLimits{patternBytes: 2, expansionSteps: 32}
+    catch expression.compile("new", short) into tooLong
+    Swag.require(tooLong.value() is Errors.OverflowError and not expression.match("old"))
+
+    var tooManySteps: Swag.Error
+    let small = Parser.RegExpCompileLimits{patternBytes: 32, expansionSteps: 14}
+    catch expression.compile("a(b)", small) into tooManySteps
+    Swag.require(tooManySteps.value() is Errors.OverflowError)
+    Swag.require(not expression.match("ab") and expression.captureCount() == 0)
+}
+
+// Bounded searches distinguish exhaustion from a complete miss and debit one shared budget.
+#test
+{
+    var expression = expect Parser.RegExp.create(#raw "^(a)(β)\2$")
+    var budget     = Parser.RegExpSearchBudget{stepsRemaining: 64, stackEntries: 32}
+    let found      = expression.find("aββ", 0, ref budget)
+    Swag.require(found.status == .Match and found.span.start == 0 and found.span.end == 5)
+    Swag.require(expression.getCapture(2) == "β" and budget.stepsRemaining < 64)
+
+    let before = budget.stepsRemaining
+    let miss   = expression.find("aβa", 0, ref budget)
+    Swag.require(miss.status == .NoMatch and budget.stepsRemaining < before)
+
+    var fewSteps  = Parser.RegExpSearchBudget{stepsRemaining: 1, stackEntries: 32}
+    let exhausted = expression.find("aββ", 0, ref fewSteps)
+    Swag.require(exhausted.status == .Exhausted and expression.getCapture(2) == "")
+
+    expect expression.compile("a+")
+    var shortStack = Parser.RegExpSearchBudget{stepsRemaining: 64, stackEntries: 2}
+    let stacked    = expression.find("aaaaa", 0, ref shortStack)
+    Swag.require(stacked.status == .Exhausted and shortStack.stepsRemaining > 0)
+}
+
+// The bounded matcher reports when its task was cancelled.
+#test
+{
+    var task: Swag.Task!{Parser.RegExpFindStatus}
+    let self = ref task
+    task.submit(func|self|()->Parser.RegExpFindStatus fail
+    {
+        var expression = try Parser.RegExp.create("a+")
+        var budget     = Parser.RegExpSearchBudget{stepsRemaining: 64, stackEntries: 32}
+        self.cancel()
+        return expression.find("aaaaa", 0, ref budget).status
+    })
+
+    Swag.require((expect task.take()) == .Cancelled)
+}

@@ -1,5 +1,5 @@
 //! Format: Format-neutral video decoder registry and reader.
-//! Supported: Extension-based decoder selection, streamed frame decoding, metadata, seeking, and optional audio and subtitle tracks.
+//! Supported: Decoder selection by extension or a registered signature, streamed frame decoding, metadata, seeking, and optional audio and subtitle tracks.
 //! Not supported: This file does not parse a concrete video or container format.
 //! Role: This file owns decoder registration and the public reader that delegates to concrete format subfolders.
 //
@@ -14,7 +14,6 @@ internal struct DecoderDesc
     type:   *const Swag.TypeInfoStruct
 }
 
-// The default catalogue becomes reachable only through extension-based operations.
 #[Swag.Compiler]
 private func builtinDecoderFormat!{T}()->StreamFormat
 {
@@ -80,6 +79,16 @@ interface IDecoder
     // drop work — a player hopelessly behind its clock — can jump to the result and pay for
     // one decoded frame instead of every frame in between.
     mtd syncFrameAt(index: u64)->u64
+}
+
+// Optional discovery for a decoder whose stream can be identified from a bounded prefix.
+//
+// The registry calls this interface without an instance. A probe reads no decoder state,
+// never opens a file, and returns false when the supplied prefix is inconclusive.
+interface IVideoSignatureProbe
+{
+    // Reports whether `bytes` identifies a stream belonging to this decoder.
+    mtd matchesSignature(bytes: [..] const u8)->bool
 }
 
 // Internal capability for a container whose sample index is built on first decode.
@@ -199,6 +208,7 @@ struct Reader
 impl Reader
 {
     internal var decoders: Array!{DecoderDesc}
+    private const SignatureBytes = 4096_u64
 
     // Registers a decoder type unless it is already present.
     //
@@ -253,6 +263,49 @@ impl Reader
     // Returns whether a registered decoder claims `fileName`, by its extension alone.
     func canOpen(fileName: string)->bool => findDecoder(fileName) != null
 
+    // Reports whether `bytes` identifies exactly one registered video format. When supplied,
+    // `result` receives that format on success and is unchanged on failure. The probe reads
+    // at most the first 4096 bytes and does not open or validate a stream.
+    func tryDetectFormat(bytes: [..] const u8, result: maybe *StreamFormat = null)->bool
+    {
+        if let match = findSignatureDecoder(bytes)
+        {
+            if result
+            {
+                deref result = match.format
+            }
+
+            return true
+        }
+
+        return false
+    }
+
+    private func findSignatureDecoder(bytes: [..] const u8)->maybe *const DecoderDesc
+    {
+        let head = bytes[until Math.min(bytes.count, SignatureBytes)]
+        var found:    maybe *const DecoderDesc
+        let catalogs: [2] [..] const DecoderDesc = [BuiltinDecoders, decoders.toSlice()]
+        for catalog in catalogs
+        {
+            for ref codec in catalog
+            {
+                let probe = Swag.makeInterface(null, codec.type, IVideoSignatureProbe)
+                if probe and probe.matchesSignature(head)
+                {
+                    if found
+                    {
+                        return null
+                    }
+
+                    found = codec
+                }
+            }
+        }
+
+        return found
+    }
+
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
     internal func findDecoder(fileName: string)->maybe *const DecoderDesc
     {
@@ -271,7 +324,8 @@ impl Reader
 
     // Opens `fileName` and reads its stream metadata.
     //
-    // The extension selects the decoder. A fragmented MP4 scans each fragment header at open
+    // The extension selects the decoder when known. Otherwise the reader looks for a unique
+    // registered signature. A fragmented MP4 scans each fragment header at open
     // and recovers completed fragments when the final one is incomplete. Frame payloads remain
     // in the file and are read only when requested. The file stays open until the reader is closed.
     // Raw Motion JPEG indexes up to 1,048,576 pictures at open and assumes 25 frames per second.
@@ -304,7 +358,8 @@ impl Reader
 
     // Opens an encoded stream held in memory, without copying it.
     //
-    // `fileName` selects the decoder by extension; no file is opened. `bytes` is borrowed and
+    // `fileName` supplies an extension. With no recognized extension, `bytes` may supply a
+    // registered signature. No file is opened. `bytes` is borrowed and
     // must stay valid and unchanged until the reader is closed. `pictureOnly` has the meaning
     // it has for [[Video.Reader.open]].
     func openMemory(fileName: string, bytes: [..] const u8, pictureOnly: bool = false)->Reader fail
@@ -318,10 +373,18 @@ impl Reader
     // Selects the decoder for `fileName`, creates its instance, and opens the source with it.
     private mtd start(fileName: string, pictureOnly: bool) fail
     {
-        let selected = findDecoder(fileName)
+        var selected = findDecoder(fileName)
         if not selected
         {
-            fail UnsupportedFormatError{"no video decoder accepts this file extension"}
+            var head: [SignatureBytes] u8
+            let count = try .source.read(head)
+            try .source.seek(0)
+            selected = findSignatureDecoder(head[until count])
+        }
+
+        if not selected
+        {
+            fail UnsupportedFormatError{"no video decoder matches the stream"}
         }
 
         .format      = selected.format

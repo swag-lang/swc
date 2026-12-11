@@ -404,6 +404,20 @@ private func findStream(walker: *Walker)->StreamInfo fail
     fail UnsupportedFormatError{"Ogg file carries no Vorbis, Opus, or FLAC stream"}
 }
 
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < PageHeaderSize or bytes[until 4] != cast([..] const u8, "OggS")
+    {
+        return false
+    }
+
+    // Ogg also carries codecs this reader cannot open. Verify the starting pages with the
+    // same checksum and identification rules as the decoder, within the given prefix.
+    var walker = Walker{source: ByteSource.openMemory(bytes)}
+    let stream = catch findStream(ref walker) { return false }
+    return stream.kind != .Unknown
+}
+
 private struct HeaderEnd
 {
     configEnd:  u64     // End of the page containing the last header packet.

@@ -6,7 +6,8 @@ Reading and inspecting OpenDocument text documents.
 
 - Evidence: the reader uses the first declared page width and margins for a continuous reading
   surface. Page heights, section layout changes and repeated headers/footers remain unsupported.
-  [LibreOffice Writer Guide](https://books.libreoffice.org/en/WG75/WG75-WriterGuide.pdf).
+  Scope shows the completed illustrated cover and the opening reader note in one flow.
+  Writer places them on separate pages. [French ministry LibreOffice guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
 - Next: use a Writer document with cover, body, landscape section and distinct first/left/right
   headers to resolve authored master pages and transitions in order.
 - Done when: supported page dimensions, breaks, running text and field labels follow their
@@ -27,9 +28,11 @@ Reading and inspecting OpenDocument text documents.
 ### app.scope.odt.003 — Preserve complex Writer tables and drawing anchors
 
 - Evidence: repeated cells/rows, basic cell styles and bounded raster images are represented.
-  The reader flags column/row spans as simplified and omits embedded objects.
-- Next: compare a Writer fixture with spanning cells, repeated headings, paragraph-anchored
-  floating shapes and wrapping text. Preserve authored spans first, then map drawing anchors.
+  The reader flags column/row spans as simplified and omits embedded objects. In the
+  ministry guide’s licence table, border rules stretch outside the centered reading column
+  in Scope. Writer confines the table to the page body. [Source guide](https://github.com/codegouvfr/documentation-libreoffice/blob/95a4c84db7db6cd27822edbfbe54089b5359156a/Documentation/4.0/libo_general_presentation_generale_v4.odt).
+- Next: isolate the licence table’s authored width and border bounds. Add cases for spanning
+  cells, repeated headings and paragraph-anchored shapes with wrapping text.
 - Done when: cells, repeated headings and drawing bounds follow the source, nested content
   stays in reading order and unsupported objects receive an explicit local marker.
 - Related: app.scope.odg.001, app.scope.viewers.009

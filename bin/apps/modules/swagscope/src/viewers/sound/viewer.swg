@@ -18,6 +18,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Sound)
         .create       = ref createViewer
+        .probe        = func(content: Viewer.ProbeContent)->bool => SoundFile.tryDetectFormat(content.head)
         .thumbnail    = ref loadThumbnail
         .smokeFixture = "pacman_beginning.wav"
     }

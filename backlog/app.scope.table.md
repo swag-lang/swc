@@ -68,7 +68,10 @@ fixed-width records. Spreadsheet document viewers have separate
   kind, its empty cells and, for quantities, their range and mean. Distinct and error counts,
   distributions, top values, duplicate rows and lightweight groups are absent, and the profile
   is not cancellable. [VisiData](https://github.com/saulpw/visidata#readme) demonstrates an
-  explorable frequency table over the selected data.
+  explorable frequency table over the selected data. On the New York Times state time series,
+  Scope displays the source rows and column types. The VisiData frequency sheet summarizes
+  `state` as distinct values, counts, percentages, and bars with a route back to matching rows.
+  [Dataset](https://github.com/nytimes/covid-19-data/blob/master/us-states.csv)
 - Next: build cancellable per-column sketches over the row stream, followed by exact calculations
   on demand for one column or filtered subset.
 - Done when: statistics state sampled versus exact scope, memory remains bounded for high

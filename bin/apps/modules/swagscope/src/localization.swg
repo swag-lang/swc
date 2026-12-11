@@ -150,6 +150,11 @@ struct AppStrings
     explore_FilterFolders:         string = "Folders"           // Explorer file-kind filter.
     explore_SelectFile:            string = "Select a file to see its information."
     explore_FileProperties:        string = "File"     // Heading for local file properties.
+    explore_Detection:             string = "Detection"                 // Why this viewer was offered for the file.
+    explore_DetectionName:         string = "File name · %"              // The registered file name that matched.
+    explore_DetectionExtension:    string = "Extension · %"              // The registered extension that matched.
+    explore_DetectionContent:      string = "File contents"              // A match in the beginning of the file.
+    explore_DetectionFallback:     string = "Available for any file"     // A viewer with no format requirement.
     explore_MediaDetails:          string = "Media details"     // Heading for online media information.
     explore_Duration:              string = "Duration"
     explore_Released:              string = "Released"
@@ -316,6 +321,9 @@ struct AppStrings
     ui_SearchStopped:                  string = "Search cancelled"                                         // Status tooltip when there is no byte progress to report.
     ui_SearchReadFailed:               string = "Could not read the file for search"                       // Error when Find could not read its source.
     ui_SearchResultsLimited:           string = "Showing the first % matches"                              // Status when the bounded file-search index reached its limit.
+    ui_SearchRegexPatternLimit:        string = "This regular expression is too large to compile."         // The pattern exceeded its source or expansion budget.
+    ui_SearchRegexSourceLimit:         string = "Regular expression search supports files up to %."        // The entire subject would exceed the retained input budget.
+    ui_SearchRegexWorkLimit:           string = "The search stopped because the expression took too much work." // The matcher ran out of steps or working space.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.

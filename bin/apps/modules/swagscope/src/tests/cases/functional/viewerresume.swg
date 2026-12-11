@@ -103,6 +103,61 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     Swag.require(not window.home.restartButton.isLocallyVisible())
 }
 
+// A saved PDF location identifies the page and the point within it at a different fitted scale.
+#test
+{
+    let fileName = resumePdf(5)
+    defer discard catch File.delete(fileName)
+    var position: PdfReadingPosition
+    var scale: f32
+    var saved: String
+    scope
+    {
+        var host: Testing.HeadlessHost
+        host.setup(960, 520)
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.systemPlaces.clear()
+        window.openFile(fileName)
+        completeQueuedViewerFile(ref host, window)
+
+        let original = assume cast(*PdfDocument.Panel, window.currentView).pdfView
+        original.zoomToFitWidth()
+        original.showPosition(2, {0, 55})
+        position = original.readingPosition()
+        scale    = original.effectiveZoom()
+        Swag.require(position.pageIndex == 2 and Math.abs(position.point.y - 55) < 1)
+
+        window.captureResume()
+        saved = saveViewerState(window)
+    }
+
+    var host: Testing.HeadlessHost
+    host.setup(720, 520)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    loadViewerState(window, saved.toSlice())
+    window.resumeFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let resumed  = assume cast(*PdfDocument.Panel, window.currentView).pdfView
+    let restored = resumed.readingPosition()
+    Swag.require(not window.readingState.restoring and resumed.zoomMode == .FitWidth)
+    Swag.require(Math.abs(resumed.effectiveZoom() - scale) > 0.1)
+    Swag.require(restored.pageIndex == position.pageIndex and Math.abs(restored.point.y - position.point.y) < 1)
+
+    // Restore the saved history after replacing the file at the same path.
+    window.closeFile()
+    completeHome(ref host, window)
+    let replacement = resumePdf(6)
+    defer discard catch File.delete(replacement)
+    expect File.move(fileName, replacement)
+    window.resumePoints.clear()
+    loadViewerState(window, saved.toSlice())
+    window.resumeFile(fileName)
+    completeQueuedViewerFile(ref host, window)
+    let replaced = assume cast(*PdfDocument.Panel, window.currentView).pdfView
+    Swag.require(replaced.pageCount() == 6 and replaced.readingPosition().pageIndex == 0)
+    Swag.require(replaced.zoomMode == .FitPage)
+}
+
 // Start Over opens the file from its start and forgets where it was left; leaving the history
 // forgets the point too, and the points survive the saved state of the window.
 #test
@@ -179,6 +234,12 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
                                  captured.reading.epubSourceOffset,
                                  captured.reading.fileIdentity,
                                  captured.reading.hasSavedScroll()))
+
+    var legacyReading = captured.reading
+    legacyReading.fileIdentity = legacyViewerFileIdentity(fileName)
+    Swag.require(not legacyReading.fileIdentity.isEmpty() and legacyReading.fileIdentity != identity)
+    let migrated = legacyReading.validateEpubIdentity(fileName)
+    Swag.require(migrated and legacyReading.fileIdentity == identity and legacyReading.epubChapter == 1)
 
     var staleReading = captured.reading
     staleReading.epubPositionVersion = 1

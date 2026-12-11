@@ -61,6 +61,9 @@ ui_SearchCancelled Recherche annulée après %
 ui_SearchStopped Recherche annulée
 ui_SearchReadFailed Impossible de lire le fichier pour la recherche
 ui_SearchResultsLimited Premiers résultats affichés : %
+ui_SearchRegexPatternLimit Cette expression régulière est trop volumineuse.
+ui_SearchRegexSourceLimit La recherche par expression régulière accepte les fichiers jusqu’à %.
+ui_SearchRegexWorkLimit La recherche s’est arrêtée, car l’expression demandait trop de calculs.
 ui_SearchRangeUnavailable La plage d’octets sélectionnée n’est plus disponible
 ui_DropTitle    Déposez un fichier pour l'afficher
 ui_Loading      Chargement…
@@ -97,6 +100,11 @@ explore_DateSameYear % · %
 explore_DateOtherYear % %
 explore_SelectFile Sélectionnez un fichier pour afficher ses informations.
 explore_FileProperties Fichier
+explore_Detection Détection
+explore_DetectionName Nom du fichier · %
+explore_DetectionExtension Extension · %
+explore_DetectionContent Contenu du fichier
+explore_DetectionFallback Disponible pour tout fichier
 explore_MediaDetails Informations sur le média
 explore_Duration Durée
 explore_Released Sortie

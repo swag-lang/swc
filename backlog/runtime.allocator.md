@@ -17,6 +17,18 @@ touch payloads and distinguish working set, committed bytes, and reserved addres
 runtime.allocator.001's comparable workloads and parity gate before deciding whether to retain or
 replace the allocator; a similar architecture alone does not establish comparable behavior.
 
+### runtime.allocator.001 — Complete comparable allocator workload and retention measurements
+
+- Evidence: allocation microbenchmarks already have a harness; application allocation and
+  retention still lack a comparable quiet-host measurement.
+- Next: capture representative application allocations. Replay their sizes, lifetimes and
+  thread handoffs with both allocators in fresh, pinned processes. Measure gated throughput,
+  latency, system calls and idle retention using the per-source breakdown in runtime.allocator.019.
+- Parity gate: geometric-mean throughput within 10% of mimalloc, no representative workload
+  more than 25% slower, and no unbounded retained-memory case.
+- Done when: repeated comparable results cover the listed workloads and parity gate, with
+  application time, latency tails, retention, build settings, and measurement limits recorded.
+
 ### runtime.allocator.002 — Close the remaining distance on the allocation hot path
 
 - Evidence: release `pair`, `trees`, mixed small allocations and concurrent large blocks
@@ -38,17 +50,6 @@ replace the allocator; a similar architecture alone does not establish comparabl
   allocator fallback behavior intact.
 - Related: runtime.allocator.001, compiler.optimization.113, compiler.optimization.114
 
-### runtime.allocator.001 — Complete comparable allocator workload and retention measurements
-
-- Evidence: application allocation and retention have no comparable quiet-host measurement.
-- Next: capture representative application allocations. Replay their sizes, lifetimes and
-  thread handoffs with both allocators in fresh, pinned processes. Measure gated throughput,
-  latency, system calls and idle retention.
-- Parity gate: geometric-mean throughput within 10% of mimalloc, no representative workload
-  more than 25% slower, and no unbounded retained-memory case.
-- Done when: repeated comparable results cover the listed workloads and parity gate, with
-  application time, latency tails, retention, build settings, and measurement limits recorded.
-
 ### runtime.allocator.005 — Scale the large-block cache with threads
 
 - Evidence: header-path blocks are freed into a best-fit cache (up to twice the request, 256
@@ -58,11 +59,11 @@ replace the allocator; a similar architecture alone does not establish comparabl
   lock with its linear best-fit scan, and page faults on blocks fresh from the system.
   A four-worker large-block trial reached the throughput gate on a shared host.
   Mixed-workload retention after `trim()` remains above mimalloc.
-- Next: separate retained current-page bytes from header-cache bytes, then repeat the four-worker case
-  and representative application traces on a quiet machine before changing the front policy.
+- Next: use the per-source counters in runtime.allocator.019 to repeat the four-worker case and
+  representative application traces on a quiet machine before changing the front policy.
 - Done when: four threads cycling large buffers are within the parity gate of
   runtime.allocator.001 without more retained memory than mimalloc.
-- Related: runtime.allocator.001
+- Related: runtime.allocator.001, runtime.allocator.019.
 
 ### runtime.allocator.007 — Tune size classes from traces rather than from the table
 
@@ -80,3 +81,18 @@ replace the allocator; a similar architecture alone does not establish comparabl
 - Done when: a trace-backed decision covers both internal fragmentation and per-thread
   page retention, including very small and aligned allocations.
 - Related: runtime.allocator.001, runtime.allocator.005.
+
+### runtime.allocator.019 — Attribute retained bytes to pages and header caches
+
+- Evidence: `Swag.Allocator.stats()` aggregates page slack and quarantine bytes. It reports
+  process-wide commits under each allocator but leaves the global header cache and per-thread
+  fronts out of the byte breakdown. A working-set trace therefore cannot tell which allocator
+  structure retained a freed buffer. [jemalloc exposes active, dirty and retained
+  arena statistics](https://jemalloc.net/jemalloc.3.html#stats.arenas.i.pactive).
+- Next: expose a diagnostic snapshot of retained current pages, idle pages, global header cache,
+  thread fronts and quarantine. Define attribution for shared reservations, and state what a
+  concurrent snapshot can guarantee without adding counters to the allocation fast path.
+- Done when: measurements with blocked worker threads and after their retirement separately
+  show the retained sources, account for commits exactly on a quiescent allocator, and explain
+  how much `trim()` can reclaim from each source.
+- Related: runtime.allocator.001, runtime.allocator.005, runtime.allocator.007.

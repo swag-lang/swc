@@ -15,10 +15,10 @@ The interface strings in the pictures are French. English reference strings foll
 
 ## Principles
 
-1. **One file looks exactly as today.** No tab row, no separator, no added glyph. Everything below
-   appears only once a second file is open.
+1. **Keep one-file reading quiet.** An ordinary single-file scene keeps its centred title. Scene
+   controls appear when a scene or explicit tab needs them.
 2. **Nothing permanent but the work.** Exactly three things are added, each only while it serves:
-   the tab row from the second scene on, the difference band while comparing, and the link chip
+   the scene tabs, the difference band while comparing, and the link chip
    in the transport of linked media.
 3. **The lens holds every command; the basic tasks have direct routes.** Opening beside, comparing,
    choosing a layout and linking views are lens entries. Dropping a file, selecting several files
@@ -57,8 +57,9 @@ of tabs inside a scene.
   The caption has a separate Close File button for a single document. In a grid, each visible
   document has its own close button beside its title. `Ctrl W` closes the active view. Closing
   the last view closes the scene, and closing the last scene returns to recent files.
-- When the names do not fit, the row fades out toward its ends; there is no chevron or overflow
-  menu. Every scene stays reachable from `Ctrl Tab` and from the lens.
+- When the names do not fit, inactive tabs contract. An overflow chip lists the remaining
+  scenes as `+N`, or `k / n` when only the active scene fits. Every scene also stays reachable
+  from `Ctrl Tab` and the lens.
 - `Ctrl Tab` opens the scene switcher, a floating surface (corner 12, floating shadow) over the
   blurred work, like the lens: a section label with the count, one row per scene in most recent
   order with a 64 × 40 thumbnail, the name and one faint line of what it holds. The chosen row
@@ -79,13 +80,14 @@ of tabs inside a scene.
 - They are one exclusive choice: a segmented control in the lens under a Disposition (Layout)
   section label, as the charter asks of exclusive choices. Auto and Open Files in a Grid… are
   rows beside it.
-- Two views are separated by a 1 px hairline in the Line token; it can be dragged, and a double
-  click recentres it. Grid cells are equal and are not resized.
+- Views are separated by 1 px hairlines in the Line token. Dragging a divider resizes the
+  adjacent tracks, and double-clicking restores its default position. Grids start with equal
+  tracks and restore their divider positions with the scene.
 - **Which view is active.** In documents, each view shows its file name centred above it, 12 px:
   the active one in the text ink with the Arc underline, the other in the soft ink. In media, the
   active cell is ringed by a 2 px Arc outline painted above the picture whenever the transport is
   shown; while media plays without chrome, nothing marks it.
-- **Maximize View** (`F`, or a double click on a cell) gives the scene to the active view; the
+- **Maximize View** (`F6`) gives the scene to the active view; the
   others keep running unseen. A 3 × 3 map at the foot shows where it sits in the grid, and a hint
   line teaches `Esc` (back to the grid) and `Alt ←` `Alt →` (the next view) before it fades.
 
@@ -98,19 +100,21 @@ of tabs inside a scene.
 
 | Route | Result |
 | --- | --- |
-| Open… (`Ctrl O`), or opening from the explorer | A new scene, in a new tab (the default) |
+| Open… (`Ctrl O`) | Opens a file from Home, opens a new scene from a single document, or fills/replaces the active cell in a tiled scene, including a maximized cell |
+| Open File in New Tab… | A new scene regardless of the active cell |
+| Explorer: open one file | Opens in the linked content cell when enabled, or uses the Explorer’s own cell and keeps its folder navigation |
 | Dropping one file on a document | Replaces the document under the pointer in its current cell |
 | Dropping several files together | Opens them as a new scene in the Auto layout |
 | Lens: Open Beside… | A view to the right of the active one, in the same scene |
 | Lens: Compare With… | A view beside the active one, in comparison mode. Inside a scene that already has several views, the comparison opens in a new tab. |
 | Explorer: several files selected, then `↵` | One scene holding them, in the Auto layout |
-| Explorer: several files selected, then Compare | The same scene, compared and linked |
+| Explorer: two files selected, then Compare | A new side-by-side scene, compared and linked |
 | Command line: `swagscope a b` | One scene side by side; `--grid` opens a grid |
 
 ![Dropping a file](../../../bin/apps/modules/swagscope/src/tests/goldens/scene.drop.encre.png)
 
-During a single file drag, an Arc outline follows the occupied cell under the pointer. Dropping
-replaces that cell's document and activates it. On the home page the same gesture opens the file.
+During a single file drag, an Arc outline follows the targeted cell under the pointer. Dropping
+fills that cell or replaces its document, then activates it. On the home page the same gesture opens the file.
 Dropping a file on the scene tab strip opens a new scene.
 
 ## Comparison
@@ -224,8 +228,7 @@ Rules:
 
 ## Keys
 
-The keys below are proposals and must be checked against the existing shortcut table before
-they are adopted.
+The table lists the default shortcuts. User bindings may change command shortcuts.
 
 | Key | Action |
 | --- | --- |
@@ -236,7 +239,7 @@ they are adopted.
 | `Ctrl Alt 2`, `3`, `4`, `0` | Grid 2 × 2, 3 × 3, 4 × 4, Auto |
 | `Alt ←↑→↓` | Activate the neighbouring view |
 | `Ctrl Alt ←↑→↓` | Move the document to the neighbouring view |
-| `F`, `Esc` | Maximize View, back to the grid |
+| `F6`, `Esc` | Maximize View, back to the grid |
 | `Ctrl D` | Compare |
 | `F7`, `Shift F7` | Next and previous difference |
 | `1`–`4`, `Space` | Image comparison modes, Flip |

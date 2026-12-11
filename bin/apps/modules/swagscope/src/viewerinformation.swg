@@ -16,13 +16,14 @@ struct ViewerInformation
     subjectLocation:     String
     archivePath:         String
     extracted:           String
+    extractedBudget:     Viewers.Archive.PreviewBudget
     retiredExtractions:  Array!{String}
     onlinePending:       bool
     extractionAttempted: bool
     extractionFailure:   String
     locationName:        String
     status:              String
-    kind:                String
+    selectedChoice:      ViewerPluginChoice
     isArchive:           bool
     archive:             Viewers.Archive.Zip
     album:               bool
@@ -153,11 +154,19 @@ impl ViewerInformation
             .app().renderer.removeTexture(ref .picture)
             .entry      = deref entry
             .hasSubject = true
-            .kind.clear()
-            let choices = .window.index.choices(entry.path.isEmpty() ? entry.name.toString() : entry.path.toString())
-            if not choices.isEmpty()
+            if .window.activeChoiceIndex < .window.choices.count and
+               not entry.path.isEmpty() and Path.equals(.window.currentFile, entry.path)
             {
-                .kind = choices[0].key
+                .selectedChoice = .window.choices[.window.activeChoiceIndex]
+            }
+            else
+            {
+                .selectedChoice = {}
+                let choices = .window.index.choices(entry.path.isEmpty() ? entry.name.toString() : entry.path.toString())
+                if not choices.isEmpty()
+                {
+                    .selectedChoice = choices[0]
+                }
             }
         }
         else if not .picture.isValid() and
@@ -208,14 +217,15 @@ impl ViewerInformation
                not .extractionAttempted and
                .entry.archiveIndex < .archive.entries.count
             {
-                .extractionAttempted  = true
-                .preview.path         = .entry.path
-                .preview.archivePath  = .archivePath
-                .preview.entry        = .archive.entries[.entry.archiveIndex]
-                .preview.opening      = true
-                .preview.online       = false
-                .preview.durationHint = 0
-                .preview.privacy      = .window.privacy.policy(.archivePath)
+                .extractionAttempted   = true
+                .preview.path          = .entry.path
+                .preview.archivePath   = .archivePath
+                .preview.entry         = .archive.entries[.entry.archiveIndex]
+                .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
+                .preview.opening       = true
+                .preview.online        = false
+                .preview.durationHint  = 0
+                .preview.privacy       = .window.privacy.policy(.archivePath)
                 .preview.start(me)
             }
 
@@ -244,12 +254,17 @@ impl ViewerInformation
                 return
             }
 
+            if .isArchive
+            {
+                .viewer.archiveBudget = .extractedBudget
+            }
+
             catch viewer.open(file, .entry.name)
         }
 
         if not showing and .viewer
         {
-            for choice, index in .viewer.choices where choice.key == .kind and index != .viewer.activeIndex
+            for choice, index in .viewer.choices where choice.key == .selectedChoice.key and index != .viewer.activeIndex
             {
                 discard .viewer.activate(cast(u32, index))
                 break
@@ -332,7 +347,7 @@ impl ViewerInformation
         .includeFile      = includeFile
         if .matchesCurrentFile() and .window.activeChoiceIndex < .window.choices.count
         {
-            .kind = .window.choices[.window.activeChoiceIndex].key
+            .selectedChoice = .window.choices[.window.activeChoiceIndex]
         }
 
         .request()
@@ -740,8 +755,8 @@ impl ViewerInformation
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
     mtd hasMediaSelection()->bool => .hasSubject and
-                                     (.kind == "video" or
-                                      .kind == "sound" or
+                                     (.selectedChoice.key == "video" or
+                                      .selectedChoice.key == "sound" or
                                       not .entry.movie.title.isEmpty() or
                                       not .entry.music.title.isEmpty() or
                                       not .entry.music.track.isEmpty())
@@ -812,14 +827,32 @@ impl ViewerInformation
 
         sheet.addSection(appStrings().explore_FileProperties)
         .describeSelectedFile(sheet)
-        if not .kind.isEmpty()
+        .describeViewerChoice(sheet)
+    }
+
+    private mtd describeViewerChoice(sheet: *InfoSheet)
+    {
+        let choice = ref .selectedChoice
+        if choice.key.isEmpty() or choice.pluginIndex >= .window.index.plugins.count
         {
-            for ref plugin in .window.index.plugins where plugin.key == .kind
-            {
-                sheet.addReading(appStrings().ui_Viewer, plugin.displayName(), mono: false)
-                break
-            }
+            return
         }
+
+        let strings = appStrings()
+        let plugin  = ref .window.index.plugins[choice.pluginIndex]
+        sheet.addReading(strings.ui_Viewer, plugin.displayName(), mono: false)
+
+        var evidence: String
+        switch choice.source
+        {
+        case .Unknown:   return
+        case .FileName:  evidence = Format.toString(strings.explore_DetectionName, choice.selector)
+        case .Extension: evidence = Format.toString(strings.explore_DetectionExtension, choice.selector)
+        case .Content:   evidence = strings.explore_DetectionContent
+        case .Fallback:  evidence = strings.explore_DetectionFallback
+        }
+
+        sheet.addReading(strings.explore_Detection, evidence, mono: false)
     }
 }
 
@@ -838,6 +871,7 @@ impl IWnd for ViewerInformation
                 {
                     .extractionFailure = .preview.error
                     .extracted         = .preview.temporary
+                    .extractedBudget   = .preview.archiveBudget
                     .preview.temporary.clear()
                     if not .extracted.isEmpty()
                     {

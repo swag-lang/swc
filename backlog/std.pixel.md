@@ -16,280 +16,14 @@ ships; history lives in Git, not here.
 
 ## Entries
 
-### std.pixel.044 — Tessellation can fault on a nested textured clip
-
-- Evidence: the tessellation fallback for a PDF image clipped by two overlapping curved
-  paths can fault inside `Tessellate.addEdgeEvent` after mapping the intersection into
-  the image's nonuniform local coordinates. This reproduces on the Linux Release
-  baseline at `838d348519` and at `8f3ae068e1adb6113ae2ac496b540af9391a9cbc`;
-  on the latter, the seven existing PDF clip tests pass before the reproducer faults in JIT.
-- Next: isolate the constrained-edge traversal on that contour and route failed
-  sweeps to the existing slab tessellation.
-- Done when: all renderers draw the clipped image, including a fractional boundary,
-  and the spline and hole tessellation tests continue to pass.
-
-### std.pixel.039 — GPU glyph output can vary by one antialiasing level
-
-- Evidence: `text.drawingorder.swg` is exact on the CPU renderer. On Linux's offscreen OpenGL
-  renderer, the isolated native test reproducibly differs after warming the atlas with
-  `"The quick brown fox jumps over the lazy dog, 0123456789."`: pixel (130, 53) is
-  `0xff262626` instead of `0xff252525`. The test now keeps CPU RGB and all alpha comparisons
-  exact, while allowing at most one byte of RGB rounding on GPU; the focused test passes both
-  renderers with that bound. Geometry, glyph presence and alpha remain strict.
-- Next: compare the glyph's atlas cell, UV interpolation and MSDF sampling to determine whether
-  this is expected hardware rounding or atlas-placement leakage.
-- Done when: repeated draws match exactly across atlas warm orders, or an isolated shader-level
-  probe demonstrates why the one-byte GPU tolerance is necessary.
-
-### std.pixel.037 — Linux offscreen UI references differ consistently on the baseline
-
-- Evidence: the GPU/Mesa golden campaign on Linux produces 6 GUI, 21 Capture and 7 Vault
-  mismatches, mostly menus and floating surfaces. All 34 actual images are byte-identical with
-  and without the HTML viewport-gutter correction. Scope's selected menu, details, framing and
-  narrow-search actuals also match the unchanged baseline byte for byte. A second campaign
-  proves the Markdown typography/image captures match the baseline byte for byte too. The
-  complete Scope pass can stall in `explorer.swg:41` while enumerating the fixture folder;
-  selecting other golden owners separately allows the document captures to complete. These references were
-  left untouched; the HTML documentation reference is the sole changed GUI capture.
-- Next: reduce one stable menu/background difference and compare recorded colors, rasterization
-  and backend readback against the reference platform before changing any expected image.
-- Done when: the differences have a demonstrated cause and supported backends pass their
-  declared tolerances with independently reviewed references.
-
-### std.pixel.036 — Scaled comic reference differs across offscreen backends
-
-- Evidence: Scope's unchanged `viewer.comic.page` reference differs on Linux by 41 pixels beyond
-  the OpenGL tolerance and 11,719 pixels in exact CPU comparison. The CPU result is byte-identical
-  with and without the RTF image-loader refactor, isolating this from that reader change.
-- Next: compare the fitted source/destination rectangles and recorded image sampling against the
-  reference, then isolate fitting, sampling and readback with the same comic fixture. Keep the
-  existing reference until the discrepancy is explained.
-- Done when: the comic capture and a reduced sampling case pass on the supported backends under
-  the declared sampler tolerance without retries or unreviewed reference replacement.
-
-### std.pixel.035 — Diagnose intermittent incomplete OpenGL frames in offscreen tests
-
-- Evidence: a Swag Scope Markdown golden sometimes has zero alpha across its outline and torn RGB text. Reading the same render target again still returns zero alpha; the CPU renderer draws the panel correctly. In the reproduced run, `RenderOgl.recoverLostDevice` returned false with `deviceResets == 0`, unlike the earlier reset described in std.gui.057. A following full repaint can produce the expected image.
-- Evidence: the Windows Release hairline parity test returned an empty antialiased GPU image; `RenderOgl.recoverLostDevice` confirmed a device reset immediately after that scene. The same focused parity case passed under Xvfb with Mesa llvmpipe. Windows logged `dlidusb4.dll` and the USB 5K Graphic Docking device offline at 10:23 and 10:40 during the investigation. The parity helper now reports the reset separately from pixel divergence; the relationship to DisplayLink is supported by the coincident event, but the driver's reset trigger remains unknown.
-- Next: in a focused hairline run, use different clears for the aliased and antialiased scenes to identify stale pixels. On the first bad frame, check whether readback overwrote its destination, then inspect the recorded overlap commands, uploaded vertices, bound draw framebuffer, and color mask. Use the same boundary diagnostics for the Scope capture. Fix the failing boundary and keep comparing the first render.
-- Done when: a focused reproducer identifies the faulty boundary, its correction keeps the outline opaque and its text intact, and the existing Swag Scope and Pixel golden suites pass.
-- Related: std.gui.057
-
-### std.pixel.034 — Complete renderer initialization and readback failure recovery
-
-- Evidence: `RenderOgl.initImpl` and built-in texture creation still panic when initial GPU
-  resources fail. `RenderOglReadback` marks mapping and fence failures, but some early exits
-  leave the corresponding OpenGL error pending. Runtime drawing now reports recoverable
-  submission failures; these initialization and asynchronous-transfer boundaries still need
-  deterministic allocation, mapping, and fence-failure coverage.
-- Next: propagate initialization errors through context creation with complete cleanup, and
-  make each asynchronous readback failure consume its own native status before fallback.
-  Exercise retry after each injected failure without publishing unverified pixels.
-- Done when: initialization and every asynchronous transfer failure have an explicit result,
-  clean up their resources, and leave the next renderer operation usable.
-- Related: std.gui.057
-
-### std.pixel.011 — Painter paths cannot use polygon boolean operations
-
-- Evidence: `poly/` has boolean operations, but `LinePathList` callers have no supported conversion
-  with a shared tolerance, fill rule, scale, and failure contract. `LinePathList.clean` (a
-  self-union and normalization) and `LinePathList.intersect` (for the PDF decoder's nested clips,
-  taking a fill rule per list) are the only operations exposed; both take already-flattened lists
-  and answer a normalized polygonal list.
-- Next: define conversion in both directions and expose a two-operand union, difference, and xor
-  beside the intersection at the painter-path boundary.
-- Done when: curved, holed, touching, self-intersecting, empty, and large-coordinate fixtures
-  state their approximation and fill behavior and no caller reimplements flattening.
-- Related: std.pixel.008, std.pixel.009
-
-### std.pixel.020 — Measured strokes are not yet what an ordinary stroke does
-
-- Evidence: under `PaintParams.DistanceStrokes` a stroke segment is one quad (`drawpath.swg`)
-  carrying the signed distance to its centre line around `StrokeCoverageBias` (`painter.swg`),
-  and both backends resolve it the same way. Joins, caps and dash caps still emit a quad plus an
-  antialiasing band per edge through `drawJoin`/`drawJoinBevel`/`drawJoinRound`/`drawJoinMiter`,
-  which is most of a stroke's cost once joins are not skipped. The flag is opt-in. Only
-  `Svg.Drawing.paintImpl` enables it.
-- Evidence: on fitted Wuppertal at 3 894 × 2 142 device pixels, strokes account for
-  16.63 of the 18.68 million recorded vertices. The decoded page has 374,232 line
-  segments, 147,568 curves and zero raster image items. Enabling measured strokes drops
-  the frame to 11.96 million vertices, but changes 787,462 pixels. Turning off vector
-  antialiasing drops it to 6.36 million vertices and changes 1,160,757 pixels.
-- Next: give joins and caps the same signed distance. A join is a wedge whose distance runs
-  from its pivot, and a cap is a half disc or a square around it, both affine per triangle.
-  Then compare a widget's one-pixel rule at native size with and without the flag before
-  considering it as the default. Measure packing the existing quads with shared vertices and
-  unchanged triangle order and coverage for callers that require pixel-identical strokes.
-- Done when: a stroke emits a constant small number of vertices per segment and per join, the
-  CPU and OpenGL backends still agree, and `DistanceStrokes` is either the default or has a
-  written reason not to be.
-- Related: std.pixel.008, std.pixel.026
-
-### std.pixel.031 — Nothing reaches the unordered-intersection path
-
-- Evidence: `Transform.processIntersections` in `poly/clipper.swg` releases the nodes of a
-  scanbeam whose intersections cannot be ordered, abandons the sweep, and returns an empty
-  solution, which is what the reference library reports as a failed operation. No fixture reaches
-  that branch, so neither the release nor the abandonment is covered.
-- Next: build the input. The ordering failure needs three or more edges meeting so closely that
-  no adjacent pair remains in the sorted edge list, which the union of near-coincident contours
-  produces; drive `fixupIntersectionOrder` from a probe until it answers false, then reduce.
-- Done when: a test in `poly.clipper.swg` reaches the branch and pins the empty
-  solution, or the branch is shown to be unreachable and says so.
-- Related: std.pixel.011
-
-### std.pixel.030 — Choose cheaper shaders for remaining triangle-routed rectangles
-
-- Evidence: remaining textured and complex-shading rectangles can still reach coverage work in
-  `aa.frag`. `simple.frag` differs on transparent texels in some blend modes; explicit blur,
-  resolve, font and custom programs need their existing behavior.
-- Next: profile triangle-routed batches against direct copy and blend routes, counting program
-  switches. Prove transparent-texel and clip-mask equivalence for each safe case. On CPU, profile
-  sampling, modulation, coverage and blend separately. Packed U32 bilinear arithmetic kept pixels
-  exact but needs matched-load evidence; preserve the two 16.16 steps in `render.bilinear.swg`.
-- Done when: a central selection policy measurably improves safe cases and exact boundary
-  regressions pass on native CPU and GPU.
-
-### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
-
-- Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
-  those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
-  32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
-  95.9 KiB rectangle. A packed staging buffer would reduce that incremental upload, but measured
-  only about 0.4 ms saved on Mesa and would add temporary memory without freeing the CPU pages.
-- Next: measure retained atlas bytes in a long document session and investigate whether OpenGL
-  can rebuild uploaded pages after context loss from glyph descriptors alone. Keep full pages for
-  CPU rendering; do not add compact staging unless it also enables a measured host-memory saving.
-- Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
-  fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
-  and the measured host-memory saving justifies the additional ownership machinery.
-
-### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
-
-- Evidence: `Font.resolveRune` and `Painter.shapeRunInto` now resolve missing Unicode scalars,
-  including supplementary-plane values, and preserve each glyph's face through measurement and
-  drawing. The current shaper still emits one glyph per scalar: a base plus combining mark,
-  a variation selector, or an emoji ZWJ sequence can require one fallback face for the whole
-  cluster instead. Rune fallback alone neither performs those substitutions nor positions marks.
-- Next: connect fallback selection to the shaping boundary decided in std.truetype.008. Try a
-  face against a complete cluster, preserve source byte ranges, and define the unresolved-cluster
-  policy alongside variation selectors and default-ignorable characters.
-- Done when: combining-mark, variation-selector, and ZWJ fixtures retain cluster identity
-  across fallback, shaping, selection, and bitmap/MSDF rebuilding.
-- Related: std.truetype.008, std.truetype.009, std.truetype.016
-
-### std.pixel.027 — Dynamically registered typefaces cannot be released before module shutdown
-
-- Evidence: `TypeFace.create` and `load` return process-cache-owned pointers valid until module
-  shutdown, with no unregister operation. PDF pages borrow those pointers; their embedded font
-  program keys are already cached. Opening unrelated documents can grow the table for the
-  process lifetime, even after their page caches close.
-- Evidence: automatic system fallback also loads candidate faces into this process cache. A
-  first unsupported scalar can visit every installed family; the rune result is cached, but
-  candidate font programs remain retained even when none covers that scalar.
-- Next: index character coverage without retaining every candidate font program, and define
-  releasable registration ownership alongside existing borrowed process-cache pointers.
-  Account for renderer glyph caches and shared users before giving a document a
-  release operation; never invalidate a pointer covered by the current lifetime contract.
-- Done when: dynamically registered faces can be reclaimed after their final owner releases
-  them, cached glyph resources cannot retain stale pointers, and repeated PDF open/close tests
-  show bounded growth while existing process-lifetime callers retain their documented behavior.
-- Related: std.gui.pdf.037
-
-### std.pixel.026 — Stroking a page costs four times filling the same geometry
-
-- Evidence: a fill keeps its tessellation, so a page drawn again only appends vertices. A
-  stroke rebuilds every frame a quad per segment and a join between each pair, two triangles
-  plus a band along each outer edge, which is eighteen vertices against six for the segment on
-  a flattened curve. On a page of about 5 000 glyph-sized contours, stroking records several
-  times slower than filling, and the joins are about half of a stroke's recording.
-- Evidence: skipping sub-pixel joins at normal scale scallops rounded corners (focus-ring and
-  stroke goldens catch it). Drawing document strokes under
-  [[Pixel.PaintParams.DistanceStrokes]] saves little and changes document ink, so neither is
-  acceptable.
-- Next: lay a contour's stroke down as one mitered ribbon rather than a quad per segment plus
-  joins, the way [[Pixel.Painter.fillPath]]'s antialiasing band shares mitered corners between
-  adjacent edges. Only a turn past the miter limit keeps a join.
-- Done when: stroking a page costs the same order as filling the same contours, and a page of
-  a few thousand stroked marks records in single-digit milliseconds on a warm cache.
-- Related: std.gui.pdf.030, std.pixel.020
-
-### std.pixel.019 — Image pipelines always materialize full intermediates
-
-- Evidence: `ImageReader` can produce tiles for addressable BMP and TIFF data (std.pixel.image.039).
-  The eager crop/resize/filter implementations still use complete buffers and have no streaming
-  sink, so a sequence of local operations requires whole-image storage.
-- Next: measure real large-image consumers, then design a read-only region producer and streaming
-  sink for the subset of local operations that can be tiled; keep global analyses such as
-  `Image.smartCrop` explicitly separate.
-- Done when: a crop/resize/color pipeline over an image larger than RAM has bounded measured
-  peak memory, deterministic edge halos, parallel tile execution, and the same output as the eager
-  path within stated tolerance.
-- Related: std.pixel.image.038, std.pixel.image.039
-
-### std.pixel.014 — No composable transform effect node
-
-- Evidence: painter transforms affect drawing state and eager image transforms materialize pixels;
-  neither provides an affine node that consumes another effect result with explicit sampling,
-  cropping, and tiling.
-- Next: make translation the first case of an affine transform node, with crop and tile policy in
-  options rather than separate hard-wired evaluation paths.
-- Done when: an input can be translated, scaled, rotated, cropped, and tiled while bounds and
-  sampling remain deterministic on both renderers.
-- Related: std.pixel.012, std.pixel.004, app.capture.004
-
-### std.pixel.022 — Measure whether the clipper should join contours during the sweep
-
-- Evidence: `poly/clipper.swg` follows Clipper 6.4.2 and defers contour stitching to
-  `joinCommonEdges`, `joinPoints` and `joinHorz`, where past correctness defects were found.
-  The file keeps reference-compatible internals so comparisons remain possible.
-- Next: instrument the join post-pass on a real document page and the existing glyph/overlapping
-  polygon workloads. Establish its share of work before evaluating an in-sweep joining design.
-  Preserve degenerate contours, holes and fill-rule behavior in any reduced prototype.
-- Done when: the joining strategy is either changed with behavioral parity and measured
-  benefit, or retained for a measured reason. Intersection-discovery complexity is a separate lead.
-- Related: std.pixel.011, std.pixel.031, std.pixel.024
-
-### std.pixel.024 — No workload establishes the clipper intersection sort's worst-case cost
-
-- Evidence: `Transform.buildIntersectList` discovers crossings with a bubble sort of the active
-  edge list. Historical exact counters recorded 1.16 passes per scanbeam for glyph offsets and
-  2.65 for forty overlapping 40-gons. These nearly sorted workloads do not establish whether a
-  more general sort would pay for itself.
-- Next: reduce a valid contour set that drives quadratic intersection discovery and measure its
-  prevalence among filled vector-art consumers. Compare work counts and peak storage against a
-  replacement without losing the existing nearly sorted fast case.
-- Done when: a representative worst-case fixture justifies and protects a change, or the
-  current algorithm is retained with a documented bound for the supported workload.
-- Related: std.pixel.022, std.pixel.031
-
-### std.pixel.004 — Painter texture sampling stops at nearest and bilinear
-
-- Evidence: `InterpolationMode` has only `Pixel` and `Linear`; generic textures have no mip chain,
-  cubic reconstruction, anisotropic policy, or explicit edge mode. Minified or oblique content
-  therefore aliases, while large magnification cannot select a higher-quality reconstruction.
-- Evidence: a document page is where this is worst, because a photograph is placed at whatever size
-  the page chose. A 2382x3071 illustration drawn over 350 points, rendered at 1.5 pixels per point,
-  is a four-and-a-half-to-one minification: bilinear reads four texels of the twenty under each
-  pixel. Against MuPDF over the same page, that page's mean absolute channel difference is 6.6 and
-  0.45% of its pixels differ by more than 96 — visible as a moiré across the fine brushwork, where
-  the pages with no photograph on them differ by antialiasing alone. Selecting `Linear` over the
-  `Pixel` default took that page from 7.4 and 0.73%, so the remaining half of the gap is the
-  missing prefilter rather than the reconstruction.
-- Next: define sampling as a value contract separating reconstruction filter, mip selection, and
-  edge behavior; implement one CPU/GPU cubic mode and mipmapped linear minification before
-  considering anisotropy.
-- Done when: scale-up, scale-down, tiled edges, and oblique-transform fixtures select the same
-  declared sampler on both backends, and mip use has measured aliasing and memory behavior.
-- Related: std.pixel.014, std.pixel.image.042
-
 ### std.pixel.001 — Images and rendering have no color-space contract
 
 - Evidence: `PixelFormat` describes channels and precision but not primaries or transfer function.
   Brushes, gradients, blending, interpolation, filters, textures, render targets, and surfaces
   therefore cannot distinguish sRGB-encoded values from linear-light values.
 - Next: define immutable color-space identity, default assumptions, conversion points, and the
-  working space for every operation family before adding profile parsing.
+  working space for each operation. Connect the existing limited ICC parser after defining
+  how profiles accompany images and renderer resources.
 - Done when: an image and a surface each declare their color space, conversion is explicit,
   linear-light and encoded-space operations are intentionally distinguished, and CPU/GPU fixtures
   catch dark-edge and gradient errors.
@@ -315,73 +49,28 @@ ships; history lives in Git, not here.
   capabilities, metadata ownership, and HDR-to-SDR fallback before choosing a tone mapper.
 - Done when: an HDR fixture reaches a capable display without clipping, produces a stable SDR
   rendering through an explicit tone mapper, and never silently treats encoded PQ as linear RGB.
-- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.video.045
+- Related: std.pixel.001, std.pixel.image.019, std.pixel.002, std.video.046, std.screen.005
 
-### std.pixel.012 — No public image-filter graph
+### std.pixel.004 — Painter texture sampling stops at nearest and bilinear
 
-- Evidence: blur and shadow are layer operations, and SVG evaluates a private linear subset. There
-  is no public DAG that applies effects to rendered content, shares an intermediate, or feeds one
-  result to several consumers. Skia's filter contract recursively maps bounds through a DAG.
-- Next: define graph inputs, immutable node ownership, bounds propagation, evaluation, temporary
-  target lifetime, caching, color-space transitions, and backend fallback independently of the
-  concrete node catalogue.
-- Done when: one graph can branch and rejoin, evaluates identically on CPU and GPU, allocates
-  only propagated bounds, reuses unchanged intermediates, and cannot retain a dead render target.
-- Related: std.pixel.013, std.pixel.014, std.pixel.015, std.pixel.016, std.pixel.017,
-  std.pixel.001, std.pixel.018
-
-### std.pixel.013 — No composable blur effect node
-
-- Evidence: `Layer.applyBlur` and `Painter.setBlurShader` cannot consume another graph node or
-  publish their result to multiple consumers.
-- Next: implement a separable blur node over std.pixel.012 with declared edge and crop behavior.
-- Done when: blur composes with offset, blend, and merge, propagates its expanded bounds, and
-  CPU/OpenGL parity covers transparent edges and large radii.
-- Related: std.pixel.012, app.capture.004
-
-### std.pixel.015 — No composable color-matrix effect node
-
-- Evidence: eager image filters change individual channels, but no rendered input can receive a
-  4x5 RGBA matrix inside an effect graph.
-- Next: add the node with explicit straight/premultiplied and working-space behavior.
-- Done when: the node represents saturation, grayscale, channel exchange, tint, and alpha
-  scaling without special cases, and agrees on CPU and GPU in the chosen working space.
-- Related: std.pixel.012, std.pixel.001
-
-### std.pixel.016 — No composable blend effect node
-
-- Evidence: painter blend modes combine a new draw with the active target; they cannot combine two
-  named effect results without caller-managed render targets.
-- Next: expose two graph inputs, the painter's complete artistic blend family, and a clear input
-  order and alpha contract.
-- Done when: every portable painter blend mode combines two graph branches with parity and
-  color-space tests.
-- Related: std.pixel.012, std.pixel.001
-
-### std.pixel.017 — No composable merge effect node
-
-- Evidence: callers must currently build an ordered source-over merge as a chain of manual layers
-  or pairwise blends.
-- Next: add an ordered variadic graph node with empty and single-input semantics.
-- Done when: zero, one, and many inputs have specified bounds and ownership, and a shared input
-  is evaluated once even when several merge branches reference it.
-- Related: std.pixel.012
-
-### std.pixel.018 — The effect baseline stops before masks and spatial filters
-
-- Evidence: Direct2D's standard effect set includes alpha mask, convolution, morphology,
-  displacement, transfer curves, and lighting. Pixel has eager `applyKernel`, but the planned graph
-  covers only blur, transform, color matrix, blend, and merge; SVG also cannot model `in`, `in2`,
-  named `result` values, `filterUnits`, or `primitiveUnits`.
-- Evidence: `Svg.Drawing.paintFilteredShape` allocates its layer at the scaled view-box size
-  for each filtered shape that meets the clip.
-- Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
-  effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
-  references onto the same DAG. Propagate the viewport back through filter offsets and blur to
-  bound the input and intermediate targets for cropped SVG rasters.
-- Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
-  and GPU, and SVG no longer maintains a separate effect execution model.
-- Related: std.pixel.012, std.pixel.image.010, std.pixel.001
+- Evidence: `InterpolationMode` has only `Pixel` and `Linear`; generic textures have no mip chain,
+  cubic reconstruction, anisotropic policy, or explicit edge mode. Minified or oblique content
+  therefore aliases, while large magnification cannot select a higher-quality reconstruction.
+  [Skia sampling options](https://github.com/google/skia/blob/main/include/core/SkSamplingOptions.h)
+- Evidence: a document page is where this is worst, because a photograph is placed at whatever size
+  the page chose. A 2382x3071 illustration drawn over 350 points, rendered at 1.5 pixels per point,
+  is a four-and-a-half-to-one minification: bilinear reads four texels of the twenty under each
+  pixel. Against MuPDF over the same page, that page's mean absolute channel difference is 6.6 and
+  0.45% of its pixels differ by more than 96 — visible as a moiré across the fine brushwork, where
+  the pages with no photograph on them differ by antialiasing alone. Selecting `Linear` over the
+  `Pixel` default took that page from 7.4 and 0.73%, so the remaining half of the gap is the
+  missing prefilter rather than the reconstruction.
+- Next: define sampling as a value contract separating reconstruction filter, mip selection, and
+  edge behavior; implement one CPU/GPU cubic mode and mipmapped linear minification before
+  considering anisotropy.
+- Done when: scale-up, scale-down, tiled edges, and oblique-transform fixtures select the same
+  declared sampler on both backends, and mip use has measured aliasing and memory behavior.
+- Related: std.pixel.014, std.pixel.image.042
 
 ### std.pixel.005 — No painter-native PDF output
 
@@ -393,7 +82,7 @@ ships; history lives in Git, not here.
 - Done when: supported paths, text, clipping, transforms, and raster images remain native PDF
   objects, unsupported effects have a documented raster fallback, and printing no longer depends
   on GUI internals.
-- Related: std.pixel.006, std.pixel.007, app.capture.001, std.gui.030
+- Related: std.pixel.006, std.pixel.007, std.pixel.046, app.capture.001, std.gui.030
 
 ### std.pixel.006 — No arbitrary painter-to-SVG output
 
@@ -445,27 +134,313 @@ ships; history lives in Git, not here.
   geometry and preserve winding where defined.
 - Related: std.pixel.008, std.pixel.009
 
----
+### std.pixel.011 — Painter paths cannot use polygon boolean operations
+
+- Evidence: `poly/` has boolean operations, but `LinePathList` callers have no supported conversion
+  with a shared tolerance, fill rule, scale, and failure contract. `LinePathList.clean` (a
+  self-union and normalization) and `LinePathList.intersect` (for the PDF decoder's nested clips,
+  taking a fill rule per list) are the only operations exposed; both take already-flattened lists
+  and answer a normalized polygonal list.
+- Next: define conversion in both directions and expose a two-operand union, difference, and xor
+  beside the intersection at the painter-path boundary.
+- Done when: curved, holed, touching, self-intersecting, empty, and large-coordinate fixtures
+  state their approximation and fill behavior and no caller reimplements flattening.
+- Related: std.pixel.008, std.pixel.009
+
+### std.pixel.012 — No public image-filter graph
+
+- Evidence: blur and shadow are layer operations, and SVG evaluates a private linear subset. There
+  is no public DAG that applies effects to rendered content, shares an intermediate, or feeds one
+  result to several consumers. Skia's filter contract maps crop bounds through node inputs.
+  [Skia image filters](https://github.com/google/skia/blob/main/include/effects/SkImageFilters.h)
+- Next: define graph inputs, immutable node ownership, bounds propagation, evaluation, temporary
+  target lifetime, caching, color-space transitions, and backend fallback independently of the
+  concrete node catalogue.
+- Done when: one graph can branch and rejoin, evaluates identically on CPU and GPU, allocates
+  only propagated bounds, reuses unchanged intermediates, and cannot retain a dead render target.
+- Related: std.pixel.013, std.pixel.014, std.pixel.015, std.pixel.016, std.pixel.017,
+  std.pixel.001, std.pixel.018
+
+### std.pixel.013 — No composable blur effect node
+
+- Evidence: `Layer.applyBlur` and `Painter.setBlurShader` cannot consume another graph node or
+  publish their result to multiple consumers.
+- Next: implement a separable blur node over std.pixel.012 with declared edge and crop behavior.
+- Done when: blur composes with offset, blend, and merge, propagates its expanded bounds, and
+  CPU/OpenGL parity covers transparent edges and large radii.
+- Related: std.pixel.012, app.capture.004
+
+### std.pixel.014 — No composable transform effect node
+
+- Evidence: painter transforms affect drawing state and eager image transforms materialize pixels;
+  neither provides an affine node that consumes another effect result with explicit sampling,
+  cropping, and tiling.
+- Next: make translation the first case of an affine transform node, with crop and tile policy in
+  options rather than separate hard-wired evaluation paths.
+- Done when: an input can be translated, scaled, rotated, cropped, and tiled while bounds and
+  sampling remain deterministic on both renderers.
+- Related: std.pixel.012, std.pixel.004, app.capture.004
+
+### std.pixel.015 — No composable color-matrix effect node
+
+- Evidence: eager image filters change individual channels, but no rendered input can receive a
+  4x5 RGBA matrix inside an effect graph.
+- Next: add the node with explicit straight/premultiplied and working-space behavior.
+- Done when: the node represents saturation, grayscale, channel exchange, tint, and alpha
+  scaling without special cases, and agrees on CPU and GPU in the chosen working space.
+- Related: std.pixel.012, std.pixel.001
+
+### std.pixel.016 — No composable blend effect node
+
+- Evidence: painter blend modes combine a new draw with the active target; they cannot combine two
+  named effect results without caller-managed render targets.
+- Next: expose two graph inputs, the painter's complete artistic blend family, and a clear input
+  order and alpha contract.
+- Done when: every portable painter blend mode combines two graph branches with parity and
+  color-space tests.
+- Related: std.pixel.012, std.pixel.001
+
+### std.pixel.017 — No composable merge effect node
+
+- Evidence: callers must currently build an ordered source-over merge as a chain of manual layers
+  or pairwise blends.
+- Next: add an ordered variadic graph node with empty and single-input semantics.
+- Done when: zero, one, and many inputs have specified bounds and ownership, and a shared input
+  is evaluated once even when several merge branches reference it.
+- Related: std.pixel.012
+
+### std.pixel.018 — The effect baseline stops before masks and spatial filters
+
+- Evidence: Direct2D's standard effect set includes alpha mask, convolution, morphology,
+  displacement, transfer curves, and lighting. Pixel has eager `applyKernel`, but the planned graph
+  covers only blur, transform, color matrix, blend, and merge; SVG also cannot model `in`, `in2`,
+  named `result` values, `filterUnits`, or `primitiveUnits`.
+- Evidence: `Svg.Drawing.paintFilteredShape` allocates its layer at the scaled view-box size
+  for each filtered shape that meets the clip.
+- Next: after std.pixel.012 lands, rank the missing node families against SVG filters, capture
+  effects, and image-editor consumers; commit only the smallest coherent v1 set and map SVG filter
+  references onto the same DAG. Propagate the viewport back through filter offsets and blur to
+  bound the input and intermediate targets for cropped SVG rasters.
+- Done when: the v1 node matrix records support, fallback, bounds, and color behavior for CPU
+  and GPU, and SVG no longer maintains a separate effect execution model.
+- Related: std.pixel.012, std.pixel.image.010, std.pixel.001
+
+### std.pixel.019 — Image pipelines always materialize full intermediates
+
+- Evidence: `ImageReader` can produce tiles for addressable BMP and TIFF data (std.pixel.image.039).
+  The eager crop/resize/filter implementations still use complete buffers and have no streaming
+  sink, so a sequence of local operations requires whole-image storage.
+- Next: measure real large-image consumers, then design a read-only region producer and streaming
+  sink for the subset of local operations that can be tiled; keep global analyses such as
+  `Image.smartCrop` explicitly separate.
+- Done when: a crop/resize/color pipeline over an image larger than RAM has bounded measured
+  peak memory, deterministic edge halos, parallel tile execution, and the same output as the eager
+  path within stated tolerance.
+- Related: std.pixel.image.038, std.pixel.image.039
+
+### std.pixel.020 — Measured strokes are not yet what an ordinary stroke does
+
+- Evidence: under `PaintParams.DistanceStrokes` a stroke segment is one quad (`drawpath.swg`)
+  carrying the signed distance to its centre line around `StrokeCoverageBias` (`painter.swg`),
+  and both backends resolve it the same way. Joins, caps and dash caps still emit a quad plus an
+  antialiasing band per edge through `drawJoin`/`drawJoinBevel`/`drawJoinRound`/`drawJoinMiter`,
+  which is most of a stroke's cost once joins are not skipped. The flag is opt-in. Only
+  `Svg.Drawing.paintImpl` enables it.
+- Evidence: on fitted Wuppertal at 3 894 × 2 142 device pixels, strokes account for
+  16.63 of the 18.68 million recorded vertices. The decoded page has 374,232 line
+  segments, 147,568 curves and zero raster image items. Enabling measured strokes drops
+  the frame to 11.96 million vertices, but changes 787,462 pixels. Turning off vector
+  antialiasing drops it to 6.36 million vertices and changes 1,160,757 pixels.
+- Next: give joins and caps the same signed distance. A join is a wedge whose distance runs
+  from its pivot, and a cap is a half disc or a square around it, both affine per triangle.
+  Then compare a widget's one-pixel rule at native size with and without the flag before
+  considering it as the default. Measure packing the existing quads with shared vertices and
+  unchanged triangle order and coverage for callers that require pixel-identical strokes.
+- Done when: a stroke emits a constant small number of vertices per segment and per join, the
+  CPU and OpenGL backends still agree, and `DistanceStrokes` is either the default or has a
+  written reason not to be.
+- Related: std.pixel.008, std.pixel.026
+
+### std.pixel.022 — Measure whether the clipper should join contours during the sweep
+
+- Evidence: `poly/clipper.swg` follows Clipper 6.4.2 and defers contour stitching to
+  `joinCommonEdges`, `joinPoints` and `joinHorz`, where past correctness defects were found.
+  The file keeps reference-compatible internals so comparisons remain possible.
+- Next: instrument the join post-pass on a real document page and the existing glyph/overlapping
+  polygon workloads. Establish its share of work before evaluating an in-sweep joining design.
+  Preserve degenerate contours, holes and fill-rule behavior in any reduced prototype.
+- Done when: the joining strategy is either changed with behavioral parity and measured
+  benefit, or retained for a measured reason. Intersection-discovery complexity is a separate lead.
+- Related: std.pixel.011, std.pixel.031, std.pixel.024
+
+### std.pixel.024 — No workload establishes the clipper intersection sort's worst-case cost
+
+- Evidence: `Transform.buildIntersectList` discovers crossings with a bubble sort of the active
+  edge list. Historical exact counters recorded 1.16 passes per scanbeam for glyph offsets and
+  2.65 for forty overlapping 40-gons. These nearly sorted workloads do not establish whether a
+  more general sort would pay for itself.
+- Next: reduce a valid contour set that drives quadratic intersection discovery and measure its
+  prevalence among filled vector-art consumers. Compare work counts and peak storage against a
+  replacement without losing the existing nearly sorted fast case.
+- Done when: a representative worst-case fixture justifies and protects a change, or the
+  current algorithm is retained with a documented bound for the supported workload.
+- Related: std.pixel.022, std.pixel.031
+
+### std.pixel.026 — Stroking a page costs four times filling the same geometry
+
+- Evidence: a fill keeps its tessellation, so a page drawn again only appends vertices. A
+  stroke rebuilds every frame a quad per segment and a join between each pair, two triangles
+  plus a band along each outer edge, which is eighteen vertices against six for the segment on
+  a flattened curve. On a page of about 5 000 glyph-sized contours, stroking records several
+  times slower than filling, and the joins are about half of a stroke's recording.
+- Evidence: skipping sub-pixel joins at normal scale scallops rounded corners (focus-ring and
+  stroke goldens catch it). Drawing document strokes under
+  [[Pixel.PaintParams.DistanceStrokes]] saves little and changes document ink, so neither is
+  acceptable.
+- Next: lay a contour's stroke down as one mitered ribbon rather than a quad per segment plus
+  joins, the way [[Pixel.Painter.fillPath]]'s antialiasing band shares mitered corners between
+  adjacent edges. Only a turn past the miter limit keeps a join.
+- Done when: stroking a page costs the same order as filling the same contours, and a page of
+  a few thousand stroked marks records in single-digit milliseconds on a warm cache.
+- Related: std.gui.pdf.030, std.pixel.020
+
+### std.pixel.027 — Dynamically registered typefaces cannot be released before module shutdown
+
+- Evidence: `TypeFace.create` and `load` return process-cache-owned pointers valid until module
+  shutdown, with no unregister operation. PDF pages borrow those pointers; their embedded font
+  program keys are already cached. Opening unrelated documents can grow the table for the
+  process lifetime, even after their page caches close.
+- Evidence: automatic system fallback also loads candidate faces into this process cache. A
+  first unsupported scalar can visit every installed family; the rune result is cached, but
+  candidate font programs remain retained even when none covers that scalar.
+- Next: index character coverage without retaining every candidate font program, and define
+  releasable registration ownership alongside existing borrowed process-cache pointers.
+  Account for renderer glyph caches and shared users before giving a document a
+  release operation; never invalidate a pointer covered by the current lifetime contract.
+- Done when: dynamically registered faces can be reclaimed after their final owner releases
+  them, cached glyph resources cannot retain stale pointers, and repeated PDF open/close tests
+  show bounded growth while existing process-lifetime callers retain their documented behavior.
+- Related: std.gui.pdf.037
+
+### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
+
+- Evidence: `Font.resolveRune` and `Painter.shapeRunInto` now resolve missing Unicode scalars,
+  including supplementary-plane values, and preserve each glyph's face through measurement and
+  drawing. The current shaper still emits one glyph per scalar: a base plus combining mark,
+  a variation selector, or an emoji ZWJ sequence can require one fallback face for the whole
+  cluster instead. Rune fallback alone neither performs those substitutions nor positions marks.
+- Next: connect fallback selection to the shaping boundary decided in std.truetype.008. Try a
+  face against a complete cluster, preserve source byte ranges, and define the unresolved-cluster
+  policy alongside variation selectors and default-ignorable characters.
+- Done when: combining-mark, variation-selector, and ZWJ fixtures retain cluster identity
+  across fallback, shaping, selection, and bitmap/MSDF rebuilding.
+- Related: std.truetype.008, std.truetype.009, std.truetype.016
+
+### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
+
+- Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
+  those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
+  32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
+  95.9 KiB rectangle. A packed staging buffer would reduce that incremental upload, but measured
+  only about 0.4 ms saved on Mesa and would add temporary memory without freeing the CPU pages.
+- Next: measure retained atlas bytes in a long document session and investigate whether OpenGL
+  can rebuild uploaded pages after context loss from glyph descriptors alone. Keep full pages for
+  CPU rendering; do not add compact staging unless it also enables a measured host-memory saving.
+- Done when: OpenGL releases uploaded staging pixels without changing bitmap/MSDF output,
+  fallback fonts, mipmap padding, or context/resource lifetime; CPU rendering remains unchanged
+  and the measured host-memory saving justifies the additional ownership machinery.
+
+### std.pixel.030 — Choose cheaper shaders for remaining triangle-routed rectangles
+
+- Evidence: remaining textured and complex-shading rectangles can still reach coverage work in
+  `aa.frag`. `simple.frag` differs on transparent texels in some blend modes; explicit blur,
+  resolve, font and custom programs need their existing behavior.
+- Next: profile triangle-routed batches against direct copy and blend routes, counting program
+  switches. Prove transparent-texel and clip-mask equivalence for each safe case. On CPU, profile
+  sampling, modulation, coverage and blend separately. Packed U32 bilinear arithmetic kept pixels
+  exact but needs matched-load evidence; preserve the two 16.16 steps in `render.bilinear.swg`.
+- Done when: a central selection policy measurably improves safe cases and exact boundary
+  regressions pass on native CPU and GPU.
+
+### std.pixel.031 — Nothing reaches the unordered-intersection path
+
+- Evidence: `Transform.processIntersections` in `poly/clipper.swg` releases the nodes of a
+  scanbeam whose intersections cannot be ordered, abandons the sweep, and returns an empty
+  solution, which is what the reference library reports as a failed operation. No fixture reaches
+  that branch, so neither the release nor the abandonment is covered.
+- Next: build the input. The ordering failure needs three or more edges meeting so closely that
+  no adjacent pair remains in the sorted edge list, which the union of near-coincident contours
+  produces; drive `fixupIntersectionOrder` from a probe until it answers false, then reduce.
+- Done when: a test in `poly.clipper.swg` reaches the branch and pins the empty
+  solution, or the branch is shown to be unreachable and says so.
+- Related: std.pixel.011
+
+### std.pixel.034 — Complete renderer initialization and readback failure recovery
+
+- Evidence: `RenderOgl.initImpl` and built-in texture creation still panic when initial GPU
+  resources fail. `RenderOglReadback` marks mapping and fence failures, but some early exits
+  leave the corresponding OpenGL error pending. Runtime drawing now reports recoverable
+  submission failures; these initialization and asynchronous-transfer boundaries still need
+  deterministic allocation, mapping, and fence-failure coverage.
+- Next: propagate initialization errors through context creation with complete cleanup, and
+  make each asynchronous readback failure consume its own native status before fallback.
+  Exercise retry after each injected failure without publishing unverified pixels.
+- Done when: initialization and every asynchronous transfer failure have an explicit result,
+  clean up their resources, and leave the next renderer operation usable.
+- Related: std.gui.057
+
+### std.pixel.035 — Diagnose intermittent incomplete OpenGL frames in offscreen tests
+
+- Evidence: an intermittent Scope Markdown capture has empty outline alpha and torn text.
+  Re-reading the target returns the same pixels and no device reset was reported. A Windows
+  hairline capture also returned an empty image, but in that case the renderer confirmed
+  a device reset and Mesa rendered the same fixture correctly.
+- Next: in a focused hairline run, use different clears for the aliased and antialiased scenes to identify stale pixels. On the first bad frame, check whether readback overwrote its destination, then inspect the recorded overlap commands, uploaded vertices, bound draw framebuffer, and color mask. Use the same boundary diagnostics for the Scope capture. Fix the failing boundary and keep comparing the first render.
+- Done when: a focused reproducer identifies the faulty boundary, its correction keeps the outline opaque and its text intact, and the existing Swag Scope and Pixel golden suites pass.
+- Related: std.gui.057
+
+### std.pixel.036 — Scaled comic reference differs across offscreen backends
+
+- Evidence: Scope's unchanged `viewer.comic.page` reference differs on Linux by 41 pixels beyond
+  the OpenGL tolerance and 11,719 pixels in exact CPU comparison. The CPU result is byte-identical
+  with and without the RTF image-loader refactor, isolating this from that reader change.
+- Next: compare the fitted source/destination rectangles and recorded image sampling against the
+  reference, then isolate fitting, sampling and readback with the same comic fixture. Keep the
+  existing reference until the discrepancy is explained.
+- Done when: the comic capture and a reduced sampling case pass on the supported backends under
+  the declared sampler tolerance without retries or unreviewed reference replacement.
+
+### std.pixel.037 — Linux offscreen UI references differ consistently on the baseline
+
+- Evidence: Linux Mesa goldens diverged from the stored GUI, Capture and Vault references
+  on menus and floating surfaces. The same 34 mismatches reproduce independently of HTML
+  viewport changes. A full Scope run can stall enumerating the fixture folder, so reduce
+  one stable mismatch in a focused native case.
+- Next: reduce one stable menu/background difference and compare recorded colors, rasterization
+  and backend readback against the reference platform before changing any expected image.
+- Done when: the differences have a demonstrated cause and supported backends pass their
+  declared tolerances with independently reviewed references.
 
 ### std.pixel.038 — A hatch has a different period on the two renderers at a fractional content scale
 
-- Evidence: An earlier application parity sweep found a difference in Capture
-  `tasks.frame.fr.papier`. It shows a
-  `DiagonalForwardLight` chip on a scaled display: `RenderCpu` lays the pattern out in path
-  units, so its eight-unit period covers ten device pixels at 1.25 and lands unevenly, while the
-  GPU draws it with an even eight-pixel period. The scene of `hatch.parity.ogl.swg` reproduces it
-  when the painter is given `setContentScale(1.25)` and the cells are divided by that scale:
-  424 pixels differ. `RenderCpu.samplePaintBatch` takes `floor(paintPos - boundRect) mod 8`; the
-  OpenGL tile path divides the same path-space distance by the texture size, which should give
-  the same ten-pixel period, so where the GPU loses the scale is not understood yet. Scope
-  `viewer.odt.reading.encre` differs on five pixels at the end of a one-pixel rule.
+- Evidence: at 1.25 content scale, the CPU lays out an eight-unit hatch as a ten-device-pixel
+  period. OpenGL draws an eight-pixel period despite describing the pattern in the same path
+  units. Applying the fractional scale to the dedicated hatch scene gave 424 differing pixels.
 - Next: find which side follows the contract of a hatch brush at a content scale that is not one,
   starting from the uniforms the OpenGL tile path receives for that draw; fix the other side and
   add the scaled scene to `hatch.parity.ogl.swg`.
 - Done when: a scaled hatch scene passes in the dedicated parity suite and a focused
-  renderer comparison covers the thin rule in Scope.
+  renderer comparison covers the affected Capture task tile.
 
----
+### std.pixel.039 — GPU glyph output can vary by one antialiasing level
+
+- Evidence: the Linux offscreen OpenGL `text.drawingorder.swg` fixture can differ by one
+  RGB level after warming the glyph atlas with a different run. CPU RGB, all alpha and
+  glyph geometry remain exact. The GPU fixture permits that one level until isolated.
+- Next: compare the glyph's atlas cell, UV interpolation and MSDF sampling to determine whether
+  this is expected hardware rounding or atlas-placement leakage.
+- Done when: repeated draws match exactly across atlas warm orders, or an isolated shader-level
+  probe demonstrates why the one-byte GPU tolerance is necessary.
 
 ### std.pixel.040 — Half-size and gradient paths still have unoptimized scalar work
 
@@ -475,7 +450,7 @@ ships; history lives in Git, not here.
   remaining gradients, and compare packed source-over with the row-wise scalar path.
 - Done when: each retained kernel beats callback dispatch and existing behavior holds for supported
   formats, alpha, odd widths, stride, overlap and tails.
-- Related: std.core.042, std.core.043, compiler.codegen.022.
+- Related: std.core.042, std.core.043, compiler.codegen.022
 
 ### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
@@ -486,7 +461,7 @@ ships; history lives in Git, not here.
   gathers where they perform better.
 - Done when: representative large images show per-stage gains. Preserve the existing resize
   bounds of one integer unit or 1e-6 for RGBAF32, exact 8-bit alpha and odd-width fusion parity.
-- Related: std.core.044, compiler.codegen.022.
+- Related: std.core.044, compiler.codegen.022
 
 ### std.pixel.042 — Add profitable packed paths to the remaining image filters
 
@@ -496,7 +471,7 @@ ships; history lives in Git, not here.
   colorize, HSL and noise without weakening the existing output contract.
 - Done when: filters declare exact or bounded-error parity, feature dispatch selects only
   profitable variants, and each variant retains a scalar fallback.
-- Related: std.core.042, std.core.044, std.core.047.
+- Related: std.core.042, std.core.044, std.core.047
 
 ### std.pixel.043 — Extend packed CPU spans to remaining blend and shading cases
 
@@ -508,4 +483,94 @@ ships; history lives in Git, not here.
   sampling independently and specialize only profitable spans.
 - Done when: retained paths improve measured renderer/application work and preserve clip and
   layer boundaries and exact pixels or a documented numeric tolerance.
-- Related: std.core.042, std.core.044, std.core.047, std.core.049.
+- Related: std.core.042, std.core.044, std.core.047, std.core.049
+
+### std.pixel.044 — Tessellation can fault on a nested textured clip
+
+- Evidence: the tessellation fallback for a PDF image clipped by two overlapping curved
+  paths can fault inside `Tessellate.addEdgeEvent` after mapping the intersection into
+  the image's nonuniform local coordinates. This reproduces on the Linux Release
+  baseline at `838d348519` and at `8f3ae068e1adb6113ae2ac496b540af9391a9cbc`;
+  on the latter, the seven existing PDF clip tests pass before the reproducer faults in JIT.
+- Next: isolate the constrained-edge traversal on that contour and route failed
+  sweeps to the existing slab tessellation.
+- Done when: all renderers draw the clipped image, including a fractional boundary,
+  and the spline and hole tessellation tests continue to pass.
+
+### std.pixel.046 — Record reusable renderer-independent paint commands
+
+- Evidence: a `Painter` records work for its associated renderer and can emit backend-specific
+  scan commands. Cached document geometry is reused, but callers cannot freeze and replay the
+  drawing on another renderer or iterate the original paths and text. Skia records an
+  immutable picture separately from its destination.
+  [Skia picture recorder](https://github.com/google/skia/blob/main/include/core/SkPictureRecorder.h)
+- Next: define a high-level recording contract for geometry, paints, text, transforms and
+  clips, with explicit ownership for referenced images and fonts. Replay through existing
+  recording paths before attempting cross-frame caching.
+- Done when: a captured subscene replays at different scales and on both backends with the same
+  bounds and declared output tolerance, while a vector visitor retains paths and text.
+- Related: std.pixel.005, std.pixel.006, std.pixel.049
+
+### std.pixel.047 — Return stroked outlines and test geometry against the actual paint shape
+
+- Evidence: `LinePathList.offset` expands polygonal contours, while `Painter.drawPath` builds
+  cap, join, dash and outline geometry for submission. No public method returns that styled
+  silhouette, and contour containment alone cannot identify painted stroke coverage. Qt
+  exposes a fillable path from its stroker alongside containment queries.
+  [Qt painter path and stroker](https://github.com/qt/qtbase/blob/dev/src/gui/painting/qpainterpath.cpp)
+- Next: expose the measured stroke silhouette under the same tolerance and transform rules as
+  drawing, and provide fill-rule and stroke containment over its geometry.
+- Done when: representative dashed, capped, outlined and mitered paths return expected
+  containment at visible edges, including holes, open contours and fractional scales.
+- Related: std.pixel.009, std.pixel.011, std.pixel.020, std.pixel.026
+
+### std.pixel.048 — Borrow packed pixels with stride, orientation and explicit allocation bounds
+
+- Evidence: `Image` owns tightly packed bottom-up rows. The renderer accepts borrowed strided
+  YUV planes, while packed upload requires an owned `Image` or tightly packed bytes.
+  Skia's pixmap borrows pixels with independent row stride and exposes subviews.
+  [Skia pixmap](https://github.com/google/skia/blob/main/include/core/SkPixmap.h)
+- Next: introduce checked packed image views with read-only and writable contracts, capacity,
+  stride, row order and alpha mode. Start with subviews, renderer upload and copy into an
+  owned image while keeping memory ownership with the caller.
+- Done when: padded top-down native buffers, existing bottom-up images and bounded subregions
+  upload identically without a full repack, and invalid or overflowing ranges are rejected.
+- Related: std.pixel.019, std.screen.001
+
+### std.pixel.049 — Scope antialiased path clips with nested intersection and difference
+
+- Evidence: `Painter` has a rectangular clip stack and a coverage region assembled from
+  additive or subtractive draws. There is no push/pop operation for antialiased path clips;
+  PDF currently computes path intersections before drawing. Skia combines path clips under
+  intersect or difference within its save/restore stack.
+  [Skia canvas clipping](https://github.com/google/skia/blob/main/include/core/SkCanvas.h)
+- Next: define the lifetime and combination of nested coverage clips, including transforms
+  captured when a clip is pushed and behavior when a layer is entered or left.
+- Done when: nested curved intersection and difference render consistently on CPU and GPU,
+  and restoring a clip restores its original coverage across layers and transforms.
+- Related: std.pixel.011, std.pixel.044, std.pixel.image.010
+
+### std.pixel.050 — Update changed texture regions without reuploading the full image
+
+- Evidence: `IRenderer.updateTexture` replaces a texture's complete storage. The OpenGL
+  glyph cache already uploads a region through its private atlas path. Skia supports source
+  subset operations and explicit input row stride.
+  [Skia pixmap subsets](https://github.com/google/skia/blob/main/include/core/SkPixmap.h)
+- Next: expose checked partial uploads in texture coordinates, carrying strides through the
+  packed pixel-view contract. Define how a partial write affects mip levels and what backend
+  failure means for texture validity.
+- Done when: updating adjacent rectangles reproduces a full upload, untouched pixels remain
+  intact, padded input works, and large textures transfer only the selected rectangles.
+- Related: std.pixel.004, std.pixel.029, std.pixel.048
+
+### std.pixel.051 — Draw bounded indexed meshes with vertex color and texture coordinates
+
+- Evidence: painter paths tessellate into internal triangle batches, but portable callers
+  cannot submit an indexed 2D mesh. Skia accepts explicit indexed vertices, optional texture
+  coordinates and per-vertex color through its canvas.
+  [Skia vertex drawing](https://github.com/google/skia/blob/main/include/core/SkCanvas.h)
+- Next: expose a checked mesh draw operation over the existing triangle batch contract,
+  defining interpolation, transform, clip and blend behavior for optional vertex attributes.
+- Done when: a shaded surface and deformed texture render consistently on the CPU and GPU,
+  and degenerate meshes, invalid indices and incompatible texture resources have defined results.
+- Related: std.pixel.004, std.pixel.046

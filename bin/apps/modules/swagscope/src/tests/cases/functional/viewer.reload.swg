@@ -135,7 +135,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
         Swag.require(window.choices[window.activeChoiceIndex].key == key)
         Swag.require(not window.readingState.restoring and window.currentView != null)
-        Swag.require(window.fileWatch.current.size == source.length)
+        Swag.require(ViewerFileWatch.observedSize(ref window.fileWatch.current) == source.length)
 
         // Editors also save by renaming a new file over the original path.
         let replacement = Testing.tempFilePath("scope-replacement-", extension)
@@ -149,7 +149,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
         Swag.require(not window.pendingFile.isEmpty())
         completeQueuedViewerFile(ref host, window)
-        Swag.require(window.fileWatch.current.size == 19)
+        Swag.require(ViewerFileWatch.observedSize(ref window.fileWatch.current) == 19)
     }
 }
 
@@ -271,17 +271,81 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     }
 }
 
-// Metadata changes include same-size writes and replacement by another file.
+// Among present files, a changed creation time takes precedence over a length change.
 #test
 {
-    var a: File.FileInfo
-    a.size = 12
+    var a: ViewerFileWatch.Observation
+    a.info.size = 12
+    a.info.creationTime.year = 2025
     var b = a
-    b.lastWriteTime.year = 2026
-    Swag.require(not ViewerFileWatch.sameFile(a, b))
+    Swag.require(ViewerFileWatch.classify(a, b) == .None)
+    b.info.lastWriteTime.year = 2026
+    Swag.require(ViewerFileWatch.classify(a, b) == .Modified)
+    b.info.size = 13
+    Swag.require(ViewerFileWatch.classify(a, b) == .Grew)
+    b.info.size = 11
+    Swag.require(ViewerFileWatch.classify(a, b) == .Shrank)
+    b.info.creationTime.year = 2026
+    Swag.require(ViewerFileWatch.classify(a, b) == .Replaced)
     b = a
-    b.creationTime.year = 2026
-    Swag.require(not ViewerFileWatch.sameFile(a, b))
+    b.info.creationTime = {}
+    Swag.require(ViewerFileWatch.classify(a, b) == .Modified)
+}
+
+#test
+{
+    let path        = Testing.tempFilePath("scope-watch-original-", ".txt")
+    let replacement = Testing.tempFilePath("scope-watch-replacement-", ".txt")
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(replacement)
+    writeReloadFile(path, "First revision")
+    writeReloadFile(replacement, "Other revision")
+    let original = ViewerFileWatch.observe(path)
+    expect File.move(path, replacement)
+    let replaced = ViewerFileWatch.observe(path)
+    Swag.require(original.hasVersion and replaced.hasVersion and original.version.size() == replaced.version.size())
+    Swag.require(ViewerFileWatch.classify(original, replaced) == .Replaced)
+}
+
+// A vanished path leaves the open snapshot in place. Restoring the same inode and timestamps
+// still refreshes the reader after two stable observations.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-watch-present-", ".txt")
+    let hidden   = Testing.tempFilePath("scope-watch-renamed-", ".txt")
+    writeReloadFile(fileName, "A line in the original document.\n")
+    defer discard catch File.delete(fileName)
+    defer discard catch File.delete(hidden)
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let original = unwrap window.currentView
+    let metadata = expect File.info(fileName)
+
+    expect File.move(hidden, fileName)
+    pollFileWatch(ref host, window)
+    Swag.require(window.fileWatch.availability == .Present and window.pendingFile.isEmpty())
+    for 8 where window.fileWatch.availability == .Present
+    {
+        pollFileWatch(ref host, window)
+    }
+
+    Swag.require(window.fileWatch.availability == .Missing)
+    Swag.require(window.currentView == original and window.pendingFile.isEmpty())
+    expect File.move(fileName, hidden)
+    Swag.require(ViewerFileWatch.sameMetadata(metadata, expect File.info(fileName)))
+    for 8 where window.pendingFile.isEmpty()
+    {
+        pollFileWatch(ref host, window)
+    }
+
+    Swag.require(not window.pendingFile.isEmpty())
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.fileWatch.availability == .Present)
+    Swag.require(window.instances[window.activeChoiceIndex].view != original)
 }
 
 // Manual reload uses the same state transfer for a transformed, panned image.

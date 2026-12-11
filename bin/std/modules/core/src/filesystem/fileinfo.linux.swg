@@ -2,13 +2,13 @@
 #global public
 #global namespace File
 
-internal func nativeMetadataAt(directory: s32, name: string)->Linux.Structs.statx fail
+internal func nativeMetadataAt(directory: s32, name: string, flags = Linux.AT_SYMLINK_NOFOLLOW)->Linux.Structs.statx fail
 {
     let native = try Path.nativePath(name)
     var result: #returntype
     for
     {
-        if Linux.statx(directory, native.storage(), Linux.AT_SYMLINK_NOFOLLOW, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
+        if Linux.statx(directory, native.storage(), flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
         {
             return result
         }

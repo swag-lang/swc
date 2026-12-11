@@ -12,6 +12,28 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ## Entries
 
+### std.gui.html.001 — Make horizontal overflow reachable in flow layouts
+
+- Evidence: a fixed CSS viewport can pan during visual zoom, as `htmlview.viewport.swg` verifies.
+  Ordinary flow still disables the outer horizontal bar; nested overflow boxes track only
+  vertical offset. A wide preformatted line or table can be clipped past its reachable edge.
+- Next: add horizontal scroll geometry and input for bounded overflow boxes and give the outer
+  flow a content-width extent without changing the authored viewport used for CSS layout.
+- Done when: both a wide document and an `overflow-x: auto` region expose their right edge via
+  keyboard, wheel or scrollbar, and selection and hit testing follow the scrolled content.
+
+### std.gui.html.002 — Keep table row spans within their row group
+
+- Evidence: `layoutTable` places bounded positive `colspan` and `rowspan`, distributes intrinsic
+  width and height, and has functional tests for both. It flattens `thead`, `tbody` and `tfoot`
+  for placement and clamps a zero row span to one, losing the group boundary and the zero-span
+  rule. [HTML table processing model](https://html.spec.whatwg.org/multipage/tables.html#table-processing-model).
+- Next: retain row-group boundaries in placement and resolve `rowspan="0"` to the remaining
+  rows in that group while keeping numeric spans bounded.
+- Done when: fixtures cover adjacent row groups, zero and positive spans at their boundaries,
+  overflow handling, and the existing widths and heights of ordinary spans.
+- Related: std.gui.html.003
+
 ### std.gui.html.003 — A table has no column model
 
 - Intent: columns are sized from cell content. A definite pixel `width` on a cell replaces that
@@ -29,159 +51,6 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   adjacent cell borders, and the tables fixture compares those against browser geometry,
   including the pixel-width cell case already supported.
 - Related: std.gui.html.002, std.gui.html.014
-
-### std.gui.html.012 — Dashed, dotted and double borders paint solid
-
-- Evidence: `HtmlBorderStyle` distinguishes `Dashed`, `Dotted` and `Double`, but `paintDecorations`
-  only tests for `None`, so every side is filled as a solid rectangle or trapezoid and
-  `border: 1px dashed` draws exactly like `border: 1px solid`.
-- Next: give a side its dash pattern at paint time, deciding where the phase restarts at a corner
-  and how a pattern follows a rounded one, then draw `double` as two strokes sharing the declared
-  width.
-- Done when: dashed and dotted sides draw their pattern and `double` draws its two lines, on
-  square and rounded boxes alike, with a golden holding each.
-
-### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
-
-- Evidence: `position: fixed` resolves against the viewport, which places it correctly while the
-  document sits at scroll zero, but `paintBox` still reaches it through its parent and adds the
-  scroll translation, so a fixed header leaves the screen. It is also pruned with an ancestor whose
-  `paintBounds` left the viewport, and hit tested at the scrolled position rather than the drawn one.
-- Next: collect the fixed boxes the layout placed, then give the four tree walks of `paint.swg` —
-  painting, hit testing, scroll-region lookup and selection — a root-level pass over that list,
-  excluded from the ordinary walk and from `computePaintBounds`, so a fixed box neither scrolls
-  nor is pruned with an ancestor that left the viewport.
-- Done when: a fixed box holds its viewport position while the document scrolls, is hit tested
-  where it is drawn, and stays visible when the box that holds it in the tree has scrolled away.
-- Related: std.gui.html.023
-
-### std.gui.html.023 — `z-index` does not hoist a positioned descendant into its stacking context
-
-- Evidence: `paintChildren` orders positioned *siblings* by `stackingLevel` within their parent, and
-  `hasStacked` is set on a box only when one of its own children carries a non-zero level. A
-  positioned box nested under static ancestors therefore paints at its tree level: a `z-index: 10`
-  badge inside a plain wrapper still draws under a later sibling of that wrapper, which is the
-  ordinary overlay and dropdown idiom. Hit testing, scroll-region lookup and selection repeat the
-  same walk shape, so the order has to be shared rather than fixed in the painter alone.
-- Next: decide where the stacking context is built. Collecting each context's positioned
-  descendants once, at the end of layout, keeps the four walks reading one ordered list instead of
-  each rediscovering the order; establish which boxes create a context — a positioned box with a
-  level, `opacity` below one, an `overflow` region — before choosing the representation.
-- Done when: a positioned descendant paints, hit tests and selects at its stacking-context
-  level rather than its tree level, the boxes that create a context are documented, and a golden
-  holds the overlay idiom.
-- Related: std.gui.html.006
-
-### std.gui.html.009 — Inline and embedded SVG images are not rendered
-
-- Evidence: `HtmlImageCache.fetch` in `controls/html/image.swg` parses local `.svg` files through
-  `Svg.Drawing`, preserves their natural layout size, and rasterizes visible vectors at their
-  displayed size with a 4,096-pixel dimension bound and an 8-megapixel area bound.
-  `htmlview.swg` verifies intrinsic dimensions and CSS overrides. Inline `<svg>` remains in
-  `HtmlDocument.isSkippedTag`, and data URIs still go through the raster-only `Image.fromDataUri`.
-- Next: route bounded embedded SVG bytes through the existing SVG engine and define how an inline
-  subtree preserves its namespace, dimensions, styles, and offline resource policy.
-- Done when: inline `<svg>` and `data:image/svg+xml` render through the same bounded path as
-  local SVG, their dimensions are honored, unsupported content has a visible placeholder, and
-  regression fixtures preserve the working local-image path.
-
-### std.gui.html.011 — Shadows are not drawn
-
-- Intent: `box-shadow` is not a property the parser resolves, and `text-shadow` is not either.
-  Cards cast no elevation and outlined hero text loses its legibility layer. The generated
-  documentation stylesheet in `src/Doc/DocPage.cpp` now uses `box-shadow`, which this viewer drops.
-- Next: parse and paint outset box-shadow and text-shadow with offset, blur, color, and
-  border-radius behavior.
-- Done when: an outset `box-shadow` with offset, blur and color draws behind the border box
-  (inset may be recorded as a limitation), `text-shadow` draws behind the run, and both respect
-  border radius.
-
-### std.gui.html.013 — `transform` does not exist
-
-- Intent: no transform property is parsed and the painter applies none, so a rotated badge, a
-  scaled thumbnail or a translated decoration renders untransformed in place. Unlike the entries
-  above this rarely destroys a document's meaning, but
-  pages that build shapes out of transformed pseudo-elements show their raw boxes.
-- Next: parse translate, scale, rotate, and transform-origin and apply their shared affine matrix to
-  painting and hit testing.
-- Done when: `translate`, `scale` and `rotate` transforms apply to a box's painting and hit
-  testing as one affine matrix, `transform-origin` is honoured, and layout remains untransformed
-  as the specification says.
-
-### std.gui.html.015 — Cascade layers collapse into source order
-
-- Evidence: `@layer` blocks are parsed like `@supports` (`stylesheet.swg`), unwrapped into
-  plain source order, so a sheet that uses layers to de-prioritize its reset cascades in the
-  wrong order.
-- Next: retain declared layer order in the cascade and cover ordinary and important precedence with
-  focused tests.
-- Done when: layers retain their declared order, ordinary layered rules order below unlayered
-  rules, and important declarations reverse layer precedence, with focused cascade tests.
-
-### std.gui.html.019 — Adversarial document coverage is incomplete
-
-- Intent: the byte cap (48 MB) and the element depth cap (256, flattening with a visible
-  notice) bound document storage and nesting. There is still no fixture for truncation at a hostile point, an
-  attribute of pathological length, or a rule that expands `var()` toward its substitution cap
-  on every element.
-- Next: add hostile truncation, attribute-length, and stylesheet-substitution fixtures with explicit
-  expected outcomes.
-- Done when: a malformed corpus covers truncated tags at chunk edges, pathological
-  attribute lengths and pathological stylesheets with the expected outcome for each.
-
-### std.gui.html.020 — What is left between this parser and a zero-copy one
-
-- Evidence: `tests/datas/html.rustdoc-large.html` (8.15 MB, about 430 k nodes and 289 k
-  attributes) parsed in about 130 ms, against 64 ms for the zero-copy Rust `tl` crate. By
-  ablation, the tokenizer scan was about 40% of the time, storing text about 30%, storing
-  attributes about 24%, and building nodes under 10 ms. Source-sized reservations
-  (`reserveForSource`) have landed since that profile.
-- Next: re-profile the fixture, then examine the two per-attribute costs: the `class` test on
-  every attribute name, and the pool append that follows it.
-- Done when: the page parses under 100 ms, or the remaining distance is recorded here as the
-  cost of the data model rather than of the code.
-
-### std.gui.html.014 — Legacy presentational HTML support is incomplete
-
-- Evidence: the remaining attributes legacy documents style themselves with — cell dimensions,
-  `valign`, `bgcolor`, `border`, `cellpadding`, `cellspacing`,
-  `hspace`, `vspace`, `nowrap`, and `<font color size face>` — are stored and never consulted,
-  and the legacy elements `<center>`, `<font>`, `<big>`, `<strike>`, `<tt>` are unknown tags
-  that default to unstyled inline. Saved mail, old manuals and tool-generated HTML from the
-  attribute era lose the presentation carried by those unsupported features.
-- Next: map the listed legacy attributes and element defaults into computed style and protect the
-  result with an attribute-era fixture.
-- Done when: the presentational attributes map to the computed style with the precedence of
-  a zero-specificity author rule, the legacy elements carry their traditional default styles,
-  and a fixture from the attribute era renders with its table borders, cell padding and centered
-  blocks.
-- Related: std.gui.html.003
-
-### std.gui.html.001 — Content wider than its container cannot be reached
-
-- Intent: nothing in the engine scrolls horizontally. The widget's `ScrollWnd` is created with
-  `DisableHorizontal` and the canvas is always laid out at viewport width; an `overflow` region
-  keeps a `scrollTop` and no `scrollLeft`, so `overflow-x: auto` — the standard idiom on every
-  code block and wide table — clips the right edge and offers no way to see it. A wide `<pre>`
-  line (whose `white-space: pre` legitimately never wraps) is simply unreadable past the margin.
-- Next: add horizontal scrolling for overflow-x regions and define the document-level behavior when
-  minimum content width exceeds the viewport.
-- Done when: an `overflow-x: auto` region whose content is wider than itself scrolls
-  horizontally with the same themed bar its vertical axis has, wheel and drag both drive it, and
-  a document whose minimum content width exceeds the viewport either pans or is reported as a
-  deliberate refusal rather than silently cut.
-
-### std.gui.html.002 — `colspan` and `rowspan` are ignored
-
-- Intent: `layoutTable` assigns each cell to the column of its index, so a header spanning three
-  columns compresses into one and every row below it shifts. Spans are the first thing a real
-  table uses.
-- Next: place and size table cells across declared row and column spans and add browser-geometry
-  fixture cases.
-- Done when: a cell's `colspan` and `rowspan` attributes place and size it across its
-  columns and rows, column min/max measurement distributes a spanning cell's width over the
-  columns it covers, and `html.tables.html` gains span cases checked against a browser.
-- Related: std.gui.html.003
 
 ### std.gui.html.004 — A grid places items in source order only
 
@@ -206,6 +75,20 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   main-axis space per `justify-content`, and the flex fixture asserts each against browser
   geometry.
 
+### std.gui.html.006 — A fixed box is placed against the viewport and then scrolls away from it
+
+- Evidence: `position: fixed` resolves against the viewport, which places it correctly while the
+  document sits at scroll zero, but `paintBox` still reaches it through its parent and adds the
+  scroll translation, so a fixed header leaves the screen. It is also pruned with an ancestor whose
+  `paintBounds` left the viewport, and hit tested at the scrolled position rather than the drawn one.
+- Next: collect the fixed boxes the layout placed, then give the four tree walks of `paint.swg` —
+  painting, hit testing, scroll-region lookup and selection — a root-level pass over that list,
+  excluded from the ordinary walk and from `computePaintBounds`, so a fixed box neither scrolls
+  nor is pruned with an ancestor that left the viewport.
+- Done when: a fixed box holds its viewport position while the document scrolls, is hit tested
+  where it is drawn, and stays visible when the box that holds it in the tree has scrolled away.
+- Related: std.gui.html.023
+
 ### std.gui.html.007 — Right-to-left text is drawn left-to-right
 
 - Intent: there is no notion of direction anywhere: `dir` is an attribute like any other,
@@ -220,6 +103,17 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   follows direction, and the residual shaping limit is recorded against the text stack rather
   than silently absorbed here.
 
+### std.gui.html.009 — Render inline SVG through the document image path
+
+- Evidence: `HtmlImageCache.fetch` decodes local SVG and percent-encoded or base64
+  `data:image/svg+xml`. Its paint path bounds raster sizes and draws visible vector tiles.
+  Inline `<svg>` remains on `HtmlDocument.isSkippedTag` and never gets an image box.
+  [litehtml inline-SVG coverage](https://github.com/litehtml/litehtml#building-litehtml).
+- Next: pass inline SVG subtrees to the existing SVG engine with their namespace, viewport and
+  supported style inherited from the HTML document. Apply the same offline resource policy.
+- Done when: inline icons and standalone SVG figures honor document sizing, unsupported content
+  gives a visible fallback, and local and data-URI SVG remain covered.
+
 ### std.gui.html.010 — CSS backgrounds need complete image and gradient coverage
 
 - Evidence: image backgrounds use a single centered contain fit. Position, repeat, other sizing,
@@ -228,29 +122,88 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   background size, position, repeat and layers, then paint radial gradients with the existing brushes.
 - Done when: test boxes cover local images with cover/contain, positioning, repetition and linked
   stylesheet URLs; radial gradients honor color stops; unsupported images leave the base color.
-- Follow-up: reuse the image path as an alpha source for `mask-image`, which currently suppresses
-  the fill.
+- Related: std.gui.html.028, std.gui.html.029
 
-### std.gui.html.016 — The global keywords do nothing
+### std.gui.html.011 — Shadows are not drawn
 
-- Intent: `inherit`, `initial`, `unset` and `revert` are explicitly rejected by
-  `htmlParseLength` and fall through every keyword switch, so `background: inherit` and
-  `all: unset`-style resets keep whatever was there. For inherited properties the accidental
-  behavior is often right; for non-inherited ones it never is.
-- Next: implement inherit, initial, and unset from computed/default values and state the supported
-  revert behavior.
-- Done when: `inherit` copies the parent's computed value for any property, `initial`
-  restores the property's default, `unset` picks between them by inheritance, and `revert` is
-  at least `unset` with the divergence recorded.
+- Intent: `box-shadow` is not a property the parser resolves, and `text-shadow` is not either.
+  Cards cast no elevation and outlined hero text loses its legibility layer. The generated
+  documentation stylesheet in `src/Doc/DocPage.cpp` now uses `box-shadow`, which this viewer drops.
+- Next: parse and paint outset box-shadow and text-shadow with offset, blur, color, and
+  border-radius behavior.
+- Done when: an outset `box-shadow` with offset, blur and color draws behind the border box
+  (inset may be recorded as a limitation), `text-shadow` draws behind the run, and both respect
+  border radius.
 
-### std.gui.html.017 — Show themed HTML title tooltips and document captions
+### std.gui.html.012 — Finish patterned and double CSS border geometry
 
-- Evidence: `HtmlView.documentFacts` exposes the head title and description to callers.
-  Hovered elements do not show their `title` as a tooltip.
-- Next: connect the hovered element's title to the themed tooltip delay. Verify whether
-  Swag Scope's HTML tab should prefer the head title and implement the chosen caption rule.
-- Done when: an element's tooltip follows the toolkit delay and a titled HTML file has the
-  intended tab caption.
+- Evidence: `paint.swg` paints dashed and dotted sides and uniform rounded outlines. Double
+  currently falls through the ordinary fill path. Mixed-width rounded sides and their pattern
+  joins do not share the uniform-outline behavior.
+- Next: draw two strokes for `double` and compare square and rounded cases against a reference,
+  including different side widths, colors and mixed border styles.
+- Done when: double sides retain both lines where thickness permits them, patterned sides join
+  consistently around corners, and fixtures protect the existing dashed and dotted cases.
+
+### std.gui.html.013 — `transform` does not exist
+
+- Intent: no transform property is parsed and the painter applies none, so a rotated badge, a
+  scaled thumbnail or a translated decoration renders untransformed in place. Unlike the entries
+  above this rarely destroys a document's meaning, but
+  pages that build shapes out of transformed pseudo-elements show their raw boxes.
+- Next: parse translate, scale, rotate, and transform-origin and apply their shared affine matrix to
+  painting and hit testing.
+- Done when: `translate`, `scale` and `rotate` transforms apply to a box's painting and hit
+  testing as one affine matrix, `transform-origin` is honoured, and layout remains untransformed
+  as the specification says.
+
+### std.gui.html.014 — Legacy presentational HTML support is incomplete
+
+- Evidence: the remaining attributes legacy documents style themselves with — cell dimensions,
+  `valign`, `bgcolor`, `border`, `cellpadding`, `cellspacing`,
+  `hspace`, `vspace`, `nowrap`, and `<font color size face>` — are stored and never consulted,
+  and the legacy elements `<center>`, `<font>`, `<big>`, `<strike>`, `<tt>` are unknown tags
+  that default to unstyled inline. Saved mail, old manuals and tool-generated HTML from the
+  attribute era lose the presentation carried by those unsupported features.
+- Next: map the listed legacy attributes and element defaults into computed style and protect the
+  result with an attribute-era fixture.
+- Done when: the presentational attributes map to the computed style with the precedence of
+  a zero-specificity author rule, the legacy elements carry their traditional default styles,
+  and a fixture from the attribute era renders with its table borders, cell padding and centered
+  blocks.
+- Related: std.gui.html.003
+
+### std.gui.html.015 — Cascade layers collapse into source order
+
+- Evidence: `@layer` blocks are parsed by `HtmlStyleSheet.parseAtRule`, unwrapped into
+  plain source order, so a sheet that uses layers to de-prioritize its reset cascades in the
+  wrong order.
+- Next: retain declared layer order in the cascade and cover ordinary and important precedence with
+  focused tests.
+- Done when: layers retain their declared order, ordinary layered rules order below unlayered
+  rules, and important declarations reverse layer precedence, with focused cascade tests.
+- Related: std.gui.html.026
+
+### std.gui.html.016 — Extend CSS-wide resets past the inherited text subset
+
+- Evidence: `applyWideKeyword` handles `inherit`, `initial` and `unset` for selected text
+  properties. The tests cover inherited link color and unset color. Background, layout and other
+  properties have no shared default/copy handling, and `all`, `revert` and `revert-layer` lack
+  cascade semantics. [CSS Cascading and Inheritance](https://www.w3.org/TR/css-cascade-5/#defaulting-keywords).
+- Next: centralize per-property initial and inheritance metadata and make origin and layer
+  fallback explicit in the cascade before implementing the revert variants.
+- Done when: inherited and noninherited properties, shorthand resets, `all`, fallback to a former
+  origin and fallback to a former layer have independent tests.
+- Related: std.gui.html.015
+
+### std.gui.html.017 — Show themed tooltips for HTML title attributes
+
+- Evidence: `HtmlView.documentFacts` exposes the head title and description to callers. The
+  hovered element path does not resolve its effective `title` attribute into a toolkit tooltip.
+- Next: use the existing hit-test path to resolve the nearest title and connect it to the themed
+  tooltip delay and hide behavior.
+- Done when: a pointer over a titled element or its untitled child shows the correct tooltip,
+  and an explicit empty title or leaving the element cancels it.
 - Related: app.scope.html.006
 
 ### std.gui.html.018 — A search cannot cross a text-node boundary
@@ -267,6 +220,41 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Note: the Markdown view solved the same problem with a position model of its own — a text view
   plus a byte offset into its text — which is the shape this entry needs here.
 
+### std.gui.html.019 — Verify parser limits and graceful truncation
+
+- Evidence: the byte cap and element depth cap bound source storage and nesting. Existing tests
+  cover implicit structure and recovery from misnested formatting. There is no focused coverage
+  tying recovery and parser diagnostics to byte limits, long attribute values or CSS value budgets.
+- Next: add fixtures that cross the documented limits and assert the resulting document state
+  and availability of diagnostics through `HtmlView`.
+- Done when: existing content remains readable after truncation, parser and stylesheet state are
+  consistent, and the host can distinguish preserved content from content omitted by a limit.
+
+### std.gui.html.020 — Rebaseline parsing on the large Rustdoc fixture
+
+- Evidence: the earlier profile of `html.rustdoc-large.html` (8.15 MB) measured about 130 ms for
+  Swag and 64 ms for Rust `tl`. It preceded the source-size reservations in `reserveForSource`.
+- Next: repeat the same parsing comparison and profile tokenizer scanning, text storage and
+  attribute storage separately. Record the workload and measurement outside the backlog.
+- Done when: parsing the fixture takes under 100 ms under the reproduced conditions, or a
+  documented profile identifies the next independently measurable cost.
+
+### std.gui.html.023 — `z-index` does not hoist a positioned descendant into its stacking context
+
+- Evidence: `paintChildren` orders positioned *siblings* by `stackingLevel` within their parent, and
+  `hasStacked` is set on a box only when one of its own children carries a non-zero level. A
+  positioned box nested under static ancestors therefore paints at its tree level: a `z-index: 10`
+  badge inside a plain wrapper still draws under a later sibling of that wrapper, which is the
+  ordinary overlay and dropdown idiom. Hit testing, scroll-region lookup and selection repeat the
+  same walk shape, so the order has to be shared rather than fixed in the painter alone.
+- Next: decide where the stacking context is built. Collect each context's positioned descendants once after layout and share its order
+  across the four walks. Track which features create a stacking context, including a positioned
+  element with a level and `opacity` below one.
+- Done when: a positioned descendant paints, hit tests and selects at its stacking-context
+  level rather than its tree level, the boxes that create a context are documented, and a golden
+  holds the overlay idiom.
+- Related: std.gui.html.006
+
 ### std.gui.html.025 — Text-transform applies Latin-1 casing to UTF-8 bytes
 
 - Evidence: `HtmlLayout.storeText` applies `Latin1.toUpper` and `Latin1.toLower` to each byte
@@ -277,3 +265,50 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   then transform decoded runes with the supported Unicode casing rules and retain source offsets.
 - Done when: transformed text remains valid UTF-8, accented words render correctly and logical
   reading/search locations still address the original decoded source.
+
+### std.gui.html.026 — Respect CSS conditional rule predicates
+
+- Evidence: `HtmlStyleSheet.parseAtRule` evaluates `@media` through media state, then applies
+  `@supports`, `@scope` and `@container` bodies as unconditional rules. A document's fallback can
+  therefore be overwritten by declarations intended for a different engine or container size.
+  [CSS Conditional Rules](https://www.w3.org/TR/css-conditional-3/#at-supports).
+- Next: preserve each rule's condition and evaluate `@supports` for accepted declarations and
+  selectors. Skip unsupported scope and container conditions until their matching rules exist.
+- Done when: supported and unsupported feature branches agree with the documented capability
+  matrix, nested conditions combine correctly, and a nonmatching container or scope cannot
+  overwrite fallback declarations.
+
+### std.gui.html.027 — Resolve author fonts from offline document resources
+
+- Evidence: `font-family` can choose installed named faces; linked CSS and images already have an
+  offline resource root. `parseAtRule` has no `@font-face` path and `HtmlLayout` therefore falls
+  back on the host's available fonts even when an EPUB ships its own files.
+  [CSS Fonts font resources](https://www.w3.org/TR/css-fonts-4/#font-resources).
+- Next: resolve bounded local `@font-face` assets under the stylesheet's resource root and
+  register them for that document, with a deterministic fallback for missing or unknown formats.
+- Done when: a local embedded face with separate regular and bold files changes only its own
+  document, participates in normal family fallback, and releases its resources on close.
+- Related: std.gui.html.010
+
+### std.gui.html.028 — Apply nested local stylesheets with their own bases
+
+- Evidence: `HtmlView.appendStyleSheets` reads local linked sheets. `HtmlStyleSheet.parseAtRule`
+  has no `@import` path, so saved pages that split their styles across imports lose those rules.
+  litehtml handles imports through its host's stylesheet callback.
+  [litehtml CSS support](https://github.com/litehtml/litehtml/blob/master/doc/css_support.md).
+- Next: resolve eligible imports under the same offline and resource-root policy as linked sheets,
+  preserving order, media predicates and each source sheet's URL base.
+- Done when: nested relative imports apply in cascade order, their image and font references use
+  the importing file's location, and the resolver reports missing files and bounded import cycles.
+- Related: std.gui.html.010, std.gui.html.026, std.gui.html.027
+
+### std.gui.html.029 — Apply CSS masks to the composed element
+
+- Evidence: `paintDecorations` uses a decoded mask image to shape the box's background color,
+  including SVG data URLs. The mask is centred and fitted within the box and does not apply to
+  its text, images or descendant painting. [CSS Masking rendering model](https://www.w3.org/TR/css-masking-1/#the-mask-image-rendering-model).
+- Next: apply bounded group coverage to the composition of a box and its visible contents,
+  preserving the current CSS icon case. Add mask sizing and position alongside background layers.
+- Done when: a mask clips text, background and child content consistently, simple CSS icon masks
+  retain their pixels, and unsupported or missing mask sources have a documented result.
+- Related: std.gui.html.010

@@ -1,96 +1,14 @@
 # Swag Scope MIDI Viewer Backlog
 
-The MIDI viewer already parses Standard MIDI Files into notes, tracks, tempo/time/key signatures,
-duration, and a zoomable/filterable piano roll. It deliberately has no synthesis today. This
-backlog owns professional sequence inspection and optional audition; structured chunk/event bytes
-remain available in the Binary viewer.
-
-### app.scope.midi.014 — MIDI has no optional notation reading view
-
-- Evidence: the piano roll accurately shows pitch and time but cannot present familiar staff
-  notation. [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) offers a
-  score beside its falling notes. MIDI has no authoritative spelling, voices or engraved rhythm,
-  so notation must be labelled as an interpretation of events.
-- Next: define bounded, reversible quantization and clef/voice choices over the existing note and
-  meter timeline, then render one track as a score synchronized with the piano roll.
-- Done when: common monophonic and simple polyphonic MIDI reads as a navigable score with visible
-  quantization assumptions; ambiguous passages stay inspectable in the piano roll and raw events,
-  and score generation never delays the initial piano-roll view.
-- Related: app.scope.midi.003, app.scope.midi.006
-
-### app.scope.midi.012 — MIDI event reports and piano-roll images cannot be exported
-
-- Evidence: the viewer has no copy-note/event, CSV/JSON event export, tempo-map export, or piano-roll
-  image export. The current MIDI `Document` retains notes and timing summaries, not
-  every raw event; complete event retention remains app.scope.midi.005.
-- Next: export selected/all decoded events and tempo maps to stable JSON/CSV plus a rendered image;
-  retain source-event provenance through app.scope.midi.005. MIDI file writing is app.scope.midi.013.
-- Done when: tabular exports preserve track/channel/tick/time/source offset and raw unknown data,
-  images name scale and range, omitted fields are declared, and the original file is never modified.
-- Related: app.scope.midi.005, app.scope.midi.013
-
-### app.scope.midi.013 — A selected MIDI range cannot be written as a new SMF file
-
-- Evidence: split from app.scope.midi.012 after reviewing `viewers/midi/document.swg` and the viewer commands.
-  The reader has no SMF writer and retains neither every event nor raw source ranges. A report
-  export cannot establish the timing and event-state contract needed for a playable excerpt.
-- Next: define a normalized writer over the event model in app.scope.midi.005, including initial
-  program/controller state, note boundaries, tempo/meter state, and End-of-Track placement.
-- Done when: a selected tick range writes a new valid SMF with declared format, timing origin,
-  event ordering, running-status policy, and treatment of crossing notes and unknown events;
-  round-trip fixtures verify those choices and the source file remains unchanged.
-- Related: app.scope.midi.005, app.scope.midi.010, app.scope.midi.012
-
-### app.scope.midi.010 — SMF timing and structural edge cases have no explicit support matrix
-
-- Evidence: format 2 shares one score timeline and cannot preserve independent track tempos.
-  Multiple End-of-Track events, running-status boundaries, RMID, karaoke conventions, huge deltas,
-  conflicting tempo tracks and malformed-track recovery remain untested or unsupported.
-- Next: retain independent timelines and tempo maps for format-2 tracks and add a track selection
-  model. Add recovery fixtures for malformed events, multiple End-of-Track and running status.
-  Set an RMID policy and name the format and timing division in the viewer summary.
-- Done when: the format-2 presentation and remaining edge cases have explicit and tested behavior,
-  caps report resource limits, and recoverable damage preserves partial tracks.
-
-### app.scope.midi.006 — Tempo, meter, key, marker, and lyric changes are reduced to first-value summary
-
-- Evidence: the score's summary reports only the first tempo, time signature, and key signature.
-  The information sheet gives the range the tempo moves through, the first meter and the first
-  key, each with how many times it changes. Subsequent tempo changes affect PPQN duration
-  calculation, but none of these changes has a timeline lane or a position; lyrics, markers, and
-  cue points are not parsed into visible lanes.
-- Next: add ruler lanes for tempo, meter, key, markers/cues, and lyrics over the exact event timeline.
-- Done when: every change is positioned and selectable, ramps versus steps are not confused,
-  bar numbering follows meter changes, lyrics preserve syllable/order metadata, and lane visibility
-  can be configured.
-
-### app.scope.midi.009 — Preserve selected MIDI notes during vertical fit and pitch zoom
-
-- Next: once app.scope.midi.004 adds note selection, check vertical fit and pitch zoom against
-  selected notes, including channel-10 percussion and mixed-channel scores.
-- Done when: vertical fit and zoom keep selected notes visible, preserve their identity and
-  respect the existing keyboard and key-highlight presentation choices.
-- Related: app.scope.midi.004
-
-### app.scope.midi.011 — Large MIDI files are fully materialized and hard-capped
-
-- Evidence: opening reads the entire file and materializes tracks and up to one million notes
-  before publication. The source byte buffer is released after parsing; decoded records remain
-  resident. Event-dense captures can hit the 32 MiB or note cap despite needing only a small visible
-  time range.
-- Next: split a bounded chunk/event index from lazily decoded visible events and publish metadata as
-  soon as the header and track directory are known.
-- Done when: opening and scrolling memory are explicitly bounded, note/event limits can page
-  rather than fail, visible ranges decode first, analysis cancels, and exact counts distinguish
-  known from still-indexing values.
-- Related: app.scope.viewers.004
+The MIDI viewer parses Standard MIDI Files into notes, tracks, tempo, time and key signatures,
+and a zoomable piano roll. The Binary viewer owns structured chunk and event bytes.
 
 ### app.scope.midi.001 — MIDI has no playback or synthesis
 
 - Evidence: the viewer is a static piano roll with no play, pause, stop, seek clock, playhead,
-  instrument rendering, MIDI output, or explicit silent-playback policy. The
-  [File Viewer Plus 7 catalog](https://fileviewerplus.com/file_types) provides no SMF reader
-  reference. Keep the piano roll as the reference for playhead and event alignment.
+  instrument rendering, MIDI output, or explicit silent-playback policy.
+  [FluidSynth](https://github.com/FluidSynth/fluidsynth#readme) provides SoundFont-based SMF
+  playback; the piano roll provides the basis for checking its time and event alignment.
 - Next: decide and document one bounded first path: internal General MIDI-compatible synthesis,
   system/user-selected MIDI output, or both, including sound-bank licensing and device latency.
 - Done when: the decision records ownership and safety; the chosen path plays tempo changes,
@@ -121,7 +39,7 @@ remain available in the Binary viewer.
 
 ### app.scope.midi.004 — Notes have no selection or detail inspector
 
-- Evidence: notes paint by track and can be counted, but pointer/keyboard cannot select one and show
+- Evidence: notes paint by track or pitch and can be counted, but pointer/keyboard cannot select one and show
   pitch/name, start/end/duration, tick/time/bar position, channel, velocity, release velocity,
   instrument, or overlapping note relationships.
 - Next: add note hit testing, single/range selection, and an inspector backed by exact parsed events.
@@ -140,6 +58,18 @@ remain available in the Binary viewer.
 - Done when: event type/channel/track/time filters work, running status and malformed lengths are
   diagnosable, unknown payloads remain inspectable, list and roll select each other, and large event
   streams stay bounded.
+
+### app.scope.midi.006 — Tempo, meter, key, marker, and lyric changes are reduced to first-value summary
+
+- Evidence: the score's summary reports only the first tempo, time signature, and key signature.
+  The information sheet gives the range the tempo moves through, the first meter and the first
+  key, each with how many times it changes. Subsequent tempo changes affect PPQN duration
+  calculation, but none of these changes has a timeline lane or a position; lyrics, markers, and
+  cue points are not parsed into visible lanes.
+- Next: add ruler lanes for tempo, meter, key, markers/cues, and lyrics over the exact event timeline.
+- Done when: every change is positioned and selectable, ramps versus steps are not confused,
+  bar numbering follows meter changes, lyrics preserve syllable/order metadata, and lane visibility
+  can be configured.
 
 ### app.scope.midi.007 — Tracks and channels cannot be muted, soloed, regrouped, or understood
 
@@ -164,3 +94,97 @@ remain available in the Binary viewer.
 - Done when: CC, pitch bend, channel/poly pressure, program/bank, sustain, and velocity can be
   shown and probed; 7/14-bit values state resolution; channel scope is explicit; and dense lanes
   aggregate without losing exact event access.
+
+### app.scope.midi.009 — Preserve selected MIDI notes during vertical fit and pitch zoom
+
+- Next: once app.scope.midi.004 adds note selection, check vertical fit and pitch zoom against
+  selected notes, including channel-10 percussion and mixed-channel scores.
+- Done when: vertical fit and zoom keep selected notes visible, preserve their identity and
+  respect the existing keyboard and key-highlight presentation choices.
+- Related: app.scope.midi.004
+
+### app.scope.midi.010 — SMF timing and structural edge cases have no explicit support matrix
+
+- Evidence: format 2 shares one score timeline and cannot preserve independent track tempos.
+  Multiple End-of-Track events, running-status boundaries, RMID, karaoke conventions, huge deltas,
+  conflicting tempo tracks and malformed-track recovery need explicit policies. [Mido](https://github.com/mido/mido/blob/main/docs/files/midi.rst)
+  treats type-2 tracks as asynchronous and declines one global playback length.
+- Next: retain independent timelines and tempo maps for format-2 tracks and add a track selection
+  model. Add recovery fixtures for malformed events, multiple End-of-Track and running status.
+  Set an RMID policy and name the format and timing division in the viewer summary.
+- Done when: the format-2 presentation and remaining edge cases have explicit and tested behavior,
+  caps report resource limits, and recoverable damage preserves partial tracks.
+
+### app.scope.midi.011 — Large MIDI files are fully materialized and hard-capped
+
+- Evidence: opening reads the entire file and materializes tracks and up to one million notes
+  before publication. The source byte buffer is released after parsing; decoded records remain
+  resident. Event-dense captures can hit the 32 MiB or note cap despite needing only a small visible
+  time range.
+- Next: split a bounded chunk/event index from lazily decoded visible events and publish metadata as
+  soon as the header and track directory are known.
+- Done when: opening and scrolling memory are explicitly bounded, note/event limits can page
+  rather than fail, visible ranges decode first, analysis cancels, and exact counts distinguish
+  known from still-indexing values.
+- Related: app.scope.viewers.004
+
+### app.scope.midi.012 — MIDI event reports and piano-roll images cannot be exported
+
+- Evidence: the viewer has no copy-note/event, CSV/JSON event export, tempo-map export, or piano-roll
+  image export. The current MIDI `Document` retains notes and timing summaries, not
+  every raw event; complete event retention remains app.scope.midi.005.
+- Next: export selected/all decoded events and tempo maps to stable JSON/CSV plus a rendered image;
+  retain source-event provenance through app.scope.midi.005. MIDI file writing is app.scope.midi.013.
+- Done when: tabular exports preserve track/channel/tick/time/source offset and raw unknown data,
+  images name scale and range, omitted fields are declared, and the original file is never modified.
+- Related: app.scope.midi.005, app.scope.midi.013
+
+### app.scope.midi.013 — A selected MIDI range cannot be written as a new SMF file
+
+- Evidence: the reader has no SMF writer and does not retain every event or its source range.
+  A playable excerpt needs the program, controller and timing state at its selected start.
+- Next: define a normalized writer over the event model in app.scope.midi.005, including initial
+  program/controller state, note boundaries, tempo/meter state, and End-of-Track placement.
+- Done when: a selected tick range writes a new valid SMF with declared format, timing origin,
+  event ordering, running-status policy, and treatment of crossing notes and unknown events;
+  round-trip fixtures verify those choices and the source file remains unchanged.
+- Related: app.scope.midi.005, app.scope.midi.010, app.scope.midi.012
+
+### app.scope.midi.014 — MIDI has no optional notation reading view
+
+- Evidence: the piano roll accurately shows pitch and time but cannot present familiar staff
+  notation. [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) offers a
+  score beside its falling notes. MIDI has no authoritative spelling, voices or engraved rhythm,
+  so notation must be labelled as an interpretation of events.
+- Next: define bounded, reversible quantization and clef/voice choices over the existing note and
+  meter timeline, then render one track as a score synchronized with the piano roll.
+- Done when: common monophonic and simple polyphonic MIDI reads as a navigable score with visible
+  quantization assumptions; ambiguous passages stay inspectable in the piano roll and raw events,
+  and score generation never delays the initial piano-roll view.
+- Related: app.scope.midi.003, app.scope.midi.006
+
+### app.scope.midi.016 — Explain how note-on, note-off and pedal events become displayed notes
+
+- Evidence: `parseTrack` has one active note slot per channel and pitch. A repeated note-on closes
+  that slot, an unmatched note-off is dropped, and track end closes surviving notes. The roll
+  does not show these recovery decisions or distinguish key release from pedal-held sounding time.
+  [pretty_midi](https://github.com/craffel/pretty-midi/blob/main/pretty_midi/pretty_midi.py) makes
+  the sustain threshold an explicit piano-roll setting.
+- Next: retain the event pair and termination reason for each displayed note, and test the
+  overlapping/retriggered note, missing note-off, zero-velocity note-on and sustain cases.
+- Done when: the roll can distinguish key-down and sounding duration; inferred ends and unmatched
+  events appear as navigable findings; and playback, event inspection and excerpt export share a
+  documented pairing policy.
+- Related: app.scope.midi.001, app.scope.midi.004, app.scope.midi.005, app.scope.midi.013
+
+### app.scope.midi.017 — Summarize pitch, velocity and activity in a selected score range
+
+- Evidence: the information sheet reports aggregate track and note counts and the global pitch
+  extent. It cannot show per-track pitch-class distribution, velocity range, density or polyphony
+  over time. [pretty_midi](https://github.com/craffel/pretty-midi/blob/main/pretty_midi/pretty_midi.py)
+  computes chroma and instrument-filtered piano-roll data.
+- Next: add cancellable aggregates for the visible or selected interval and active track/channel
+  filters, beginning with pitch-class and velocity distributions.
+- Done when: readers can trace bins and dense intervals to actual notes, weighted versus count
+  measures are stated, pitched and percussion events stay separate, and results use bounded memory.
+- Related: app.scope.midi.003, app.scope.midi.007, app.scope.midi.011

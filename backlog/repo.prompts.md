@@ -51,17 +51,18 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 - Keep `SWC_BUILD_NUM` unchanged unless the prompt says otherwise. Isolate or clear caches when an
   older binary's artifacts would make validation unsafe. Keep logs, probes, and campaign state
   outside the checkout.
-- The backlog is a shrinking list of unresolved work, not a campaign diary. Add an entry only for a
+- The backlog records unresolved work. Add an entry only for a
   new, concrete, actionable issue not already recorded; update one only when new evidence changes
-  its next action; delete it as soon as its outcome is complete, disproved, or unwanted. Never
-  append findings, dates, validation history, or progress. Results belong in the campaign report and
-  Git history, and this file keeps only reusable instructions.
+  its next action; delete it as soon as its outcome is complete, disproved, or unwanted. Follow
+  [backlog numbering](README.md#entry-format) when appending entries. Record results in the
+  campaign report and Git history.
 
 ---
 
 ## 1. Repository health reset
 
 ```
+Read and follow the common rules in backlog/repo.prompts.md.
 Validate the repository on Windows first, then on native Linux. Use the Release compiler for
 campaign builds and tests under bin/. On Windows, validate both release and devmode program
 configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
@@ -75,7 +76,8 @@ Execution order
    guidance in tools/README.md. Work in the main checkout on master. Record the starting
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout and reuse valid incremental objects and caches.
-   Run tools\portability.bat once on Windows.
+   Run tools\portability.bat once on Windows to check for retired Swag-script launchers. Review
+   the dependency layers described in bin/PORTABILITY.md when a change touches native imports.
 
    For a local Windows session, including a resumed campaign, keep the unlocked desktop
    available throughout each validation phase. Run the long commands through
@@ -152,7 +154,7 @@ Shared build and test pass
    checkout's normal incremental outputs for both builds and tests. On a native Linux
    host, run the Python commands directly. Build with python3 tools/linux-build.py
    --build-dir <external path> --configuration release, copy bin/runtime beside the compiler,
-   and set SWAG_PATH and SWC_COMPILER to the corresponding runtime and compiler paths.
+   then set SWAG_PATH to <checkout>/bin and SWC_COMPILER to the external Release swc executable.
 
 Failure diagnosis and reruns
 
@@ -220,11 +222,12 @@ Repository maintenance
 
    - Run tools\format.bat, then clang-format on project-owned .cpp, .h and .inc files
       under src/, excluding vendored mimalloc. Review the diff and verify that a second pass
-      of each formatter is idempotent.
+     of each formatter is idempotent.
    - Run tools\help.bat -bc release to generate std and reference help. Review the diff and
      verify idempotence with a second generation. On a Linux-only host, use Release format
-      -d bin and doc --workspace <bin/std or bin/reference>
-     --doc-output-dir bin/help --rebuild -bc release.
+     -d bin and doc --workspace <bin/std or bin/reference>
+     --doc-output-dir bin/help --rebuild -bc release for target-specific validation. The
+     canonical help publication also needs the mixed-target sequence in tools/help.bat.
    - Review backlog entries and actionable TODO/FIXME/HACK/XXX markers. Keep the backlog
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
       reviewed generated residue. Preserve canonical test output roots and pre-existing work.
@@ -349,10 +352,8 @@ points to first, then backlog/compiler.safety.md, backlog/compiler.build.md, and
 reference page bin/reference/modules/language/src/013_004_borrowing.swg, which states what the
 language currently guarantees.
 
-Know the test-resolution trap: a scratch module
-compiled with swc test -d <dir> outside the checkout resolves another swag@std, so it silently
-measures a different standard library rather than yours. Any probe of behavior that crosses a module
-boundary has to live in bin/unittests.
+Keep durable module-boundary probes in bin/unittests. For an outside scratch module, verify the
+selected compiler and its resource root so `swag@std` resolves to the intended checkout.
 
 Use the latest accepted green campaign as the starting correctness reference. Begin with the
 smallest positive and negative tests for the first selected rule; do not run a full baseline suite
@@ -374,7 +375,8 @@ The classes that must be caught at compile time, with no annotation:
   - A borrow escaping the scope that owns it, including through a return value, an out parameter,
     a container store, or a captured closure.
 
-Where it stands: all four classes are caught, and the line is drawn. The borrow rules live in
+The current tests exercise all four classes. Open ownership, escape and invalidation cases are
+tracked in backlog/compiler.safety.md and backlog/language.design.md. The borrow rules live in
 src/Compiler/Sema/Helpers/SemaEscape.cpp, are always on, and consult no attribute and no build
 configuration - they are the language, and the reference says so. What stays under
 #[Swag.Sanity] is the other half: the backend analyses that PROVE a runtime fault (division by
@@ -382,8 +384,7 @@ zero, overflow, null dereference, constant out-of-bounds, undefined read, use af
 after move) in src/Backend/Sanitizer/Checks. Tests live in bin/unittests/sanity - borrow_escape,
 borrow_invalidation, collection_mutation - and bin/unittests/safety.
 
-What is left is precision, and the live entries in `backlog/compiler.safety.md` are the
-authority. Re-read that file before choosing a round.
+Read those entries before choosing a round. Exercise both missed faults and incorrect rejections.
 
 THE LOOP
 
@@ -430,9 +431,8 @@ RULES
     is out of scope - say so and record why.
   - False positives are the only thing that can kill this. Weigh every design choice by what it
     would reject that is correct.
-  - Probes that test a summary crossing a module boundary must live in bin/unittests. A scratch
-    module compiled with swc test -d <dir> outside the checkout resolves another swag@std and
-    silently measures a different standard library.
+  - Test summaries that cross a module boundary with fixtures under bin/unittests and verify
+    the standard-library resolution for outside scratch probes.
   - A clean sweep is only evidence once you have proved the check fires. Plant a deliberate fault
     in a module that imports std, watch it be reported, then remove it - a check that silently
     reaches nothing looks exactly like a clean tree.
@@ -440,8 +440,8 @@ RULES
     something the configuration also drives. Testing '#[Inline]' is the trap: it reads like a
     property of the callee and behaves like a property of the build, and it made a view visible in
     devmode and invisible in release. Ask what actually happened - an expanded call no longer
-    resolves to a CallExpr - instead of asking what was requested. '--all-cfg' is what catches
-    this, and it catches nothing if you only ever run the default configuration.
+    resolves to a CallExpr - instead of asking what was requested. Run the focused cases with
+    `-bc release` and `-bc devmode` explicitly.
   - Compile time is a constraint: a whole-program analysis that doubles sema is not acceptable.
     Measure it.
   - Every defect the analysis finds in bin/ gets fixed in the same campaign. That is the proof the
@@ -617,11 +617,9 @@ Targets:
 
 MAKE THE NUMBER ATTRIBUTABLE WHEN CHOOSING A LEVER
 
-There is no per-subsystem memory accounting today - only an OS peak. The split between AST, types,
-symbols, constants and Micro is currently UNKNOWN. Use existing traces first. Capture the split
-with an external heap profiler against one affected workload only when existing evidence cannot
-identify the next lever; do not add per-allocation tracking or optional profiling branches to the
-compiler.
+Start with compiler.build.097's owner census and remaining attribution work. Compare requested
+bytes, committed bytes and peak working set as distinct measurements. Use an external heap
+profile on one affected workload when existing owner data cannot identify the next lever.
 
 TWO SUSPECTS WORTH CHECKING EARLY
 
@@ -669,8 +667,8 @@ RULES
   - Peak working set is the number, not allocations or bytes requested.
   - Compile time is a hard constraint. Measure it alongside memory when judging a retained memory
     gain, using order-alternated medians for quantitative claims rather than timing every edit.
-  - The runtime allocator's arenas are never returned to the OS by design. Understand that before
-    reading any peak: a fix that only reduces allocation churn may not move the peak at all.
+  - Check the compiler allocator in src/Support/Memory/Allocator.cpp. Track address reservations,
+    committed pages and working set separately, including pages that have been decommitted.
   - Coordinate with campaign 4 on the parallel module scheduler: it multiplies peak memory by the
     number of concurrent modules. Evaluate its structural changes together with this campaign's at
     the next measurement milestone.
@@ -774,9 +772,8 @@ hot-path work. A behavioral defect discovered during the campaign is handled as 
 repair batch under the common rules, with its own regression test; it is not disguised as a
 mechanical cleanup.
 
-Introducing a shared helper, a new member on the owning type, or a new leaf header in order to
-delete a duplicate is expected work, not an abstraction to be avoided; only invent one that no call
-site needs. A reduction must stay as direct to read and as fast to run as the original — share
+Introduce a shared helper, a member on the owning type or a leaf header when real call sites can
+share it. A reduction must stay as direct to read and as fast to run as the original — share
 through an inline or header-side definition wherever the copies were being inlined, so the emitted
 code does not move — but a longer include closure, a qualified call site, a call-site sweep, or one
 more file is an acceptable price for deleting a copy.
@@ -1123,8 +1120,8 @@ relevant application and module backlogs.
 Reduce the size of Release executables produced by Swag on Linux and Windows. Use all three
 official applications — Swag Capture, Swag Vault, and Swag Scope — as real consumers. Prefer
 improvements shared by both operating systems and by multiple applications. Also create small,
-temporary Swag applications outside the checkout when needed to compare executable size with
-other compilers using identical Swag source and equivalent build settings.
+temporary applications outside the checkout when needed to compare executable size with
+other compilers under equivalent build settings and workloads.
 
 The campaign may change compiler code, application Swag code, or Swag source in modules the apps
 use. Choose work by measured bytes in the final executable, not by source-line counts, object-file
@@ -1149,10 +1146,9 @@ BASELINES AND COMPARISONS
   - Compare final Release artifacts with the same stripping, debug-info, runtime, and hardening
     policy. Record file bytes and useful PE/ELF section totals; distinguish packaged files from
     the executable itself. Do not compare unlike configurations as if they were equivalent.
-  - For other compiler comparisons, use the same temporary Swag source and target ABI where
-    possible. Record compiler versions, flags, linked runtime and any unavailable equivalent.
-    Label unavoidable differences; report size ratios without claiming a compiler win when the
-    resulting contracts or shipped dependencies differ.
+  - Keep Swag sources identical across Swag revisions. For cross-language comparisons, match
+    operations, inputs, target ABI, runtime and link requirements wherever possible. Record
+    compiler versions, flags, linked runtime and remaining differences before comparing sizes.
   - Preserve baseline executables, source revisions, inputs and logs outside the checkout. Use
     the same host and measurement boundary for runtime comparisons, warm both binaries, alternate
     order, and include unchanged-binary controls. Do not overlap timing with builds or tests.

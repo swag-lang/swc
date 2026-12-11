@@ -71,7 +71,7 @@ struct Submission
 enum ContentKind
 {
     Image
-    Pdf
+    Pages
     Text
 }
 
@@ -81,7 +81,7 @@ struct Document
     name:     String
     image:    Image
     imageDpi: f32 = 96
-    pdf:      maybe IPdfPages
+    pages:    maybe IPageSource
     text:     String
     tabWidth: u32 = 4
 }
@@ -169,10 +169,10 @@ func prepare(document: *Document, sheet: Sheet, setup: PageSetup)->Layout fail
 
         result.pageCount = 1
 
-    case .Pdf:
-        if document.pdf
+    case .Pages:
+        if document.pages
         {
-            result.pageCount = document.pdf.pageCount()
+            result.pageCount = document.pages.pageCount()
         }
 
     case .Text:
@@ -207,9 +207,9 @@ impl Layout
             fail PrintError{.InvalidRange}
         }
 
-        if .document.kind == .Pdf
+        if .document.kind == .Pages
         {
-            return try .document.pdf!.pageSize(index)
+            return try .document.pages!.pageSize(index)
         }
 
         let scale = PointsPerInch / .document.imageDpi
@@ -240,6 +240,7 @@ impl Layout
 
         for index in first until end
         {
+            try checkCancelled()
             let size = try .sourceSize(index)
             if size.x > .content.width or size.y > .content.height
             {
@@ -361,14 +362,14 @@ impl Layout
             }
 
             place = .pagePlacement(size)
-            if .document.kind == .Pdf
+            if .document.kind == .Pages
             {
                 // Decode only the part of a large actual-size page that can reach the sheet.
                 let visible   = Rectangle.intersect(place, .content)
                 let pageScale = place.width / size.x
                 let region    = Rectangle{(visible.x - place.x) / pageScale, (visible.y - place.y) / pageScale,
                                           visible.width / pageScale, visible.height / pageScale}
-                picture = try .document.pdf!.renderPage(index, scale * pageScale, region)
+                picture = try .document.pages!.renderPage(index, scale * pageScale, region)
                 place   = visible
             }
         }
@@ -395,7 +396,7 @@ impl Layout
         {
             texture = renderer.addImage(.document.image)
         }
-        else if .document.kind == .Pdf
+        else if .document.kind == .Pages
         {
             texture = renderer.addImage(picture)
         }

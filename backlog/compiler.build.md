@@ -6,36 +6,114 @@ swc. Language analysis belongs in [compiler.frontend.md](compiler.frontend.md), 
 emission in [compiler.codegen.md](compiler.codegen.md), and transformations of compiled programs in
 [compiler.optimization.md](compiler.optimization.md).
 
-Entries stay in one flat list. Keep only measurements that affect the next action; refresh them
-before relying on them.
+Path and workspace dependencies are compiler responsibilities. A package registry would need a
+separate product backlog for naming, lockfiles, acquisition and publishing. The native and Micro
+backends are the supported architecture. Refresh measurements before using them to make decisions.
 
-### compiler.build.114 — Resolve a DevMode host exception while compiling Swag Vault
+### compiler.build.003 — Code-generation invalidation is module-wide
 
-- Evidence: `tools/apps.bat dm test swagvault --test-tag golden` with three workers raised
-  `0xC0000005` after rebuilding the Pixel dependency. The read address was
-  `0xFFFFFFFFFFFFFFFF`, `rcx` contained `0xDFDFDFDFDFDFDFDF`, and the faulting DevMode RVA was
-  `0xCA7DBA`; the exception report contained no current source span or resolved stack symbols.
-- Next: retain the matching compiler and COFF objects on recurrence, resolve the faulting
-  stack against those exact artifacts, and identify which compiler-owned object was read after
-  release before reducing the import path.
-- Done when: a reduced workspace regression protects the corrected lifetime and the application
-  compiles repeatedly with parallel workers and retained dependencies.
+- Evidence: the per-function code cache (`functionCacheFingerprint` in
+  `NativeBackendBuilder.cpp`) admits only non-debug functions with at least 64
+  micro-instructions and no code relocation. Ordinary functions outside that policy still
+  regenerate; this per-function incremental cache has no JIT path. The separate automatic
+  `MachineCodeCache` reuses supported non-debug module, runtime and imported-API machine code
+  in native and JIT builds, including relocations (compiler.build.030). Lookup still follows
+  fresh IR generation.
+  `NativeObjFileWriter` already writes one function per archive member, and the integrated
+  linker resolves members lazily. Broader coverage therefore extends the fingerprint and
+  admission policy, not the storage format.
+- Next: extend reuse to debug information, and move lookup ahead of IR generation using the
+  compiler.build.120 and compiler.build.119 fingerprints rather than a second dependency graph. Measure an
+  adaptive size threshold so that hashing and archiving a small function never costs more
+  than its micro passes.
+- Done when: a body-only edit regenerates only the changed function and the functions whose
+  code depends on it, for native and JIT builds, including debug and unwind metadata. Clean
+  and warm builds produce byte-identical cache entries and reject compiler, target,
+  configuration, ABI, API and optimization changes. The compiler.build.004 edit-build
+  workloads show a material win with no measurable clean-build regression.
+- Related: compiler.build.120, compiler.build.119, compiler.build.004, compiler.build.030.
 
-### compiler.build.108 — Preserve generic parameters across an incremental app build
+### compiler.build.004 — Detect regressions in the edit-build loop
 
-- Evidence: an incremental Release build of Swag Capture diagnosed `unknown name 'arr'` at `core`'s `Array.opSet(arr: const [..] T)` for `T = FileInfo`, although the parameter is declared in the adjacent signature. A forced dependency rebuild compiled the same source, and the following warm build was up to date.
-- Next: reproduce from a retained dependency artifact after changing a GUI or application test source, then compare the imported generic body and specialization state with a forced rebuild.
-- Done when: incremental and rebuilt application compilations both resolve the `opSet` parameter, with a regression that preserves the failing dependency-reuse boundary.
+- Evidence: cold builds, no-op rebuilds and source edits exercise different dependency and
+  cache paths. Release can also spend time in optimization that a DevMode comparison misses.
+- Next: use the existing `Core` module for paired clean, unchanged and private-body-edit builds
+  in Release and DevMode. Stage the same sources and inputs for each compiler revision and
+  establish the comparison's noise floor with an unchanged-compiler control.
+- Done when: each build mode reports reproducible wall time and peak memory for the three
+  scenarios, with compiler identity and cache state recorded.
+- Related: compiler.build.119, compiler.build.005, compiler.build.007, compiler.build.123.
 
-### compiler.build.082 — Preserve traversal order when replacing hot node maps
+### compiler.build.005 — Set and enforce a compiler memory budget
 
-- Evidence: sanitizer sparse facts, mem2reg `slots`, and SLP `locations` retain order-sensitive
-  uses. The worker-kept `FlatKeyMap` clears its high-water capacity on each rebuild.
-- Next: profile another remaining map, establish its traversal and equality contract, and compare
-  an order-preserving flat representation. Measure occupancy before putting `upperRegValues`
-  inline in `SanitizerFlatMap`; the trial adds 16 bytes to every state.
-- Done when: each remaining container has a measured replacement or evidence that its current
-  representation better preserves the required traversal and allocation cost.
+- Evidence: the compiler still has no enforced workload memory budget. Frozen-source,
+  six-worker application observations reach 1,443.543 MiB for the latest DevMode checkpoint;
+  the final integrated Release checkpoint reaches 1,221.801 MiB. Different compiler
+  checkpoints, host load and publication variation prevent treating these as a controlled
+  configuration gap.
+  Earlier focused GUI layout tests reached 2,842.3 MiB; `core` and hello also exceeded their
+  250 MiB and 50 MiB targets. Refresh those workloads rather than extrapolating the application
+  saving.
+- Next: attribute the remaining per-module peak and establish host-normalized limits across the
+  affected workloads. Measure compiler memory while an application remains open: native
+  `runAfterLink` currently waits for the child while its compiler state remains alive. The build-only
+  measurements do not cover that lifetime. Keep compilation and JIT-test execution distinct;
+  file filters reduce test execution while retaining whole-module compilation.
+- Done when: the campaign publishes host-normalized memory limits, every selected workload stays
+  within them, and a regression report names the responsible subsystem.
+- Related: compiler.build.004, compiler.build.007.
+
+### compiler.build.007 — Workspace front ends and code generation run serially
+
+- Evidence: `CompilerInstance::runWorkspace` calls `runWorkspaceModule` synchronously for
+  each module in `buildOrder`, and only one `WorkspaceModuleLink` can be in flight, so
+  independent ready modules never overlap. `Logger::ScopedStagesDetailed` and
+  `Logger::ScopedStageMute` change shared logger state, and command metrics live in the
+  process-wide `Stats` singleton. Dispatching the module loop as worker jobs would let its
+  blocking `waitAll(clientId)` calls exhaust the pool they need.
+- Next: give each in-flight module its own log and metric scope, and drive module stages from
+  a coordinator that never blocks a compiler worker on its own pool. Preserve each
+  compiler's lifetime through artifact publication and linking, then admit independent ready
+  modules within the compiler.build.005 memory budget.
+- Done when: independent sibling modules overlap front-end and code-generation work, and
+  consumers wait only for the interface or link artifact they need. Compiler and linker
+  work share a bounded concurrency policy. Logs, manifests, diagnostics and artifacts stay
+  deterministic. Workspace tests cover a diamond graph, concurrent failures, cancellation
+  and repeated deterministic builds.
+- Related: compiler.build.004, compiler.build.005.
+
+### compiler.build.016 — Reuse an unchanged standalone script artifact
+
+- Evidence: ordinary `.swgs` runs still prepare and analyze the script and its `#load` closure.
+  Imported dependency builds and eligible runtime/API machine code are already reusable. The
+  standalone script has no complete artifact hit that bypasses these stages.
+- Next: persist the compiled script artifact under a dependency-complete key (loaded
+  sources, imported public interfaces, compiler build, target, relevant configuration), and
+  make cache population atomic.
+- Done when: a second unchanged invocation skips lexing, parsing, semantic analysis and code
+  generation. Changes to the script, `#load` inputs, imported public APIs, compiler version,
+  target or configuration invalidate the artifact. Cached and fresh paths preserve
+  diagnostics, forwarded arguments, environment, output and exit code. Tests cover
+  transitive loads, imports, configuration changes, corrupt entries and concurrent
+  population.
+- Related: compiler.build.120, compiler.build.119, compiler.build.121, platform.portability.080.
+
+### compiler.build.027 — Decide how dynamically loaded modules can adopt the host runtime
+
+- Evidence: `runtime_context_dynamic_consumer` faulted at shutdown when its Core import resolved
+  to an archive. Pinning the dependency closure to shared libraries avoids the split. On Linux the
+  unpinned consumer links Core in while the loaded library depends on `core.so`, and both copies
+  pass the current consumer cases (shared context, cross-boundary failure, hook counts, last-close
+  drop, reaper, electric allocator block) under JIT and native execution in `devmode` and
+  `release`. Only the TLS slot and process arguments cross `__swc_rt_stage`: each image keeps its
+  own `defaultAllocator`, and the loaded Core can leave context fields pointing into its image
+  when its last dynamic owner closes it.
+- Next: rerun the unpinned consumer on Windows to recover the shutdown fault, then determine
+  whether the loaded module can adopt the host's allocator along with the TLS slot and context.
+  Validate ownership across both image boundaries.
+- Done when: a workspace test with archived dependencies proves that the library shares the host
+  allocator and context, or the compiler diagnoses configurations it can prove incompatible and
+  the dependency reference states when the shared-library pin is required.
 
 ### compiler.build.030 — Skip repeated runtime IR generation
 
@@ -49,6 +127,80 @@ before relying on them.
   preserve diagnostics and native/JIT behavior, and complete compilation remains faster after
   fingerprinting and reference fixups.
 - Related: compiler.build.003, compiler.build.004, compiler.build.121.
+
+### compiler.build.041 — Reduce parallel dependency registration to a workspace-suite witness
+
+- Evidence: the C++ test forces six concurrent dependency registrations. The workspace still
+  lacks a deterministic witness. A 256-file reduction with 16,384 includes also passed without
+  synchronization; delaying before registration did not force overlapping mutations.
+- Next: find a bounded workspace ordering or scheduling hook that exposes overlap inside
+  `semaCompilerInclude` without building a large GUI module.
+- Done when: the workspace case fails on lost or corrupted registration without synchronization,
+  passes with it under both compiler executables at six workers, and checks dependency invalidation
+  without relying on a timeout.
+
+### compiler.build.061 — Type-info graph publication uses one serialization domain
+
+- Evidence: `ConstantManager::makeTypeInfo` deliberately sends all reflected types to constant
+  shard zero, so shared dependencies have one canonical runtime identity. `TypeGen::makeTypeInfo`
+  retains exclusive ownership of that segment across `processTypeInfo` and back-reference
+  publication. Contention now records the exact storage and owner generation, and every ownership
+  release wakes its registered jobs, including semantic pauses. Independent reflection roots still
+  cannot generate their metadata concurrently. This is a static concurrency boundary, not an
+  attribution of a measured fraction of cold-build time.
+- Safety boundary: hashing roots into separate stores would duplicate common dependencies and
+  break pointer identity. Publishing an entry before all required payloads and back references
+  are ready would expose partial recursive metadata.
+- Next: separate canonical graph registration from payload generation, identify independently
+  publishable components, and define ownership and completion for recursive components before
+  shortening or dividing the exclusive section. Preserve one address per reflected type.
+- Done when: independent components can progress on different workers, mutually recursive
+  graphs publish no partial data, and identity, interface, and reflection tests pass under
+  repeated parallel cold compilation.
+- Related: compiler.build.007.
+
+### compiler.build.065 — Remaining barrier rounds still drain the whole module
+
+- Evidence: a publication racing a wait registration still falls back to `Sema::waitDone` and
+  drains the client. Compiler-defined names, layouts completed after `setSemaCompleted`,
+  new `using` visibility and abandoned lazy-body ownership also depend on a barrier wake.
+- Next: count rounds, re-parked jobs and lazy-body handoffs by wait kind on a standard module
+  using compiler.build.069. Give the dominant kind a publication it can recheck at registration,
+  such as a per-name generation for identifier waits.
+- Done when: forward identifier and type completion no longer require a barrier round for a
+  representative module and the sema, C++ scheduler and std Release checks pass with both compilers.
+- Related: compiler.build.069, compiler.build.007
+
+### compiler.build.068 — The job scheduler serializes every transition on one mutex
+
+- Evidence: `JobManager` keeps one `mtx_` for the three ready deques, the client counters, the
+  waiter map, and the worker list. Jobs are fine-grained (one per top-level declaration, one per
+  function in code generation) and every enqueue, dequeue, park, and wake takes that lock.
+  `growWorkersForLoadLocked` still creates threads while holding it. The queue is a global FIFO:
+  a resumed job lands on any worker with a cold cache. The default worker count is
+  `hardware_concurrency()`, which on a hybrid CPU includes efficiency cores and SMT siblings, so
+  critical-path jobs can run on the slowest cores.
+- Measured: `--dev-sched-stats` on a 16-worker DevMode `gui` rebuild charges 0.5–0.9% of worker
+  time to waiting for this lock (compiler.build.069). It is not the ceiling today; revisit when
+  starvation and serial phases shrink.
+- Next: prototype per-worker deques with stealing behind the same `JobManager` interface, keeping
+  the waiter map and client counters under their own lock, and spawn workers outside it.
+- Done when: a std module build at 16 workers spends no measurable time waiting on the
+  scheduler lock (VTune or ETW contention view), with the scheduler unit tests and both compiler
+  executables green.
+- Related: compiler.build.069
+
+### compiler.build.069 — Reprofile remaining module-build worker starvation
+
+- Evidence: the quiet 16-worker standard-library profile attributed 7.4% worker time to semantic
+  starvation and 3.2% to deferred-link waits. Other shares have owners below. Recent structural
+  changes require a fresh `--dev-sched-stats` baseline.
+- Next: identify the longest remaining semantic wait and decide whether deferred-link overlap
+  still merits a scaling investigation. Measure stack depth and allocation pressure before
+  retrying recursive inline interface buffers; they add 32 bytes per frame.
+- Done when: the fresh profile attributes the remaining material waits to owning entries.
+- Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
+  compiler.build.068, compiler.build.007
 
 ### compiler.build.072 — Link preparation resolves and places the native image on one thread
 
@@ -79,186 +231,15 @@ before relying on them.
   no-op reuse and link failures pass workspace checks with both compiler executables.
 - Related: compiler.build.069, compiler.build.007
 
-### compiler.build.069 — Reprofile remaining module-build worker starvation
+### compiler.build.082 — Preserve traversal order when replacing hot node maps
 
-- Evidence: the quiet 16-worker standard-library profile attributed 7.4% worker time to semantic
-  starvation and 3.2% to deferred-link waits. Other shares have owners below. Recent structural
-  changes require a fresh `--dev-sched-stats` baseline.
-- Next: identify the longest remaining semantic wait and decide whether deferred-link overlap
-  still merits a scaling investigation. Measure stack depth and allocation pressure before
-  retrying recursive inline interface buffers; they add 32 bytes per frame.
-- Done when: the fresh profile attributes the remaining material waits to owning entries.
-- Related: compiler.codegen.002, compiler.build.072, compiler.build.073, compiler.build.065,
-  compiler.build.068, compiler.build.007
-
-### compiler.build.068 — The job scheduler serializes every transition on one mutex
-
-- Evidence: `JobManager` keeps one `mtx_` for the three ready deques, the client counters, the
-  waiter map, and the worker list. Jobs are fine-grained (one per top-level declaration, one per
-  function in code generation) and every enqueue, dequeue, park, and wake takes that lock.
-  `growWorkersForLoadLocked` still creates threads while holding it. The queue is a global FIFO:
-  a resumed job lands on any worker with a cold cache. The default worker count is
-  `hardware_concurrency()`, which on a hybrid CPU includes efficiency cores and SMT siblings, so
-  critical-path jobs can run on the slowest cores.
-- Measured: `--dev-sched-stats` on a 16-worker DevMode `gui` rebuild charges 0.5–0.9% of worker
-  time to waiting for this lock (compiler.build.069). It is not the ceiling today; revisit when
-  starvation and serial phases shrink.
-- Next: prototype per-worker deques with stealing behind the same `JobManager` interface, keeping
-  the waiter map and client counters under their own lock, and spawn workers outside it.
-- Done when: a std module build at 16 workers spends no measurable time waiting on the
-  scheduler lock (VTune or ETW contention view), with the scheduler unit tests and both compiler
-  executables green.
-- Related: compiler.build.069
-
-### compiler.build.065 — Remaining barrier rounds still drain the whole module
-
-- Evidence: a publication racing a wait registration still falls back to `Sema::waitDone` and
-  drains the client. Compiler-defined names, layouts completed after `setSemaCompleted`,
-  new `using` visibility and abandoned lazy-body ownership also depend on a barrier wake.
-- Next: count rounds, re-parked jobs and lazy-body handoffs by wait kind on a standard module
-  using compiler.build.069. Give the dominant kind a publication it can recheck at registration,
-  such as a per-name generation for identifier waits.
-- Done when: forward identifier and type completion no longer require a barrier round for a
-  representative module and the sema, C++ scheduler and std Release checks pass with both compilers.
-- Related: compiler.build.069, compiler.build.007
-
-### compiler.build.061 — Type-info graph publication uses one serialization domain
-
-- Evidence: `ConstantManager::makeTypeInfo` deliberately sends all reflected types to constant
-  shard zero, so shared dependencies have one canonical runtime identity. `TypeGen::makeTypeInfo`
-  retains exclusive ownership of that segment across `processTypeInfo` and back-reference
-  publication. Contention now records the exact storage and owner generation, and every ownership
-  release wakes its registered jobs, including semantic pauses. Independent reflection roots still
-  cannot generate their metadata concurrently. This is a static concurrency boundary, not an
-  attribution of a measured fraction of cold-build time.
-- Safety boundary: hashing roots into separate stores would duplicate common dependencies and
-  break pointer identity. Publishing an entry before all required payloads and back references
-  are ready would expose partial recursive metadata.
-- Next: separate canonical graph registration from payload generation, identify independently
-  publishable components, and define ownership and completion for recursive components before
-  shortening or dividing the exclusive section. Preserve one address per reflected type.
-- Done when: independent components can progress on different workers, mutually recursive
-  graphs publish no partial data, and identity, interface, and reflection tests pass under
-  repeated parallel cold compilation.
-- Related: compiler.build.007.
-
-### compiler.build.007 — Workspace front ends and code generation run serially
-
-- Evidence: `CompilerInstance::runWorkspace` calls `runWorkspaceModule` synchronously for
-  each module in `buildOrder`, and only one `WorkspaceModuleLink` can be in flight, so
-  independent ready modules never overlap. `Logger::ScopedStagesDetailed` and
-  `Logger::ScopedStageMute` change shared logger state, and command metrics live in the
-  process-wide `Stats` singleton. Dispatching the module loop as worker jobs would let its
-  blocking `waitAll(clientId)` calls exhaust the pool they need.
-- Next: give each in-flight module its own log and metric scope, and drive module stages from
-  a coordinator that never blocks a compiler worker on its own pool. Preserve each
-  compiler's lifetime through artifact publication and linking, then admit independent ready
-  modules within the compiler.build.005 memory budget.
-- Done when: independent sibling modules overlap front-end and code-generation work, and
-  consumers wait only for the interface or link artifact they need. Compiler and linker
-  work share a bounded concurrency policy. Logs, manifests, diagnostics and artifacts stay
-  deterministic. Workspace tests cover a diamond graph, concurrent failures, cancellation
-  and repeated deterministic builds.
-- Related: compiler.build.004, compiler.build.005.
-
-### compiler.build.005 — Set and enforce a compiler memory budget
-
-- Evidence: the compiler still has no enforced workload memory budget. Frozen-source,
-  six-worker application observations reach 1,443.543 MiB for the latest DevMode checkpoint;
-  the final integrated Release checkpoint reaches 1,221.801 MiB. Different compiler
-  checkpoints, host load and publication variation prevent treating these as a controlled
-  configuration gap.
-  Earlier focused GUI layout tests reached 2,842.3 MiB; `core` and hello also exceeded their
-  250 MiB and 50 MiB targets. Refresh those workloads rather than extrapolating the application
-  saving.
-- Next: attribute the remaining per-module peak and establish host-normalized limits across the
-  affected workloads. Measure compiler memory while an application remains open: native
-  `runAfterLink` currently waits for the child while its compiler state remains alive. The build-only
-  measurements do not cover that lifetime. Keep compilation and JIT-test execution distinct;
-  file filters reduce test execution while retaining whole-module compilation.
-- Done when: the campaign publishes host-normalized memory limits, every selected workload stays
-  within them, and a regression report names the responsible subsystem.
-- Related: compiler.build.004, compiler.build.007.
-
-### compiler.build.003 — Code-generation invalidation is module-wide
-
-- Evidence: the per-function code cache (`functionCacheFingerprint` in
-  `NativeBackendBuilder.cpp`) admits only non-debug functions with at least 64
-  micro-instructions and no code relocation. Ordinary functions outside that policy still
-  regenerate; this per-function incremental cache has no JIT path. The separate automatic
-  `MachineCodeCache` reuses supported non-debug module, runtime and imported-API machine code
-  in native and JIT builds, including relocations (compiler.build.030). Lookup still follows
-  fresh IR generation.
-  `NativeObjFileWriter` already writes one function per archive member, and the integrated
-  linker resolves members lazily. Broader coverage therefore extends the fingerprint and
-  admission policy, not the storage format.
-- Next: extend reuse to debug information, and move lookup ahead of IR generation using the
-  compiler.build.120 and compiler.build.119 fingerprints rather than a second dependency graph. Measure an
-  adaptive size threshold so that hashing and archiving a small function never costs more
-  than its micro passes.
-- Done when: a body-only edit regenerates only the changed function and the functions whose
-  code depends on it, for native and JIT builds, including debug and unwind metadata. Clean
-  and warm builds produce byte-identical cache entries and reject compiler, target,
-  configuration, ABI, API and optimization changes. The compiler.build.004 edit-build
-  workloads show a material win with no measurable clean-build regression.
-- Related: compiler.build.120, compiler.build.119, compiler.build.004, compiler.build.030.
-
-### compiler.build.041 — Reduce parallel dependency registration to a workspace-suite witness
-
-- Evidence: the C++ test forces six concurrent dependency registrations. The workspace still
-  lacks a deterministic witness. A 256-file reduction with 16,384 includes also passed without
-  synchronization; delaying before registration did not force overlapping mutations.
-- Next: find a bounded workspace ordering or scheduling hook that exposes overlap inside
-  `semaCompilerInclude` without building a large GUI module.
-- Done when: the workspace case fails on lost or corrupted registration without synchronization,
-  passes with it under both compiler executables at six workers, and checks dependency invalidation
-  without relying on a timeout.
-
-### compiler.build.004 — Detect regressions in the edit-build loop
-
-- Evidence: cold builds, no-op rebuilds and source edits exercise different dependency and
-  cache paths. Release can also spend time in optimization that a DevMode comparison misses.
-- Next: use the existing `Core` module for paired clean, unchanged and private-body-edit builds
-  in Release and DevMode. Stage the same sources and inputs for each compiler revision and
-  establish the comparison's noise floor with an unchanged-compiler control.
-- Done when: each build mode reports reproducible wall time and peak memory for the three
-  scenarios, with compiler identity and cache state recorded.
-- Related: compiler.build.119, compiler.build.005, compiler.build.007, repo.tooling.007.
-
-### compiler.build.016 — Tool scripts recompile on every invocation
-
-- Evidence: every `.swgs` invocation lexes, parses, analyzes and generates code for the
-  script and its `#load` closure before launching it. Only imported dependency builds are
-  shared, under `<temp>/swag/dep/<hash>/` (`WorkspaceLayout.h`).
-- Next: persist the compiled script artifact under a dependency-complete key (loaded
-  sources, imported public interfaces, compiler build, target, relevant configuration), and
-  make cache population atomic.
-- Done when: a second unchanged invocation skips lexing, parsing, semantic analysis and code
-  generation. Changes to the script, `#load` inputs, imported public APIs, compiler version,
-  target or configuration invalidate the artifact. Cached and fresh paths preserve
-  diagnostics, forwarded arguments, environment, output and exit code. Tests cover
-  transitive loads, imports, configuration changes, corrupt entries and concurrent
-  population.
-- Related: compiler.build.120, compiler.build.119, compiler.build.121, platform.portability.080.
-
-### compiler.build.027 — Decide how dynamically loaded modules can adopt the host runtime
-
-- Evidence: `runtime_context_dynamic_consumer` faulted at shutdown when its Core import resolved
-  to an archive. Pinning the dependency closure to shared libraries avoids the split. On Linux the
-  unpinned consumer links Core in while the loaded library depends on `core.so`, and both copies
-  pass the current consumer cases (shared context, cross-boundary failure, hook counts, last-close
-  drop, reaper, electric allocator block) under JIT and native execution in `devmode` and
-  `release`. Only the TLS slot and process arguments cross `__swc_rt_stage`: each image keeps its
-  own `defaultAllocator`, and the loaded Core can leave context fields pointing into its image
-  when its last dynamic owner closes it.
-- Next: rerun the unpinned consumer on Windows to recover the shutdown fault, then determine
-  whether the loaded module can adopt the host's allocator along with the TLS slot and context.
-  Validate ownership across both image boundaries.
-- Done when: a workspace test with archived dependencies proves that the library shares the host
-  allocator and context, or the compiler diagnoses configurations it can prove incompatible and
-  the dependency reference states when the shared-library pin is required.
-
----
+- Evidence: sanitizer sparse facts, mem2reg `slots`, and SLP `locations` retain order-sensitive
+  uses. The worker-kept `FlatKeyMap` clears its high-water capacity on each rebuild.
+- Next: profile another remaining map, establish its traversal and equality contract, and compare
+  an order-preserving flat representation. Measure occupancy before putting `upperRegValues`
+  inline in `SanitizerFlatMap`; the trial adds 16 bytes to every state.
+- Done when: each remaining container has a measured replacement or evidence that its current
+  representation better preserves the required traversal and allocation cost.
 
 ### compiler.build.083 — Define an embeddable compiler driver boundary
 
@@ -322,12 +303,6 @@ before relying on them.
 - Done when: controlled comparisons bound any slowdown and quantify it against the memory saved.
 - Related: compiler.build.004, compiler.build.005, compiler.build.097.
 
-## Deliberately out of scope
-
-- **An LLVM back end.** The native and Micro back ends are the supported architecture. Reconsider only if a concrete platform or optimization requirement cannot be met within them.
-- **A second language front end.** The compiler architecture is optimized for Swag; a second parser and semantic model would dilute the persisted-state and tooling work above.
-- **A package registry inside the compiler backlog.** Path and workspace dependencies remain compiler responsibilities. Registry identity, trust, lockfiles, acquisition, and publishing need a separate product backlog once their scope and owner are defined.
-
 ### compiler.build.106 — Resolve nested functions in runtime startup code
 
 - Evidence: a noncapturing `func loadArguments()->bool` declared and called inside
@@ -344,13 +319,24 @@ before relying on them.
 - Done when: a nested runtime helper resolves and executes through native startup, with
   a regression at the owning boundary and no unknown-name diagnosis on its declaration.
 
+### compiler.build.114 — Resolve an intermittent DevMode host exception while compiling Swag Vault
+
+- Evidence: a three-worker Windows golden-test build faulted after rebuilding Pixel. The runtime
+  reported a host read-access exception without a resolved compiler stack or source span.
+- Next: preserve the matching DevMode compiler and symbols on recurrence, then identify the owner
+  of the failing compiler frame and reduce its dependency import path in the workspace suite.
+- Done when: a bounded regression exercises the corrected compiler state and Swag Vault compiles
+  repeatedly with parallel workers and retained dependencies.
+
 ### compiler.build.119 — Front-end invalidation is module-wide
 
 - Evidence: front-end state is not persisted, so editing one private function rebuilds
   every file of its module. The AST is not an immutable parse cache. Semantic
   analysis replaces expressions and appends generated nodes to the per-file AST, and
-  `SourceFile::setContent` rejects a change once an AST owns the source view. Invalidation needs the dependencies each file observed.
-  Append-only symbol maps also keep retired declaration ASTs alive.
+  `SourceFile::setContent` rejects a change once an AST owns the source view. Invalidation needs
+  the dependencies each file observed. Append-only symbol maps also retain declarations. [rustc’s
+  incremental query system](https://rustc-dev-guide.rust-lang.org/queries/incremental-compilation-in-detail.html)
+  records dependencies and revalidates results whose inputs changed.
 - Next: separate an immutable per-file parse result from semantic substitutions. Then persist
   lexical, parsed and semantic state per file, keyed by source content, relevant
   configuration and fingerprints of the imported public symbols the file observed.
@@ -432,3 +418,16 @@ before relying on them.
 - Next: serialize the prelude through the ordinary module-interface mechanism and include source, compiler, target, and relevant configuration in its cache key.
 - Done when: warm module builds and script launches skip prelude lexing, parsing, and semantic analysis, while fresh and reused paths produce identical diagnostics and artifacts.
 - Related: compiler.build.120, compiler.build.004, compiler.build.016.
+
+### compiler.build.123 — Explain retained artifacts, relinks and rebuilds
+
+- Evidence: `workspaceArtifactState` checks the manifest, tool, configuration, file lists,
+  API inputs, native dependencies and artifacts. The command reports a reuse or relink outcome,
+  but most failing checks collapse into the same stale state before reporting.
+- Next: return a located reason from the existing reuse checks, then expose a deterministic
+  decision report distinguishing a changed source, changed imported API, native-only dependency
+  change, missing output, incompatible configuration and forced rebuild. Keep the decision tied
+  to the real command path so it matches the action taken.
+- Done when: workspace tests explain hits, relinks and rebuilds for a source edit, library-only
+  edit, public API edit and removed output. A no-op reports why each retained artifact qualified.
+- Related: compiler.build.003, compiler.build.004, compiler.build.119, compiler.command.003.

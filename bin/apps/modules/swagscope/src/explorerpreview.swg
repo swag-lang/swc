@@ -68,6 +68,7 @@ struct ExplorerPreview
     path:            String
     mediaFile:       String     // First track for a folder that represents an album.
     archivePath:     String
+    archiveBudget:   Viewers.Archive.PreviewBudget
     entry:           Viewers.Archive.ZipEntry
     service:         ThumbnailService
     image:           Image
@@ -95,7 +96,10 @@ impl ExplorerPreview
         let operation = me
         .submit(func|operation|()
         {
-            catch operation.produce() as e { operation.error = Viewer.failureText(e) }
+            catch operation.produce() as e
+            {
+                operation.error = Viewers.Archive.previewFailureText(e)
+            }
         },
                 owner,
                 priority: .opening ? Swag.TaskPriority.Normal : Swag.TaskPriority.Background,
@@ -178,9 +182,9 @@ impl ExplorerPreview
             }
 
             let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            try Viewers.Archive.Zip.extractEntry(.archivePath, ref .entry, temporary)
-            .temporary = temporary
-            file       = .temporary
+            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary)
+            .temporary     = temporary
+            file           = .temporary
         }
 
         defer

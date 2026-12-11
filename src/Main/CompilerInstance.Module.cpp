@@ -1665,7 +1665,8 @@ namespace
 
     bool shouldTryReuseWorkspaceArtifacts(const CommandLine& cmdLine, const Runtime::BuildCfgBackendKind backendKind)
     {
-        if (cmdLine.rebuild || cmdLine.dryRun || cmdLine.showConfig)
+        // Reusing the module artifact would skip all its optimizer passes.
+        if (cmdLine.rebuild || cmdLine.dryRun || cmdLine.showConfig || cmdLine.optimizerStats)
             return false;
 
         if (cmdLine.command == CommandKind::Test)
@@ -2833,7 +2834,10 @@ Result CompilerInstance::prepareDependencyPlan(TaskContext& ctx, DependencyPlan&
         CommandLineParser::refreshBuildCfg(stdCmdLine);
 
         CompilerInstance stdCompiler(global(), stdCmdLine);
-        if (stdCompiler.runWorkspace() != ExitCode::Success)
+        const ExitCode   stdExit = stdCompiler.runWorkspace();
+        if (optimizerStats_ && stdCompiler.optimizerStats())
+            optimizerStats_->merge(*stdCompiler.optimizerStats());
+        if (stdExit != ExitCode::Success)
             return Result::Error;
     }
 
@@ -3023,7 +3027,10 @@ ExitCode CompilerInstance::runWorkspacePublishPass(const DependencyPlan& depende
     CommandLineParser::refreshBuildCfg(buildCmdLine);
 
     CompilerInstance buildCompiler(global(), buildCmdLine);
-    return buildCompiler.runWorkspace(&dependencies);
+    const ExitCode   buildExit = buildCompiler.runWorkspace(&dependencies);
+    if (optimizerStats_ && buildCompiler.optimizerStats())
+        optimizerStats_->merge(*buildCompiler.optimizerStats());
+    return buildExit;
 }
 
 ExitCode CompilerInstance::runWorkspace(const DependencyPlan* preparedDependencies)

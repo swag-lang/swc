@@ -19,6 +19,8 @@ struct ViewerReadingState
     fileIdentity: String
     #[Serialization.NoSerialize]
     useSavedViewer:         bool
+    #[Serialization.NoSerialize]
+    liveReload:             bool
     hasSearchSettings:      bool
     searchMatchCase:        bool
     searchWholeWord:        bool
@@ -39,6 +41,8 @@ struct ViewerReadingState
     pdfZoomMode:            PdfZoomMode
     pdfLayout:              PdfPageLayout
     page:                   u64
+    pdfPositionPage:        u64 = Swag.U64.Max
+    pdfPositionPoint:       Math.Point
     seconds:                f64
     playing:                bool
     muted:                  bool
@@ -78,9 +82,14 @@ impl ViewerReadingState
             return true
         }
 
-        if .fileIdentity.count and .fileIdentity == viewerFileIdentity(fileName)
+        if .fileIdentity.count
         {
-            return true
+            let current = viewerFileIdentity(fileName)
+            if viewerFileIdentityMatches(fileName, .fileIdentity, current)
+            {
+                .fileIdentity = current
+                return true
+            }
         }
 
         // Old or changed resume records must not fall back to their pixel scroll positions.
@@ -98,6 +107,11 @@ impl ViewerReadingState
 
     mtd const hasSavedScroll()->bool
     {
+        if .viewer == "pdf"
+        {
+            return .pdfPositionPage != Swag.U64.Max and .pdfPositionPoint != {}
+        }
+
         for saved in .scrolls where saved.position != {}
         {
             return true
@@ -124,8 +138,9 @@ impl ViewerReadingState
     // Records what `session` shows, under the viewer `key` and the active `search`, before a reload.
     mtd capture(session: *ViewerSession, key, search: string)
     {
-        .viewer = key
-        .query  = search
+        .viewer     = key
+        .query      = search
+        .liveReload = false
         .fileIdentity.clear()
         .epubChapter         = Swag.U64.Max
         .epubSourceOffset    = Swag.U64.Max
@@ -138,8 +153,12 @@ impl ViewerReadingState
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        var path: Array!{u32}
-        .captureScrolls(unwrap session.view, ref path)
+        if key != "pdf"
+        {
+            var path: Array!{u32}
+            .captureScrolls(unwrap session.view, ref path)
+        }
+
         switch session.view
         {
         case Viewers.PlainText.Panel as view:
@@ -160,10 +179,14 @@ impl ViewerReadingState
             .zoom = view.zoomPercent
 
         case Viewers.PdfDocument.Panel as view:
-            .pdfZoom     = view.pdfView.zoom
-            .pdfZoomMode = view.pdfView.zoomMode
-            .pdfLayout   = view.pdfView.pageLayout
-            .page        = view.pdfView.pageIndex
+            let position      = view.pdfView.readingPosition()
+            .fileIdentity     = view.fileIdentity
+            .pdfZoom          = view.pdfView.zoom
+            .pdfZoomMode      = view.pdfView.zoomMode
+            .pdfLayout        = view.pdfView.pageLayout
+            .page             = view.pdfView.pageIndex
+            .pdfPositionPage  = position.pageIndex
+            .pdfPositionPoint = position.point
 
         case Viewers.Epub.Panel as view:
             if view.view and view.chapter < view.book.chapters.count
@@ -315,6 +338,29 @@ impl ViewerReadingState
         .contentSettingsApplied = false
     }
 
+    private mtd const restorePdf(view: *Viewers.PdfDocument.Panel)
+    {
+        let sameContent = viewerFileIdentityMatches(view.fileName, .fileIdentity, view.fileIdentity)
+        if not sameContent and not .liveReload
+        {
+            return
+        }
+
+        view.pdfView.setPageLayout(.pdfLayout)
+        view.pdfView.setZoom(.pdfZoom)
+        view.pdfView.setZoomMode(.pdfZoomMode)
+        if sameContent and view.pdfView.restoreReadingPosition({pageIndex: .pdfPositionPage,
+                                                              point: .pdfPositionPoint,
+                                                              zoomMode: .pdfZoomMode,
+                                                              zoom: .pdfZoom})
+        {
+            return
+        }
+
+        // A live edit can still keep the current page when its former geometry is stale.
+        view.pdfView.showPage(.page)
+    }
+
     // Brings the recorded position back to the reloaded `session`, and reports whether it is done.
     //
     // It waits for the initial viewport, applies the saved position once, then lets streaming settle.
@@ -353,10 +399,7 @@ impl ViewerReadingState
         switch session.view
         {
         case Viewers.PdfDocument.Panel as view:
-            view.pdfView.setPageLayout(.pdfLayout)
-            view.pdfView.setZoom(.pdfZoom)
-            view.pdfView.setZoomMode(.pdfZoomMode)
-            view.pdfView.showPage(.page)
+            .restorePdf(view)
 
         case Viewers.PlainText.Panel as view:
             view.restoreBookmarks(.textBookmarks.toSlice(), .textBookmarkIdentity)
@@ -415,7 +458,7 @@ impl ViewerReadingState
 
         session.sidePanelButton?.setChecked(.panelOpen)
 
-        if .viewer != "epub" or .epubSourceOffset == Swag.U64.Max
+        if .viewer != "pdf" and (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         {
             for saved in .scrolls
             {
@@ -445,11 +488,36 @@ impl ViewerReadingState
     }
 }
 
-// Shares the file identity already used to reject stale durable text bookmarks.
-internal func viewerFileIdentity(fileName: string)->String
+private const FileVersionPrefix = "file-version/"
+
+// Captures the opened file object and the revision a saved reading place describes.
+func viewerFileIdentity(fileName: string)->String
+{
+    let version = catch File.version(fileName) { return ""; }
+    var result = String.from(FileVersionPrefix)
+    result += version.token()
+    return result
+}
+
+// Upgrades old records only when their original metadata still describes the current path.
+func viewerFileIdentityMatches(fileName, saved, current: string)->bool
+{
+    return current.count and
+           (saved == current or
+            (saved.count and not Utf8.startsWith(saved, FileVersionPrefix) and
+             saved == legacyViewerFileIdentity(fileName) and current == viewerFileIdentity(fileName)))
+}
+
+func legacyViewerFileIdentity(fileName: string)->String
 {
     let absolute = catch Path.absolute(fileName) { return "" }
     let info     = catch File.info(absolute) { return "" }
+    if info.attributes.has(.ReparsePoint)
+    {
+        // Old records described the link entry and cannot verify its target.
+        return ""
+    }
+
     return Format.toString("%\n%\n%\n%",
                            absolute,
                            info.size,

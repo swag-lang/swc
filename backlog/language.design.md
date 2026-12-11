@@ -5,34 +5,10 @@ examples describe specific documented alternatives, not an exhaustive ranking of
 Its implementation spans [compiler.frontend.md](compiler.frontend.md), [compiler.codegen.md](compiler.codegen.md),
 [compiler.optimization.md](compiler.optimization.md), and [compiler.build.md](compiler.build.md).
 
-Frontend, code-generation, optimization, and build defects belong in their respective compiler files. This file keeps deliberate language design,
-surprising but specified rules, their comparative evidence, and their next decisions together.
-
-
-The design pass distinguishes missing capabilities from changes to an existing policy.
-The following are already available and are not new feature requests:
-
-- Non-null required fields and definite initialization, including rejection of incomplete
-  aggregates: [the initialization fixture](../bin/unittests/errors/sema/sema_err_type_requires_init.swg).
-  The remaining construction obstacle is moved-source reset (language.design.057), not the absence
-  of constructors or safe initialization. `expect` accepts results without a default value.
-- Aggregate literals and a local that every return in its scope returns construct directly in
-  the return slot, and other eligible named-local returns transfer ownership. See
-  [return storage](../bin/reference/modules/language/src/007_008_returntype.swg) and
-  [copy/move](../bin/reference/modules/language/src/006_009_custom_copy_and_move.swg).
-- Swag.Strict already supplies distinct aliases. No new nominal-type feature is requested merely
-  to replace an attribute by a keyword; see the
-  [strict-alias reference](../bin/reference/modules/language/src/003_008_alias.swg). Require a
-  concrete usability gain before adding syntax.
-- Optional chaining, orelse, dynamic is/as patterns, declaration-bound with, expression bodies,
-  filtered/indexed loops, and zero-allocation reversed views already exist. The entries below
-  target their remaining composition or policy gaps, not their reintroduction.
-
-The language work in the AI-first migration is tracked in [language.design.md](language.design.md).
-Public API consistency remains a module-by-module design requirement under
-[design-swag-bin-modules](../.agents/skills/design-swag-bin-modules/SKILL.md): value returns,
-options structs, slices and ownership contracts are available today. A concrete API defect belongs
-in its module backlog; a general request for better names is not a missing language feature.
+Frontend, code-generation, optimization, and build defects belong in their corresponding compiler
+files. Module API changes belong in the module backlog. [language.parallelism.md](language.parallelism.md)
+owns native concurrency. [compiler.safety.md](compiler.safety.md) owns the proof machinery;
+propose language declarations where they can express facts that the compiler cannot infer.
 
 ### language.design.015 — `#[Swag.EnumFlags]` changes implicitly assigned member values
 
@@ -95,7 +71,7 @@ in its module backlog; a general request for better names is not a missing langu
 - Done when: a measured policy decision retains or changes these rules and compiler and
   reference tests cover each selected boundary.
 
-### language.design.029 — '.buffer' answers a non-null pointer for a payload that can be absent
+### language.design.029 — Make payload buffer nullability match the runtime contract
 
 - Evidence: `.buffer` of a `string` or `cstring` carries the source's `?`, but the `any` and
   `interface` cases answer a non-null block pointer whatever the payload is.
@@ -114,28 +90,6 @@ in its module backlog; a general request for better names is not a missing langu
   type before estimating the migration.
 - Done when: `.buffer` uses are classified by receiver type, the payload-pointer nullability
   contract is documented, and the resulting migration plus compiler and module tests agree.
-
----
-
-## Generic contracts and execution semantics
-
-Native concurrency and parallel execution are covered in
-[language.parallelism.md](language.parallelism.md#languageparallelism001--define-an-enforceable-contract-for-native-concurrency).
-
-Surprises in the language itself: rules that are consistent on their own page and stop being
-consistent once two pages meet, spellings that carry more than one meaning, and defaults that
-read one way and behave another. These are observations against the reference
-([bin/reference/modules/language/src](../bin/reference/modules/language/src)), not compiler
-defects — the compiler does what the reference says. What is in question is whether the reference
-should say it.
-
-Frontend, code-generation, optimization, and build defects belong in their respective compiler files.
-
-Each comparative investigation carries an `Elsewhere` line: what the neighbouring languages do about the same
-question. A wart no one else has and a convention half the industry shares are different problems,
-and the line exists so the difference is on the page before anyone argues from taste. It is not an
-argument that Swag should follow the majority — several entries record a rule Swag shares
-with exactly one language and keeps deliberately.
 
 ### language.design.045 — A scalar `is/as` binding reads like a value but binds a pointer
 
@@ -277,9 +231,8 @@ with exactly one language and keeps deliberately.
   encoder and decoder to write the tag and the active member, and migrate `Scc.MetadataValue`.
 - Done when: a tagged union round-trips through TagBin with only its active member, a forged tag
   is rejected on decode, and `Scc.MetadataValue` is a tagged union.
-- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 owns forged tags coming
-  from `Swag.memcpy`, `#relocate`, a binary read or a `#[Foreign]` call: the `!` check and the
-  Switch guard catch them only when safety is enabled.
+- Related: std.gui.pdf.043, std.core.036. compiler.safety.010 tracks application validation
+  of closed enum deserialization.
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 
@@ -442,16 +395,6 @@ with exactly one language and keeps deliberately.
 - Done when: the reflected-field transformation uses checked declarations, errors identify both the
   generator and source member, and the implementation does not add a competing macro language.
 
-## Safety by design
-
-These entries change the language so that more of a program is provable at compile time, rather
-than adding a guard. [compiler.safety.md](compiler.safety.md) owns the analyses and the contract
-they serve (compiler.safety.036). The usual objection to proof obligations — that a person will
-not write them — weighs less here: the code is written by an agent, so an obligation is
-affordable as long as the compiler names the exact fact it lacks. Every entry must keep the
-existing property that ordinary code needs no annotation; a declaration is paid only where it
-buys a proof nothing can infer.
-
 ### language.design.067 — A function cannot state what its arguments must satisfy
 
 - Evidence: [`where`](../bin/reference/modules/language/src/009_003_where_constraints.swg)
@@ -522,10 +465,10 @@ buys a proof nothing can infer.
 - Next: summarize the parameter fields a function reads so a drop that omits an owning field
   can be diagnosed across allocator implementations. Track release/write order and owners behind
   pointers, and express the chain relationship of `insertAfter` results.
-- Next: for a temporary borrow stored through owned state such as `Deflate.state`, resolve
+  For a temporary borrow stored through owned state such as `Deflate.state`, resolve
   deferred bodies and prove the last slot write clears it on every exit. Check intervening calls
   for copies or external observation and test a deferred write that reinstalls the borrow.
-- Next: decide how explicit destroy-handler releases (`Theme.ownedImages`, viewer track/readers,
+  Decide how explicit destroy-handler releases (`Theme.ownedImages`, viewer track/readers,
   and SVG work buffers) qualify once a module's functions have release summaries. Settle marker
   spelling, allocator identity, cursor treatment, and moving fields between owners.
 - Done when: outstanding cases have focused release, double-release and escape coverage,
@@ -609,3 +552,19 @@ buys a proof nothing can infer.
 - Done when: a pointer into a scoped arena cannot outlive the scope, with no annotation on the
   allocation sites, or the experiment shows the existing rules already give that.
 - Related: language.design.070.
+
+### language.design.075 — Preserve exhaustive matching when a public enum can grow
+
+- Evidence: a closed enum allows an exhaustive switch; `#[Swag.Incomplete]` permits unmatched
+  values in both the defining module and its consumers. The semantic check has no declaration
+  option that preserves exhaustive switches at the definition and requires a fallback only for
+  callers. Public format and presentation enums such as `Pixel.ImageFrameKind` and
+  `Gui.PageLabelStyle` expose this choice. [Rust provides this boundary through
+  `#[non_exhaustive]`](https://doc.rust-lang.org/reference/attributes/type_system.html#the-non_exhaustive-attribute).
+- Next: prototype an explicitly extensible public enum in a two-module test. Define how consumer
+  switches receive a fallback obligation and preserve the declaration’s meaning through public
+  API export, without widening the set of valid raw values.
+- Done when: adding a case requires the defining module to cover it, unchanged consumers with
+  an explicit fallback still compile, and serialization rejects invalid values under the same
+  closed-enum rules as before.
+- Related: language.design.015, language.design.054, compiler.command.doc.004.

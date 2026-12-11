@@ -23,27 +23,66 @@ func viewerPlugin()->Viewer.Plugin
     return result
 }
 
-// The cover the package names supplies the Explorer preview, read without extracting the book. A
-// book that names none answers an empty image and keeps the shared preview.
+// Prefer its declared cover, then show parsed text from the book's first reading document.
 private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
 {
-    let cover = try loadCover(fileName)
-    if cover.bytes.isEmpty()
+    if not maxSide or Swag.isCancelled()
     {
         return {}
     }
 
-    if Path.lowercaseExtension(cover.path) == ".svg"
+    let source = catch loadThumbnailSource(fileName) { return {} }
+    if source.bytes.isEmpty() or Swag.isCancelled()
     {
-        let drawing = try Svg.Drawing.parse(cast(string, cover.bytes.toSlice()))
+        return {}
+    }
+
+    var image: Image
+    if source.coverPath.isEmpty()
+    {
+        let bytes    = source.bytes.toSlice()
+        let encoding = Text.detectEncoding(bytes[until Math.min(bytes.count, 4096)])
+        let bom      = Text.hasBom(bytes, encoding) ? Text.bomLength(encoding) : 0
+        if not Text.looksLikeText(bytes, encoding)
+        {
+            return {}
+        }
+
+        let html    = Text.decode(bytes[bom to], encoding)
+        var content = HtmlView.extractText(html)
+        content.trim()
+        if content.isEmpty() or Swag.isCancelled()
+        {
+            return {}
+        }
+
+        var renderer = try ThumbnailRenderer.create()
+        image = try renderer.renderContent("EPUB", content)
+    }
+    else if Path.lowercaseExtension(source.coverPath) == ".svg"
+    {
+        let drawing = catch Svg.Drawing.parse(cast(string, source.bytes.toSlice())) { return {} }
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
         let largest = Math.max(drawing.width, drawing.height, 1)
         let scale   = Math.min(cast(f32, maxSide) / largest, 1)
         return drawing.rasterize(cast(s32, Math.max(Math.round(drawing.width * scale), 1)),
                                  cast(s32, Math.max(Math.round(drawing.height * scale), 1)),
                                  2)
     }
+    else
+    {
+        image = catch Image.decode(source.coverPath, source.bytes.toSlice()) { return {} }
+    }
 
-    var image   = try Image.decode(cover.path, cover.bytes.toSlice())
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
     let largest = Math.max(image.width, image.height)
     if largest > maxSide
     {

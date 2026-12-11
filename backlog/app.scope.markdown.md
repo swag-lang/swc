@@ -17,6 +17,20 @@ Application integration for rendered and source Markdown. Engine work lives in
   and the visible section's enclosing headings are readable beside it.
 - Related: std.gui.markdown.005, app.scope.viewers.003
 
+### app.scope.markdown.002 — Markdown has no synchronized source and rendered split view
+
+- Evidence: `.md` and `.markdown` now offer Markdown, Basic text, Binary, and Hexadecimal, so the
+  source is reachable as its own view. There is still no synchronized split view and no mapping
+  from a rendered block to its source range.
+  [File Viewer Plus 7](https://fileviewerplus.com/open/md) documents rendered and source previews.
+  [VS Code Markdown Preview](https://code.visualstudio.com/docs/languages/markdown#editor-and-preview-synchronization)
+  documents bidirectional scroll and line selection synchronization.
+- Next: retain parser source ranges and first preserve the nearest heading or block when
+  switching between rendered and source views. Use the same mapping for synchronized panes.
+- Done when: Rendered, Source, and Split modes preserve the nearest block, scroll can
+  synchronize in either direction, search results map across modes, and large files stay streamed.
+- Related: std.gui.markdown.005
+
 ### app.scope.markdown.003 — Markdown links and resources have no trust or diagnostics surface
 
 - Evidence: links activate and Markdown renders local raster and SVG images and embedded raster
@@ -29,25 +43,26 @@ Application integration for rendered and source Markdown. Engine work lives in
   references are explained, remote access requires explicit policy, and blocked content remains
   visible as a diagnostic.
 
-### app.scope.markdown.002 — Markdown has no synchronized source and rendered split view
+### app.scope.markdown.004 — Copy stable heading locations and export the rendered document
 
-- Evidence: `.md` and `.markdown` now offer Markdown, Basic text, Binary, and Hexadecimal, so the
-  source is reachable as its own view. There is still no synchronized split view and no mapping
-  from a rendered block to its source range.
-  [File Viewer Plus 7](https://fileviewerplus.com/open/md) documents rendered and source
-  previews and a navigable syntax tree.
-- Next: retain parser source ranges and first preserve the nearest heading or block when
-  switching between rendered and source views. Use the same mapping for synchronized panes.
-- Done when: Rendered, Source, and Split modes preserve the nearest block, scroll can
-  synchronize in either direction, search results map across modes, and large files stay streamed.
-- Related: std.gui.markdown.005
+- Evidence: generic view state records scroll and zoom, but the Markdown integration has no
+  stable heading locator or rendered HTML export. Current printing rasterizes the visible viewer
+  subtree; pagination belongs to app.scope.viewers.002.
+- Next: define a stable heading/block locator that survives width and theme changes, then use
+  the same block ranges for bounded, self-contained HTML export.
+- Done when: heading links can be copied and resolved, rendered HTML retains safe local assets
+  and theme/measure, and paginated output uses the shared print path.
+- Related: app.scope.viewers.002, app.scope.viewers.003
 
-### app.scope.markdown.004 — Markdown reading position and presentation cannot be shared or exported
+### app.scope.markdown.005 — Search rendered Markdown and address authored link destinations
 
-- Evidence: a reader cannot copy a stable link to a heading, export the rendered document, or save
-  the active theme/measure as a self-contained reading artifact. Reopening also loses position.
-- Next: define stable heading/block locators and a read-only export contract for HTML and paginated
-  output after the shared print path exists.
-- Done when: a logical reading position restores through app.scope.viewers.003, heading links can be copied,
-  self-contained HTML preserves safe local assets, and paginated output uses app.scope.viewers.002.
-- Related: app.scope.viewers.003, app.scope.viewers.002
+- Evidence: the host search finds source-file bytes and tries to reveal them in `Markdown.View`.
+  Matches in syntax, link definitions or suppressed markup can diverge from visible words. The
+  viewer records outline selections in history but its link callback delegates to `Env.openUrl`.
+  [VS Code Markdown link handling](https://code.visualstudio.com/docs/languages/markdown#path-completions).
+- Next: keep local heading and footnote jumps in the reader history, and make source search and
+  visible-text search distinct using the block mapping in app.scope.markdown.002.
+- Done when: anchors and footnotes return to their source reference, a local document link can
+  return to the current reading anchor, and each search mode reveals the matching occurrence or
+  explains that it has no rendered geometry.
+- Related: app.scope.markdown.001, app.scope.markdown.002, app.scope.markdown.003, app.scope.viewers.016

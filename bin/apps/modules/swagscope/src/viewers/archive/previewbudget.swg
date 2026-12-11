@@ -1,0 +1,55 @@
+#global internal
+#global namespace Viewers.Archive
+
+using Core
+
+enum PreviewLimit
+{
+    Depth
+    Bytes
+}
+
+// Reports a preview limit as a property of the route, without a format error.
+func previewFailureText(err: maybe any)->String
+{
+    if err is PreviewLimit as limit
+    {
+        return String.from(deref limit == .Depth ? texts().ui_PreviewDepth : texts().ui_PreviewBytes)
+    }
+
+    return Viewer.failureText(err)
+}
+
+// The materialized members on the route from the original archive to the current document.
+// Each child inherits a value, so returning to a parent also restores its remaining allowance.
+struct PreviewBudget
+{
+    members:       u32
+    unpackedBytes: u64
+}
+
+impl PreviewBudget
+{
+    const MemberLimit = 8_u32
+    const ByteLimit   = 512 * 1024 * 1024_u64
+
+    // Checks the complete route before writing another preview file. The result belongs to that
+    // file alone, and is published only after the archive validates and writes the entry.
+    mtd const extractEntry(archiveFileName: string,
+                           entry: *const ZipEntry,
+                           destination: string)->PreviewBudget fail
+    {
+        if .members >= MemberLimit
+        {
+            fail PreviewLimit.Depth
+        }
+
+        if .unpackedBytes > ByteLimit or entry.uncompressedSize > ByteLimit - .unpackedBytes
+        {
+            fail PreviewLimit.Bytes
+        }
+
+        try Zip.extractEntry(archiveFileName, entry, destination)
+        return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
+    }
+}

@@ -5,18 +5,64 @@ being compiled by it.
 
 [README.md](README.md) defines the shared backlog conventions.
 
-### repo.tooling.012 — Extend application scenarios beyond Explorer
+### repo.tooling.003 — Matroska timing and display-size cases lack reproducible fixtures
 
-- Evidence: bounded startup smokes do not perform user journeys. The explicit
-  `integration.application.journey` boundary and normal-desktop commands are described in
-  `tools/application-scenarios.md`; Capture and Vault have no scenarios under that tag.
-- Next: add independent, sub-40-second `#test` journeys in each application's `src/tests`:
-  Capture imports a real picture, annotates, undoes/redoes, exports and reopens the result;
-  Vault creates, closes and reopens a temporary vault and verifies its contents, keeping driver,
-  mount and UAC work in the dedicated privileged integration campaign. Exercise normal commands,
-  real background services and native presentation, with stage deadlines and explicit outcomes.
-- Done when: each application has a deterministic local journey selectable by the common tag,
-  failure reports name the stage, and ordinary tests still need no desktop or privileges.
+- Evidence: `matroska.swg` covers the absent-display-size fallback and non-square geometry
+  in an in-memory track. The file-backed reader still lacks small authored fixtures whose
+  timestamps disagree with `DefaultDuration` or whose display size differs from storage.
+- Next: write a small Swag or Python producer that emits an EBML document element by element,
+  so a test can request exactly the header a defect needs. This is test tooling: `std/video`
+  writes no Matroska.
+- Done when: a checked-in producer reproducibly creates both small header cases and tests
+  verify timestamp-derived frame rate and non-square display geometry without private media.
+
+### repo.tooling.005 — An incremental Release build can mix two versions of the diagnostic table
+
+- Evidence: a warm Release object tree linked `SemaClone.obj` older than `Errors.Sema.inc`.
+  Inserting an ID shifted nearby printed diagnostics, and recompiling that translation unit
+  restored them. `DiagnosticTypes.h` includes the ID catalogs, while `.msg` files supply text.
+- Next: reproduce a catalog edit over a warm Release object tree and inspect the MSBuild tracked
+  reads for `DiagnosticTypes.h`, its `.inc` catalogs, and the affected translation units. Distinguish
+  an identifier insertion in `.inc` from a message-only edit in `.msg`, then fix the dependency
+  that fails to invalidate.
+- Done when: an incremental Release build after ids are added to an `.inc` catalog either
+  recompiles what depends on them, or cannot produce a binary whose reported id and printed text
+  disagree.
+
+### repo.tooling.007 — Separate formatter input preparation from formatter cost
+
+- Evidence: formatting a fresh private copy spends most sampled worker time opening files (`SourceFile::loadContent`, mostly
+  `NtCreateFile`). Formatting the original sources spends most of it in `Formatter::prepare`,
+  with little in indentation. Sharing the indentation pass's two line-column computations
+  gave no measurable gain and was removed. Do not retry it without a new profile.
+- Next: measure fresh-copy and original-source formatting separately, attribute the opening
+  delay externally, and profile the formatter's dominant passes before choosing another change.
+- Done when: the campaign distinguishes input-opening cost from formatting CPU and a retained
+  optimization has an order-alternated speed gain with identical output and measured memory.
+
+### repo.tooling.008 — Record module timings with load observed during each sample
+
+- Evidence: GUI rebuild samples varied more than fivefold when the measurement mixed different
+  system load and compiler paths. A peak-memory increase and a documentation slowdown remain
+  unconfirmed under a controlled load.
+- Next: time GUI, Pixel and OGL directly and record system CPU deltas during each sample.
+  Match warm dependencies, affinity and compiler options between paired runs. Repeat
+  documentation and `--optimizer-stats` runs under their own stated controls.
+- Done when: GUI, Pixel, and OGL regressions can be assessed with repeatable paired module
+  timings and memory peaks, and a disturbed sample is identified in the record.
+- Related: compiler.optimization.029
+
+### repo.tooling.009 — Measure Release LTO build cost and compiler throughput
+
+- Evidence: Release currently disables whole-program optimization and link-time code
+  generation (`swc.vcxproj`, also documented in `tools/README.md`). Earlier LTCG links took
+  several minutes, including after a change to one semantic-analysis source; those observations
+  are not a current comparison of compiler throughput, memory and incremental build cost.
+- Next: measure compiler throughput, binary size, peak memory and incremental link time with
+  and without LTO under comparable load; consider a separate fast-iteration build if the costs
+  outweigh the measured compiler throughput benefit.
+- Done when: comparable measurements support the Release policy and any fast-iteration option
+  has an explicit place in the build workflow.
 
 ### repo.tooling.010 — Separate cross-language build scenarios from compiler throughput
 
@@ -36,88 +82,16 @@ being compiled by it.
   incompatible scenarios in one speedup, and compiler-throughput claims use controlled size
   scaling rather than small application build minima.
 
-### repo.tooling.007 — Separate formatter input preparation from formatter cost
+### repo.tooling.012 — Exercise the Vault create, close and reopen journey
 
-- Evidence: formatting a fresh private copy spends most sampled worker time opening files (`SourceFile::loadContent`, mostly
-  `NtCreateFile`). Formatting the original sources spends most of it in `Formatter::prepare`,
-  with little in indentation. Sharing the indentation pass's two line-column computations
-  gave no measurable gain and was removed. Do not retry it without a new profile.
-- Next: measure fresh-copy and original-source formatting separately, attribute the opening
-  delay externally, and profile the formatter's dominant passes before choosing another change.
-- Done when: the campaign distinguishes input-opening cost from formatting CPU and a retained
-  optimization has an order-alternated speed gain with identical output and measured memory.
-
-### repo.tooling.005 — An incremental Release build can mix two versions of the diagnostic table
-
-- Evidence: incremental Release builds have produced binaries that print the diagnostic
-  adjacent to the expected one, while DevMode or `/t:Rebuild` binaries of the same sources were
-  correct. Examples: `var v: MissingType` reported the message of the id after
-  `sema_err_unknown_symbol`, and `sema_note_expansion_invoked_here` came out as
-  `sema_note_generated_source_root` after an error id was inserted before the notes. In one
-  case `SemaClone.obj` predated `Errors.Sema.inc`, and touching `SemaClone.cpp` alone fixed
-  it: objects compiled against different `Errors.*.inc` enumerations were linked together.
-  Identifiers reach code through `DiagnosticTypes.h` from `Errors.inc`/`Notes.inc`, while
-  message variants come from the `.msg` catalogs. The health-reset prompt uses `/t:Rebuild`
-  to avoid the problem without fixing it.
-- Next: reproduce a catalog edit over a warm Release object tree and inspect the MSBuild tracked
-  reads for `DiagnosticTypes.h`, its `.inc` catalogs, and the affected translation units. Distinguish
-  an identifier insertion in `.inc` from a message-only edit in `.msg`, then fix the dependency
-  that fails to invalidate.
-- Done when: an incremental Release build after ids are added to an `.inc` catalog either
-  recompiles what depends on them, or cannot produce a binary whose reported id and printed text
-  disagree.
-
-### repo.tooling.003 — Matroska timing and display-size cases lack reproducible fixtures
-
-- Evidence: `bin/std/modules/video/src/tests/cases/functional/matroska.swg` covers the absent-display-size
-  fallback. It covers neither a track whose `DefaultDuration` misstates its rate (the frame
-  rate must come from timestamps) nor a display size that differs from the stored size. Both
-  behaviors are verified only on private films. No EBML fixture producer is checked in. PyAV
-  cannot write a chosen sample aspect into a rewritten stream, and hand-editing EBML means
-  regrowing every parent size.
-- Next: write a small Swag or Python producer that emits an EBML document element by element,
-  so a test can request exactly the header a defect needs. This is test tooling: `std/video`
-  writes no Matroska.
-- Done when: a checked-in producer reproducibly creates both small header cases and tests
-  verify timestamp-derived frame rate and non-square display geometry without private media.
-
-### repo.tooling.009 — Measure Release LTO build cost and compiler throughput
-
-- Evidence: Release currently disables whole-program optimization and link-time code
-  generation (`swc.vcxproj`, also documented in `tools/README.md`). Earlier LTCG links took
-  several minutes, including after a change to one semantic-analysis source; those observations
-  are not a current comparison of compiler throughput, memory and incremental build cost.
-- Next: measure compiler throughput, binary size, peak memory and incremental link time with
-  and without LTO under comparable load; consider a separate fast-iteration build if the costs
-  outweigh the measured compiler throughput benefit.
-- Done when: comparable measurements support the Release policy and any fast-iteration option
-  has an explicit place in the build workflow.
-
-### repo.tooling.008 — Record module timings with load observed during each sample
-
-- Evidence: paired GUI samples of one compiler have varied more than fivefold. A GUI resident
-  and committed peak about 4–5% higher under fixed dependencies and a roughly 2.5x slowdown
-  during std documentation generation remain unexplained. Pinned (performance-core affinity) results must stay
-  separate from ordinary unpinned builds.
-- A three-worker `std/gui --rebuild` with compiler 0.1.1175 took 93 s and 85 s for GUI alone;
-  the latter used 305 CPU seconds. Two otherwise matching runs with `--optimizer-stats` took
-  14 s and 12 s for GUI (86 CPU seconds in the latter). That option changes the cache and
-  instrumentation path, so these are diagnostic observations rather than comparable speed
-  measurements. Pixel took 11–18 s across the same runs. With `--rebuild-module` and current
-  dependencies, two Release-compiler GUI rebuilds took 15.7 s and 16.2 s for GUI alone; a
-  pair of Pixel rebuilds took 27.2 s and 21.3 s. These are unpinned observations, not a
-  historical comparison.
-- Next: time the affected modules directly and retain system CPU deltas across the timed
-  process. Distinguish warm
-  dependencies (`--rebuild-module`), whole dependency rebuilds, pinned controls, and ordinary
-  builds in the results.
-  Repeat the GUI control under steady load, including the `--optimizer-stats` path, and isolate
-  the compiler work behind its large CPU-time difference. Isolate each retained compiler change
-  to explain the peak-memory difference, and investigate the `doc_std` slowdown under steady load,
-  before setting a regression budget.
-- Done when: GUI, Pixel, and OGL regressions can be assessed with repeatable paired module
-  timings and memory peaks, and a disturbed sample is identified in the record.
-- Related: compiler.optimization.029
+- Evidence: Capture and Scope have native document journeys. Vault's tagged Windows resident
+  journey checks the hub, while its container and privileged mount tests use separate boundaries.
+  [Application scenarios](../tools/application-scenarios.md)
+- Next: drive Vault's normal create, close and reopen commands over a temporary vault, with real
+  services, presentation checkpoints and stage deadlines. Keep driver, mount and elevation checks
+  in the privileged integration campaign.
+- Done when: `integration.application.journey` selects a deterministic Vault lifecycle test,
+  failures name the stage and ordinary tests remain usable without desktop or privileges.
 
 ### repo.tooling.013 — Measure reliable agent changes on repository tasks
 
@@ -131,3 +105,15 @@ being compiled by it.
   delimiters, multidimensional array forms, conditional chains and control-body delimiters.
 - Related: compiler.query.002, compiler.command.test.001,
   compiler.build.004.
+
+### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
+
+- Evidence: `tools/linux-tests.py` records a JSON stage plan and report. The shared `tools/tool.py`
+  builds stage commands for both hosts, but its normal Windows launch prints stage outcomes only
+  to the terminal. [CTest JUnit reports](https://cmake.org/cmake/help/latest/manual/ctest.1.html#cmdoption-ctest-output-junit)
+- Next: expose the same optional machine-readable stage report through the shared launcher and
+  preserve the existing compiler record format. Include selected settings and state for stages
+  skipped, stopped, timed out or failed.
+- Done when: both hosts emit the same schema with exact commands, durations, outcome and log
+  paths for attempted stages, and a partial run identifies every remaining stage.
+- Related: compiler.command.test.001, platform.portability.001

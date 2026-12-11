@@ -54,6 +54,13 @@ impl ViewerWindow
         }
 
         let name = Path.fileName(path) orelse path.toString()
+        if view is Viewers.Hex.Panel as hex
+        {
+            var pages = Viewers.Hex.PrintPages{fileName: path, fileSize: hex.grid.doc.fileSize}
+            PrintDlg.printPages(owner, ref pages, name, path)
+            return
+        }
+
         if view is Viewers.Picture.Panel as picture
         {
             let display = picture.imageView

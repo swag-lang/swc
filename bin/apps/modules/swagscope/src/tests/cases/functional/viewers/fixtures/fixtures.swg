@@ -25,7 +25,7 @@ private struct Fixture
 // Every canonical format fixture and named variant selects its intended reading surface.
 #test
 {
-    const Cases: [220] Fixture = [
+    const Cases: [224] Fixture = [
         Fixture{"viewer.txt", "text"},
         Fixture{"viewer.field-notes.txt", "text"},
         Fixture{"viewer.cpp", "code"},
@@ -200,6 +200,10 @@ private struct Fixture
         Fixture{"viewer.odp", "odp"},
         Fixture{"viewer.poi-sample.odp", "odp"},
         Fixture{"viewer.watershed.odp", "odp"},
+        Fixture{"viewer.odg", "odg"},
+        Fixture{"viewer.fodg", "odg"},
+        Fixture{"viewer.shapes.odg", "odg"},
+        Fixture{"viewer.shapes.fodg", "odg"},
         Fixture{"viewer.jar", "archive"},
         Fixture{"viewer.object-stream.pdf", "pdf"},
         Fixture{"viewer.rotation.pdf", "pdf"},

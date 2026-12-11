@@ -177,7 +177,7 @@ are separate product capabilities.
   per module, then add the missing probes.
 - Done when: a raster image, a video container, and a sound file are each offered their own viewer through a copy renamed to an extension
   nothing claims, and every viewer a probe offers can open the file it claimed.
-- Related: app.scope.image.001
+- Related: app.scope.image.001, std.video.047
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
@@ -319,8 +319,9 @@ are separate product capabilities.
 
 | Family | Extensions | Today | Missing | Entry |
 | --- | --- | --- | --- | --- |
-| Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.tiff` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
-| Vector | `.svg` | full | masks, radial focal points | std.pixel.image.010, std.pixel.image.008 |
+| Raster | `.bmp` `.gif` `.ico` `.jpg` `.png` `.qoi` `.tga` `.webp` | full | pixel, histogram, comparison, progressive huge-image tools | [app.scope.image.001](app.scope.image.md) |
+| TIFF | `.tif` `.tiff` | classic strip-based images and supported page selection | BigTIFF, tiles, planar samples and additional compression | [std.pixel.image.065](std.pixel.image.md), [std.pixel.image.066](std.pixel.image.md) |
+| Vector | `.svg` | rendered paths, gradients and supported text | masks, radial focal points and text on paths | [std.pixel.image.008](std.pixel.image.md), [std.pixel.image.010](std.pixel.image.md), [std.pixel.image.072](std.pixel.image.md) |
 | Metadata | EXIF, ICC, XMP | PNG text and EXIF; JPEG/WebP ICC color space, PCS and `desc`/`mluc` names; namespace-qualified XMP title, creator, description, rights, subject, dates and creator tool | other ICC formats, other XMP schemas, color management | [app.scope.image.003](app.scope.image.md) |
 | Netpbm | `.pnm` `.pbm` `.pgm` `.ppm` `.pam` `.pfm` | ASCII and packed bitmaps, integer grayscale and RGB up to 16 bits, PAM alpha, floating point PFM | multiple images in one stream | — |
 | Legacy raster | `.pcx` `.ras` `.sun` `.sunras` `.xbm` `.wbmp` `.wbm` | PCX monochrome, palette and RGB, PCX monochrome and RGB or gray writing, raw and byte-run Sun raster, X10/X11 and WBMP type 0 monochrome | PCX DCX and CGA palette controls | — |
@@ -337,12 +338,12 @@ are separate product capabilities.
 | WordPerfect Graphics | `.wpg` | First indexed or RGB raster in WPG1 and WPG2 | Vector records and image transforms | [app.scope.viewers.009](app.scope.viewers.md) |
 | HEIF | `.heic` `.heif` `.hif` `.hej2k` `.heics` `.heifs` | Native HEVC stills, grids, overlays and identity-derived items, JPEG and JPEG 2000 items, 8- and 16-bit uncompressed gray, RGB and YCbCr with alpha, Deflate and zlib, thumbnails, whole-pixel apertures, rotation and mirroring. The image registry opens the first displayable image of supported HEVC sequences, and Video reads the track | HDR transfer, fractional apertures, rotated grid tiles and HEVC writing | [std.video.046](std.video.md), [std.video.055](std.video.md), [std.video.056](std.video.md) |
 | AVIF | `.avif` | Single-tile SDR palettes through Video and Scope. Gray8, Gray10 and Gray12 reading, Gray8, Gray10, Gray12 and RGB8 writing, and full-range RGB8 identity color | General AV1 blocks, other sampling, alpha, HDR and sequences | std.video.045 |
-| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, float, multi-group squeeze, global predicted palettes and animation | std.pixel.image.027 |
+| JPEG XL | `.jxl` | Native unsigned modular gray and RGB stills with alpha, lossless palette or direct writing, EXIF, ICC and gamma, and single-group squeeze and predicted palettes | VarDCT, remaining modular variants, animation and JPEG reconstruction | [std.pixel.image.027](std.pixel.image.md), [std.pixel.image.063](std.pixel.image.md), [std.pixel.image.064](std.pixel.image.md), [std.pixel.image.076](std.pixel.image.md) |
 | Digital film | `.dpx` `.cin` | DPX single-element gray, RGB and alpha, and Cineon 4.5 interleaved gray and RGB | Multiple elements, DPX RLE and YCbCr, and Cineon line-interleaved or signed samples | [app.scope.viewers.009](app.scope.viewers.md) |
 | High dynamic range | `.exr` `.hdr` `.rgbe` | scanline or single-level tiled EXR images and indexed parts, Radiance RGBE in linear RGBF32 | EXR level pyramids and production variants; Radiance XYZE | [Image codec backlog](std.pixel.image.md) |
 | Wavefront rendered raster | `.rla` | Active window, grayscale or RGB with optional matte, unsigned integers through 16 bits and little-endian 32-bit floats | Auxiliary channels, additional images, field rendering and RPF validation | [app.scope.viewers.009](app.scope.viewers.md) |
-| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | Floating selections, active effects and further blend modes | [app.scope.viewers.009](app.scope.viewers.md) |
-| GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC7 decode and owned compressed payloads | mip-chain upload and Basis Universal | std.pixel.image.042 |
+| Layered | `.psd` `.xcf` | PSD composite and indexed layer selector, XCF v0 through v23 projection, RGB and gray through 32-bit integer or float, nested groups, masks, modern blends and supported clip modes | PSB and ZIP compression, PSD mask fidelity, and unsupported XCF floating selections and effects | [std.pixel.image.067](std.pixel.image.md), [std.pixel.image.068](std.pixel.image.md), [app.scope.viewers.009](app.scope.viewers.md) |
+| GPU textures | `.dds` `.ktx2` | indexed levels, layers, faces, slices and visible-first bounded thumbnails; BC1–BC5 and BC7 decode and owned compressed payloads | BC6H, signed BC4/BC5, mip-chain upload and Basis Universal | [std.pixel.image.042](std.pixel.image.md), [std.pixel.image.073](std.pixel.image.md) |
 | Camera RAW | `.crw` `.cr2` `.cr3` `.nef` `.nrw` `.arw` `.srf` `.sr2` `.raf` `.pef` `.erf` `.orf` `.rw2` `.rwl` `.srw` `.mrw` `.x3f` `.3fr` `.fff` `.iiq` `.dcr` `.kdc` `.dng` | embedded previews, calibrated DNG Bayer with uncompressed and lossless JPEG strips and tiles, companded Apple ProRAW LinearRaw development, and supported Sony, Nikon, Canon, Pentax, Epson, Olympus and Fujifilm sensor paths | additional sensor layouts and operations | [app.scope.image.010](app.scope.image.md) |
 
 #### Audio and video

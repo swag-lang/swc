@@ -463,6 +463,22 @@ func createPresentationViewer(host: Viewer.Host, loader: func(string)->Presentat
     view.createSlideNavigation()
     view.outline.sigSelected += func|view|(_, index) { view.showSlide(index) }
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
-    view.load.start(host.fileName(), loader, view)
+    view.load.fileName = host.fileName()
+    let readPresentation = func|view, loader|()->Presentation fail
+    {
+        let name   = view.load.fileName.toString()
+        let before = catch File.version(name) orelse {}
+        var deck   = try loader(name)
+
+        // The package reader opens members by path. A changed package has no stable resume identity.
+        let after = catch File.version(name) orelse {}
+        if before.sameVersion(after)
+        {
+            deck.fileVersion = after
+        }
+
+        return deck
+    }
+    view.load.start(readPresentation, view)
     host.setLifecycle(Viewer.loadLifecycle(view))
 }

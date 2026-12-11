@@ -18,6 +18,7 @@ struct Presentation
     width:         f32 = 960
     height:        f32 = 720
     properties:    Package.DocumentProperties     // What the package says of the presentation.
+    fileVersion:   File.Version
 }
 
 private func readSlides(source, relationships: string)->Array!{SlideReference} fail

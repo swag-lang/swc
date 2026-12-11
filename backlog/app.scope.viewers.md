@@ -67,6 +67,8 @@ are separate product capabilities.
   and Resume when the opened revision still matches. The HTML reader saves a logical text
   position for the original file across reflow. A local navigation target or a replacement
   with a different native version cannot inherit that position from the original file.
+  PPTX, ODP and ODG restore the current page across viewport changes and resume it for the same
+  file revision. A package changed during decoding cannot acquire a saved reading position.
   Other readers still use scroll pixels or child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.

@@ -120,7 +120,7 @@ impl ViewerReadingState
             return .pdfPositionPage != Swag.U64.Max and .pdfPositionPoint != {}
         }
 
-        if .viewer == "comic"
+        if .viewer == "comic" or .viewer == "pptx" or .viewer == "odp" or .viewer == "odg"
         {
             return .fileIdentity.count != 0 and .page != 0 and .page != Swag.U64.Max
         }
@@ -177,7 +177,7 @@ impl ViewerReadingState
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        if key != "pdf" and key != "comic" and key != "hex"
+        if key != "pdf" and key != "comic" and key != "hex" and not (session.view is Viewers.Pptx.Panel)
         {
             var path: Array!{u32}
             .captureScrolls(unwrap session.view, ref path)
@@ -224,6 +224,11 @@ impl ViewerReadingState
             .page             = view.pdfView.pageIndex
             .pdfPositionPage  = position.pageIndex
             .pdfPositionPoint = position.point
+
+        case Viewers.Pptx.Panel as view:
+            .fileIdentity  = viewerFileIdentity(view.presentation.fileVersion)
+            .sourceVersion = view.presentation.fileVersion
+            .page          = view.slide
 
         case Viewers.Comic.Panel as view:
             .fileIdentity     = view.book.fileIdentity
@@ -484,6 +489,14 @@ impl ViewerReadingState
 
         case Viewers.PdfDocument.Panel as view:
             .restorePdf(view)
+
+        case Viewers.Pptx.Panel as view:
+            restoreScrolls = false
+            let version = view.presentation.fileVersion
+            if .matchesFileVersion(version) or (.liveReload and .sourceVersion.sameFile(version))
+            {
+                view.showSlide(.page)
+            }
 
         case Viewers.PlainText.Panel as view:
             view.restoreBookmarks(.textBookmarks.toSlice(), .textBookmarkIdentity)

@@ -35,11 +35,14 @@ lives in [std.gui.pdf.md](std.gui.pdf.md).
 - Evidence: Information follows the current page and distinguishes its displayed size from the
   resolved `MediaBox` and authored or inherited `CropBox`. On the first page of Adobe's PDF
   Reference Manual, Scope and Poppler's `pdfinfo -box` report a 549 × 671 pt display,
-  `MediaBox [0 0 612 792]`, and `CropBox [39 46 588 717]`. Scope still lacks interactive
+  `MediaBox [0 0 612 792]`, and `CropBox [39 46 588 717]`. Fractional coordinates remain
+  readable and copyable on the RISC-V ABI specification's 595.28 × 841.89 pt first page.
+  Scope still lacks interactive
   clockwise/counter-clockwise rotation, a coordinate probe, on-page box overlays, readouts for the
   `BleedBox`, `TrimBox`, and `ArtBox`, and a temporary crop-to-content view. PDF.js exposes both
   directions of non-destructive rotation.
   [Adobe PDF Reference 1.2](https://raw.githubusercontent.com/adobe/dc-acrobat-sdk-docs/master/docs/pdfstandards/pdfreference1.2.pdf)
+  · [RISC-V ABI Specification v1.0](https://github.com/riscv-non-isa/riscv-elf-psabi-doc/releases/download/v1.0/riscv-abi.pdf)
   · [PDF.js](https://github.com/mozilla/pdf.js/blob/master/web/viewer.html)
 - Next: implement non-destructive per-document quarter-turn rotation in `PdfView`, including its
   page layout, vector and tile rendering, text selection, search bounds, thumbnails, and print

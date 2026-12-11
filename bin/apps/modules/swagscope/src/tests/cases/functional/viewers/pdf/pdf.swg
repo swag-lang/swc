@@ -637,6 +637,53 @@ func recordPdfFailure(view: *Wnd, reason: string)
     Swag.require(Utf8.contains(second, "MediaBox\n[0 0 305 420]"), second)
 }
 
+// Decimal page readings keep useful precision and provide complete coordinates to copy.
+#test
+{
+    let fileName = Gui.Testing.tempFilePath("scope-pdf-decimal-geometry-", ".pdf")
+    defer discard catch File.delete(fileName)
+    var document = Pdf.Document.create()
+    document.addPage(Pdf.Page.create(595.28, 841.89))
+    document.addPage(Pdf.Page.create(595.2812, 841.8919))
+    expect document.save(fileName)
+
+    var host: HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let view = assume cast(*PdfDocument.Panel, window.currentView)
+    view.pdfView.setPageLayout(.Single)
+    window.toggleInformation()
+    for 500 where not view.pdfView.textCoverage().complete
+    {
+        Threading.Thread.sleep(1_ms)
+        host.pump()
+    }
+
+    host.pump()
+    let sheet = window.infoSheet
+    let first = sheet.text()
+    const MediaBox = "[0 0 595.28 841.89]"
+    Swag.require(Utf8.contains(first, "Displayed size\n595.28 × 841.89 pt"), first)
+    Swag.require(Utf8.contains(first, "MediaBox\n[0 0 595.28 841.89]"), first)
+    host.focus(sheet)
+    Clipboard.setString("")
+    for 12 where Clipboard.getString() != MediaBox
+    {
+        host.keyPress(.Down)
+        host.keyPress(.C, .Control)
+    }
+
+    Swag.require(Clipboard.getString() == MediaBox, Clipboard.getString())
+    view.pdfView.showPage(1)
+    host.pump()
+    let second = sheet.text()
+    Swag.require(Utf8.contains(second, "Displayed size\n595.2812 × 841.8919 pt"), second)
+    Swag.require(Utf8.contains(second, "MediaBox\n[0 0 595.2812 841.8919]"), second)
+}
+
 // Information shows the PDF's own descriptive fields and dates separately from file metadata.
 #test
 {

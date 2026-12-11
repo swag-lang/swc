@@ -47,6 +47,7 @@ ui_WaveformRangeEnd Fin
 ui_WaveformRangeStartHelp Saisissez des secondes, mm:ss ou hh:mm:ss.
 ui_WaveformRangeEndHelp Saisissez une fin après le début et dans les limites de l’enregistrement.
 ui_WaveformRangeSpan Durée %
+ui_WaveformDetailSpan Durée % · % trames audio
 ui_LeftChannel Gauche
 ui_RightChannel Droite
 ui_NumberedChannel Canal %

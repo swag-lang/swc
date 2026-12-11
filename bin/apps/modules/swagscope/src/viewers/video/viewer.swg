@@ -708,6 +708,20 @@ impl Panel
         .refreshLoop()
     }
 
+    // Replaces both endpoints together. Editing the passage does not seek or change playback.
+    mtd setLoopRange(start, end: f64)->bool
+    {
+        if not (.canEditLoopRange() and start >= 0 and end > start and end <= .video.durationInSeconds())
+        {
+            return false
+        }
+
+        .loopStart = start
+        .loopEnd   = end
+        .refreshLoop()
+        return true
+    }
+
     // Plays the film through again, without a looped passage.
     mtd clearLoop()
     {
@@ -1158,7 +1172,7 @@ private impl Panel
 
         if .loopStart >= 0 and .loopEnd > .loopStart
         {
-            .details = Format.toString("% · %", .details, Format.toString(texts().ui_Loop, Viewer.timeText(.loopStart), Viewer.timeText(.loopEnd)))
+            .details = Format.toString("% · %", .details, Format.toString(texts().ui_Loop, .loopStart, .loopEnd))
         }
 
         .services.showDetails(me, .details)
@@ -1391,6 +1405,7 @@ private impl Panel
         entries.add(strings.cmd_InspectFrame, .Information, func|view = me|() { view.inspectDisplayedFrame() }, disabled: not .hasFrame, bindId: "scope.video.inspectFrame")
         entries.add(strings.cmd_LoopStart, .RepeatAll, func|view = me|() { view.setLoopStart() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem4}, bindId: "scope.video.loopStart")
         entries.add(strings.cmd_LoopEnd, .RepeatAll, func|view = me|() { view.setLoopEnd() }, disabled: not .hasFrame, defaultKey: {modifiers: .None, key: .Oem6}, bindId: "scope.video.loopEnd")
+        entries.add(strings.cmd_EditLoopRange, .RepeatAll, func|view = me|() { view.promptLoopRange() }, disabled: not .canEditLoopRange(), bindId: "scope.video.editLoopRange")
         if .loopStart >= 0
         {
             entries.add(strings.cmd_LoopClear, .RepeatAll, func|view = me|() { view.clearLoop() }, bindId: "scope.video.loopClear")

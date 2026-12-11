@@ -147,6 +147,8 @@ struct PdfParser
     tintedStencils:       HashTable!{StencilImageKey, ImageReference}
     imageCacheBytes:      u64
 
+    sampledPaintTints: HashTable!{u32, SampledTint}
+
     // Reduced resolutions belong to the dimensioned raster call. The native cache remains
     // available to readers and editors of full-size pages.
     jpxPreviewScale:      f32

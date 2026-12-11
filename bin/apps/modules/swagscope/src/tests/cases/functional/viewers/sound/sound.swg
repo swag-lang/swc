@@ -581,6 +581,22 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     wave.setSceneAxis(0, 0)
     Swag.require(wave.showsInspection() and wave.axis().start == 1.25 and wave.axis().span == 2)
     Swag.require(wave.sourcePosition == 4 and wave.separateChannels)
+    Swag.require(wave.detail.samples.isEmpty())
+
+    // A small PCM16 range publishes the signed values of the latest requested interval.
+    let rate = cast(f32, view.sound.sampleRateHz())
+    Swag.require(wave.setInspection(512 / rate, 576 / rate))
+    Swag.require(wave.setInspection(1024 / rate, 1088 / rate))
+    view.waveformDetailTask.wait()
+    view.syncWaveformDetail()
+    view.waveformDetailTask.wait()
+    view.syncWaveformDetail()
+    Swag.require(wave.detail.frames.first == 1024 and wave.detail.frames.count == 64)
+    Swag.require(wave.detail.channels == 2 and wave.detail.samples.count == 128)
+    var expected: [128] s16
+    expect view.sound.decodePcm16(1024, expected)
+    Swag.require(Slice.equals(wave.detail.samples.toSlice(), expected))
+    Swag.require(host.render(window).isValid() and view.elapsed == 4)
 
     window.lens.open(">Show Full Waveform")
     Swag.require(window.lens.chosenEntry()!.bindId == "scope.sound.waveformFull")
@@ -589,7 +605,8 @@ func referenceWaveform(samples: [..] const s16, channels: u32, pointCount: u64, 
     Swag.require(wave.sourcePosition == 4 and
                  wave.loopEnd == 4 and
                  wave.separateChannels and
-                 wave.readyCount == points)
+                 wave.readyCount == points and
+                 wave.detail.samples.isEmpty())
 }
 
 // Answers a sound that has been played through with the continuation stored on the view.

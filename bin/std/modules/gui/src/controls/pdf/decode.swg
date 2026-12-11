@@ -2709,7 +2709,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                 var picked = deviceSpace(.Gray, 1)
                 var spaceErrorOutcome: Swag.Error
                 var space: #decltype(expect resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0))
-                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0) } into spaceErrorOutcome
+                catch { space = try resolveNamedColorSpace(parser, content.name(ops[ops.count - 1].node), resourcesId, 0, forPaint: decode == .Complete) } into spaceErrorOutcome
                 let spaceError = spaceErrorOutcome.value()
                 if spaceError == null
                 {
@@ -2727,13 +2727,13 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
                                                 isColoredPatternSpace(parser, resourcesId, content.name(ops[ops.count - 1].node))
                     state.patternComponents = decode == .Complete ? patternBaseComponents(parser, resourcesId, content.name(ops[ops.count - 1].node)) : 0
                     state.fillPattern       = InvalidNode
-                    state.fillColor         = initialSpaceColor(ref picked)
+                    state.fillColor         = initialSpaceColor(ref picked, parser)
                     state.fillSpace.palette.free()
                     state.fillSpace = #move picked
                 }
                 else
                 {
-                    state.strokeColor = initialSpaceColor(ref picked)
+                    state.strokeColor = initialSpaceColor(ref picked, parser)
                     state.strokeSpace.palette.free()
                     state.strokeSpace = #move picked
                 }
@@ -2773,7 +2773,7 @@ private func interpretContent!{Replay: bool}(parser: *PdfParser, page: *Page, re
             {
                 let stroke = op == "SC" or op == "SCN"
                 let space  = stroke ? ref state.strokeSpace : ref state.fillSpace
-                let color  = spaceColor(space, values[0 until count])
+                let color  = spaceColor(space, values[0 until count], parser)
                 if stroke
                 {
                     state.strokeColor = color

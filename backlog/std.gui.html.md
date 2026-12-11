@@ -397,3 +397,18 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   against a local base naming a document, and a remote base keeps its relative destinations
   passive without opening files of the same name nearby.
 - Related: std.gui.html.028
+
+### std.gui.html.038 — Complete HTML disclosure semantics and keyboard access
+
+- Evidence: clicking an authored first summary opens and closes its disclosure in file-backed
+  and standalone HTML views. The Click “Windows Console Notes” changelog reveals the original
+  note and can collapse again. The open attribute updates styling, the marker and visibility
+  of direct text, while text selection and links in the summary retain their normal behavior.
+  [Click documentation, `wincmd.html`](https://deb.debian.org/debian/pool/main/p/python-click/python-click-doc_8.2.0+0.really.8.1.8-1_all.deb)
+- Next: give summaries a keyboard focus stop and activation, provide the default summary for
+  bare details, implement exclusive named groups, and propagate expanded height to embedded
+  Markdown fragments.
+- Done when: the first summary, a synthesized fallback, and summaries in a named group match
+  browser behavior for focus, pointer and keyboard activation. Expanding embedded details
+  reveals the full content and preserves the outer reader's scroll anchor.
+- Related: std.gui.html.036

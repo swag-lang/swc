@@ -37,19 +37,20 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   available, preroll is distinguishable from the displayed frame, and any frame addresses
   offered before complete indexing use verified presentation ranks.
 
-### app.scope.video.003 — Set and inspect exact video A/B range endpoints
+### app.scope.video.003 — Video A/B ranges lack pointer selection and play-once preview
 
 - Evidence: the host's shared playback mode can loop the whole file. `[` and `]`, or the lens, mark
-  where a looped passage starts and ends at the playback position (an end alone loops from the
-  beginning); past its end, playback seeks back to its start through the ordinary seek pipeline,
-  not as a jump to undo, and the timeline shows the passage as a band and the footer names it.
-  The points cannot be set by pointer or timecode, the footer writes them in whole seconds, and
-  there is no play-once selection or duration readout. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
-  accepts explicit time positions for both loop boundaries.
-- Next: reuse the source-time range contract from app.scope.audio.002 on the video clock and seek pipeline.
-- Done when: A/B can be set by pointer, timecode, or current frame; looping accounts for decode
-  preroll without showing earlier pictures; subtitles/audio repeat in sync; and clearing the range
-  restores normal end behavior.
+  a passage at the playhead. Edit Loop Range accepts decimal seconds, timecode or relative offsets,
+  calculates the range length and applies both positions without moving the playhead. The timeline
+  highlights the range and the footer shows milliseconds. Scope and mpv accept the same 1.200–3.400 s
+  passage in the MDN clip. The range still cannot be drawn on the timeline or played once.
+  [Published MDN clip](https://raw.githubusercontent.com/mdn/shared-assets/ae5b843ec692b2d445405c17aed0af5dfcca985e/videos/learn/bug_video_640.mp4)
+  [mpv loop options](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
+- Next: let readers draw and adjust ranges on the existing source-time axis. Add play-once preview
+  and verify audio and subtitles across repeated seeks to the range start.
+- Done when: precise pointer selection complements the existing time and playhead controls, a range
+  can play once, preroll stays hidden, audio and subtitles repeat in sync, and clearing the range restores
+  normal end behavior.
 - Related: app.scope.audio.002
 
 ### app.scope.video.004 — Chapters, editions, markers, and full seek history are absent

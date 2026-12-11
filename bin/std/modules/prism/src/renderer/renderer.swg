@@ -385,6 +385,11 @@ impl Renderer
                     gpu.key |= ShaderKey.VertexColorBit
                 }
 
+                if primitive.normals.count != primitive.positions.count
+                {
+                    gpu.key |= ShaderKey.FlatNormalBit
+                }
+
                 if extras.count
                 {
                     gpu.extraStride = cast(u32, (extraSets * 2 + (hasColors ? 4 : 0)) * #sizeof(f32))
@@ -1092,6 +1097,11 @@ private func shaderDefines(key: ShaderKey)->String
         result += "#define DOUBLE_SIDED\n"
     }
 
+    if key.has(ShaderKey.FlatNormalBit)
+    {
+        result += "#define FLAT_NORMALS\n"
+    }
+
     if key.has(ShaderKey.MultisampleBit)
     {
         result += "#define ALPHA_TO_COVERAGE\n"
@@ -1162,7 +1172,9 @@ private func buildExtras(primitive: *const Primitive)->(Array!{f32}, u32, bool)
     return (result, sets, colors)
 }
 
-// Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
+// Interleaves the attributes of `primitive`, computing the normals and tangents it lacks. A
+// primitive without normals is shaded flat ([[ShaderKey.FlatNormalBit]]); its computed normals
+// only serve its tangents.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count

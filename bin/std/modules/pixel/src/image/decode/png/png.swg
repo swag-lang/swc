@@ -1,5 +1,5 @@
 //! Format: Portable Network Graphics (PNG) decoder component.
-//! Supported: Standard grayscale, true-color, indexed, grayscale-alpha, and true-color-alpha images, including Adam7 and supported metadata.
+//! Supported: Standard grayscale, true-color, indexed, grayscale-alpha, and true-color-alpha images, including Adam7 and supported metadata. Apple CgBI 8-bit BGR and BGRA stills also decode.
 //! Not supported: Unknown critical chunks and images requiring more than 2 GiB of decoded storage.
 //! Role: This file owns PNG chunk parsing, validation, and top-level decoding.
 //
@@ -39,7 +39,7 @@ private
         EXIf = Swag.byteSwap('e'_u32 << 24 | 'X'_u32 << 16 | 'I'_u32 << 8 | 'f'_u32)
         IEND = Swag.byteSwap('I'_u32 << 24 | 'E'_u32 << 16 | 'N'_u32 << 8 | 'D'_u32)
         IDOT = Swag.byteSwap('i'_u32 << 24 | 'D'_u32 << 16 | 'O'_u32 << 8 | 'T'_u32)
-        CbGI = Swag.byteSwap('C'_u32 << 24 | 'b'_u32 << 16 | 'H'_u32 << 8 | 'I'_u32)
+        CGBI = Swag.byteSwap('C'_u32 << 24 | 'g'_u32 << 16 | 'B'_u32 << 8 | 'I'_u32)
     }
 
     const Adam7OrigX:    [?] s64 = [0, 4, 0, 2, 0, 1, 0]
@@ -122,6 +122,7 @@ internal struct Decoder
         seenTRSN:         bool                   // Whether a transparency chunk was seen.
         seenBKGD:         bool                   // Whether a background chunk was seen.
         seenPLTE:         bool                   // Whether a palette chunk was seen.
+        appleOptimized:   bool                   // CgBI uses raw Deflate and BGR(A) byte order.
         input:            maybe [..] const u8
         animation:        ImageSetInfo
         defaultData:      FramePayload
@@ -274,6 +275,11 @@ impl Decoder
         .header        = deref cast(*const Header, (Decoder.safeDatas(chunk)).buffer)
         .header.width  = Math.bigEndianToNative(.header.width)
         .header.height = Math.bigEndianToNative(.header.height)
+        let colorType = cast(u8, .header.colorType)
+        if .appleOptimized and (.header.bitDepth != 8 or (colorType != 2 and colorType != 6) or .header.interlaceMethod != .None)
+        {
+            fail UnsupportedFormatError{"CgBI requires noninterlaced 8-bit true color"}
+        }
 
         with me.header
         {
@@ -413,6 +419,18 @@ impl Decoder
                 fail InvalidFormatError{"invalid chunk"}
             }
 
+            if ch.type == .CGBI
+            {
+                if not Signature or not firstChunk or .appleOptimized
+                {
+                    fail InvalidFormatError{"PNG CgBI chunk is duplicate or misplaced"}
+                }
+
+                discard try .readChunk(ch)
+                .appleOptimized = true
+                continue
+            }
+
             if firstChunk and ch.type != .IHDR
             {
                 fail InvalidFormatError{"PNG data does not start with an IHDR chunk"}
@@ -431,6 +449,11 @@ impl Decoder
                 .animation.canvasHeight = cast(s32, .header.height)
 
             case .ACTL:
+                if .appleOptimized
+                {
+                    fail UnsupportedFormatError{"CgBI animation is unsupported"}
+                }
+
                 if declaredFrames or seenIDAT or ch.length != 8
                 {
                     fail InvalidFormatError{"PNG animation control chunk is invalid or misplaced"}
@@ -546,6 +569,11 @@ impl Decoder
                 }
 
             case .TRNS:
+                if .appleOptimized
+                {
+                    fail UnsupportedFormatError{"CgBI color-key transparency is unsupported"}
+                }
+
                 if .seenTRSN
                 {
                     fail InvalidFormatError{"PNG data contains more than one tRNS chunk"}
@@ -894,6 +922,11 @@ impl Decoder
             outputFormat = is16Bit ? .RGBA16 : .RGBA8
         }
 
+        if .appleOptimized
+        {
+            outputFormat = colorType == 6 ? .BGRA8 : .BGR8
+        }
+
         .outChannels = outputFormat.channels()
         let sourceWidth   = cast(s32, .header.width)
         let sourceHeight  = cast(s32, .header.height)
@@ -922,7 +955,7 @@ impl Decoder
         if previewFactor > 1 and not nativePreview
         {
             try .decOptions.checkImage(sourceWidth, sourceHeight, outputFormat)
-            result.init(sourceWidth, sourceHeight, outputFormat)
+            result.init(sourceWidth, sourceHeight, outputFormat, .decodedAlphaMode(outputFormat))
             result.metadata = #move metadata
             return result
         }
@@ -941,7 +974,7 @@ impl Decoder
             fail UnsupportedFormatError{"PNG image needs more than 2 GiB of decoded pixel memory"}
         }
 
-        result.init(imageWidth, imageHeight, outputFormat)
+        result.init(imageWidth, imageHeight, outputFormat, .decodedAlphaMode(outputFormat))
         result.metadata = #move metadata
         for ref frame in .animation.frames
         {
@@ -1020,6 +1053,34 @@ impl Decoder
         return next
     }
 
+    mtd decodedAlphaMode(format: PixelFormat)->AlphaMode
+    {
+        return .appleOptimized and format == .BGRA8 ? .Premultiplied : .Straight
+    }
+
+    mtd inflateScanlines(compressed: [..] const u8, decodedSize: u64) fail
+    {
+        if .appleOptimized
+        {
+            // Apple omits the zlib framing. The PNG chunk CRCs have already been checked,
+            // and the raw stream may emit only the declared scanline bytes.
+            var inflater: Compress.Inflate
+            .dcmpBuf.resize(0)
+            .dcmpBuf.reserve(decodedSize)
+            try inflater.decompress(ref .dcmpBuf, compressed, maxOutputSize: decodedSize)
+        }
+        else
+        {
+            var zlib: Compress.ZLib
+            .dcmpBuf = try zlib.decompress(compressed, decodedSize)
+        }
+
+        if .dcmpBuf.count != decodedSize
+        {
+            fail InvalidFormatError{"invalid PNG decompressed scanline size"}
+        }
+    }
+
     mtd renderPixels(result: *Image, compressed: [..] const u8, previewFactor: u32 = 1) fail
     {
         if previewFactor > 1
@@ -1061,13 +1122,7 @@ impl Decoder
             ownsDestination = true
         }
 
-        var dec: Compress.ZLib
-        let hintSize = .getExpectedDecompressedSize()
-        .dcmpBuf = try dec.decompress(compressed, hintSize)
-        if .dcmpBuf.count != hintSize
-        {
-            fail InvalidFormatError{"invalid PNG decompressed scanline size"}
-        }
+        try .inflateScanlines(compressed, .getExpectedDecompressedSize())
 
         if oneBitPalette
         {
@@ -1133,19 +1188,14 @@ impl Decoder
 
     mtd renderPreviewRows(result: *Image, compressed: [..] const u8, factor: u32) fail
     {
-        let rowBytes = cast(u64, .header.width) * cast(u64, .inChannels)
-        var dec: Compress.ZLib
-        let hintSize = .getExpectedDecompressedSize()
-        if .decOptions.maxDecodedBytes and hintSize > .decOptions.maxDecodedBytes
+        let rowBytes    = cast(u64, .header.width) * cast(u64, .inChannels)
+        let decodedSize = .getExpectedDecompressedSize()
+        if .decOptions.maxDecodedBytes and decodedSize > .decOptions.maxDecodedBytes
         {
             fail UnsupportedFormatError{"PNG preview scanlines exceed the decoded byte limit"}
         }
 
-        .dcmpBuf = try dec.decompress(compressed, hintSize)
-        if .dcmpBuf.count != hintSize
-        {
-            fail InvalidFormatError{"invalid PNG decompressed scanline size"}
-        }
+        try .inflateScanlines(compressed, decodedSize)
 
         var current: Array!{u8}
         current.resize(rowBytes)
@@ -1212,6 +1262,7 @@ internal func decodeDatastream(buffer: [..] const u8, options: DecodeOptions)->I
 
 // Decodes PNG bytes using the supplied input and decoded image limits.
 //
+// Apple CgBI images retain BGR bytes or premultiplied BGRA bytes.
 // Malformed or unsupported input fails. The returned image owns its pixel data.
 public func decode(bytes: [..] const u8, options: DecodeOptions = {})->Image fail =>
     try Image.decodeWith!{Decoder}(bytes, options)
@@ -1305,11 +1356,12 @@ impl IImageSetDecoder for Decoder
         decoder.chunkTRNS     = .chunkTRNS
         decoder.palette       = .palette
         decoder.paletteCount  = .paletteCount
+        decoder.appleOptimized = .appleOptimized
 
         try options.checkFrameCount(.animation.frames.count)
         try options.checkImage(frame.width, frame.height, frame.pixelFormat)
         var result: #returntype
-        result.init(frame.width, frame.height, frame.pixelFormat)
+        result.init(frame.width, frame.height, frame.pixelFormat, decoder.decodedAlphaMode(frame.pixelFormat))
         if options.decodeMetadata
         {
             result.metadata = .metadata

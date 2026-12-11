@@ -7,6 +7,9 @@ Compiler issues belong in [compiler.frontend.md](compiler.frontend.md), [compile
 [compiler.codegen.md](compiler.codegen.md), or [compiler.optimization.md](compiler.optimization.md). Language changes belong in
 [language.design.md](language.design.md). [README.md](README.md) has the whole layout.
 
+PNG decoding includes the 8-bit BGR and premultiplied BGRA CgBI stills distributed with
+[iSH build 494](https://github.com/ish-app/ish/releases/tag/builds%2F494).
+
 Entries stay in one flat list. Delete an entry when it
 ships; history lives in Git, not here.
 

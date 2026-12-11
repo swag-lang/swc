@@ -8,7 +8,9 @@ This backlog covers the planned read-only structural viewer for JSON, JSON Lines
   objects and arrays cannot be explored as a tree, properties cannot be addressed by JSON Pointer,
   duplicate keys and malformed ranges are not summarized. [jless](https://github.com/PaulJuliusMartinez/jless#readme)
   supports collapsible structured navigation and regex search, and [jq](https://jqlang.org/manual/v1.8/)
-  exposes streamed paths and errors for large inputs.
+  exposes streamed paths and errors for large inputs. In MDN's CSS Grid compatibility file,
+  Scope colors nested JSON source, while jless can collapse the `support` map and show the
+  remaining siblings in place. [Source](https://github.com/mdn/browser-compat-data/blob/main/css/properties/grid.json)
 - Next: build a bounded JSON token/range index and a synchronized virtual tree/source view, starting
   with strict JSON and independently streamed JSON Lines.
 - Done when: tree nodes retain exact source byte ranges and original number/string spelling;

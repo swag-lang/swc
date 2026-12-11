@@ -355,7 +355,7 @@ struct ViewerErrorView
 
 // Application-owned wait surface shared by every progressive viewer.
 //
-// A renderer only reports whether it is waiting; it neither chooses nor paints the feedback.
+// A viewer reports its wait and may report progress. The host chooses how to show it.
 // The transparent host leaves the document exactly as it was and adds only the activity mark,
 // so loading HTML or a picture cannot appear to change the document background. When the mark
 // is decided on is the window's business, see [[ViewerWindow.updateLoadingIndicator]]; this
@@ -371,7 +371,8 @@ struct ViewerLoadingOverlay
         label:   *Label
     }
 
-    fadeAni: AnimationHandle
+    fadeAni:  AnimationHandle
+    progress: Viewer.LoadingProgress
 }
 
 // One application-owned marker for every current occurrence. Viewers report the band they painted
@@ -464,7 +465,7 @@ impl ViewerLoadingOverlay
             .card                    = FloatingPanel.create(result)
             .spinner                 = Spinner.create(result.card, {0, 0, SpinnerSize, SpinnerSize})
             .spinner.backgroundStyle = .Transparent
-            .label                   = Label.create(result.card, appStrings().ui_Loading)
+            .label                   = Label.create(result.card, appStrings().ui_Loading, flags: .WordWrap)
             .label.setTextAlignment(.Center, .Center)
             .hide()
         }
@@ -475,25 +476,60 @@ impl ViewerLoadingOverlay
     // Covers `rect`, expressed in the shared parent coordinates, with a centered activity card.
     mtd cover(rect: Math.Rectangle)
     {
-        let metrics  = .themeMetrics()
-        let padding  = metrics.miniBar_Padding
-        let gap      = padding
-        let labelDim = .label.itf.measureContent({512, 0})
-        let width    = padding * 2 + SpinnerSize + gap + labelDim.x
-        let height   = padding * 2 + Math.max(SpinnerSize, labelDim.y)
-        let x        = (rect.width - width) * 0.5
-        let y        = (rect.height - height) * 0.5
-        let labelY   = padding + (SpinnerSize - labelDim.y) * 0.5
+        let padding     = .themeMetrics().miniBar_Padding
+        let labelX      = padding * 2 + SpinnerSize
+        let available   = Math.clamp(rect.width - labelX - padding, 1, 512)
+        let labelDim    = .label.itf.measureContent({available, 0})
+        let labelWidth  = Math.min(labelDim.x, available)
+        let innerHeight = Math.max(SpinnerSize, labelDim.y)
+        let width       = labelX + labelWidth + padding
+        let height      = padding * 2 + innerHeight
+        let x           = (rect.width - width) * 0.5
+        let y           = (rect.height - height) * 0.5
 
         .setPosition(rect, computeLayout: false)
         .card.setPosition({x, y, width, height}, computeLayout: false)
-        .spinner.setPosition({padding, padding, SpinnerSize, SpinnerSize}, computeLayout: false)
-        .label.setPosition({padding + SpinnerSize + gap, labelY, labelDim.x, labelDim.y}, computeLayout: false)
+        .spinner.setPosition({padding, padding + (innerHeight - SpinnerSize) * 0.5, SpinnerSize, SpinnerSize}, computeLayout: false)
+        .label.setPosition({labelX, padding + (innerHeight - labelDim.y) * 0.5, labelWidth, labelDim.y}, computeLayout: false)
+    }
+
+    mtd setProgress(progress: Viewer.LoadingProgress)
+    {
+        if .progress.phase == progress.phase and .progress.percent == progress.percent
+        {
+            return
+        }
+
+        .progress = progress
+        .updateLabel()
+    }
+
+    private mtd updateLabel()
+    {
+        let strings = appStrings()
+        var message: string
+        switch #complete .progress.phase
+        {
+        case .Opening:          message = strings.ui_Loading
+        case .CopyingDocument:  message = strings.ui_CopyingDocument
+        case .IndexingDocument: message = strings.ui_IndexingDocument
+        case .ReadingFirstPage: message = strings.ui_ReadingFirstPage
+        }
+
+        if .progress.percent >= 0
+        {
+            let percent = Viewer.zoomText(cast(u32, Math.min(.progress.percent, 100)))
+            .label.setText(Format.toString("% %", message, percent))
+        }
+        else
+        {
+            .label.setText(message)
+        }
     }
 
     mtd retranslate()
     {
-        .label.setText(appStrings().ui_Loading)
+        .updateLabel()
         if .isLocallyVisible()
         {
             .cover(#copy .position)
@@ -539,6 +575,7 @@ impl ViewerLoadingOverlay
         }
 
         .hide()
+        .setProgress({})
     }
 }
 

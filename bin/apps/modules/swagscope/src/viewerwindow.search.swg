@@ -10,6 +10,54 @@ impl ViewerWindow
         .navigateSearch(-1)
     }
 
+    private mtd offersSearchResults()->bool =>
+        not .isExploring() and
+        not .lineComparison() and
+        .fileWatch.current.hasVersion and
+        (.currentView is Viewers.PlainText.Panel or .currentView is Viewers.Code.Panel)
+
+    private mtd canOpenSearchResults()->bool =>
+        .offersSearchResults() and
+        .searchComplete and
+        not .searchMatches.isEmpty() and
+        not .searchCancelled and
+        .searchResults.version.sameVersion(.fileWatch.current.version)
+
+    private mtd toggleSearchResults()
+    {
+        if .searchResults.isLocallyVisible()
+        {
+            .closeSearchResults()
+        }
+        else if .canOpenSearchResults()
+        {
+            if not .searchShown
+            {
+                .showSearch()
+            }
+
+            .searchResults.open()
+            .layoutSearchBar()
+            .searchResults.list.setFocus()
+        }
+    }
+
+    mtd closeSearchResults()
+    {
+        .searchResults.close()
+        .layoutSearchBar()
+        if .searchShown
+        {
+            .searchBox.setFocus()
+        }
+    }
+
+    mtd revealSearchResult(index: u64)
+    {
+        .selectSearchMatch(index)
+        .refreshSearchReadout()
+    }
+
     mtd lineComparison()->maybe *SceneComparison
     {
         let workspace = .workspace
@@ -63,6 +111,12 @@ impl ViewerWindow
         menu.addItem(texts.ui_SearchMatchCase, ViewerCommands.MatchCase, checked: .searchMatchCaseOption)
         menu.addItem(texts.ui_SearchWholeWord, ViewerCommands.WholeWord, checked: .searchWholeWordOption)
         menu.addItem(texts.ui_SearchRegularExpression, ViewerCommands.RegularExpression, checked: .searchRegexOption)
+        if .canOpenSearchResults()
+        {
+            menu.addSeparator()
+            menu.addItem(texts.cmd_SearchResults, ViewerCommands.SearchResults, checked: .searchResults.isLocallyVisible())
+        }
+
         return menu
     }
 
@@ -636,6 +690,7 @@ impl ViewerWindow
     // the keyboard in the search box when the reveal started there.
     private mtd selectSearchMatch(index: u64, direction = 1_s32)
     {
+        defer .searchResults.follow(.searchIndex)
         let preserveSearchFocus = .searchBox.hasFocus()
         defer if preserveSearchFocus
         {
@@ -827,6 +882,7 @@ impl ViewerWindow
         }
 
         .searchShown = false
+        .searchResults.close()
         .searchBar.hide()
         .updateDocumentInsets()
         .documentHost.applyLayout()
@@ -927,6 +983,8 @@ impl ViewerWindow
         .searchCarry.clear()
         if clearPresentation
         {
+            .searchResults.close()
+            .searchResults.version = {}
             .searchComparison?.invalidate()
             .searchComparison = null
         }
@@ -977,6 +1035,11 @@ impl ViewerWindow
     {
         .searchMatchesCapped = false
         .searchCancelled     = false
+        if .offersSearchResults()
+        {
+            .searchResults.version = .fileWatch.current.version
+        }
+
         let instance = ref .instances[.activeChoiceIndex]
         let decoder  = instance.fileEncoding
         .searchEncoding = decoder ? decoder() : .Utf8

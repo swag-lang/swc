@@ -68,6 +68,7 @@ private struct Reader
     baseRun:                   RunFormat
     directRun:                 RunFormat
     paragraphReady:            bool
+    textPreview:               bool
     inBody:                    bool
     inParagraph:               bool
     inParagraphProperties:     bool
@@ -157,6 +158,42 @@ private struct Reader
 
 private impl Reader
 {
+    internal mtd readBodyToken(token: *const Package.Token)
+    {
+        if token.kind == .Start
+        {
+            if .textPreview and
+               (token.isElement("footnoteReference") or
+                token.isElement("endnoteReference") or
+                token.isElement("commentReference"))
+            {
+                return
+            }
+
+            .start(token)
+        }
+        else if token.kind == .End
+        {
+            .end(token)
+        }
+        else if .inBody and .inText
+        {
+            if Latin1.trim(token.text).count != 0
+            {
+                .paragraphHasText = true
+            }
+
+            if .inRun
+            {
+                Package.appendHtmlEscaped(ref .run, token.text)
+            }
+            else
+            {
+                Package.appendHtmlEscaped(ref .paragraph, token.text)
+            }
+        }
+    }
+
     internal mtd firstSectionLayout(source: string)->PageLayout fail
     {
         var scan      = Package.Scanner.create(source)
@@ -1050,6 +1087,12 @@ private impl Reader
             return
         }
 
+        .inImage = false
+        if .textPreview
+        {
+            return
+        }
+
         let image = .images.html(.imageId, .imageWidth, .imageHeight, .imageDescription)
         if image.isEmpty()
         {
@@ -1069,7 +1112,6 @@ private impl Reader
             .appendInline(image)
         }
 
-        .inImage = false
         .imageId.clear()
         .imageDescription.clear()
         .imageWidth  = 0
@@ -1890,6 +1932,11 @@ private impl Reader
 
         if .inImage
         {
+            if .textPreview
+            {
+                return
+            }
+
             if token.isElement("extent") and not .imageWidth
             {
                 let cx = catch StrConv.toU64(token.attribute("cx") orelse "") { return; }

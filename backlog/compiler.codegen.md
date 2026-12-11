@@ -28,15 +28,23 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   of its module wall time, and WebP decoding shows no measurable slowdown.
 - Related: compiler.build.069
 
-### compiler.codegen.005 — Measure remaining SIMD spills in hot video loops
+### compiler.codegen.005 — Reduce measured frame traffic in video interpolation
 
-- Evidence: previous frame-traffic measurements in `Video.H264.mcChroma`,
-  `Hevc.Decoder.filterLumaEdge`, and `Hevc.Decoder.interpolateLuma` predate the split allocator
-  or the straight-line promotion and cannot establish current spills.
-- Next: dump current Release functions and measure time by segment. Attribute each remaining
-  frame reference to register pressure or a missed allocation or hoist opportunity.
-- Done when: evidence supports a profitable change with byte-exact decoder output or explains
-  why the remaining frame traffic is necessary.
+- Evidence: on Release 1080p streams, `H264.mcChroma` and `Hevc.Decoder.filterLumaEdge`
+  use the frame for integer argument staging and spills. Their frame references account for
+  14.2% and 15.7% of their executed instructions, respectively. Their direct frame accesses
+  do not move SIMD values.
+- Evidence: H.264 `interpolateChroma` stores intermediate rows to the frame before the width
+  branch. The eight-sample path writes the same vectors directly, while the four-sample path
+  reloads their low dwords through `Simd.storeLow4`. In HEVC, SIMD frame accesses in
+  `interpolateLumaWindow` and `interpolateLumaBothCentered` are mainly tap staging around
+  parity calls. `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
+- Next: remove the redundant H.264 row stores or lower the low-lane extraction directly.
+  Compare moving immutable HEVC tap selection into the parity kernel against passing the
+  tap vectors, then remeasure frame references and decode time on the same streams.
+- Done when: each retained change reduces executed work with byte-exact decoder output,
+  or the remaining frame references are attributed to required storage or register pressure.
+- Related: compiler.codegen.023, compiler.codegen.033.
 
 ### compiler.codegen.006 — Extend carried-slot promotion beyond private 64-bit spills
 
@@ -126,24 +134,33 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
-### compiler.codegen.017 — Measure Windows descriptor unification and resolve metadata precedence
+### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification
 
-- Evidence: the linkers group descriptors by the type key and prefer the declaring or richer copy.
-  An importer can implement an interface unseen by the declarer, so picking one copy can omit
-  metadata. Windows incremental relinks may reuse an unsplit executable object. Linux Release
-  Capture measured a 5.0% image reduction from the grouping; equivalent PE costs remain unmeasured.
-- Next: compare clean and incremental Release Capture links on Windows against the previous
-  grouping, measuring image size, relocation count, time, and memory. Compare the 64-bit key with
-  byte-based grouping and add an importer-only implementation fixture to decide whether metadata
-  requires merging. A mixed function/type cyclic fold saved nothing after unification in the ELF trial.
+- Evidence: the owner and an importer can reflect the same struct with different interface
+  tables. In a statically linked PE probe under Wine, the importer's own `tableOf` lookup for
+  its interface returns null after unification selects the declaring descriptor. Without
+  unification the lookup succeeds through the importer's descriptor only. Choosing either
+  complete header therefore cannot expose all interface implementations.
+- Evidence: Linux Release Capture measured a 5.0% image reduction from unification.
+  The equivalent PE costs remain unmeasured, and incremental PE relinks may reuse unsplit
+  executable objects.
+- Next: keep the declaring header and merge interface rows by strict interface identity before
+  pruning unreachable objects. Cover distinct owner and importer implementations, disjoint
+  importers and rebasing in split PE and ELF links. Check the same contract with unsplit
+  incremental PE objects. Compare clean and incremental Release Capture image size,
+  relocation count, link time and memory with unification enabled and disabled on Windows.
 - Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
 
-### compiler.codegen.020 — 512-bit vectors and AVX-512 masks have no representation
+### compiler.codegen.020 — Represent 512-bit SIMD values and AVX-512 predicates
 
-- Next: add 64-byte `#simd` shapes, ZMM register allocation, and explicit predicate-mask values
-  for AVX-512 targets without making AVX-512 a baseline requirement.
+- Evidence: the x64 encoder uses fixed ZMM registers inside feature-gated carryless and
+  weighted-byte kernels. Those intrinsics read and write memory buffers. Typed `#simd`
+  values, Micro operands and register allocation still stop at 32 bytes.
+- Next: define the typed representation and feature boundary for a 64-byte vector and its
+  predicate mask. Extend Micro operand widths, register allocation and the calling convention
+  before exposing arithmetic or masked memory operations on those values.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
@@ -182,31 +199,30 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.025 — Isolate DNG forward-matrix corruption under caller pressure
 
-- Evidence: `pixel`'s `image.raw.dng.linear.swg` Release test fails in the forward-matrix
-  scaling path when nested dynamic indices update `Matrix3x3` fields; one or more coefficients
-  can differ from their input by exactly 1.0, with the affected cells varying between runs.
-  Logging around the loop makes the result stable, and explicit coefficient construction passes
-  the focused and full `pixel` functional tests. The same loop in a standalone helper test passes,
-  so a compiler defect is not yet confirmed; caller state or source-level lifetime may be involved.
-- Next: reduce the DNG call context to a native compiler regression test, inspect its Micro and
-  emitted code, and distinguish a backend miscompile from caller-state or lifetime corruption.
-- Done when: a minimal compiler test reproduces and a backend fix passes, or a source-level cause
-  disproves the compiler bug and this entry is removed.
+- Evidence: a Release `image.raw.dng.linear.swg` failure changed one or more coefficients by
+  exactly 1.0 in the forward-matrix scaling loop. Logging made the result stable, and the
+  decoder now spells out the coefficient updates. Restoring the original nested loop in the
+  full Pixel caller passes repeated Linux Release runs. Its emitted code updates all nine
+  fields and passes separate input and result storage at the call.
+- Next: retry the restored loop on Windows Release with the full Pixel fixture. If it fails,
+  reduce the original caller pressure to a native compiler regression and follow the first
+  changed coefficient to its defining instruction.
+- Done when: a minimal compiler test reproduces and a backend fix passes, or the original
+  failure has a source-level or historical explanation and this entry is removed.
 
 ### compiler.codegen.028 — Preserve dynamic fields when forwarding fresh aggregates
 
-- Evidence: forwarding `SqueezePlane{width, height}` directly to `Array.add` left its `samples`
-  array in an invalid state while decoding `libjxl-squeeze-rgb23.jxl`. `SqueezePlane` owns a
-  dynamic `Array!{s32}` field. Naming the value before `Array.add` selects the copy path and
-  restores the decoder test. Existing `fwd_temporary_move.swg` covers nested lifecycle methods and
-  fixed arrays, but no aggregate with dynamic storage. Both the temporary-to-call handoff and the
-  reserved/growing `Array.add` slot paths remain possible fault sites.
-- Next: add native regressions that first observe a fresh aggregate with dynamic fields through a
-  `#fwd` parameter, then insert the same aggregate into a reserved and a growing `Array`; inspect
-  ownership transfer and dynamic identity at each boundary.
-- Done when: fresh literals and by-value call results preserve scalar fields and nested dynamic
-  storage through `#fwd` and `Array.add`, while named copy and explicit move controls retain their
-  documented behavior.
+- Evidence: JPEG XL's `SqueezePlane` owns a dynamic `Array!{s32}` field. The decoder still names
+  the value before calling `Array.add` after direct forwarding once left `samples` invalid on
+  `libjxl-squeeze-rgb23.jxl`. Restoring `planes.add({width, height})` passes that fixture on Linux
+  Release. The original host's behavior remains unverified.
+- Evidence: a user `opCast` that creates a different owner can lose its input's pending drop
+  when its unparenthesized result is forwarded by value. Parenthesizing either the result or the
+  input preserves the drop in the standalone native probe.
+- Next: retest the direct JPEG XL literal on Windows, and distinguish a cast that types an
+  existing value from an `opCast` that constructs a new one in the move-argument binder.
+- Done when: both fresh aggregate paths preserve nested storage and each conversion owner drops
+  exactly once through `#fwd` and `Array.add`, with named copy and explicit move controls.
 
 ### compiler.codegen.030 — Evaluate compact enum and function reflection rows
 

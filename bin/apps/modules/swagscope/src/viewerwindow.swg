@@ -70,6 +70,7 @@ struct ViewerWindow
         searchCancelButton:          *IconButton
         searchCloseButton:           *IconButton
         searchOptionsButton:         *IconButton
+        searchResults:               *ViewerSearchResults
         appearanceButton:            *AppearanceButton
         outlineCaptionButton:        *CaptionButton
         returnExplorerCaptionButton: *CaptionButton
@@ -162,6 +163,7 @@ struct ViewerWindow
     pendingEmpty:            String
     pendingRemember:         bool = true
     pendingForgetMissing:    bool
+    preserveViewerBarOnOpen: bool
     fileWatch:               ViewerFileWatch
     privacy:                 ViewerPrivacy
     historyCleanup:          ViewerHistoryCleanup
@@ -600,6 +602,12 @@ impl IWnd for ViewerWindow
         {
             .stopTimer(ref .searchTimer)
             .searchStep()
+            return
+        }
+
+        if evt.timer == .searchResults.timer
+        {
+            .searchResults.tick()
             return
         }
 
@@ -1194,20 +1202,19 @@ impl ViewerWindow
     // Puts the commands of the active viewer in the floating bar, or empties it.
     mtd updateViewerBar()
     {
-        if .usesTimedViewerBar()
+        // Automatic playback keeps the bar's current visibility and idle timer across the handover.
+        let preserveVisibility = .preserveViewerBarOnOpen
+        .preserveViewerBarOnOpen = false
+
+        if not .currentCommands or (.usesTimedViewerBar() and not preserveVisibility)
         {
             .stopTimer(ref .viewerBarTimer)
             .viewerBarShown = false
-            if .isWorkspaceActive() and not .thumbnailMode
+            if .currentCommands and .isWorkspaceActive() and not .thumbnailMode
             {
                 .revealViewerBar()
                 return
             }
-        }
-
-        if not .currentCommands
-        {
-            .viewerBarShown = false
         }
 
         .layoutViewerBar()
@@ -1444,7 +1451,10 @@ impl ViewerWindow
         let top           = (comparison ? area.bottom() : strip) + inset * 0.5
         let rowY          = compact ? height + SearchGroupSpacing : 0
         let contentHeight = height + rowY
-        let totalHeight   = contentHeight + pad.y + pad.w
+        let resultGap     = .searchResults.isLocallyVisible() ? metrics.panel_GutterSize : 0
+        let available     = Math.max(0, area.bottom() - top - contentHeight - 2 * inset)
+        let resultHeight  = .searchResults.heightFor(available)
+        let totalHeight   = contentHeight + resultGap + resultHeight + pad.y + pad.w
         let resized       = .searchBar.position.height != totalHeight
         let sheetInset    = Math.max(sheetBase, sheetBelowSearch and .searchBar.isLocallyVisible() ? totalHeight + inset : 0)
         if .infoSheet.margin.y != sheetInset or bottomChanged
@@ -1455,6 +1465,10 @@ impl ViewerWindow
 
         .searchBar.setPosition({area.right() - inset - width, top, width, totalHeight}, computeLayout: false)
         .searchGroup.setPosition({pad.x, pad.y, innerWidth, contentHeight}, computeLayout: false)
+        if .searchResults.isLocallyVisible()
+        {
+            .searchResults.arrange({pad.x, pad.y + contentHeight + resultGap, innerWidth, resultHeight})
+        }
 
         var right = compact ? innerWidth : innerWidth - height - SearchGroupSpacing
         .searchCloseButton.setPosition({x: innerWidth - height, y: 0, width: height, height: height}, computeLayout: false)
@@ -1993,6 +2007,7 @@ impl ViewerWindow
         .refreshExplorerCaption()
         .searchOptionsButton.toolTip = texts.ui_SearchOptions
         .searchCloseButton.toolTip   = texts.ui_CloseSearch
+        .searchResults.retranslate()
         .refreshOutlineCaption()
         .refreshSearchPresentation()
         .refreshSearchReadout()

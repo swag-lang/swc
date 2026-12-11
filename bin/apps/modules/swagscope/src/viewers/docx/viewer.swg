@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Docx
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // Offers readable Word text before the generic ZIP package structure.
 func viewerPlugin()->Viewer.Plugin
@@ -16,10 +16,22 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Docx)
         .create       = ref createViewer
         .smokeFixture = "viewer.docx"
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".docx")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let html = catch loadPreviewHtml(fileName) { return {} }
+    return try renderRichDocumentThumbnail("DOCX", html, maxSide)
 }
 
 alias Panel = RichDocumentPage!{Document}

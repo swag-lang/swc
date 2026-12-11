@@ -113,6 +113,46 @@ private func readSlides(source, relationships: string)->Array!{SlideReference} f
     return result
 }
 
+// Resolves the first displayed slide from the real presentation order without opening its assets
+// or decoding later slides. Hidden slides preceding it count against the preview's input budget.
+func loadPreviewSlide(fileName: string)->SlidePage fail
+{
+    if Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
+    {
+        return {}
+    }
+
+    let archive = try Archive.Zip.load(fileName)
+    if archive.entries.count > 4096
+    {
+        return {}
+    }
+
+    let parts         = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let presentation  = try parts.text("ppt/presentation.xml", limit: ThumbnailXmlLimit)
+    let relationships = try parts.text("ppt/_rels/presentation.xml.rels", limit: ThumbnailXmlLimit)
+    let order         = try readSlides(presentation, relationships)
+    let theme         = SlideTheme.defaults()
+
+    // The shape decoder extracts text with a catalog. An empty catalog cannot read assets.
+    var images: Package.ImageCatalog
+    for ref slide in order.toSlice()[until Math.min(order.count, 8)]
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        let page = try SlidePage.parse(try parts.text(slide.path, limit: ThumbnailXmlLimit), ref theme, ref images)
+        if not page.hidden
+        {
+            return page
+        }
+    }
+
+    return {}
+}
+
 impl Presentation
 {
     // Reads slide canvases without evaluating actions, links or embedded objects.

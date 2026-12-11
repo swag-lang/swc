@@ -77,7 +77,10 @@ hierarchical Field / Value / Offset / Meaning report with previews. Archive brow
 
 - Evidence: PE, ELF, Mach-O, COFF, and archives expose many imports, exports, sections, libraries,
   and symbols, but cannot demangle names, group dependencies, resolve forwarded/re-exported symbols,
-  identify hardening posture, or map symbol to containing code/data.
+  identify hardening posture, or map symbol to containing code/data. On Debian's GNU Hello
+  executable, the Scope ELF report labels `ET_DYN`. `readelf` distinguishes the PIE flag and
+  decodes the x86-64 baseline ISA requirement from the same file's GNU property note.
+  [Package](https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-5_amd64.deb)
 - Next: add a shared symbol/dependency model with demangling and format-specific security-property
   findings, reusing exact report byte ranges.
 - Done when: imports/exports can be filtered and grouped, common C++/Rust/Swift names demangle

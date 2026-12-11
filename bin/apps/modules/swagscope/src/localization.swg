@@ -325,8 +325,14 @@ struct AppStrings
     ui_SearchRegexSourceLimit:         string = "Regular expression search supports files up to %."        // The entire subject would exceed the retained input budget.
     ui_SearchRegexWorkLimit:           string = "The search stopped because the expression took too much work." // The matcher ran out of steps or working space.
     ui_SearchRangeUnavailable:         string = "The selected byte range is no longer available"           // Error when a captured search range cannot be read completely.
+    ui_SearchResultOffset:             string = "Byte Offset"                                            // Byte position column in the file search results.
+    ui_SearchResultText:               string = "Matched Text"                                           // Source excerpt column in the file search results.
+    ui_SearchResultsUnavailable:       string = "Search again to see matches in the current file."         // Results whose source version is no longer available.
     ui_DropTitle:                      string = "Drop a file to view it"                                   // Invitation shown while no file is open.
     ui_Loading:                        string = "Loading…"                                                 // Status while a requested file is opening.
+    ui_CopyingDocument:                string = "Copying the file…"                                        // Status while the reader copies its source.
+    ui_IndexingDocument:               string = "Reading document structure…"                             // Status while the reader indexes the document.
+    ui_ReadingFirstPage:               string = "Reading the first page…"                                 // Status while the reader decodes the first page.
     home_Invite:                       string = "Drop a file or a folder to look at it"                    // Invitation beside the home actions, with or without recent files.
     home_VacantInvite:                 string = "Choose what this cell shows"                              // Faint sentence above the two direct actions of an empty cell in a tiled tab.
     home_Continue:                     string = "Continue"                                                 // Section label of the home card when the last file can be taken up again.
@@ -358,7 +364,9 @@ struct AppStrings
     ui_DefaultViewerChoice:            string = "% (Default)"                                              // First viewer in the selector, restoring the file kind's original reader.
     ui_FailureNotFound:                string = "The file could not be found."                             // A file that is gone, above the technical detail.
     ui_FailureUnreadable:              string = "The file could not be read."                              // A file the system or a decoder could not read, above the technical detail.
-    ui_FailureFormat:                  string = "The file is damaged, or its format is not supported."     // A file whose content a decoder refused, above the technical detail.
+    ui_FailureFormat:                  string = "The file contains invalid or incomplete data."          // A malformed or incomplete file.
+    ui_FailureUnsupported:             string = "Swag Scope does not support this file format or feature." // An unsupported format, version, or feature.
+    ui_FailureLimit:                   string = "The operation exceeds a supported limit."               // The file or operation exceeded a decoder limit.
     ui_AboutViewers:                   string = "Supported viewers"                                        // Heading of the compact about block listing what the application opens.
     ui_HintLens:                       string = "everything else"                                          // What Ctrl Space opens, on the hint line of a window new to the reader.
 
@@ -399,6 +407,7 @@ struct AppStrings
     cmd_Information:          string = "Information"                // Command showing the sheet of readings about the open file.
     cmd_FullScreen:           string = "Full Screen"                // Command filling the monitor with the document.
     cmd_EditLocation:         string = "Type a Location"            // Command turning the explored path into a field.
+    cmd_SearchResults:        string = "Search Results"             // Command opening the complete result list for the current text query.
     cmd_SortName:             string = "Sort by Name"               // Command ordering the explored folder by name.
     cmd_SortType:             string = "Sort by Type"               // Command ordering the explored folder by type.
     cmd_SortSize:             string = "Sort by Size"               // Command ordering the explored folder by size.

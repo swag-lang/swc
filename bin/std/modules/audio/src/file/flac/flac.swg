@@ -306,6 +306,19 @@ internal func readQuadSpeakerMask(bytes: [..] const u8)->u32 fail
     return 0
 }
 
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    if bytes.count < 42 or bytes[until 4] != cast([..] const u8, "fLaC") or
+       (bytes[4] & 0x7F) != 0 or bytes[5] != 0 or bytes[6] != 0 or bytes[7] != 34
+    {
+        return false
+    }
+
+    var codec: Codec
+    catch codec.readStreamInfo(bytes[until 42]) { return false }
+    return true
+}
+
 // Reads the marker and the metadata blocks that precede the audio.
 private func readPrologue(source: *ByteSource)->Prologue fail
 {

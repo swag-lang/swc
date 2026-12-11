@@ -168,6 +168,11 @@ edit_Cut       Couper
 edit_Copy      Copier
 edit_Paste     Coller
 edit_SelectAll Tout sélectionner
+edit_SelectLoadedText Sélectionner le texte chargé
+edit_CopyLoadedText Copier le texte chargé
+edit_SelectedLoadedText Seul le texte chargé est sélectionné.
+edit_CopyingLoadedText Copie du texte chargé uniquement.
+edit_LoadedByteRange Octets %–%
 
 prop_Copy             Copier
 prop_Paste            Coller

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Odt
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // Offers readable OpenDocument text before the generic ZIP package structure.
 func viewerPlugin()->Viewer.Plugin
@@ -16,10 +16,22 @@ func viewerPlugin()->Viewer.Plugin
         .iconIndex    = cast(s32, ViewerIcons.Odt)
         .create       = ref createViewer
         .smokeFixture = "viewer.odt"
+        .thumbnail    = ref loadThumbnail
         .addSelectors(".odt")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    let html = catch loadPreviewHtml(fileName) { return {} }
+    return try renderRichDocumentThumbnail("ODT", html, maxSide)
 }
 
 alias Panel = RichDocumentPage!{Document}

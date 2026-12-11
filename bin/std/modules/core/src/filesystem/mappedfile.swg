@@ -9,6 +9,34 @@ enum MapAccess
     CopyOnWrite     // Regions expose private writable bytes whose changes are never written to the file.
 }
 
+// Observes the copied bytes and returns whether a snapshot copy may continue.
+//
+// A zero `total` means the source length is unknown. A callback runs on the calling thread
+// before copying begins and after each transfer. When an unknown-length copy ends,
+// its last callback reports the copied length if bytes were copied.
+alias SnapshotCopyProgress = func||(u64, u64)->bool
+
+// A snapshot copy stopped because its progress observer requested cancellation.
+struct SnapshotCopyCancelledError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+}
+
+internal struct SnapshotCopyExtent
+{
+    remaining: u64
+    total:     u64
+    readToEof: bool
+}
+
+internal func reportSnapshotCopy(progress: maybe SnapshotCopyProgress, completed, total: u64) fail
+{
+    if progress and not progress(completed, total)
+    {
+        fail SnapshotCopyCancelledError{}
+    }
+}
+
 // Owns an open file used to create independently owned mapped regions.
 //
 // A region keeps the native file resources it needs, so it can outlive this value. Resizing fails
@@ -62,8 +90,9 @@ impl MappedFile
     // source must remain unchanged during the copy. Temporary storage is reclaimed after this
     // value and its last region close. The returned name remains the original source path.
     // `maxBytes` limits the copy to a prefix; zero creates an empty snapshot. On Linux, regular
-    // files that report zero length are read up to EOF or that limit.
-    func openSnapshot(name: string, maxBytes = Swag.U64.Max)->MappedFile fail
+    // files that report zero length are read up to EOF or that limit. When supplied, `progress`
+    // may stop the copy with [[Core.File.SnapshotCopyCancelledError]]. A cancelled copy is removed.
+    func openSnapshot(name: string, maxBytes = Swag.U64.Max, progress: maybe SnapshotCopyProgress = null)->MappedFile fail
     {
         var source    = try File.open(name, .Open, .Read, .ReadWrite | .Delete)
         let temporary = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag-mapped-%.tmp", Guid128.random()))
@@ -82,8 +111,9 @@ impl MappedFile
         ownsTemporary = true
 
         var buffer: [64 * 1024] u8
-        let extent    = try beginSnapshotCopyNative(ref source, ref result.stream, maxBytes)
+        let extent    = try beginSnapshotCopyNative(ref source, ref result.stream, maxBytes, progress)
         var remaining = extent.remaining
+        var completed = extent.readToEof ? 0_u64 : extent.total - remaining
         while remaining
         {
             let count = try source.read(buffer[until Math.min(remaining, buffer.count)])
@@ -99,6 +129,13 @@ impl MappedFile
 
             try result.stream.writeAll(buffer[until count])
             remaining -= count
+            completed += count
+            try reportSnapshotCopy(progress, completed, extent.total)
+        }
+
+        if extent.readToEof and completed
+        {
+            try reportSnapshotCopy(progress, completed, completed)
         }
 
         result.temporary = temporary

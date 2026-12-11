@@ -28,6 +28,26 @@ func paintResidentText(evt: *PaintEvent, repositioning: *bool)
     evt.target!.processEvent(evt)
 }
 
+// Describes the source interval represented by the editor without opening the file again.
+internal func loadedTextSelection(start, end, contentStart, fileSize: u64, readFailed = false)->RichEditSelectionScope
+{
+    if start == contentStart and end == fileSize and not readFailed
+    {
+        return {}
+    }
+
+    var result: #returntype
+    result.limited = true
+    if end > start and not readFailed
+    {
+        let first = Format.toString("0x%{X}", start)
+        let last  = Format.toString("0x%{X}", end - 1)
+        result.detail = Format.toString(Gui.strings().edit_LoadedByteRange, first, last)
+    }
+
+    return result
+}
+
 private struct WindowLineRequest
 {
     offset, contentStart, scanLimit: u64

@@ -12,6 +12,28 @@ alias IsLoading = func||()->bool
 // Reports whether unfinished work has left the viewer with no useful content to present.
 alias NeedsLoadingOverlay = func||()->bool
 
+// Names a phase of a viewer's opening work.
+enum LoadingPhase
+{
+    Opening              // The viewer is preparing to open its content.
+    CopyingDocument      // The source is being copied into a readable snapshot.
+    IndexingDocument     // The document structure is being read.
+    ReadingFirstPage     // The first page is being decoded.
+}
+
+// The current opening phase and its known progress.
+struct LoadingProgress
+{
+    public
+    {
+        phase:   LoadingPhase    // The operation currently in progress.
+        percent: s32 = -1        // Completed percentage from 0 to 100, or −1 without a known total.
+    }
+}
+
+// Reads one consistent progress value without waiting for the worker or entering the GUI.
+alias ReadLoadingProgress = func||()->LoadingProgress
+
 // Requests release of a viewer's external resources without blocking the GUI thread.
 //
 // A false result means work is still stopping. That work must end with a [[Gui.TaskEvent]]
@@ -30,6 +52,7 @@ struct LifecycleApi
     {
         isLoading: maybe IsLoading     // Reports unfinished viewer work.
         needsLoadingOverlay: maybe NeedsLoadingOverlay     // Reports whether useful content is unavailable.
+        readLoadingProgress: maybe ReadLoadingProgress     // Reports the phase and progress of the active wait.
         retire:    maybe Retire        // Releases external resources before destruction.
     }
 }

@@ -46,12 +46,12 @@ are separate product capabilities.
 
 ### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
 
-- Evidence: the basic text and `Code` viewers use `RichEditCtrl`; Ctrl+A selects only their
-  resident 256 KiB window. The Markdown viewer likewise selects only materialized blocks. The
-  `Hexadecimal` viewer is the positive example because its bounded copy command names its 1 MiB
-  limit before copying.
-- Next: define one shared streamed-selection contract and apply it to basic text, Code, and
-  Markdown without making a multi-gigabyte copy resident.
+- Evidence: Basic Text and Code name a whole-window selection as loaded text, show its exact
+  inclusive source byte range, and repeat the range before copying. Manual selections and files
+  already loaded in full keep their ordinary commands. Markdown still selects materialized blocks
+  without an equivalent disclosure. Hexadecimal names its 1 MiB bounded-copy limit.
+- Next: extend the contract to Markdown. Evaluate whole-file logical selection without making a
+  multi-gigabyte clipboard copy resident.
 - Done when: select-all reaches the whole file or the copy command says exactly which bounded
   part will leave, before the user pastes it.
 
@@ -78,11 +78,11 @@ are separate product capabilities.
 
 ### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
 
-- Evidence: viewers independently use workers and the host loading overlay, but parsing, indexing,
-  waveform building, rendering, and search cannot consistently report units completed, yield a
-  partial result, or distinguish cancellation from failure.
-- Next: extend `Viewer.LifecycleApi` with cancellable phases, determinate or indeterminate progress,
-  partial-publication rules, and a shared terminal status.
+- Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
+  indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
+  by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
+- Next: adopt progress for other long viewer operations and define shared cancellation actions,
+  partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
   work promptly, the overlay names the current phase, and cancellation never becomes an error.
 - Related: std.gui.pdf.029
@@ -170,9 +170,8 @@ immediately, and coalesce elapsed-time updates independently of painting.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
   offline prevent intentional document actions, but they do not contain a parser defect.
-- Next: define a brokered open/render/report contract over host-owned read-only ranges, then move one
-  high-risk decoder family into a disposable mode of the same executable with CPU, memory, time,
-  file, network, process, and write limits before generalizing the boundary.
+- Next: implement the contract below for one raster decoder family in a disposable mode of the
+  same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
   corrupt the main window; the worker cannot open arbitrary paths, write, use the network, or spawn
   processes; results are versioned and size-checked; cancellation kills only the affected job; and
@@ -180,19 +179,28 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Related: app.scope.viewers.004, app.scope.viewers.009, platform.portability.040,
   platform.portability.072
 
-### app.scope.viewers.013 — Three decoder families cannot claim files independently of their extension
+The host opens the source and grants reads by offset and length against that open file. It passes
+the format hint, source length, and resource limits to the worker. Requests carry a protocol version
+and a job ID. A render request names the page or frame, region, and maximum output dimensions.
+The worker reports metadata, a bounded raster, or a typed outcome tied to that job ID.
 
-- Evidence: `choices` reads the head of a file once and lets a descriptor claim it from its own
-  bytes, and `html`, `code`, `pdf`, `font`, `midi`, `archive`, and `text` do. `image`, `video`,
-  and `sound` cannot: `Pixel.Image.decode`, `Video.Reader.open`, and `Audio.SoundFile.load` select
-  a codec from the filename extension alone.
-  A JPEG named `.dat` is therefore still offered as bytes only, and a viewer that claimed it from
-  its signature would then fail to open it.
-- Next: give the three decoder registries a content-based lookup, as a signature predicate declared
-  beside the extension list each codec already publishes plus one `decoderFor(bytes)` entry point
-  per module, then add the missing probes.
-- Done when: a raster image, a video container, and a sound file are each offered their own viewer through a copy renamed to an extension
-  nothing claims, and every viewer a probe offers can open the file it claimed.
+Validate ranges, message sizes, dimensions, and pixel stride before allocating or publishing data.
+Retire the job on cancellation, timeout, or process exit, and discard late messages. The worker
+gets no window, clipboard, history, writable path, or ambient file authority. Require operating
+system enforcement for file, network, subprocess, CPU, and memory limits before starting the
+decoder. Exercise crash, timeout, cancellation, and invalid response handling with a test worker
+and open one ordinary file through the real decoder before enabling it in the application.
+
+### app.scope.viewers.013 — Recognize more media from a bounded file prefix
+
+- Evidence: raster, video and sound registries can all route distinctive signatures without a
+  claimed extension. Video covers AVI and Y4M by content. Generic ISO-BMFF and EBML signatures
+  do not identify which supported tracks the file carries. Large audio headers can leave the
+  first usable packet outside the bounded prefix.
+- Next: compare the remaining extension-only formats and add bounded track-aware probes for
+  supported ISO-BMFF and EBML variants. Keep ambiguous input available through manual selection.
+- Done when: recognizable variants open through their offered viewer after renaming, and tests
+  verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
@@ -210,11 +218,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: DOCX, ODT, ODS, ODP, ODG, PPTX and XLSX show neutral file facts in Explorer.
-  A coverless EPUB can show text from its first spine document, but does not render the authored
-  page layout and images. PDF offers only a single page in the Explorer preview.
+- Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
+  Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
+  package limit and a 1 MiB main XML limit. These previews omit authored layout and images.
+  ODS, ODG and XLSX show neutral file facts. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Start with the first Office page, slide or sheet. Keep archive and hexadecimal previews
+  model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded
   scrollable PDF/Office preview after first-page previews work.
 - Done when: every registered viewer either supplies a representative content image through its
@@ -225,11 +234,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.016 — Whole-file search has no inspectable result set or context projection
 
-- Evidence: shared search navigates a capped match list and reports when the cap is reached.
-  It lacks a retained matching-line view, surrounding context and a whole-file overview.
+- Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
+  lists byte offsets and visible matching-line excerpts, verifies the source revision while loading
+  excerpts, and reveals an occurrence on activation. Closing the pane cancels excerpt loading.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
-- Next: publish the streamed match index as a virtual result pane with configurable context lines
-  and an optional matches-only projection over immutable source ranges.
+- Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
+  matches-only projection over immutable source ranges.
 - Done when: results show line, byte offset, matched text, and bounded before/after context;
   activating a row reveals the source; the overview represents the whole file; duplicate or
   overlapping matches remain unambiguous; context can be expanded locally; and closing the pane
@@ -264,10 +274,10 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
-- Evidence: the host receives a failed viewer as a message, while PDF, Office, RTF and notebooks
-  report partial content through viewer-specific surfaces. The host cannot consistently tell an
-  unsupported feature from file damage, a resource limit or a reader that selected the wrong type.
-- Next: add typed diagnostic outcomes and define which ones may publish usable partial content.
+- Evidence: the shared message distinguishes reported format errors, unsupported features and
+  limits. Viewers still hand the host a message, and PDF, Office, RTF and notebooks report partial
+  content through viewer-specific surfaces.
+- Next: carry typed diagnostic outcomes to the host and define which may publish partial content.
   Let Open With show the claimed format, diagnostic and available fallback before retrying.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
   location where known, and remaining choices without hiding recoverable content or changing
@@ -285,6 +295,58 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Done when: each family has a documented route to a named reader backlog or a stated product
   boundary. Its examples identify primary content, navigation and inspectable omissions.
 - Related: app.scope.viewers.009, app.scope.viewers.011
+
+#### Qualification and first reader candidates
+
+The current registry routes printable `.eml`, `.mht`, `.vdx`, `.mpx` and typical ASCII `.dxf` to
+Text. Project MSPDI `.xml` opens in Code. ZIP signatures send `.xps`, `.oxps` and `.vsdx` to
+Archive, which lists members without interpreting document or page order. Compound `.msg`,
+`.vsd` and `.mpp` reach the Binary OLE signature summary. DjVu, DICOM Part 10, DWG and binary DXF
+have generic Binary and Hex fallbacks. [Reader registry](../bin/apps/modules/swagscope/src/viewerpluginregistry.swg)
+
+Qualify standalone `.eml` first. Use an RFC 5322/MIME message with folded and encoded headers,
+plain and HTML alternatives, and an attachment with an encoded filename. An initial offline
+reader would show the envelope, searchable and selectable plain text, and attachment names,
+types and sizes. Bound part nesting, part count and decoded bytes. Preserve readable parts when
+an encoding or boundary is damaged and identify the affected part. Use explicit local attachment
+preview. Leave message accounts, remote assets, active HTML and automatically opened links
+outside that scope. Qualify `.msg` through [app.scope.binary.016](app.scope.binary.md#appscopebinary016--inspect-compound-file-binary-directories-and-streams)
+and defer archived HTML resource behavior to [app.scope.html.004](app.scope.html.md).
+
+Qualify XPS and OpenXPS next with independently authored two-page packages whose ZIP order differs
+from their declared page order. Show page count, fit and navigation with authored page sizes,
+static paths and locally resolved images and glyphs. Preserve selectable text where Unicode text
+is available. Report missing local fonts, unsupported markup and external relationships at the
+affected page. Keep resources local and leave printing, signing and conversion outside the first
+reader. DjVu starts with inspection of single-page `DJVU` and bundled `DJVM` page order, dimension
+and chunk records. Generate original bitonal and continuous-tone pages for separate JB2 and IW44
+decoder qualification. Keep external files and indirect bundles outside the first slice.
+
+Use a synthetic DICOM Part 10 file with Explicit VR Little Endian, fictional UIDs and generated
+pixels. Inspect tags, value representations and offsets, and identify unsupported transfer
+syntaxes. A later image slice can qualify a single uncompressed grayscale frame and its windowing.
+Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
+
+For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
+`viewer.chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry
+for the `VisioDocument` stream, a 49,664 byte container and a SHA-256 of
+`007e91fe957a03e07ab038ce799d3a28523bce84838feffe1616906dde51e405`. Use it to verify bounded stream
+inventory. Preserve the deck's attribution and verify embedded asset rights before standalone
+redistribution. Treat `.vsdx` as a separate OPC qualification with two named pages, authored
+order, simple labelled shapes and layers, and explicit omissions for unsupported shapes and linked
+resources. For Project, start with authored MSPDI XML containing saved tasks, hierarchy, dates,
+dependencies and a milestone. A read-only outline can expose those records without recalculating
+schedules. `.mpp` awaits a bounded compound reader and a redistributable specimen.
+[Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
+
+For CAD, qualify a generated ASCII R12 DXF with known extents and layers, `LINE`, `ARC`, `CIRCLE`
+and `TEXT` entities, and an unsupported entity. The first useful view would fit the model-space
+plan and expose layer and entity records, with a named omission for unsupported geometry. Leave
+binary DXF, DWG, external references, 3D and editing outside the initial slice.
+
+Record each fixture's exact variant, licence, source or generation method and checksum. Keep
+product parsing offline in Swag, and carry the byte limits and cancellation contract from
+[app.scope.viewers.011](app.scope.viewers.md) into any reader work.
 
 ## Format coverage
 

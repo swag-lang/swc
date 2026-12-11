@@ -606,6 +606,12 @@ struct Decoder
     }
 }
 
+impl IVideoSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool =>
+        bytes.count >= 12 and Utf8.startsWith(bytes, "RIFF") and Utf8.startsWith(bytes[8 to], "AVI ")
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"AVI - Audio Video Interleave", ".avi"}

@@ -19,7 +19,10 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 
 - Evidence: `Document` keeps the major format version and selected kernel/language fields.
   `MimeData` retains only `text/plain`; the generated reader emits a generic rich-output omission
-  even for a `display_data` or `execute_result` containing only plain text. The
+  even for a `display_data` or `execute_result` containing only plain text. In the published
+  *Hands-On Machine Learning* notebook, Scope shows that notice beneath the plain numeric
+  results of cells 23 and 24, whose stored bundles contain only `text/plain`.
+  [Chapter 2 notebook](https://github.com/ageron/handson-ml3/blob/ef1c9f5ab11083584635b9b3a7846f49c58a6084/02_end_to_end_machine_learning_project.ipynb) ·
   [Jupyter notebook format](https://nbformat.readthedocs.io/en/latest/format_description.html)
   defines minor versions, cell IDs, custom metadata, per-output MIME bundles and attachments.
 - Next: retain bounded notebook/cell/output metadata and the names of each stored MIME member.
@@ -33,11 +36,27 @@ The read-only reader for Jupyter notebooks and their stored outputs.
 
 - Evidence: `markdownSafe` neutralizes authored links and images. Stored outputs render as plain
   text and error traces only. [Jupyter nbconvert](https://nbconvert.readthedocs.io/en/latest/usage.html#html)
-  offers a static HTML view with embedded images; the notebook format gives Markdown attachments
-  cell-local names independent of disk paths.
+  offers a static HTML view with embedded images. With the published Chapter 2 notebook,
+  nbconvert displays the five-row `housing.head()` table as a grid and nine saved histograms
+  under `housing.hist(...)`. Scope shows a text table split into two column groups and
+  `<Figure size 864x576 with 9 Axes>` in place of the chart. The notebook format gives
+  Markdown attachments cell-local names independent of disk paths.
+  [Chapter 2 notebook](https://github.com/ageron/handson-ml3/blob/ef1c9f5ab11083584635b9b3a7846f49c58a6084/02_end_to_end_machine_learning_project.ipynb).
 - Next: decode cell-local PNG/JPEG attachments and matching saved MIME alternatives through
   the shared image path, then add a passive table representation for a supported stored bundle.
 - Done when: safe attached images and tables remain readable offline and preserve cell/output
   order, missing or rejected alternatives receive an explicit notice, and raw HTML, active SVG,
   widgets and code stay inert.
 - Related: app.scope.notebook.002, app.scope.markdown.003, app.scope.viewers.011
+
+### app.scope.notebook.004 — Render passive inline markup in notebook prose
+
+- Evidence: Scope displays literal `<button>` and `<i>` tags inside the first shortcut
+  explanation in Jupyter’s published *Running Code* notebook. The static nbconvert version keeps
+  the sentence readable and shows the inactive button without exposing its tags.
+  [Running Code notebook](https://github.com/jupyter/notebook/blob/1992b5c1f41f00c188bd306ad97a88ad87ee605d/docs/source/examples/Notebook/Running%20Code.ipynb).
+- Next: transform a bounded subset of authored inline tags into passive text or marks. Preserve
+  readable fallback text for unknown elements and exact markup inside literal code.
+- Done when: inline controls and icons have a readable inert equivalent, surrounding prose keeps
+  its order, and attributes cannot activate handlers or load resources.
+- Related: app.scope.notebook.003

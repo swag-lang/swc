@@ -51,13 +51,20 @@ EPUB book navigation, layout, and reading position.
 - Evidence: linked CSS loses its base for `background-image`; the view supports one centered,
   contained background image. EPUB fonts, line spacing control, vertical writing and ruby layout
   remain unavailable. Paged layout falls back to Flow for tables, floats, positioned content,
-  nested scrolling regions and oversized replacements.
-- Next: add a package-relative linked stylesheet fixture, then extend background and font resource
-  handling. Add separate licensed CJK fixtures for vertical axes, ruby and page progression.
-- Done when: stylesheet assets remain offline and package confined, supported faces and CJK
-  passages render, select and search correctly, and unsupported paged content retains an explicit
-  Flow fallback.
-- Related: app.scope.epub.002, app.scope.epub.004
+  nested scrolling regions and oversized replacements. In the published [Little Go Book EPUB](https://github.com/karlseguin/the-little-go-book/releases/download/latest/go.epub),
+  Chapter 2's authored `h1 { font-size: 2em }` wraps across two oversized lines at 100% in
+  Scope and fits on one line in [Foliate JS](https://github.com/johnfactotum/foliate-js). Both
+  readers preserve the adjacent code's indentation and syntax colors. Scope resolves the `em`
+  declaration after applying its own default heading multiplier. In [Pro Git](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub),
+  Foliate loads the published M+ 1mn face for the code block in “Branches in a Nutshell,”
+  where Scope renders a system monospace fallback.
+- Next: reduce that heading to a relative-size regression against the inherited font, then use
+  a package-relative stylesheet fixture for background and font resources. Add separate licensed
+  CJK fixtures for vertical axes, ruby and page progression.
+- Done when: authored relative font sizes resolve against the inherited size, stylesheet assets
+  stay offline and package confined, supported faces and CJK passages render, select and search
+  correctly, and unsupported paged content retains an explicit Flow fallback.
+- Related: app.scope.epub.002, app.scope.epub.004, std.gui.html.027.
 
 ### app.scope.epub.006 — Keep named reading locations with the book's app state
 
@@ -80,3 +87,33 @@ EPUB book navigation, layout, and reading position.
 - Done when: a reader can distinguish declared features, missing declarations and explicit hazard
   statements, with fixtures for books supplying each of those cases.
 - Related: app.scope.viewers.006, app.scope.viewers.007
+
+### app.scope.epub.008 — Show SVG-backed publication covers when opening a book
+
+- Evidence: [Pro Git 2.1.450](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub)
+  opens to an empty first chapter in Scope. `EPUB/front-cover.xhtml` wraps the package's
+  `jacket/front-cover.png` in an inline SVG with `xlink:href`, a `viewBox`, and percentage
+  dimensions. [Foliate JS](https://github.com/johnfactotum/foliate-js) displays the cover from
+  the same EPUB. Scope loads the publication's table of contents and metadata.
+- Next: pass the inline SVG and its packaged image reference through the document image path.
+  Preserve the cover viewport and aspect ratio. If the cover page cannot render, show a valid
+  package-declared cover or an explicit reason beside the existing next-chapter action.
+- Done when: this cover and an ordinary raster-cover fixture both appear at the first spine
+  position, chapter navigation remains correct, and a missing or out-of-package image gets a
+  bounded local fallback.
+- Related: app.scope.epub.004, std.gui.html.009.
+
+### app.scope.epub.009 — Distinguish authored chapter names from spine positions
+
+- Evidence: the reading line labels Chapter 2 of [The Little Go Book](https://github.com/karlseguin/the-little-go-book/releases/download/latest/go.epub)
+  `ch. 7 / 12` because the cover, title page and other front matter occupy spine entries.
+  The chapter jump addresses that same package order. In [Pro Git](https://github.com/progit/progit2/releases/download/2.1.450/progit.epub),
+  both “Branches in a Nutshell” and “Remote Branches” read `ch. 11 / 21`. [Foliate JS](https://github.com/johnfactotum/foliate-js)
+  distinguishes those locations as `16% · Loc 141` and `20% · Loc 175`.
+- Next: expose the nearest authored contents title and a separate whole-book position in the
+  reading controls. Let the jump resolve one of those visible addresses and keep an explicit
+  spine ordinal for files without a usable outline. Derive position from the logical reading
+  anchor so font size and column reflow cannot change its meaning.
+- Done when: front matter no longer renumbers the visible authored chapters, two distant passages
+  in one spine item report distinct locations, and both locations can be reached after reflow.
+- Related: app.scope.epub.001, app.scope.epub.006.

@@ -79,6 +79,12 @@ private const BuiltinImageSignatures = [
     ImageSignature{#typeof(Wpg.Decoder), {0, 4, 0xFF575043, 0, 0, 0}},
     ImageSignature{#typeof(Sfw.Decoder), {0, 6, 0x534657393441, 0, 0, 0}}]
 
+private struct DecoderMatch
+{
+    decoder:   maybe *const ImageDecoder
+    ambiguous: bool
+}
+
 private func readSignatureValue(bytes: [..] const u8, offset: u32, length: u8)->u64
 {
     var value: u64
@@ -379,9 +385,26 @@ impl Image
         return null
     }
 
-    func selectDecoder(fileName: string, bytes: [..] const u8)->*const ImageDecoder fail
+    // The short BMP and Netpbm prefixes can also begin ordinary text. Discovery of an
+    // unknown file needs the recognizable header that follows those prefixes.
+    private func matchesDiscoveryHeader(bytes: [..] const u8, decoderType: *const TypeInfoStruct)->bool
     {
-        let extensionMatch      = getDecoder(fileName)
+        if decoderType == #typeof(Bmp.Decoder)
+        {
+            return Bmp.hasBitmapHeader(bytes)
+        }
+
+        if decoderType == #typeof(Pnm.Decoder)
+        {
+            return Pnm.hasAnymapHeader(bytes)
+        }
+
+        return true
+    }
+
+    private func matchDecoderSignature(bytes: [..] const u8,
+                                       extensionMatch: maybe *const ImageDecoder)->DecoderMatch
+    {
         var selected:     maybe *const ImageDecoder
         var selectedCustomIndex = Swag.U64.Max
         var selectedType: maybe *const TypeInfoStruct
@@ -448,20 +471,37 @@ impl Image
         {
             if extensionMatch and extensionMatched
             {
-                return extensionMatch
+                return {decoder: extensionMatch}
             }
 
-            fail InvalidFormatError{"image signature matches multiple registered formats"}
+            return {ambiguous: true}
         }
 
         if matchedCount == 1
         {
             if selectedCustomIndex != Swag.U64.Max
             {
-                return cast(*const ImageDecoder, ref customDecoders[selectedCustomIndex])
+                return {decoder: ref customDecoders[selectedCustomIndex]}
             }
 
-            return unwrap selected
+            return {decoder: selected}
+        }
+
+        return {}
+    }
+
+    func selectDecoder(fileName: string, bytes: [..] const u8)->*const ImageDecoder fail
+    {
+        let extensionMatch = getDecoder(fileName)
+        let signature      = matchDecoderSignature(bytes, extensionMatch)
+        if let decoder = signature.decoder
+        {
+            return decoder
+        }
+
+        if signature.ambiguous
+        {
+            fail InvalidFormatError{"image signature matches multiple registered formats"}
         }
 
         if extensionMatch
@@ -596,6 +636,27 @@ public impl Image
 
     // Returns whether a registered decoder claims the extension of `fileName`.
     func canLoad(fileName: string)->bool => getDecoder(fileName) != null
+
+    // Identifies the image format from the first 4 KiB of `bytes` using registered signatures.
+    //
+    // Returns false when the prefix is empty, insufficient, or matches several formats.
+    // On success, `format` receives the codec's static metadata when provided. On failure it is
+    // left untouched. The probe opens no file and does not validate or decode the image payload.
+    func tryDetectFormat(bytes: [..] const u8, format: maybe *ImageFormat = null)->bool
+    {
+        let head = bytes[until Math.min(bytes.count, 4096)]
+        if let decoder = matchDecoderSignature(head, null).decoder where matchesDiscoveryHeader(head, decoder.type)
+        {
+            if format
+            {
+                deref format = decoder.format
+            }
+
+            return true
+        }
+
+        return false
+    }
 
     // Decodes an encoded buffer with the decoder selected by its content, using `fileName` as a hint.
     //

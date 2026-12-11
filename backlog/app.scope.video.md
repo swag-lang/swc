@@ -26,6 +26,9 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
   needed. The clickable time and Ctrl+G accept absolute timestamps or signed seconds through
   presentation-time seeking. A reader cannot address a presentation frame/index or inspect
   keyframe versus decoded-frame boundaries.
+  In the [published Big Buck Bunny excerpt](https://raw.githubusercontent.com/mediaelement/mediaelement-files/4d21a042353022326071acb0251ab75cd6bae114/big_buck_bunny.mp4),
+  a paused jump to 13.250 seconds displays FFmpeg's matching frame. FFprobe identifies it as
+  a non-key P-frame and the 319th in presentation order. Scope does not show either fact.
 - Next: add a numeric frame address and expose keyframe/preroll information where the container
   provides it, preserving source-time interpretation for variable-frame-rate streams.
 - Done when: previous/next frame reaches the exact display order, numeric time and frame jumps
@@ -62,9 +65,10 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 
 ### app.scope.video.005 — Timeline seeking has no thumbnails or buffered/decode-cost feedback
 
-- Evidence: dragging shows a time position, and seeking can show a loading overlay over the image.
-  Explorer thumbnail decoding is separate. The timeline has no hover/scrub preview, keyframe or
-  buffered-range marks, decode distance, or distinction between exact and approximate seek.
+- Evidence: dragging shows a time position, seeking can show a loading overlay over the image,
+  and the timeline shades the known indexed prefix. Explorer thumbnail decoding is separate.
+  Hovering over the paused timeline in the published Big Buck Bunny excerpt shows a Seek tooltip
+  without a frame preview, keyframe marks, decode distance or seek-accuracy indication.
 - Next: build cancellable thumbnail tiles at keyframe-spaced landmarks with a strict memory and CPU
   budget, then annotate pending and ready ranges.
 - Done when: hover and keyboard scrubbing preview nearby frames, obsolete requests cancel,
@@ -120,15 +124,18 @@ inspection around `std/video`; codec implementation work remains in [std.video.m
 
 ### app.scope.video.010 — Track and stream metadata have no complete media-information panel
 
-- Evidence: the media panel shows format, codec, dimensions, aspect ratio, exact frame rate where
-  available, frame count, estimated overall bitrate and playable sound/subtitle summaries. It
+- Evidence: the media panel shows format, codec, dimensions, aspect ratio, frame rate as a
+  decimal and as a fraction, frame count, estimated overall bitrate and playable sound/subtitle summaries. It
   lacks container brands, duration provenance, per-stream bitrate and time base, frame-rate mode,
   codec profiles, native stream IDs/dispositions, tags, attachments and decoder warnings.
+  Scope labels the Big Buck Bunny excerpt's `288000/12019` average as its exact frame rate.
+  FFprobe reports a 24 fps picture cadence, a 1/600 time base and a separate duration-derived
+  average. All 1,440 frame timestamps are spaced at 1/24 second.
 - Next: extend the existing panel with a container and stream tree independent of transport
   widgets. Start with a multi-track file and verify the source and ownership of each fact.
-- Done when: the missing facts and original tags are inspectable by stream, derived values name
-  their source, attachments open safely, warnings can link to track/time, and the report can be
-  copied or exported.
+- Done when: the missing facts and original tags are inspectable by stream, measured cadence and
+  duration-derived averages have distinct labels, attachments open safely, warnings can link to
+  track/time, and the report can be copied or exported.
 - Related: app.scope.viewers.006, std.video.047, std.video.051
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames

@@ -29,7 +29,12 @@ private func skipMetadata(source: *ByteSource)->u64 fail
 
     try source.seek(0)
     let header = try source.peek(10)
-    if header[0] != 'I' or header[1] != 'D' or header[2] != '3'
+    return Math.min(audioStart(header), fileBytes)
+}
+
+private func audioStart(header: [..] const u8)->u64
+{
+    if header.count < 10 or header[0] != 'I' or header[1] != 'D' or header[2] != '3'
     {
         return 0
     }
@@ -47,8 +52,26 @@ private func skipMetadata(source: *ByteSource)->u64 fail
         length += 10
     }
 
-    let audioOffset = 10 + length
-    return audioOffset <= fileBytes ? audioOffset : fileBytes
+    return 10 + length
+}
+
+internal func matchesFileHeader(bytes: [..] const u8)->bool
+{
+    let start = audioStart(bytes)
+    if start >= bytes.count or bytes.count - start < HeaderBytes or bytes[start] != 0xFF
+    {
+        return false
+    }
+
+    let first = catch readHeader(bytes[start until]) { return false }
+    let end   = start + first.frameBytes
+    if end >= bytes.count
+    {
+        return end == bytes.count
+    }
+
+    let next = catch readHeader(bytes[end until]) { return false }
+    return next.sampleRate == first.sampleRate and next.channels == first.channels
 }
 
 // What the encoder wrote about its own stream, when it wrote anything.

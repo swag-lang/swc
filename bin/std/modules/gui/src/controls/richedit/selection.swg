@@ -4,6 +4,22 @@ using Core
 
 private impl RichEditCtrl
 {
+    internal mtd isWholeSelection()->bool
+    {
+        if .hasSelRect or .isSelectionEmpty()
+        {
+            return false
+        }
+
+        var first, last: RichEditCursor
+        .moveCursorStartFile(ref first)
+        .moveCursorEndFile(ref last)
+        let start = .selectionStart()
+        let end   = .selectionEnd()
+        return start.lineIndex == first.lineIndex and start.charPosInLine == first.charPosInLine and
+               end.lineIndex == last.lineIndex and end.charPosInLine == last.charPosInLine
+    }
+
     mtd selectionRectRange(lineIndex: u64, rankBeg, rankEnd: *u64)->bool
     {
         let line = unwrap .lines[lineIndex]

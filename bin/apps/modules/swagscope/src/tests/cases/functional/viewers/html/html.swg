@@ -41,6 +41,27 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     Swag.require(not result.isLoading())
 }
 
+// Reader View uses one binding and reports the mode selected through the lens.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, htmlViewerFixturePath(), false)
+    defer host.shutdown()
+    let panel = assume cast(*Html.Panel, window.currentView)
+    let query = Format.toString(">%", Html.texts().ui_ReaderView)
+
+    window.lens.open(query)
+    let entry = unwrap window.lens.chosenEntry()
+    Swag.require(entry.bindId == "scope.html.readerView" and not entry.checked)
+    window.lens.runChosen()
+    Swag.require(panel.view.isReaderMode())
+
+    window.lens.open(query)
+    let active = unwrap window.lens.chosenEntry()
+    Swag.require(active.bindId == "scope.html.readerView" and active.checked)
+    window.lens.close()
+}
+
 // The reader sheet is reversible, keeps the rendered DOM alive, and retains fragment navigation.
 #test
 {

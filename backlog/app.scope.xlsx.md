@@ -8,11 +8,18 @@ Reading and inspecting Excel workbooks in XLSX format.
   228 px in Calc. At 11 pt, Liberation Sans gives about 224/221 px and DejaVu Sans about
   280/253 px. Compare the Normal font metrics and substitutions against Excel or another OOXML
   reference before changing the conversion.
-- Next: check more workbook locales and add stacked upright cell text. Compare automatic chart
-  bounds, remaining Cartesian legend positions and overlays, and value axes without series values.
-- Done when: fixtures establish the locale and width conversions, cover upright text and the
-  remaining chart cases, and name unsupported constructs without evaluating formulas or
-  sacrificing bounded sheet rendering.
+- Evidence: Scope shows hashes in fully visible D5:D6 under the authored accounting format. Calc
+  displays `$12,693.00` and `$22,426.00`. Both show the amount in D4. [Microsoft course workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/2-Working-With-Data/06-non-relational/CocaColaCo.xlsx).
+- Evidence: Scope preserves the Info sheet’s bitmap logo and black area, but clips the top and
+  bottom lines of wrapped italic cell B9 at its saved 37-point height. Calc shows the full text.
+  [Microsoft Power BI workbook, obviEnce ©](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/powerbi-service-samples/IT%20Spend%20Analysis%20Sample-no-PV.xlsx).
+- Next: isolate accounting padding, Normal-font width conversion and wrapped line metrics at
+  saved widths and heights. Check more workbook locales, stacked upright cell text and remaining
+  chart bounds, legend positions, overlays and value axes.
+- Done when: the accounting values and wrapped labels fit at the demonstrated saved sizes,
+  tests establish locale and width conversions, upright text and chart cases retain authored
+  placement, and unsupported constructs are named without evaluating formulas or sacrificing
+  bounded sheet rendering.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage

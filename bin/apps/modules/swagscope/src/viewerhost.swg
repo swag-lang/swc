@@ -26,6 +26,7 @@ struct ViewerSession
     explainSearch:       maybe Viewer.ExplainSearch
     isLoading:           maybe Viewer.IsLoading
     needsLoadingOverlay: maybe Viewer.NeedsLoadingOverlay
+    readLoadingProgress: maybe Viewer.ReadLoadingProgress
     waitingForReading:   bool
     retire:              maybe Viewer.Retire
     lensSource:          maybe Viewer.LensSource
@@ -494,6 +495,7 @@ impl Viewer.Host for ViewerPluginHost
     {
         .session.isLoading = api.isLoading
         .session.needsLoadingOverlay = api.needsLoadingOverlay
+        .session.readLoadingProgress = api.readLoadingProgress
         .session.retire    = api.retire
     }
 }

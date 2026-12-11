@@ -512,10 +512,21 @@ namespace
         SWC_ASSERT(!copyStorage->hasExtraFlag(SymbolVariableFlagsE::CodeGenLocalStack) || copyStorage->codeGenLocalSize() >= rawSize);
         SWC_UNUSED(copyStorage);
 
-        // The cast that types a literal stands for it without changing the value's origin.
-        const AstNodeRef sourceRef      = SemaHelpers::resolveTransparentExprSourceRef(codeGen.sema(), argRef);
-        const AstNodeRef originRef      = sourceRef.isValid() ? sourceRef : argRef;
-        const bool       ownedTemporary = CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, originRef) || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, originRef);
+        // Grouping preserves the owner. Stop at a cast inside the parentheses, which can
+        // construct a different value and must still drop its input.
+        AstNodeRef originRef = argRef;
+        while (const auto* paren = codeGen.node(originRef).safeCast<AstParenExpr>())
+            originRef = paren->nodeExprRef;
+
+        if (originRef == argRef)
+        {
+            // A typing cast can stand for a literal without changing its origin.
+            const AstNodeRef sourceRef = SemaHelpers::resolveTransparentExprSourceRef(codeGen.sema(), argRef);
+            if (sourceRef.isValid())
+                originRef = sourceRef;
+        }
+
+        const bool ownedTemporary = CodeGenFunctionHelpers::isFreshAggregateLiteral(codeGen, originRef) || CodeGenFunctionHelpers::isOwnedCallResult(codeGen, originRef);
         if (ownedTemporary)
         {
             const CodeGenNodePayload* originPayload = codeGen.safePayload(originRef);

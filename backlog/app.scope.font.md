@@ -75,7 +75,7 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
 - Done when: chosen script, language, direction, features, glyph IDs, clusters, advances, and
   positioning are visible; toggles update the specimen; unsupported tables/features say so; and
   original text-to-glyph mapping remains inspectable.
-- Related: std.truetype.003, std.truetype.009, std.truetype.008
+- Related: std.truetype.003, std.truetype.008, std.truetype.009, std.truetype.012
 
 ### app.scope.font.008 — Variable-font axes and named instances cannot be explored
 

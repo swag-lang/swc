@@ -8,7 +8,10 @@ structured fields, and timelines across local logs.
 - Evidence: a log opens as Basic text at the beginning. End and Ctrl+End already seek to the file
   tail. `LogDocument.parse` already groups recognized levels/timestamps and common stack-trace
   continuations, but no viewer calls it or exposes event navigation. [lnav](https://github.com/tstack/lnav#readme)
-  supports recognized formats and previous/next error navigation.
+  supports recognized formats and previous/next error navigation. The public BlueGene/L log
+  has timestamp, node, facility and severity fields. Scope displays the same events as wrapped
+  text and lnav can navigate their severity after loading a local BlueGene/L format definition.
+  [Dataset](https://github.com/logpai/loghub/tree/master/BGL)
 - Next: wire the existing detector into a bounded log viewer, preserving file byte coordinates
   as events cross windows, and add an option to open at the tail.
 - Done when: common severity and timestamp spellings are recognized with confidence, the
@@ -68,7 +71,9 @@ structured fields, and timelines across local logs.
 ### app.scope.log.006 — Show the distribution of events over time
 
 - Evidence: Basic text and the unwired `LogDocument` provide no volume or severity summary.
-  [lnav](https://github.com/tstack/lnav#readme) offers a timestamp histogram alongside log search.
+  [lnav](https://github.com/tstack/lnav#readme), with a local format definition for the public
+  BlueGene/L log, renders five-minute buckets and separate normal, error, and warning counts.
+  [Dataset](https://github.com/logpai/loghub/tree/master/BGL)
 - Next: aggregate timestamped events into progressively populated buckets over the current filter,
   with separate counts for unplaced events and incomplete scanning.
 - Done when: selecting a bucket navigates to its source events, counts honor filters and severity,

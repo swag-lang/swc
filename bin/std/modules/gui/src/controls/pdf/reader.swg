@@ -44,9 +44,11 @@ impl Reader
     // Page streams and resources are decoded only by [[Gui.Pdf.Reader.loadPage]]. Standard
     // security-handler documents with an empty user password can be read; non-empty passwords
     // and other encryption handlers are unsupported. Embedded executable content is ignored.
-    func open(fileName: string)->Reader fail
+    // `snapshotProgress` observes just the copy and may stop it with
+    // [[Core.File.SnapshotCopyCancelledError]] before indexing.
+    func open(fileName: string, snapshotProgress: maybe File.SnapshotCopyProgress = null)->Reader fail
     {
-        var file = #move try File.MappedFile.openSnapshot(fileName)
+        var file = #move try File.MappedFile.openSnapshot(fileName, progress: snapshotProgress)
         var result: #returntype
         result.sourceFileName = fileName
         result.region         = #move try file.mapAll()

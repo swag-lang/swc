@@ -564,6 +564,31 @@ struct Decoder
     }
 }
 
+impl IVideoSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool
+    {
+        if not Utf8.startsWith(bytes, StreamSignature)
+        {
+            return false
+        }
+
+        var end = Utf8.indexOf(bytes, '\n')
+        if end == Swag.U64.Max
+        {
+            return false
+        }
+
+        if bytes[end - 1] == '\r'
+        {
+            end -= 1
+        }
+
+        discard catch parseHeader(cast(string, bytes[until end])) { return false }
+        return true
+    }
+}
+
 impl IDecoder for Decoder
 {
     mtd impl format()->StreamFormat => {"Y4M - YUV4MPEG2 video", ".y4m"}

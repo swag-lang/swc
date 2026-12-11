@@ -7,9 +7,11 @@ Reading and inspecting OpenDocument Drawings.
 - Evidence: unbounded groups with absolute child bounds and nested translations work. Supported
   straight connectors retain placement, while bounded groups, rotated/scaled shapes and curved or
   multi-segment connectors can fall back to simplified reading. [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
-  document the authored attachment semantics.
-- Next: compare grouped ODG and FODG fixtures for bounds, transform order and connector endpoints;
-  then render paths and additional custom geometry in source stacking order.
+  document the authored attachment semantics. The ODG Atlas map of France has 13 `draw:path`
+  regions. Draw renders their outlines and fills. Scope replaces all 13 with omission labels.
+  [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg).
+- Next: render the atlas paths with their view boxes, winding, fills and strokes in stacking
+  order. Compare grouped ODG and FODG drawings for transform order and connector endpoints.
 - Done when: valid nested and transformed geometry lands at its authored bounds, connectors use
   their correct points and unsupported transforms preserve readable labels and localized notices.
 - Related: app.scope.odp.001, app.scope.viewers.009
@@ -35,3 +37,16 @@ Reading and inspecting OpenDocument Drawings.
 - Done when: the authored visibility is the default, each inspected object reveals its shape or
   omission marker, and toggling a layer leaves stored visibility and document bytes intact.
 - Related: app.scope.viewers.006, app.scope.viewers.007
+
+### app.scope.odg.004 — Open Draw pages containing grouped vector picture alternatives
+
+- Evidence: the published tensor-network drawing opens as one diagram page in Draw. Scope
+  reports a damaged OpenDocument structure and leaves the Archive alternative. The package
+  contains nested groups, positioned labels and SVG/raster picture alternatives.
+  [Editable tensor-network diagrams](https://github.com/Raul-rx7/Editable-Tensor-Networks-Figures/blob/22fc3b30a66289853295026eeb6860e652b59d41/EG_TN_Prototypes.odg).
+- Next: identify the first rejected drawing element or package part. Preserve the supported
+  groups and visible picture alternative and report a local omission if an individual
+  representation cannot be decoded.
+- Done when: the page opens with readable titles and supported diagrams, alternatives occupy
+  their authored slots once, and malformed test packages still have a precise failure.
+- Related: app.scope.odg.001, app.scope.viewers.009

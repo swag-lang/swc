@@ -36,6 +36,16 @@ internal struct RichEditMapping
     }
 }
 
+// Describes the part of a document represented by a streamed editor's current text.
+struct RichEditSelectionScope
+{
+    public
+    {
+        limited: bool       // True when the editor holds only part of its source document.
+        detail:  String     // Optional localized description of the loaded span, such as a byte range.
+    }
+}
+
 // Provides a multiline rich-text editor with styling, selection, undo, and pluggable lexing.
 struct RichEditCtrl
 {
@@ -55,6 +65,7 @@ struct RichEditCtrl
         sigModified:              SigArray!{func||(*Wnd)}      // Emitted when the modified state toggles.
         sigScrollPositionChanged: SigArray!{func||(*Wnd, Math.Point, Math.Point)}     // Emitted with old and new scroll positions.
         sigCaretMoved:            SigArray!{func||(*Wnd)}      // Emitted after the caret reaches another place, by the keyboard, the pointer, an edit, or a call that places it.
+        querySelectionScope:      maybe func||()->RichEditSelectionScope     // Reports the current loaded span during selection commands, without opening the source.
         backgroundColorModel:     String                       // Optional theme color expression used for the editor background.
 
         // Appearance of each style index a lexer can assign to a rune, and of the selection. Fill
@@ -73,6 +84,7 @@ struct RichEditCtrl
     late scrollWnd: *ScrollWnd                  // Scrolling container of the text view.
     late edView:    *RichEditView               // View that paints the text and reads the input.
     selRectangle:   Math.Rectangle              // Bounds of a rectangular selection.
+    selectionToast: maybe *Toast
 
     hasSelRect:              bool     // Whether the selection is rectangular.
     modified:                bool     // Whether the document differs from its last saved state.
@@ -647,8 +659,9 @@ impl RichEditCtrl
             return
         }
 
-        .executeCommand(cmd)
-        .forceCaretVisible = true
+        let selectionScope = .selectionScopeFor(cmd)
+        .executeCommand(cmd, ref selectionScope)
+        .forceCaretVisible = not selectionScope.limited
         .invalidate()
     }
 

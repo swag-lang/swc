@@ -10,9 +10,13 @@ presentation live in [app.scope.video.md](app.scope.video.md).
   WebVTT settings, ASS styles, positioning, comments, malformed timing, and unsupported tags cannot
   be inspected or traced back to source. The normalized SubRip export already reports the format
   and discarded-cue count before writing; reuse that loss accounting for source diagnostics.
+  In the [W3C Video Captions audio-description track](https://raw.githubusercontent.com/w3c/wai-website/96339049b93cef75925c7ef117ebaae1c6c192bc/wai-videos/perspectives/en/perspectives_captions_ad_desc.en.vtt),
+  Scope shows the cue at 00:17.260 with its exact timing and text. Chromium's WebVTT parser
+  also exposes its `Audio Descriptions` voice annotation, which the Scope transcript omits.
 - Next: add Normalized, Styled Preview, and Source modes sharing exact cue/source ranges.
-- Done when: switching modes preserves the cue, parsing warnings point to source text,
-  supported styling and placement can be previewed safely, and unsupported constructs remain visible.
+- Done when: switching modes preserves the cue, the transcript can identify its authored voice
+  without editing the dialogue, parsing warnings point to source text, supported styling and
+  placement can be previewed safely, and unsupported constructs remain visible.
 - Related: std.video.052
 
 ### app.scope.subtitle.003 — Subtitle timing cannot be checked against media

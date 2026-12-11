@@ -7,6 +7,40 @@ private const ThumbnailHeight     = 320
 private const ThumbnailSourceSize = 16 * 1024_u64
 private const ThumbnailTextLines  = 18
 
+const RichThumbnailPackageLimit   = 16 * 1024 * 1024_u64
+const RichThumbnailXmlLimit       = 1024 * 1024_u64
+const RichThumbnailHtmlLimit      = 64 * 1024_u64
+const RichThumbnailParagraphLimit = 24_u64
+
+// Projects checked, bounded reader markup to the same worker-owned canvas as a text sample.
+func renderRichDocumentThumbnail(viewerName, html: string, maxSide: u32)->Image fail
+{
+    if not maxSide or not html.count or html.count > RichThumbnailHtmlLimit or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var content = Gui.HtmlView.extractText(html)
+    content.trim()
+    if content.isEmpty() or Swag.isCancelled()
+    {
+        return {}
+    }
+
+    var renderer = try ThumbnailRenderer.create()
+    var image    = try renderer.renderContent(viewerName, content)
+    let largest  = Math.max(image.width, image.height)
+    if largest > maxSide
+    {
+        let scale = cast(f32, maxSide) / cast(f32, largest)
+        image.resize(Math.max(1, cast(s32, cast(f32, image.width) * scale)),
+                     Math.max(1, cast(s32, cast(f32, image.height) * scale)),
+                     .Bilinear)
+    }
+
+    return Swag.isCancelled() ? Image{} : #move image
+}
+
 // Produces a compact source preview without constructing a viewer or a window.
 struct ThumbnailRenderer
 {

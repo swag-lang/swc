@@ -43,6 +43,51 @@
     Swag.require(Slice.equals(persisted.toSlice(), source))
 }
 
+// An observed copy reports real byte transfers and stops at the observer's request.
+#test
+{
+    let fileName = CoreTests.makeFilesystemTestPath("core_mapped_snapshot_progress.tmp")
+    defer discard catch File.delete(fileName)
+    var source: Array!{u8}
+    source.resize(2 * 1_048_576 + 32)
+    source[0] = 19
+    source[source.count - 1] = 71
+    discard expect File.writeAllBytes(fileName, source.toSlice())
+
+    let total = source.count
+    var transfers: Array!{u64}
+    let observe = func|ref transfers, total|(completed, bytes: u64)->bool
+    {
+        Swag.require(bytes == total and completed <= bytes)
+        transfers.add(completed)
+        return true
+    }
+
+    var snapshot = expect File.MappedFile.openSnapshot(fileName, progress: observe)
+    var region   = expect snapshot.mapAll()
+    Swag.require(transfers.count >= 3 and transfers[0] == 0 and transfers.back() == total)
+    for index in 1 until transfers.count
+    {
+        Swag.require(transfers[index] > transfers[index - 1])
+    }
+
+    Swag.require(Slice.equals(region.bytes(), source.toSlice()))
+
+    var cancelledAt: u64
+    let cancel = func|ref cancelledAt|(completed: u64, _: u64)->bool
+    {
+        cancelledAt = completed
+        return completed == 0
+    }
+
+    var failure: Swag.Error
+    discard catch File.MappedFile.openSnapshot(fileName, progress: cancel) into failure
+    Swag.require(failure.value() is File.SnapshotCopyCancelledError)
+    Swag.require(cancelledAt > 0 and cancelledAt < total)
+    let original = expect File.readAllBytes(fileName)
+    Swag.require(Slice.equals(original.toSlice(), source.toSlice()))
+}
+
 #test
 {
     let fileName = CoreTests.makeFilesystemTestPath("core_mapped_file_shared.tmp")

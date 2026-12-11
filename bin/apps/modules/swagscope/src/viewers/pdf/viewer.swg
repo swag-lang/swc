@@ -236,11 +236,63 @@ private func loadThumbnailBatch(fileName: string, first, end: u64)->ThumbnailBat
     return result
 }
 
-private func loadViewerContent(fileName: string)->ViewerContent fail
+struct PdfLoadingProgress
+{
+    // One atomic publication keeps the phase and percentage from the same observation.
+    snapshot: u64
+}
+
+private impl PdfLoadingProgress
+{
+    mtd publish(phase: Viewer.LoadingPhase, percent = -1_s32)
+    {
+        Atomic.set(ref .snapshot, Math.make64(cast(u32, phase), cast #bit(u32, percent)))
+    }
+
+    mtd read()->Viewer.LoadingProgress
+    {
+        let current = Atomic.get(ref .snapshot)
+        var phase = Viewer.LoadingPhase.Opening
+        switch cast(u32, current >> 32)
+        {
+        case cast(u32, Viewer.LoadingPhase.CopyingDocument):  phase = .CopyingDocument
+        case cast(u32, Viewer.LoadingPhase.IndexingDocument): phase = .IndexingDocument
+        case cast(u32, Viewer.LoadingPhase.ReadingFirstPage): phase = .ReadingFirstPage
+        }
+
+        return {phase, percent: cast #bit(s32, cast(u32, current))}
+    }
+}
+
+private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)->ViewerContent fail
 {
     var result: #returntype
-    let identity  = viewerFileIdentity(fileName)
-    result.reader = #move try Pdf.Reader.open(fileName)
+    let identity = viewerFileIdentity(fileName)
+    let copyProgress = func|progress|(completed, total: u64)->bool
+    {
+        if Swag.isCancelled()
+        {
+            return false
+        }
+
+        if total and completed == total
+        {
+            progress.publish(.IndexingDocument)
+        }
+        else
+        {
+            let percent = total ? cast(s32, cast(f64, completed) / cast(f64, total) * 100) : -1
+            progress.publish(.CopyingDocument, percent)
+        }
+
+        return true
+    }
+
+    result.reader = #move try Pdf.Reader.open(fileName, snapshotProgress: copyProgress)
+    if Swag.isCancelled()
+    {
+        return result
+    }
     if identity == viewerFileIdentity(fileName)
     {
         result.fileIdentity = identity
@@ -253,6 +305,12 @@ private func loadViewerContent(fileName: string)->ViewerContent fail
         fail Errors.InvalidFormatError{texts().err_NoPage}
     }
 
+    if Swag.isCancelled()
+    {
+        return result
+    }
+
+    progress.publish(.ReadingFirstPage)
     result.page = #move try result.reader.loadPage(0)
 
     let metadata = result.reader.metadata()
@@ -323,6 +381,7 @@ struct Panel
     facts:            DocumentFacts
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
+    loadingProgress:  PdfLoadingProgress
     failureReason:    String
     outline:          maybe *DocumentOutline
     bookmarks:        Array!{Pdf.OutlineEntry}
@@ -1134,7 +1193,10 @@ private impl Panel
 
         result.applyLayout()
         result.refreshZoom()
-        result.load.start(fileName, ref loadViewerContent, result)
+        result.loadingProgress.publish(.Opening)
+        result.load.fileName = fileName
+        result.load.start(func|view = result|()->ViewerContent fail =>
+                          try loadViewerContent(view.load.fileName, ref view.loadingProgress), result)
         return result
     }
 
@@ -1310,5 +1372,7 @@ func createViewer(host: Viewer.Host)
     host.setLensSource(func|view|(entries) { view.describeLens(entries) })
     host.setInformation(func|view|(sheet) { view.describeInformation(sheet) })
 
-    host.setLifecycle(Viewer.loadLifecycle(view))
+    var lifecycle = Viewer.loadLifecycle(view)
+    lifecycle.readLoadingProgress = func|view|()->Viewer.LoadingProgress => view.loadingProgress.read()
+    host.setLifecycle(lifecycle)
 }

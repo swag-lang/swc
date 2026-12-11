@@ -276,6 +276,11 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   alpha and sequences remain unavailable. On two matched-fidelity photos, compact Swag output
   was about 2.3–2.5 times the size of libaom output.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
+- Evidence: Scope Linux Release rejects Save In's published 3200 × 2133 YUV 4:4:4 product
+  photo with `AVIF palette decoding requires 64-pixel superblocks`. FFmpeg 7.1.5 decodes
+  the same bytes to the complete photograph. Include the 128-pixel superblock path in
+  the still-keyframe coverage.
+  [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
 - Next: reconstruct bounded AV1 still keyframes using transform coefficients, inverse transforms
   and reconstruction filters. Start with libaom-produced 8-bit Main-profile fixtures and
   compare them against dav1d before extending color and alpha coverage.

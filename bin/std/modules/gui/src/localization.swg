@@ -187,7 +187,12 @@ struct Strings
         edit_Cut:       string = "Cut"            // Move the selection to the clipboard.
         edit_Copy:      string = "Copy"           // Copy the selection to the clipboard.
         edit_Paste:     string = "Paste"          // Insert the clipboard at the caret.
-        edit_SelectAll: string = "Select All"     // Extend the selection to the whole content.
+        edit_SelectAll:          string = "Select All"                        // Extend the selection to the whole content.
+        edit_SelectLoadedText:   string = "Select Loaded Text"                // Select the loaded span of a streamed document.
+        edit_CopyLoadedText:     string = "Copy Loaded Text"                  // Copy only the loaded span of a streamed document.
+        edit_SelectedLoadedText: string = "Only the loaded text is selected."  // Notice when Select All could select only a loaded span.
+        edit_CopyingLoadedText:  string = "Copying only the loaded text."      // Notice before a partial selection reaches the clipboard.
+        edit_LoadedByteRange:    string = "Bytes %–%"                         // First and last bytes of a loaded span, both included.
 
         prop_Copy:             string = "Copy"                              // Copy the value of a property.
         prop_Paste:            string = "Paste"                             // Paste into a property.

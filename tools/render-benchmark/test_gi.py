@@ -251,6 +251,11 @@ class RadianceTest(unittest.TestCase):
         images = [np.rint(benchimage.linear_to_srgb(radiance * 2 ** stop) * 255) / 255 for stop in stops]
         merged = benchimage.merge_brackets(images, stops)
         self.assertLess(float(np.max(np.abs(merged / radiance - 1))), 0.03)
+        # A bracket whose scene color overflowed reads black, not clipped: the darker brackets win, with the
+        # precision of the next bracket.
+        images[-1][:4] = 0
+        merged = benchimage.merge_brackets(images, stops)
+        self.assertLess(float(np.max(np.abs(merged / radiance - 1))), 0.1)
 
     def test_relative_scores(self):
         reference = np.full((4, 4, 3), 2.0)

@@ -359,14 +359,21 @@ def merge_brackets(images, stops):
     """Rebuilds linear radiance from display images rendered without a tone curve at exposures `2 ** stops`.
 
     Each channel of each pixel takes the brightest bracket that does not clip it, decoded from sRGB and divided by
-    its exposure; where every bracket clips, the darkest one gives a lower bound.
+    its exposure, provided it agrees with the darker brackets: a brighter bracket can overflow the renderer's
+    half-float scene color, which shows as a black or wrong value rather than as a clipped one. Where every bracket
+    clips, the darkest one gives a lower bound.
     """
     order = np.argsort(stops)
     result = srgb_to_linear(images[order[0]][:, :, :3]) / 2.0 ** stops[order[0]]
+    darker = stops[order[0]]
     for index in order[1:]:
         encoded = images[index][:, :, :3]
-        usable = encoded <= BRACKET_CEILING
-        result = np.where(usable, srgb_to_linear(encoded) / 2.0 ** stops[index], result)
+        value = srgb_to_linear(encoded) / 2.0 ** stops[index]
+        # One 8-bit step of the darkest encoding, at the exposure of the darker bracket.
+        step = 1 / (255 * 12.92) / 2.0 ** darker
+        agrees = np.abs(value - result) <= 0.25 * result + 2 * step
+        result = np.where((encoded <= BRACKET_CEILING) & agrees, value, result)
+        darker = stops[index]
     return result
 
 

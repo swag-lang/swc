@@ -244,7 +244,7 @@ python3 tools/render-benchmark/run.py gi-run --corpus "$bench/corpus" --cache "$
 and are part of the cache key. `compare` reads GI results too, with `--relative` (0.02) bounding
 the rise of the relative errors and of the response error.
 
-On four shared cores, 640x360 at 256 samples per pixel takes about five minutes per view for the
+On four shared cores, 640x360 at 256 samples per pixel takes three to nine minutes per view for the
 full and direct images; the pinned 1280x720 at 1024 samples takes sixteen times as long, about an
 hour and a half per view, fifteen views for Sponza. Prism on lavapipe takes about ten seconds per
 view, most of it importing the scene and rendering the brackets.

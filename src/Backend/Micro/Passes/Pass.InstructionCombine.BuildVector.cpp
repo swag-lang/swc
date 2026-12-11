@@ -735,6 +735,79 @@ namespace InstructionCombine
         return true;
     }
 
+    // A computed wide vector sometimes has to spill only to support an indexed
+    // scalar load. Keep the memory form when the index or address can leave
+    // this frame object, or when another instruction can read the stored bytes.
+    bool tryExtractIndexedVectorLane(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
+    {
+        if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa || !ctx.passContext)
+            return false;
+
+        const MicroInstrOperand* loadOps = loadInst.ops(*ctx.operands);
+        if (!loadOps || loadOps[3].opBits != MicroOpBits::B32 || loadOps[4].opBits != MicroOpBits::B64 ||
+            loadOps[5].valueU64 != 4 || !loadOps[0].reg.isVirtualInt() || !loadOps[2].reg.isVirtualInt())
+            return false;
+
+        const MicroReg base = loadOps[1].reg;
+        if (!base.isVirtualInt() || base != ctx.passContext->debugStackBaseVirtualReg)
+            return false;
+
+        const MicroInstrRef storeRef = ctx.storage->findPreviousInstructionRef(loadRef);
+        const MicroInstr*   store    = ctx.storage->ptr(storeRef);
+        if (!store || store->op != MicroInstrOpcode::StoreVecMemReg || ctx.isClaimed(storeRef) || ctx.isRelocated(storeRef))
+            return false;
+
+        const uint64_t            slotOffset = loadOps[6].valueU64;
+        const MicroInstrOperand* storeOps    = store->ops(*ctx.operands);
+        if (!storeOps || storeOps[0].reg != base || storeOps[2].opBits != MicroOpBits::B256 ||
+            storeOps[3].valueU64 != slotOffset || !storeOps[1].reg.isVirtualFloat())
+            return false;
+
+        const uint32_t vectorBytes = getNumBytes(MicroOpBits::B256);
+        const uint32_t laneBytes   = getNumBytes(MicroOpBits::B32);
+        const MicroReg index       = loadOps[2].reg;
+        const uint32_t indexValue  = ctx.ssa->reachingValueId(index, loadRef);
+        if (indexValue == MicroSsaState::K_INVALID_VALUE || valueUpperBoundOf(ctx, indexValue) >= vectorBytes / laneBytes)
+            return false;
+
+        const auto frameObjects = MicroPassHelpers::frameObjects(*ctx.passContext);
+        const auto object       = std::ranges::lower_bound(frameObjects, slotOffset, {}, &MicroFrameObject::offset);
+        if (object == frameObjects.end() || object->offset != slotOffset || object->size != vectorBytes)
+            return false;
+
+        if (slotHasOtherReaders(ctx, base, slotOffset, vectorBytes, loadRef, {storeRef}))
+            return false;
+
+        ctx.ensureVirtualIndices();
+        if (ctx.nextVirtualFloatRegIndex > MicroReg::K_MAX_INDEX - 2 || !ctx.claimAll({storeRef, loadRef}))
+            return false;
+
+        const MicroReg control  = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+        const MicroReg shuffled = MicroReg::virtualFloatReg(ctx.nextVirtualFloatRegIndex++);
+
+        MicroInstrOperand indexMove[3];
+        indexMove[0].reg    = control;
+        indexMove[1].reg    = index;
+        indexMove[2].opBits = MicroOpBits::B32;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::LoadRegReg, indexMove);
+
+        MicroInstrOperand permute[5];
+        permute[0].reg     = shuffled;
+        permute[1].reg     = control;
+        permute[2].reg     = storeOps[1].reg;
+        permute[3].opBits  = MicroOpBits::B256;
+        permute[4].microOp = MicroOp::VecPermD32;
+        ctx.emitInsertBefore(loadRef, MicroInstrOpcode::OpBinaryRegRegReg, permute);
+
+        MicroInstrOperand laneMove[3];
+        laneMove[0].reg    = loadOps[0].reg;
+        laneMove[1].reg    = shuffled;
+        laneMove[2].opBits = MicroOpBits::B32;
+        ctx.emitRewrite(loadRef, MicroInstrOpcode::LoadRegReg, laneMove);
+        ctx.emitErase(storeRef);
+        return true;
+    }
+
     bool tryBuildVectorFromStores(Context& ctx, const MicroInstrRef loadRef, const MicroInstr& loadInst)
     {
         if (ctx.isClaimed(loadRef) || ctx.isRelocated(loadRef) || !ctx.ssa)

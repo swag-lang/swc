@@ -187,12 +187,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.023 — Lower dynamic SIMD lanes and prove two-qword vector construction
 
-- Evidence: reads and writes with dynamic lane indices spill through the frame. A trial that
-  combined two qword stores changed H.264 output because the same stores can build scalar aggregates
-  or slices.
-- Next: isolate the two-qword failure and prove alias and lifetime conditions. Compare a computed
-  byte shuffle with the dynamic read spill, then find a profitable dynamic update form.
-  Preserve separate rounding for explicit `Swag.mulAdd`.
+- Evidence: a bounded computed dword read from a 256-bit value now selects directly from the
+  vector. The isolated read went from eight to seven instructions and removed its frame
+  accesses. Reads from caller-owned storage keep their memory form.
+- Evidence: a trial that combined two qword stores changed H.264 output. The same stores can
+  build scalar aggregates or slices.
+- Next: isolate the two-qword failure and prove alias and lifetime conditions. Compare dynamic
+  updates with the spill path and look for measured consumers of other read widths. Preserve
+  separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.

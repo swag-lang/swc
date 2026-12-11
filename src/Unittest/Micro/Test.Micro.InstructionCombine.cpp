@@ -7094,6 +7094,80 @@ SWC_TEST_BEGIN(InstCombine_VectorLiteralClearedThroughAddressBuildsInRegisters)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(InstCombine_ExtractsOnlyPrivateBoundedWideLanes)
+{
+    const CallConv& conv     = CallConv::get(CallConvKind::Swag);
+    const MicroReg  stack    = conv.stackPointer;
+    const MicroReg  result   = conv.intReturn;
+    const MicroReg  argument = conv.intArgRegs[0];
+
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg lane   = MicroReg::virtualIntReg(3);
+    constexpr MicroReg other  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg vector = MicroReg::virtualFloatReg(1);
+
+    enum class Scenario
+    {
+        Private,
+        UnprovenLane,
+        PartialObject,
+        OverlappingRead,
+        EscapingAddress,
+    };
+    for (const Scenario scenario : {Scenario::Private, Scenario::UnprovenLane, Scenario::PartialObject, Scenario::OverlappingRead, Scenario::EscapingAddress})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, stack, MicroOpBits::B64);
+        builder.emitLoadRegReg(index, argument, MicroOpBits::B32);
+        const uint32_t mask = scenario == Scenario::UnprovenLane ? 15 : 7;
+        builder.emitOpBinaryRegImm(index, ApInt(mask, 32), MicroOp::And, MicroOpBits::B32);
+        builder.emitLoadRegReg(vector, conv.floatArgRegs[0], MicroOpBits::B256);
+        builder.emitStoreVecMemReg(frame, 0, vector, MicroOpBits::B256);
+        builder.emitLoadAmcRegMem(lane, MicroOpBits::B32, frame, index, 4, 0, MicroOpBits::B64);
+        builder.emitLoadRegReg(result, lane, MicroOpBits::B32);
+        if (scenario == Scenario::OverlappingRead)
+        {
+            builder.emitLoadRegMem(other, frame, 12, MicroOpBits::B32);
+            builder.emitOpBinaryRegReg(result, other, MicroOp::Add, MicroOpBits::B32);
+        }
+        if (scenario == Scenario::EscapingAddress)
+        {
+            builder.emitLoadAddressRegMem(other, frame, 8, MicroOpBits::B64);
+            builder.emitLoadMemReg(conv.intArgRegs[1], 0, other, MicroOpBits::B64);
+        }
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        const uint64_t objectBytes       = scenario == Scenario::PartialObject ? 64 : 32;
+        context.frameObjects.push_back({.offset = 0, .size = objectBytes});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        bool keepsStore   = false;
+        bool keepsLoad    = false;
+        bool permutesLane = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            keepsStore |= inst.op == MicroInstrOpcode::StoreVecMemReg;
+            keepsLoad |= inst.op == MicroInstrOpcode::LoadAmcRegMem;
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg)
+                permutesLane |= inst.ops(builder.operands())[4].microOp == MicroOp::VecPermD32;
+        }
+        const bool optimized = scenario == Scenario::Private;
+        if (permutesLane != optimized || keepsStore == optimized || keepsLoad == optimized)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A lane written into a vector that was stored whole is an insertion into that vector: no
 // narrow store, and no wide load stalled behind it. The vector register has to hold the same
 // value where the load stood, including a full-width qword lane.

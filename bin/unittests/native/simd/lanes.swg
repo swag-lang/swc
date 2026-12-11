@@ -180,3 +180,44 @@ func writeDynamicLane(v: #simd [4] u32, lane: u64, value: u32)->#simd [4] u32
     Swag.require(cast([4] u32, writeDynamicLane(source, 3, 9)) == [1, 2, 3, 9])
     Swag.require(cast([4] u32, source) == [1, 2, 3, 4])
 }
+
+alias WideLanes = #simd [8] s32
+
+#[Swag.NoInline]
+func extractComputedWideLane(left, right: WideLanes, index: u32)->s32
+{
+    return (left + right)[index & 7]
+}
+
+#[Swag.NoInline]
+func extractBackedWideLane(vector: WideLanes, index: u32)->s32
+{
+    return vector[index & 7]
+}
+
+#[Swag.NoInline]
+func readBorrowedWideLane(lane: *const s32)->s32
+{
+    return deref lane
+}
+
+#[Swag.NoInline]
+func extractBorrowedWideLane(left, right: WideLanes, index: u32)->s32
+{
+    return readBorrowedWideLane(ref (left + right)[index & 7])
+}
+
+#test
+{
+    var left:  WideLanes = [1, 2, 3, 4, 5, 6, 7, 8]
+    var right: WideLanes = [1, 4, 9, 16, 25, 36, 49, 64]
+
+    const Expected = [2, 6, 12, 20, 30, 42, 56, 72]
+    for value, lane in Expected
+    {
+        let index = cast(u32, lane)
+        Swag.require(extractComputedWideLane(left, right, index) == value)
+        Swag.require(extractBackedWideLane(left, index) == cast(s32, index + 1))
+        Swag.require(extractBorrowedWideLane(left, right, index) == value)
+    }
+}

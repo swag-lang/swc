@@ -76,6 +76,7 @@ namespace
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFactorReloadedProduct);
         r.add(MicroInstrOpcode::OpBinaryRegMem, tryFuseInPlaceUpdate);
         r.add(MicroInstrOpcode::LoadRegMem, tryMemoryFoldTriple);
+        r.add(MicroInstrOpcode::LoadAmcRegMem, tryExtractIndexedVectorLane);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryMemoryFoldAmcTriple);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryReuseAmcLoadForClearLowestBit);
         r.add(MicroInstrOpcode::LoadAmcRegMem, tryFoldAmcLoadIntoRegOp);

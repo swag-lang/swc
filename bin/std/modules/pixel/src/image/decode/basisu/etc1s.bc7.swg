@@ -182,7 +182,7 @@ impl Etc1sCodebook
 
     // Returns the fit of `selector`, computing it on first use.
     #[Swag.Inline]
-    private mtd selectorFit(fits: *Array!{Bc7SelectorFit}, selector: u16)->*const Bc7SelectorFit
+    mtd selectorFit(fits: *Array!{Bc7SelectorFit}, selector: u16)->*const Bc7SelectorFit
     {
         let fit = ref (deref fits)[selector]
         if not fit.ready

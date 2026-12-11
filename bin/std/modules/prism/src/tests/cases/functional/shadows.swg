@@ -59,7 +59,7 @@ func halfWidth(maps: *const ShadowMaps, index: u64)->f32
 func originTexel(grid: *const LightGrid, index: u32)->Vector2
 {
     let words = grid.shadowViews[index].words
-    func at(words: [24] u32, index: u32)->f32 => cast #bit (f32, words[index])
+    func at(words: [28] u32, index: u32)->f32 => cast #bit (f32, words[index])
     return {at(words, 12) / at(words, 15) * 4096, at(words, 13) / at(words, 15) * 4096}
 }
 
@@ -270,4 +270,74 @@ func originTexel(grid: *const LightGrid, index: u32)->Vector2
     }
 
     Swag.require(lit)
+}
+
+// The depth of a shadow view turns back into the distance from the light that the soft shadow
+// filter measures, through both kinds of projection.
+#test
+{
+    let perspective = Matrix4x4.createPerspective(Math.ConstF32.Pi / 2, 1, 0.05, 12)
+    let toPerspective = ShadowMaps.depthToDistance(perspective, true)
+    let orthographic = Matrix4x4.createOrthographic(-5, 5, -5, 5, -3, 40)
+    let toOrthographic = ShadowMaps.depthToDistance(orthographic, false)
+    let distances: [5] f32 = [0.05, 0.3, 2, 7.5, 12]
+    for distance in distances
+    {
+        let clip = perspective.transformVector({0.01, -0.02, -distance, 1})
+        let depth = (clip.z / clip.w + 1) * 0.5
+        Swag.require(Math.abs(1 / (toPerspective.x * depth + toPerspective.y) - distance) < distance * 1e-3)
+
+        let flat = orthographic.transformVector({1, 2, -distance, 1})
+        let flatDepth = (flat.z / flat.w + 1) * 0.5
+        Swag.require(Math.abs(toOrthographic.x * flatDepth + toOrthographic.y - distance) < 1e-4)
+    }
+}
+
+// The penumbra grows with the gap between caster and receiver and with the size of the light,
+// and vanishes where they touch or the receiver is nearer than the caster.
+#test
+{
+    // A light of radius 10 cm, a caster at 2 m and a receiver at 4 m: the penumbra has a radius
+    // of 10 cm at the receiver, 2.5 cm at distance one, five texels of 5 mm.
+    Swag.require(Math.abs(ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true) - 5) < 1e-4)
+    Swag.require(ShadowMaps.penumbraTexels(2, 2, 0.1, 0.005, true) == 0)
+    Swag.require(ShadowMaps.penumbraTexels(1, 2, 0.1, 0.005, true) == 0)
+    Swag.require(ShadowMaps.penumbraTexels(4, 1, 0.1, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
+    Swag.require(ShadowMaps.penumbraTexels(4, 2, 0.2, 0.005, true) > ShadowMaps.penumbraTexels(4, 2, 0.1, 0.005, true))
+
+    // The sun, half a degree wide, behind a caster 3 m above the ground, in texels of 2 cm.
+    let tangent = Math.tan(Math.toRadians(cast(f32, 0.25)))
+    Swag.require(Math.abs(ShadowMaps.penumbraTexels(13, 10, tangent, 0.02, false) - 3 * tangent / 0.02) < 1e-5)
+}
+
+// Every local light with a size but a spot takes six views, as a point light does, and the
+// header carries the widest soft filter, or zero when soft shadows are off.
+#test
+{
+    var world: RenderWorld
+    let place = Matrix4x4.createTranslation({0, 1, 2})
+    discard world.addLight(Light{kind: .Point, intensity: 50, range: 4, radius: 0.2}, place)
+    discard world.addLight(Light{kind: .Tube, intensity: 50, range: 4, radius: 0.05, length: 1}, place)
+    discard world.addLight(Light{kind: .Rect, intensity: 50, range: 4}, place)
+    discard world.addLight(Light{kind: .Disk, intensity: 50, range: 4, radius: 0.5, twoSided: true}, place)
+    discard world.addLight(Light{kind: .Spot, intensity: 50, range: 4, radius: 0.1}, place)
+
+    var grid: LightGrid
+    grid.build(ref world, gridView())
+    var maps: ShadowMaps
+    maps.atlasSize = 4096
+    var settings: ShadowSettings
+    settings.localViews = 40
+    maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
+    Swag.require(maps.viewCount == 4 * 6 + 1)
+    for light, index in grid.gpuLights
+    {
+        Swag.require(light.words[14] == (index == 4 ? 1 : 6))
+    }
+
+    Swag.require(grid.header.shadowAtlas.w == settings.maxPenumbra)
+
+    settings.softShadows = false
+    maps.plan(ref grid, settings, Bounds{min: {-30, -1, -30}, max: {30, 8, 30}})
+    Swag.require(grid.header.shadowAtlas.w == 0)
 }

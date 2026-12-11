@@ -1,0 +1,205 @@
+#global if #command == Swag.CompilerCommand.Test
+#global private
+
+using Core, Core.Math
+
+// The GGX lobe times the cosine, f(v, l) n.l, around the normal +Z, as brdf.glsl evaluates it.
+func ggxCosine(v, l: Vector3, alpha: f32)->f32
+{
+    let nl = l.z
+    let nv = v.z
+    if nl <= 0 or nv <= 0
+    {
+        return 0
+    }
+
+    let h  = (l + v).normalized()
+    let a2 = alpha * alpha
+    let f  = h.z * h.z * (a2 - 1) + 1
+    let d  = a2 / (Math.ConstF32.Pi * f * f)
+    let gv = nl * Math.sqrt(nv * nv * (1 - a2) + a2)
+    let gl = nv * Math.sqrt(nl * nl * (1 - a2) + a2)
+    return d * 0.5 / (gv + gl) * nl
+}
+
+// Returns the directional albedo of the GGX lobe seen from `v`: the integral of ggxCosine over
+// the hemisphere, by stratified samples of the half vector drawn from the distribution.
+func ggxAlbedo(v: Vector3, alpha: f32)->f32
+{
+    const Samples = 128
+    var total: f64
+    for i in Samples
+    {
+        for j in Samples
+        {
+            let u1  = (cast(f32, i) + 0.5) / Samples
+            let u2  = (cast(f32, j) + 0.5) / Samples
+            let phi = 2 * Math.ConstF32.Pi * u1
+            let c2  = (1 - u2) / (1 + (alpha * alpha - 1) * u2)
+            let c   = Math.sqrt(c2)
+            let s   = Math.sqrt(Math.max(1 - c2, 0))
+            let h   = Vector3{s * Math.cos(phi), s * Math.sin(phi), c}
+            let vh  = v.dot(h)
+            let l   = h * (2 * vh) - v
+            let a2  = alpha * alpha
+            let f   = c2 * (a2 - 1) + 1
+            let pdf = a2 / (Math.ConstF32.Pi * f * f) * c / (4 * Math.abs(vh))
+            if pdf > 0
+            {
+                total += ggxCosine(v, l, alpha) / pdf
+            }
+        }
+    }
+
+    return cast(f32, total / (Samples * Samples))
+}
+
+// Returns the integral of ggxCosine seen from `v` over the rectangle of center `center` and half
+// extents `extent` in the plane of constant Z, by the area measure.
+func ggxOverRect(v: Vector3, alpha: f32, center: Vector3, extent: Vector2)->f32
+{
+    const Samples = 256
+    var total: f64
+    for i in Samples
+    {
+        for j in Samples
+        {
+            let x = ((cast(f32, i) + 0.5) / Samples * 2 - 1) * extent.x
+            let y = ((cast(f32, j) + 0.5) / Samples * 2 - 1) * extent.y
+            let p = center + Vector3{x, y, 0}
+            let d = p.length()
+            let l = p / d
+            total += ggxCosine(v, l, alpha) * Math.abs(l.z) / (d * d)
+        }
+    }
+
+    return cast(f32, total * 4 * extent.x * extent.y / (Samples * Samples))
+}
+
+// The table fits the GGX lobe: integrated over a rectangle through the table, the normalized lobe
+// times its albedo matches a brute-force integration of the lobe within ten percent, from smooth
+// to rough and from normal to grazing views.
+#test
+{
+    struct Case
+    {
+        cosTheta:  f32
+        roughness: f32
+        center:    Vector3
+        extent:    Vector2
+    }
+
+    let cases: [5] Case = [{0.9, 0.5, {0, 0, 2}, {1, 1}},
+                           {0.7, 0.3, {-1, 0, 1.5}, {0.5, 0.8}},
+                           {0.5, 0.8, {0.5, 1, 1}, {0.6, 0.6}},
+                           {0.95, 0.15, {-0.4, 0, 1.2}, {0.3, 0.3}},
+                           {0.3, 0.6, {-2, 0.5, 1}, {1, 0.4}}]
+
+    for c in cases
+    {
+        let alpha = c.roughness * c.roughness
+        let v     = Vector3{Math.sqrt(1 - c.cosTheta * c.cosTheta), 0, c.cosTheta}
+        let x     = Vector3{c.extent.x, 0, 0}
+        let y     = Vector3{0, c.extent.y, 0}
+        let corners: [4] Vector3 = [c.center - x - y, c.center + x - y, c.center + x + y, c.center - x + y]
+
+        // The rectangle faces the point at the origin, below it.
+        let share     = LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, -1}, false, c.roughness)
+        let ltc       = share * ggxAlbedo(v, alpha)
+        let reference = ggxOverRect(v, alpha, c.center, c.extent)
+        Swag.require(Math.abs(ltc - reference) < 0.1 * reference, "the LTC table strays from the GGX lobe")
+    }
+}
+
+// A one-sided rectangle lights only the side it faces; a two-sided one lights both.
+#test
+{
+    let corners: [4] Vector3 = [{-1, -1, 2}, {1, -1, 2}, {1, 1, 2}, {-1, 1, 2}]
+    let v = Vector3{0.3, 0, Math.sqrt(cast(f32, 0.91))}
+    Swag.require(LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, 1}, false, 0.5) == 0)
+    Swag.require(LtcTable.rectFormFactor({0, 0, 1}, v, {}, corners, {0, 0, 1}, true, 0.5) > 0)
+}
+
+// At the identity, the vector form factor of a polygon and of an ellipse is the clamped cosine
+// integrated over them, which a brute-force integration over their area gives.
+#test
+{
+    // Integrates the cosine over the parallelogram or ellipse of center `c` and half axes `a`, `b`.
+    func cosineOver(c, a, b: Vector3, ellipse: bool)->f32
+    {
+        const Samples = 400
+        let normal = a.cross(b)
+        let area   = normal.length() * (ellipse ? Math.ConstF32.Pi : 4)
+        var total: f64
+        var count  = 0
+        for i in Samples
+        {
+            for j in Samples
+            {
+                let s = (cast(f32, i) + 0.5) / Samples * 2 - 1
+                let t = (cast(f32, j) + 0.5) / Samples * 2 - 1
+                if ellipse and s * s + t * t > 1
+                {
+                    continue
+                }
+
+                let p = c + a * s + b * t
+                let d = p.length()
+                total += Math.max(p.z / d, 0) * Math.abs(p.dot(normal) / (d * normal.length())) / (d * d)
+                count += 1
+            }
+        }
+
+        return cast(f32, total * area / count / Math.ConstF32.Pi)
+    }
+
+    let c = Vector3{0.4, -0.3, 1.5}
+    let a = Vector3{0.8, 0.2, 0.1}
+    let b = Vector3{-0.1, 0.5, 0.3}
+    let corners: [4] Vector3 = [c - a - b, c + a - b, c + a + b, c - a + b]
+    let polygon = LtcTable.polygonFormFactor(corners[0 until 4])
+    let ellipse = LtcTable.ellipseFormFactor(c, a, b)
+    Swag.require(Math.abs(Math.abs(polygon.z) - cosineOver(c, a, b, false)) < 2e-3)
+    Swag.require(Math.abs(ellipse.z - cosineOver(c, a, b, true)) < 2e-3)
+
+    // A disk straight above, of radius one at height one, subtends a cone of half angle 45
+    // degrees: a form factor of one half.
+    let disk = LtcTable.ellipseFormFactor({0, 0, 1}, {1, 0, 0}, {0, 1, 0})
+    Swag.require(Math.abs(disk.z - 0.5) < 1e-4 and Math.abs(disk.x) < 1e-4)
+}
+
+// The form factor of a spherical cap clipped by the horizon is its unclipped form factor above
+// it, zero below it, and matches an integration of the clamped cosine over the cap in between.
+#test
+{
+    func capIntegral(sin2Sigma, cosOmega: f32)->f32
+    {
+        const Samples = 600
+        let cosSigma = Math.sqrt(1 - sin2Sigma)
+        let sinOmega = Math.sqrt(1 - cosOmega * cosOmega)
+        var total: f64
+        for i in Samples
+        {
+            for j in Samples
+            {
+                // Uniform directions in the cap around +Z, then turned by omega around Y.
+                let z   = 1 - (cast(f32, i) + 0.5) / Samples * (1 - cosSigma)
+                let r   = Math.sqrt(1 - z * z)
+                let phi = 2 * Math.ConstF32.Pi * (cast(f32, j) + 0.5) / Samples
+                let x   = r * Math.cos(phi)
+                total += Math.max(-sinOmega * x + cosOmega * z, 0)
+            }
+        }
+
+        let solid = 2 * Math.ConstF32.Pi * (1 - cosSigma)
+        return cast(f32, total / (Samples * Samples) * solid / Math.ConstF32.Pi)
+    }
+
+    Swag.require(Math.abs(LtcTable.sphereFormFactor(0.1, 0.9) - 0.09) < 1e-6)
+    Swag.require(LtcTable.sphereFormFactor(0.1, -0.9) == 0)
+    let pairs: [4] Vector2 = [{0.1, 0.1}, {0.3, -0.2}, {0.5, 0}, {0.8, 0.3}]
+    for pair in pairs
+    {
+        Swag.require(Math.abs(LtcTable.sphereFormFactor(pair.x, pair.y) - capIntegral(pair.x, pair.y)) < 2e-3)
+    }
+}

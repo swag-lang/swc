@@ -16,6 +16,7 @@ layout(std140) uniform Material
     vec4 baseColor;
     vec4 emissive;
     vec4 surface;     // Metallic, roughness, normal scale, occlusion strength.
+    vec4 texCoords[10]; // Two rows per texture unit: the transform, its offset and the set.
 };
 
 layout(std140) uniform Draw
@@ -35,18 +36,28 @@ in vec3 worldPosition;
 in vec3 worldNormal;
 in vec4 worldTangent;
 in vec2 texCoord;
+in vec2 texCoord1;
 
 out vec4 fragment;
+
+// The coordinates where texture unit `unit` is read: its set, then its texture transform.
+vec2 uvFor(int unit)
+{
+    vec4 u  = texCoords[unit * 2];
+    vec4 v  = texCoords[unit * 2 + 1];
+    vec2 uv = u.w > 0.5 ? texCoord1 : texCoord;
+    return vec2(dot(u.xy, uv) + u.z, dot(v.xy, uv) + v.z);
+}
 
 const float Pi = 3.14159265;
 
 void main()
 {
-    vec4  albedo    = baseColor * texture(baseColorMap, texCoord);
-    vec4  material  = texture(metallicRoughnessMap, texCoord);
+    vec4  albedo    = baseColor * texture(baseColorMap, uvFor(0));
+    vec4  material  = texture(metallicRoughnessMap, uvFor(1));
     float metallic  = clamp(surface.x * material.b, 0.0, 1.0);
     float roughness = clamp(surface.y * material.g, 0.04, 1.0);
-    float occlusion = mix(1.0, texture(occlusionMap, texCoord).r, clamp(surface.w, 0.0, 1.0));
+    float occlusion = mix(1.0, texture(occlusionMap, uvFor(3)).r, clamp(surface.w, 0.0, 1.0));
 
     // The normal map tilts the normal in the tangent frame. Without texture coordinates the
     // tangent is zero and the interpolated normal stays.
@@ -56,7 +67,7 @@ void main()
     {
         t = normalize(t);
         vec3 b      = cross(n, t) * (worldTangent.w < 0.0 ? -1.0 : 1.0);
-        vec3 tilted = texture(normalMap, texCoord).rgb * 2.0 - 1.0;
+        vec3 tilted = texture(normalMap, uvFor(2)).rgb * 2.0 - 1.0;
         n = normalize(mat3(t, b, n) * vec3(tilted.xy * surface.z, tilted.z));
     }
 
@@ -88,7 +99,7 @@ void main()
     // A sky and ground gradient stands in for image-based lighting.
     vec3 ambient = mix(groundColor.rgb, skyColor.rgb, n.y * 0.5 + 0.5);
     color += ambient * ((1.0 - metallic) * albedo.rgb + f0) * occlusion;
-    color += emissive.rgb * texture(emissiveMap, texCoord).rgb;
+    color += emissive.rgb * texture(emissiveMap, uvFor(4)).rgb;
 
     // The target holds linear, pre-exposed radiance; alpha marks the covered samples, which the
     // output pass composites over the background.

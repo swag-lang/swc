@@ -16,6 +16,7 @@ private struct GpuMaterial
 {
     uniforms:    MaterialUniforms
     textures:    [ForwardPass.MaterialUnitCount] TextureHandle
+    samplers:    [ForwardPass.MaterialUnitCount] SamplerHandle
     doubleSided: bool
 }
 
@@ -32,7 +33,9 @@ private struct GpuMaterial
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background
 // into the target. Shading follows the glTF metallic-roughness model with one directional light
 // that follows the camera and a sky and ground ambient term. Every material texture is applied:
-// base color, metallic-roughness, tangent-space normal, ambient occlusion and emissive.
+// base color, metallic-roughness, tangent-space normal, ambient occlusion and emissive, each
+// through its glTF sampler, from the first or second texture coordinate set, and through its
+// `KHR_texture_transform`.
 #[Swag.NoCopy]
 struct Renderer
 {
@@ -43,6 +46,8 @@ struct Renderer
     toneMapPipeline:  PipelineHandle
     whiteTexture:     TextureHandle             // Stands for a missing color, metallic-roughness or occlusion texture.
     flatTexture:      TextureHandle             // Stands for a missing normal texture.
+    defaultSampler:   SamplerHandle             // Reads a texture that names no sampler.
+    samplers:         Array!{SamplerHandle}     // Device sampler of each scene sampler.
     primitives:       Array!{GpuPrimitive}      // Every primitive, mesh by mesh.
     meshFirst:        Array!{u32}               // First primitive of each mesh in `primitives`, then their count.
     materials:        Array!{GpuMaterial}       // Each scene material, then the default material.
@@ -81,11 +86,12 @@ impl Renderer
     {
         var result = Renderer{device: device}
 
-        let attributes: [4] VertexAttribute = [
+        let attributes: [5] VertexAttribute = [
             {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
             {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
             {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
-            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
+            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))},
+            {location: 4, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord1))}]
         var desc = PipelineDesc{shaders: {cast(string, VertexShader), cast(string, FragmentShader)},
                                 attributes: attributes,
                                 uniformBlocks: ForwardPass.UniformBlocks,
@@ -107,8 +113,9 @@ impl Renderer
         // White leaves every factor as is, and the flat normal leaves the surface normal unchanged.
         let white: [4] u8 = [255, 255, 255, 255]
         let flat:  [4] u8 = [128, 128, 255, 255]
-        result.whiteTexture = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
-        result.flatTexture  = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, flat)
+        result.whiteTexture   = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, white)
+        result.flatTexture    = try device.createTexture({width: 1, height: 1, format: .Rgba8, mipmaps: false}, flat)
+        result.defaultSampler = try device.createSampler(samplerDesc({}))
         result.release()
         return result
     }
@@ -125,6 +132,7 @@ impl Renderer
         .device.destroyPipeline(.toneMapPipeline)
         .device.destroyTexture(.whiteTexture)
         .device.destroyTexture(.flatTexture)
+        .device.destroySampler(.defaultSampler)
     }
 
     // Releases the GPU copy of the uploaded scene.
@@ -146,6 +154,12 @@ impl Renderer
             .device.destroyTexture(texture)
         }
 
+        for sampler in .samplers
+        {
+            .device.destroySampler(sampler)
+        }
+
+        .samplers.clear()
         .primitives.clear()
         .meshFirst.clear()
         .colorTextures.clear()
@@ -207,6 +221,11 @@ impl Renderer
                 desc.format = .Rgba8
                 .dataTextures[index] = try .device.createTexture(desc, pixels.pixels.toSlice())
             }
+        }
+
+        for sampler in scene.samplers
+        {
+            .samplers.add(try .device.createSampler(samplerDesc(sampler)))
         }
 
         // Scene materials keep their index; the default material moves after them.
@@ -362,6 +381,26 @@ private impl Renderer
         result.textures[ForwardPass.NormalUnit]            = normalTexture
         result.textures[ForwardPass.OcclusionUnit]         = .texture(.dataTextures, imageOf(scene, material, .Occlusion), .whiteTexture)
         result.textures[ForwardPass.EmissiveUnit]          = .texture(.colorTextures, imageOf(scene, material, .Emissive), .whiteTexture)
+
+        // Each unit reads its coordinate set through its transform and its sampler.
+        let slots: [ForwardPass.MaterialUnitCount] TextureSlot = [.BaseColor, .MetallicRoughness, .Normal, .Occlusion, .Emissive]
+        for slot, unit in slots
+        {
+            let reference = material.texture(slot)
+            let transform = reference.transform
+            let cosine    = transform.rotation.cos()
+            let sine      = transform.rotation.sin()
+            let set: f32  = reference.texCoord == 1 ? 1 : 0
+            result.uniforms.texCoords[unit * 2]     = {cosine * transform.scale.x, sine * transform.scale.y, transform.offset.x, set}
+            result.uniforms.texCoords[unit * 2 + 1] = {-sine * transform.scale.x, cosine * transform.scale.y, transform.offset.y, 0}
+
+            result.samplers[unit] = .defaultSampler
+            if scene and reference.texture < scene.textures.count and scene.textures[reference.texture].sampler < .samplers.count
+            {
+                result.samplers[unit] = .samplers[scene.textures[reference.texture].sampler]
+            }
+        }
+
         return result
     }
 
@@ -437,11 +476,44 @@ private impl Renderer
     }
 }
 
+// Returns the device sampler that reads like the scene sampler `sampler`.
+private func samplerDesc(sampler: Sampler)->SamplerDesc
+{
+    func address(wrap: TextureWrap)->AddressMode
+    {
+        switch wrap
+        {
+        case .Repeat:         return .Repeat
+        case .ClampToEdge:    return .ClampToEdge
+        case .MirroredRepeat: return .MirroredRepeat
+        }
+    }
+
+    func filter(texels: TextureFilter)->FilterMode => texels == .Nearest ? .Nearest : .Linear
+
+    func mipFilter(levels: MipmapFilter)->MipFilterMode
+    {
+        switch levels
+        {
+        case .None:    return .None
+        case .Nearest: return .Nearest
+        case .Linear:  return .Linear
+        }
+    }
+
+    return {addressU: address(sampler.wrapS),
+            addressV: address(sampler.wrapT),
+            magFilter: filter(sampler.magFilter),
+            minFilter: filter(sampler.minFilter),
+            mipFilter: mipFilter(sampler.mipmapFilter)}
+}
+
 // Interleaves the attributes of `primitive`, computing the normals and tangents it lacks.
 private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
 {
     let count     = primitive.positions.count
-    let texCoords = primitive.texCoords()
+    let texCoords  = primitive.texCoords()
+    let texCoords1 = primitive.texCoords(1)
     var result: #returntype
     result.resize(count)
     for ref vertex, index in result
@@ -455,6 +527,11 @@ private func buildVertices(primitive: *const Primitive)->Array!{Vertex}
         if index < texCoords.count
         {
             vertex.texCoord = texCoords[index]
+        }
+
+        if index < texCoords1.count
+        {
+            vertex.texCoord1 = texCoords1[index]
         }
 
         if index < primitive.tangents.count

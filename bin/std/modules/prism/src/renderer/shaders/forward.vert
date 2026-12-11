@@ -21,11 +21,13 @@ layout(location = 0) in vec3 inPosition;
 layout(location = 1) in vec3 inNormal;
 layout(location = 2) in vec2 inTexCoord;
 layout(location = 3) in vec4 inTangent;
+layout(location = 4) in vec2 inTexCoord1;
 
 out vec3 worldPosition;
 out vec3 worldNormal;
 out vec4 worldTangent;
 out vec2 texCoord;
+out vec2 texCoord1;
 
 void main()
 {
@@ -34,5 +36,6 @@ void main()
     worldNormal   = mat3(normalMatrix) * inNormal;
     worldTangent  = vec4(mat3(model) * inTangent.xyz, inTangent.w);
     texCoord      = inTexCoord;
+    texCoord1     = inTexCoord1;
     gl_Position   = viewProjection * world;
 }

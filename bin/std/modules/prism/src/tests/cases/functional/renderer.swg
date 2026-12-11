@@ -12,6 +12,7 @@ struct RecordedDraw
     material:   u64         // Offset of the material uniforms in the submitted data.
     uniforms:   u64         // Offset of the per-draw uniforms in the submitted data.
     textures:   [5] u32     // Texture id bound to each unit.
+    samplers:   [5] u32     // Sampler id bound to each unit.
     indexCount: u32         // Indices drawn.
 }
 
@@ -19,9 +20,11 @@ struct RecordedDraw
 const NormalOffset  = 12_u64
 const TangentOffset = 32_u64
 
-// Byte offsets of the base color and the normal scale in the material uniforms.
+// Byte offsets of the base color, the normal scale and the texture coordinate rows in the
+// material uniforms; each texture unit has two rows of four floats.
 const BaseColorOffset   = 0_u64
 const NormalScaleOffset = 40_u64
+const TexCoordsOffset   = 48_u64
 
 // Returns the draws of the last forward pass of `device`, with what each one binds.
 func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
@@ -48,6 +51,7 @@ func recordedDraws(device: RecordingDevice)->Array!{RecordedDraw}
 
         case .SetTexture:
             draw.textures[command.slot] = command.texture.id
+            draw.samplers[command.slot] = command.sampler.id
 
         case .DrawIndexed:
             draw.indexCount = command.count
@@ -192,6 +196,55 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     Swag.require(readF32(uniforms.toSlice(), draws[1].material + NormalScaleOffset) == 0)
 }
 
+// Each texture unit reads through the device sampler of its scene sampler, or a default one, and
+// receives the coordinate set and the texture transform of its reference.
+#test
+{
+    var scene: Scene
+    let white: [4] u8 = [255, 255, 255, 255]
+    scene.images.add(Pixel.Image.create(1, 1, .RGBA8, white))
+    scene.samplers.add(Sampler{wrapS: .ClampToEdge, wrapT: .MirroredRepeat, magFilter: .Nearest, minFilter: .Nearest, mipmapFilter: .None})
+    scene.textures.add(Texture{image: 0, sampler: 0})
+    scene.textures.add(Texture{image: 0})
+
+    with var material = Material{}
+    {
+        .setTexture(.BaseColor, {texture: 0, transform: {offset: {0.5, 0.25}, rotation: Angle.fromRadians(ConstF32.Pi / 2), scale: {2, 3}}})
+        .setTexture(.Emissive, {texture: 1, texCoord: 1})
+    }
+
+    scene.materials.add(material)
+    place(ref scene, triangle(0))
+
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device)
+    let created = device.samplers.count
+    render(ref device, ref renderer, ref scene)
+
+    // Upload creates one device sampler per scene sampler, with the same modes.
+    Swag.require(device.samplers.count > created)
+    let desc = device.samplers[created]
+    Swag.require(desc.addressU == .ClampToEdge and desc.addressV == .MirroredRepeat)
+    Swag.require(desc.magFilter == .Nearest and desc.minFilter == .Nearest and desc.mipFilter == .None)
+
+    let draws = recordedDraws(device)
+    Swag.require(draws.count == 1)
+    let draw = draws[0]
+    Swag.require(draw.samplers[ForwardPass.BaseColorUnit] != 0)
+    Swag.require(draw.samplers[ForwardPass.EmissiveUnit] != 0)
+    Swag.require(draw.samplers[ForwardPass.BaseColorUnit] != draw.samplers[ForwardPass.EmissiveUnit])
+    Swag.require(draw.samplers[ForwardPass.NormalUnit] == draw.samplers[ForwardPass.EmissiveUnit])
+
+    // Scaled by (2, 3) then turned a quarter, (u, v) reads at (3v + 0.5, 0.25 - 2u).
+    let uniforms = forwardUniforms(device)
+    let base     = draw.material + TexCoordsOffset + ForwardPass.BaseColorUnit * 32
+    Swag.require(readVector4(uniforms.toSlice(), base).isEqualEpsilon({0, 3, 0.5, 0}, 1e-5))
+    Swag.require(readVector4(uniforms.toSlice(), base + 16).isEqualEpsilon({-2, 0, 0.25, 0}, 1e-5))
+    let emissive = draw.material + TexCoordsOffset + ForwardPass.EmissiveUnit * 32
+    Swag.require(readVector4(uniforms.toSlice(), emissive).isEqualEpsilon({1, 0, 0, 1}))
+    Swag.require(readVector4(uniforms.toSlice(), emissive + 16).isEqualEpsilon({0, 1, 0, 0}))
+}
+
 // A primitive without a material draws single-sided with the default white surface.
 #test
 {
@@ -294,7 +347,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
         return readVector4(device.contents[draw.vertices - 1].toSlice(), index * draw.stride + TangentOffset)
     }
 
-    Swag.require(draws[0].stride == 48)
+    Swag.require(draws[0].stride == 56)
     for index in 3
     {
         requireVector(normal(device, draws[0], index), {0, 0, 1})
@@ -311,7 +364,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    Swag.require(device.liveCount() == 7)
+    Swag.require(device.liveCount() == 8)
     let fixed = device.liveCount() + 1
 
     var three: Scene
@@ -349,13 +402,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
-    Swag.require(device.liveCount() == 11)
+    Swag.require(device.liveCount() == 12)
 
     device.bufferQuota = 3
     var error: Swag.Error
     discard catch renderer.upload(ref scene) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(device.liveCount() == 7)
+    Swag.require(device.liveCount() == 8)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
     let gpu: IDevice = ref device

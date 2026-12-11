@@ -211,25 +211,6 @@ modern engine that the first slice must not prevent; they are not part of that s
   objects, not the scene size.
 - Related: std.prism.009, std.prism.012, std.prism.014, std.prism.024
 
-### std.prism.016 — Honor glTF samplers
-
-- Evidence: the device contract has sampler states: `Prism.IDevice.createSampler` takes a
-  `Prism.SamplerDesc` (wrap U, V and W among repeat, mirrored repeat and clamp; magnification,
-  minification and mip filters; anisotropy clamped to the driver), and
-  `Prism.CommandList.setTexture` binds one beside each texture, the zero handle keeping the
-  texture's own state. OpenGL implements them with sampler objects (`ogltexture.swg` checks each
-  wrap mode). The importer reads every glTF sampler into `Prism.Scene.samplers` (wrap S and T,
-  magnification, minification and mipmap filters, the glTF minification enum split into
-  `minFilter` and `mipmapFilter`) and every texture into `Prism.Scene.textures` as an image
-  paired with a sampler (`Scene.samplerOf`), checked against `TextureSettingsTest` in
-  `gltf.khronos.swg`. The renderer still binds no sampler, so the "texture clamp" and "texture
-  mirror" rows of `TextureSettingsTest` show red crosses in Swag Scope, where conforming viewers
-  show green checks.
-- Next: create one device sampler per scene sampler at upload, bind the texture's sampler with
-  its image in the forward pass, and add a rendered assertion over the fixture's check column.
-- Done when: every row of `TextureSettingsTest` shows a green check in the model viewer.
-- Related: std.prism.013
-
 ### std.prism.018 — Measure Prism against a ladder of reference scenes and other engines
 
 - Evidence: `tools/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
@@ -270,20 +251,25 @@ modern engine that the first slice must not prevent; they are not part of that s
   | Scene | FLIP | IoU | Likely cause |
   | --- | --- | --- | --- |
   | RecursiveSkeletons | 0.266 | 0.115 | Skins ignored: the joints collapse to the bind pose (std.prism.025). |
-  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set do not show (std.prism.006). |
+  | MultiUVTest | 0.193 | 0.999 | TEXCOORD_1 ignored: textures on the second UV set did not show. |
   | SimpleInstancing | 0.144 | 0.006 | EXT_mesh_gpu_instancing ignored: one cube instead of 125. |
   | USDShaderBallForGltf | 0.085 | 0.951 | Transmission, volume and specular ignored; no IBL reflections (std.prism.020, 019). |
   | PointLightIntensityTest | 0.083 | 0.995 | KHR_lights_punctual ignored: the point lights are missing (std.prism.022). |
   | TextureCoordinateTest | 0.082 | 0.998 | Tone mapping and headlight instead of PBR Neutral and IBL: shifted saturation (std.prism.019). |
   | GlassHurricaneCandleHolder | 0.080 | 0.714 | Transmission and volume ignored: the glass renders opaque (std.prism.020). |
   | MosquitoInAmber | 0.074 | 0.998 | Transmission and volume ignored: the amber is opaque and too bright (std.prism.020). |
-  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows fail (std.prism.016). |
+  | TextureSettingsTest | 0.073 | 0.999 | Sampler wrap modes ignored: the clamp and mirror rows failed. |
   | AnimatedMorphCube | 0.072 | 0.999 | Lighting and tone mapping: flat hemisphere ambient against IBL (std.prism.019). |
 
   The animation tier's IoU of 0.69 is the rest pose against the first animation frame; the
   streaming tier fails at import for every compressed variant.
   This run predates the HDR pipeline that `Prism.RenderSettings` brought (PBR Neutral tone
   mapping by default, exposure); a run after it scores OrientationTest at FLIP 0.065 against 0.069.
+- Evidence: since then the renderer binds each texture's glTF sampler, reads the texture
+  coordinate set the material names (`TEXCOORD_0` or `TEXCOORD_1`) and applies
+  `KHR_texture_transform` in the forward shader. The TextureSettingsTest rows now all show green
+  checks (PSNR 26.9 to 28.1 dB), and MultiUVTest goes from FLIP 0.129 to 0.107 and SSIM 0.944
+  to 0.982; what remains in both is lighting (std.prism.019).
 - Next: give Prism the rest of the reference's lighting so that shading differences measure
   shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
   a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
@@ -297,7 +283,7 @@ modern engine that the first slice must not prevent; they are not part of that s
 - Done when: one command produces, on a GPU machine, a report with an image score and frame
   times for every scene of every tier, and a change to Prism is judged by the score and the
   times it moves.
-- Related: std.prism.006, std.prism.008, std.prism.016, std.prism.019, std.prism.020,
+- Related: std.prism.006, std.prism.008, std.prism.019, std.prism.020,
   std.prism.022, std.prism.024, std.prism.025
 
 ### std.prism.019 — Shade like the reference glTF renderers

@@ -15,11 +15,16 @@ struct FrameUniforms
 }
 
 // Per-material constants of the forward shaders, in std140 layout.
+//
+// `texCoords` holds two rows per texture unit, in unit order, that map the vertex coordinates to
+// the coordinates the unit reads: `(m00, m01, offset u, set)` and `(m10, m11, offset v, 0)`, where
+// `set` selects the first or the second coordinate set of the vertex.
 struct MaterialUniforms
 {
     baseColor: Vector4
     emissive:  Vector4
     surface:   Vector4     // Metallic, roughness, normal scale, occlusion strength.
+    texCoords: [10] Vector4
 }
 
 // Per-draw constants of the forward shaders, in std140 layout.
@@ -32,10 +37,11 @@ struct DrawUniforms
 // One vertex as the forward pipeline reads it.
 struct Vertex
 {
-    position: Vector3
-    normal:   Vector3
-    texCoord: Vector2
-    tangent:  Vector4     // Zero when the primitive has no texture coordinates.
+    position:  Vector3
+    normal:    Vector3
+    texCoord:  Vector2     // First texture coordinate set.
+    tangent:   Vector4     // Zero when the primitive has no texture coordinates.
+    texCoord1: Vector2     // Second texture coordinate set, zero when the primitive has none.
 }
 
 // Draws the opaque primitives kept by culling into the linear HDR scene color.
@@ -106,7 +112,7 @@ impl IRenderPass for ForwardPass
                 commands.setUniforms(MaterialBinding, surface.uniforms)
                 for unit in MaterialUnitCount
                 {
-                    commands.setTexture(unit, surface.textures[unit])
+                    commands.setTexture(unit, surface.textures[unit], surface.samplers[unit])
                 }
 
                 material = gpu.material

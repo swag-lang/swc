@@ -469,8 +469,8 @@ modern engine that the first slice must not prevent; they are not part of that s
   4.50 form (`src/renderer/shaders/prelude.glsl`) that a 3.30 prelude maps to names.
 - Progress: the forward shaders read texture coordinate sets 0 to 3 with `KHR_texture_transform`,
   `COLOR_0`, the three alpha modes, double-sided lighting, emissive strength and unlit, then
-  clearcoat, specular, IOR, sheen (the Charlie sheen table in the BRDF table's blue and alpha
-  channels and a Charlie-prefiltered sheen cube baked by `Prism.EnvironmentBaker`), iridescence,
+  clearcoat, specular, IOR, sheen (the Charlie sheen albedo in the BRDF table's alpha channel
+  and a Charlie-prefiltered sheen cube baked by `Prism.EnvironmentBaker`), iridescence,
   anisotropy, transmission, volume, diffuse transmission and dispersion, each a shader feature bit
   (std.prism.021). Transmission samples a copy of the opaque scene color with its mip chain,
   made by a declared render graph pass after the opaque passes, at a level chosen from roughness
@@ -496,6 +496,37 @@ modern engine that the first slice must not prevent; they are not part of that s
   ChronographWatch's glass is brighter and crisper than in the reference, 0.0115 (0.086); the
   bottles behind CommercialRefrigerator's door are blurred and offset differently, 0.0209 (0.124);
   the roughest column of TransmissionRoughnessTest is darker, 0.0118.
+- Decision: the sheen is one lobe everywhere, Charlie with the visibility of Estevez and Kulla.
+  The prefiltered sheen light is scaled by that lobe's directional albedo, the same value the
+  layers under the sheen lose (`iblSheenAlbedo`), clamped to one where the visibility fit
+  overshoots at low roughness and grazing angles. Before, the light was scaled by the albedo of
+  a Charlie lobe with Ashikhmin's visibility, as the Sample Viewer does, which differs from the
+  share removed by up to a quarter of the light: under a uniform environment a white sheen over a
+  white layer reflected 1.17 of the light at sheen roughness 0.3 seen at cosine 0.2, and 0.93 at
+  roughness 1 and cosine 0.5. `tests/cases/integration/environment.swg` checks that white
+  furnace and the table against an independent integration of the lobe.
+- Evidence: the sheen differences with the reference come from the reference. Decoded, the Sample
+  Viewer's `lut_sheen_E.png` holds the sRGB encoding of this directional albedo (to three
+  decimals for sheen roughness 0.4 to 1, with the roughness clamped near 0.26 below), and the
+  viewer reads it as linear: at roughness 0.5 seen at cosine 0.5 the base layer loses 0.47 of its
+  light instead of 0.19, hence the whiter, duller fabric. Its Charlie table (`u_CharlieLUT`, baked
+  in `ibl_filtering.frag`) draws half vectors from the Charlie distribution without dividing by
+  their density, and evaluates the distribution with the perceptual roughness where the samples
+  use its square, so its sheen light is 10 to 40 percent above the integral of its own lobe (1.65
+  against 1.19 at roughness 0.1, cosine 0.05). Neither is reproduced. The consistent lobe moves
+  the four sheen scenes further from the reference (2026-12-11, FLIP and covered FLIP, before ->
+  after): SheenChair 0.0233 (0.266) -> 0.0260 (0.297), SheenWoodLeatherSofa 0.0132 (0.108) ->
+  0.0145 (0.119), ToyCar 0.0132 (0.181) -> 0.0166 (0.228), CompareSheen 0.0123 (0.117) -> 0.0149
+  (0.141); no other scene of the corpus has a sheen, and the GGX channels of the table are
+  unchanged. These scenes cannot pass the image score against this reference without copying its
+  defects; they need a reference that integrates the lobe.
+- Evidence: the anisotropic GGX (distribution, height-correlated visibility, `alphaT = mix(alpha,
+  1, strength^2)`, `alphaB = alpha`), the direction from the texture and rotation, and the bent
+  normal of the image-based term are the Sample Viewer's formulas. CompareAnisotropy's second
+  sphere still differs: on its spiral cap the reference shows bright radial wedges, Prism a darker
+  cap with concentric rings. Suspect the tangent frame on the cap, where the texture coordinates
+  converge: Prism averages face tangents per welded vertex (`computeTangents` in
+  `src/renderer/renderer.swg`), the viewer unwelds the mesh and runs MikkTSpace.
 - Next: `KHR_materials_variants` switching from the viewer; volume thickness from the scene's depth
   instead of the authored factor alone; bloom for emissive strengths above the display range.
 - Done when: every scene of the materials tier passes the image score of std.prism.018.

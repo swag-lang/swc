@@ -18,7 +18,7 @@ func isDicomPart10(bytes: [..] const u8)->bool
     return bytes.count >= DicomMetaStart and Utf8.startsWith(bytes[DicomMarkerAt to], Header)
 }
 
-private struct DicomElement
+struct DicomElement
 {
     group:  u16
     number: u16
@@ -123,7 +123,7 @@ private func reportDicomMeta(image: *BinaryImage, report: *Report, end: u64)->St
     return syntax
 }
 
-private func reportDicomImageFields(image: *BinaryImage, report: *Report, start: u64)
+private func reportDicomImageFields(image: *BinaryImage, report: *Report, previews: *Array!{Preview}, start: u64)
 {
     let local = texts()
     let limit = Math.min(Math.min(image.bytes.count, image.fileSize), start + DicomDataLimit)
@@ -131,6 +131,8 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
     defer report.endGroup()
 
     var offset = start
+    var previousTag: u32
+    var pixels: DicomPixels
     for DicomFieldLimit where offset < limit
     {
         let field = readDicomElement(image, offset, limit)
@@ -152,6 +154,10 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
             return
         }
 
+        let tag = (cast(u32, field.group) << 16) | field.number
+        pixels.supported = pixels.supported and tag > previousTag
+        previousTag = tag
+
         if field.group == 0x7FE0 and field.number == 0x10
         {
             if (field.vr != "OB" and field.vr != "OW") or (field.length & 1) != 0
@@ -161,6 +167,15 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
             }
 
             report.field(field.value, field.length, "PixelData", Format.toString("% B", field.length), local.dicom_PixelPayload)
+            var preview = catch pixels.render(image, ref field) orelse Pixel.Image{}
+            if preview.isValid()
+            {
+                previews.add(Preview{#move preview, local.dicom_FramePreview})
+            }
+            else if not Swag.isCancelled()
+            {
+                report.note(local.dicom_OmittedPreview)
+            }
             return
         }
 
@@ -170,6 +185,7 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
             return
         }
 
+        var value: String
         if field.group == 0x28
         {
             if field.vr == "US" and field.length == 2
@@ -197,17 +213,23 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
                 switch
                 {
                 case field.number == 0x0004 and field.vr == "CS": label = "PhotometricInterpretation"
+                case field.number == 0x0008 and field.vr == "IS": label = "NumberOfFrames"
                 case field.number == 0x1050 and field.vr == "DS": label = "WindowCenter"
                 case field.number == 0x1051 and field.vr == "DS": label = "WindowWidth"
+                case field.number == 0x1052 and field.vr == "DS": label = "RescaleIntercept"
+                case field.number == 0x1053 and field.vr == "DS": label = "RescaleSlope"
+                case field.number == 0x1056 and field.vr == "CS": label = "VOILUTFunction"
                 }
 
                 if label.count
                 {
-                    report.field(field.value, field.length, label, image.fixedTextAt(field.value, field.length), field.vr)
+                    value = image.fixedTextAt(field.value, field.length)
+                    report.field(field.value, field.length, label, value, field.vr)
                 }
             }
         }
 
+        pixels.observe(image, ref field, value)
         offset = field.value + field.length
     }
 
@@ -217,8 +239,8 @@ private func reportDicomImageFields(image: *BinaryImage, report: *Report, start:
     }
 }
 
-// Reads explicit little-endian file metadata and selected image properties, without decoding pixels.
-func reportDicom(image: *BinaryImage, report: *Report)
+// Inspects explicit little-endian metadata and previews a supported native monochrome frame.
+func reportDicom(image: *BinaryImage, report: *Report, previews: *Array!{Preview})
 {
     let local = texts()
     image.bigEndian   = false
@@ -241,7 +263,7 @@ func reportDicom(image: *BinaryImage, report: *Report)
     let syntax = reportDicomMeta(image, report, start)
     if syntax == ExplicitVrLittleEndian
     {
-        reportDicomImageFields(image, report, start)
+        reportDicomImageFields(image, report, previews, start)
     }
     else if not syntax.isEmpty()
     {

@@ -114,6 +114,8 @@ dicom_InspectionLimit L’inspection DICOM a atteint sa limite de taille.
 dicom_InspectionStopped L’inspection du jeu de données s’arrête à cet élément.
 dicom_UndefinedLength L’inspection du jeu de données s’arrête à un élément de longueur indéfinie.
 dicom_PixelPayload Données de pixels déclarées
+dicom_FramePreview Aperçu de l’image en niveaux de gris
+dicom_OmittedPreview Aucun aperçu en niveaux de gris pour cette disposition des pixels.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

@@ -19,6 +19,12 @@ using Core, Gui, Viewers
     Swag.require(pixels.label == "PixelData" and pixels.offset == 860 and pixels.length == 3072)
     let report = doc.report.toText()
     Swag.require(Utf8.contains(report, "MONOCHROME2") and Utf8.contains(report, "WindowWidth"))
+    Swag.require(doc.previews.count == 1 and doc.previews[0].label == Binary.texts().dicom_FramePreview)
+    let preview = ref doc.previews[0].image
+    Swag.require(preview.width == 48 and preview.height == 32)
+    Swag.require(preview.pixelColor(0, 0).r == 0 and preview.pixelColor(47, 0).r == 255)
+    Swag.require(preview.pixelColor(0, 31).r == 255 and preview.pixelColor(47, 31).r == 0)
+    Swag.require(preview.pixelColor(24, 0).r == 130 and preview.pixelColor(24, 31).r == 125)
 }
 
 // Other transfer syntaxes keep their file metadata and disclose the data-set inspection boundary.
@@ -32,6 +38,7 @@ using Core, Gui, Viewers
     let report = doc.report.toText()
     Swag.require(Utf8.contains(report, Binary.texts().dicom_DataSetOutsideScope))
     Swag.require(not Utf8.contains(report, "PixelData"))
+    Swag.require(doc.previews.isEmpty())
 }
 
 // A DICOM file without an extension goes through the content offer at the normal open boundary.
@@ -66,4 +73,45 @@ using Core, Gui, Viewers
     Swag.require(rows.label == "Rows" and rows.value == "32")
     let report = doc.report.toText()
     Swag.require(Utf8.contains(report, Binary.texts().rep_Truncated) and not Utf8.contains(report, "PixelData"))
+    Swag.require(doc.previews.isEmpty())
+}
+
+// Signed stored values, a modality rescale and the first LINEAR window affect grayscale independently.
+#test
+{
+    const Samples: [8] u8 = [0, 8, 255, 15, 0, 0, 255, 7]
+    var image = Binary.BinaryImage{fileSize: Samples.count, bytes: Samples}
+    var pixels = Binary.DicomPixels{rows: 1, columns: 4, samples: 1, allocated: 16, stored: 12,
+                                   highBit: 11, representation: 1, photometric: "MONOCHROME1",
+                                   windowCenter: "10\\100", windowWidth: "8\\24", rescaleSlope: "2", rescaleIntercept: "10"}
+    let field = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OW", length: Samples.count}
+    let preview = expect pixels.render(ref image, ref field)
+    Swag.require(preview.width == 4 and preview.height == 1)
+    Swag.require(preview.pixelColor(0, 0).r == 255 and preview.pixelColor(3, 0).r == 0)
+    Swag.require(preview.pixelColor(1, 0).r == 182 and preview.pixelColor(2, 0).r == 109)
+
+    pixels.windowWidth = "1"
+    let threshold = expect pixels.render(ref image, ref field)
+    Swag.require(threshold.pixelColor(1, 0).r == 255 and threshold.pixelColor(2, 0).r == 0)
+}
+
+// A padded native eight-bit row uses center sampling and a fixed maximum preview side.
+#test
+{
+    var samples: [642] u8
+    samples[1] = 255
+    samples[639] = 189
+    var image = Binary.BinaryImage{fileSize: samples.count, bytes: samples}
+    var pixels = Binary.DicomPixels{rows: 1, columns: 641, samples: 1, allocated: 8, stored: 8,
+                                   highBit: 7, representation: 0, photometric: "MONOCHROME2"}
+    var field = Binary.DicomElement{group: 0x7FE0, number: 0x10, vr: "OB", length: samples.count}
+    let preview = expect pixels.render(ref image, ref field)
+    Swag.require(preview.width == 320 and preview.height == 1)
+    Swag.require(preview.pixelColor(0, 0).r == 255 and preview.pixelColor(319, 0).r == 189)
+
+    pixels.firstFrameOnly = false
+    Swag.require(not (expect pixels.render(ref image, ref field)).isValid())
+    pixels.firstFrameOnly = true
+    field.length -= 2
+    Swag.require(not (expect pixels.render(ref image, ref field)).isValid())
 }

@@ -126,6 +126,8 @@ struct Texts
     dicom_InspectionStopped:    string = "Data set inspection stops at this element."             // Notice for an element outside the supported layout.
     dicom_UndefinedLength:      string = "Data set inspection stops at an element of undefined length." // Notice before nested content.
     dicom_PixelPayload:         string = "Declared pixel payload"                                 // Detail naming the byte span, independent of image decoding.
+    dicom_FramePreview:         string = "Grayscale frame preview"                              // Caption for an inspection image.
+    dicom_OmittedPreview:       string = "No grayscale preview is available for this pixel layout." // Notice after an unsupported or incomplete pixel layout.
 
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.

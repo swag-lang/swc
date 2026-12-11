@@ -408,10 +408,13 @@ Two original DICOM Part 10 fixtures carry the same generated 32 x 48 grayscale f
 Explicit VR Little Endian and Deflated Explicit VR Little Endian. Binary shows file metadata,
 the transfer syntax and selected explicit little-endian image tags with byte offsets. It reports
 the declared location and length of raw pixel data and retains readable metadata after truncation.
-The deflated input keeps its file metadata and a notice about the data set. An independent decoder
-verified identical pixels in both inputs. A later image slice can qualify the grayscale frame and
-its windowing.
-Keep headerless files, clinical workflows, patient data and network retrieval outside that slice.
+Explicit VR Little Endian adds a grayscale preview of one native 8-bit or 16-bit monochrome
+frame. It uses the first linear window when present, applies linear modality rescaling, honors
+both monochrome polarities and caps the longest preview side at 320 pixels. Other pixel layouts
+retain their readable properties and raw payload range. The deflated input keeps its file
+metadata and a notice about the data set. An independent decoder verified identical source
+pixels in both fixtures. Keep headerless files, clinical workflows, patient data and network
+retrieval outside this slice.
 
 For Visio, reuse the attributed Michael Hahsler CC BY 4.0 presentation in place. The member
 `viewer.chap2-data.pptx!ppt/embeddings/oleObject1.bin` has a Compound File Binary directory entry

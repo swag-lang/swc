@@ -78,8 +78,10 @@ struct HtmlLengthContext
 // flat value that can be copied per element without a heap allocation.
 struct HtmlValuePool
 {
-    calc:    Array!{HtmlCalcNode}
-    strings: Array!{String}
+    calc:          Array!{HtmlCalcNode}
+    strings:       Array!{String}
+    gridTracks:    Array!{HtmlGridTrack}
+    gridTemplates: Array!{HtmlGridTemplate}
 }
 
 impl HtmlValuePool
@@ -88,6 +90,8 @@ impl HtmlValuePool
     {
         .calc.clear()
         .strings.clear()
+        .gridTracks.clear()
+        .gridTemplates.clear()
     }
 
     mtd addCalc(node: HtmlCalcNode)->u32

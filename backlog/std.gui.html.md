@@ -52,17 +52,17 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   including the pixel-width cell case already supported.
 - Related: std.gui.html.002, std.gui.html.014
 
-### std.gui.html.004 — A grid places items in source order only
+### std.gui.html.004 — Complete grid line placement and track sizing
 
-- Evidence: layout ignores parsed numeric `grid-column` and `grid-row`. Spans, negative and
-  named lines, areas, implicit tracks, `grid-template-rows` and width-dependent repetition are missing.
-  In the Rust 1.90.0 `Vec` reference, Scope confines the `Struct Vec` title and version/source
-  line to a clipped strip at the right edge. Chromium places them below the full-width breadcrumb
-  using the authored `grid-template-areas`. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: apply explicit placement with an occupancy grid, then add declared rows and sizing for
-  `auto-fill` and `auto-fit`.
-- Done when: explicit and implicit positions, spans, named and negative lines and repeat counts
-  produce the documented geometry in browser-checked `html.flex-grid.html` fixtures.
+- Evidence: named rectangular areas place the original Rust 1.90.0 `Vec` breadcrumb, title,
+  and version/source line in three rows, as Chromium does on the same document. The named-area
+  path sizes declared rows and supports gaps and empty-cell placement. Numeric `grid-column` and
+  `grid-row` are parsed and still have no effect on placement. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
+- Next: resolve explicit line positions, including negative and named lines, and `span` values.
+  Size implicit tracks and declared rows outside named-area templates, include intrinsic
+  contributions from spanning items, and resolve `auto-fill` and `auto-fit` from available width.
+- Done when: browser-checked `html.flex-grid.html` fixtures cover explicit and implicit positions,
+  line-based spans, named and negative lines, and width-dependent repetition alongside named areas.
 
 ### std.gui.html.005 — Flex containers ignore half of their alignment surface
 

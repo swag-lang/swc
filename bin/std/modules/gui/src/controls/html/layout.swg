@@ -3216,13 +3216,17 @@ private impl HtmlLayout
         let styleIndex = .boxes[box].style
         let style      = ref .styles[styleIndex]
         let items      = .flowChildren(box, contentX, contentY)
-        if items.isEmpty()
+        if items.isEmpty() and style.gridTemplate == HtmlNoNode
         {
             return 0
         }
 
         let columnGap = .resolveLength(style.columnGap, styleIndex, contentWidth)
         let rowGap    = .resolveLength(style.rowGap, styleIndex, contentWidth)
+        if style.gridTemplate != HtmlNoNode
+        {
+            return .layoutNamedGrid(box, items.toSlice(), contentX, contentY, contentWidth, columnGap, rowGap, containing)
+        }
 
         var widths:    Array!{f32}
         var fractions: Array!{f32}
@@ -3230,19 +3234,18 @@ private impl HtmlLayout
         var flex  = 0.0_f32
         for index in style.gridColumnCount
         {
-            let node = ref .pool.calc[style.gridColumnFirst + index]
-            if node.percent > 0
+            let track = ref .pool.gridTracks[style.gridColumnFirst + index]
+            if track.maximum.kind == .Fraction and track.maximum.value > 0
             {
                 widths.add(0)
-                fractions.add(node.percent)
-                flex += node.percent
+                fractions.add(track.maximum.value)
+                flex += track.maximum.value
             }
             else
             {
-                let track = node.pixels + node.vw * .viewport.x + node.vh * .viewport.y
-                widths.add(track)
+                widths.add(track.legacyWidth)
                 fractions.add(0)
-                fixed += track
+                fixed += track.legacyWidth
             }
         }
 
@@ -3286,6 +3289,252 @@ private impl HtmlLayout
         }
 
         return Math.max(y - contentY, 0)
+    }
+
+    // Reserves explicitly placed areas before filling unoccupied cells in row order.
+    mtd namedGridPlacements(items: [..] const u32, template: *const HtmlGridTemplate, columns: u64)->Array!{HtmlGridPlacement}
+    {
+        var result:   #returntype
+        var occupied: Array!{bool}
+        occupied.resize(template.rows * columns)
+        var names: HashTable!{u32, u64}
+        for area, index in template.areas
+        {
+            names.add(area.name, index)
+        }
+
+        for child in items
+        {
+            let style = ref .styles[.boxes[child].style]
+            let entry = names.tryFind(style.gridArea)
+            if not entry
+            {
+                result.add(HtmlGridPlacement{box: child})
+                continue
+            }
+
+            let area = ref template.areas[entry.value]
+            result.add(HtmlGridPlacement{child, area.top, area.left, area.bottom, area.right})
+            for row in area.top until area.bottom
+            {
+                for column in area.left until area.right
+                {
+                    occupied[row * columns + column] = true
+                }
+            }
+        }
+
+        var cursor = 0_u64
+        for ref place in result where not place.bottom
+        {
+            while cursor < occupied.count and occupied[cursor]
+            {
+                cursor += 1
+            }
+
+            place.top    = cursor / columns
+            place.left   = cursor % columns
+            place.bottom = place.top + 1
+            place.right  = place.left + 1
+            cursor       += 1
+        }
+
+        return result
+    }
+
+    // Resolves fixed, content-sized, and fractional tracks for area placement.
+    mtd namedGridWidths(placements: [..] const HtmlGridPlacement, columns: u64, styleIndex: u32, basis, gap: f32)->Array!{f32}
+    {
+        let style = ref .styles[styleIndex]
+        var minContent: Array!{f32}
+        var maxContent: Array!{f32}
+        minContent.resize(columns)
+        maxContent.resize(columns)
+        for place in placements where place.right == place.left + 1
+        {
+            let measure = .intrinsicWidths(place.box)
+            minContent[place.left] = Math.max(minContent[place.left], measure.min)
+            maxContent[place.left] = Math.max(maxContent[place.left], measure.max)
+        }
+
+        var widths:    #returntype
+        var limits:    Array!{f32}
+        var fractions: Array!{f32}
+        var stretch:   Array!{u64}
+        var free      = basis - gap * cast(f32, columns - 1)
+        var flex      = 0.0_f32
+        var flexFloor = 0.0_f32
+        for column in columns
+        {
+            var track: HtmlGridTrack
+            if column < style.gridColumnCount
+            {
+                track = .pool.gridTracks[style.gridColumnFirst + column]
+            }
+
+            let min   = namedGridBreadth(track.minimum, minContent[column], maxContent[column], intrinsicAutoMin: true)
+            let max   = namedGridBreadth(track.maximum, minContent[column], maxContent[column], intrinsicAutoMin: false)
+            let floor = Math.max(.resolveLength(track.minimum, styleIndex, basis, min), 0)
+            if track.maximum.kind == .Fraction and track.maximum.value > 0
+            {
+                widths.add(floor)
+                limits.add(floor)
+                fractions.add(track.maximum.value)
+                flex      += track.maximum.value
+                flexFloor += floor
+                continue
+            }
+
+            widths.add(floor)
+            limits.add(Math.max(.resolveLength(track.maximum, styleIndex, basis, max), floor))
+            fractions.add(0)
+            free -= floor
+            if track.maximum.isAuto()
+            {
+                stretch.add(column)
+            }
+        }
+
+        // Grow bounded tracks toward their preferred size while preserving flexible minima.
+        while free > flexFloor
+        {
+            var growing = 0_u64
+            for limit, index in limits where limit > widths[index]
+            {
+                growing += 1
+            }
+
+            if not growing
+            {
+                break
+            }
+
+            let share  = (free - flexFloor) / cast(f32, growing)
+            var growth = 0.0_f32
+            for limit, index in limits where limit > widths[index]
+            {
+                let width = Math.min(widths[index] + share, limit)
+                growth        += width - widths[index]
+                widths[index] = width
+            }
+
+            if not growth or free - growth == free
+            {
+                break
+            }
+
+            free -= growth
+        }
+
+        while flex > 0
+        {
+            let unit   = Math.max(free, 0) / Math.max(flex, 1)
+            var frozen = false
+            for fraction, index in fractions where fraction > 0 and widths[index] > fraction * unit
+            {
+                free   -= widths[index]
+                flex   -= fraction
+                fractions[index] = 0
+                frozen = true
+            }
+
+            if not frozen
+            {
+                for fraction, index in fractions where fraction > 0
+                {
+                    widths[index] = fraction * unit
+                }
+
+                break
+            }
+        }
+
+        if stretch.count
+        {
+            var extra = basis - gap * cast(f32, columns - 1)
+            for width in widths
+            {
+                extra -= width
+            }
+
+            if extra > 0
+            {
+                for column in stretch
+                {
+                    widths[column] += extra / cast(f32, stretch.count)
+                }
+            }
+        }
+
+        return widths
+    }
+
+    mtd layoutNamedGrid(box: u32, items: [..] const u32, contentX, contentY, contentWidth, columnGap, rowGap: f32, containing: HtmlContainingBlock)->f32
+    {
+        let styleIndex = .boxes[box].style
+        let style      = ref .styles[styleIndex]
+        let template   = ref .pool.gridTemplates[style.gridTemplate]
+        let columns    = Math.max(template.columns, cast(u64, style.gridColumnCount))
+        let placements = .namedGridPlacements(items, template, columns)
+        let widths     = .namedGridWidths(placements.toSlice(), columns, styleIndex, contentWidth, columnGap)
+        let x          = namedGridOffsets(widths.toSlice(), columnGap)
+
+        var rowCount = Math.max(template.rows, cast(u64, style.gridRowCount))
+        for place in placements
+        {
+            rowCount = Math.max(place.bottom, rowCount)
+        }
+
+        var heights: Array!{f32}
+        var fixed:   Array!{bool}
+        heights.resize(rowCount)
+        fixed.resize(rowCount)
+        let length = .lengthContext(styleIndex, 0, false)
+        for row in style.gridRowCount
+        {
+            let track = ref .pool.gridTracks[style.gridRowFirst + row]
+            fixed[row] = track.maximum.isDefinite(.pool, false)
+            let floor = track.minimum.resolve(.pool, length)
+            heights[row] = Math.max(track.maximum.resolve(.pool, length), floor)
+        }
+
+        for place in placements
+        {
+            let width = x[place.right] - x[place.left] - columnGap
+            let left  = style.rightToLeft ? contentWidth - x[place.right] + columnGap : x[place.left]
+            .layoutBlockBox(place.box, contentX + left, contentY, width, containing)
+            if place.bottom == place.top + 1 and not fixed[place.top]
+            {
+                heights[place.top] = Math.max(heights[place.top], .boxes[place.box].rect.height)
+            }
+        }
+
+        for place in placements where place.bottom > place.top + 1
+        {
+            var extra = .boxes[place.box].rect.height - cast(f32, place.bottom - place.top - 1) * rowGap
+            var grow  = 0_u64
+            for row in place.top until place.bottom
+            {
+                extra -= heights[row]
+                grow  += fixed[row] ? 0 : 1
+            }
+
+            if extra > 0 and grow
+            {
+                for row in place.top until place.bottom where not fixed[row]
+                {
+                    heights[row] += extra / cast(f32, grow)
+                }
+            }
+        }
+
+        let y = namedGridOffsets(heights.toSlice(), rowGap)
+        for place in placements
+        {
+            .translate(place.box, 0, y[place.top])
+        }
+
+        return Math.max(y[rowCount] - rowGap, 0)
     }
 
     mtd const tableColumnSpan(cell: u32)->u64

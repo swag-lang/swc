@@ -117,17 +117,6 @@ backends are the supported architecture. Refresh measurements before using them 
   fingerprinting and reference fixups.
 - Related: compiler.build.003, compiler.build.121.
 
-### compiler.build.041 — Reduce parallel dependency registration to a workspace-suite witness
-
-- Evidence: the C++ test forces six concurrent dependency registrations. The workspace still
-  lacks a deterministic witness. A 256-file reduction with 16,384 includes also passed without
-  synchronization; delaying before registration did not force overlapping mutations.
-- Next: find a bounded workspace ordering or scheduling hook that exposes overlap inside
-  `semaCompilerInclude` without building a large GUI module.
-- Done when: the workspace case fails on lost or corrupted registration without synchronization,
-  passes with it under both compiler executables at six workers, and checks dependency invalidation
-  without relying on a timeout.
-
 ### compiler.build.061 — Type-info graph publication uses one serialization domain
 
 - Evidence: `ConstantManager::makeTypeInfo` deliberately sends all reflected types to constant

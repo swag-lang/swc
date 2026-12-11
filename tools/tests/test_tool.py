@@ -253,6 +253,9 @@ class ToolTests(unittest.TestCase):
             self.assertIn('--no-test-native', sandbox.command)
             scripts = [Path(stage.command[-1]).name for stage in self.stages if stage.name.endswith('-script')]
             self.assertEqual(scripts, ['import_png.swgs', 'import_core_without_using.swgs', 'lifecycle_order.swgs'])
+            witness = next(stage for stage in self.stages if stage.name == 'workspace-include-witness')
+            self.assertTrue(witness.command[1].endswith('include-witness.py'))
+            self.assertEqual(witness.command[-4:], ['--build-cfg', 'release', '--workers', '6'])
 
     def test_workers_and_explicit_runtime_override(self):
         for workers, expected in (('1', '1'), ('2', '2'), ('0', str(os.cpu_count() or 1)), ('8', '8')):

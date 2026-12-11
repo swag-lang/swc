@@ -13,7 +13,10 @@ void Os::initialize()
 void Os::panicBox(const std::string_view expr)
 {
     std::println(stderr, "panic: {}", expr.empty() ? "<null>" : expr);
-    Os::exit(ExitCode::PanicBox);
+    // Leave without static destructors, as the Windows exit does: they join the job workers, and a
+    // worker blocked on a lock the panicking thread holds would keep the process alive forever.
+    std::fflush(nullptr);
+    std::_Exit(static_cast<int>(ExitCode::PanicBox));
 }
 
 SWC_END_NAMESPACE();

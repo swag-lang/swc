@@ -227,6 +227,9 @@ struct CommandLine
     // Delays the declaration walk at the end of every lazily analyzed body, so a lazy run started
     // by another task lands inside the window that walk has to respect.
     bool     devStressLazyBody = false;
+    // Number of '#include' registrations of a module that wait for one another and then linger in
+    // the registration, so an unsynchronized registration overlaps them and trips the race check.
+    uint32_t devIncludeRendezvous = 0;
     bool     randomize         = false;
     uint32_t randSeed          = 0;
 #endif

@@ -136,6 +136,68 @@ impl Panel
         discard .createTimeDialog().doModal()
     }
 
+    // A one-based address is available only when the reader can bound the presentation index.
+    mtd canGoToFrame()->bool => .hasFrame and .frameIndex < .video.frameCount()
+
+    mtd createFrameDialog()->*EditDlg
+    {
+        let strings = texts()
+        let count   = .video.frameCount()
+        let initial = Format.toString("%", .frameIndex + 1)
+        let help    = Format.toString(strings.ui_FrameRange, count)
+        with var options: EditDlgOptions
+        {
+            .title   = strings.cmd_GoToFrame
+            .message = help
+            .text    = initial
+            .confirmButtonText = strings.ui_Go
+        }
+
+        let dialog = EditDlg.createSingleLine(unwrap .surface, options)
+        dialog.edit!.setValidator(func|count|(field)->EditBoxCheckResult
+        {
+            return Viewer.numberedPage(field.text(), count) < count ? .Valid : .InvalidVisible
+        })
+
+        dialog.validateResult = func|view = me, dialog, count|(_, result)->bool
+        {
+            if result != Dialog.BtnOk
+            {
+                return true
+            }
+
+            let index = Viewer.numberedPage(dialog.text(), count)
+            if index >= count
+            {
+                discard dialog.edit!.revalidate()
+                return false
+            }
+
+            view.previousSeek = view.currentSeconds()
+            view.seekFrame(index)
+            if view.sceneSeek
+            {
+                view.sceneSeek(view.frameSeconds(index))
+            }
+
+            view.notePlaybackGesture()
+            return true
+        }
+
+        return dialog
+    }
+
+    mtd promptGoToFrame()
+    {
+        if not .surface or not .canGoToFrame()
+        {
+            return
+        }
+
+        .pointerMoved()
+        discard .createFrameDialog().doModal()
+    }
+
     mtd showPlaybackHelp()
     {
         .pointerMoved()
@@ -375,6 +437,7 @@ impl Panel
         .services.playback.addOptionRows(page, me)
         page.addLink(strings.ui_OptionSpeed, Viewer.playbackRateText(.playbackRate), func|view = me|(speeds) { view.describeSpeeds(speeds) }, theme.icon(.PlaybackSpeed, iconSize))
         page.addAction(strings.cmd_GoToTime, func|view = me|() { view.promptGoToTime() }, disabled: not .hasFrame, closesSheet: true, icon: theme.icon(.GoTo, iconSize))
+        page.addAction(strings.cmd_GoToFrame, func|view = me|() { view.promptGoToFrame() }, disabled: not .canGoToFrame(), closesSheet: true, icon: theme.icon(.GoTo, iconSize))
         page.addAction(strings.cmd_UndoSeek, func|view = me|() { view.undoSeek() }, disabled: .previousSeek < 0, icon: theme.icon(.ChevronLeft, iconSize))
         page.addAction(strings.cmd_PlaybackHelp, func|view = me|() { view.showPlaybackHelp() }, closesSheet: true, icon: theme.icon(.Information, iconSize))
     }

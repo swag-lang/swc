@@ -258,13 +258,13 @@ impl Decoder
             var jobs: Swag.TaskGroup
             jobs.spawn(func|decoder, active, middle, columns|()
             {
-                decoder.applySaoRows(active, 0, middle, columns)
+                decoder.applySaoRows!{true}(active, 0, middle, columns)
             })
-            .applySaoRows(active, middle, rows, columns)
+            .applySaoRows!{true}(active, middle, rows, columns)
             return
         }
 
-        .applySaoRows(active, 0, rows, columns)
+        .applySaoRows!{true}(active, 0, rows, columns)
     }
 
     // Applies the offsets of one coding tree block row in place, once the rows around it are
@@ -323,11 +323,11 @@ impl Decoder
                 Memory.copy(scratch.storage() + line + index * stride, plane.storage() + line + index * stride, cast(u64, planeWidth) * #sizeof(u16))
             }
 
-            .applySaoRows(1_u32 << component, cast(u64, row), cast(u64, row) + 1, columns)
+            .applySaoRows!{false}(1_u32 << component, cast(u64, row), cast(u64, row) + 1, columns)
         }
     }
 
-    private mtd applySaoRows(active: u32, firstRow, endRow, columns: u64)
+    private mtd applySaoRows!{CopyUnchanged: bool}(active: u32, firstRow, endRow, columns: u64)
     {
         for component in 3_u32 where active & (1_u32 << component)
         {
@@ -346,6 +346,13 @@ impl Decoder
                         while endRx < columns and not row[endRx].typeIdx[component]
                         {
                             endRx += 1
+                        }
+
+                        // Row filtering already has these samples in the destination plane.
+                        #static if not CopyUnchanged
+                        {
+                            rx = endRx
+                            continue
                         }
                     }
 

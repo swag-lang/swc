@@ -136,6 +136,25 @@ impl SaoPicture
     Swag.require(picture.frame.lumaAtMutable(28, 32)[0] == 100)
 }
 
+// Row filtering leaves inactive blocks untouched and preserves each shared unfiltered edge.
+#test
+{
+    var picture: SaoPicture
+    picture.initialize()
+    picture.enableEdge(0, 0)
+    picture.enableEdge(2, 1)
+    picture.frame.lumaAtMutable(32, 31)[0] = 110
+    picture.frame.lumaAtMutable(32, 32)[0] = 111
+
+    picture.decoder.applySaoCtbRow(0)
+    Swag.require(picture.frame.lumaAtMutable(31, 31)[0] == 102)
+    Swag.require(picture.frame.lumaAtMutable(32, 31)[0] == 110)
+
+    picture.decoder.applySaoCtbRow(1)
+    Swag.require(picture.frame.lumaAtMutable(31, 32)[0] == 100)
+    Swag.require(picture.frame.lumaAtMutable(32, 32)[0] == 111)
+}
+
 // A vertical edge at the parallel split must read the same unfiltered sample from each half.
 #test
 {

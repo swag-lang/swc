@@ -25,18 +25,18 @@ const OpenImageMessage = 1_u32
 
 #main
 {
-    // The first image named on the command line opens in the editor, in the running instance
+    // The first media file named on the command line opens in the editor, in the running instance
     // when there is one.
-    var imageToOpen: string = ""
-    for arg in Env.arguments() where Path.isValidPathName(arg) and CaptureImages.canLoad(arg)
+    var mediaToOpen: string = ""
+    for arg in Env.arguments() where Path.isValidPathName(arg) and canOpenCaptureMedia(arg)
     {
-        imageToOpen = arg
+        mediaToOpen = arg
         break
     }
 
-    if imageToOpen.count
+    if mediaToOpen.count and not File.MountPrivacy.query(mediaToOpen).privateMode
     {
-        Clipboard.addString(imageToOpen)
+        Clipboard.addString(mediaToOpen)
         if Surface.sendCustomMessage(SurfaceId, OpenImageMessage, 0)
         {
             return
@@ -64,10 +64,10 @@ const OpenImageMessage = 1_u32
     Env.associateFileExtension(".png", ApplicationId, Env.executablePath())
     Env.associateFileExtension(".jpg", ApplicationId, Env.executablePath())
 
-    if imageToOpen.count
+    if mediaToOpen.count
     {
         mainWnd.showWindow()
-        mainWnd.loadExternalImage(imageToOpen)
+        mainWnd.loadExternalMedia(mediaToOpen)
     }
     else
     {

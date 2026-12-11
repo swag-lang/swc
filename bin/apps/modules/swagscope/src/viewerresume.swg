@@ -120,6 +120,14 @@ impl ViewerResumePoint
                 }
             }
 
+        case Viewers.Hex.Panel as view:
+            let grid = view.grid
+            let last = grid.maxTopRow()
+            if last and view.fileVersion.size() == grid.doc.fileSize
+            {
+                .progress = cast(f32, grid.topRow) / cast(f32, last)
+            }
+
         default:
             .progress = ViewerResumePoint.scrolledShare(unwrap session.view)
         }

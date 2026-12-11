@@ -513,7 +513,9 @@ impl ViewerLoadingOverlay
         case .Opening:          message = strings.ui_Loading
         case .CopyingDocument:  message = strings.ui_CopyingDocument
         case .IndexingDocument: message = strings.ui_IndexingDocument
-        case .ReadingFirstPage: message = strings.ui_ReadingFirstPage
+        case .ReadingFirstPage:    message = strings.ui_ReadingFirstPage
+        case .ReadingImagePreview: message = strings.ui_ReadingImagePreview
+        case .DecodingImage:       message = strings.ui_DecodingImage
         }
 
         if .progress.percent >= 0

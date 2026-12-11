@@ -115,9 +115,17 @@ struct HtmlRule
 // What the surroundings answer when a media query asks.
 struct HtmlMediaState
 {
-    viewportWidth:  f32
-    viewportHeight: f32
-    darkScheme:     bool
+    viewportWidth:   f32
+    viewportHeight:  f32
+    darkScheme:      bool
+    initialFontSize: f32 = 16
+}
+
+// A query can be nested under another @media rule or a stylesheet's media attribute.
+struct HtmlMediaCondition
+{
+    query:  String
+    parent: u32
 }
 
 // A parsed collection of CSS rules, indexed for matching.
@@ -130,7 +138,7 @@ struct HtmlStyleSheet
     blocks:     Array!{HtmlDeclarationBlock}
     rules:      Array!{HtmlRule}
     subParts:   Array!{HtmlSelectorPart}
-    media:      Array!{String}
+    media:      Array!{HtmlMediaCondition}
     idIndex:    HashTable!{String, Array!{u32}}
     classIndex: HashTable!{String, Array!{u32}}
     tagIndex:   HashTable!{String, Array!{u32}}
@@ -649,13 +657,14 @@ impl HtmlStyleSheet
         }
     }
 
-    // Answers every media query the sheet carries, in rule-index order.
+    // Answers the queries in insertion order, with each enclosing query before its children.
     mtd const evaluateMedia(state: HtmlMediaState)->Array!{bool}
     {
         var result: #returntype
-        for query in .media
+        for condition in .media
         {
-            result.add(HtmlStyleSheet.evaluateMediaQuery(query.toString(), state))
+            let parentMatches = condition.parent == HtmlNoNode or result[condition.parent]
+            result.add(parentMatches and HtmlStyleSheet.evaluateMediaQuery(condition.query.toString(), state))
         }
 
         return result
@@ -738,6 +747,10 @@ impl HtmlStyleSheet
         let value = String.from(Latin1.trim(colon == Swag.U64.Max ? "" : feature[colon + 1 to])).toLower()
 
         var context: HtmlLengthContext
+
+        // Media queries use the initial font size, independent of the declarations they select.
+        context.fontSize       = state.initialFontSize
+        context.rootFontSize   = state.initialFontSize
         context.viewportWidth  = state.viewportWidth
         context.viewportHeight = state.viewportHeight
 
@@ -770,31 +783,14 @@ private func htmlStripCssComments(source: string)->String
 {
     var result: #returntype
     var index  = 0_u64
-    var quote  = 0_u8
     var copied = 0_u64
 
     while index < source.count
     {
         let character = source[index]
-        if quote
-        {
-            if character == '\\'
-            {
-                index += 1
-            }
-            else if character == quote
-            {
-                quote = 0
-            }
-
-            index += 1
-            continue
-        }
-
         if character == '"' or character == '\''
         {
-            quote = character
-            index += 1
+            index = htmlScanCssString(source, index).next
             continue
         }
 
@@ -821,15 +817,24 @@ private func htmlStripCssComments(source: string)->String
 
 impl HtmlStyleSheet
 {
-    // Appends every rule of a stylesheet text.
-    mtd parse(source: string)
+    // Appends a stylesheet's rules under its optional media condition.
+    mtd parse(source: string, mediaQuery: string = "")
     {
         .parseCount += 1
         let stripped = htmlStripCssComments(source)
-        .parseRules(stripped.toString(), HtmlNoNode)
+        let query    = Latin1.trim(mediaQuery)
+        let media    = query.count ? .addMediaCondition(query, HtmlNoNode) : HtmlNoNode
+        .parseRules(stripped.toString(), media, topLevel: true)
     }
 
-    private mtd parseRules(source: string, media: u32)
+    private mtd addMediaCondition(query: string, parent: u32)->u32
+    {
+        let index = cast(u32, .media.count)
+        .media.add({String.from(query), parent})
+        return index
+    }
+
+    private mtd parseRules(source: string, media: u32, topLevel = false)
     {
         var index = 0_u64
         while index < source.count
@@ -842,6 +847,19 @@ impl HtmlStyleSheet
             if index >= source.count
             {
                 return
+            }
+
+            // Legacy HTML comment delimiters are ignored only in the top-level rule list.
+            if topLevel and Utf8.startsWith(source[index to], "<!--")
+            {
+                index += 4
+                continue
+            }
+
+            if topLevel and Utf8.startsWith(source[index to], "-->")
+            {
+                index += 3
+                continue
             }
 
             if source[index] == '@'
@@ -868,25 +886,14 @@ impl HtmlStyleSheet
     {
         var index = from
         var depth = 0_u32
-        var quote = 0_u8
         while index < source.count
         {
             let character = source[index]
-            if quote
-            {
-                if character == quote
-                {
-                    quote = 0
-                }
-
-                index += 1
-                continue
-            }
-
             switch character
             {
             case '"', '\'':
-                quote = character
+                index = htmlScanCssString(source, index).next
+                continue
 
             case '(':
                 depth += 1
@@ -937,10 +944,8 @@ impl HtmlStyleSheet
         switch name.toString()
         {
         case "media":
-            let query = Latin1.trim(source[nameEnd until brace])
-            let index = cast(u32, .media.count)
-            .media.add(String.from(query))
-            .parseRules(body, index)
+            let query = .addMediaCondition(Latin1.trim(source[nameEnd until brace]), media)
+            .parseRules(body, query)
 
         case "supports", "layer", "scope", "container":
             .parseRules(body, media)
@@ -1018,7 +1023,7 @@ impl HtmlStyleSheet
             }
 
             var declaration: HtmlDeclaration
-            let bang = Utf8.indexOf(value, '!'_rune)
+            let bang = Utf8.lastIndexOf(value, '!'_rune)
             if bang != Swag.U64.Max and Utf8.compare(Latin1.trim(value[bang + 1 to]), "important", .Latin1NoCase) == 0
             {
                 declaration.important = true
@@ -1517,27 +1522,21 @@ private func htmlReadBalancedBrace(source: string, scan: *u64)->string
     let start = deref scan + 1
     var depth = 1_u32
     var index = start
-    var quote = 0_u8
 
     while index < source.count and depth
     {
         let character = source[index]
-        if quote
-        {
-            if character == quote
-            {
-                quote = 0
-            }
-
-            index += 1
-            continue
-        }
-
         switch character
         {
-        case '"', '\'': quote = character
-        case '{':       depth += 1
-        case '}':       depth -= 1
+        case '"', '\'':
+            index = htmlScanCssString(source, index).next
+            continue
+
+        case '{':
+            depth += 1
+
+        case '}':
+            depth -= 1
         }
 
         if depth

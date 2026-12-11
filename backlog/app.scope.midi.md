@@ -59,20 +59,19 @@ and a zoomable piano roll. The Binary viewer owns structured chunk and event byt
   diagnosable, unknown payloads remain inspectable, list and roll select each other, and large event
   streams stay bounded.
 
-### app.scope.midi.006 — Tempo, meter, key, marker, and lyric changes are reduced to first-value summary
+### app.scope.midi.006 — Meter, key, markers and lyrics lack navigable timeline lanes
 
-- Evidence: the score's summary reports only the first tempo, time signature, and key signature.
-  The information sheet gives the range the tempo moves through, the first meter and the first
-  key, each with how many times it changes. Subsequent tempo changes affect PPQN duration
-  calculation, but none of these changes has a timeline lane or a position; lyrics, markers, and
-  cue points are not parsed into visible lanes.
+- Evidence: the optional tempo ruler locates each authored tempo event by its tick and shows
+  fractional BPM. It does not show elapsed time or the active tempo between events. The information
+  sheet summarizes the meter and key. Scale highlighting follows key changes in the pitch grid,
+  but readers cannot identify or select those changes. The bar grid uses the first time signature,
+  and lyrics, markers and cue points have no visible lanes.
   In [Bernd Krüger's edition of Bach BWV 846](https://raw.githubusercontent.com/cheriell/ClassicalPianoMIDI-dataset/505aef5e7539ac56cdb4cbc72d08a98bfaf7a208/midis/Bach/bach_846.mid),
-  Scope reports 26–80 BPM and 325 changes, but the opening change from 74 to 75.5 BPM at tick 480
-  (0.811 s) cannot be located in the roll. Mido and PrettyMIDI expose the event and its exact time.
-- Next: add ruler lanes for tempo, meter, key, markers/cues, and lyrics over the exact event timeline.
-- Done when: every change is positioned and selectable, ramps versus steps are not confused,
-  bar numbering follows meter changes, lyrics preserve syllable/order metadata, and lane visibility
-  can be configured.
+  Mido identifies the tempo change at tick 480 as occurring at 0.810811 s.
+- Next: show elapsed time and active tempo alongside authored marks. Add selectable meter, key,
+  marker, cue and lyric lanes that share the roll's tick scale.
+- Done when: changes are positioned and selectable, bar numbering follows meter changes,
+  lyrics preserve syllable and source order, and lane visibility can be configured independently.
 
 ### app.scope.midi.007 — Tracks and channels cannot be muted, soloed, regrouped, or understood
 

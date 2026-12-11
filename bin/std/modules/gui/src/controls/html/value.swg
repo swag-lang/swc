@@ -233,6 +233,126 @@ impl HtmlLength
     }
 }
 
+// CSS treats CRLF, CR and form feed like a line feed before tokenization.
+private func htmlCssNewlineLength(source: string, index: u64)->u64
+{
+    switch source[index]
+    {
+    case '\r':       return index + 1 < source.count and source[index + 1] == '\n' ? 2 : 1
+    case '\n', 0x0C: return 1
+    }
+
+    return 0
+}
+
+// Consumes the part after a backslash. A zero result is a continuation or end of input.
+private func htmlReadCssEscape(source: string, index: *u64)->rune
+{
+    let start = deref index
+    if start == source.count
+    {
+        return 0
+    }
+
+    let newline = htmlCssNewlineLength(source, start)
+    if newline
+    {
+        deref index += newline
+        return 0
+    }
+
+    let byte = source[start]
+    if Latin1.isHexDigit(byte)
+    {
+        let hex = expect StrConv.parseX64(source[start until Math.min(start + 6, source.count)])
+        deref index += hex.eat
+        if deref index < source.count
+        {
+            let space = source[deref index]
+            deref index += space == ' ' or space == '\t' ? 1 : htmlCssNewlineLength(source, deref index)
+        }
+
+        let codePoint = cast(rune, hex.value)
+        return codePoint and Utf8.isValidRune(codePoint) ? codePoint : Utf8.RuneError
+    }
+
+    let escaped = Utf8.decodeRune(cast([..] const u8, source[start to]))
+    deref index += escaped.eat
+    return escaped.c ? escaped.c : Utf8.RuneError
+}
+
+// Reads a CSS string starting at its quote. Scanners can skip a string without allocating it.
+// An unescaped newline ends a bad string token and remains available to the surrounding parser.
+func htmlScanCssString(source: string, start: u64, output: maybe *String = null)->{ next: u64, valid: bool }
+{
+    let quote  = source[start]
+    var index  = start + 1
+    var copied = index
+
+    while index < source.count
+    {
+        let byte = source[index]
+        if byte == quote
+        {
+            output?.append(source[copied until index])
+            return {index + 1, true}
+        }
+
+        if htmlCssNewlineLength(source, index)
+        {
+            return {index, false}
+        }
+
+        if byte == '\\' or not byte
+        {
+            output?.append(source[copied until index])
+            index += 1
+            let codePoint = byte ? htmlReadCssEscape(source, ref index) : Utf8.RuneError
+            if codePoint
+            {
+                output?.append(codePoint)
+            }
+
+            copied = index
+            continue
+        }
+
+        index += 1
+    }
+
+    output?.append(source[copied to])
+    return {index, true}
+}
+
+// Resolves a generated content value made entirely of quoted strings.
+func htmlDecodeCssText(value: string)->{ text: String, valid: bool }
+{
+    var result: #returntype
+    var index = 0_u64
+    while index < value.count
+    {
+        if value[index] != '"' and value[index] != '\''
+        {
+            return result
+        }
+
+        let token = htmlScanCssString(value, index, ref result.text)
+        if not token.valid
+        {
+            return result
+        }
+
+        index = token.next
+        while index < value.count and Latin1.isSpace(value[index])
+        {
+            index += 1
+        }
+    }
+
+    result.valid = true
+    return result
+}
+
 // Splits a declaration value into its top-level components, keeping a function call whole.
 func htmlSplitValue(value: string, separator: u8 = ' ')->Array!{String}
 {
@@ -240,26 +360,18 @@ func htmlSplitValue(value: string, separator: u8 = ' ')->Array!{String}
     var depth = 0_u32
     var start = 0_u64
     var index = 0_u64
-    var quote = 0_u8
+    var valid = true
 
     while index < value.count
     {
         let character = value[index]
-        if quote
-        {
-            if character == quote
-            {
-                quote = 0
-            }
-
-            index += 1
-            continue
-        }
-
         switch character
         {
         case '"', '\'':
-            quote = character
+            let token = htmlScanCssString(value, index)
+            valid = valid and token.valid
+            index = token.next
+            continue
 
         case '(':
             depth += 1
@@ -275,18 +387,19 @@ func htmlSplitValue(value: string, separator: u8 = ' ')->Array!{String}
         if split
         {
             let part = Latin1.trim(value[start until index])
-            if part.count
+            if valid and part.count
             {
                 result.add(String.from(part))
             }
 
             start = index + 1
+            valid = true
         }
 
         index += 1
     }
 
-    if index > start
+    if valid and index > start
     {
         let last = Latin1.trim(value[start until index])
         if last.count
@@ -663,7 +776,7 @@ private func htmlFoldCalcArguments(pool: *HtmlValuePool, arguments: [..] const S
 }
 
 // Parses a length, a percentage, a keyword size, or a math expression.
-func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext)->{ length: HtmlLength, matched: bool }
+func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthContext, foldAbsoluteCalc = true)->{ length: HtmlLength, matched: bool }
 {
     var result: #returntype
     let trimmed = Latin1.trim(text)
@@ -761,7 +874,7 @@ func htmlParseLength(pool: *HtmlValuePool, text: string, context: HtmlLengthCont
     }
 
     let node = ref pool.calc[root]
-    if node.op == .Value and not node.percent and not node.vw and not node.vh
+    if foldAbsoluteCalc and node.op == .Value and not node.percent and not node.vw and not node.vh
     {
         result.length  = HtmlLength.pixels(node.pixels)
         result.matched = true

@@ -1,5 +1,6 @@
 #pragma once
 #include "Backend/Micro/MicroInstr.h"
+#include "Backend/Micro/MicroPassHelpers.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -25,7 +26,7 @@ namespace MicroInstrInfo
         return true;
     }
 
-    inline bool hasObservableSideEffect(const MicroInstr& inst)
+    inline bool hasObservableSideEffect(const MicroInstr& inst, const MicroOperandStorage& operands)
     {
         const MicroInstrDef& info = MicroInstr::info(inst.op);
         return inst.op == MicroInstrOpcode::Label ||
@@ -33,7 +34,7 @@ namespace MicroInstrInfo
                info.flags.has(MicroInstrFlagsE::JumpInstruction) ||
                info.flags.has(MicroInstrFlagsE::IsCallInstruction) ||
                info.flags.has(MicroInstrFlagsE::WritesMemory) ||
-               info.flags.has(MicroInstrFlagsE::DefinesCpuFlags);
+               MicroPassHelpers::instructionMayDefineCpuFlags(inst, operands);
     }
 
     inline bool isLocalDataflowBarrier(const MicroInstr& inst, const MicroInstrUseDef& useDef)

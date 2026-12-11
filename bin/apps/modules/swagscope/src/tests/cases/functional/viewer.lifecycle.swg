@@ -34,6 +34,17 @@ func lifecycleTestLoad(fileName: string)->s32 fail
     let replacement = load.finish(ref value)
     Swag.require(replacement == failureShape(appStrings().ui_FailureFormat, "replacement failure"))
     Swag.require(failure == failureShape(appStrings().ui_FailureFormat, "worker-owned failure"))
+
+    load.start("typed failure", ref lifecycleTestLoad)
+    load.task.wait()
+    let diagnostic = load.finishDiagnostic(ref value)
+    Swag.require(diagnostic.kind == .InvalidContent and diagnostic.detail == "typed failure" and value == 42)
+
+    load.start("success", ref lifecycleTestLoad)
+    load.task.wait()
+    let completed = load.finishDiagnostic(ref value)
+    Swag.require(completed.kind == .None and completed.text().isEmpty() and value == 42)
+    Swag.require(diagnostic.detail == "typed failure")
 }
 
 struct SnapshotRetirementGate

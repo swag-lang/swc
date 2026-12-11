@@ -60,7 +60,7 @@ namespace InstructionCombine
                     flags.has(MicroInstrFlagsE::IsCallInstruction))
                     return nullptr;
 
-                if (flags.has(MicroInstrFlagsE::DefinesCpuFlags) || flags.has(MicroInstrFlagsE::UsesCpuFlags))
+                if (MicroPassHelpers::instructionMayDefineCpuFlags(*scanInst, operands) || flags.has(MicroInstrFlagsE::UsesCpuFlags))
                 {
                     outRef = scanRef;
                     return scanInst;

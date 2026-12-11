@@ -4,6 +4,10 @@ using Gui
 // and showing where a file lives.
 struct ActionFile {}
 
+func isCaptureVideoFile(path: string)->bool => Path.hasExtension(path, ".mp4")
+
+func canOpenCaptureMedia(path: string)->bool => isCaptureVideoFile(path) or CaptureImages.canLoad(path)
+
 impl ActionFile
 {
     newCmdId("SaveAsImage")
@@ -43,10 +47,13 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String) 
         optImg         = optJpg
     }
 
-    var md: ImageMetadata
-    md.tag   = CaptureFileMetadataTag
-    md.value = source.toSlice()
-    img.metadata.add(md)
+    if not source.isEmpty()
+    {
+        var md: ImageMetadata
+        md.tag   = CaptureFileMetadataTag
+        md.value = source.toSlice()
+        img.metadata.add(md)
+    }
 
     // The previous destination remains complete if encoding or writing fails.
     let temporary = Format.toString("%.swag-export-%.tmp", target, Guid128.random())
@@ -70,6 +77,7 @@ impl IActionUI for ActionFile
 
         let main    = mainWndOf(cxt)
         let capture = main.getCapture()
+        let privateMode = capture and capture.isPrivate()
 
         switch cxt.id
         {
@@ -96,6 +104,7 @@ impl IActionUI for ActionFile
             evt.name          = capture and capture.media == .Video ? appStrings().act_SaveVideo : appStrings().act_SaveImage
             evt.longName      = capture and capture.media == .Video ? appStrings().act_SaveAsVideo : appStrings().act_SaveAsImage
             evt.disabled      = not capture or
+                                privateMode or
                                 (capture.media == .Video and capture.mediaMissing) or
                                 main.exportJob != null or
                                 not main.exportSource.isEmpty() or
@@ -105,13 +114,14 @@ impl IActionUI for ActionFile
         case .Print:
             evt.updatedFields |= .Name | .Disabled | .Icon
             evt.name          = Gui.strings().print_Command
-            evt.disabled      = not capture or capture.isTimed() or main.libraryMode
+            evt.disabled      = not capture or privateMode or capture.isTimed() or main.libraryMode
             evt.icon          = main.theme().icon(.File)
 
         case .SaveAsLinkedImage:
             evt.updatedFields |= .Name | .Disabled | .Icon
             evt.name          = appStrings().act_SaveAsLinkedImage
             evt.disabled      = not capture or
+                                privateMode or
                                 capture.isTimed() or
                                 main.exportJob != null or
                                 not main.exportSource.isEmpty() or
@@ -125,8 +135,8 @@ impl IActionUI for ActionFile
 
         case .UpdateLinkedImage:
             evt.updatedFields |= .Name | .Disabled | .Icon
-            evt.name          = appStrings().act_UpdateLinkedImage
-            evt.disabled      = not capture
+            evt.name          = capture and capture.media == .Video ? appStrings().act_UpdateLinkedVideo : appStrings().act_UpdateLinkedImage
+            evt.disabled      = not capture or not capture.canUpdateLinkedMedia()
             evt.icon          = main.theme().icon(.Update)
 
         case .UnlinkImage:
@@ -134,7 +144,7 @@ impl IActionUI for ActionFile
             evt.icon          = cxt.wnd!.theme().icon(.Link)
             evt.updatedFields |= .Name | .Disabled
             evt.name          = appStrings().act_UnlinkImage
-            evt.disabled      = not capture or capture.linkedImage.isEmpty()
+            evt.disabled      = not capture or privateMode or capture.linkedImage.isEmpty()
 
         case .DeleteCapture:
             evt.updatedFields |= .Name | .Disabled | .Icon
@@ -147,14 +157,14 @@ impl IActionUI for ActionFile
             evt.updatedFields |= .LongName
             evt.name          = appStrings().act_Delete
             evt.longName      = appStrings().act_DeleteCapture
-            evt.disabled      = not capture or (main.libraryMode and not main.libWnd.hasSelected())
+            evt.disabled      = not capture or privateMode or (main.libraryMode and not main.libWnd.hasSelected())
             evt.icon          = main.theme().icon(.Remove)
 
         case .DupCapture:
             evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
             evt.name          = appStrings().act_Duplicate
             evt.longName      = appStrings().act_DuplicateCapture
-            evt.disabled      = not capture or main.duplicateJob != null or not main.duplicateSource.isEmpty()
+            evt.disabled      = not capture or privateMode or main.duplicateJob != null or not main.duplicateSource.isEmpty()
             evt.icon          = main.theme().icon(.Duplicate)
 
         case .RenameCapture:
@@ -162,7 +172,7 @@ impl IActionUI for ActionFile
             evt.icon          = cxt.wnd!.theme().icon(.Edit)
             evt.updatedFields |= .Name | .Disabled
             evt.name          = appStrings().act_Rename
-            evt.disabled      = not capture
+            evt.disabled      = not capture or privateMode
 
         case .CopyImage:
             evt.updatedFields |= .Name | .Disabled | .Icon
@@ -179,13 +189,13 @@ impl IActionUI for ActionFile
                 evt.name = appStrings().act_CopyImageToClipboard
             }
 
-            evt.disabled = not capture or (capture.media == .Video and capture.mediaMissing)
+            evt.disabled = not capture or privateMode or (capture.media == .Video and capture.mediaMissing)
             evt.icon     = main.theme().icon(.Copy)
 
         case .CaptureFileLocation:
             evt.updatedFields |= .Name | .Disabled | .Icon
             evt.name          = appStrings().act_LocateCaptureFile
-            evt.disabled      = not capture
+            evt.disabled      = not capture or privateMode
             evt.icon          = main.theme().icon(.OpenFile)
 
         case .LinkedFileLocation:
@@ -225,6 +235,11 @@ impl IActionUI for ActionFile
 
         let capture = main.getCapture()
         if not capture
+        {
+            return true
+        }
+
+        if capture.isPrivate() and cxt.id != .UpdateLinkedImage and cxt.id != .LinkedFileLocation and cxt.id != .FileDetails
         {
             return true
         }
@@ -338,6 +353,12 @@ impl IActionUI for ActionFile
 // The overwrite is confirmed unless the reader turned that question off.
 private func updateLinkedImage(main: *MainWnd, capture: *Capture)
 {
+    if not capture.canUpdateLinkedMedia() or (capture.isPrivate() and not capture.privateSourceAvailable())
+    {
+        return
+    }
+
+    let target = String.from(capture.linkedImage)
     if capture.linkedImage.isEmpty()
     {
         main.saveAsImage(linked: true)
@@ -358,7 +379,7 @@ private func updateLinkedImage(main: *MainWnd, capture: *Capture)
     if main.editorOptions.confirmLinkedOverwrite
     {
         // The path is outside text, escaped into the sentence that sets it in italic.
-        let message = Format.toString("%\n<i>%</i>", RichString.escape(appStrings().msg_OverwriteLinked), RichString.escape(capture.linkedImage))
+        let message = Format.toString("%\n<i>%</i>", RichString.escape(appStrings().msg_OverwriteLinked), RichString.escape(target))
 
         var options: MessageDlgOptions
         options.markupMessage = true
@@ -379,16 +400,27 @@ private func updateLinkedImage(main: *MainWnd, capture: *Capture)
         }
     }
 
+    if capture.isPrivate() and not capture.privateSourceAvailable()
+    {
+        return
+    }
+
+    if capture.isTimed() and not capture.previewOnly
+    {
+        main.updateLinkedTimedMedia(capture, target)
+        return
+    }
+
     // The library holds only the preview of the capture: the export loads the whole capture first.
     if capture.previewOnly
     {
-        main.doSaveAsImage(capture.linkedImage, linked: true)
+        main.doSaveAsImage(target, linked: true)
         return
     }
 
     Cursor.activateWait()
     var image = capture.toImage()
-    main.doSaveImage(capture, ref image, capture.linkedImage)
+    main.doSaveImage(capture, ref image, target)
 }
 
 // Shows what is known of `capture` in a modal box: its files, its size, and what it was taken from.
@@ -510,58 +542,52 @@ impl MainWnd
         {
             .state = ref me.fileDlgState
             .mode  = .SelectFile
-            .title = appStrings().dlg_TitleLoadImage
+            .title = appStrings().dlg_TitleLoadMedia
             .confirmButtonText = appStrings().dlg_BtnLoad
             .shortcuts.add({type: Env.SpecialDirectory.Desktop, name: appStrings().ui_Desktop})
             .shortcuts.add({type: Env.SpecialDirectory.UserPictures, name: appStrings().ui_MyImages})
             .shortcuts.add({type: Env.SpecialDirectory.CommonPictures, name: appStrings().ui_CommonImages})
         }
 
+        opt.filters.add({name: Gui.strings().browser_AllFiles, extensions: ""})
         addImageFilters(ref opt, CaptureImages.Decoders)
+        opt.filters.add({name: appStrings().ui_Mp4Video, extensions: ".mp4"})
 
         let dialog = FileDlg.create(unwrap .surface, opt)
-        if dialog.doModal() != Dialog.BtnOk
+        let accepted = dialog.doModal() == Dialog.BtnOk
+        .forgetPrivateDialogFolders()
+        if not accepted
         {
             return
         }
 
-        .loadExternalImage(dialog.selectedPath())
+        .loadExternalMedia(dialog.selectedPath())
     }
 
-    // Whether a dragged payload holds anything this editor can open.
-    //
-    // A file counts when one of Capture's decoders claims its name, which is the same
-    // question the file-opening action asks; a payload with no such file counts when the source
-    // offers a bitmap of its own. Reading it is deliberately cheap: this runs on every mouse
-    // move of a drag hovering the window, and the image itself is only decoded on the drop.
-    mtd hasDroppableImage(data: *DragData)->bool
+    // Checks file types without decoding them during hover. A standalone bitmap also counts.
+    mtd hasDroppableMedia(data: *DragData)->bool
     {
         for ref f in data.files
         {
-            if CaptureImages.canLoad(f.toString())
+            if canOpenCaptureMedia(f.toString())
             {
                 return true
             }
         }
 
-        return data.hasImage()
+        return not data.hasFiles() and data.hasImage()
     }
 
-    // Opens everything a dropped payload holds, one capture per image.
-    //
-    // Files win over the bitmap when both are offered: a file keeps the capture linked to what
-    // it came from, and the bitmap beside it is the same picture with that link thrown away.
-    mtd openDroppedImages(data: *DragData)
+    // Keeps the provenance and privacy policy of file-backed payloads even when a bitmap is offered.
+    mtd openDroppedMedia(data: *DragData)
     {
-        var opened = false
-        for ref f in data.files where CaptureImages.canLoad(f.toString())
+        if data.hasFiles()
         {
-            .loadExternalImage(f)
-            opened = true
-        }
+            for ref f in data.files where canOpenCaptureMedia(f.toString())
+            {
+                .loadExternalMedia(f)
+            }
 
-        if opened
-        {
             return
         }
 
@@ -576,6 +602,11 @@ impl MainWnd
     // encoders, then offers to show the file, or reports why it could not be written.
     mtd doSaveImage(capture: *Capture, img: *Image, nameFile: String)
     {
+        if capture.isPrivate() and (not Path.equals(nameFile, capture.linkedImage) or not capture.privateSourceAvailable())
+        {
+            return
+        }
+
         catch saveCaptureImageFile(img, capture.file, nameFile) as e
         {
             MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
@@ -598,6 +629,12 @@ impl MainWnd
                 editCapture.linkedImage    = capture.linkedImage
                 editCapture.linkedUpToDate = not editCapture.changed
             }
+        }
+
+        if capture.isPrivate()
+        {
+            .confirm(appStrings().msg_Saved)
+            return
         }
 
         .saveCapture(capture)
@@ -750,6 +787,11 @@ impl MainWnd
     mtd doSaveAsImage(fileName: String, linked = false)
     {
         let capture = unwrap .getCapture()
+        if capture.isPrivate()
+        {
+            return
+        }
+
         if .libraryMode
         {
             .requestLibraryExport(capture.file, fileName, linked)
@@ -763,7 +805,13 @@ impl MainWnd
     // can use the editor renderer. Library documents reach this point after background decode.
     mtd saveLoadedAsImage(capture: *Capture, fileName: String, linked: bool)
     {
-        if capture.media == .Video and Path.equals(fileName, Capture.mediaPathOf(capture.file, .Video))
+        if capture.isTimed() and linked and Path.equals(fileName, capture.linkedImage)
+        {
+            .updateLinkedTimedMedia(capture, fileName)
+            return
+        }
+
+        if capture.media == .Video and Path.equals(fileName, capture.mediaFile())
         {
             MessageDlg.error(unwrap .surface, appStrings().msg_VideoExportDifferentFile)
             return
@@ -771,7 +819,7 @@ impl MainWnd
 
         if capture.canCopyOriginalVideo()
         {
-            .startVideoCopy(Capture.mediaPathOf(capture.file, .Video), fileName)
+            .startVideoCopy(capture.mediaFile(), fileName)
             return
         }
 
@@ -817,6 +865,71 @@ impl MainWnd
         }
 
         .doSaveImage(capture, ref image, fileName)
+    }
+
+    mtd updateLinkedTimedMedia(capture: *Capture, target: String)
+    {
+        if capture.isPrivate() and (not Path.equals(target, capture.linkedImage) or not capture.privateSourceAvailable())
+        {
+            return
+        }
+
+        Cursor.activateWait()
+        let temporary = Format.toString("%.swag-export-%.tmp", target, Guid128.random())
+        defer discard catch File.delete(temporary)
+        catch
+        {
+            if capture.media == .Video
+            {
+                try capture.exportVideo(temporary)
+            }
+            else
+            {
+                try capture.exportAnimation(temporary)
+            }
+
+            // A transient document reads the original. Release its readers before replacing it.
+            if capture.isPrivate()
+            {
+                if not capture.privateSourceAvailable()
+                {
+                    return
+                }
+
+                .timeline?.forgetPrivateCapture()
+                capture.closeMedia()
+            }
+
+            try File.move(target, temporary)
+        } as e
+        {
+            if capture.isPrivate() and not capture.frames
+            {
+                capture.openMedia()
+            }
+
+            MessageDlg.error(unwrap .surface, appStrings().msg_FailedSaveFile, e)
+            return
+        }
+
+        if capture.isPrivate()
+        {
+            .loadExternalMedia(target)
+            .confirm(appStrings().msg_Saved)
+            return
+        }
+
+        capture.linkedUpToDate = true
+        capture.changed        = true
+        let editor = .editWnd.getCapture()
+        if editor and editor != capture and editor.isStoredIn(capture.file)
+        {
+            editor.linkedUpToDate = not editor.changed
+        }
+
+        .saveCapture(capture)
+        .recentWnd.updateRecent()
+        .confirmSaved(target)
     }
 
     // Asks for a size and creates a blank capture of it.

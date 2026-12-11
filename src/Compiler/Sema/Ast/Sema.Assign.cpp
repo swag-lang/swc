@@ -206,6 +206,24 @@ namespace
         const auto    targetLeftView = assignmentTargetView(sema, leftView);
         const TokenId binOp          = Token::assignToBinary(op);
 
+        if (binOp == TokenId::SymSlash || binOp == TokenId::SymPercent)
+        {
+            const TypeInfo& targetType = SemaHelpers::aliasEnumType(sema, targetLeftView);
+            const TypeRef   laneRef    = targetType.isSimd() ? targetType.payloadSimdLaneTypeRef() : TypeRef::invalid();
+            if (laneRef == sema.typeMgr().typeU16() || laneRef == sema.typeMgr().typeS16())
+            {
+                // A multi-assignment keeps the original scalar for its other targets.
+                CastRequest request(CastKind::Implicit);
+                request.errorNodeRef = errorNodeRef.isValid() ? errorNodeRef : leftRef;
+                if (sema.isFoldedTypedConst(rightView.nodeRef()))
+                    request.flags.add(CastFlagsE::FoldedTypedConst);
+                request.setConstantFoldingSrc(rightView.cstRef());
+                if (Cast::castAllowed(sema, request, rightView.typeRef(), targetType.payloadSimdLaneTypeRef()) != Result::Continue)
+                    return emitAssignmentCastFailure(sema, request, leftRef, noteId);
+                return Result::Continue;
+            }
+        }
+
         const TypeRef pointerResultTypeRef = compoundPointerArithmeticResultTypeRef(sema, binOp, targetLeftView, rightView);
         if (pointerResultTypeRef.isValid())
         {

@@ -63,6 +63,9 @@ bool readCoffObject(CoffObject& outObject, Diagnostic& outDiag, std::span<const 
 // Validates the complete object but materializes only its defined symbols.
 bool readCoffDefinedSymbols(std::vector<CoffInputSymbol>& outSymbols, Diagnostic& outDiag, std::span<const std::byte> bytes);
 
+// Reusable function objects must define their own relocation targets.
+bool isSelfContainedCoffObject(std::span<const std::byte> bytes, std::string_view requiredSymbol);
+
 // The COFF field decoders the two readers share: both the object reader and the PE linker
 // walk section headers and relocation records, and read the same IMAGE_SCN_* and
 // IMAGE_REL_* values out of them.

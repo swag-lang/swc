@@ -62,7 +62,7 @@ compile-time, and memory budgets from those baselines before default rollout; in
 reductions alone do not establish a performance win. Measure a private helper edit, public signature
 edit, unrelated edit, and profile change separately.
 
-Report deterministic profitability and legality decisions through compiler.optimization.178.
+Record deterministic profitability and legality decisions with `--optimizer-remarks`.
 Preserve source and inline provenance, stack walking, diagnostics, cleanup, error propagation,
 evaluation order, and effective safety, sanity and floating-point contracts. Optimization level must
 not change which source programs are well-typed. Cheap proven transformations should become normal
@@ -81,9 +81,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   made large copies legal after allocation, but could erase the savings from wider accesses.
   Account for the guard, store forwarding and critical-path costs. Amortize the check outside
   the repeated region.
-- Next: reproduce the row-copy shape with current sources and inspect native code in a paired
-  comparison. Keep the unroll only if measurements confirm the hot-path estimate without a loss; investigate SIMD
-  separately with an alias/disjointness proof and cost model.
+- Evidence: a reconstructed Linux Release workload (checksum 67441) executes 237.4M
+  instructions with scalar row copies and 228.6M with the four-way scalar form. With 16- and
+  four-lane vector copies, an overlap guard that subtracted the two full row addresses
+  brought the count back to 230.2M. Folding the shared address base removes five guard
+  instructions per row (1,159,636 rows), for 224.4M instructions. The scalar tail and the
+  18-instruction inner cell are unchanged. Timings on this host did not resolve a difference.
+- Next: trace why the query and dictionary bases still reload at the outer row boundary.
+  The query base is stored once per pair and reloaded on 994,213 nonfirst row entries.
+  Prove the relevant frame identities and lifetimes before forwarding those loads. Hoisting
+  the dictionary byte base manually removes 2.23M data references and 16 bytes of frame,
+  but loop-entry padding raises instruction count by 0.42M. Check layout on the paired
+  function before widening the nested-loop profitability rule.
 - Done when: outer-region accesses are eliminated or attributed to unavoidable carry
   initialization/lifetime costs while preserving any confirmed inner-loop gain.
 
@@ -94,6 +103,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   invalidate its earlier private-frame proof. MemToReg now reconciles direct SP
   accesses with the captured frame using shared CFG displacement facts when SP moves.
   PostRALoopHoist still owns a separate frame-object reachability model.
+- Evidence: LoopLoadForward can now prove disjoint ranges derived from one entry capture of
+  a moving stack pointer. In the reconstructed Linux Release Levenshtein workload it
+  forwards the previous row's overlapping read across the disjoint current-row store.
+  This reduces the inner cell from 18 to 15 instructions and two row reads to one. The
+  complete workload falls from 224.4M to 201.2M executed instructions and from 50.8M to
+  44.7M data references, with checksum 67441. Carrying the word adds 16 bytes of frame
+  and introduces a reload of the dictionary offset at subsequent row entries. A separate
+  exact before/after Linux Release build of all 4,125 video functions emitted the same
+  `video.so`, including the four H.264 functions below.
 - Next: reconcile the post-allocation object model with the shared proof without
   losing byte-range precision, including stable frame-derived pointer offsets
   and moving-SP paths, then use disjoint spaces in forwarding and value
@@ -109,6 +127,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: read-only indexed and foreach access can still force a local snapshot outside the
   pure-leaf variable/constant boundary in `classifyInlineBinding`. The transpose test incurred
   40 instructions and a 0x1C8 frame with a value, compared with 28 and 0x80 through a pointer.
+- Evidence: a cross-file inlined lookup returning a numeric array element can share caller
+  storage when every scanned callee has a declared imported write-free effect. The measured
+  function uses seven instructions and no snapshot stores on Linux and Windows. Alias writes
+  and later argument mutation still require the snapshot. Aggregate returns remain open.
 - Next: prove caller storage stays stable for larger bodies, callees with calls and more argument
   expressions, accounting for writes, addresses, captures, evaluation order and copy/drop.
   Revisit `Core.Math.Simd.transpose4x4` using its actual caller.
@@ -120,6 +142,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: CFG identity and unchanged definitions now allow operand refresh and several analyses to
   reuse current SSA values, phi inputs, reaching definitions, and rename trees. Definition-changing
   rewrites still rebuild SSA; copy elimination is one remaining caller.
+- Rejected: merging redirected reads into value-use lists in a function without phis
+  avoids 5,271 renames in a fresh Core build (92,959 to 87,688) and emits the same `.text`.
+  CPU time across three pinned, interleaved Release-program rebuild pairs rose from
+  31.52 to 32.60 s at the median. Find a cheaper refresh contract before retrying.
 - Next: identify remaining rebuild callers at a measurement milestone. Any reuse contract must
   preserve reaching values, phi edges, duplicate uses, and visit order, with a safe fallback when a
   later instruction invalidates its assumptions.
@@ -132,7 +158,20 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: the two-round SHA-256 form has no frame accesses inside the compression loop but
   adds six outside it. A four-round trial had three transient XMM registers for four write-only
   homes and needed a back-edge copy and four frame stores per group.
-- Next: trace the six outside accesses and find a joint register plan for the four-round group.
+- Evidence: in the reconstructed SHA-256 compression function, keeping a loop-invariant
+  32-bit mask in a register blocked the two-round grouping. Lowering its forwarded unsigned
+  multiply and mask to a 32-bit multiply restores a 68-instruction pair with no hot-loop
+  stack accesses, compared with 87 instructions and seven stack references for one round
+  in the masked baseline. The Linux and Windows fixtures agree on checksum 2503168387.
+- Evidence: a carried integer can share its register with the sole latch exit value
+  once interference has been checked across the complete function. On the measured
+  SHA-256 compression path on Linux and Windows, this takes a default pair from 68 to 66
+  instructions and a forced four-round group from 132 to 119, with three fewer stack
+  accesses in the latter loop. Both forms agree on checksum 2503168387. The forced
+  four-round form grows the function, and paired timings did not establish a win over
+  the pair, so the default grouping remains at two.
+- Next: explain or remove the `h0` reload after the retained pair and recheck the
+  four-round code-size and runtime trade with a controlled workload and a second use.
 - Done when: wider grouping saves per-round work while keeping the hot loop spill-free, and the
   retained two-round form no longer incurs the extra outer frame accesses.
 - Related: compiler.optimization.005, compiler.codegen.006, compiler.codegen.009.
@@ -145,6 +184,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   It costs `Slice.parsePartitions` three instructions and two memory operations. Shared
   addresses stay outside the single-use rule, including the context-array base at
   Slice + 0x98 that feeds four copies in `residualCabac`.
+- Evidence: rebuilding the late CABAC context address directly from Slice and its dynamic
+  index removes the common-base store/reload in all six Linux `residualCabac` variants.
+  Aggregate explicit stack operands fall from 119 to 110. Nonpadding code grows by 46
+  bytes and padding shrinks by 45, for one extra byte overall. All 37 native H.264 tests
+  agree with the baseline. An added pointer-value use gives each shared base a fifth use
+  that cannot be folded as an address.
 - Next: attribute `parsePartitions`' new spill choice, and consider shared-base substitution
   only when every use preserves the base and removing the address does not extend pressure.
   Keep the late stage so array promotion/vectorization retain their input shape.
@@ -196,13 +241,18 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   (`.output/...` or `/tmp/swag-0/dep/...` today). Optional imported bodies never emit diagnostics.
   The JIT keeps calling canonical symbols, and importing a body never replays module setup or
   compile-time side effects.
-- Next: when std exports a module, publish the body of every `Foreign` function that passes the
-  public `shouldAutoInline` policy, marked "body available" rather than `Inline`, and skip without
-  error a body that references a symbol the API does not expose. Delay its semantic analysis in the
-  consumer (`canDelayImportedOrRuntimeFunctionBody`, extended to methods as compiler.build.120
-  requires), lift the namespace guard only for such bodies bound through the std provider, and call
-  the canonical symbol otherwise. Prove it with a workspace test where a consumer inlines
-  `ByteStream.position` unannotated.
+- Evidence: scratch ELF and COFF links can consume pinned archive bytes in their original
+  search order. Generated producer and consumer objects resolve the selected symbol and
+  its read-only data after the mirror moves. The COFF control rejects both mixed API/archive
+  generations with preserved sizes and timestamps. Publication and warm caller invalidation
+  still need a production boundary.
+- Next: record a joint publication identity for the API body and its static artifact. The
+  current API capture and native mirror have independent freshness stamps. Confirm that the
+  linker consumes the artifact whose identity authorized the body, even if a rebuild replaces
+  a path without changing its size or timestamp. Publish eligible leaf bodies with symbols the
+  consumer can resolve, then let the std provider select them for inlining. Small imported leaf
+  methods already support on-demand analysis in the callee's declaration context. Prove the
+  full path with a workspace consumer that inlines `ByteStream.position` without an annotation.
 - Then: widen the cross-module policy (compiler.optimization.111) and retire hand-written std
   `Inline` marks one by one where the heuristic matches them, since forced expansion costs about
   1.5G instructions of cloning at each import. Extend publication to workspace modules with the
@@ -261,9 +311,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 ### compiler.optimization.109 — Cache bodies and the assumptions used by callers
 
-- Evidence: [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp) fingerprints
-  Micro for its native function cache and currently excludes bodies with relocations. Importing
-  implementations creates dependencies that public API fingerprints alone cannot describe.
+- Evidence: the incremental ELF object cache in [NativeBackendBuilder.cpp](../src/Backend/Native/NativeBackendBuilder.cpp)
+  keys Micro without relocations. The shared `MachineCodeCache` also fingerprints relocations.
+  Workspace import mirrors now repair a cached API copy that differs from captured bytes
+  even with the original size and timestamp. Importing implementations still creates
+  dependencies that public API fingerprints alone cannot describe.
 - Next: define separate immutable caches for typed bodies/summaries and native variants. Key variants
   by body, referenced types/constants, compiler/IR schema, target/CPU, semantic configuration,
   optimization policy, and relevant profile identity.
@@ -305,6 +357,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   resets and drops the string it holds aside after each insertion, because passing it to
   `compare` or to a user `<=>` counts as an escape. Ignoring the operator escape measured within
   noise on a 200k-string sort, so this alone does not justify the work.
+- Evidence. In a matched Release static-library import, an ordinary pointer load and
+  `Swag.atomicLoad` both export `BorrowSummary` with `writesNothing: true` and
+  `observesExternal: false`. Each caller still reloads a private global inside its loop after the
+  out-of-line call. An otherwise identical ordinary load with explicit `ReadOnly` lets LICM
+  hoist that load into the preheader. All three callers return 2,688. The imported borrow
+  summary needs a separate ordering fact before it can authorize the same motion.
 - Next: summarize reads/writes by parameter-derived/global region, capture, allocation/release,
   ambient-state access, callback effects, and return ranges/nullability/alignment/argument relations.
   Compute transitive facts over recursive components and serialize them with their body/configuration.
@@ -493,7 +551,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: lowered callees containing a call still publish the full ABI clobber mask. A wider
   leaf rule reduced memory traffic but slowed a map probe through different register assignment.
   Joining all direct callees after lowering raised fresh Core peak RSS by 21.5%.
-- Next: explain the map probe regression before widening leaf eligibility. Extend published
+- Evidence: the private `memcmpDifferenceIndex` now expands as a macro, so its five calls
+  leave no dependency that hides `memcmp`'s leaf clobbers. The emitted `memcmp` is byte-identical.
+  The Wordfreq benchmark phase uses 5.6% less median CPU with all 5,000 results identical.
+- Next: explain the earlier map probe regression before widening leaf eligibility. Extend published
   masks to transitive callees with selective acyclic ordering and conservative recursion,
   preserving caller values only in proven registers.
 - Expansion: measure cluster-specific internal conventions and extend Linux sibling calls to
@@ -510,6 +571,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: `partitionArchiveObjects` already emits one function/read-only allocation per archive
   member; `PELinker::resolveSymbols` extracts demanded members and folds some identical functions/
   data. Transformations can create new dead code/data and reveal equivalence before machine emission.
+- Evidence: the COFF per-function cache now verifies that every relocation target belongs to
+  its saved member. A warm Windows rebuild had reused offsets into discarded read-only data
+  and returned `inf` for a finite sum. Old self-contained cache entries remain eligible.
 - Next: extend the emitted-reference reachability boundary to incremental objects and library
   binding. Cached functions without an in-memory relocation stream still retain their semantic
   dependency sets. Global initialization scans also root every recorded constant/function target,
@@ -533,7 +597,21 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: no general profile-feedback pipeline was found in the inspected optimization/linking
   paths. Call frequency, branch bias, and target/value distributions can distinguish profitable
   specialization from harmful code growth.
-- Next: implement end-to-end function/call/branch instrumentation with stable logical identities,
+- Evidence: two particle inputs with identical per-PC five-outcome frequencies took 28.0 and
+  112.4 ms with the same branch code. The selection code took 43.1 and 43.4 ms. Cachegrind
+  reports 5.5M extra misses for the faster branch input. Keep unrolled PCs distinct and qualify
+  prediction models against native measurements.
+- Evidence. A private native collector preserves two logical clone identities across a
+  512-byte relocation and matches independently reconstructed histories on all six particle
+  inputs. Its versioned sidecar rejects mismatched compiler, body, configuration, and schema.
+  Merged counters saturate on overflow. Across 13 pinned pairs, full collection costs 53.3% on
+  Periodic2 and 24.8% on Euler2. Sampling one in 16 whole calls with the ordinary branch PCs
+  held fixed costs 19.6% on Periodic2. The Euler2 difference falls within repeat variation.
+  The ordinary warm executable retains its bytes, modification time, and result.
+- Next: start with opt-in function/call/branch instrumentation in selected functions. Measure
+  the cost of collecting bounded contiguous outcome windows before collecting full histories.
+  A five-outcome histogram requires 256 bytes per site per thread with 32-bit counters.
+  Retain stable logical identities,
   including imported/inlined origins. Define versioning, merging, saturation, workload weighting,
   and matching to compiler/configuration/body identity.
 - Expansion: bounded indirect-target and useful value histograms, followed by a separate assessment
@@ -637,11 +715,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
-- Next: use the per-function and sweep details proposed in compiler.optimization.178 to measure
-  late useful rewrites and SLP rejection reasons. Count retained instructions and failed
+- Next: use `--optimizer-remarks` to identify SLP rejection reasons and record sweep details
+  to measure late useful rewrites. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence
   guards, optional work, output growth and pressure independent.
-  keeping convergence guards, optional work, output growth and pressure independent.
 - Done when: representative paired campaigns identify repeatable Pareto improvements, the chosen
   defaults preserve the relevant code/semantic boundaries, and any O3 policy increases useful work
   without changing arithmetic, FP or allocation-feasibility contracts.
@@ -660,6 +737,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   without profile data it also merged hot paths. Restricted to runs that call out, it matched
   nothing, because each failure branch calls its drops at its own source location, which a
   shared copy must keep for traces. The sharing has to be decided where the scope is lowered.
+- Evidence. A private two-owner Windows proof emits two independently unwindable helpers
+  for four sites. Code without a PDB shrinks from 2,286 to 2,184 bytes and `.pdata` grows by
+  24 bytes. All nine failure and four success paths preserve the error and drop order.
+  The PDB resolves four distinct caller PCs. An offline `.swagdbg` split at the return PCs
+  resolves the same lines without a PDB. The real `TrueType.parseCffFont` stays at 4,919 bytes
+  across 47 passing native tests. Its 16 failure arms depend on indirect return storage and
+  already-resolved recursive drops, which the proof excludes.
 - Next: share cleanup between sites only when the live actions match and every triggering source
   location remains visible in runtime stack traces. Check the cleanup and source-location records
   together. The runtime can report source locations even when full debug information is disabled.
@@ -672,14 +756,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: the existing vectorizer retains scalar tails and proves disjointness or checks
   a runtime address window for accesses involving a store. It handles dynamic-bound byte sums,
-  wrapping integer sums and bitwise reductions, 32-bit signed/unsigned min and max, and
-  narrow 8/16-bit elementwise arithmetic. The `reduce` and `bytes` kernels in
-  `tools/codegen-benchmark` isolate two of these shapes. The byte kernel still trails GCC and
-  Clang despite emitting four-register AVX2 groups.
+  wrapping integer sums and bitwise reductions, 32-bit signed/unsigned min and max,
+  and narrow 8/16-bit elementwise arithmetic. Signed 64-bit reductions use AVX2 compare
+  and blend for sufficiently long loops. In matched Release loops over 16,387 elements,
+  the minimum alone gains 3.35x and the min/max pair gains 2.46x. The 31-element scalar
+  control is flat. The paired function grows from 50 to 549 bytes.
+  The current Linux `bytes` kernel executes 99.1M instructions versus 144.4M for GCC 14.2
+  `-O2 -march=x86-64-v3` on the same input. Timing did not resolve the remaining gap.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
-  Extend min/max beyond 32-bit lanes where the target has a profitable implementation and
-  recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
+  Extend unsigned min/max beyond 32-bit lanes where the target has a profitable
+  implementation and recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
   separate arithmetic policy in compiler.optimization.145.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent
@@ -693,9 +780,16 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   never-taken branch control regressed from 39.0 to 46.4 ms with the same code shape. The pass
   already keeps the branch for a provably loop-invariant condition. Whole-struct selects would
   add writes on paths where an original field was only read.
-- Next: use branch bias from compiler.optimization.120 when available, and choose a deterministic
-  unprofiled policy. Preserve the current memory proof and compare a random-phase loop, a
-  predictable clamp, an invariant condition and the same function on different data.
+  A matched Release ELF control replaced the selects with conditional arithmetic in the same
+  two-way unrolled loop. Clustered and shuffled inputs had the same values and a 50% taken
+  fraction at each branch site. Across 11 interleaved pairs on one Xeon Platinum 8573C core,
+  median CPU times for select and branch were 46.8 and 123.1 ms on shuffled input, and 47.0
+  and 30.9 ms on clustered input. Cachegrind modeled 8.44M branch mispredictions on shuffled
+  input and 4.99K on clustered input. The identical-code invariant control took 31.7 ms in
+  both artifacts. The runtime order changes predictability at a fixed taken fraction.
+- Next: use branch predictability from compiler.optimization.120 when available. Evaluate
+  an unprofiled rule where analysis can prove predictability. Preserve the memory proof
+  and compare shuffled and clustered input, a predictable clamp, and an invariant condition.
 - Done when: profitable measured paths use the select, predictable controls keep the branch, and
   no transformation changes which fields are stored.
 - Related: compiler.optimization.120, compiler.optimization.138.
@@ -733,10 +827,17 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   No general scheduling rule was found while looking at it: the gain needs the next pair's head
   hoisted across the previous pair's FMAs within the register budget, which the existing
   list scheduling does not model. The entry stays open on the Next below.
-- Next: give Micro a block scheduling step that starts each divider chain as soon as its inputs
-  allow, within the block's register budget. Check it on bench, bench2 and bench3 before
-  extending it. If it does not pay, delete this entry: the step is then at its divider bound
-  under exact rounding.
+- Evidence: current Linux Release `nbody` has one scalar square-root/divide chain per
+  inner-loop block. A matched two-way unroll with head scheduling takes 5.1% less CPU
+  than that loop, with identical energy and all 280 state bytes. Scheduling accounts
+  for 1.7% against the same unroll. The fully expanded control gains 5.3% over the
+  control with only register renaming, but grows the 267-byte loop to 2,505 bytes. The matched
+  two-way `spectral` control is within timing noise. An overlapping memory range prevents
+  the move in the dependence control.
+- Next: find an independently profitable way to expose two divider chains in one block,
+  then start the next chain as its inputs allow within the register budget. Measure
+  scheduling against the same unroll and preserve the original rounding. If no bounded
+  combination pays, close the investigation at the measured divider bound.
 - Done when: `nbody` gains the measured 3% with bench, bench2 and bench3 controls flat, or the
   entry is deleted as above.
 
@@ -774,6 +875,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: on current Linux Release, `Atod.shortNumber` puts all five padding regions after a
   return or jump. Eight million mixed exponent-form parses still produce the same checksum with
   those bytes replaced by traps. Regions with no preceding barrier can still execute padding.
+- Evidence: a Levenshtein pair-preheader control has three executed padding instructions
+  per row. Replacing them by a jump to the same loop address removes 2.32M instructions
+  and keeps checksum 67441. In 90 interleaved pinned pairs the CPU medians were 19.20 and
+  19.14 ms, with 41 wins for the jump. This did not establish a timing gain.
 - Next: reproduce the back-edge padding in the aoc2019 scan and compare block placement that
   keeps the padding off the executed path. Check other targets for remaining fall-through entries
   to `Atod.shortNumber` before measuring their cost with hardware counters.
@@ -801,6 +906,11 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   `vorpd xmm2, xmm2, xmm2` recovered most of it, so that loop is sensitive to something other than
   latency. The harnesses bench, bench2 and bench3 are not in this checkout: `benchVec3` itself is
   not re-measured with the new rules.
+- Evidence: a synthetic f64 loop at the vector register-pressure limit kept y and z carries
+  while refusing x. Scheduling the dot product before assigning the accumulator removed two
+  register copies per trip and preserved all five output bit patterns with and without FMA.
+  Pinned timings overlapped. An exact native register exchange removed the last copy without
+  changing the arithmetic order or function footprint.
 - Next: run bench3 `vec3` on the current compiler. If it still loses to the earlier compiler,
   find what makes the early `acc.z` value slow on this host (port binding of the `dot` FMAs, or a
   bypass delay between the fast adder and the FMA units) with a standalone assembly loop; if it
@@ -821,6 +931,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence (failed attempt): lifting the guard for `.x` carries it but spills one float register
   per trip, and the post-RA contraction then fuses all three `dot` products on the `acc.x`
   recurrence: `vec3` runs 105 ms against 76 (min of 11, interleaved, `chrt -f 50`).
+- Evidence: a scalar add directly following its next-lane load can consume that loaded lane
+  and the old carry, then update the carry. A reconstructed Vec3 loop loses three vector
+  copies per iteration with identical bits under both FMA policies. The remaining copies
+  and the higher-pressure `.x` case still need a separate control.
 - Next: let the carried register stand in a memory operand's place only where the reader can
   take a register operand without a copy, which frees float registers; then retry the `.x` lane
   with the pressure this leaves, keeping the `dot` contraction off the `acc.x` chain.
@@ -840,90 +954,15 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   block behind the table that the table and the jump are retargeted to) ran 5% to 45% slower
   than the fallback (predictable opcodes, ms: 340/433/520 against 325/331/355): it splits
   around the dispatch and reloads a spilled value at the end of every case.
-- Next: reduce one such loop (`switch code[pc]` in a `while`, 46 cases mixing add, xor, shift
-  and memory operations over N variables) and compare the walk's split placement with the local
-  scan's loop residency, before the walk is given computed jumps again.
+- Evidence: in the current Linux reproducer, only the 46-case loops with 11 and 12 live
+  values fall back. The first rejected computed-jump edge reloads a spill home into `rcx`
+  in each. For the otherwise identical 10-value loop, forcing local allocation raises
+  executed instructions from 85,725 to 110,498 and explicit stack operands from 2 to
+  27,082 per 4,096 iterations. On a 31-case branch tree with 11 live values, local allocation
+  lowers instruction count but increases stack traffic. All allocator pairs agree on their
+  checksum. The computed-jump limit and spill placement need separate controls.
+- Next: trace why the interval walk places the carried `rcx` value at a spill home at
+  the 11-value dispatch. Compare a resident value or an edge reload on the same 46-case
+  loop before extending interval allocation to computed jumps with moves.
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
-
-### compiler.optimization.165 — Bring `Md5.transform` to gcc's time
-
-- Evidence: `Md5.transform` (core `crypto/md5.swg`) still executes 5.5% more instructions than
-  gcc -O2's `md5_block` (bench `md5`, cachegrind: 656M against 622M). The cited round-3 shape
-  (`mov r10, r15; xor r10, rdx; mov r14, rcx; xor r14, r10`) no longer appears in the release
-  final code: a step is `mov r10, r15; xor r10, rdx; xor r10, rcx; add rdi, r10`, one copy
-  whose source stays live. A post-RA rule for `mov d, a; d op= b; reader(d)` with `b` and `d`
-  dying matched nothing in `transform` and was dropped. What remains is the `b + rol(...)`
-  step, `mov r10, r15; add r10, rdi` with the rotated value dying, whose result stays live for
-  later steps (a live range rename, which belongs to the allocator), and the message words,
-  loaded once and spilled to the frame or to xmm registers, where gcc reloads them from its own
-  stack copy.
-  Recount on ff8703e5 with the same 64 steps in C (10M one-block digests of 12-byte inputs,
-  checksum 2111412847 for all; gcc 13.3 and clang 18.1.3 at -O2): `transform` executes 597
-  instructions per block against gcc's 577, and the whole run takes 990 ms against 888 ms for
-  gcc and 1031 ms for clang (best of 5, taskset cpu 2). In the final code 41 `vmovq` move message
-  words to and from xmm registers and 14 more instructions touch the frame; before allocation each
-  word is one load whose value stays live across the four rounds. The same hot path is 55% of
-  `bin/examples` aoc2015 (day 4 mines MD5 digests).
-  Re-reading each word as the memory operand of its distant adds (an instcombine rule, not
-  kept) removed every `vmovq` and left the time within noise: best of 7, 956 ms against 942 ms,
-  gcc 876 ms, the same instruction count. The spills are not the cause.
-- Next: compare the dependency chain of one step with gcc's (`lea` of `a + x + K` ahead of the
-  boolean function, the order of the final `add b`) using the per-step latency, and look at the
-  copies the two-address forms leave on that chain.
-- Done when: `Md5.transform` runs within 3% of gcc -O2 on this harness.
-
-### compiler.optimization.169 — Bring the accumulated recursion of `fib` to gcc's time
-
-- Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
-  loop, and the post-RA rotation repeats the `n < 2` test on the back edge: `fib` has clang's
-  seven instructions and one taken branch per level. With `n` read from a mutable global,
-  `fib(42)` runs in 626-782 ms against clang -O2's
-  703-742 ms and gcc -O2's 419-496 ms (4-vCPU host, `taskset -c 2`, benchmark harness,
-  gcc 13.3, clang 18.1.3). Parity with clang is reached; only gcc is ahead, because it inlines
-  one level of the recursion into the loop.
-- Rejected: guarding each remaining self-call with the callee's base case (`cmp param, K; jcc
-  call; ret = param; jmp join`, read from the entry before the accumulation). It skips the leaf
-  calls but adds a compare, two jumps and two labels on every other call, and the allocator
-  then keeps the loop-carried values in caller-saved registers spilled around the call
-  (frame 0x8 -> 0x18). `fib(36)` executes 489.2M -> 480.8M instructions (-1.7%); timings stay
-  inside the noise of the host. Do not retry a call-site base-case guard.
-- Evidence: on Linux `fib(36)` returns 14,930,352 with 489.1M executed instructions. A scratch
-  Swag body that expands the first recursive call once takes 442.6M. GCC 14.2 `-O2` reports an
-  inline of the recursive call and takes 425.6M on the same input. The ordinary Release benchmark
-  also calls `fib` at run time when its entry passes a literal.
-- Next: try one bounded expansion of a proven recursive body before the existing accumulator
-  rewrite. Compare saved calls against callee-saved traffic and code growth on the real loop
-  and an independent recursive control before enabling the transformation.
-- Done when: `fib` is within 10% of gcc -O2 with the call made at run time, or its code is
-  shown to need whole-body self-inlining that no ordinary function should pay for.
-
-### compiler.optimization.175 — Reduce the remaining LZ4 decode instruction gap
-
-- Evidence: on a 24 MiB source-text corpus, default and compact raw blocks have 2.52M and
-  2.03M sequences respectively and decode byte-for-byte identically to liblz4 1.10.
-  Precomputing the last valid start for the fast copy costs nine extra executed instructions
-  on an eight-byte output control.
-  On the corpus it cuts the default path from 132.1M to 127.9M instructions per pass and
-  the compact path from 110.6M to 107.4M. The same blocks take 101.0M and 82.7M in liblz4.
-  The current fast path keeps `matchLength` in a register. The elapsed-time comparisons
-  did not resolve a difference.
-- Next: attribute the remaining instruction gap to the input guard, the 18-byte copy or
-  the slow-exit sequence handling with per-path dynamic counts. Check byte-shift/extend
-  patterns elsewhere before generalizing the zero-extended-load case.
-- Done when: default and compact decoders come within 5% on the corpus or the gap is attributed
-  to a measured mechanism.
-- Related: compiler.optimization.022.
-
-### compiler.optimization.178 — Report per-function optimization decisions at their source
-
-- Evidence: `--optimizer-stats` aggregates pass timings and work counts. `--print-micro` shows
-  selected function IR. Neither identifies why a particular source loop failed a legality check,
-  which budget stopped it, or which imported body made a call profitable. [LLVM optimization
-  remarks distinguish passed, missed and analysis results](https://llvm.org/docs/Remarks.html).
-- Next: emit source-linked remarks from existing inlining and vectorization decisions, filtered
-  by function or pass. Carry enough context to identify the relevant loop, dependency, proof
-  and budget. Keep output deterministic across worker counts and avoid collecting it by default.
-- Done when: one fixture shows an applied transformation and separate legality and profitability
-  rejections, with comparable remarks for a selected module in an ordinary workspace build.
-- Related: compiler.optimization.111, compiler.optimization.133, compiler.optimization.138.

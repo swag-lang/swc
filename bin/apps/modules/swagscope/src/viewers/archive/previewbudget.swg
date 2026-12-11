@@ -7,6 +7,8 @@ enum PreviewLimit
 {
     Depth
     Bytes
+    SharedStorage
+    SharedWork
 }
 
 // Reports a preview limit as a property of the route, without a format error.
@@ -14,7 +16,14 @@ func previewFailureText(err: maybe any)->String
 {
     if err is PreviewLimit as limit
     {
-        return String.from(deref limit == .Depth ? texts().ui_PreviewDepth : texts().ui_PreviewBytes)
+        let strings = texts()
+        switch deref limit
+        {
+        case .Depth:         return String.from(strings.ui_PreviewDepth)
+        case .Bytes:         return String.from(strings.ui_PreviewBytes)
+        case .SharedStorage: return String.from(strings.ui_PreviewSharedStorage)
+        case .SharedWork:    return String.from(strings.ui_PreviewSharedWork)
+        }
     }
 
     return Viewer.failureText(err)
@@ -38,7 +47,8 @@ impl PreviewBudget
     mtd const extractEntry(archiveFileName: string,
                            entry: *const ZipEntry,
                            destination: string,
-                           sourceRange: maybe *MemberRange = null)->PreviewBudget fail
+                           sourceRange: maybe *MemberRange = null,
+                           pool: maybe *PreviewPool = null)->PreviewBudget fail
     {
         if .members >= MemberLimit
         {
@@ -50,7 +60,7 @@ impl PreviewBudget
             fail PreviewLimit.Bytes
         }
 
-        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange)
+        try Zip.extractEntry(archiveFileName, entry, destination, sourceRange, pool)
         return {members: .members + 1, unpackedBytes: .unpackedBytes + entry.uncompressedSize}
     }
 }

@@ -465,6 +465,13 @@ namespace MicroPassHelpers
     // float, conversion and packed operation leave the flags alone.
     bool instructionCpuFlagsDependOnOperands(const MicroInstr& inst);
     bool instructionActuallyDefinesCpuFlags(const MicroInstr& inst, const MicroInstrOperand* ops);
+    // Coarse flags guard. Distinguish the flag-writing ANDN from otherwise
+    // flag-neutral three-register operations; keep existing barriers for other opcode families.
+    inline bool instructionMayDefineCpuFlags(const MicroInstr& inst, const MicroOperandStorage& operands)
+    {
+        const bool mayDefine = MicroInstr::info(inst.op).flags.has(MicroInstrFlagsE::DefinesCpuFlags);
+        return mayDefine && (inst.op != MicroInstrOpcode::OpBinaryRegRegReg || instructionActuallyDefinesCpuFlags(inst, inst.ops(operands)));
+    }
     // A flag writer may preserve incoming flags: rotates and zero-count shifts
     // must not terminate a liveness proof. Keep any-write checks for invalidation.
     bool instructionOverwritesCpuFlags(const MicroInstr& inst, const MicroInstrOperand* ops);

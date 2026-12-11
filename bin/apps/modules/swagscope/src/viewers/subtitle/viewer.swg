@@ -15,6 +15,7 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Subtitle)
         .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .textual      = true
         .smokeFixture = "viewer.srt"
         .addSelectors(".srt;.vtt;.ass;.ssa;.lrc;.sub")
@@ -33,10 +34,11 @@ struct CueLine
 // Where one cue stands in the reading list, at the width the list was last laid out at.
 struct CueRow
 {
-    top:     f32
-    height:  f32
-    visible: bool
-    lines:   Array!{CueLine}
+    top:      f32
+    height:   f32
+    visible:  bool
+    wordsTop: f32
+    lines:    Array!{CueLine}
 }
 
 // The search occurrence the list shows, in the words of one cue.
@@ -153,6 +155,23 @@ impl CueSheet
     mtd wordsFont()->*Font => .theme().createDefaultFont(WordsSize)
     mtd monoFont()->*Font  => .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
 
+    mtd voiceText(index: u64)->String
+    {
+        var result: #returntype
+        let track = unwrap .panel.track
+        for voiceIndex in track.cueVoiceCount(index)
+        {
+            if voiceIndex
+            {
+                result += " · "
+            }
+
+            result += track.cueVoice(index, voiceIndex)
+        }
+
+        return result
+    }
+
     mtd column()->Math.Rectangle
     {
         let room  = .clientRect()
@@ -225,8 +244,9 @@ impl CueSheet
                        Math.Point{Math.max(timeRight, Math.min(column.width * 0.34, WordsX)), 0}
         let words = Math.max(1, column.width - .wordsOrigin.x - WordsRight)
         .layoutWidth = .clientRect().width
-        var y = .panel.stripInset() + .themeMetrics().floating_Inset
-        .rows.resize(.panel.track!.cueCount())
+        var y     = .panel.stripInset() + .themeMetrics().floating_Inset
+        let track = unwrap .panel.track
+        .rows.resize(track.cueCount())
         for ref row, index in .rows
         {
             row.lines.clear()
@@ -239,9 +259,9 @@ impl CueSheet
             }
 
             .wrapCue(index, words, ref row.lines)
-            row.top    = y
-            row.height = Math.max(TimesHeight, .wordsOrigin.y + cast(f32, row.lines.count) * WordsLeading) + 2 * RowPadding
-            y          += row.height
+            row.wordsTop = .wordsOrigin.y + (track.cueVoiceCount(index) != 0 ? WordsLeading : 0)
+            row.height   = Math.max(TimesHeight, row.wordsTop + cast(f32, row.lines.count) * WordsLeading) + 2 * RowPadding
+            y += row.height
         }
 
         .panel.scroll.setScrollSize(0, y + BottomRoom)
@@ -309,7 +329,7 @@ impl CueSheet
             let x     = column.x + .wordsOrigin.x + Painter.measureString(words[line.start until match.offset], font).width
             let end   = Math.min(match.offset + match.length, line.end)
             let width = Painter.measureString(words[match.offset until end], font).width
-            let top   = row.top + RowPadding + .wordsOrigin.y + cast(f32, index) * WordsLeading
+            let top   = row.top + RowPadding + row.wordsTop + cast(f32, index) * WordsLeading
             return Math.Rectangle{x, top, width, WordsLeading}
         }
 
@@ -346,11 +366,21 @@ impl CueSheet
         let ending = Format.toString("→ %", clockText(track.cueEndTime(index)))
         painter.drawString(band.x + TimesX, top + TimesHeight * 0.5, ending, mono, colors.faintText)
 
-        let text = track.cueContent(index)
-        for line, lineIndex in .rows[index].lines
+        let row       = ref .rows[index]
+        let x         = band.x + .wordsOrigin.x
+        let fontInset = (WordsLeading - words.height) * 0.5
+        if row.wordsTop > .wordsOrigin.y
         {
-            let y = top + .wordsOrigin.y + cast(f32, lineIndex) * WordsLeading + (WordsLeading - words.height) * 0.5
-            painter.drawString(band.x + .wordsOrigin.x, y, text[line.start until line.end], words, colors.text)
+            let width = Math.max(1, band.width - .wordsOrigin.x - WordsRight)
+            let voice = Painter.elideString(.voiceText(index).toString(), words, width, .deviceScale())
+            painter.drawString(x, top + .wordsOrigin.y + fontInset, voice, words, colors.softText)
+        }
+
+        let text = track.cueContent(index)
+        for line, lineIndex in row.lines
+        {
+            let y = top + row.wordsTop + cast(f32, lineIndex) * WordsLeading + fontInset
+            painter.drawString(x, y, text[line.start until line.end], words, colors.text)
         }
     }
 }

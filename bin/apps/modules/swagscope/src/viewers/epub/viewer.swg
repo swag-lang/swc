@@ -1041,7 +1041,18 @@ private impl Panel
         .chapter     = index
         .currentPath = path
         let inset = .themeMetrics().floating_Inset
-        with .view = HtmlView.createFile(me, path, .readingStyle(), .book.root.toString())
+        let isCoverFallback = index == 0 and not resourcePath.count and .book.coverFallback.status != .None
+        if isCoverFallback
+        {
+            let source = .book.coverFallback.html()
+            .view = HtmlView.createText(me, source.toString(), .readingStyle())
+        }
+        else
+        {
+            .view = HtmlView.createFile(me, path, .readingStyle(), .book.root.toString())
+        }
+
+        with let chapterView = .view
         {
             let chapter = me.book.chapters[index]
             if chapter.renditionLayout == .PrePaginated

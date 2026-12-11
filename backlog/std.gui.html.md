@@ -94,11 +94,10 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 
 ### std.gui.html.007 — Right-to-left text is drawn left-to-right
 
-- Intent: there is no notion of direction anywhere: `dir` is an attribute like any other,
-  `direction` and `unicode-bidi` are not property names, `text-align: start` is a synonym for
-  left, and an Arabic or Hebrew text node is measured and drawn in logical order, which for RTL
-  scripts is backwards. Part of the limit sits below this engine — the toolkit's text stack
-  shapes no complex scripts — but the engine does not even reorder what the stack could draw.
+- Evidence: `dir` and `direction` map logical margin and padding in horizontal flow. The
+  text layout still draws Arabic and Hebrew in logical order and treats `text-align: start`
+  as left. `dir="auto"` and `unicode-bidi` are unhandled, and the toolkit's text stack lacks
+  complex script shaping.
 - Next: carry paragraph direction into bidirectional run ordering and start/end alignment while
   identifying the residual shaping limit.
 - Done when: the paragraph direction follows `dir`/`direction`, RTL runs within a line are
@@ -286,7 +285,10 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Evidence: `font-family` can choose installed named faces; linked CSS and images already have an
   offline resource root. `parseAtRule` has no `@font-face` path and `HtmlLayout` therefore falls
   back on the host's available fonts even when an EPUB ships its own files.
+  The Rust Book ownership chapter shows missing-glyph marks for its navigation icons. Chromium
+  renders those icons using the bundled Font Awesome font.
   [CSS Fonts font resources](https://www.w3.org/TR/css-fonts-4/#font-resources).
+  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
 - Next: resolve bounded local `@font-face` assets under the stylesheet's resource root and
   register them for that document, with a deterministic fallback for missing or unknown formats.
 - Done when: a local embedded face with separate regular and bold files changes only its own
@@ -316,48 +318,26 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
   retain their pixels, and unsupported or missing mask sources have a documented result.
 - Related: std.gui.html.010
 
-### std.gui.html.030 — Respect media conditions on linked style sheets
+### std.gui.html.030 — Add a print media context for HTML output
 
-- Evidence: Scope hides the title strip and chapter arrows of the Rust 1.90.0 ownership chapter.
-  Chromium shows those controls with JavaScript disabled and hides them when the existing
-  `media="print"` link is applied to screen. `HtmlView.appendStyleSheets` passes only `href` to
-  its external sheet parser. [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: preserve each stylesheet link's media predicate and combine it with the sheet's own rules
-  using the document viewport's current media state.
-- Done when: a local print-only stylesheet can change print layout while leaving screen navigation
-  intact, and supported width and theme conditions re-evaluate after a relevant view change.
-- Related: std.gui.html.026, app.scope.html.007
-
-### std.gui.html.031 — Lay out logical CSS box margins and padding
-
-- Evidence: the Rust 1.90.0 ownership chapter is left-aligned in Scope at 100%. Chromium centers
-  the same 750 px `main` using `margin-inline-start: auto` and `margin-inline-end: auto`.
-  `HtmlComputedStyle` resolves physical margin and padding properties only.
+- Evidence: `HtmlMediaState` describes only an interactive screen, so callers cannot request a
+  print layout. The Rust ownership chapter ships separate local print rules to remove screen
+  navigation and adapt the page to paper.
   [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: map the logical margin and padding longhands and shorthands to physical edges using the
-  computed direction. Preserve source order and specificity when logical and physical rules meet.
-- Done when: the chapter centers at the same viewport width, LTR and RTL fixtures place logical
-  edges correctly, and the engine documents the writing modes it supports.
-- Related: std.gui.html.007
+- Next: resolve authored rules for a print medium and its page dimensions through an HTML print
+  or export path without changing the open screen layout.
+- Done when: a document's local `media="print"` sheet and `@media print` rules apply to its print
+  layout and the same document keeps its screen navigation in the interactive view.
+- Related: std.gui.html.026
 
-### std.gui.html.032 — Resolve CSS rem values against the computed root font size
+### std.gui.html.035 — Support vertical writing modes in HTML layout
 
-- Evidence: the Rust 1.90.0 ownership chapter uses `html { font-size: 62.5% }` and
-  `body { font-size: 1.6rem }`. At 100% in Scope its reading text is visibly enlarged and wraps
-  into more lines than in Chromium. `HtmlStyleResolver` and `HtmlLayout.lengthContext` use the
-  engine default as `rootFontSize` instead of the computed root value.
-  [Rust 1.90.0 offline documentation](https://static.rust-lang.org/dist/rust-docs-1.90.0-x86_64-unknown-linux-gnu.tar.xz).
-- Next: carry the computed root size into descendant cascade and layout while resolving root-level
-  `rem` in `font-size` against the initial size. Recheck implicit roots and media-query units.
-- Done when: font, offset, box and `calc()` values agree with the reference at authored root
-  sizes and still scale with viewer zoom.
-
-### std.gui.html.033 — Preserve the first CSS rule after a legacy style wrapper
-
-- Evidence: Scope shows a large `¶` beside the Bash 5.2 manual heading at rest. Chromium hides it.
-  The first stylesheet rule hides `.copiable-link` and immediately follows the top-level `<!--`
-  token emitted by Texinfo. `HtmlStyleSheet.parseRules` includes that token in the selector.
-  [Bash 5.2 documentation package](https://deb.debian.org/debian/pool/main/b/bash/bash-doc_5.2.37-2_all.deb).
-- Next: consume top-level CSS CDO and CDC tokens as delimiters before parsing ordinary rules.
-- Done when: a wrapped sheet applies the same first and last rules as an unwrapped sheet, and
-  the manual’s heading link stays hidden at rest while adjacent rules still apply.
+- Evidence: `HtmlComputedStyle` maps logical margin and padding for horizontal writing. Layout
+  has one horizontal inline axis and writes each line on a vertical stack. Documents using
+  `writing-mode: vertical-rl` or `vertical-lr` still use horizontal text flow.
+  [CSS Writing Modes](https://www.w3.org/TR/css-writing-modes-4/#block-flow).
+- Next: carry the computed writing mode into box and line layout, then use its axes for logical
+  margins, padding and vertical line placement.
+- Done when: vertical right-to-left and left-to-right columns match browser-checked CJK examples,
+  and selection geometry and keyboard movement follow the displayed axes.
+- Related: std.gui.html.007, app.scope.epub.005

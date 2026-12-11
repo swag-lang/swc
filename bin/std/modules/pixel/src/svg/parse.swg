@@ -184,8 +184,8 @@ private struct SvgGradientBrush
 // [[Pixel.Svg.Drawing.parse]] reads the SVG subset used by standalone artwork and the
 // standard themes: basic shapes and paths, groups, definitions, uses, symbols and their
 // viewports, clipping paths, start/mid/end markers, linear and centered radial gradients
-// with their inheritance chains, repeating patterns, text runs with letter and word
-// spacing, bounded raster images, a Gaussian blur followed by offsets or a standalone drop
+// with their inheritance chains and affine radial coordinates, repeating patterns, text runs with
+// letter and word spacing, bounded raster images, a Gaussian blur followed by offsets or a standalone drop
 // shadow, CSS Color 3 solid paints, opacity, path-length-calibrated stroke dashes, the
 // complete affine `transform` list, and simple element/class/id style rules.
 //
@@ -5836,25 +5836,44 @@ private impl Parser
             result.gradientEnd   = .gradientPoint(gradient, transform, gradient.x2, gradient.y2, min, size)
 
         case .Radial:
-            result.type          = .RadialGradient
-            result.gradientStart = .gradientPoint(gradient, transform, gradient.cx, gradient.cy, min, size)
-            result.gradientEnd   = result.gradientStart
-
+            var placement = gradient.transform
+            var center: Vector2
+            var inner:  f32
+            var outer:  f32
             if gradient.userSpace
             {
                 let viewportDiagonal = Math.sqrt(.drawing.width * .drawing.width + .drawing.height * .drawing.height) / Math.ConstF32.Sqrt2
-                let radius           = gradient.r.isPercent ? gradient.r.value * viewportDiagonal : gradient.r.value
-                let inner            = gradient.fr.isPercent ? gradient.fr.value * viewportDiagonal : gradient.fr.value
-                let radiusScale      = transformScale(gradient.transform) * transformScale(deref transform)
-                result.gradientRadius0 = Math.max(inner * radiusScale, 0)
-                result.gradientRadius1 = Math.max(radius * radiusScale, result.gradientRadius0)
+                center = {.gradientCoordinate(gradient.cx, 0, 0, .drawing.width, true),
+                          .gradientCoordinate(gradient.cy, 0, 0, .drawing.height, true)}
+                inner = gradient.fr.isPercent ? gradient.fr.value * viewportDiagonal : gradient.fr.value
+                outer = gradient.r.isPercent ? gradient.r.value * viewportDiagonal : gradient.r.value
             }
             else
             {
-                let radiusScale = transformScale(gradient.transform)
-                result.gradientRadius0 = Math.max(gradient.fr.value * size.x * radiusScale, 0)
-                result.gradientRadius1 = Math.max(gradient.r.value * size.x * radiusScale, result.gradientRadius0)
+                if size.x <= 0 or size.y <= 0
+                {
+                    return Brush.createSolid(Color.fromArgb(Argb.Zero))
+                }
+
+                center = {gradient.cx.value, gradient.cy.value}
+                inner  = gradient.fr.value
+                outer  = gradient.r.value
+                placement.multiply(Math.Transform2{size.x, 0, 0, size.y, min.x, min.y})
             }
+
+            placement.multiplyBorrowed(transform)
+            let inverse = placement.inverse()
+            if inverse.isIdentity() and not placement.isIdentity()
+            {
+                return Brush.createSolid(Color.fromArgb(Argb.Zero))
+            }
+
+            result.type            = .RadialGradient
+            result.gradientStart   = placement.transformPoint(center)
+            result.gradientEnd     = result.gradientStart
+            result.gradientRadius0 = Math.max(inner, 0)
+            result.gradientRadius1 = Math.max(outer, result.gradientRadius0)
+            result.radialTransform = {inverse.m11, inverse.m21, inverse.m12, inverse.m22}
         }
 
         return result
@@ -5984,13 +6003,26 @@ private impl Parser
 
     mtd storeGradient(gradient: *Gradient, shape: *Shape, opacity: f32, paintTransform: u64)->u64
     {
-        var min = Vector2.Max
-        var max = Vector2.Min
+        let transform = .paintTransformAt(paintTransform)
+
+        // The bounding box is in the element's space, before its outer transform.
+        // Keep the existing fast page-space bounds for untransformed paths and linear paints.
+        let objectRadial = gradient.kind == .Radial and not gradient.userSpace and not transform.isIdentity()
+        let toLocal      = objectRadial ? transform.inverse() : Math.Transform2.Identity
+        var min          = Vector2.Max
+        var max          = Vector2.Min
         if shape.deferred == .Rect
         {
             let rect = ref .drawing.primitives[shape.geometry - 1]
             min = rect.first
             max = rect.second
+            if objectRadial
+            {
+                let first = toLocal.transformPoint(min)
+                let last  = toLocal.transformPoint(max)
+                min = Vector2.min(first, last)
+                max = Vector2.max(first, last)
+            }
         }
         else if gradient.userSpace
         {
@@ -6007,12 +6039,22 @@ private impl Parser
             for path in .drawing.pathsFor(shape).paths
             {
                 path.flattenPoints(.Normal, 1)
-                min = Vector2.min(min, path.minBounds)
-                max = Vector2.max(max, path.maxBounds)
+                if objectRadial
+                {
+                    for point in path.polygon.points
+                    {
+                        let local = toLocal.transformPoint(point)
+                        min = Vector2.min(min, local)
+                        max = Vector2.max(max, local)
+                    }
+                }
+                else
+                {
+                    min = Vector2.min(min, path.minBounds)
+                    max = Vector2.max(max, path.maxBounds)
+                }
             }
         }
-
-        let transform = .paintTransformAt(paintTransform)
 
         // User-space coordinates depend on the transform, independently of the shape bounds.
         if gradient.userSpace and
@@ -6978,9 +7020,9 @@ impl Drawing
             {
                 painter.fillPath(paths, deref .gradientBrushAt(shape.fillGradient))
             }
-            else if not painter.recordScanFill(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
+            else
             {
-                painter.fillPath(paths, shape.fillColor)
+                painter.fillPath(paths, shape.fillColor, shape.evenOdd ? .EvenOdd : .NonZero)
             }
         }
 

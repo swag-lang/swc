@@ -257,11 +257,19 @@ func labelVideoInformation(image: *Image, reader: *Reader)
     }
 
     addVideoInformation(image, VideoInfoAspectRatioTag, videoAspectRatio(reader.displayWidth(), reader.displayHeight()))
-    let rate = reader.frameRate()
-    addVideoInformation(image, VideoInfoFrameRateTag, Format.toString("%{f2} fps", rate.framesPerSecond()))
+    let rate    = reader.frameRate()
+    let average = videoRateIsAverage(reader)
+    let rateTag = average ? VideoInfoAverageRateTag : VideoInfoFrameRateTag
+    addVideoInformation(image, rateTag, Format.toString(average ? "%{f3} fps" : "%{f2} fps", rate.framesPerSecond()))
     if rate.denominator() > 1
     {
-        addVideoInformation(image, VideoInfoExactRateTag, Format.toString("%/%", rate.numerator(), rate.denominator()))
+        addVideoInformation(image, VideoInfoRateRatioTag, Format.toString("%/%", rate.numerator(), rate.denominator()))
+    }
+
+    let cadence = distinctPresentationCadence(reader)
+    if cadence > 0
+    {
+        addVideoInformation(image, VideoInfoCadenceTag, Format.toString("%{f3} fps", cadence))
     }
 
     if reader.frameCount()

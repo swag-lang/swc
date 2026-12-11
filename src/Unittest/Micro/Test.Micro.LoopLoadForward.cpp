@@ -145,6 +145,132 @@ namespace
     }
 }
 
+// Compare exact byte ranges relative to one captured SP, including the preceding trip.
+SWC_TEST_BEGIN(LoopLoadForward_UsesOneMovingStackSnapshot)
+{
+    struct Case
+    {
+        int64_t     storeOffset;
+        MicroOpBits storeBits;
+        bool        separateCapture;
+        bool        forwards;
+    };
+    // A previous-trip store at +15 reaches the carried word's final byte.
+    // In the last case the second SP snapshot is eight bytes lower.
+    constexpr Case cases[] = {{16, MicroOpBits::B64, false, true},
+                              {15, MicroOpBits::B16, false, false},
+                              {-8, MicroOpBits::B64, false, true},
+                              {-7, MicroOpBits::B64, false, false},
+                              {16, MicroOpBits::B64, true, false}};
+    for (const Case& test : cases)
+    {
+        MicroBuilder   builder(ctx);
+        X64Encoder     encoder(ctx);
+        const MicroReg stack     = encoder.stackPointerReg();
+        const MicroReg frame     = MicroReg::virtualIntReg(1);
+        const MicroReg row       = MicroReg::virtualIntReg(2);
+        const MicroReg written   = MicroReg::virtualIntReg(3);
+        const MicroReg index     = MicroReg::virtualIntReg(4);
+        const MicroReg current   = MicroReg::virtualIntReg(5);
+        const MicroReg next      = MicroReg::virtualIntReg(6);
+        const auto     header    = builder.createLabel();
+        uint64_t       frameSize = 0x300;
+        builder.emitOpBinaryRegImm(stack, ApInt(frameSize, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(frame, stack, 0x20, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(row, frame, 0x100, MicroOpBits::B64);
+
+        MicroReg writeFrame = frame;
+        if (test.separateCapture)
+        {
+            frameSize += 8;
+            writeFrame = MicroReg::virtualIntReg(7);
+            builder.emitOpBinaryRegImm(stack, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitLoadAddressRegMem(writeFrame, stack, 0x20, MicroOpBits::B64);
+        }
+        builder.emitLoadAddressRegMem(written, writeFrame, static_cast<uint64_t>(0x100 + test.storeOffset), MicroOpBits::B64);
+
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(current, MicroOpBits::B64, row, index, 8, 0, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(next, MicroOpBits::B64, row, index, 8, 8, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(current, next, MicroOp::Xor, MicroOpBits::B64);
+        builder.emitLoadAmcMemReg(written, index, 8, 0, MicroOpBits::B64, current, test.storeBits);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(index, ApInt(10, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitOpBinaryRegImm(stack, ApInt(frameSize, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitRet();
+
+        bool changed = false;
+        SWC_RESULT(runLoopLoadForward(changed, ctx, builder, encoder));
+        const LoadCounts counts = countLoads(builder);
+        if (changed != test.forwards || counts.beforeLoop != (test.forwards ? 1u : 0u) || counts.inLoop != (test.forwards ? 1u : 2u))
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(LoopLoadForward_UsesCarriedLaneDirectlyInAnAdjacentAdd)
+{
+    for (const bool interveningUse : {false, true})
+    {
+        MicroBuilder   builder(ctx);
+        X64Encoder     encoder(ctx);
+        const MicroReg base     = MicroReg::virtualIntReg(1);
+        const MicroReg index    = MicroReg::virtualIntReg(2);
+        const MicroReg current  = MicroReg::virtualFloatReg(1);
+        const MicroReg next     = MicroReg::virtualFloatReg(2);
+        const MicroReg observed = MicroReg::virtualFloatReg(3);
+        const auto     header   = builder.createLabel();
+        builder.emitLoadRegReg(base, MicroReg::intReg(2), MicroOpBits::B64);
+        builder.emitLoadRegImm(index, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(observed, ApInt(0, 64), MicroOpBits::B64);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(current, MicroOpBits::B64, base, index, 8, 0, MicroOpBits::B64);
+        if (interveningUse)
+            builder.emitOpBinaryRegReg(observed, current, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitLoadAmcRegMem(next, MicroOpBits::B64, base, index, 8, 8, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(current, next, MicroOp::FloatAdd, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(index, ApInt(10, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        builder.emitRet();
+
+        bool changed = false;
+        SWC_RESULT(runLoopLoadForward(changed, ctx, builder, encoder));
+        const LoadCounts counts = countLoads(builder);
+        if (!changed || counts.beforeLoop != 1 || counts.inLoop != 1)
+            return Result::Error;
+
+        MicroReg carried;
+        bool     fused   = false;
+        bool     copied  = false;
+        bool     updated = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            const MicroInstrOperand* ops = inst.ops(builder.operands());
+            if (inst.op == MicroInstrOpcode::LoadAmcRegMem && !carried.isValid())
+                carried = ops[0].reg;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[1].reg == carried && ops[0].reg == current)
+                copied = true;
+            if (inst.op == MicroInstrOpcode::LoadRegReg && ops[0].reg == carried && ops[1].reg == next)
+                updated = true;
+            if (inst.op == MicroInstrOpcode::OpBinaryRegRegReg)
+            {
+                if (updated || ops[0].reg != current || ops[1].reg != carried || ops[2].reg != next ||
+                    ops[3].opBits != MicroOpBits::B64 || ops[4].microOp != MicroOp::FloatAdd)
+                    return Result::Error;
+                fused = true;
+            }
+        }
+        if (!updated || fused == interveningUse || copied != interveningUse)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 SWC_TEST_BEGIN(LoopLoadForward_CarriesStructLanesOfTheNextElement)
 {
     // `s += p[i].x * p[i + 1].x` over 24-byte elements of a pointer that

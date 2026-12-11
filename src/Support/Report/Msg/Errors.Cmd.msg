@@ -4,6 +4,7 @@ SWC_DIAG_DEF(cmd_err_invalid_cmd_arg, Error, "command '{command}' does not accep
 SWC_DIAG_DEF(cmd_err_invalid_enum, Error, "argument '{arg}' does not accept value '{value}'; '{long}' accepts one of '{values}'")
 SWC_DIAG_DEF(cmd_err_invalid_int, Error, "argument '{arg}' needs an integer value, found '{value}'")
 SWC_DIAG_DEF(cmd_err_print_micro_value, Error, "argument '{arg}' does not accept value '{value}'; it needs a function pattern, optionally followed by ':pre-<pass>' or ':post-<pass>'")
+SWC_DIAG_DEF(cmd_err_optimizer_remarks_value, Error, "argument '{arg}' needs a function pattern optionally followed by ':<pass>', found '{value}'")
 SWC_DIAG_DEF(cmd_err_conflicting_arg, Error, "argument '{arg}' cannot be combined with '{value}'")
 SWC_DIAG_DEF(cmd_err_missing_arg_val, Error, "argument '{arg}' is missing its value; [help] supply its value after the option")
 SWC_DIAG_DEF(cmd_err_unexpected_value, Error, "argument '{arg}' does not accept a value")

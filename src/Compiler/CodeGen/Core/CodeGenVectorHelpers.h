@@ -3,6 +3,7 @@
 #include "Backend/Micro/MicroTypes.h"
 #include "Compiler/Lexer/Token.h"
 #include "Support/Core/RefTypes.h"
+#include "Support/Core/Result.h"
 
 SWC_BEGIN_NAMESPACE();
 
@@ -53,6 +54,9 @@ namespace CodeGenVectorHelpers
     // Emits the low wrapping product for 8- or 64-bit integer lanes, whose
     // packed forms require decomposition on the baseline target.
     MicroReg emitDecomposedMultiply(CodeGen& codeGen, MicroReg leftReg, MicroReg rightReg, const TypeInfo& laneType, MicroOpBits vectorBits = MicroOpBits::B128);
+
+    // Divides word lanes by one nonzero scalar of the lane type.
+    Result emitWordDivision(MicroReg& result, CodeGen& codeGen, MicroReg dividend, AstNodeRef divisorRef, const TypeInfo& laneType, MicroOpBits vectorBits, bool remainder);
 
     // Shifts every lane by one scalar count. Shapes without a direct packed
     // instruction are synthesized without leaving the register file.

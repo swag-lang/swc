@@ -3,6 +3,8 @@
 ui_Name      Bande dessinée
 ui_Previous  Page précédente
 ui_Next      Page suivante
+ui_First     Première page
+ui_Last      Dernière page
 ui_RightToLeft Lire de droite à gauche
 ui_Preparing Préparation de la page…
 err_NoPages  Cette bande dessinée ne contient aucune page lisible.

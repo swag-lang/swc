@@ -27,13 +27,13 @@ impl IActionUI for ActionCopyPaste
         {
         case .Copy:
             evt.updatedFields |= .Disabled | .Name | .Icon
-            evt.disabled      = not hasSel
+            evt.disabled      = not hasSel or capture!.isPrivate()
             evt.name          = appStrings().act_Copy
             evt.icon          = main.theme().icon(.Copy)
 
         case .Cut:
             evt.updatedFields |= .Disabled | .Name | .Icon
-            evt.disabled      = not hasSel
+            evt.disabled      = not hasSel or capture!.isPrivate()
             evt.name          = appStrings().act_Cut
             evt.icon          = main.theme().icon(.Cut)
 
@@ -81,7 +81,7 @@ impl IActionUI for ActionCopyPaste
         case .CopyAsImage:
             evt.updatedFields |= .Disabled | .Name | .LongName | .Icon | .Hidden
             evt.hidden        = main.libraryMode
-            evt.disabled      = not capture or (capture.media == .Video and capture.mediaMissing)
+            evt.disabled      = not capture or capture.isPrivate() or (capture.media == .Video and capture.mediaMissing)
             if capture and capture.media == .Video
             {
                 evt.name     = appStrings().act_CopyVideo
@@ -114,6 +114,11 @@ impl IActionUI for ActionCopyPaste
     {
         let main    = mainWndOf(cxt)
         let capture = unwrap main.getCapture()
+
+        if capture.isPrivate() and (cxt.id == .Copy or cxt.id == .Cut or cxt.id == .CopyAsImage)
+        {
+            return true
+        }
 
         switch cxt.id
         {

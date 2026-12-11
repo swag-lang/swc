@@ -223,6 +223,7 @@ public:
 
     std::string_view name(const TaskContext& ctx) const;
     Utf8             getFullScopedName(const TaskContext& ctx) const;
+    static bool      matchesScopedNamePattern(std::string_view pattern, std::string_view name);
     void             appendFullScopedName(const TaskContext& ctx, Utf8& out) const;
 
     // The scoped name is immutable once the symbol and its owner chain are established.

@@ -81,7 +81,7 @@ struct AppStrings
     ui_CommonVideos:              string = "Videos"
     dlg_TitleOptions:             string = "Options"
     dlg_TitleDetails:             string = "Details"
-    dlg_TitleLoadImage:           string = "Load Image"
+    dlg_TitleLoadMedia:           string = "Open Media"
     dlg_TitleSaveAsImage:         string = "Save as Image"
     dlg_TitleSaveAsVideo:         string = "Save as Video"
     dlg_TitleChooseLibrary:       string = "Choose Library Folder"
@@ -102,7 +102,7 @@ struct AppStrings
     msg_DeleteCaptures:           string = "The selected captures move to the recycle bin, where they can be restored."
     msg_EraseTrash:               string = "This will permanently erase every capture in the recycle bin."
     msg_EraseSelected:            string = "The selected captures will be permanently erased."
-    msg_OverwriteLinked:          string = "This will overwrite the original image."     // Confirmation before updating a linked image.
+    msg_OverwriteLinked:          string = "This will overwrite the original file."
     ui_DoNotAskAgain:             string = "Do not ask again"     // Option of a confirmation that turns it off.
     ui_CaptureName:               string = "Capture name"         // Field of the capture rename dialog.
     msg_FailedDuplicate:          string = "Failed to duplicate capture"
@@ -235,6 +235,7 @@ struct AppStrings
     act_ShowRecent:               string = "Recent Captures"                                               // Shows or hides the strip of recent captures.
     act_ResetSteps:               string = "Reset Step Numbers"                                            // Restarts the numbering of the step markers at 1.
     tip_PlayAnimation:            string = "Play"                                                          // Command of the timeline of an animation.
+    tip_PrivateMedia:             string = "Private media from Swag Vault"
     tip_PauseAnimation:           string = "Pause"                                                         // Command of the timeline of an animation.
     tip_TimelineContext:          string = "Right-click for timeline actions"                              // Opens the timeline's context menu.
     tip_PauseRecording:           string = "Pause"                                                         // Command of the recording pill.
@@ -288,6 +289,8 @@ struct AppStrings
     act_PauseAnimation:           string = "Pause"                        // Pauses an animation in the editor.
     act_PreviousFrame:            string = "Previous Frame"               // Steps the playhead back one frame.
     act_NextFrame:                string = "Next Frame"                   // Steps the playhead forward one frame.
+    act_SeekBackward:             string = "Back 10 Seconds"
+    act_SeekForward:              string = "Forward 10 Seconds"
     act_ShowFromHere:             string = "Show From Here"               // The selected forms appear at the playhead.
     act_ShowUntilHere:            string = "Show Until Here"              // The selected forms disappear at the playhead.
     act_ShowAlways:               string = "Show All the Time"            // The selected forms show for the whole animation.
@@ -410,7 +413,7 @@ struct AppStrings
     act_NothingToPaste:           string = "Nothing to paste"
     act_NewImage:                 string = "New Image"
     act_OldestFirst:              string = "Oldest First"
-    act_OpenImage:                string = "Open Image…"
+    act_OpenImage:                string = "Open Image or Video…"
     act_Options:                  string = "Options…"
     act_PasteInsideImage:         string = "Paste Inside Image"
     act_Paste:                    string = "Paste"
@@ -457,6 +460,7 @@ struct AppStrings
     act_UnlinkImage:              string = "Unlink Image"
     act_UpToDateLinked:           string = "Up to Date Linked Image"
     act_UpdateLinkedImage:        string = "Update Linked Image"
+    act_UpdateLinkedVideo:        string = "Update Linked Video"
     act_ZoomIn:                   string = "Zoom In"
     act_ZoomOut:                  string = "Zoom Out"
     act_AlignLeft:                string = "Left"

@@ -142,12 +142,6 @@ impl TextPaintBounds
 
     private mtd record(commands: [..] const Command, transform: Transform2, horizontalScale: f32)
     {
-        // Translation-only text can snap differently when the origin moves.
-        if transform.isTranslationOnly()
-        {
-            return
-        }
-
         // The text painter already bounds its triangle batches as it emits the glyph quads.
         var low  = Math.Vector2.Max
         var high = Math.Vector2.Min
@@ -1081,10 +1075,12 @@ internal func drawPageItems(painter: *Painter, page: *Page, pageToSurface: Trans
                 base.multiply(pageToSurface)
                 var placement = entry.placement(base)
 
-                // Text drawn under a translation snaps at that surface origin. Measure again
-                // if the tile or scrolling moved it, even when the zoom is unchanged.
+                // Bitmap glyphs under a positive uniform scale snap at the surface origin.
+                // A new tile or scroll position can change their bounds at the same zoom.
+                let snapsToOrigin = placement.m11 > 0 and placement.m11 == placement.m22 and
+                                    placement.m12 == 0 and placement.m21 == 0
                 if not entry.known or
-                   (placement.isTranslationOnly() and entry.snapOrigin != Math.Point{placement.tx, placement.ty})
+                   (snapsToOrigin and entry.snapOrigin != Math.Point{placement.tx, placement.ty})
                 {
                     if textBoundsMode == .Measure
                     {

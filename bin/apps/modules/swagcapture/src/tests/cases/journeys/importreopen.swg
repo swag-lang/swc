@@ -15,7 +15,7 @@ using Core, Gui, Pixel
     let picture = Path.combine(journey.root, "source.png")
     var image   = Testing.indexedImage(72, 48)
     expect image.save(picture)
-    main.loadExternalImage(picture)
+    main.loadExternalMedia(picture)
     journey.waitFor("import local picture", func|main|()->bool
     {
         let capture = main.editWnd.getCapture()

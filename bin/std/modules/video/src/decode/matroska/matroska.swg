@@ -1238,7 +1238,7 @@ private impl Layout
         return .tracks[.selectedVideo].videoSamples.count
     }
 
-    mtd openContainer(bytes: [..] const u8)->Container fail
+    mtd openContainer(bytes: [..] const u8, prefix = false)->Container fail
     {
         var result: #returntype = Container{Cursor.open(bytes), {}}
         if not bytes.count
@@ -1247,7 +1247,7 @@ private impl Layout
         }
 
         let header = try result.cursor.readElement(bytes.count)
-        if header.id != EbmlId
+        if header.id != EbmlId or (prefix and header.isUnknown)
         {
             fail InvalidFormatError{"Matroska stream has no EBML header"}
         }
@@ -1258,7 +1258,7 @@ private impl Layout
         var hasSegment: bool
         while result.cursor.position < bytes.count
         {
-            let element = try result.cursor.readElement(bytes.count)
+            let element = try result.cursor.readElement(bytes.count, allowSegmentPrefix: prefix)
             if element.id == SegmentId
             {
                 result.segment = element
@@ -3213,6 +3213,56 @@ private impl Decoder
             Memory.delete(.fileIndex)
             .fileIndex = null
         }
+    }
+}
+
+// Looks for a complete Tracks element in the visible start of the segment. This leaves track
+// declarations that are farther into the file to the extension-based reader.
+private func hasPictureTrackInPrefix(bytes: [..] const u8)->bool fail
+{
+    var layout: Layout
+    var container = try layout.openContainer(bytes, prefix: true)
+    let cursor    = ref container.cursor
+    let end       = container.segment.end
+    while not cursor.atEnd(end)
+    {
+        let element = try cursor.readElement(end)
+        if element.isUnknown
+        {
+            return false
+        }
+
+        if element.id == TracksId
+        {
+            try layout.parseTracks(cursor, element)
+            for ref track in layout.tracks where track.isPlayableVideo() and track.width > 0 and track.height > 0
+            {
+                return true
+            }
+
+            return false
+        }
+
+        try cursor.seek(element.end)
+    }
+
+    return false
+}
+
+impl IVideoSignatureProbe for Decoder
+{
+    mtd impl matchesSignature(bytes: [..] const u8)->bool
+    {
+        if bytes.count < 4 or
+           bytes[0] != 0x1A or
+           bytes[1] != 0x45 or
+           bytes[2] != 0xDF or
+           bytes[3] != 0xA3
+        {
+            return false
+        }
+
+        return catch hasPictureTrackInPrefix(bytes) { return false; }
     }
 }
 

@@ -43,18 +43,19 @@ Shared provenance and resource budgets for nested previews live in
   archive again under the shared scratch budget.
 - Related: app.scope.archive.002, app.scope.viewers.020, std.core.062
 
-### app.scope.archive.004 — Show archive metadata and member capabilities before extraction
+### app.scope.archive.004 — Expose archive member integrity and capability status
 
-- Evidence: the embedded Archive panel shows Name and Size. Explorer's Details view already
-  adds modified dates and compression bars. On the Libexpat 2.7.3 release ZIP, Xarchiver shows
-  each member's exact original and compressed sizes, savings, method and permissions in the
-  listing. `ZipEntry` also carries the sizes, method and flags that Scope can expose.
-  [Release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
-- Next: publish the existing metadata through the member listing used by Archive and Explorer.
-- Done when: members expose exact packed/raw sizes, method, permissions where recorded,
-  encryption and verification status, with filterable failures and unavailable facts marked
-  explicitly. Repeated paths retain
-  distinct member identities during selection, preview and explicit extraction.
+- Evidence: Explorer Details reads exact packed and unpacked bytes, compression methods and
+  recorded POSIX permissions from member metadata. The archive information sheet exposes those
+  values at compact widths. The embedded Archive tree shows name and size. Its CRC field is the
+  value stored in the container; listing a member establishes no verification outcome.
+  [Libexpat 2.7.3 release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
+- Next: extend the embedded tree with sortable metadata and surface per-member encryption,
+  readability and integrity state. Preserve each member's identity while filtering or inspecting
+  archives with repeated paths.
+- Done when: both listings distinguish recorded values, unavailable metadata and verified
+  outcomes. Unsupported and failed entries can be filtered, and repeated member paths remain
+  separately identifiable in selection, preview and explicit extraction.
 - Related: app.scope.archive.002, app.scope.viewers.020
 
 ### app.scope.archive.005 — Cover common package and alternate archive families
@@ -70,16 +71,15 @@ Shared provenance and resource budgets for nested previews live in
   explicitly identified in the listing.
 - Related: app.scope.archive.001, app.scope.archive.002
 
-### app.scope.archive.006 — Identify link members and preview their targets as metadata
+### app.scope.archive.006 — List TAR links and preview their recorded targets
 
-- Evidence: the Libexpat 2.7.3 release ZIP marks `README.md` as a symbolic link. Xarchiver
-  shows the link type in its permission column. Scope gives the member a Markdown icon and opens
-  the 15-byte link target `expat/README.md` as if it were the document body. The ZIP reader
-  recognizes directories from flags and suffixes, and the TAR reader rejects link records.
-  [Release ZIP](https://codeload.github.com/libexpat/libexpat/zip/refs/tags/R_2_7_3)
-- Next: retain member kinds and target text from the ZIP and TAR readers and show them in the
-  listing and preview alongside the original member path.
-- Done when: ordinary files, directories and link kinds are visually distinct. A link preview
-  explains its recorded target and open/extract capabilities without resolving host paths or
-  quietly substituting an ordinary file for the archived link.
+- Evidence: the TAR and TAR.GZ reader rejects a complete archive as soon as it encounters a
+  ustar hard link or symbolic link. Its PAX reader preserves path and size overrides but ignores
+  `linkpath`, which can carry the full recorded target.
+- Next: accept both link record types, retain their recorded targets and apply PAX `linkpath`
+  overrides. Use the existing archive metadata preview for these records and distinguish the
+  two kinds in the listing and the information sheet.
+- Done when: both kinds can be listed and inspected alongside their original member paths, and
+  ordinary files remain readable and extractable. Link targets stay inert and extraction reports
+  skipped links.
 - Related: app.scope.archive.004, app.scope.viewers.020

@@ -123,6 +123,12 @@ private impl Reader
             let value = .bytes[.offset]
             if .groups.isEmpty() and .offset != 0
             {
+                // Some producers terminate the complete RTF file with a NUL.
+                if value == 0 and .offset + 1 == .bytes.count
+                {
+                    break
+                }
+
                 if value != ' ' and value != '\r' and value != '\n'
                 {
                     fail Errors.InvalidFormatError{texts().err_Invalid}

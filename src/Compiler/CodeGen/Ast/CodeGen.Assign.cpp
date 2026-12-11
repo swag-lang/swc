@@ -343,6 +343,11 @@ namespace
                 resultReg = CodeGenVectorHelpers::emitVariableShift(codeGen, binaryOp, leftReg, countVecReg, laneType, vectorBits);
             }
         }
+        else if (!laneType.isFloat() && (binaryOp == TokenId::SymSlash || binaryOp == TokenId::SymPercent))
+        {
+            const auto& node = codeGen.node(codeGen.curNodeRef()).cast<AstAssignStmt>();
+            SWC_RESULT(CodeGenVectorHelpers::emitWordDivision(resultReg, codeGen, leftReg, node.nodeRightRef, laneType, vectorBits, binaryOp == TokenId::SymPercent));
+        }
         else
         {
             const TypeRef   rightResolvedTypeRef = CodeGenTypeHelpers::unwrapAliasEnumTypeRef(codeGen.typeMgr(), codeGen.ctx(), encodeCtx.rightTypeRef);

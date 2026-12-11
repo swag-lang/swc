@@ -6,6 +6,12 @@ ui_PrintPage          Page imprimée %
 ui_Previous           Chapitre précédent
 ui_Next               Chapitre suivant
 ui_Preparing          Préparation du livre…
+ui_CoverSubstitute    L’image de couverture déclarée par le livre remplace sa couverture SVG.
+ui_CoverUndeclared    Cette couverture SVG nécessite une image de couverture déclarée.
+ui_CoverMissing       L’image de couverture déclarée par ce livre est manquante.
+ui_CoverUnsupported   L’image de couverture déclarée utilise un format non pris en charge.
+ui_CoverUnreadable    L’image de couverture déclarée est illisible.
+ui_CoverTooLarge      L’image de couverture déclarée dépasse la limite de l’aperçu.
 err_Invalid          La structure de ce livre EPUB est endommagée.
 err_TooLarge         Ce livre EPUB est trop volumineux pour être ouvert sans risque.
 err_UnsupportedChapter Ce livre EPUB contient un format de chapitre illisible.

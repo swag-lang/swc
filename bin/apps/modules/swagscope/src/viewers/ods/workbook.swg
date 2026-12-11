@@ -28,6 +28,7 @@ private struct EmptyRows
 private struct Reader
 {
     late styles:      *const Styles
+    parts:            maybe *const Package.PartReader
     workbook:         Xlsx.Workbook
     sheet:            Xlsx.Sheet
     row:              Xlsx.Row
@@ -54,6 +55,10 @@ private struct Reader
     emptyRows:        Array!{EmptyRows}
     rowOmitted:       u64
     rowBytes:         u64
+    chartAttempts:    u32
+    chartColumns:     u32
+    rowHasChart:      bool
+    thumbnail:        bool
 }
 
 private impl Reader
@@ -72,13 +77,14 @@ private impl Reader
         .sheet.hidden           = geometry.display == .Off or token.attribute("display") == "false"
         .sheet.simplifiedStyles = geometry.look.limited
         .rowIndex               = 0
+        .chartColumns           = 0
         .columnDefinition       = 0
         for index in 512
         {
             .columnDefaults[index] = 0
         }
 
-        .sheet.columns.resize(512)
+        .sheet.columns.resize(.thumbnail ? Xlsx.ThumbnailColumns : 512)
     }
 
     mtd column(token: *const Package.Token) fail
@@ -92,7 +98,7 @@ private impl Reader
         let geometry  = .styles.geometry(token.attribute("style-name") orelse "", "table-column")
         let cellStyle = .styles.cellId(token.attribute("default-cell-style-name") orelse "")
         let next      = .columnDefinition + count
-        let last      = Math.min(next, 512)
+        let last      = Math.min(next, cast(u32, .sheet.columns.count))
         while .columnDefinition < last
         {
             let item = ref .sheet.columns[.columnDefinition]
@@ -121,10 +127,11 @@ private impl Reader
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        .row        = {}
-        .rowOmitted = 0
-        .rowBytes   = 0
-        .row.index  = .rowIndex
+        .row         = {}
+        .rowOmitted  = 0
+        .rowBytes    = 0
+        .rowHasChart = false
+        .row.index   = .rowIndex
         let geometry = .styles.geometry(token.attribute("style-name") orelse "", "table-row")
         .row.height = geometry.height >= 0 ? geometry.height : .sheet.defaultRowHeight
         .row.hidden = token.attribute("visibility") == "collapse" or
@@ -160,7 +167,7 @@ private impl Reader
         }
 
         .cellText.clear()
-        .cellFormula  = token.attribute("formula") orelse ""
+        .cellFormula  = .thumbnail ? "" : (token.attribute("formula") orelse "")
         .kind         = token.attribute("value-type") orelse ""
         .value        = token.attribute("string-value") orelse token.attribute("value") orelse token.attribute("date-value") orelse token.attribute("time-value") orelse token.attribute("boolean-value") orelse ""
         .cell.numeric = .kind == "float" or
@@ -172,11 +179,17 @@ private impl Reader
         .spanRows    = try repeatCount(token, "number-rows-spanned", 1_048_576)
         .paragraphs  = 0
         .inParagraph = false
-        .cellPresent = true
+        .cellPresent = not .thumbnail or (.columnIndex < Xlsx.ThumbnailColumns and not .row.hidden and not .covered)
     }
 
     mtd finishCell() fail
     {
+        if .thumbnail and not .cellPresent
+        {
+            .columnIndex += .cellRepeat
+            return
+        }
+
         if not .paragraphs
         {
             .cellText = .value
@@ -184,6 +197,26 @@ private impl Reader
             {
                 .cellText = .value == "true" or .value == "1" ? Xlsx.texts().ui_True : Xlsx.texts().ui_False
             }
+        }
+
+        if .thumbnail
+        {
+            let label = Xlsx.thumbnailLabel(.cellText)
+            if not label.isEmpty()
+            {
+                .cell.text = .sheet.storeCellString(label)
+                let count = Math.min(.cellRepeat, Xlsx.ThumbnailColumns - .columnIndex)
+                for offset in count where not .sheet.columns[.columnIndex + offset].hidden
+                {
+                    var item = .cell
+                    item.column += offset
+                    .row.cells.add(item)
+                }
+            }
+
+            .columnIndex += .cellRepeat
+            .cellPresent = false
+            return
         }
 
         if .cellText.isEmpty() and not .cellFormula.isEmpty()
@@ -273,8 +306,27 @@ private impl Reader
 
     mtd finishRow() fail
     {
+        if .thumbnail
+        {
+            let shown = Math.min(.rowRepeat, Xlsx.ThumbnailRows - .rowIndex)
+            if not .row.cells.isEmpty()
+            {
+                for offset in shown
+                {
+                    var row = .row
+                    row.index    += offset
+                    .sheet.cells += row.cells.count
+                    .sheet.rows.add(row)
+                }
+            }
+
+            .sheet.rowCount = .rowIndex + shown
+            .rowIndex       += .rowRepeat
+            return
+        }
+
         // Producers append vast empty repeated tails. Advance their address without allocating them.
-        if not .row.cells.isEmpty()
+        if not .row.cells.isEmpty() or .rowHasChart
         {
             if .rowBytes * .rowRepeat > 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes
             {
@@ -340,7 +392,13 @@ private impl Reader
 
     mtd finishSheet() fail
     {
-        var columns = 1_u32
+        if .thumbnail
+        {
+            .workbook.sheets.add(#move .sheet)
+            return
+        }
+
+        var columns = Math.max(1_u32, .chartColumns)
         for row in .sheet.rows
         {
             for cell in row.cells
@@ -413,6 +471,11 @@ private impl Reader
         var skip        = Swag.U64.Max
         while scan.next(ref token)
         {
+            if .thumbnail and Swag.isCancelled()
+            {
+                return {}
+            }
+
             if token.kind == .Start
             {
                 depth += 1
@@ -422,12 +485,39 @@ private impl Reader
                 }
                 else if skip == Swag.U64.Max and spreadsheet != Swag.U64.Max
                 {
-                    if token.isElement("annotation") or
-                       token.isElement("scripts") or
-                       token.isElement("tracked-changes") or
-                       token.isElement("frame") or
-                       token.isElement("forms") or
-                       token.isElement("shapes")
+                    if token.isElement("frame") and
+                       table != Swag.U64.Max and
+                       row != Swag.U64.Max and
+                       .cellPresent and
+                       not .thumbnail
+                    {
+                        let allowed = .rowRepeat == 1 and
+                                      .cellRepeat == 1 and
+                                      .columnIndex < 512 and
+                                      .chartAttempts < 64
+                        .chartAttempts = Math.min(.chartAttempts + 1, 64)
+                        let anchor  = Xlsx.Address{.rowIndex, .columnIndex}
+                        var picture = readChartFrame(ref scan, ref token, allowed ? .parts : null, anchor)
+                        let bytes   = picture.chart.retainedBytes() + #sizeof(Xlsx.WorksheetPicture)
+                        if not picture.chart.series.isEmpty() and bytes <= 32 * 1024 * 1024 - .readingBytes - .sheet.readingBytes - .rowBytes
+                        {
+                            .sheet.readingBytes += bytes
+                            .sheet.pictures.add(#move picture)
+                            .chartColumns = Math.max(.chartColumns, .columnIndex + 1)
+                            .rowHasChart  = true
+                        }
+
+                        // Chart decorations beyond the reading projection and other frames are simplified.
+                        .sheet.simplifiedStyles = true
+                        depth -= 1
+                        continue
+                    }
+                    else if token.isElement("annotation") or
+                            token.isElement("scripts") or
+                            token.isElement("tracked-changes") or
+                            token.isElement("frame") or
+                            token.isElement("forms") or
+                            token.isElement("shapes")
                     {
                         skip = depth
                         if table != Swag.U64.Max
@@ -442,8 +532,15 @@ private impl Reader
                             fail Errors.UnsupportedFormatError{texts().err_Invalid}
                         }
 
-                        table = depth
                         try .beginSheet(ref token)
+                        if .thumbnail and .sheet.hidden
+                        {
+                            skip = depth
+                        }
+                        else
+                        {
+                            table = depth
+                        }
                     }
                     else if table != Swag.U64.Max
                     {
@@ -485,7 +582,7 @@ private impl Reader
                                 else if token.isElement("s")
                                 {
                                     let count = try repeatCount(ref token, "c", 8192)
-                                    for count
+                                    for .thumbnail ? Math.min(count, Xlsx.ThumbnailLabelRunes) : count
                                     {
                                         .cellText += " "
                                     }
@@ -495,7 +592,11 @@ private impl Reader
                     }
                 }
             }
-            else if token.kind == .Text and .cellPresent and .inParagraph and skip == Swag.U64.Max
+            else if token.kind == .Text and
+                    .cellPresent and
+                    .inParagraph and
+                    skip == Swag.U64.Max and
+                    (not .thumbnail or .cellText.count < Xlsx.ThumbnailLabelRunes * 4)
             {
                 .cellText += token.text
             }
@@ -525,10 +626,20 @@ private impl Reader
                     {
                         try .finishRow()
                         row = Swag.U64.Max
+                        if .thumbnail and .rowIndex >= Xlsx.ThumbnailRows
+                        {
+                            try .finishSheet()
+                            break
+                        }
                     }
                     else if token.isElement("table")
                     {
                         try .finishSheet()
+                        if .thumbnail
+                        {
+                            break
+                        }
+
                         table = Swag.U64.Max
                     }
                 }
@@ -542,13 +653,35 @@ private impl Reader
             }
         }
 
-        if scan.damaged or .workbook.sheets.isEmpty()
+        if scan.damaged or (.workbook.sheets.isEmpty() and not .thumbnail)
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
         return #move .workbook
     }
+}
+
+// Projects the saved cells of the first displayed table without expanding repeated sheet tails.
+func loadPreviewSheet(fileName: string)->Xlsx.Sheet fail
+{
+    if Swag.isCancelled() or (try File.info(fileName)).size > Xlsx.ThumbnailPackageLimit
+    {
+        return {}
+    }
+
+    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.spreadsheet", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let source  = try parts.text("content.xml", limit: Xlsx.ThumbnailXmlLimit)
+    var styles: Styles
+    try styles.read(try parts.text("styles.xml", required: false, limit: Xlsx.ThumbnailXmlLimit))
+    try styles.read(source)
+    styles.finish()
+    var reader: Reader
+    reader.styles    = ref styles
+    reader.thumbnail = true
+    var result = try reader.read(source)
+    return result.sheets.isEmpty() ? Xlsx.Sheet{} : #move result.sheets[0]
 }
 
 // Uses saved display strings and cached values; formulas, links and macros are never evaluated.
@@ -563,6 +696,7 @@ func load(fileName: string)->Xlsx.Workbook fail
     styles.finish()
     var reader: Reader
     reader.styles = ref styles
+    reader.parts  = ref parts
     var result = try reader.read(source)
     result.styles = #move styles.cells
     let settings = try parts.text("settings.xml", required: false, limit: 2 * 1024 * 1024)

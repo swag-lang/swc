@@ -89,6 +89,14 @@ impl PdfTextPosition
     mtd const opEquals(other: PdfTextPosition)->bool => .pageIndex == other.pageIndex and .offset == other.offset
 }
 
+// A click tracks the annotation's source identity while decoded pages can be evicted.
+internal struct PdfLinkPress
+{
+    pageIndex: u64 = Swag.U64.Max
+    linkIndex: u64
+    point:     Math.Point
+}
+
 // The surface a [[Gui.PdfView]] draws its pages on.
 internal struct PdfCanvas
 {
@@ -114,7 +122,8 @@ internal struct PdfCanvas
 // a double click toggles between fitted and actual size, and the arrow, page, `Home` and `End` keys
 // move through the document. [[Gui.PdfView.setPageLayout]] switches to one page at a time, and
 // [[Gui.PdfView.zoomToFit]], [[Gui.PdfView.zoomToFitWidth]] and [[Gui.PdfView.actualSize]] select
-// what a page is scaled to. Embedded actions, scripts, and forms are never executed.
+// what a page is scaled to. Local link clicks are offered to the host through
+// [[Gui.PdfView.sigLocalLinkActivated]]. Embedded actions, scripts, and forms are never executed.
 //
 // The document's text can be worked with: a drag over words selects them across page boundaries,
 // a double click takes the word, `Ctrl+C` and the right-click menu copy the selection, and
@@ -138,6 +147,11 @@ struct PdfView
         sigRenderError:   SigArray!{func||(*Wnd, string)}     // Emitted when a page cannot be decoded or painted.
         sigScrolled:      SigArray!{func||(*Wnd)}             // Emitted after the document moved under the view.
         sigTextExtracted: SigArray!{func||(*Wnd)}             // Emitted once the document's text has been extracted, when [[Gui.PdfView.textCoverage]] can answer.
+
+        // Emitted on a click on a visible local link, with the destination page index and point
+        // in displayed page coordinates as in [[Gui.PdfView.showPosition]]. The host chooses how
+        // to navigate. URI and unsupported annotations never emit this signal.
+        sigLocalLinkActivated: SigArray!{func||(*Wnd, u64, Math.Point)}
 
         readonly
         {
@@ -176,6 +190,7 @@ struct PdfView
 
     isPanning:   bool
     lastPointer: Math.Point
+    linkPress:   PdfLinkPress
     zoomTimer:   maybe *Timer
 
     // The reader's selection, as positions in the document's text. The anchor is where the press
@@ -1155,6 +1170,41 @@ internal impl PdfView
         return ""
     }
 
+    // Uses the same displayed page geometry as text hit-testing, without indexing the text.
+    mtd localLinkAt(local: Math.Point)->{link: maybe *const Pdf.PageLink, pageIndex: u64, linkIndex: u64}
+    {
+        var result: #returntype
+        if .sigLocalLinkActivated.isEmpty() or not .canvas.clientRect().contains(local)
+        {
+            return result
+        }
+
+        let hit   = .documentPointAt(local)
+        let entry = .cache.resident(hit.pageIndex)
+        if not entry or not entry.isDrawable()
+        {
+            return result
+        }
+
+        let paper = Math.Rectangle{0, 0, entry.page.width, entry.page.height}
+        if not paper.contains(hit.point)
+        {
+            return result
+        }
+
+        // The Invisible, Hidden, and NoView flags also suppress the annotation's appearance.
+        const HiddenFlags = 0x23_u32
+        for ref link, index in entry.page.links where link.kind == .Page and
+                                                      link.pageIndex < .pageSizes.count and
+                                                      not (link.flags & HiddenFlags) and
+                                                      link.bounds.contains(hit.point)
+        {
+            return {link, hit.pageIndex, index}
+        }
+
+        return result
+    }
+
     // Returns the position of the page text under a canvas point, if any.
     mtd textPositionAt(local: Math.Point)->{ position: PdfTextPosition, distance: f32 }
     {
@@ -1488,6 +1538,7 @@ internal impl IWnd for PdfCanvas
         switch evt.kind
         {
         case .Wheel:
+            owner.linkPress = {}
 
             // `Ctrl` alone and the wheel zoom around the pointer, under the chord the zoom keys
             // take; any other wheel moves the document, sideways under `Shift`.
@@ -1501,6 +1552,10 @@ internal impl IWnd for PdfCanvas
             owner.scrollByWheel(evt.delta.y, evt.modifiers)
 
         case .DoubleClick where evt.button == .Left:
+            if evt.modifiers == .None and owner.localLinkAt(local).link
+            {
+                return
+            }
 
             // A double click on a word takes the word; elsewhere it keeps toggling the zoom.
             let hit = owner.textPositionAt(local)
@@ -1521,6 +1576,15 @@ internal impl IWnd for PdfCanvas
 
         case .Pressed where evt.button == .Left:
             owner.setFocus()
+            owner.linkPress = {}
+            if evt.modifiers == .None
+            {
+                let hit = owner.localLinkAt(local)
+                if hit.link
+                {
+                    owner.linkPress = {hit.pageIndex, hit.linkIndex, evt.surfacePos}
+                }
+            }
 
             // A press on a word starts a selection drag; a press on anything else pans, which
             // keeps the document draggable everywhere the text is not.
@@ -1545,6 +1609,17 @@ internal impl IWnd for PdfCanvas
             .captureMouse()
 
         case .Move:
+            if owner.linkPress.pageIndex != Swag.U64.Max
+            {
+                if not .exceedsDragThreshold(owner.linkPress.point, evt.surfacePos)
+                {
+                    .app().setFrameCursor(Cursor.from(.Hand))
+                    return
+                }
+
+                owner.linkPress = {}
+            }
+
             if owner.selecting
             {
                 let hit = owner.textPositionAt(local)
@@ -1560,6 +1635,12 @@ internal impl IWnd for PdfCanvas
 
             if not owner.isPanning
             {
+                if evt.modifiers == .None and owner.localLinkAt(local).link
+                {
+                    .app().setFrameCursor(Cursor.from(.Hand))
+                    return
+                }
+
                 let hit = owner.textPositionAt(local)
                 .app().setFrameCursor(Cursor.from(hit.position.isValid() and hit.distance == 0 ? CursorShape.IBeam : CursorShape.Hand))
                 return
@@ -1575,6 +1656,8 @@ internal impl IWnd for PdfCanvas
             owner.showContextMenu(evt.surfacePos)
 
         case .Released where evt.button == .Left:
+            let press = owner.linkPress
+            owner.linkPress = {}
             if owner.selecting
             {
                 owner.selecting = false
@@ -1584,6 +1667,18 @@ internal impl IWnd for PdfCanvas
             {
                 owner.isPanning = false
                 .releaseMouse()
+            }
+
+            if press.pageIndex != Swag.U64.Max and
+               evt.modifiers == .None and
+               not .exceedsDragThreshold(press.point, evt.surfacePos)
+            {
+                let hit = owner.localLinkAt(local)
+                if hit.link and hit.pageIndex == press.pageIndex and hit.linkIndex == press.linkIndex
+                {
+                    owner.clearSelection()
+                    owner.sigLocalLinkActivated.call(owner, hit.link.pageIndex, hit.link.position)
+                }
             }
 
         default:
@@ -1672,7 +1767,9 @@ impl PdfView
     //
     // This is the publication counterpart to opening and decoding a PDF outside the GUI thread.
     // `reader` must contain at least one page and `page` must be page zero decoded from that
-    // reader. On return they own the content that previously belonged to the view, if any.
+    // reader. Decode with [[Gui.Pdf.Reader.loadPage]]'s `includeLinks` option to make local
+    // links on the prepared first page clickable. On return they own the content that previously
+    // belonged to the view, if any.
     mtd exchangeDocument(reader: *Pdf.Reader, page: *Pdf.Page)
     {
         Swag.assert(reader.pageCount() != 0)
@@ -1703,6 +1800,17 @@ impl PdfView
         .widestPage  = 0
         .tallestPage = 0
         .clearTextState()
+        if .linkPress.pageIndex != Swag.U64.Max
+        {
+            if .canvas.mouseCapture() == .canvas
+            {
+                .canvas.releaseMouse()
+            }
+
+            .linkPress = {}
+            .isPanning = false
+        }
+
         .searchQuery.clear()
         .searchPage, .searchOffset = 0
         .hasDocument               = false

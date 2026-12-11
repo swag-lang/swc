@@ -194,6 +194,49 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(rightToLeft.nextKey == Input.formatKeyShortcut(.None, .Left))
 }
 
+// First and Last are named lens actions and work from the page with their default keys.
+#test
+{
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestDataPath("viewer.peppercarrot.ep01.cbz"), false)
+    let view   = assume cast(*Comic.Panel, window.currentView)
+
+    func checkBoundary(window: *ViewerWindow, host: *HeadlessHost, name: string, key: Input.Key, disabled: bool)
+    {
+        window.lens.open(name)
+        host.finishAnimations()
+        defer
+        {
+            window.lens.close()
+            host.finishAnimations()
+        }
+
+        for section in window.lens.results.sections
+        {
+            for ref entry in section!.entries where entry.title == name
+            {
+                Swag.require(entry.disabled == disabled and entry.detail == Input.formatKeyShortcut(.Control, key))
+                return
+            }
+        }
+
+        Swag.require(false, name)
+    }
+
+    checkBoundary(window, ref host, Comic.texts().ui_First, .Home, true)
+    checkBoundary(window, ref host, Comic.texts().ui_Last, .End, false)
+    view.setFocus()
+    host.keyPress(.End, .Control)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(view.activePage == 2)
+    checkBoundary(window, ref host, Comic.texts().ui_Last, .End, true)
+
+    view.setFocus()
+    host.keyPress(.Home, .Control)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(view.activePage == 0)
+}
+
 // A `ComicInfo.xml` at the root of the book is read for the information sheet, and a manga that
 // says it reads from right to left turns its pages that way from the start.
 #test

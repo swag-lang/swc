@@ -84,6 +84,7 @@ private
     // Slices the payload is reduced to. It is read back one column of pixels at a time, so it only
     // has to stay ahead of the widest plot a window can give it; past that the columns repeat.
     const WaveformPointCount = 4096_u64
+    const StereoSpeakerMask  = 0x0003_u32     // WAVE front-left and front-right positions.
 
     // The page of a recording, after `scope.sound`: the cover, the name and who made it, then the
     // wave as a row of bars, with a band under it that keeps the bars clear of the transport.
@@ -109,8 +110,9 @@ private
 // body the ear hears. Drawing both is what separates a waveform from a silhouette.
 struct WaveformPoint
 {
-    peak: f32     // Loudest absolute level of the slice.
-    body: f32     // Mean absolute level of the slice.
+    peak:         f32         // Loudest absolute level of the slice.
+    body:         f32         // Mean absolute level of the slice.
+    channelPeaks: [2] f32     // Peaks of the two decoded channels when collected.
 }
 
 private var g_EngineUsers:      u32
@@ -226,19 +228,29 @@ func encodingText(encoding: SoundFileEncoding)->string
     }
 }
 
-// Plots the waveform of a sound as a row of bars, the played part apart from the rest.
+struct WaveformAction {}
+
+impl WaveformAction
+{
+    newCmdId("ToggleChannels")
+}
+
+// Plots the waveform of a sound as bars, the played part apart from the rest.
 struct WaveformView
 {
-    using wnd:  Wnd
-    panel:      maybe *Panel     // Player the wave seeks, when a click chooses a place.
-    samples:    Array!{WaveformPoint}
-    readyCount: u64     // Points the builder has published so far.
-    duration:   f32
-    sceneStart: f32
-    sceneSpan:  f32
-    progress:   f32          // Played fraction, from 0 to 1.
-    loopStart:  f32 = -1     // Fraction where the looped passage starts, negative without one.
-    loopEnd:    f32 = -1     // Fraction where it ends, negative while only its start is set.
+    using wnd:        Wnd
+    panel:            maybe *Panel     // Player the wave seeks, when a click chooses a place.
+    samples:          Array!{WaveformPoint}
+    canSeparate:      bool
+    separateChannels: bool
+    namedStereo:      bool     // The decoder reports the front-left and front-right speaker mask.
+    readyCount:       u64      // Points the builder has published so far.
+    duration:         f32
+    sceneStart:       f32
+    sceneSpan:        f32
+    progress:         f32          // Played fraction, from 0 to 1.
+    loopStart:        f32 = -1     // Fraction where the looped passage starts, negative without one.
+    loopEnd:          f32 = -1     // Fraction where it ends, negative while only its start is set.
 }
 
 impl WaveformView
@@ -248,6 +260,37 @@ impl WaveformView
 
     // Returns how many bars stand in Arc when `progress` of the recording has been played.
     mtd playedBars(progress: f32)->f32 => Math.ceil(Math.clamp(progress, 0, 1) * cast(f32, .barCount()))
+
+    mtd channelCommand()->string => .separateChannels ? texts().cmd_CombineWaveform : texts().cmd_SeparateWaveforms
+
+    mtd toggleChannels()
+    {
+        if .canSeparate
+        {
+            .separateChannels = not .separateChannels
+            .invalidate()
+        }
+    }
+
+    private mtd showChannelMenu(at: Math.Point)
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        menu.addItem(.channelCommand(), WaveformAction.ToggleChannels, .theme().icon(.AudioTracks, .themeMetrics().menuPopup_IconSize))
+        if menu.doModal(at, autoDestroy: true, dispatchCommand: false) == WaveformAction.ToggleChannels
+        {
+            .toggleChannels()
+        }
+    }
+
+    private mtd channelLabel(channel: u32)->String
+    {
+        if .namedStereo
+        {
+            return String.from(channel == 0 ? texts().ui_LeftChannel : texts().ui_RightChannel)
+        }
+
+        return Format.toString(texts().ui_NumberedChannel, channel + 1)
+    }
 
     mtd setSceneAxis(start, span: f32)
     {
@@ -325,18 +368,20 @@ func decibels(amplitude: f64)->f64 => amplitude > 0 ? 20 * Math.log10(amplitude)
 // Reduces successive interleaved PCM16 chunks without retaining their borrowed storage.
 struct WaveformReducer
 {
-    points:       *Array!{WaveformPoint}
-    frameCount:   u64
-    pointCount:   u64
-    channels:     u32
-    frameOffset:  u64
-    currentPoint: u64
-    peak:         f32
-    sum:          f64
-    sampleCount:  u64
-    readyCount:   u64
-    levels:       SoundLevels
-    nextBoundary: u64     // First frame past the current point; the target is only worked out again there.
+    points:             *Array!{WaveformPoint}
+    frameCount:         u64
+    pointCount:         u64
+    channels:           u32
+    frameOffset:        u64
+    currentPoint:       u64
+    peak:               f32
+    sum:                f64
+    sampleCount:        u64
+    readyCount:         u64
+    levels:             SoundLevels
+    nextBoundary:       u64     // First frame past the current point; the target is only worked out again there.
+    gatherChannelPeaks: bool
+    channelPeaks:       [2] f32
 }
 
 impl WaveformReducer
@@ -345,7 +390,8 @@ impl WaveformReducer
     // mean level of its frames mixed to mono. A point is ready once the frames move past it.
     mtd consume(samples: [..] const s16)
     {
-        let frames = samples.count / .channels
+        let frames         = samples.count / .channels
+        let gatherChannels = .gatherChannelPeaks and .channels == 2
         for frame in frames
         {
             // Frame `f` belongs to point `f * pointCount / frameCount`, which only changes at the
@@ -355,13 +401,12 @@ impl WaveformReducer
                 let target = Math.min(.frameOffset * .pointCount / .frameCount, .pointCount - 1)
                 if target != .currentPoint
                 {
-                    let body = .sampleCount ? cast(f32, (.sum / cast(f64, .sampleCount))) : 0
-                    (deref .points)[.currentPoint] = WaveformPoint{.peak, body}
-                    .readyCount   = .currentPoint + 1
+                    .storePoint()
                     .currentPoint = target
                     .peak         = 0
                     .sum          = 0
                     .sampleCount  = 0
+                    .channelPeaks = [0_f32, 0_f32]
                 }
 
                 // The last point takes every frame left, however many the decoder hands over.
@@ -373,7 +418,12 @@ impl WaveformReducer
             {
                 let sample = samples[frame * .channels + channel]
                 .levels.add(sample)
-                mixed += cast(f32, sample) / 32768
+                let normalized = cast(f32, sample) / 32768
+                mixed += normalized
+                if gatherChannels
+                {
+                    .channelPeaks[channel] = Math.max(.channelPeaks[channel], Math.abs(normalized))
+                }
             }
 
             let level = Math.abs(mixed / .channels)
@@ -392,9 +442,22 @@ impl WaveformReducer
             return
         }
 
-        (deref .points)[.currentPoint] = WaveformPoint{.peak, cast(f32, (.sum / cast(f64, .sampleCount)))}
+        .storePoint()
+    }
+
+    private mtd storePoint()
+    {
+        let body = .sampleCount ? cast(f32, (.sum / cast(f64, .sampleCount))) : 0
+        (deref .points)[.currentPoint] = WaveformPoint{.peak, body, .channelPeaks}
         .readyCount = .currentPoint + 1
     }
+}
+
+private func paintWaveBar(painter: *Painter, lane: Math.Rectangle, x, peak: f32, ink: Color)
+{
+    // Quiet slices still stand as dots, so a lane reads as one continuous waveform.
+    let height = Math.min(lane.height, Math.max(peak * lane.height, BarWidth))
+    painter.fillRoundRect(Math.Rectangle{x, lane.vertCenter() - height * 0.5, BarWidth, height}, BarWidth * 0.5, BarWidth * 0.5, ink)
 }
 
 private impl IWnd for WaveformView
@@ -406,8 +469,8 @@ private impl IWnd for WaveformView
         let painter = evt.paintContext.painter
         let colors  = .themeColors()
         let room    = .clientRect()
-        let bars    = Math.Rectangle{room.x, room.y, room.width, Math.min(room.height, WaveHeight)}
-        let center  = bars.vertCenter()
+        let height  = .separateChannels ? room.height : Math.min(room.height, WaveHeight)
+        let bars    = Math.Rectangle{room.x, room.y, room.width, height}
         let count   = .barCount()
         let played  = Math.clamp(.progress, 0, 1) * cast(f32, count)
 
@@ -426,6 +489,22 @@ private impl IWnd for WaveformView
             else
             {
                 painter.fillRect(Math.Rectangle{left, bars.y, 1, bars.height}, colors.arc)
+            }
+        }
+
+        var topLane    = bars
+        var bottomLane = Math.Rectangle{}
+        if .separateChannels
+        {
+            let font        = .theme().createDefaultFontFs(.themeMetrics().defaultFixedFontSize)
+            let laneHeight  = bars.height * 0.5
+            let labelHeight = laneHeight >= font.height + BarWidth ? font.height : 0
+            topLane    = {bars.x, bars.y + labelHeight, bars.width, laneHeight - labelHeight}
+            bottomLane = {bars.x, bars.y + laneHeight + labelHeight, bars.width, laneHeight - labelHeight}
+            if labelHeight > 0
+            {
+                painter.drawString(bars.x, bars.y, .channelLabel(0), font, colors.softText)
+                painter.drawString(bars.x, bars.y + laneHeight, .channelLabel(1), font, colors.softText)
             }
         }
 
@@ -459,17 +538,31 @@ private impl IWnd for WaveformView
                     break
                 }
 
-                var level = 0_f32
-                for index in first until Math.min(last, .readyCount)
+                var peaks: [2] f32
+                if .separateChannels
                 {
-                    level = Math.max(level, .samples[index].peak)
+                    for index in first until Math.min(last, .readyCount)
+                    {
+                        let channels = .samples[index].channelPeaks
+                        peaks[0] = Math.max(peaks[0], channels[0])
+                        peaks[1] = Math.max(peaks[1], channels[1])
+                    }
+                }
+                else
+                {
+                    for index in first until Math.min(last, .readyCount)
+                    {
+                        peaks[0] = Math.max(peaks[0], .samples[index].peak)
+                    }
                 }
 
-                // A quiet slice still stands as a dot, so the row reads as one wave.
-                let height = Math.max(level * bars.height, BarWidth)
-                let x      = bars.x + cast(f32, bar) * (BarWidth + BarGap)
-                let color  = cast(f32, bar) < played ? colors.arc : colors.strongLine
-                painter.fillRoundRect(Math.Rectangle{x, center - height * 0.5, BarWidth, height}, BarWidth * 0.5, BarWidth * 0.5, color)
+                let x     = bars.x + cast(f32, bar) * (BarWidth + BarGap)
+                let color = cast(f32, bar) < played ? colors.arc : colors.strongLine
+                paintWaveBar(painter, topLane, x, peaks[0], color)
+                if .separateChannels
+                {
+                    paintWaveBar(painter, bottomLane, x, peaks[1], color)
+                }
             }
         }
     }
@@ -477,6 +570,12 @@ private impl IWnd for WaveformView
     // A click on the wave plays from the place it chose.
     mtd impl onMouseEvent(evt: *MouseEvent)
     {
+        if evt.kind == .Pressed and evt.button == .Right and .canSeparate
+        {
+            .showChannelMenu(evt.surfacePos)
+            return
+        }
+
         if evt.kind != .Pressed or evt.button != .Left or .panel == null or .duration <= 0
         {
             evt.accepted = false
@@ -834,6 +933,7 @@ impl Panel
         }
 
         .refreshDetails()
+        .waveform.invalidate()
     }
 
     // Finishes teardown once neither task can touch the sound or waveform storage.
@@ -927,6 +1027,7 @@ impl Panel
         }
 
         var reducer = WaveformReducer{ref .waveform.samples, frameCount, pointCount, channels}
+        reducer.gatherChannelPeaks = channels == 2
 
         // A source narrower than 16 bits is widened by shifting, so its top value sits lower.
         let storage = .sound.sampleStorageBits()
@@ -970,6 +1071,8 @@ impl Panel
         }
 
         .waveform.samples.resize(pointCount)
+        .waveform.canSeparate = .sound.numChannels() == 2
+        .waveform.namedStereo = .sound.speakerChannelMask() == StereoSpeakerMask
         .waveformTask.submit(func|view = me|() { view.buildWaveformInBackground() }, .taskNotifier(ref .waveformTask), .Background)
     }
 
@@ -1277,6 +1380,11 @@ impl Panel
         entries.add(texts.cmd_SeekForward, .SeekForward, func|view = me|() { view.seekRelative(SeekSeconds) }, defaultKey: {modifiers: .None, key: .Right}, bindId: "scope.sound.seekForward")
         entries.add(strings.cmd_GoToBeginning, .GoTo, func|view = me|() { view.goToBeginning() }, disabled: not .canGoToBeginning(), defaultKey: {key: .Home}, bindId: "scope.sound.goToBeginning")
         entries.add(Sound.texts().cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.sound.goToTime")
+        if .waveform.canSeparate
+        {
+            entries.add(.waveform.channelCommand(), .AudioTracks, func|view = me|() { view.waveform.toggleChannels() }, bindId: "scope.sound.waveformChannels")
+        }
+
         entries.add(strings.cmd_NavigationBack, .GoTo, func|view = me|() { view.navigateBack() }, disabled: .backHistory.isEmpty(), bindId: "scope.sound.navigationBack")
         entries.add(strings.cmd_NavigationForward, .GoTo, func|view = me|() { view.navigateForward() }, disabled: .forwardHistory.isEmpty(), bindId: "scope.sound.navigationForward")
         entries.add(strings.cmd_PreviousLandmark, .GoTo, func|view = me|() { view.seekPreviousLandmark() }, disabled: .landmarks.isEmpty(), bindId: "scope.sound.previousLandmark")

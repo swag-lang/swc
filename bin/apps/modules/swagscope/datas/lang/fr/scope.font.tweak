@@ -29,6 +29,14 @@ ui_FaceNumber Variante %
 ui_InvalidFace        Cette face de police n'est pas valide
 ui_UnreadableFaces Variantes illisibles : % sur %
 ui_NoValidFaces       La collection ne contient aucune face lisible
+ui_FullName           Nom complet
+ui_PostScriptName     Nom PostScript
+ui_UniqueIdentifier   Identifiant unique
+ui_Manufacturer       Fabricant
+ui_VendorId           Identifiant du fournisseur
+ui_Description        Description
+ui_License            Licence
+ui_LicenseUrl         URL de la licence
 ui_Metrics            % glyphes · % unités/em
 ui_CollectionFaces % variantes
 ui_Glyphs             Glyphes

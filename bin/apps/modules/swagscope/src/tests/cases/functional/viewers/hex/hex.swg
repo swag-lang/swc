@@ -247,7 +247,7 @@ internal func writeSampleFile()->String
     let view = hexTestViewer(ref host, fileName, 1200, 640)
     view.refreshInspector()
     var found = false
-    for line in view.inspectorView.readings where line.label == Hex.texts().ui_InspectorFloat16
+    for line in view.inspectorView.readings where line.label == "f16 LE"
     {
         Swag.require(line.value == "1", line.value)
         found = true
@@ -258,7 +258,7 @@ internal func writeSampleFile()->String
     view.grid.bigEndian = true
     view.refreshInspector()
     found = false
-    for line in view.inspectorView.readings where line.label == Hex.texts().ui_InspectorFloat16
+    for line in view.inspectorView.readings where line.label == "f16 BE"
     {
         Swag.require(line.value != "1", line.value)
         found = true
@@ -270,7 +270,7 @@ internal func writeSampleFile()->String
     view.refreshInspector()
     for line in view.inspectorView.readings
     {
-        Swag.require(line.label != Hex.texts().ui_InspectorFloat16)
+        Swag.require(line.label != "f16 BE")
     }
 }
 
@@ -637,13 +637,13 @@ internal func writeSampleFile()->String
     Swag.require(found and Clipboard.getString() == view.inspectorView.headline and Clipboard.getString() == "42")
 
     var f16Value = String{}
-    for reading in view.inspectorView.readings where reading.label == Hex.texts().ui_InspectorFloat16
+    for reading in view.inspectorView.readings where reading.label == "f16 LE"
     {
         f16Value = reading.value
     }
 
     found = false
-    let copyF16 = Format.toString(Hex.texts().ui_CopyReading, Hex.texts().ui_InspectorFloat16)
+    let copyF16 = Format.toString(Hex.texts().ui_CopyReading, "f16 LE")
     for ref entry in results.sections[0]!.entries where entry.title == copyF16
     {
         Swag.require(not entry.disabled)
@@ -1041,6 +1041,33 @@ internal func writeSampleFile()->String
     Swag.require(view.grid.bigEndian)
     view.grid.writeValueText(ref view.grid.cellText, 0)
     Swag.require(cast(string, view.grid.cellText.toSlice()) == "2018915346")
+}
+
+// The byte-order option changes raw interpretations inside a decoded format as well as standalone bytes.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(1200, 680)
+    let view      = hexTestViewer(ref host, scopeTestDataPath("title.png"), 1200, 640)
+    let grid      = view.grid
+    let inspector = view.inspectorView
+    Swag.require(view.structure.formatName == "PNG" and grid.bigEndian)
+    grid.setGrouping(.Unsigned32)
+    grid.moveCaret(0x10, false)
+
+    Swag.require(grid.scalarAt(0x10) == 5000)
+    Swag.require(inspector.headline == "5 000" and inspector.caption == "u32 BE at 0x00000010")
+    Swag.require(inspector.readings[12].label == "s32 BE" and inspector.readings[12].value == "5 000")
+    Swag.require(inspector.readings[13].label == "u32 BE" and inspector.readings[13].value == "5 000")
+
+    view.setBigEndian(false)
+    Swag.require(grid.caret == 0x10 and grid.scalarAt(0x10) == 0x88130000)
+    Swag.require(inspector.headline == "5 000" and inspector.caption == "u32 BE at 0x00000010")
+    Swag.require(inspector.fields[0].label == "Width" and inspector.fields[0].value == "5 000")
+    Swag.require(inspector.readings[1].label == "u16 LE" and inspector.readings[2].label == "f16 LE")
+    Swag.require(inspector.readings[12].label == "s32 LE" and inspector.readings[12].value == "-2 012 020 736")
+    Swag.require(inspector.readings[13].label == "u32 LE" and inspector.readings[13].value == "2 282 946 560")
+    Swag.require(inspector.readings[14].label == "f32 LE")
 }
 
 // What leaves through the clipboard is what the reader selected, in the form asked for.

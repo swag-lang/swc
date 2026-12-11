@@ -195,7 +195,8 @@ struct Explorer
 
     detailNameWidth:     f32
     layingHeader:        bool
-    filterOpen:          bool       // Whether the filename field stands open in the header.
+    filterOpen:          bool     // Whether the filename field stands open in the header.
+    nameFilterStatus:    ViewerRegexSearchStatus
     footCount:           String     // What the listing counts, before its weight or its selection.
     mode:                ExplorerMode          = .Medium
     history:             NavigationHistory
@@ -316,11 +317,14 @@ impl Explorer
             .ruleInset   = ExplorerGrid.CellInset
             .itemPadding = ExplorerGrid.ArchiveCellInset
             .updateFlags(remove: .Separators)
-            let text = appStrings()
+            let text    = appStrings()
+            let archive = Viewers.Archive.texts()
             .addColumn(text.explore_Name)
-            .addColumn(text.explore_Compression, align: .Right).isClickable = false
-            .addColumn(text.explore_Size, align: .Right)
+            .addColumn(archive.ui_ColPackedBytes, align: .Right).isClickable = false
+            .addColumn(archive.ui_ColRawBytes, align: .Right)
             .addColumn(text.explore_Modified, align: .Right)
+            .addColumn(archive.ui_ColMethod).isClickable   = false
+            .addColumn(archive.ui_Permissions).isClickable = false
             .sigColumnClicked += func|result|(_, column)
             {
                 result.sortBy(column, result.sortColumn == column and not result.descending)
@@ -1090,7 +1094,7 @@ impl Explorer
             return
         }
 
-        if not all and .selected >= .entries.count
+        if not all and (.selected >= .entries.count or .entries[.selected].archiveLink)
         {
             return
         }
@@ -1190,6 +1194,16 @@ impl Explorer
             message = Format.toString(text.explore_ExtractedKept, message, .extraction.kept)
         }
 
+        let archiveText = Viewers.Archive.texts()
+        if .extraction.linksSkipped == 1
+        {
+            message = Format.toString(archiveText.ui_SkippedOneLink, message)
+        }
+        else if .extraction.linksSkipped
+        {
+            message = Format.toString(archiveText.ui_SkippedLinks, message, .extraction.linksSkipped)
+        }
+
         .toast.show(message, .extraction.target)
     }
 
@@ -1221,10 +1235,13 @@ impl Explorer
             .list.header.itemAt(cast(u32, position)).name = explorerColumnTitle(ExplorerColumnValues[column])
         }
 
+        let archive = Viewers.Archive.texts()
         .archiveHeader.itemAt(0).name = text.explore_Name
-        .archiveHeader.itemAt(1).name = text.explore_Compression
-        .archiveHeader.itemAt(2).name = text.explore_Size
+        .archiveHeader.itemAt(1).name = archive.ui_ColPackedBytes
+        .archiveHeader.itemAt(2).name = archive.ui_ColRawBytes
         .archiveHeader.itemAt(3).name = text.explore_Modified
+        .archiveHeader.itemAt(4).name = archive.ui_ColMethod
+        .archiveHeader.itemAt(5).name = archive.ui_Permissions
         .archiveHeader.invalidate()
         .refreshQuietMenus()
     }
@@ -2002,6 +2019,11 @@ impl Explorer
             return .theme().icon(.Folder, size)
         }
 
+        if entry.archiveLink
+        {
+            return .theme().icon(.Link, size)
+        }
+
         var pluginIndex: u64
         if .window.index.namePlugin(entry.path, ref pluginIndex)
         {
@@ -2064,6 +2086,17 @@ impl Explorer
         }
     }
 
+    mtd emptyListingMessage()->string
+    {
+        if let message = viewerRegexSearchError(.nameFilterStatus)
+        {
+            return message
+        }
+
+        let texts = appStrings()
+        return .filter.text().count or .kindFilter != .All ? texts.explore_NoMatches : texts.explore_Empty
+    }
+
     mtd fill()
     {
         .grid.hovered = Swag.U64.Max
@@ -2073,40 +2106,48 @@ impl Explorer
         let options = Viewer.SearchOptions{matchCase: .window.searchMatchCaseOption,
                                            wholeWord: .window.searchWholeWordOption,
                                            regularExpression: .window.searchRegexOption}
-        let validPattern = Viewer.patternIsValid(query, options)
-        var matcher: Text.NameMatcher
-        if query.count and validPattern
+        var regex:   ViewerRegexSearch
+        var literal: Text.NameMatcher
+        if query.count
         {
-            matcher = assume Viewer.createNameMatcher(query, options)
+            if options.regularExpression
+            {
+                regex.prepare(query, options)
+            }
+            else
+            {
+                literal = assume Viewer.createNameMatcher(query, options)
+            }
         }
 
-        var matches: Array!{Viewer.SearchMatch}
         let sorted = .sortOrder.count == .entries.count
         for position in .entries.count
         {
+            if regex.status != .Complete
+            {
+                break
+            }
+
             let index = sorted ? .sortOrder[position] : position
-            let entry = ref .entries[index]
             if not .matchesKind(index)
             {
                 continue
             }
 
-            if query.count
+            let name = .entries[index].name.toString()
+            if query.count and not (options.regularExpression ? regex.nextMatch(name).found : not literal.findAll(name).isEmpty())
             {
-                if not validPattern
-                {
-                    continue
-                }
-
-                matches.clear()
-                Viewer.collectTextMatches(entry.name, ref matcher, 0, 0, 0, ref matches)
-                if matches.isEmpty()
-                {
-                    continue
-                }
+                continue
             }
 
             .shown.add(index)
+        }
+
+        .nameFilterStatus = regex.status
+        let filterError = viewerRegexSearchError(.nameFilterStatus)
+        if filterError
+        {
+            .shown.clear()
         }
 
         var selectionVisible = false
@@ -2162,7 +2203,7 @@ impl Explorer
             count = Format.toString(appStrings().explore_OfItems, .shown.count, .entries.count)
         }
 
-        .footCount = count
+        .footCount = filterError ? "" : count.toString()
 
         // A folder says what its files weigh; an archive what it weighs packed and what it will
         // weigh once extracted.
@@ -2186,8 +2227,13 @@ impl Explorer
             count = Format.toString(appStrings().explore_ArchiveSummary, count, StrConv.toDisplaySize(zip.compressedSize), StrConv.toDisplaySize(zip.uncompressedSize))
         }
 
-        .setStatus(count, listing: true)
-        .list.setEmptyText(query.count or .kindFilter != .All ? appStrings().explore_NoMatches : appStrings().explore_Empty)
+        .setStatus(filterError orelse count.toString(), listing: true)
+        .list.setEmptyText(.emptyListingMessage())
+        if .window.isExploring() and .window.searchBox.text() == query
+        {
+            discard .window.searchBox.revalidate()
+            .window.searchBox.toolTip = filterError orelse appStrings().ui_FilterFiles
+        }
 
         .list.setVirtualCount(cast(u32, .shown.count))
         for index, row in .shown where index == .selected
@@ -2566,24 +2612,45 @@ impl Explorer
         return path
     }
 
-    // Called only after the foreground viewer has retired. Archive sources retained by navigation stay alive.
+    private mtd retainsPreview(file: string)->bool
+    {
+        let information = ref .window.information.preview
+        if file == .listing.path or file == .requested or
+           file == .window.currentFile or file == .window.pendingFile or
+           (.load.started and file == .load.path) or
+           (.window.choiceLoad.started and file == .window.choiceLoad.fileName) or
+           (.extraction.started and file == .extraction.archiveFile) or
+           (information.started and file == information.archivePath)
+        {
+            return true
+        }
+
+        for preview in .previews where preview.started and file == preview.archivePath
+        {
+            return true
+        }
+
+        for location in .history.entries where location.count > file.count and
+                                               location[file.count] == '\n' and Utf8.startsWith(deref location, file)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Releases abandoned branches once no current reader, operation or history references them.
     mtd releasePreviews()
     {
         for index in reversed(.temporaryFiles.count)
         {
-            let file     = ref .temporaryFiles[index]
-            var retained = .listing.path == file.file
-            for location in .history.entries where Utf8.startsWith(deref location, file.file)
-            {
-                retained = true
-            }
-
-            if retained
+            let file = ref .temporaryFiles[index]
+            if .retainsPreview(file.file)
             {
                 continue
             }
 
-            catch File.delete(file.file)
+            .window.archivePreviews.remove(file.file)
             .temporaryFiles.removeAtOrdered(index)
         }
     }
@@ -2675,7 +2742,13 @@ impl Explorer
         }
 
         let entry = ref .entries[index]
-        if entry.directory
+        if entry.archiveLink
+        {
+            .selected = index
+            .leave()
+            .showInformation()
+        }
+        else if entry.directory
         {
             if not .isLocallyVisible()
             {
@@ -2708,6 +2781,11 @@ impl Explorer
     mtd openActionName()->String
     {
         let entry = .selected < .entries.count ? ref .entries[.selected] : null
+        if entry and entry.archiveLink
+        {
+            return String.from(appStrings().cmd_Information)
+        }
+
         let point = entry and not entry.directory ? .window.resumePoint(entry.path) : null
         return point ? point.positionText() : String.from(appStrings().cmd_OpenChosen)
     }
@@ -2823,6 +2901,11 @@ impl Explorer
                 }
 
                 let selected = ref .entries[.selected]
+                if selected.archiveLink
+                {
+                    return false
+                }
+
                 var pluginIndex: u64
                 let movie    = File.exists(selected.path) and
                                .window.index.namePlugin(selected.path, ref pluginIndex) and
@@ -2846,6 +2929,7 @@ impl Explorer
                 {
                     let index = .shown[row]
                     if index < .entries.count and
+                       not .entries[index].archiveLink and
                        (not .entries[index].directory or
                         not .entries[index].albumTrack.isEmpty() or
                         (.grid.board == .Covers and .entries[index].children == Swag.U64.Max)) and
@@ -3022,6 +3106,7 @@ impl IWnd for Explorer
         if .extraction.claim(evt)
         {
             .finishExtraction()
+            .releasePreviews()
             return
         }
 
@@ -3065,6 +3150,7 @@ impl IWnd for Explorer
             .listingRevision += 1
             .folder          = .requestedFolder
             .publish()
+            .releasePreviews()
         }
         else
         {
@@ -3073,13 +3159,14 @@ impl IWnd for Explorer
                 preview.wait()
                 .refreshPreviewSettings()
                 .grid.invalidate()
-                if preview.generation != .generation and not preview.temporary.isEmpty()
+                let current = preview.generation == .generation and not preview.task.isCancelled()
+                if not current
                 {
-                    catch File.delete(preview.temporary)
-                    preview.temporary.clear()
+                    preview.clearTemporary()
                 }
 
-                if not preview.temporary.isEmpty()
+                let extracted = not preview.temporary.isEmpty()
+                if extracted
                 {
                     let title   = Format.toString("% / %", .displayPath(preview.archivePath), preview.path)
                     let path    = Format.toString("%/%", .logicalPath(preview.archivePath), preview.path)
@@ -3095,7 +3182,7 @@ impl IWnd for Explorer
                         archiveRange: preview.archiveRange})
                 }
 
-                if preview.generation == .generation
+                if current
                 {
                     if not preview.opening and preview.durationHint
                     {
@@ -3114,7 +3201,7 @@ impl IWnd for Explorer
 
                     if preview.opening
                     {
-                        if preview.error.isEmpty() and not .temporaryFiles.isEmpty()
+                        if preview.error.isEmpty() and extracted
                         {
                             .window.queueFile(.temporaryFiles.back().file, remember: false)
                         }
@@ -3212,6 +3299,7 @@ impl IWnd for Explorer
                     }
                 }
 
+                .releasePreviews()
                 .requestPreview()
                 .startCacheClearWhenIdle()
                 return
@@ -3239,6 +3327,7 @@ impl IWnd for Explorer
         for preview in .previews
         {
             preview.wait()
+            preview.clearTemporary()
             Memory.delete(preview)
         }
 
@@ -3247,7 +3336,7 @@ impl IWnd for Explorer
         .clearTextures()
         for file in .temporaryFiles
         {
-            catch File.delete(file.file)
+            .window.archivePreviews.remove(file.file)
         }
     }
 
@@ -3479,16 +3568,21 @@ impl ExplorerGrid
     mtd fitArchiveColumns()
     {
         let header = .explorer.archiveHeader
-        let room   = Math.max(.cell.x - 3 * .themeMetrics().header_Separator, 0)
+        let room   = Math.max(.cell.x - cast(f32, header.items.count - 1) * .themeMetrics().header_Separator, 0)
 
-        // Give a narrow cell the complete name and size first, then the date and compression.
-        let size  = room >= 176 ? Math.clamp(Math.floor(room * 0.18), 80.0, 96.0) : 0
-        let date  = room >= 320 ? Math.clamp(Math.floor(room * 0.24), 112.0, 136.0) : 0
-        let ratio = room >= 480 ? Math.min(124.0, Math.floor(room * 0.23)) : 0
-        header.setItemWidth(0, room - ratio - size - date)
-        header.setItemWidth(1, ratio)
-        header.setItemWidth(2, size)
+        // Keep the name and unpacked length first as the listing narrows. Information exposes
+        // the member's complete metadata at any width.
+        let raw         = room >= 176 ? Math.clamp(Math.floor(room * 0.20), 88.0, 164.0) : 0
+        let date        = room >= 320 ? Math.clamp(Math.floor(room * 0.22), 112.0, 136.0) : 0
+        let packed      = room >= 480 ? Math.clamp(Math.floor(room * 0.23), 110.0, 164.0) : 0
+        let method      = room >= 712 ? 108.0 : 0
+        let permissions = room >= 832 ? 114.0 : 0
+        header.setItemWidth(0, room - packed - raw - date - method - permissions)
+        header.setItemWidth(1, packed)
+        header.setItemWidth(2, raw)
         header.setItemWidth(3, date)
+        header.setItemWidth(4, method)
+        header.setItemWidth(5, permissions)
     }
 
     // Lays one album out: its cover at the left, then at its right its title over its tracks, one
@@ -3600,13 +3694,13 @@ impl ExplorerGrid
     {
         let index   = .explorer.shown[row]
         let entry   = ref .explorer.entries[index]
-        let glyph   = .theme().fileGlyph(entry.name, entry.directory, 32)
+        let glyph   = entry.archiveLink ? .theme().icon(.Link, 32) : .theme().fileGlyph(entry.name, entry.directory, 32)
         let name    = safeMediaText(.tileName(entry))
         let facts   = .reading(entry)
         let size    = .sizeText(entry)
         let hovered = .hovered == row
         let badge   = hovered and entry.duration and not .explorer.showTileCaption and not .posters ? formatDuration(entry.duration) : String{}
-        let ext     = entry.directory ? "" : (Path.extension(entry.name) orelse "")
+        let ext     = entry.directory or entry.archiveLink ? "" : (Path.extension(entry.name) orelse "")
         var content: FileTile.Content
         content.texture = entry.texture
         content.icon    = glyph
@@ -4027,25 +4121,48 @@ impl ExplorerGrid
         return StrConv.toDisplaySize(entry.size)
     }
 
-    // Paints the entries `first` until `end` as rows: the glyph, the name, a thin Arc bar of how
-    // much the member packed, the size and the date in mono, a folder its count instead.
+    mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
+    {
+        let header = .explorer.archiveHeader
+        let width  = header.itemWidthAt(column)
+        let room   = width - 2 * ArchiveCellInset
+        if room <= 0 or not text.count
+        {
+            return
+        }
+
+        let scale = .deviceScale()
+        let x     = header.itemPositionAt(column)
+        var caption = text
+        var shortened: String
+        var textWidth = Painter.measureStringSnapped(text, font, deviceScale: scale)
+        if textWidth > room
+        {
+            shortened = Painter.elideString(text, font, room, scale)
+            caption   = shortened.toString()
+            textWidth = Painter.measureStringSnapped(caption, font, deviceScale: scale)
+        }
+
+        let left = right ? x + width - ArchiveCellInset - textWidth : x + ArchiveCellInset
+        painter.pushClippingRect({x, rect.y, width, rect.height})
+        painter.drawString(left, font.opticalLineTop(rect.vertCenter()), caption, font, ink)
+        painter.popClippingRect()
+    }
+
+    // Paints recorded archive readings beside the same member's name and savings bar.
     mtd paintRows(painter: *Painter, first, end: u64)
     {
-        let explorer   = .explorer
-        let header     = explorer.archiveHeader
-        let colors     = .themeColors()
-        let metrics    = .themeMetrics()
-        let body       = .theme().createDefaultFont(14)
-        let mono       = .theme().createDefaultFontFs(11)
-        let nameRight  = header.itemPositionAt(0) + header.itemWidthAt(0)
-        let ratioX     = header.itemPositionAt(1)
-        let ratioRoom  = Math.max(header.itemWidthAt(1) - 2 * ArchiveCellInset, 0)
-        let ratioWidth = Math.min(RatioWidth, ratioRoom)
-        let ratioRight = ratioX + header.itemWidthAt(1) - ArchiveCellInset
-        let sizeX      = header.itemPositionAt(2)
-        let dateX      = header.itemPositionAt(3)
-        let sizeWidth  = header.itemWidthAt(2)
-        let dateWidth  = header.itemWidthAt(3)
+        let explorer    = .explorer
+        let header      = explorer.archiveHeader
+        let colors      = .themeColors()
+        let metrics     = .themeMetrics()
+        let body        = .theme().createDefaultFont(14)
+        let mono        = .theme().createDefaultFontFs(11)
+        let nameRight   = header.itemPositionAt(0) + header.itemWidthAt(0)
+        let ratioX      = header.itemPositionAt(1) + ArchiveCellInset
+        let packedWidth = header.itemWidthAt(1)
+        let showMethod  = header.itemWidthAt(4) > 0
+        let showMode    = header.itemWidthAt(5) > 0
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -4071,47 +4188,55 @@ impl ExplorerGrid
             painter.drawString(nameX, body.opticalLineTop(centerY), entry.name, body, colors.text)
             painter.popClippingRect()
 
-            // The date as briefly as a list reads it: the time today, the day this year, the date before.
-            let date      = entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : String.from("")
-            let lineY     = mono.opticalLineTop(centerY)
-            let dateRight = dateX + dateWidth - ArchiveCellInset
-            painter.pushClippingRect({dateX, rect.y, dateWidth, rect.height})
-            painter.drawString(dateRight - Painter.measureStringSnapped(date, mono, deviceScale: .deviceScale()), lineY, date, mono, colors.faintText)
-            painter.popClippingRect()
+            let date = entry.when.year ? explorerFileTime(entry.when, Time.DateTime.now(), explorer.window.language) : String{}
+            .paintArchiveReading(painter, rect, 3, date, mono, colors.faintText, right: true)
 
-            var size: String
             if entry.directory
             {
-                let children = explorer.listing.isArchive ? explorer.listing.children(entry.path).count : 0
-                size = children == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, children)
+                let children = explorer.listing.children(entry.path).count
+                let count    = children == 1 ? String.from(appStrings().explore_OneItem) : Format.toString(appStrings().explore_Count, children)
+                .paintArchiveReading(painter, rect, 2, count, mono, colors.faintText, right: true)
             }
             else
             {
-                size = StrConv.toDisplaySize(entry.size)
-                if ratioWidth >= 3 and entry.archiveIndex < explorer.listing.archive.entries.count
-                {
-                    let member = ref explorer.listing.archive.entries[entry.archiveIndex]
+                .paintArchiveReading(painter, rect, 2, Format.toString("%", entry.size), mono, colors.faintText, right: true)
+            }
 
-                    // The bar measures what packing saved: a stored member keeps an empty track, so a
-                    // full bar never reads as a member that did not pack at all.
-                    if member.uncompressedSize
+            let member: maybe *const Viewers.Archive.ZipEntry = entry.archiveIndex < explorer.listing.archive.entries.count ?
+                                                                ref explorer.listing.archive.entries[entry.archiveIndex] : null
+            if showMethod
+            {
+                let method = member ? Viewers.Archive.memberCompression(member, compact: true) : String.from("—")
+                .paintArchiveReading(painter, rect, 4, method, mono, colors.faintText)
+            }
+
+            if showMode
+            {
+                let permissions = member ? Viewers.Archive.memberPermissions(member) : String{}
+                .paintArchiveReading(painter, rect, 5, permissions.count ? permissions.toString() : "—", mono, colors.faintText)
+            }
+
+            if not entry.directory and member and packedWidth > 0
+            {
+                let packedKnown = Viewers.Archive.memberHasPackedSize(member)
+                let packed      = packedKnown ? Format.toString("%", member.compressedSize) : String.from("—")
+                .paintArchiveReading(painter, rect, 1, packed, mono, colors.faintText, right: true)
+
+                // A stored member keeps an empty track. A whole-stream TAR.GZ has no member ratio.
+                let textWidth  = Painter.measureStringSnapped(packed, mono, deviceScale: .deviceScale())
+                let ratioWidth = Math.min(RatioWidth, packedWidth - 2 * ArchiveCellInset - textWidth - 8)
+                if packedKnown and member.uncompressedSize and ratioWidth >= 3
+                {
+                    let saved = 1 - Math.clamp(cast(f32, member.compressedSize) / cast(f32, member.uncompressedSize), 0, 1)
+                    let track = Math.Rectangle{ratioX, Math.round(centerY - 1.5), ratioWidth, 3}
+                    let fill  = Math.round(ratioWidth * saved)
+                    painter.fillRoundRect(track, 1.5, 1.5, colors.raised)
+                    if fill >= 1
                     {
-                        let saved = 1 - Math.clamp(cast(f32, member.compressedSize) / cast(f32, member.uncompressedSize), 0, 1)
-                        let track = Math.Rectangle{ratioRight - ratioWidth, Math.round(centerY - 1.5), ratioWidth, 3}
-                        let fill  = Math.round(ratioWidth * saved)
-                        painter.fillRoundRect(track, 1.5, 1.5, colors.raised)
-                        if fill >= 1
-                        {
-                            painter.fillRoundRect(Math.Rectangle{track.x, track.y, Math.max(fill, 3), 3}, 1.5, 1.5, colors.arc)
-                        }
+                        painter.fillRoundRect(Math.Rectangle{track.x, track.y, Math.max(fill, 3), 3}, 1.5, 1.5, colors.arc)
                     }
                 }
             }
-
-            let sizeRight = sizeX + sizeWidth - ArchiveCellInset
-            painter.pushClippingRect({sizeX, rect.y, sizeWidth, rect.height})
-            painter.drawString(sizeRight - Painter.measureStringSnapped(size, mono, deviceScale: .deviceScale()), lineY, size, mono, colors.faintText)
-            painter.popClippingRect()
         }
     }
 
@@ -4446,10 +4571,9 @@ impl IWnd for ExplorerGrid
         let range   = .visibleRange()
         if .explorer.shown.isEmpty()
         {
-            let filtered = .explorer.filter.text().count or .explorer.kindFilter != .All
-            let text     = filtered ? appStrings().explore_NoMatches : appStrings().explore_Empty
-            let font     = unwrap .font().regular
-            let x        = Math.max(CellInset, (.clientRect().width - Painter.measureString(text, font).width) * 0.5)
+            let text = .explorer.emptyListingMessage()
+            let font = unwrap .font().regular
+            let x    = Math.max(CellInset, (.clientRect().width - Painter.measureString(text, font).width) * 0.5)
 
             // The sentence answers the filter, so it stands under the find bar floating over
             // the page rather than behind it.
@@ -4579,7 +4703,9 @@ impl IWnd for ExplorerGrid
         let text   = appStrings()
         let entry  = ref .explorer.entries[.explorer.shown[row]]
         var result = safeMediaText(.tileName(entry))
-        result += Format.toString("\n%: %", text.explore_Type, entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File))
+        let kind   = entry.archiveLink ? Viewers.Archive.texts().ui_SymbolicLink :
+                     entry.directory ? text.ui_Folder : (Path.extension(entry.name) orelse text.explore_File)
+        result += Format.toString("\n%: %", text.explore_Type, kind)
         if not entry.directory
         {
             result += Format.toString("\n%: %", text.explore_Size, StrConv.toDisplaySize(entry.size))
@@ -4596,7 +4722,9 @@ impl IWnd for ExplorerGrid
         }
 
         var pluginIndex: u64
-        if not entry.directory and .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
+        if not entry.directory and
+           not entry.archiveLink and
+           .explorer.window.index.namePlugin(entry.path, ref pluginIndex)
         {
             result += Format.toString("\n%", .explorer.window.index.plugins[pluginIndex].displayName())
         }

@@ -5,10 +5,18 @@
 internal func nativeMetadataAt(directory: s32, name: string, flags = Linux.AT_SYMLINK_NOFOLLOW)->Linux.Structs.statx fail
 {
     let native = try Path.nativePath(name)
+    return try queryNativeMetadata(directory, native.storage(), name, flags)
+}
+
+internal func nativeMetadataForDescriptor(descriptor: s32)->Linux.Structs.statx fail =>
+    try queryNativeMetadata(descriptor, "".buffer, "", Linux.AT_EMPTY_PATH)
+
+private func queryNativeMetadata(directory: s32, native: [*] const u8, name: string, flags: s32)->Linux.Structs.statx fail
+{
     var result: #returntype
     for
     {
-        if Linux.statx(directory, native.storage(), flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
+        if Linux.statx(directory, native, flags, Linux.STATX_BASIC_STATS | Linux.STATX_BTIME, ref result) == 0
         {
             return result
         }

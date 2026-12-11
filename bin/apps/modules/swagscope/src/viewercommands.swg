@@ -10,6 +10,9 @@ namespace ViewerCommands
     const About             = "scope.about"
     const Quit              = "scope.quit"
     const Information       = "scope.information"
+    const ComputeSha256     = "scope.information.computeSha256"
+    const CancelSha256      = "scope.information.cancelSha256"
+    const CopySha256        = "scope.information.copySha256"
     const Open              = "scope.open"
     const Explore           = "scope.explore"
     const ReturnToExplorer  = "scope.explore.return"
@@ -24,6 +27,7 @@ namespace ViewerCommands
     const Locate            = "scope.file.locate"
     const CopyPath          = "scope.file.copyPath"
     const CopyName          = "scope.file.copyName"
+    const CopyFileFacts     = "scope.file.copyFacts"
     const Forget            = "scope.file.forget"
     const SameKind          = "scope.sameKind"
     const ClearHistory      = "scope.clearHistory"
@@ -175,10 +179,14 @@ impl ViewerWindow
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.Close, ViewerCommands.ReturnToExplorer, ViewerCommands.Reload, ViewerCommands.Print])
             .addCommands(func()->string => appStrings().lens_File, [ViewerCommands.PreviousFile, ViewerCommands.NextFile], menuSection: 1)
             .addCommands(func()->string => appStrings().lens_File,
+                         [ViewerCommands.ComputeSha256, ViewerCommands.CancelSha256, ViewerCommands.CopySha256],
+                         inMenu: false)
+            .addCommands(func()->string => appStrings().lens_File,
                          [ViewerCommands.OpenDefault, ViewerCommands.OpenWith, ViewerCommands.Locate,
                           ViewerCommands.CopyPath, ViewerCommands.CopyName, ViewerCommands.Forget],
                          menuGroup: func()->string => appStrings().menu_ThisFile)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.SameKind, inMenu: false)
+            .addCommand(func()->string => appStrings().lens_File, ViewerCommands.CopyFileFacts, inMenu: false)
             .addCommand(func()->string => appStrings().lens_File, ViewerCommands.ClearHistory, menuSection: 2)
             .addCommands(func()->string => appStrings().lens_Folder, [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.Refresh])
             .addCommand(func()->string => appStrings().lens_Folder, ViewerCommands.ClearCaches, inMenu: false)
@@ -923,6 +931,23 @@ impl ViewerWindow
             toggle   = true
             checked  = .informationOpen()
 
+        case ViewerCommands.CopyFileFacts:
+            name   = texts.cmd_CopyFileFacts
+            hidden = not .information.copyableFileFacts().available
+
+        case ViewerCommands.ComputeSha256:
+            name     = texts.cmd_ComputeSha256
+            hidden   = not .information.canComputeDigest()
+            disabled = .information.digest.load.started
+
+        case ViewerCommands.CancelSha256:
+            name   = texts.cmd_CancelSha256
+            hidden = not .information.digestMatchesFile() or not .information.digest.load.started
+
+        case ViewerCommands.CopySha256:
+            name   = texts.cmd_CopySha256
+            hidden = not .information.digestMatchesFile() or .information.digest.value.text.isEmpty()
+
         case ViewerCommands.GeneralOptions:
             name = texts.ui_GeneralOptions
             icon = .commandGlyph(.Settings)
@@ -1099,9 +1124,10 @@ impl ViewerWindow
             icon   = .scopeIcon(.DocumentOutline)
             hidden = true
             toggle = true
-            if .currentSidePanelButton
+            if .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
             {
-                hidden  = .currentSidePanelButton.id != OutlineToggleId
+                name    = .currentSidePanelButton.toolTip
+                hidden  = false
                 checked = .currentSidePanelButton.isChecked
             }
 
@@ -1245,7 +1271,8 @@ impl ViewerWindow
             hidden   = not exploring or not .explorer!.listing.isArchive
             disabled = hidden or
                        .explorer!.extraction.started or
-                       .explorer!.selected >= .explorer.entries.count
+                       .explorer!.selected >= .explorer.entries.count or
+                       .explorer!.entries[.explorer.selected].archiveLink
 
         case ViewerCommands.AlbumPlay, ViewerCommands.AlbumShuffle:
             name     = evt.id == ViewerCommands.AlbumPlay ? texts.explore_Play : texts.explore_Shuffle
@@ -1455,6 +1482,26 @@ impl ViewerWindow
 
         case ViewerCommands.Information:
             .toggleInformation()
+
+        case ViewerCommands.CopyFileFacts:
+            let facts = .information.copyableFileFacts()
+            if facts.available
+            {
+                Clipboard.setString(facts.clipboardText())
+            }
+
+        case ViewerCommands.ComputeSha256:
+            .information.startDigest()
+
+        case ViewerCommands.CancelSha256:
+            .information.forgetDigest()
+            .refreshInformation()
+
+        case ViewerCommands.CopySha256:
+            if .information.digestMatchesFile() and not .information.digest.value.text.isEmpty()
+            {
+                Clipboard.setString(.information.digest.value.text)
+            }
 
         case ViewerCommands.TextLongestLine:
             if .activeChoiceIndex >= .instances.count or .activeChoiceIndex >= .choices.count
@@ -1840,7 +1887,7 @@ impl ViewerWindow
             }
             else
             {
-                .information.selectFile(.currentFile)
+                .information.selectFile()
             }
 
             .information.describe(.infoSheet)

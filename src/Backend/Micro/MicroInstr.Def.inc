@@ -722,7 +722,7 @@ SWC_MICRO_INSTR_DEF(
         .special               = MicroInstrRegSpecial::None,
         .microOpIndex          = 4,
         .callConvIndex         = 0,
-        .flags                 = MicroInstrFlagsE::Zero,
+        .flags                 = MicroInstrFlagsE::DefinesCpuFlags,
         .memBaseOperandIndex   = 0,
         .memOffsetOperandIndex = 0,
         .opBitsMask            = (1 << 3),

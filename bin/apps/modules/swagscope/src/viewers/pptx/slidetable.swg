@@ -17,16 +17,197 @@ struct SlideTable
     omittedImages:      u64
 }
 
+private struct SlideTableStyleRegion
+{
+    fill:    String
+    ink:     String
+    bold:    bool
+    hasBold: bool
+}
+
 private struct SlideTableStyle
 {
-    firstRowFill:   String
-    firstRowText:   String
-    firstRowBold:   bool
-    firstColFill:   String
-    firstColText:   String
-    firstColBold:   bool
-    bandRowFill:    String
-    hasBandRowFill: bool
+    whole:           SlideTableStyleRegion
+    firstRow:        SlideTableStyleRegion
+    firstColumn:     SlideTableStyleRegion
+    bands:           [2] SlideTableStyleRegion
+    firstRowEnabled: bool
+    firstColEnabled: bool
+    bandRowEnabled:  bool
+}
+
+private impl SlideTableStyle
+{
+    // Cell borders and font references can contain colors of their own. Read cell paint
+    // only from the selected region's direct fill and text style.
+    mtd read(source, id: string, theme: *const SlideTheme) fail
+    {
+        var scan      = Package.Scanner.create(source)
+        var token:  Package.Token
+        var region: maybe *SlideTableStyleRegion
+        var depth     = 0
+        var inText    = false
+        var inCell    = false
+        var inFill    = false
+        var fillStart = Swag.U64.Max
+        while scan.next(ref token)
+        {
+            if token.kind == .Start
+            {
+                if depth == 0
+                {
+                    if token.isElement("tblStyle") and
+                       token.attribute("styleId") == id and
+                       not token.empty
+                    {
+                        depth = 1
+                    }
+
+                    continue
+                }
+
+                if depth == 1
+                {
+                    region = null
+                    if token.isElement("wholeTbl")
+                    {
+                        region = ref .whole
+                    }
+                    else if token.isElement("firstRow")
+                    {
+                        region = ref .firstRow
+                    }
+                    else if token.isElement("firstCol")
+                    {
+                        region = ref .firstColumn
+                    }
+                    else if token.isElement("band1H")
+                    {
+                        region = ref .bands[0]
+                    }
+                    else if token.isElement("band2H")
+                    {
+                        region = ref .bands[1]
+                    }
+                }
+                else if region and depth == 2
+                {
+                    inText = token.isElement("tcTxStyle") and not token.empty
+                    inCell = token.isElement("tcStyle") and not token.empty
+                    let bold = token.attribute("b")
+                    if token.isElement("tcTxStyle") and bold
+                    {
+                        region.bold    = bold == "on" or bold == "1" or bold == "true"
+                        region.hasBold = true
+                    }
+                }
+                else if region and depth == 3
+                {
+                    if inCell
+                    {
+                        inFill = token.isElement("fill") and not token.empty
+                    }
+                    else if inText and (token.isElement("schemeClr") or token.isElement("srgbClr"))
+                    {
+                        let value = token.attribute("val") orelse ""
+                        let color = token.isElement("schemeClr") ? theme.color(value) : String.from(value)
+                        if Package.isRgbHex(color)
+                        {
+                            region.ink = color
+                        }
+                    }
+                }
+                else if depth == 4 and inFill and token.isElement("solidFill") and not token.empty
+                {
+                    fillStart = scan.offset
+                }
+
+                depth += token.empty ? 0 : 1
+            }
+            else if token.kind == .End and depth
+            {
+                depth -= 1
+                if region and depth == 4 and fillStart != Swag.U64.Max
+                {
+                    region.fill = theme.transformedColor(source[fillStart until scan.offset], linearTintShade: true)
+                    fillStart   = Swag.U64.Max
+                }
+                else if depth == 3
+                {
+                    inFill = false
+                }
+                else if depth == 2
+                {
+                    inText, inCell = false
+                }
+                else if depth == 1
+                {
+                    region = null
+                }
+            }
+        }
+
+        if scan.damaged
+        {
+            fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+    }
+
+    mtd const appendCell(output: *String, row, column: u64, directFill: string = "")
+    {
+        let body = cast(u64, .firstRowEnabled)
+        var band: maybe *const SlideTableStyleRegion
+        if .bandRowEnabled and row >= body
+        {
+            band = ref .bands[(row - body) % 2]
+        }
+
+        let regions: [4] maybe *const SlideTableStyleRegion = [
+            ref .whole,
+            band,
+            .firstColEnabled and column == 0 ? ref .firstColumn : null,
+            .firstRowEnabled and row == 0 ? ref .firstRow : null]
+        var fill: string = ""
+        var ink:  string = ""
+        var bold         = false
+        for region in regions where region
+        {
+            if not region.fill.isEmpty()
+            {
+                fill = region.fill.toString()
+            }
+
+            if not region.ink.isEmpty()
+            {
+                ink = region.ink.toString()
+            }
+
+            if region.hasBold
+            {
+                bold = region.bold
+            }
+        }
+
+        if directFill.count
+        {
+            fill = directFill
+        }
+
+        if fill.count
+        {
+            deref output += Format.toString("background-color:#%;", fill)
+        }
+
+        if ink.count
+        {
+            deref output += Format.toString("color:#%;", ink)
+        }
+
+        if bold
+        {
+            deref output += "font-weight:bold;"
+        }
+    }
 }
 
 impl SlideTable
@@ -54,9 +235,7 @@ impl SlideTable
         var totalRowHeight           = 0_u64
         var tableStyleId:         String
         var readingStyleId           = false
-        var firstRowEnabled          = false
-        var firstColEnabled          = false
-        var bandRowEnabled           = false
+        var selectedStyle:        SlideTableStyle
         var columnWidths:         Array!{u64}
         var authoredColumnWidths: Array!{u64}
         var totalAuthoredColumnWidth = 0_u64
@@ -96,9 +275,9 @@ impl SlideTable
             }
             else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("tblPr")
             {
-                firstRowEnabled = heightToken.attribute("firstRow") == "1" or heightToken.attribute("firstRow") == "true"
-                firstColEnabled = heightToken.attribute("firstCol") == "1" or heightToken.attribute("firstCol") == "true"
-                bandRowEnabled  = heightToken.attribute("bandRow") == "1" or heightToken.attribute("bandRow") == "true"
+                selectedStyle.firstRowEnabled = heightToken.attribute("firstRow") == "1" or heightToken.attribute("firstRow") == "true"
+                selectedStyle.firstColEnabled = heightToken.attribute("firstCol") == "1" or heightToken.attribute("firstCol") == "true"
+                selectedStyle.bandRowEnabled  = heightToken.attribute("bandRow") == "1" or heightToken.attribute("bandRow") == "true"
             }
             else if inHeightTable and heightToken.kind == .Start and heightToken.isElement("tableStyleId")
             {
@@ -161,125 +340,9 @@ impl SlideTable
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        // Table styles live in a separate package part; resolve only the row/column roles
-        // that are enabled by this table and present in its selected style definition.
-        var selectedStyle: SlideTableStyle
-        if not tableStyleId.isEmpty() and styleSource.count > 0
+        if not tableStyleId.isEmpty() and styleSource.count
         {
-            var styleScan     = Package.Scanner.create(styleSource)
-            var styleToken: Package.Token
-            var matchingStyle = false
-            var role          = 0_u32
-            var inRoleFill    = false
-            var inRoleText    = false
-            while styleScan.next(ref styleToken)
-            {
-                if styleToken.kind == .Start and styleToken.isElement("tblStyle")
-                {
-                    matchingStyle = styleToken.attribute("styleId") == tableStyleId
-                }
-                else if matchingStyle and
-                        styleToken.kind == .Start and
-                        (styleToken.isElement("firstRow") or
-                         styleToken.isElement("firstCol") or
-                         styleToken.isElement("band1H"))
-                {
-                    role = styleToken.isElement("firstRow") ? 1 : styleToken.isElement("firstCol") ? 2 : 3
-                }
-                else if role and styleToken.kind == .Start and styleToken.isElement("tcStyle")
-                {
-                    inRoleFill = false
-                }
-                else if role and styleToken.kind == .Start and styleToken.isElement("tcTxStyle")
-                {
-                    inRoleText = true
-                    let bold = styleToken.attribute("b") == "on" or
-                               styleToken.attribute("b") == "1" or
-                               styleToken.attribute("b") == "true"
-                    if role == 1
-                    {
-                        selectedStyle.firstRowBold = bold
-                    }
-                    else if role == 2
-                    {
-                        selectedStyle.firstColBold = bold
-                    }
-                }
-                else if role and styleToken.kind == .Start and styleToken.isElement("fill")
-                {
-                    inRoleFill = true
-                }
-                else if inRoleFill and
-                        styleToken.kind == .Start and
-                        (styleToken.isElement("srgbClr") or styleToken.isElement("schemeClr"))
-                {
-                    let value = styleToken.attribute("val") orelse ""
-                    let color = styleToken.isElement("schemeClr") ? theme.color(value) : String.from(value)
-                    if Package.isRgbHex(color)
-                    {
-                        if role == 1
-                        {
-                            selectedStyle.firstRowFill = color
-                        }
-                        else
-                        {
-                            if role == 2
-                            {
-                                selectedStyle.firstColFill = color
-                            }
-                            else
-                            {
-                                selectedStyle.hasBandRowFill = true
-
-                                // Impress uses the theme's light secondary fill for the
-                                // alternating horizontal band in this common table style.
-                                selectedStyle.bandRowFill = theme.color("lt2")
-                            }
-                        }
-                    }
-                }
-                else if inRoleText and styleToken.kind == .Start and styleToken.isElement("schemeClr")
-                {
-                    let color = theme.color(styleToken.attribute("val") orelse "")
-                    if Package.isRgbHex(color)
-                    {
-                        if role == 1
-                        {
-                            selectedStyle.firstRowText = color
-                        }
-                        else if role == 2
-                        {
-                            selectedStyle.firstColText = color
-                        }
-                    }
-                }
-                else if styleToken.kind == .End
-                {
-                    if styleToken.isElement("tcStyle")
-                    {
-                        inRoleFill = false
-                    }
-                    else if styleToken.isElement("tcTxStyle")
-                    {
-                        inRoleText = false
-                    }
-                    else if styleToken.isElement("firstRow") or
-                            styleToken.isElement("firstCol") or
-                            styleToken.isElement("band1H")
-                    {
-                        role = 0
-                    }
-                    else if styleToken.isElement("tblStyle")
-                    {
-                        matchingStyle = false
-                    }
-                }
-            }
-
-            if styleScan.damaged
-            {
-                fail Errors.InvalidFormatError{texts().err_Invalid}
-            }
+            try selectedStyle.read(styleSource, tableStyleId, theme)
         }
 
         func cellFill(source: string, theme: *const SlideTheme)->String fail
@@ -484,45 +547,7 @@ impl SlideTable
                         }
 
                         result.html += "<td style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
-                        if rowCount == 0 and
-                           firstRowEnabled and
-                           not selectedStyle.firstRowFill.isEmpty()
-                        {
-                            result.html += Format.toString("background-color:#%;", selectedStyle.firstRowFill)
-                        }
-                        else if cellStartColumn == 0 and
-                                firstColEnabled and
-                                not selectedStyle.firstColFill.isEmpty()
-                        {
-                            result.html += Format.toString("background-color:#%;", selectedStyle.firstColFill)
-                        }
-                        else if bandRowEnabled and
-                                selectedStyle.hasBandRowFill and
-                                rowCount > 0 and
-                                rowCount % 2 == 0
-                        {
-                            result.html += Format.toString("background-color:#%;", selectedStyle.bandRowFill)
-                        }
-
-                        if rowCount == 0 and firstRowEnabled
-                        {
-                            if not selectedStyle.firstRowText.isEmpty()
-                            {
-                                result.html += Format.toString("color:#%;", selectedStyle.firstRowText)
-                            }
-
-                            result.html += selectedStyle.firstRowBold ? "font-weight:bold;" : ""
-                        }
-                        else if cellStartColumn == 0 and firstColEnabled
-                        {
-                            if not selectedStyle.firstColText.isEmpty()
-                            {
-                                result.html += Format.toString("color:#%;", selectedStyle.firstColText)
-                            }
-
-                            result.html += selectedStyle.firstColBold ? "font-weight:bold;" : ""
-                        }
-
+                        selectedStyle.appendCell(ref result.html, rowCount, cellStartColumn)
                         result.html += "\"></td>"
                     }
                     else
@@ -740,32 +765,7 @@ impl SlideTable
                         }
 
                         result.html += " style=\"border:1px solid #808080;padding:0;overflow:hidden;overflow-wrap:anywhere;"
-                        let roleFill = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowFill :
-                                       (cellStartColumn == 0 and firstColEnabled ? selectedStyle.firstColFill :
-                                        (bandRowEnabled and
-                                         selectedStyle.hasBandRowFill and
-                                         rowCount > 0 and
-                                         rowCount % 2 == 0 ? selectedStyle.bandRowFill : ""))
-                        let roleText = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowText :
-                                       (cellStartColumn == 0 and firstColEnabled ? selectedStyle.firstColText : "")
-                        let roleBold = rowCount == 0 and firstRowEnabled ? selectedStyle.firstRowBold :
-                                       (cellStartColumn == 0 and firstColEnabled ? selectedStyle.firstColBold : false)
-                        if not fill.isEmpty()
-                        {
-                            result.html += Format.toString("background-color:#%;", fill)
-                        }
-                        else if roleFill.count > 0
-                        {
-                            result.html += Format.toString("background-color:#%;", roleFill)
-                        }
-
-                        if roleText.count > 0
-                        {
-                            result.html += Format.toString("color:#%;", roleText)
-                        }
-
-                        result.html += roleBold ? "font-weight:bold;" : ""
-
+                        selectedStyle.appendCell(ref result.html, rowCount, cellStartColumn, fill)
                         result.html += "\">"
                         if image.isEmpty()
                         {

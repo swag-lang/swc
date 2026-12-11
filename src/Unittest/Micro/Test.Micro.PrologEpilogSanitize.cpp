@@ -1614,6 +1614,113 @@ SWC_TEST_BEGIN(MicroPrologEpilogSanitize_ShrinkWrapRenamesSavedRegistersOfTheEnt
 }
 SWC_TEST_END()
 
+// The entry edge returns the input. The loop edge returns its sum with the accumulator.
+SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SplitsTheSharedAccumulatorReturn)
+{
+    enum class Shape
+    {
+        ZeroAccumulator,
+        NonzeroAccumulator,
+        MainReadsFlags,
+        AdjustedSum,
+        TargetedEntryLabel,
+    };
+    for (const auto shape : {Shape::ZeroAccumulator, Shape::NonzeroAccumulator, Shape::MainReadsFlags, Shape::AdjustedSum, Shape::TargetedEntryLabel})
+    {
+        CommandLine command = ctx.cmdLine();
+        command.targetOs    = Runtime::TargetOs::Linux;
+        CompilerInstance         compiler(ctx.global(), command);
+        TaskContext              targetContext(compiler);
+        MicroBuilder             builder(targetContext);
+        Runtime::BuildCfgBackend backend{};
+        backend.optimLevel = Runtime::BuildCfgBackendOptimLevel::O1;
+        builder.setBackendBuildCfg(backend);
+
+        constexpr MicroReg  rsp  = MicroReg::intReg(4);
+        constexpr MicroReg  rax  = MicroReg::intReg(0);
+        constexpr MicroReg  rbx  = MicroReg::intReg(3);
+        constexpr MicroReg  rdx  = MicroReg::intReg(2);
+        constexpr MicroReg  rdi  = MicroReg::intReg(7);
+        constexpr MicroReg  r12  = MicroReg::intReg(12);
+        const MicroLabelRef entry = builder.createLabel();
+        const MicroLabelRef loop = builder.createLabel();
+        const MicroLabelRef exit = builder.createLabel();
+        SymbolFunction      callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+
+        builder.emitPush(rbx);
+        builder.emitPush(r12);
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Subtract, MicroOpBits::B64);
+        if (shape == Shape::NonzeroAccumulator)
+            builder.emitLoadRegImm(rbx, ApInt(1, 64), MicroOpBits::B64);
+        else
+            builder.emitClearReg(rbx, MicroOpBits::B32);
+        builder.placeLabel(entry);
+        builder.emitLoadRegReg(r12, rdi, MicroOpBits::B64);
+        builder.emitCmpRegImm(rdi, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Less, MicroOpBits::B32, exit);
+        const MicroInstrRef entryBranch = builder.instructions().lastInstructionRef();
+        if (shape == Shape::MainReadsFlags)
+            builder.emitSetCondReg(rdx, MicroCond::Less);
+
+        builder.placeLabel(loop);
+        builder.emitLoadAddressRegMem(rdi, r12, static_cast<uint64_t>(-1), MicroOpBits::B64);
+        builder.emitCallLocal(&callee, CallConvKind::SystemVAMD64, 1, 0, true);
+        builder.emitOpBinaryRegReg(rbx, rax, MicroOp::Add, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(r12, r12, static_cast<uint64_t>(-2), MicroOpBits::B64);
+        builder.emitCmpRegImm(r12, ApInt(2, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, shape == Shape::TargetedEntryLabel ? entry : loop);
+
+        builder.placeLabel(exit);
+        builder.emitLoadAddressAmcRegMem(rax, MicroOpBits::B64, r12, rbx, 1, shape == Shape::AdjustedSum ? 1 : 0, MicroOpBits::B64);
+        const MicroInstrRef sharedSum = builder.instructions().lastInstructionRef();
+        builder.emitOpBinaryRegImm(rsp, ApInt(8, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitPop(r12);
+        builder.emitPop(rbx);
+        builder.emitRet();
+
+        MicroPrologEpilogSanitizePass pass;
+        MicroPassManager              manager;
+        manager.addStartPass(pass);
+        MicroPassContext context;
+        context.callConvKind           = CallConvKind::SystemVAMD64;
+        context.preservePersistentRegs = true;
+        SWC_RESULT(builder.runPasses(manager, nullptr, context));
+
+        const auto& storage   = builder.instructions();
+        const auto& operands  = builder.operands();
+        const auto& graph     = builder.controlFlowGraph();
+        const auto  targetId  = storage.ptr(entryBranch)->ops(operands)[2].valueU64;
+        const auto  exitIndex = graph.indexOfLabel(exit.get());
+        if (exitIndex == MicroControlFlowGraph::K_NO_INDEX || storage.ptr(sharedSum)->op != MicroInstrOpcode::LoadAddrAmcRegMem)
+            return Result::Error;
+        if (shape != Shape::ZeroAccumulator)
+        {
+            if (targetId != exit.get() || storage.view().begin()->op != MicroInstrOpcode::Push)
+                return Result::Error;
+            continue;
+        }
+
+        auto first = storage.view().begin();
+        if (first->op == MicroInstrOpcode::Label)
+            ++first;
+        if (targetId == exit.get() || first->op != MicroInstrOpcode::CmpRegImm || graph.predecessors(exitIndex).size() != 1)
+            return Result::Error;
+        const auto targetIndex = graph.indexOfLabel(targetId);
+        if (targetIndex == MicroControlFlowGraph::K_NO_INDEX || graph.predecessors(targetIndex).size() != 1)
+            return Result::Error;
+        const auto leaf = storage.findNextInstructionRef(graph.instructionRefs()[targetIndex]);
+        const auto ret  = storage.findNextInstructionRef(leaf);
+        if (!leaf.isValid() || !ret.isValid() || storage.ptr(leaf)->op != MicroInstrOpcode::LoadRegReg || storage.ptr(ret)->op != MicroInstrOpcode::Ret)
+            return Result::Error;
+        const auto* copy = storage.ptr(leaf)->ops(operands);
+        if (copy[0].reg != rax || copy[1].reg != rdi || copy[2].opBits != MicroOpBits::B64)
+            return Result::Error;
+        if (std::ranges::count_if(storage.view(), [](const MicroInstr& inst) { return inst.op == MicroInstrOpcode::Pop; }) != 2)
+            return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 // A loop that copies its running value each time round only for the code after it copies it
 // once after its back branch. A copy the loop reads keeps its place.
 SWC_TEST_BEGIN(MicroPrologEpilogSanitize_SinksTheLoopExitCopyBelowTheBackBranch)

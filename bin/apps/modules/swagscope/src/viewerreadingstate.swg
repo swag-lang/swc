@@ -57,6 +57,9 @@ struct ViewerReadingState
     epubLineFraction:       f32
     epubAtStart:            bool
     epubPaged:              bool
+    hexTopByte:             u64 = Swag.U64.Max     // First byte of the top visible row.
+    hexCaret:               u64
+    hexScrollX:             f32
 
     // Navigation history belongs to the document session and survives tab switches.
     #[Serialization.NoSerialize]
@@ -68,7 +71,7 @@ struct ViewerReadingState
     #[Serialization.NoSerialize]
     hexHistoryIndex: u64 = Swag.U64.Max
     #[Serialization.NoSerialize]
-    hexCaret:                 u64
+    hexVersion:               File.Version
     textBookmarks:            Array!{Viewers.PlainText.Bookmark}
     textBookmarkIdentity:     String
     textBookmarksPersistable: bool = true
@@ -118,6 +121,11 @@ impl ViewerReadingState
             return .fileIdentity.count != 0 and .page != 0 and .page != Swag.U64.Max
         }
 
+        if .viewer == "hex"
+        {
+            return .hexTopByte != Swag.U64.Max and (.hexTopByte != 0 or .hexCaret != 0 or .hexScrollX != 0)
+        }
+
         for saved in .scrolls where saved.position != {}
         {
             return true
@@ -155,11 +163,12 @@ impl ViewerReadingState
         .epubLineFraction    = 0
         .epubAtStart         = false
         .epubPaged           = false
+        .hexTopByte          = Swag.U64.Max
         .panelOpen           = session.sidePanelButton?.isChecked orelse false
         .scrolls.clear()
         .textBookmarks.clear()
         .textBookmarkIdentity = ""
-        if key != "pdf" and key != "comic"
+        if key != "pdf" and key != "comic" and key != "hex"
         {
             var path: Array!{u32}
             .captureScrolls(unwrap session.view, ref path)
@@ -253,9 +262,13 @@ impl ViewerReadingState
             .imageMirrored = view.imageView.isMirrored
 
         case Viewers.Hex.Panel as view:
+            .fileIdentity    = viewerFileIdentity(view.fileVersion)
+            .hexVersion      = view.fileVersion
             .hexHistory      = view.navigationHistory
             .hexHistoryIndex = view.navigationIndex
+            .hexTopByte      = view.grid.topRow * view.grid.bytesPerRow
             .hexCaret        = view.grid.caret
+            .hexScrollX      = view.grid.scroll.scrollPosition().x
 
         case Viewers.Sound.Panel as view:
             .soundBackHistory    = view.backHistory
@@ -375,6 +388,27 @@ impl ViewerReadingState
         view.pdfView.showPage(.page)
     }
 
+    mtd const matchesHexVersion(version: File.Version)->bool =>
+        .viewer == "hex" and .hexTopByte != Swag.U64.Max and .fileIdentity.count != 0 and
+        .fileIdentity == viewerFileIdentity(version)
+
+    private mtd const restoreHex(view: *Viewers.Hex.Panel)
+    {
+        // A live edit can keep its byte position on the same object. Saved positions require
+        // the same revision, and replacing the object restarts both kinds of reading.
+        if not .matchesHexVersion(view.fileVersion) and not (.liveReload and .hexVersion.sameFile(view.fileVersion))
+        {
+            return
+        }
+
+        view.navigationHistory = .hexHistory
+        view.navigationIndex   = .hexHistoryIndex
+        let grid = view.grid
+        grid.moveCaret(.hexCaret, false)
+        grid.scroll.setScrollPos(.hexScrollX, grid.scroll.scrollPosition().y)
+        grid.setTopRow(.hexTopByte / grid.bytesPerRow)
+    }
+
     // Brings the recorded position back to the reloaded `session`, and reports whether it is done.
     //
     // It waits for the initial viewport, applies the saved position once, then lets streaming settle.
@@ -442,9 +476,7 @@ impl ViewerReadingState
             view.imageView.setPanOffset(.imagePan)
 
         case Viewers.Hex.Panel as view:
-            view.navigationHistory = .hexHistory
-            view.navigationIndex   = .hexHistoryIndex
-            view.grid.moveCaret(.hexCaret, false)
+            .restoreHex(view)
 
         case Viewers.Sound.Panel as view:
             view.backHistory    = .soundBackHistory
@@ -474,6 +506,7 @@ impl ViewerReadingState
 
         if .viewer != "pdf" and
            .viewer != "comic" and
+           .viewer != "hex" and
            (.viewer != "epub" or .epubSourceOffset == Swag.U64.Max)
         {
             for saved in .scrolls
@@ -510,8 +543,20 @@ private const FileVersionPrefix = "file-version/"
 func viewerFileIdentity(fileName: string)->String
 {
     let version = catch File.version(fileName) { return ""; }
+    return viewerFileIdentity(version)
+}
+
+// Formats the identity of a file revision a reader already verified.
+func viewerFileIdentity(version: File.Version)->String
+{
+    let token = version.token()
+    if token.isEmpty()
+    {
+        return ""
+    }
+
     var result = String.from(FileVersionPrefix)
-    result += version.token()
+    result += token
     return result
 }
 

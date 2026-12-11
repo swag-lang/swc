@@ -1275,6 +1275,182 @@ SWC_TEST_BEGIN(PostRALoopHoist_PrivateSpillCacheAcrossConditionalCall)
 }
 SWC_TEST_END()
 
+// A loop latch needs the reload only after the guarded call or indirect write.
+// A use of the clobbered register, a fixed overlapping store or an aliasing write
+// on every trip makes the original placement necessary.
+SWC_TEST_BEGIN(PostRALoopHoist_LatchReloadMovesAfterGuardedEffects)
+{
+    enum class Case
+    {
+        GuardedCall,
+        GuardedIndirectWrite,
+        GuardedWriteWithoutCall,
+        ClobberedValueRead,
+        SlotOverwritten,
+        CopiedBaseSlotOverwritten,
+        IndirectStackWrite,
+        IndirectLocalWrite,
+        CallEveryTrip,
+    };
+    constexpr uint64_t slot = 0x80;
+    const CallConv&     conv = CallConv::get(CallConvKind::Swag);
+    const MicroReg      reg  = conv.intTransientRegs.back();
+    const MicroReg      sp   = conv.stackPointer;
+    const MicroReg      step = conv.intPersistentRegs.front();
+    const MicroReg      alias = conv.intPersistentRegs.back();
+    const MicroReg      local = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
+    for (const Case variant : {Case::GuardedCall, Case::GuardedIndirectWrite, Case::GuardedWriteWithoutCall, Case::ClobberedValueRead, Case::SlotOverwritten,
+                               Case::CopiedBaseSlotOverwritten, Case::IndirectStackWrite, Case::IndirectLocalWrite, Case::CallEveryTrip})
+    {
+        MicroBuilder builder(ctx);
+        const auto   top  = builder.createLabel();
+        const auto   join = builder.createLabel();
+        const auto   done = builder.createLabel();
+        if (variant == Case::CopiedBaseSlotOverwritten || variant == Case::IndirectLocalWrite)
+            builder.emitLoadRegReg(local, sp, MicroOpBits::B64);
+        if (variant == Case::GuardedIndirectWrite || variant == Case::GuardedWriteWithoutCall || variant == Case::IndirectStackWrite || variant == Case::IndirectLocalWrite)
+            builder.emitLoadAddressRegMem(alias, variant == Case::IndirectLocalWrite ? local : sp, slot, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg, sp, slot, MicroOpBits::B64);
+        builder.placeLabel(top);
+        builder.emitOpBinaryRegReg(step, reg, MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(step, ApInt(10, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::GreaterOrEqual, MicroOpBits::B32, done);
+        if (variant != Case::CallEveryTrip)
+        {
+            builder.emitCmpRegImm(step, ApInt(5, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, join);
+        }
+        if (variant != Case::GuardedWriteWithoutCall)
+            builder.emitCallReg(conv.intReturn, CallConvKind::Swag, 0);
+        if (variant == Case::GuardedIndirectWrite || variant == Case::GuardedWriteWithoutCall)
+            builder.emitLoadMemReg(alias, 0, step, MicroOpBits::B64);
+        const auto lastEffect = builder.instructions().lastInstructionRef();
+        if (variant == Case::SlotOverwritten || variant == Case::CopiedBaseSlotOverwritten)
+            builder.emitLoadMemReg(variant == Case::CopiedBaseSlotOverwritten ? local : sp, slot + 4, step, MicroOpBits::B32);
+        builder.placeLabel(join);
+        if (variant == Case::IndirectStackWrite || variant == Case::IndirectLocalWrite)
+            builder.emitLoadMemReg(alias, 0, step, MicroOpBits::B64);
+        if (variant == Case::ClobberedValueRead)
+            builder.emitLoadMemReg(sp, slot + 16, reg, MicroOpBits::B64);
+        builder.emitLoadRegMem(reg, sp, slot, MicroOpBits::B64);
+        const auto reload = builder.instructions().lastInstructionRef();
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+        builder.placeLabel(done);
+        builder.emitRet();
+
+        SWC_RESULT(runPostRaLoopHoistPass(builder, slot, slot + sizeof(uint64_t)));
+        const auto* oldReload = builder.instructions().ptr(reload);
+        if (variant != Case::GuardedCall && variant != Case::GuardedIndirectWrite)
+        {
+            if (!oldReload || oldReload->op != MicroInstrOpcode::LoadRegMem)
+                return Result::Error;
+            continue;
+        }
+        if (oldReload && oldReload->op == MicroInstrOpcode::LoadRegMem)
+            return Result::Error;
+        const auto* restored = builder.instructions().ptr(builder.instructions().findNextInstructionRef(lastEffect));
+        const auto* ops      = restored && restored->op == MicroInstrOpcode::LoadRegMem ? restored->ops(builder.operands()) : nullptr;
+        if (!ops || ops[0].reg != reg || ops[1].reg != sp || ops[2].opBits != MicroOpBits::B64 || ops[3].valueU64 != slot)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A joined return needs the spill value on either arm. The loop can bypass
+// the reload when the other arm has stored the same value to the same home.
+SWC_TEST_BEGIN(PostRALoopHoist_SpillReloadSinksToReturnEdge)
+{
+    enum class Case
+    {
+        StoredValue,
+        DifferentValue,
+        ReadBeforeJump,
+        ReadInTest,
+        ReadOnContinue,
+        SharedReturn,
+        IndirectOverwrite,
+        CopiedBaseOverwrite,
+        PartialOverwrite,
+    };
+    constexpr uint64_t slot = 0x80;
+    const CallConv&     conv = CallConv::get(CallConvKind::Swag);
+    const MicroReg      sp = conv.stackPointer;
+    const MicroReg      reg = conv.intTransientRegs.back();
+    const MicroReg      alias = conv.intTransientRegs[3];
+    const MicroReg      tag = conv.intPersistentRegs[0];
+    const MicroReg      step = conv.intPersistentRegs[2];
+    const MicroReg      local = conv.intPersistentRegs[conv.intPersistentRegs.size() - 2];
+    const MicroReg      escapedTo = conv.intPersistentRegs.back();
+    for (const Case variant : {Case::StoredValue, Case::DifferentValue, Case::ReadBeforeJump, Case::ReadInTest, Case::ReadOnContinue,
+                               Case::SharedReturn, Case::IndirectOverwrite, Case::CopiedBaseOverwrite, Case::PartialOverwrite})
+    {
+        MicroBuilder builder(ctx);
+        const auto   top = builder.createLabel();
+        const auto   tagged = builder.createLabel();
+        const auto   join = builder.createLabel();
+        const auto   exit = builder.createLabel();
+        const auto   resume = builder.createLabel();
+        if (variant == Case::CopiedBaseOverwrite)
+            builder.emitLoadRegReg(local, sp, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(alias, sp, slot, MicroOpBits::B64);
+        builder.emitLoadMemReg(escapedTo, 0, alias, MicroOpBits::B64);
+        builder.placeLabel(top);
+        // A possibly aliasing write before both arms prevents preheader caching.
+        builder.emitLoadMemReg(escapedTo, 0, tag, MicroOpBits::B64);
+        builder.emitCmpRegImm(tag, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, tagged);
+        builder.emitLoadRegMem(reg, sp, slot, MicroOpBits::B64);
+        const auto load = builder.instructions().lastInstructionRef();
+        if (variant == Case::ReadBeforeJump)
+            builder.emitLoadMemReg(sp, slot + 16, reg, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, join);
+
+        builder.placeLabel(tagged);
+        builder.emitLoadRegReg(reg, step, MicroOpBits::B64);
+        if (variant == Case::SharedReturn)
+        {
+            builder.emitCmpRegImm(step, ApInt(13, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        }
+        if (variant != Case::DifferentValue)
+            builder.emitLoadMemReg(sp, slot, reg, MicroOpBits::B64);
+        if (variant == Case::IndirectOverwrite)
+            builder.emitLoadMemReg(alias, 0, tag, MicroOpBits::B64);
+        if (variant == Case::CopiedBaseOverwrite || variant == Case::PartialOverwrite)
+            builder.emitLoadMemReg(variant == Case::CopiedBaseOverwrite ? local : sp, slot + 4, tag, MicroOpBits::B32);
+        builder.placeLabel(join);
+        builder.emitCmpRegImm(variant == Case::ReadInTest ? reg : step, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, resume);
+        const auto branch = builder.instructions().lastInstructionRef();
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(conv.intReturn, reg, MicroOpBits::B64);
+        builder.emitRet();
+        builder.placeLabel(resume);
+        if (variant == Case::ReadOnContinue)
+            builder.emitLoadMemReg(sp, slot + 16, reg, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(step, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, top);
+
+        SWC_RESULT(runPostRaLoopHoistPass(builder, slot, slot + sizeof(uint64_t)));
+        const auto* oldLoad = builder.instructions().ptr(load);
+        if (variant != Case::StoredValue)
+        {
+            if (!oldLoad || oldLoad->op != MicroInstrOpcode::LoadRegMem)
+                return Result::Error;
+            continue;
+        }
+        if (oldLoad && oldLoad->op == MicroInstrOpcode::LoadRegMem)
+            return Result::Error;
+        const auto* sunk = builder.instructions().ptr(builder.instructions().findNextInstructionRef(branch));
+        const auto* ops = sunk && sunk->op == MicroInstrOpcode::LoadRegMem ? sunk->ops(builder.operands()) : nullptr;
+        if (!ops || ops[0].reg != reg || ops[1].reg != sp || ops[2].opBits != MicroOpBits::B64 || ops[3].valueU64 != slot)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A copied stack base and the stack pointer can address the same slot.
 SWC_TEST_BEGIN(PostRALoopHoist_CopiedStackBaseMustAliasStackPointer)
 {

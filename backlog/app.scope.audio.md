@@ -61,16 +61,17 @@ the professional listening and inspection surface; decoder and output-engine wor
   history remains bounded to the session, and invalid cue timing warns.
 - Related: std.audio.026
 
-### app.scope.audio.005 — Audio channels cannot be isolated, mixed, or compared
+### app.scope.audio.005 — Audio channels cannot be auditioned or mixed independently
 
-- Evidence: details report channel count, but the waveform and playback present one fixed mix. There
-  is no per-channel waveform, mute/solo, stereo L/R/M/S view, phase inversion, downmix policy, or
-  channel layout map. Audacity and FFmpeg show distinct left and right envelopes over 10.000–12.000
-  seconds of [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg),
-  where Scope only shows the mixed waveform.
-- Next: preserve per-channel waveform aggregates and add a diagnostic channel mixer that feeds only
-  the viewer voice.
-- Done when: named channels have separate colors/lanes, mute/solo and common L/R/M/S views are
+- Evidence: two-channel recordings can switch between combined and separate peak envelopes on
+  the same timeline. The native comparison on the published
+  [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
+  exposes the left and right channels also shown by Audacity. The voice still uses its source mix.
+  Missing controls include mute, solo, M/S, phase inversion, downmix policy, and a map of other
+  channel layouts. The waveform needs the zoom in app.scope.audio.003 for narrow intervals.
+- Next: extend channel envelopes to other declared layouts and add a diagnostic channel mixer
+  that feeds only the viewer voice.
+- Done when: surround layouts have named lanes, mute/solo and common L/R/M/S views are
   available, the active downmix matrix is inspectable, clipping from mixing is reported, and reset
   restores source layout.
 
@@ -104,22 +105,19 @@ the professional listening and inspection surface; decoder and output-engine wor
 - Evidence: the summary carries sample rate, channels, storage bits, and duration only; the
   information sheet adds the payload encoding (PCM, MP3, FLAC…) and its approximate bitrate over
   the length. The page
-  writes the title, artist, album and year of ID3v2 and FLAC tags, and shows the picture they
-  embed (the front cover first) as the sleeve, ahead of one stored beside the file. The
-  information sheet lists those tags with the track, disc and genre. `SoundTags` does not read
-  ID3v1 trailers. Comments, Ogg and MP4 tags, codec
-  profile, container, delay, padding, ReplayGain/R128, and custom tags are not
-  inspectable. The explorer thumbnail shows the embedded picture too,
-  after a sleeve stored in the folder.
+  shows the normalized title, artist, album and year from ID3v2, FLAC, Ogg Vorbis and Ogg Opus.
+  It uses a declared front cover when available, ahead of artwork stored beside the file. The
+  information sheet also lists track, disc and genre. The Explorer thumbnail favors artwork
+  stored in the folder. ID3v1, MP4, Ogg FLAC comments, codec profile, container, delay, padding,
+  ReplayGain/R128 and original or custom tag values are not inspectable.
   [File Viewer Plus 7](https://fileviewerplus.com/support/audio_files) offers encoding and tag
   inspection with metadata export. Its [format list](https://fileviewerplus.com/file_types)
   includes M4A, AIFF and WMA.
   The published Vorbis recording [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
-  opens with a filename and placeholder sleeve. FFprobe finds its title, artist, album, licence,
-  BPM and cover picture, and FFmpeg can extract the picture.
-- Next: expose Ogg comments and attached art in the existing sound information and sleeve using
-  this recording as a compatibility check. Then apply the same metadata contract to AAC-in-M4A
-  alongside app.scope.viewers.009.
+  carries licence, comment and BPM fields reported by FFprobe beyond the common fields and
+  attached cover that Scope now shows.
+- Next: expose original Ogg fields and their provenance in the information sheet, then extend the
+  metadata contract to AAC-in-M4A alongside app.scope.viewers.009.
 - Done when: original tag keys/values and normalized common fields coexist, artwork is bounded
   and opens in Image, technical stream facts include provenance, suspicious or malformed metadata
   warns, and no tag is rewritten.

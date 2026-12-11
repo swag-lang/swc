@@ -810,6 +810,76 @@ SWC_FILESYSTEM_TEST_BEGIN(Linker_LinuxPublishedSharedModulesSurviveRelocation)
 SWC_TEST_END()
 #endif
 
+SWC_FILESYSTEM_TEST_BEGIN(Linker_IncrementalFunctionPreservesLoweredConstants)
+{
+    const LinkerTestDirectory directory("incremental_constants");
+    // The optimizer puts these floating-point immediates in read-only storage. The
+    // input Micro had no relocations when the function cache formed its fingerprint.
+    constexpr std::string_view source = R"(#[Swag.NoInline]
+func weigh(input: f64)->f64
+{
+    var value = input
+    value = value * 1.001 + 1.375
+    value = value * 1.002 + 2.375
+    value = value * 1.003 + 3.375
+    value = value * 1.004 + 4.375
+    value = value * 1.005 + 5.375
+    value = value * 1.006 + 6.375
+    value = value * 1.007 + 7.375
+    value = value * 1.008 + 8.375
+    return value
+}
+
+#[Swag.NoInline]
+func mix(input: u64)->u64
+{
+    var value = input
+    value ^= value >> 1
+    value ^= value << 12
+    value ^= value >> 2
+    value ^= value << 13
+    value ^= value >> 3
+    value ^= value << 14
+    value ^= value >> 4
+    value ^= value << 15
+    value ^= value >> 5
+    value ^= value << 16
+    value ^= value >> 6
+    value ^= value << 17
+    value ^= value >> 7
+    value ^= value << 18
+    value ^= value >> 8
+    value ^= value << 19
+    value ^= value >> 9
+    value ^= value << 20
+    value ^= value >> 10
+    value ^= value << 21
+    value ^= value >> 11
+    value ^= value << 22
+    value ^= value >> 12
+    value ^= value << 23
+    value ^= value >> 13
+    value ^= value << 24
+    value ^= value >> 14
+    value ^= value << 25
+    return value
+}
+
+#main
+{
+    Swag.print("cache probe ", weigh(2.0), " mix ", mix(42), "\n")
+}
+)";
+    SWC_RESULT(directory.write("cache.swg", source));
+    const std::vector<Utf8> args = {
+        "run", "-bc", "release", "-f", Utf8(directory.path() / "cache.swg"),
+        "--out-dir", Utf8(directory.path() / "output"),
+        "--work-dir", Utf8(directory.path() / "work"), "--num-cores", "1"};
+    SWC_RESULT(runCompiler(args, ExitCode::Success, "cache probe 41.68732513 mix 2935952456373289604"));
+    SWC_RESULT(runCompiler(args, ExitCode::Success, "cache probe 41.68732513 mix 2935952456373289604"));
+}
+SWC_TEST_END()
+
 SWC_FILESYSTEM_TEST_BEGIN(Linker_CompilerConfigurationUsesHostContextForForeignTarget)
 {
     const LinkerTestDirectory  testDir("cross_target_context");

@@ -18,6 +18,7 @@ struct ViewerInformation
     archiveRevision:     u64
     extracted:           String
     extractedRange:      Viewers.Archive.MemberRange
+    linkTarget:          String
     extractedBudget:     Viewers.Archive.PreviewBudget
     retiredExtractions:  Array!{String}
     onlinePending:       bool
@@ -33,7 +34,10 @@ struct ViewerInformation
     settings:            String
     loadedSettings:      String
     loadedPath:          String
+    digest:              ViewerFileDigest
+    selectedFileFacts:   ViewerFileFacts
     picture:             Texture
+    pdfPreview:          ViewerPdfPreview
     refreshing:          bool
     includeAction:       bool
     includeTechnical:    bool = true
@@ -78,8 +82,9 @@ impl ViewerInformation
         }
         else
         {
-            .hasSubject = false
-            .entry      = {}
+            .hasSubject        = false
+            .entry             = {}
+            .selectedFileFacts = {}
             .stop()
         }
 
@@ -95,12 +100,25 @@ impl ViewerInformation
         .album           = explorer.grid.board == .Album
     }
 
-    mtd selectFile(path: string)
+    mtd selectFile()
     {
+        let path = .window.currentFile.toString()
         var entry: ExplorerEntry
         entry.path = path
         entry.name = Path.fileName(path) orelse path
-        .select(ref entry)
+        let observed = ref .window.fileWatch.current
+        if observed.availability == .Present
+        {
+            entry.size = ViewerFileWatch.observedSize(observed)
+            if not observed.info.fullName.isEmpty()
+            {
+                entry.creationStamp = Hash.hash64(observed.info.creationTime)
+                entry.modifiedStamp = Hash.hash64(observed.info.lastWriteTime)
+                entry.modified      = observed.info.lastWriteTime.toString(.DateTimeIsoHm)
+            }
+        }
+
+        .select(ref entry, localFile: false)
         .location = Path.directoryName(path) orelse ""
         Path.normalize(ref .location)
         .locationName = ViewerHome.folderText(path)
@@ -111,6 +129,12 @@ impl ViewerInformation
     private mtd select(selection: *const ExplorerEntry, localFile = true)
     {
         var subject = deref selection
+        if not localFile or selection.directory or not .hasSubject or
+           not Path.equals(selection.path, .entry.path)
+        {
+            .selectedFileFacts = {}
+        }
+
         if localFile and not selection.directory and not selection.path.isEmpty()
         {
             catch
@@ -128,6 +152,7 @@ impl ViewerInformation
                     subject = {name: selection.name, path: selection.path}
                 }
 
+                .selectedFileFacts    = ViewerFileFacts.fromMetadata(ref info)
                 subject.size          = info.size
                 subject.creationStamp = created
                 subject.modifiedStamp = modified
@@ -140,12 +165,15 @@ impl ViewerInformation
            .entry.path != entry.path or
            .entry.name != entry.name or
            .entry.size != entry.size or
+           .entry.archiveIndex != entry.archiveIndex or
            .entry.modifiedStamp != entry.modifiedStamp
         {
+            .closePdfPreview()
             .preview.task.cancel()
             .onlinePending       = false
             .extractionAttempted = false
             .extractionFailure.clear()
+            .linkTarget.clear()
             .extractedRange = {}
             if not .extracted.isEmpty()
             {
@@ -159,8 +187,13 @@ impl ViewerInformation
             .app().renderer.removeTexture(ref .picture)
             .entry      = deref entry
             .hasSubject = true
-            if .window.activeChoiceIndex < .window.choices.count and
-               not entry.path.isEmpty() and Path.equals(.window.currentFile, entry.path)
+            if entry.archiveLink
+            {
+                .selectedChoice = {}
+            }
+            else if .window.activeChoiceIndex < .window.choices.count and
+                    not entry.path.isEmpty() and
+                    Path.equals(.window.currentFile, entry.path)
             {
                 .selectedChoice = .window.choices[.window.activeChoiceIndex]
             }
@@ -207,13 +240,24 @@ impl ViewerInformation
 
         for file in .retiredExtractions
         {
-            discard catch File.delete(deref file)
+            .window.archivePreviews.remove(deref file)
         }
 
         .retiredExtractions.clear()
         if not .window.infoSheet.isLocallyVisible() or not .hasSubject or .entry.directory
         {
             return
+        }
+
+        if .pdfPreview.active
+        {
+            if .canPreviewPdf()
+            {
+                .requestPdfPreview()
+                return
+            }
+
+            .closePdfPreview()
         }
 
         if .isArchive and .extracted.isEmpty() and not .matchesCurrentFile()
@@ -226,6 +270,7 @@ impl ViewerInformation
                 .preview.path          = .entry.path
                 .preview.archivePath   = .archivePath
                 .preview.generation    = .archiveRevision
+                .preview.index         = .entry.archiveIndex
                 .preview.entry         = .archive.entries[.entry.archiveIndex]
                 .preview.archiveBudget = .window.explorer?.archiveBudgetFor(.archivePath) orelse {}
                 .preview.opening       = true
@@ -327,7 +372,13 @@ impl ViewerInformation
 
     mtd stop()
     {
+        .closePdfPreview()
         .preview.task.cancel()
+        if .digest.load.started
+        {
+            .forgetDigest()
+        }
+
         .needsRetirement = .viewer != null
         .request()
     }
@@ -357,6 +408,11 @@ impl ViewerInformation
         }
 
         .request()
+        if .pdfPreview.active and sheet == .window.infoSheet
+        {
+            return
+        }
+
         let instance = .session()
         if instance and instance.describeInformation
         {
@@ -380,6 +436,12 @@ impl ViewerInformation
         }
 
         .describeContent(sheet, .includeAction, includeTechnical: .includeTechnical and not media, includeFile: .includeFile and not media)
+        if sheet == .window.infoSheet and .canPreviewPdf()
+        {
+            let preview = sheet.setSecondaryAction(Viewers.PdfDocument.texts().ui_PreviewPages, "scope.pdf.preview")
+            preview.sigPressed += func|information = me|(_) { information.openPdfPreview() }
+        }
+
         if media and .includeTechnical
         {
             sheet.beginPage(MediaInfoRow{field: .Technical}.label())
@@ -391,7 +453,7 @@ impl ViewerInformation
 
     private mtd matchesCurrentFile()->bool
     {
-        if .window.currentFile.isEmpty()
+        if .entry.archiveLink or .window.currentFile.isEmpty()
         {
             return false
         }
@@ -448,7 +510,11 @@ impl ViewerInformation
         }
 
         let entry = ref .entry
-        sheet.setSubjectFile(entry.name, directory: entry.directory)
+        if not entry.archiveLink
+        {
+            sheet.setSubjectFile(entry.name, directory: entry.directory)
+        }
+
         if .hasMediaSelection() and entry.texture.isValid() and entry.texture.width > 1
         {
             sheet.setPicture(entry.texture)
@@ -564,7 +630,7 @@ impl ViewerInformation
 
         if .isArchive and entry.archiveIndex < .archive.entries.count
         {
-            if includeAction
+            if includeAction and not entry.archiveLink
             {
                 sheet.setAction(strings.cmd_OpenChosen, ViewerCommands.OpenChosen)
                 sheet.setSecondaryAction(strings.cmd_Extract, ViewerCommands.ExtractChosen)
@@ -682,7 +748,7 @@ impl ViewerInformation
         }
 
         let kind = String.toUpper(Path.extension(entry.name) orelse "", .Unicode)
-        if entry.directory or kind.length <= 1
+        if entry.directory or entry.archiveLink or kind.length <= 1
         {
             return place
         }
@@ -757,6 +823,7 @@ impl ViewerInformation
         }
 
         addSheetReading(sheet, strings.explore_Modified, entry.modified, mono: true)
+        .describeDigest(sheet)
     }
 
     // Films and recordings keep the same two pages even while online enrichment is off or pending.
@@ -823,7 +890,7 @@ impl ViewerInformation
             let preview = .matchesCurrentFile() ? .window.explorer?.tryFindTemporary(.window.currentFile) : null
             let member  = preview ? ref preview.archiveMember : ref .archive.entries[entry.archiveIndex]
             let range   = preview ? preview.archiveRange : .extractedRange
-            Viewers.Archive.describeMember(sheet, member, range)
+            Viewers.Archive.describeMember(sheet, member, range, .linkTarget)
         }
 
         sheet.addSection(appStrings().explore_FileProperties)
@@ -861,12 +928,23 @@ impl IWnd for ViewerInformation
 {
     mtd impl onTaskEvent(evt: *TaskEvent)
     {
+        if .finishDigest(evt)
+        {
+            return
+        }
+
+        if .finishPdfPreview(evt)
+        {
+            return
+        }
+
         if .preview.claim(evt)
         {
             .preview.wait()
             let sameSubject = .preview.opening ?
                               .isArchive and
                               .preview.archivePath == .archivePath and
+                              .preview.index == .entry.archiveIndex and
                               .preview.generation == .archiveRevision :
                               .preview.settings == .settings
             if not .preview.task.isCancelled() and .preview.path == .entry.path and sameSubject
@@ -877,6 +955,7 @@ impl IWnd for ViewerInformation
                     .extracted         = .preview.temporary
                     .extractedBudget   = .preview.archiveBudget
                     .extractedRange    = .preview.archiveRange
+                    .linkTarget        = #move .preview.linkTarget
                     .preview.temporary.clear()
                     if not .extracted.isEmpty()
                     {
@@ -914,11 +993,8 @@ impl IWnd for ViewerInformation
                 }
             }
 
-            if not .preview.temporary.isEmpty()
-            {
-                discard catch File.delete(.preview.temporary)
-                .preview.temporary.clear()
-            }
+            .preview.clearTemporary()
+            .window.explorer?.releasePreviews()
         }
         else
         {
@@ -950,17 +1026,17 @@ impl IWnd for ViewerInformation
 
     mtd impl onDestroyEvent(_: *DestroyEvent)
     {
+        .pdfPreview.cancel(.app().renderer)
+        .pdfPreview.wait()
+        .pdfPreview.clearDocument()
         .preview.task.cancel()
         .preview.wait()
+        .preview.clearTemporary()
         .app().renderer.removeTexture(ref .picture)
-        if not .extracted.isEmpty()
-        {
-            discard catch File.delete(.extracted)
-        }
-
+        .window.archivePreviews.remove(.extracted)
         for file in .retiredExtractions
         {
-            discard catch File.delete(deref file)
+            .window.archivePreviews.remove(deref file)
         }
     }
 }

@@ -276,14 +276,18 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   alpha and sequences remain unavailable. On two matched-fidelity photos, compact Swag output
   was about 2.3–2.5 times the size of libaom output.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
-- Evidence: Scope Linux Release rejects Save In's published 3200 × 2133 YUV 4:4:4 product
-  photo with `AVIF palette decoding requires 64-pixel superblocks`. FFmpeg 7.1.5 decodes
-  the same bytes to the complete photograph. Include the 128-pixel superblock path in
-  the still-keyframe coverage.
+- Evidence: FFmpeg 7.1.5 decodes Save In's 3200 × 2133 product photograph. Its AV1 header
+  declares an 8-bit High still, 128-pixel superblocks, full-range YUV 4:4:4, BT.709 primaries,
+  sRGB transfer and SMPTE 170M matrix coefficients. The frame uses base quantizer 64, selectable
+  transform sizes and deblocking on all planes. Scope first rejects the superblock size.
+  Decoding this file also requires quantized transform reconstruction and YUV-to-RGB conversion.
+  The traced input has SHA-256
+  `eb07201440174dd07c6b99cd72d8880ca7ceda2bc41555ca0d270b33d5c13eac`.
   [Save In demo AVIF](https://github.com/gyng/save-in/blob/cb9b8a3a4e59b7f88bc24e735dc945481db1e4fd/docs/store/assets/demo-photo.avif)
 - Next: reconstruct bounded AV1 still keyframes using transform coefficients, inverse transforms
   and reconstruction filters. Start with libaom-produced 8-bit Main-profile fixtures and
-  compare them against dav1d before extending color and alpha coverage.
+  compare them against dav1d. Use the Save In photograph to verify the High-profile path and
+  its YUV 4:4:4 color conversion.
 - Done when: independently encoded 8-bit color AVIF keyframes decode, RGB and RGBA photo
   fixtures round-trip within codec tolerance, and unsupported HDR or sequence features are explicit.
 - Related: std.video.011, std.video.046, std.pixel.image.036, app.scope.viewers.009
@@ -365,13 +369,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
-- Evidence: `Subtitle.Track` delivers timed plain text and a discarded-cue count. `decodeWebVtt`
-  and `decodeSubStationAlpha` omit authoring fields, and Matroska normalizes embedded ASS/SSA
-  text through the same plain representation. libass renders ASS script styles and overrides.
+- Evidence: WebVTT voice annotations are available at cue level. The exact text ranges of the
+  voice spans, cue identifiers and settings are unavailable. Matroska and the standalone
+  ASS/SSA decoder normalize dialogue without retaining style and event fields. libass renders
+  ASS script styles and overrides.
   [libass](https://github.com/libass/libass/blob/master/README.md)
-- Next: retain source order, source ranges, WebVTT cue settings, and ASS style and event fields
-  beside the normalized text. Define an optional renderer-facing presentation while preserving
-  the plain-text cue API.
+- Next: retain original cue order and source ranges, including WebVTT voice spans and cue
+  settings, and capture ASS style and event fields. Define an optional renderer-facing
+  presentation while preserving the plain-text cue API.
 - Done when: standalone and embedded cues expose preserved fields, a supported style and
   placement fixture matches reference layout, and unavailable syntax has a source-linked diagnostic.
 - Related: app.scope.subtitle.002, app.scope.subtitle.005, app.scope.video.008

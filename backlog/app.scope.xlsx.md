@@ -8,18 +8,21 @@ Reading and inspecting Excel workbooks in XLSX format.
   228 px in Calc. At 11 pt, Liberation Sans gives about 224/221 px and DejaVu Sans about
   280/253 px. Compare the Normal font metrics and substitutions against Excel or another OOXML
   reference before changing the conversion.
-- Evidence: Scope shows hashes in fully visible D5:D6 under the authored accounting format. Calc
-  displays `$12,693.00` and `$22,426.00`. Both show the amount in D4. [Microsoft course workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/2-Working-With-Data/06-non-relational/CocaColaCo.xlsx).
-- Evidence: Scope preserves the Info sheet’s bitmap logo and black area, but clips the top and
-  bottom lines of wrapped italic cell B9 at its saved 37-point height. Calc shows the full text.
+- Evidence: D4:D6 retain their saved amounts and separate the currency symbol from the amount,
+  following the leading space fill in custom format 44. Scope’s columns remain 81 px wide while
+  Calc uses about 86 px. [Microsoft course workbook](https://github.com/microsoft/Data-Science-For-Beginners/blob/d3470eec12ded1616a7c662ec3825fc7818813f1/2-Working-With-Data/06-non-relational/CocaColaCo.xlsx).
+- Evidence: the Info sheet’s italic B9 fits in two complete lines at its saved 37-point height
+  after Scope resolves Calibri to Carlito. Scope wraps before `visualization`; Calc wraps before
+  `pages`. The bitmap logo and black area remain visible in both readers.
   [Microsoft Power BI workbook, obviEnce ©](https://github.com/microsoft/powerbi-desktop-samples/blob/5b70f4219e748558394ecec59ba08c8fdd05e964/powerbi-service-samples/IT%20Spend%20Analysis%20Sample-no-PV.xlsx).
-- Next: isolate accounting padding, Normal-font width conversion and wrapped line metrics at
-  saved widths and heights. Check more workbook locales, stacked upright cell text and remaining
-  chart bounds, legend positions, overlays and value axes.
-- Done when: the accounting values and wrapped labels fit at the demonstrated saved sizes,
-  tests establish locale and width conversions, upright text and chart cases retain authored
-  placement, and unsupported constructs are named without evaluating formulas or sacrificing
-  bounded sheet rendering.
+- Next: extend accounting layout to other fill patterns and the zero section’s `?` placeholders.
+  Verify Normal-font width conversion and wrapped line metrics at saved widths and heights. Check
+  more workbook locales, stacked upright cell text and remaining chart bounds, legend positions,
+  overlays and value axes.
+- Done when: accounting symbols and amounts preserve their authored placement, wrapped labels fit
+  at the demonstrated saved sizes, tests establish locale and width conversions, upright text and
+  chart cases retain authored placement, and unsupported constructs are named without evaluating
+  formulas or sacrificing bounded sheet rendering.
 - Related: app.scope.table.001, app.scope.table.003, app.scope.viewers.009
 
 ### app.scope.xlsx.002 — Extend XLSX conditional formatting coverage

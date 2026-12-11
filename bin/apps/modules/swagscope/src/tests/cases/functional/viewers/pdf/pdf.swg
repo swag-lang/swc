@@ -383,19 +383,31 @@ internal func settlePdfGallery(host: *HeadlessHost, view: *PdfDocument.Panel)
     Swag.require(not book.gallery.isVisible() and book.pdfView.pageIndex == 1)
 }
 
+func recordPdfFailure(view: *Wnd, reason: string)
+{
+    let message = cast(*String, unwrap view.userData)
+    deref message = reason
+}
+
+// A host that only receives text still sees the PDF reader's familiar failure message.
 #test
 {
     let fileName = Gui.Testing.tempFilePath("scope-pdf-broken-", ".pdf")
     defer discard catch File.delete(fileName)
     expect File.writeAllBytes(fileName, "broken")
 
+    var message: String
     var host: HeadlessHost
     host.setup(640, 420)
-    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName, commandParent: ref host.root)
+    var result = openTestViewer(PdfDocument.viewerPlugin(), ref host.root, fileName,
+                                commandParent: ref host.root, services: {reportFailure: ref recordPdfFailure})
     Swag.require(result.view != null and result.commands != null)
     let view = assume cast(*PdfDocument.Panel, result.view)
+    view.userData = ref message
     completeViewerBackgroundLoad(ref host, ref view.load)
-    Swag.require(not view.failureReason.isEmpty())
+    Swag.require(view.failure.kind == .InvalidContent)
+    Swag.require(view.failure.detail == "input has no PDF header")
+    Swag.require(message == failureShape(appStrings().ui_FailureFormat, "input has no PDF header"))
 }
 
 // The viewer owns the search: PDF text lives compressed in the file, so only the viewer can

@@ -214,7 +214,7 @@ using Core, Gui, Gui.Testing, Viewers
         tables += 1
         if Utf8.contains(shape.html, "background-color:#156082") and
            Utf8.contains(shape.html, "color:#FFFFFF") and
-           Utf8.contains(shape.html, "background-color:#E8E8E8")
+           Utf8.contains(shape.html, "background-color:#E7E7E7")
         {
             styledTables += 1
         }
@@ -481,6 +481,41 @@ using Core, Gui, Gui.Testing, Viewers
     Swag.require(page.simplified and page.shapes.count == 1)
     Swag.require(Utf8.contains(page.shapes[0].plainText, "Keep text"))
     Swag.require(Utf8.contains(page.shapes[0].html, "Keep text"))
+}
+
+// Unsupported layout decorations preserve the fitted positions of the slide's own content.
+#test
+{
+    const Positioned = """<p:sld><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr><p:txBody><a:p><a:r><a:t>Positioned heading</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>"""
+    const Flowing    = """<p:sld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Readable heading</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>"""
+    const Relations  = """<Relationships><Relationship Id="layout" Target="layout.xml" Type="urn:test/slideLayout"/></Relationships>"""
+    const Layout     = """<p:sldLayout><p:spTree><p:sp><p:spPr><a:xfrm><a:off x="95250" y="95250"/><a:ext cx="190500" cy="95250"/></a:xfrm><a:custGeom/></p:spPr></p:sp></p:spTree></p:sldLayout>"""
+    let names = ["ppt/positioned.xml", "ppt/flowing.xml", "ppt/_rels/positioned.xml.rels", "ppt/_rels/flowing.xml.rels", "ppt/layout.xml"]
+    let parts = [Positioned, Flowing, Relations, Relations, Layout]
+    var entries: Array!{ZipFixtureEntry}
+    for source, index in parts
+    {
+        var entry: ZipFixtureEntry
+        entry.name = names[index]
+        entry.plain.add(source)
+        entry.packed = entry.plain
+        entries.add(#move entry)
+    }
+
+    let path = tempFilePath("scope-pptx-layout-art-", ".pptx")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries.toSlice()).toSlice())
+    let zip    = expect Archive.Zip.load(path)
+    let reader = Package.PartReader{path, ref zip, "Invalid XML", "XML too large"}
+    let fitted = expect Pptx.SlidePage.load(ref reader, names[0], 960)
+    Swag.require(fitted.simplified and fitted.usesFittedCanvas())
+    let html = fitted.canvasHtml(960, 540)
+    Swag.require(Utf8.contains(html, "position:absolute") and Utf8.contains(html, "Positioned heading"))
+    Swag.require(fitted.shapes.count == 2 and not fitted.shapes[0].positioned)
+
+    let flow = expect Pptx.SlidePage.load(ref reader, names[1], 960)
+    Swag.require(flow.simplified and not flow.usesFittedCanvas())
+    Swag.require(Utf8.contains(flow.canvasHtml(960, 540), "Readable heading"))
 }
 
 // XML parts are bounded trees; unclosed tags, multiple roots, entities and excess depth fail.

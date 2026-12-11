@@ -29,6 +29,10 @@ const TwoStopGradientHeight = 96
         let radial = Brush.createRadialGradient(96, 16, 24, Argb.Gold, Argb.DarkViolet)
         painter.fillCircle(96, 16, 24, radial)
 
+        var oval = Brush.createRadialGradient(36, 61, 29, Argb.Yellow, Argb.DarkBlue)
+        oval.radialTransform = {0.8, 0.21, -0.37, 1.32}
+        painter.fillRect({0, 40, 72, 50}, oval)
+
         let sweep = Brush.createSweepGradient(160, 48, Argb.LimeGreen, Argb.Crimson, .Mirror)
         painter.fillCircle(160, 48, 36, sweep)
 

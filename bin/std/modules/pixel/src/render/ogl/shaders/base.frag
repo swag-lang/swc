@@ -11,6 +11,7 @@ uniform float interpolationMode;
 uniform float paintType;
 uniform float gradientSpread;
 uniform vec2  gradientStart;
+uniform vec4  radialTransform;
 uniform vec2  gradientEnd;
 uniform vec2  gradientRadius;
 uniform vec2  gradientAngles;
@@ -235,7 +236,9 @@ vec4 samplePaint(vec2 paintPos, vec2 uv)
     if(paintType < 4.5)
     {
         float radius = max(gradientRadius.y - gradientRadius.x, 0.000001);
-        float t      = (length(paintPos - gradientStart) - gradientRadius.x) / radius;
+        vec2  delta  = paintPos - gradientStart;
+        vec2  local  = vec2(dot(delta, radialTransform.xy), dot(delta, radialTransform.zw));
+        float t      = (length(local) - gradientRadius.x) / radius;
         return sampleGradientStops(t);
     }
 

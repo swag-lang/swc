@@ -403,6 +403,12 @@ public impl FontSource
     mtd const metadataAt(faceIndex: u32 = 0)->FaceMetadata fail =>
         try Face.metadataAt(try .prepareBytes(faceIndex), faceIndex)
 
+    // Reads optional identity records for a zero-based face in this snapshot.
+    //
+    // The result owns its strings. Record selection follows [[TrueType.Face.identityAt]].
+    mtd const identityAt(faceIndex: u32 = 0)->FaceIdentity fail =>
+        try Face.identityAt(try .prepareBytes(faceIndex), faceIndex)
+
     // Loads one zero-based face while retaining this snapshot.
     //
     // Formats and index checks follow [[TrueType.Face.loadAt]]. The face allocator covers

@@ -49,6 +49,188 @@ func writeZipFixture()->String
     return path
 }
 
+func buildZipLinkFixture()->Array!{u8}
+{
+    var entries: [3] ZipFixtureEntry
+    entries[0].name       = "README.md"
+    entries[0].creator    = 3
+    entries[0].attributes = 0xA1FF0000
+    entries[0].plain.add("docs/readme.txt")
+    entries[0].packed = entries[0].plain
+
+    entries[1].name = "docs/"
+    entries[2].name = "docs/readme.txt"
+    entries[2].plain.add("Ordinary archive content.\n")
+    entries[2].packed = entries[2].plain
+    return buildZipEntries(entries[0 until entries.count])
+}
+
+// The recorded target has its own verified bytes. A file reader must never receive it as content.
+#test
+{
+    let path = Testing.tempFilePath("scope-archive-link-bytes-", ".zip")
+    defer discard catch File.delete(path)
+    var bytes = buildZipLinkFixture()
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    let archive = expect Archive.Zip.load(path)
+    let member  = unwrap archive.tryFindEntry("README.md")
+    Swag.require(member.isSymbolicLink and not member.isDirectory)
+    Swag.require(archive.tryFindEntry("docs")!.isDirectory)
+    Swag.require(not archive.tryFindEntry("docs/readme.txt")!.isSymbolicLink)
+
+    var range: Archive.MemberRange
+    let target = expect Archive.Zip.loadLinkTarget(path, member, ref range)
+    Swag.require(target == "docs/readme.txt")
+    Swag.require(range.known and range.offset == 39 and range.length == 15)
+
+    var readError: Swag.Error
+    discard catch Archive.Zip.loadEntry(path, member) into readError
+    Swag.require(readError.value() is Errors.UnsupportedFormatError)
+
+    let output = Testing.tempFilePath("scope-archive-link-output-", ".md")
+    defer discard catch File.delete(output)
+    var extractError: Swag.Error
+    catch Archive.Zip.extractEntry(path, member, output) into extractError
+    Swag.require(extractError.value() is Errors.UnsupportedFormatError and not File.exists(output))
+
+    bytes[range.offset] ^= 1
+    discard expect File.writeAllBytes(path, bytes.toSlice())
+    var checksumError: Swag.Error
+    discard catch Archive.Zip.loadLinkTarget(path, member) into checksumError
+    Swag.require(checksumError.value() is Errors.InvalidFormatError)
+}
+
+// Activating a ZIP link shows metadata in Explorer, leaving the ordinary file openable and
+// extractable. Bulk extraction skips the link and still writes the ordinary sibling.
+#test
+{
+    let path = Testing.tempFilePath("scope-archive-link-view-", ".zip")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipLinkFixture().toSlice())
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 680)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 2 and explorer.entries[0].directory)
+    Swag.require(explorer.entries[1].archiveLink and explorer.entries[1].name == "README.md")
+    Swag.require(explorer.entryIcon(1).index == cast(s32, ThemeIcons.Link))
+
+    explorer.activate(1)
+    completeInformation(ref host, window)
+    let sheet   = window.infoSheet.text()
+    let strings = Archive.texts()
+    Swag.require(window.infoSheet.isLocallyVisible())
+    Swag.require(Utf8.contains(sheet, strings.ui_SymbolicLink) and Utf8.contains(sheet, strings.ui_LinkTarget))
+    Swag.require(Utf8.contains(sheet, "README.md") and Utf8.contains(sheet, "docs/readme.txt"))
+    Swag.require(Utf8.contains(sheet, "[39, 54)") and Utf8.contains(sheet, "CRC-32"))
+    Swag.require(window.currentFile.isEmpty() and
+                 window.pendingFile.isEmpty() and
+                 explorer.temporaryFiles.isEmpty())
+
+    let output = Testing.tempFilePath("scope-archive-link-extract-", "")
+    defer discard catch Directory.delete(output, recurse: true)
+    explorer.extractTo(output, all: true)
+    explorer.extraction.task.wait()
+    host.pump()
+    Swag.require(explorer.extraction.linksSkipped == 1 and explorer.extraction.written == 1)
+    Swag.require(explorer.extraction.error.isEmpty() and not File.exists(Path.combine(output, "README.md")))
+    Swag.require((expect File.readAllText(Path.combine(output, "docs", "readme.txt"))) == "Ordinary archive content.\n")
+
+    explorer.activate(0)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 1 and not explorer.entries[0].archiveLink)
+    openArchiveMember(ref host, explorer, 0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.isArchivePreview())
+    Swag.require((expect File.readAllText(window.currentFile)) == "Ordinary archive content.\n")
+}
+
+// The archive listing and its information sheet use saved member facts before preview or extraction.
+#test
+{
+    var entries: [4] ZipFixtureEntry
+    entries[0].name       = ".ci.sh"
+    entries[0].method     = 8
+    entries[0].creator    = 3
+    entries[0].attributes = 0x81ED0000
+    for 25
+    {
+        entries[0].plain.add("printf 'archive metadata fixture'\n")
+    }
+
+    var deflater: Compress.Deflate
+    deflater.init(.BestSpeed, flags: .Zero)
+    expect deflater.compress(ref entries[0].packed, entries[0].plain.toSlice())
+    entries[1].name       = "README.md"
+    entries[1].creator    = 3
+    entries[1].attributes = 0xA1FF0000
+    entries[1].plain.add(".ci.sh")
+    entries[1].packed = entries[1].plain
+    entries[2].name       = "empty/"
+    entries[2].creator    = 3
+    entries[2].attributes = 0x41ED0010
+    entries[3].name       = "implicit/data.bin"
+    entries[3].attributes = 0x81ED0000 // MS-DOS creator does not publish POSIX mode bits.
+    let path = Testing.tempFilePath("scope-archive-metadata-", ".zip")
+    defer discard catch File.delete(path)
+    discard expect File.writeAllBytes(path, buildZipEntries(entries[0 until entries.count]).toSlice())
+
+    let archive = expect Archive.Zip.load(path)
+    let program = unwrap archive.tryFindEntry(".ci.sh")
+    Swag.require(program.uncompressedSize == entries[0].plain.count and program.compressedSize == entries[0].packed.count)
+    Swag.require(Archive.memberHasPackedSize(program) and Archive.memberCompression(program, compact: true) == appStrings().explore_Deflated)
+    Swag.require(Archive.memberPermissions(program) == "-rwxr-xr-x")
+    let link = unwrap archive.tryFindEntry("README.md")
+    Swag.require(Archive.memberPermissions(link) == "lrwxrwxrwx" and Archive.memberCompression(link, compact: true) == Archive.texts().ui_StoredShort)
+    Swag.require(Archive.memberPermissions(unwrap archive.tryFindEntry("empty")) == "drwxr-xr-x")
+    Swag.require(Archive.memberPermissions(unwrap archive.tryFindEntry("implicit/data.bin")).isEmpty())
+
+    var host: Testing.HeadlessHost
+    host.setup(1250, 750)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(path)
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    explorer.setMode(.Details)
+    window.applyLayout()
+    discard host.render(window)
+    let header = explorer.archiveHeader
+    let strings = Archive.texts()
+    Swag.require(header.itemAt(1).name.text == strings.ui_ColPackedBytes and header.itemAt(2).name.text == strings.ui_ColRawBytes)
+    Swag.require(header.itemWidthAt(4) > 0 and header.itemWidthAt(5) > 0)
+    Swag.require(header.itemAt(4).name.text == strings.ui_ColMethod and header.itemAt(5).name.text == strings.ui_Permissions)
+
+    for ref entry, index in explorer.entries
+    {
+        if entry.name == ".ci.sh"
+        {
+            explorer.selected = index
+        }
+        else if entry.name == "empty"
+        {
+            Swag.require(entry.archiveIndex < explorer.listing.archive.entries.count)
+        }
+        else if entry.name == "implicit"
+        {
+            Swag.require(entry.archiveIndex == Swag.U64.Max)
+        }
+    }
+
+    Swag.require(explorer.selected < explorer.entries.count and explorer.entries[explorer.selected].name == ".ci.sh")
+    explorer.showInformation()
+    completeInformation(ref host, window)
+    let sheet = window.infoSheet.text()
+    Swag.require(Utf8.contains(sheet, "-rwxr-xr-x") and Utf8.contains(sheet, appStrings().explore_Deflated))
+    Swag.require(Utf8.contains(sheet, Format.toString(strings.ui_ByteCount, program.compressedSize).toString()))
+    Swag.require(Utf8.contains(sheet, Format.toString(strings.ui_ByteCount, program.uncompressedSize).toString()))
+    Swag.require(explorer.temporaryFiles.isEmpty() and window.currentFile.isEmpty())
+}
+
 // Archive hierarchy sorting keeps folders ahead of files at the root and inside each folder,
 // including explicit empty directories that have no child row to identify them.
 #test
@@ -301,6 +483,7 @@ func writeZipFixture()->String
     Swag.require(archive.tryFindEntry("data/observations.csv") != null)
     let entry = archive.tryFindEntry("notes/README.txt")
     Swag.require(entry != null and entry.isTar and not entry.isDirectory)
+    Swag.require(Archive.memberPermissions(entry) == "-rw-r--r--" and Archive.memberHasPackedSize(entry))
     let output = Gui.Testing.tempFilePath("scope-tar-entry-", ".txt")
     defer discard catch File.delete(output)
     expect Archive.Zip.extractEntry(archiveFile, entry, output)
@@ -355,6 +538,7 @@ func writeZipFixture()->String
     Swag.require(archive.entries.count == 3 and archive.entries[0].isGzip and archive.entries[0].isTar)
     let entry = ref archive.entries[1]
     Swag.require(entry.path == "notes/README.txt" and entry.isGzip and entry.isTar)
+    Swag.require(Archive.memberPermissions(entry) == "-rw-r--r--" and not Archive.memberHasPackedSize(entry))
     let output = Gui.Testing.tempFilePath("scope-targz-entry-", ".txt")
     defer discard catch File.delete(output)
     expect Archive.Zip.extractEntry(archiveFile, entry, output)

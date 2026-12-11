@@ -9,16 +9,30 @@ ui_Previewing        Préparation de l'aperçu…
 ui_PreviewError      Impossible d'afficher l'aperçu de cette entrée.
 ui_PreviewDepth      Cette entrée est trop profondément imbriquée pour un aperçu.
 ui_PreviewBytes      Les entrées décompressées sont trop volumineuses pour un aperçu commun.
+ui_PreviewSharedStorage Cette fenêtre a atteint sa limite de stockage temporaire pour les aperçus d’archives.
+ui_PreviewSharedWork Trop d’aperçus d’archives sont en cours de préparation dans cette fenêtre.
 ui_OneEntry          1 entrée
 ui_Entries           % entrées
 ui_Details           % · % décompressés · % compressés
 ui_SearchPlaceholder Filtrer les entrées de l'archive
 ui_Unpacked           Décompressé
+ui_ColPackedBytes     Compressé (o)
+ui_ColRawBytes        Décompressé (o)
+ui_ColMethod          Méthode
+ui_Permissions        Permissions
+ui_NotRecorded        Non renseigné
+ui_StoredShort        Stocké
 ui_OneByte            1 octet
 ui_ByteCount          % octets
 ui_SourceRange        Plage d’octets
 ui_GzipContainer      Conteneur GZIP
 ui_ZipMethod          Méthode ZIP %
+ui_SymbolicLink       Lien symbolique
+ui_LinkTarget         Cible enregistrée
+ui_EmptyLinkTarget    (vide)
+ui_LinkCapabilities   Scope affiche la cible enregistrée sans ouvrir ni extraire le lien.
+ui_SkippedOneLink     % · 1 lien symbolique ignoré
+ui_SkippedLinks       % · % liens symboliques ignorés
 
 err_ShortField16       un enregistrement ZIP s'arrête avant un champ de 16 bits
 err_ShortField32       un enregistrement ZIP s'arrête avant un champ de 32 bits
@@ -43,6 +57,7 @@ err_EntryOverflow      une entrée du répertoire central ZIP déborde du réper
 err_MultiDiskEntry     les entrées ZIP sur plusieurs disques ne sont pas prises en charge
 err_EntrySizes         les tailles d'une entrée ZIP dépassent la plage prise en charge
 err_DirectoryContent   un dossier ZIP n'a pas de contenu de fichier
+err_LinkContent        un lien symbolique ZIP ne peut pas être ouvert ou extrait comme fichier
 err_Encrypted          les entrées ZIP chiffrées ne sont pas prises en charge
 err_EntryTooLarge      l'entrée ZIP est trop volumineuse pour un aperçu
 err_PackedTooLarge     l'entrée ZIP compressée est trop volumineuse pour un aperçu

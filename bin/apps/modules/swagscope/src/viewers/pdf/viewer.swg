@@ -35,7 +35,18 @@ private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
         fail Errors.InvalidFormatError{texts().err_NoPage}
     }
 
-    var page    = try reader.loadPage(0)
+    return try renderPreviewPage(ref reader, 0, maxSide)
+}
+
+// Renders a page with the same pixel bound for a tile or a selection preview.
+func renderPreviewPage(reader: *Pdf.Reader, index: u64, maxSide: u32)->Image fail
+{
+    var page = try reader.loadPage(index)
+    if Swag.isCancelled()
+    {
+        return {}
+    }
+
     let largest = Math.max(page.width, page.height, 1)
     let side    = Math.max(maxSide, 1_u32)
     return try page.render({scale: cast(f32, side) / largest,
@@ -311,7 +322,7 @@ private func loadViewerContent(fileName: string, progress: *PdfLoadingProgress)-
     }
 
     progress.publish(.ReadingFirstPage)
-    result.page = #move try result.reader.loadPage(0)
+    result.page = #move try result.reader.loadPage(0, includeLinks: true)
 
     let metadata = result.reader.metadata()
     with result.facts
@@ -382,7 +393,7 @@ struct Panel
     services:         Viewer.HostServices
     load:             Viewer.BackgroundLoad!{ViewerContent}
     loadingProgress:  PdfLoadingProgress
-    failureReason:    String
+    failure:          Viewer.FailureDiagnostic
     outline:          maybe *DocumentOutline
     bookmarks:        Array!{Pdf.OutlineEntry}
     pageLabels:       Array!{String}     // Labels the document gives its pages, one per page, or empty.
@@ -486,10 +497,10 @@ private impl IWnd for Panel
         }
 
         var content: ViewerContent
-        .failureReason = .load.finish(ref content)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref content)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 
@@ -803,13 +814,18 @@ private impl Panel
         }
 
         let entry = ref .bookmarks[index]
-        if entry.pageIndex >= .pdfView.pageCount()
+        .showPagePosition(entry.pageIndex, entry.position)
+    }
+
+    mtd showPagePosition(index: u64, point: Math.Point)
+    {
+        if index >= .pdfView.pageCount()
         {
             return
         }
 
         .history.visit(.pdfView.readingPosition())
-        .pdfView.showPosition(entry.pageIndex, entry.position)
+        .pdfView.showPosition(index, point)
     }
 
     // Returns to the place the last jump left, at the zoom it was read at.
@@ -1266,6 +1282,11 @@ private impl Panel
             .sigPageChanged += func|view = me|(_)
             {
                 view.refreshNavigation()
+            }
+
+            .sigLocalLinkActivated += func|view = me|(_, index, point)
+            {
+                view.showPagePosition(index, point)
             }
 
             // The text layer of every page is known; the information sheet can state it.

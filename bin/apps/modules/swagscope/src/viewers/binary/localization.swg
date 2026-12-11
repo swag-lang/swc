@@ -180,6 +180,8 @@ struct Texts
     elf_SectionsDesc: string = "what the linker works with"          // Meaning of the section headers.
     elf_Dynamic:      string = "Dynamic section"                     // Group of the dynamic entries.
     elf_DynamicDesc:  string = "what the dynamic loader is told"     // Meaning of the dynamic section.
+    elf_X86IsaNeeded: string = "x86 ISA needed"                      // ISA levels required by the GNU property.
+    elf_X86IsaUsed:   string = "x86 ISA used"                        // ISA levels reported as used by the GNU property.
     elf_NoSections:   string = "the section headers are outside the file"     // Unreachable section table.
 
     ar_Archive:    string = "Archive"               // Group naming the archive itself.

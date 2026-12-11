@@ -302,6 +302,7 @@ struct ViewerWorkspace
     mediaPlayKeyDown:    bool
     alignSound:          SceneSoundAlignment
     dropView:            u64 = Swag.U64.Max
+    dropHighlight:       maybe *FileDropHighlight
     vacancy:             maybe *ViewerWindow
     vacantCell:          u64
     readingLinksBusy:    bool
@@ -331,6 +332,7 @@ impl ViewerWorkspace
         result.primary = ViewerWindow.create(result, #move index, result)
         result.primary.focusPolicy = .Click
         result.tabs    = SceneTabs.create(result)
+        result.dropHighlight = FileDropHighlight.create(result, "", "scope.workspace.drop.highlight")
         for slot in result.columnDividers.count
         {
             result.columnDividers[slot] = SceneDivider.create(result, slot + 1, columns: true)
@@ -359,7 +361,8 @@ impl ViewerWorkspace
                 let explorer = workspace.activeDocument().explorer
                 if not explorer or not explorer.draggingFile or not explorer.isOwnerOf(drag.target)
                 {
-                    return workspace.dropFiles(drag)
+                    let onTabs = drag.target == workspace.tabs or workspace.tabs.isAncestorOf(drag.target)
+                    return workspace.dropFiles(drag, onTabs: onTabs)
                 }
 
             case MouseEvent as pointer where pointer.kind == .Move or pointer.kind == .Enter or pointer.kind == .Leave:

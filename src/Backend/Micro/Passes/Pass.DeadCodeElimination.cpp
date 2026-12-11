@@ -101,7 +101,7 @@ namespace
     {
         if (useDef.isCall)
             return true;
-        if (!MicroInstrInfo::hasObservableSideEffect(inst))
+        if (!MicroInstrInfo::hasObservableSideEffect(inst, operands))
             return false;
         // xorps leaves the flags alone.
         if (isUnobservedFloatClear(storage, operands, inst, useDef, instRef, floatDefs))

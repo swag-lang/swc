@@ -78,8 +78,8 @@ using Core, Gui, Pixel
         .add(.Codec, "H.264 / AVC")
         .add(.Dimensions, "1920 × 1080 px")
         .add(.AspectRatio, "16:9")
-        .add(.FrameRate, "23.98 fps")
-        .add(.ExactFrameRate, "24000/1001")
+        .add(.AverageFrameRate, "23.976 fps")
+        .add(.FrameRateRatio, "24000/1001")
         .add(.Frames, "2,880")
         .add(.Bitrate, "4,560 kb/s")
     }

@@ -17,6 +17,7 @@ struct Paint
     showBackground: Docx.FormatSwitch
     fillEnabled:    Docx.FormatSwitch
     lineEnabled:    Docx.FormatSwitch
+    pathRule:       String
     limited:        bool
 }
 
@@ -77,6 +78,11 @@ private impl Paint
         if other.lineEnabled != .Inherit
         {
             .lineEnabled = other.lineEnabled
+        }
+
+        if other.pathRule.count
+        {
+            .pathRule = other.pathRule
         }
 
         .mask    |= other.mask
@@ -250,6 +256,11 @@ private impl Paint
                 .fillEnabled = .Off
                 .limited     = true
             }
+        }
+
+        if let value = token.attribute("svg:fill-rule")
+        {
+            .pathRule = value
         }
 
         if let value = token.attribute("fill-color")
@@ -473,8 +484,8 @@ impl Styles
                 }
                 else if not layout.isEmpty() and token.isElement("page-layout-properties")
                 {
-                    let width  = Odf.points(token.attribute("page-width") orelse "")
-                    let height = Odf.points(token.attribute("page-height") orelse "")
+                    let width  = Odf.canvasPoints(token.attribute("page-width") orelse "")
+                    let height = Odf.canvasPoints(token.attribute("page-height") orelse "")
                     if not width.valid or not height.valid or width.value < 1 or height.value < 1
                     {
                         fail Errors.InvalidFormatError{texts().err_Invalid}

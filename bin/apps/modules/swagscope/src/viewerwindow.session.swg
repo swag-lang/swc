@@ -168,6 +168,7 @@ impl ViewerWindow
         // another document is requested instead of letting it scan the old file while the new one
         // is being classified.
         .forgetSearch()
+        .information.forgetDigest()
         .searchBox.setText("", notify: false)
         .refreshSearchReadout()
         .stopSlide()
@@ -426,6 +427,7 @@ impl ViewerWindow
         .pendingViewerChoice     = Swag.U32.Max
         .preserveViewerBarOnOpen = false
         .forgetSearch()
+        .information.forgetDigest()
         let retired = .destroyInstances()
         if not retired or (.choiceLoad.started and not .choiceLoad.isDone())
         {
@@ -740,7 +742,7 @@ impl ViewerWindow
     }
 
     // Replaces a viewer that stopped after creation with the application's standard error surface.
-    mtd replaceFailedViewer(view: *Wnd, reason: string)
+    mtd replaceFailedViewer(view: *Wnd, reason: string, diagnostic: maybe *const Viewer.FailureDiagnostic = null)
     {
         var message = String.from(reason)
         if message.isEmpty()
@@ -750,6 +752,7 @@ impl ViewerWindow
 
         for ref instance, index in .instances where instance.view == view
         {
+            var owned: Viewer.FailureDiagnostic = diagnostic ? deref diagnostic : {}
             if not instance.retireView()
             {
                 return
@@ -760,8 +763,9 @@ impl ViewerWindow
 
             let errorView = ViewerErrorView.create(.documentPanel, message)
             errorView.dockStyle    = .Center
-            instance.view          = errorView
-            instance.failureReason = #move message
+            instance.view              = errorView
+            instance.failureReason     = #move message
+            instance.failureDiagnostic = #move owned
             errorView.offer(me, cast(u32, index))
 
             if index != .activeChoiceIndex
@@ -1205,7 +1209,14 @@ impl ViewerWindow
             return .readingState.viewer
         }
 
-        return .fileViewer(file)
+        let chosen = .fileViewer(file)
+        if not chosen.count and .reloading and .fileWatch.current.hasVersion and
+           .readingState.matchesHexVersion(.fileWatch.current.version)
+        {
+            return "hex"
+        }
+
+        return chosen
     }
 
     // A missing or no-longer-applicable session choice leaves the classified default in charge.

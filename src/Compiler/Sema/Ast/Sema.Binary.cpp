@@ -2,6 +2,7 @@
 #include "Compiler/Sema/Core/Sema.h"
 #include "Compiler/Parser/Ast/AstNodes.h"
 #include "Compiler/Sema/Cast/Cast.h"
+#include "Compiler/Sema/Constant/ConstantHelpers.h"
 #include "Compiler/Sema/Constant/ConstantManager.h"
 #include "Compiler/Sema/Core/SemaNodeView.h"
 #include "Compiler/Sema/Helpers/SemaCheck.Modifier.h"
@@ -359,6 +360,28 @@ namespace
         return Result::Continue;
     }
 
+    void foldWordDivision(Sema& sema, TokenId op, const SemaNodeView& dividend, const SemaNodeView& divisor, bool signedLanes)
+    {
+        const auto bytes = dividend.cst()->getArray();
+        std::array<uint16_t, 16> values{};
+        SWC_ASSERT(bytes.size() <= sizeof(values) && bytes.size() % sizeof(uint16_t) == 0);
+        std::memcpy(values.data(), bytes.data(), bytes.size());
+
+        const int32_t divisorValue = static_cast<int32_t>(divisor.cst()->getIntLike().asI64());
+        SWC_ASSERT(divisorValue != 0);
+        const std::span lanes{values.data(), bytes.size() / sizeof(uint16_t)};
+        for (auto& lane : lanes)
+        {
+            // Widen first so Min / -1 can wrap when written back to the lane.
+            const int32_t value = signedLanes ? static_cast<int16_t>(lane) : lane;
+            lane = static_cast<uint16_t>(op == TokenId::SymPercent ? value % divisorValue : value / divisorValue);
+        }
+
+        const ConstantRef result = ConstantHelpers::materializeStaticPayloadConstant(sema, dividend.typeRef(), std::as_bytes(lanes));
+        SWC_ASSERT(result.isValid());
+        sema.setConstant(sema.curNodeRef(), result);
+    }
+
     Result castAndResultType(Sema& sema, TokenId op, const AstBinaryExpr& node, SemaNodeView& nodeLeftView, SemaNodeView& nodeRightView)
     {
         // Constant folding
@@ -446,6 +469,15 @@ namespace
                     SWC_RESULT(Cast::cast(sema, nodeLeftView, rightAliasType.payloadSimdLaneTypeRef(), CastKind::Implicit));
                     resultTypeRef = nodeRightView.typeRef();
                 }
+            }
+
+            const TypeRef laneRef = leftAliasType.isSimd() ? leftAliasType.payloadSimdLaneTypeRef() : TypeRef::invalid();
+            const bool signedWords = laneRef == sema.typeMgr().typeS16();
+            if ((signedWords || laneRef == sema.typeMgr().typeU16()) &&
+                (op == TokenId::SymSlash || op == TokenId::SymPercent) && nodeLeftView.hasConstant() && nodeRightView.hasConstant())
+            {
+                foldWordDivision(sema, op, nodeLeftView, nodeRightView, signedWords);
+                return Result::Continue;
             }
 
             sema.setType(sema.curNodeRef(), resultTypeRef);

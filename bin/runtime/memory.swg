@@ -225,7 +225,7 @@ func memmove(dst: [*] void, src: [*] const void, size: u64)
     }
 }
 
-#[Swag.Inline]
+#[Swag.Macro]
 private func memcmpDifferenceIndex(difference: u64, width: u32)->u64
 {
     discard width

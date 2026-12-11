@@ -19,6 +19,7 @@ struct Cell
     calendarDate: bool
     general:      bool
     error:        bool
+    accounting:   AccountingSpacing
 }
 
 struct Row

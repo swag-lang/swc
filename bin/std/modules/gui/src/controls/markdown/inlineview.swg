@@ -202,6 +202,7 @@ struct InlineView
     lines:            Array!{InlineLine}
     images:           HtmlImageCache
     textBatches:      Array!{InlineTextBatch}
+    syntax:           Array!{FenceHighlight}
     textBatchScale:   f32
     renderLayer:      Layer
     renderCachePhase: Math.Point
@@ -1179,6 +1180,117 @@ impl InlineView
         return .layoutHeight
     }
 
+    // Collects source-relative syntax colors without changing the layout or selectable text.
+    internal mtd highlightFence(info: string, highlighter: FenceHighlighter)
+    {
+        // Large streamed fences remain readable without doing additional tokenization work
+        // on the UI thread. The limit is measured in the displayed code's UTF-8 bytes.
+        const MaxHighlightBytes = 64 * 1024
+        if .textLength > MaxHighlightBytes
+        {
+            return
+        }
+
+        let separator = Utf8.indexOfAny(info, " \t")
+        let language  = info[until Math.min(separator, info.count)]
+        let body      = .text()
+        let newline   = Utf8.indexOf(body, "\n")
+        if newline == Swag.U64.Max
+        {
+            return
+        }
+
+        let start = newline + 1
+        var end   = start
+        for span in highlighter(language, body.toString()[start to])
+        {
+            if span.start >= span.end or span.end > body.length - start or span.start + start < end
+            {
+                continue
+            }
+
+            end = span.end + start
+            .syntax.add({span.start + start, end, span.color})
+        }
+    }
+
+    // Reuses each atom's layout and its shaped glyphs, splitting submissions on paint color.
+    private mtd prepareCodeBatches(scale: f32)
+    {
+        var scratch: ShapedRun
+        var right: f32
+        var firstSpan: u64
+        var adjustedSpan = Swag.U64.Max
+        var adjustedColor: Color
+        var current = Swag.U32.Max
+        let ground  = .themeColors().edit_Bk
+        for ref atom in .atoms where atom.visible
+        {
+            let font     = .font(atom)
+            let fallback = .color(atom)
+            let top      = .textTop(atom, font)
+            let info     = Painter.computeTextDrawInfo(font, 1, scale)
+            Painter.shapeRunInto(ref scratch, atomText(atom), info.drawFont)
+            while firstSpan < .syntax.count and .syntax[firstSpan].end <= atom.textStart
+            {
+                firstSpan += 1
+            }
+
+            var spanIndex = firstSpan
+            var previousCluster: u64
+            var x = atom.position.x
+            for ref glyph in scratch.glyphs
+            {
+                // Clusters are byte offsets within this atom. If shaping reverses their order,
+                // find the preceding span again instead of carrying color from a later span.
+                if glyph.cluster < previousCluster
+                {
+                    spanIndex = firstSpan
+                }
+
+                previousCluster = glyph.cluster
+                let offset = atom.textStart + glyph.cluster
+                while spanIndex < .syntax.count and .syntax[spanIndex].end <= offset
+                {
+                    spanIndex += 1
+                }
+
+                var color = fallback
+                if spanIndex < .syntax.count and .syntax[spanIndex].start <= offset
+                {
+                    if adjustedSpan != spanIndex
+                    {
+                        adjustedColor = .syntax[spanIndex].color
+                        adjustedColor.ensureContrast(ground, 4.5)
+                        adjustedSpan = spanIndex
+                    }
+
+                    color = adjustedColor
+                }
+
+                if current == Swag.U32.Max or .textBatches[current].font != font or
+                   .textBatches[current].origin.y != top or .textBatches[current].color != color
+                {
+                    var batch: InlineTextBatch
+                    batch.font        = font
+                    batch.shaped.font = info.drawFont
+                    batch.origin      = Math.Point{x, top}
+                    batch.color       = color
+                    current           = cast(u32, .textBatches.count)
+                    .textBatches.add(#move batch)
+                    right = x
+                }
+
+                let step = Painter.advanceTextX(x, glyph.offsetX, glyph.advanceX, info)
+                var placed = deref glyph
+                placed.offsetX = (step.glyphX - right) / info.scale
+                .textBatches[current].shaped.glyphs.add(placed)
+                right = step.rightX
+                x     = right
+            }
+        }
+    }
+
     // Shaping belongs to layout, not scrolling. Batch neighboring words without reshaping their
     // boundaries or changing justified spacing; selection and hit testing still use the atoms.
     //
@@ -1194,6 +1306,12 @@ impl InlineView
 
         .textBatchScale = scale
         .textBatches.clear()
+        if .syntax.count
+        {
+            .prepareCodeBatches(scale)
+            return
+        }
+
         var scratch: ShapedRun
         var right:   f32
         var current = Swag.U32.Max
@@ -1763,6 +1881,16 @@ impl IWnd for InlineView
         .paintSearchHighlight(painter)
 
         .paintSelection(painter)
+
+        if .syntax.count
+        {
+            for ref batch in .textBatches
+            {
+                painter.drawShapedRun(batch.origin.x, batch.origin.y, ref batch.shaped, batch.font, Brush.createSolid(batch.color))
+            }
+
+            return
+        }
 
         for ref atom, index in .atoms where atom.visible
         {

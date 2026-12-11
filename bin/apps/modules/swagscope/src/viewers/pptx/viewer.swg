@@ -262,7 +262,7 @@ private impl Panel
             style.maxContentWidth = 680
             style.bodyFontSize    = 18
         }
-        else if .textMode or page.simplified
+        else if .textMode or not page.usesFittedCanvas()
         {
             source                = "<html><body>"
             source                += page.readingHtml()
@@ -300,7 +300,7 @@ private impl Panel
         let roomWidth  = Math.max(area.width - 2 * inset, 1)
         let roomHeight = Math.max(area.height - top - inset, 1)
         var bounds     = Math.Rectangle{inset, top, roomWidth, roomHeight}
-        if not .notesMode and not .textMode and not .presentation.slides[.slide].simplified
+        if not .notesMode and not .textMode and .presentation.slides[.slide].usesFittedCanvas()
         {
             let scale = Math.min(roomWidth / .presentation.width, roomHeight / .presentation.height)
             bounds.width  = Math.round(.presentation.width * scale)

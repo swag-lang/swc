@@ -1015,7 +1015,7 @@ SWC_TEST_BEGIN(RegAlloc_WideValuesBeforeCallKeepCalleeSavedRegisters)
 {
     constexpr uint32_t K_WIDE_COUNT = 8;
     SymbolFunction     callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
-    for (const auto [callConvKind, preciseClobbers] : {std::pair{CallConvKind::WindowsX64, false}, std::pair{CallConvKind::Swag, false}, std::pair{CallConvKind::Swag, true}})
+    for (const auto& [callConvKind, preciseClobbers] : {std::pair{CallConvKind::WindowsX64, false}, std::pair{CallConvKind::Swag, false}, std::pair{CallConvKind::Swag, true}})
     {
         const CallConv&    conv    = CallConv::get(callConvKind);
         constexpr MicroReg base    = MicroReg::virtualIntReg(9000);
@@ -2210,6 +2210,74 @@ SWC_TEST_BEGIN(RegAlloc_JoinsCarriedVectorWithItsLoopExitValue)
                 return Result::Error;
             const auto* produced = builder.instructions().ptr(producer)->ops(builder.operands());
             if ((produced[0].reg == produced[1].reg) == keepOldValue)
+                return Result::Error;
+        }
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_JoinsCarriedIntegerWithSoleLatchExitValue)
+{
+    constexpr MicroReg carried = MicroReg::virtualIntReg(9200);
+    constexpr MicroReg step    = MicroReg::virtualIntReg(9201);
+    constexpr MicroReg next    = MicroReg::virtualIntReg(9202);
+    constexpr MicroReg count   = MicroReg::virtualIntReg(9203);
+    enum class Scenario
+    {
+        SingleExit,
+        OldValue,
+        Call,
+        OtherExit,
+    };
+    for (const CallConvKind kind : testedCallConvs())
+    {
+        const CallConv& conv = CallConv::get(kind);
+        for (const Scenario scenario : {Scenario::SingleExit, Scenario::OldValue, Scenario::Call, Scenario::OtherExit})
+        {
+            SymbolFunction callee(nullptr, TokenRef::invalid(), IdentifierRef::invalid(), SymbolFlagsE::Zero);
+            MicroBuilder   builder(ctx);
+            builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+            builder.emitLoadRegMem(carried, conv.stackPointer, 8, MicroOpBits::B64);
+            builder.emitLoadRegMem(step, conv.stackPointer, 16, MicroOpBits::B64);
+            builder.emitLoadRegImm(count, ApInt(10, 64), MicroOpBits::B64);
+            const MicroLabelRef header    = builder.createLabel();
+            const MicroLabelRef earlyExit = builder.createLabel();
+            builder.placeLabel(header);
+            builder.emitLoadAddressAmcRegMem(next, MicroOpBits::B64, carried, step, 1, 0, MicroOpBits::B64);
+            if (scenario == Scenario::OldValue)
+                builder.emitLoadMemReg(conv.stackPointer, 24, carried, MicroOpBits::B64);
+            if (scenario == Scenario::Call)
+                builder.emitCallLocal(&callee, kind);
+            if (scenario == Scenario::OtherExit)
+            {
+                builder.emitCmpRegImm(count, ApInt(5, 64), MicroOpBits::B64);
+                builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B64, earlyExit);
+            }
+            builder.emitLoadRegReg(carried, next, MicroOpBits::B64);
+            const MicroInstrRef latchCopy = builder.instructions().lastInstructionRef();
+            builder.emitOpBinaryRegImm(count, ApInt(1, 64), MicroOp::Subtract, MicroOpBits::B64);
+            builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+            builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B64, header);
+            builder.emitLoadMemReg(conv.stackPointer, 32, next, MicroOpBits::B64);
+            builder.emitRet();
+            if (scenario == Scenario::OtherExit)
+            {
+                builder.placeLabel(earlyExit);
+                builder.emitLoadMemReg(conv.stackPointer, 40, next, MicroOpBits::B64);
+                builder.emitRet();
+            }
+
+            MicroRegisterAllocationPass regAllocPass;
+            MicroPassManager            passes;
+            passes.addStartPass(regAllocPass);
+            MicroPassContext passCtx;
+            passCtx.callConvKind = kind;
+            SWC_RESULT(builder.runPasses(passes, nullptr, passCtx));
+            SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+            SWC_RESULT(verifyCallConvConformity(builder, conv));
+            const bool joined = !builder.instructions().ptr(latchCopy);
+            if (!passCtx.intervalAllocated || joined != (scenario == Scenario::SingleExit))
                 return Result::Error;
         }
     }

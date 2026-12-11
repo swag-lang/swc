@@ -29,18 +29,20 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
 
 ### app.scope.font.004 — Inspect original SFNT names and table records
 
-- Evidence: the information sheet gives family, style, units per em, the version, designer
-  and copyright notice the face declares, its OS/2 weight class with the name of the nearest
-  hundred, and its `fsType` embedding permissions named as the specification names them
-  (`TrueType.FaceMetadata.embedding`). Full/PostScript/unique names, vendor, licence, description,
-  dates, PANOSE, width/classification, localized name records and supported tables are absent.
-  [FontTools TTX](https://github.com/fonttools/fonttools/blob/main/Doc/source/ttx.rst) lists the
-  table directory and dumps individual tables, including unsupported tables as hexadecimal data.
-- Next: expose original localized name records and normalized technical/legal properties through a
-  read-only information panel.
+- Evidence: the information sheet shows the selected face's family, style, units per em,
+  version, designer, copyright and OS/2 weight and embedding permissions. It also shows the
+  best readable full and PostScript names, unique identifier, manufacturer, vendor ID,
+  description, license text and license URL when the font declares them (`TrueType.FaceIdentity`).
+  ABeeZee Regular's visible identity agrees with the same font's TTX dump. The sheet still lacks
+  individual localized records, source dates, PANOSE, width/classification and a table inventory.
+  The existing two-column readings can still elide longer values, as in ABeeZee's copyright row.
+  [ABeeZee Regular](https://github.com/google/fonts/blob/main/ofl/abeezee/ABeeZee-Regular.ttf) ·
+  [FontTools TTX](https://github.com/fonttools/fonttools/blob/main/Doc/source/ttx.rst).
+- Next: expose each localized name record and the remaining technical properties, then show the
+  table directory and link to source records, including tables the font engine does not decode.
 - Done when: all name records retain platform/language IDs, permissions are explained without
-  legal inference, table inventory has offset/size/checksum status, values can be copied, and damaged
-  metadata produces findings instead of aborting the specimen.
+  legal inference, table inventory has offset/size/checksum status, full values can be read and
+  copied, and damaged metadata produces findings while leaving the specimen usable.
 - Related: app.scope.viewers.006
 
 ### app.scope.font.005 — A glyph cell has no detail inspector
@@ -89,17 +91,16 @@ hinting and color-glyph engines are tracked in [std.truetype.md](std.truetype.md
   instances can be compared.
 - Related: std.truetype.015
 
-### app.scope.font.009 — Color, bitmap, SVG, and vertical glyph capabilities have no viewer modes
+### app.scope.font.009 — Color glyph inspection and vertical specimen controls
 
-- Evidence: palette-indexed COLR layers and vertical metrics are available through the engine;
-  bitmap strikes, SVG and wider COLR coverage remain separate engine work. The viewer cannot identify which glyphs
-  use COLR/CPAL, bitmap strikes, SVG, or vertical metrics, select palettes or
-  strikes, or compare fallback outline rendering.
-- Next: expose the engine's existing color-layer and palette selection in the glyph detail view,
-  then add vertical specimen mode and the remaining glyph sources as the engine gains them.
+- Evidence: the specimen and character map paint COLR version-0 layers with the first CPAL
+  palette. The glyph detail lacks source identification, palette and strike selection, and a
+  fallback outline comparison. The engine already reads vertical metrics.
+- Next: expose color layers and palette selection in the glyph detail. Add a vertical specimen
+  mode and expose the remaining glyph sources as the engine gains them.
 - Done when: available source layers/strikes/palettes are listed, vertical specimen and metrics
   are correct, fallback is labelled, and the glyph inspector links to underlying tables.
-- Related: std.truetype.016, std.truetype.017, std.truetype.018, std.truetype.019
+- Related: std.truetype.017, std.truetype.018, std.truetype.019, std.truetype.024
 
 ### app.scope.font.010 — Make specimen presets and size controls configurable
 

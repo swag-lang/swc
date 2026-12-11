@@ -66,7 +66,7 @@ ui_MyVideos            Mes vidéos
 ui_CommonVideos        Vidéos
 dlg_TitleOptions       Options
 dlg_TitleDetails       Détails
-dlg_TitleLoadImage     Charger une image
+dlg_TitleLoadMedia     Ouvrir un média
 dlg_TitleSaveAsImage   Enregistrer comme image
 dlg_TitleSaveAsVideo   Enregistrer comme vidéo
 dlg_TitleChooseLibrary Choisir le dossier de la bibliothèque
@@ -85,7 +85,7 @@ dlg_BtnExport          Exporter
 dlg_BtnMove            Déplacer
 msg_RemoveAssociation  L'association avec l'image sera supprimée.
 msg_DeleteCaptures     Les captures sélectionnées vont dans la corbeille, d'où elles peuvent être restaurées.
-msg_OverwriteLinked    L'image d'origine sera écrasée.
+msg_OverwriteLinked    Le fichier d'origine sera écrasé.
 ui_DoNotAskAgain       Ne plus demander
 ui_CaptureName         Nom de la capture
 msg_EraseTrash         Toutes les captures de la corbeille seront définitivement effacées.
@@ -169,6 +169,8 @@ act_PlayAnimation      Lire
 act_PauseAnimation     Pause
 act_PreviousFrame      Image précédente
 act_NextFrame          Image suivante
+act_SeekBackward       Reculer de 10 secondes
+act_SeekForward        Avancer de 10 secondes
 act_ShowFromHere       Afficher à partir d'ici
 act_ShowUntilHere      Afficher jusqu'ici
 act_ShowAlways         Afficher tout le temps
@@ -290,7 +292,7 @@ act_NoImageInClipboard Aucune image dans le presse-papiers
 act_NothingToPaste     Rien à coller
 act_NewImage           Nouvelle image
 act_OldestFirst        Plus anciennes d'abord
-act_OpenImage          Ouvrir une image…
+act_OpenImage          Ouvrir une image ou une vidéo…
 act_Options            Options…
 act_PasteInsideImage   Coller à l'intérieur de l'image
 act_Paste              Coller
@@ -337,6 +339,7 @@ act_Ungroup            Dégrouper
 act_UnlinkImage        Délier l'image
 act_UpToDateLinked     Image liée à jour
 act_UpdateLinkedImage  Mettre à jour l'image liée
+act_UpdateLinkedVideo  Mettre à jour la vidéo liée
 act_ZoomIn             Zoom avant
 act_ZoomOut            Zoom arrière
 act_AlignLeft          Gauche
@@ -346,6 +349,7 @@ act_AlignTop           Haut
 act_AlignMiddle        Milieu
 act_AlignBottom        Bas
 tip_PlayAnimation      Lire
+tip_PrivateMedia       Média privé provenant de Swag Vault
 tip_PauseAnimation     Pause
 tip_TimelineContext    Clic droit pour les actions de la timeline
 tip_PauseRecording     Pause

@@ -15,18 +15,6 @@ SWC_BEGIN_NAMESPACE();
 
 namespace
 {
-    bool moduleApiFileMatches(std::vector<char>& existingContent, const fs::path& path, const std::string_view content)
-    {
-        std::error_code ec;
-        const uintmax_t existingSize = fs::file_size(path, ec);
-        if (ec || existingSize != content.size())
-            return false;
-
-        FileSystem::IoErrorInfo readError;
-        return FileSystem::readBinaryFile(path, existingContent, readError) == Result::Continue &&
-               std::ranges::equal(existingContent, content);
-    }
-
     Result writeModuleApiContents(TaskContext& ctx, const fs::path& path, const std::string_view content)
     {
         FileSystem::IoErrorInfo ioError;
@@ -215,7 +203,7 @@ namespace ModuleApiExport
     Result writeModuleApiFile(TaskContext& ctx, const fs::path& dstPath, std::string_view content)
     {
         std::vector<char> existingContent;
-        if (moduleApiFileMatches(existingContent, dstPath, content))
+        if (ModuleApi::sourceMatches(existingContent, dstPath, content))
             return Result::Continue;
 
         return writeModuleApiContents(ctx, dstPath, content);
@@ -224,6 +212,18 @@ namespace ModuleApiExport
 
 namespace ModuleApi
 {
+    bool sourceMatches(std::vector<char>& existingContent, const fs::path& path, const std::string_view content)
+    {
+        std::error_code ec;
+        const uintmax_t existingSize = fs::file_size(path, ec);
+        if (ec || existingSize != content.size())
+            return false;
+
+        FileSystem::IoErrorInfo readError;
+        return FileSystem::readBinaryFile(path, existingContent, readError) == Result::Continue &&
+               std::ranges::equal(existingContent, content);
+    }
+
     bool isPublishedFile(const fs::path& path)
     {
         // Per-worker .swgsrc dumps are diagnostic artifacts, flushed independently after
@@ -264,7 +264,7 @@ namespace ModuleApi
             const fs::path         path     = (destinationDirectory / file.path.lexically_relative(sourceDirectory)).lexically_normal();
 
             // Restored timestamps do not establish that a mirror holds the captured bytes.
-            if (moduleApiFileMatches(existingContent, path, captured))
+            if (sourceMatches(existingContent, path, captured))
             {
                 const auto writeTime = fs::last_write_time(path, ec);
                 if (!ec && writeTime == file.writeTime)

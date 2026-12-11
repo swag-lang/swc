@@ -20,7 +20,7 @@ func checkStreamedSelection(host: *HeadlessHost, editor: *RichEditCtrl, start, e
 {
     Swag.require(start > 0 and end > start and end - start <= Viewer.ResidentWindowSize)
     Swag.require(editor.selectionCommandLabel(.SelectAllFile) == "Select Loaded Text")
-    let span = Format.toString("Bytes 0x%{X}–0x%{X}", start, end - 1)
+    let span = Format.toString("Bytes 0x%{X} – 0x%{X}", start, end - 1)
 
     let line = editor.cursorLogicalLineIndex() - 1
     let anchor = editor.cursorFromLogicalPosition(line, 0)

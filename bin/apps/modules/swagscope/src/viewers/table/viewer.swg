@@ -1404,6 +1404,7 @@ impl Panel
         if entries.results.prefix != .Line
         {
             let empty = not .document.rows.count
+            entries.add(texts().ui_ColumnFrequencies, .Information, func|view = me|() { view.showFrequencySheet() }, disabled: empty, bindId: "scope.table.columnFrequencies")
             entries.add(texts().ui_CopyRows, .Copy, func|view = me|() { Clipboard.setString(view.selectionText()) }, disabled: empty, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.table.copyRows")
             entries.add(texts().ui_CopyRowsNames, .Copy, func|view = me|() { Clipboard.setString(view.selectionText(withNames: true)) }, disabled: empty, bindId: "scope.table.copyRowsNames")
 

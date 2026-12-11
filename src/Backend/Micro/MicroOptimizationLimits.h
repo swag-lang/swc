@@ -301,6 +301,9 @@ namespace MicroOptimizationLimits
         // [analysis-budget] Bound the search for a consumer that can reuse its input register in place.
         inline constexpr uint32_t K_MAX_INPLACE_WINDOW = 32;
 
+        // [analysis-budget] Bound SSA inputs explored to find the late arm of a bitwise select.
+        inline constexpr uint32_t K_MAX_BITWISE_SELECT_PREDECESSORS = 24;
+
         // [analysis-budget] Bound recursive bit-origin tracing used to recognize byte swaps.
         inline constexpr uint32_t K_MAX_BSWAP_DEPTH = 10;
 
@@ -447,6 +450,12 @@ namespace MicroOptimizationLimits
 
         // [analysis-budget] Bound the preheader search for an existing invariant memory read.
         inline constexpr uint32_t K_MAX_ENTRY_READ_LOOKBACK = 16;
+
+        // [analysis-budget] Bound backward register/frame equality proofs for a latch reload.
+        inline constexpr uint32_t K_MAX_LATCH_RELOAD_VISITS = 256;
+
+        // [analysis-budget] Bound the shared-test proof and return path of a sunk spill reload.
+        inline constexpr uint32_t K_MAX_RETURN_RELOAD_WINDOW = 32;
 
         // [analysis-budget] Bound raw-bit copy tracing for an invariant spill source.
         inline constexpr uint32_t K_MAX_SPILL_SOURCE_LOOKBACK = 16;

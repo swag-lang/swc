@@ -3,7 +3,7 @@
 
 using Core
 
-// One control word or escaped symbol, borrowing its spelling from the document bytes.
+// One control word or escaped symbol from the document bytes.
 struct Control
 {
     word:      string = ""
@@ -24,9 +24,17 @@ impl Control
             fail Errors.InvalidFormatError{texts().err_Invalid}
         }
 
-        if not Latin1.isLetter(source[at])
+        let symbol = source[at]
+        if symbol == '\r' or symbol == '\n'
         {
-            result.symbol = source[at]
+            // A backslashed physical line ending is equivalent to \par.
+            let crlf = symbol == '\r' and at + 1 < source.count and source[at + 1] == '\n'
+            return {word: "par", end: at + (crlf ? 2 : 1)}
+        }
+
+        if not Latin1.isLetter(symbol)
+        {
+            result.symbol = symbol
             result.end    = at + 1
             return result
         }

@@ -16,6 +16,7 @@ struct ArchiveExtraction
     target:          String
     written:         u64
     kept:            u64     // Files already in the target folder, left as they were.
+    linksSkipped:    u64
     error:           String
 }
 
@@ -65,12 +66,13 @@ impl ArchiveExtraction
         var file   = String.from(archiveFile)
         var folder = String.from(strip)
         var into   = String.from(target)
-        .archiveFile = #move file
-        .members     = #move members
-        .strip       = #move folder
-        .target      = #move into
-        .written     = 0
-        .kept        = 0
+        .archiveFile  = #move file
+        .members      = #move members
+        .strip        = #move folder
+        .target       = #move into
+        .written      = 0
+        .kept         = 0
+        .linksSkipped = 0
         .error.clear()
 
         let operation = me
@@ -81,6 +83,12 @@ impl ArchiveExtraction
                 try Directory.create(operation.target, recurse: true)
                 for ref member in operation.members
                 {
+                    if member.isSymbolicLink
+                    {
+                        operation.linksSkipped += 1
+                        continue
+                    }
+
                     let path = destination(operation.target, operation.strip, member.path)
                     if path.isEmpty()
                     {

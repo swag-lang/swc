@@ -44,6 +44,7 @@ class CompilerMessageTypeInfoJob;
 class NativeBackendBuilder;
 class MicroGuardReport;
 class MicroOptimizerStats;
+class OptimizerRemarks;
 struct ModuleSetupInputApplier;
 struct CommandLine;
 struct WorkspaceModuleLink;
@@ -135,6 +136,7 @@ public:
     JobClientId        jobClientId() const { return jobClientId_; }
 
     MicroOptimizerStats* optimizerStats() const { return optimizerStats_.get(); }
+    OptimizerRemarks*    optimizerRemarks() const { return optimizerRemarks_.get(); }
     MicroGuardReport*    guardReport() const { return guardReport_.get(); }
 
     template<typename T, typename... ARGS>
@@ -717,6 +719,7 @@ private:
     std::vector<PerThreadData>                                                                                   perThreadData_;
     std::unique_ptr<MicroOptimizerStats>                                                                         optimizerStats_;
     std::unique_ptr<MicroGuardReport>                                                                            guardReport_;
+    std::unique_ptr<OptimizerRemarks>                                                                            optimizerRemarks_;
     std::atomic<uint32_t>                                                                                        atomicId_ = 0;
     std::atomic<AstCompilerFunc*>                                                                                mainFunc_{nullptr};
     std::vector<Utf8>                                                                                            foreignLibs_;

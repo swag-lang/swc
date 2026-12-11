@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core
+using Core, Gui, Viewers
 
 #test
 {
@@ -15,4 +15,62 @@ using Core
     Swag.require(Viewer.failureText(Errors.OverflowError{"More than 200 pages"}) ==
                  failureShape(strings.ui_FailureLimit, "More than 200 pages"))
     Swag.require(Viewer.failureText(null).isEmpty())
+}
+
+#test
+{
+    let unsupported = Viewer.FailureDiagnostic.fromError(Errors.UnsupportedFormatError{"Unsupported feature"})
+    let damaged     = Viewer.FailureDiagnostic.fromError(Errors.ParseIncompleteError{})
+    let missing     = Viewer.FailureDiagnostic.fromError(Errors.FileNotFoundError{})
+    let limit       = Viewer.FailureDiagnostic.fromError(Errors.OverflowError{})
+    let unreadable  = Viewer.FailureDiagnostic.fromError(Errors.BadParameterError{})
+    Swag.require(unsupported.kind == .Unsupported and unsupported.detail == "Unsupported feature")
+    Swag.require(damaged.kind == .InvalidContent and damaged.detail.isEmpty())
+    Swag.require(missing.kind == .Missing and limit.kind == .Limit and unreadable.kind == .Unreadable)
+}
+
+// The PDF worker's diagnostic survives both hosts and the main window still offers the byte viewer.
+#test
+{
+    let fileName = Testing.tempFilePath("scope-incomplete-document-", ".pdf")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllBytes(fileName, "%PDF-1.6\n")
+
+    var host: Testing.HeadlessHost
+    host.setup(900, 600)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openFile(fileName, remember: false)
+    completeQueuedViewerFile(ref host, window)
+    let pdfChoice = window.activeChoiceIndex
+    Swag.require(window.choices[pdfChoice].key == "pdf")
+    let failed = ref window.instances[pdfChoice]
+    Swag.require(failed.failureDiagnostic.kind == .InvalidContent)
+    Swag.require(failed.failureDiagnostic.detail == "PDF catalog is missing")
+    let error = assume cast(*ViewerErrorView, window.currentView)
+    Swag.require(error.reasonLabel.text() == failed.failureDiagnostic.text())
+
+    var byteChoice = Swag.U32.Max
+    for index in error.alternativeChoices where window.choices[index].key == "hex"
+    {
+        byteChoice = index
+        break
+    }
+
+    Swag.require(byteChoice != Swag.U32.Max and error.actions.isLocallyVisible())
+    window.selectViewer(byteChoice)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.activeChoiceIndex == byteChoice and not (window.currentView is ViewerErrorView))
+    Swag.require(window.instances[pdfChoice].failureDiagnostic.detail == "PDF catalog is missing")
+
+    let embedded = EmbeddedViewer.create(window.documentPanel, window)
+    let document: Viewer.Embedded = embedded
+    expect document.open(fileName, "Incomplete report")
+    let panel = assume cast(*PdfDocument.Panel, embedded.currentView)
+    panel.load.task.wait()
+    host.pump()
+    Swag.require(embedded.currentView is ViewerErrorView)
+    let nested = ref embedded.instances[embedded.activeIndex]
+    Swag.require(nested.failureDiagnostic.kind == .InvalidContent)
+    Swag.require(nested.failureDiagnostic.detail == "PDF catalog is missing")
 }

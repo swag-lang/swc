@@ -52,10 +52,12 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
-- Evidence: legacy continuation-cell `hMerge` falls back to readable text. On slide 2 of the
-  published object-oriented programming lecture, Scope retains the blue table header but
-  replaces the authored light-blue body bands with neutral gray. Impress retains the theme
-  bands. [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
+- Evidence: legacy continuation-cell `hMerge` falls back to readable text. Scope applies
+  solid whole-table, first-row, first-column and alternating horizontal fills. Slide 2 of
+  the published object-oriented programming lecture shows both tinted blue bands in
+  Scope and Impress, starting on the first body row. Vertical bands, last-row and
+  last-column roles, and authored borders remain open.
+  [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
 - Next: add a fixture that distinguishes `hMerge` from covered span forms. Recover valid legacy
   merges and compare additional authored table-style families with Impress.
 - Done when: supported merges and table effects retain authored structure and unsupported
@@ -91,14 +93,15 @@ Reading and inspecting static PowerPoint presentations. This viewer target is ba
   the intended slide/region, and searching in a large deck preserves cancellation and lazy loads.
 - Related: app.scope.pptx.005, app.scope.odp.002, app.scope.viewers.016
 
-### app.scope.pptx.013 — Keep the fitted slide when inherited background art is incomplete
+### app.scope.pptx.013 — Render inherited background fills and master ornaments
 
-- Evidence: the published OOP lecture uses a master `bgRef` that selects a theme background
-  gradient and custom-path master ornaments. Impress displays these with the positioned title
-  on slide 1. Scope switches to a plain scrolling projection and loses both the inherited
-  background and the title placement. [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
-- Next: resolve the master background reference through the theme fill list. Keep the supported
-  title and body frames in the fitted canvas when a master decoration needs an omission marker.
+- Evidence: the published OOP lecture's master `bgRef` 1003 selects a stretched theme bitmap
+  with a duotone effect. The master and title layout also use grouped custom-path ornaments.
+  Scope fits the title and subtitle to slide 1 and reports the simplified layout. Impress renders
+  the textured background and ornaments alongside them.
+  [Published lecture](https://github.com/IbrarBabar/Object-Oriented-Programming/blob/79c0155a49921fc8281863dec1315f091440f4a4/Lecture%2001.pptx).
+- Next: resolve the master background through the theme fill list and its own relationships.
+  Apply the authored color effects and add local details for omitted ornaments.
 - Done when: the lecture's first two slides preserve their content positions and supported
   background styles, and an unavailable ornament stays local to the slide.
 - Related: app.scope.pptx.002, app.scope.pptx.008

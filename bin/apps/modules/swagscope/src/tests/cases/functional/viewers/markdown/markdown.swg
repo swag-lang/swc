@@ -309,3 +309,33 @@ internal func markdownWhiteyFixturePath()->String => scopeTestDataPath("whitey.m
         view.destroy()
     }
 }
+
+// Fences use the existing tokenizer. The longer keyword and attribute strings pin off-ASCII
+// byte offsets and a multiline token without requiring a second set of language rules.
+#test
+{
+    let palette = Code.genericSyntaxColors()
+    const Samples: [6] {language, source, token: string, style: Code.GenericLexer.Style} = [
+        {"js", "import MarkdownIt from 'markdown-it'", "import", .Keyword},
+        {"JavaScript", "const décor = 'été';", "'été'", .String},
+        {"css", ".wrapper {\n  display: grid;\n}", "display", .Type},
+        {"html", "<div class=\"wrapper\">One</div>", "\"wrapper\"", .String},
+        {"html", "<div class=\"wrapper\">One</div>", "<div class=", .Keyword},
+        {"js", "/* α\ncontinued */ const value = 12", "continued */", .Comment}]
+
+    for sample in Samples
+    {
+        let spans = MarkdownText.highlightFence(sample.language, sample.source)
+        let begin = Utf8.indexOf(sample.source, sample.token)
+        var covered: bool
+        for span in spans where span.start <= begin and span.end >= begin + sample.token.count
+        {
+            Swag.require(span.color == palette[cast(u64, sample.style)])
+            covered = true
+        }
+
+        Swag.require(covered, sample.source)
+    }
+
+    Swag.require(MarkdownText.highlightFence("unknown", "const name = 'plain'").isEmpty())
+}

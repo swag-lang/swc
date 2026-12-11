@@ -985,6 +985,8 @@ impl Grid
         }
 
         .scratch.compute()
+        let under = look.font.doubleUnderline ? UnderlineStyle.DoubleUnderline :
+                    look.font.underline ? UnderlineStyle.Underline : look.font.strike ? UnderlineStyle.Strikeout : UnderlineStyle.None
         var format: RichStringFormat
         if rich
         {
@@ -994,8 +996,7 @@ impl Grid
         {
             for ref chunk in .scratch.chunks
             {
-                chunk.under = look.font.doubleUnderline ? .DoubleUnderline :
-                              look.font.underline ? .Underline : look.font.strike ? .Strikeout : .None
+                chunk.under = under
             }
 
             format.font.regular = font
@@ -1045,6 +1046,18 @@ impl Grid
 
         var content = Math.Rectangle{rect.x + 3 + (format.horzAlignment == .Right ? 0 : indent), rect.y,
                                      width, rect.height}
+        let accounting = hasFormat ? ref formatted.accounting : ref cell.accounting
+        if singleLineNumber and
+           measuredWidth <= width and
+           not rich and
+           format.horzAlignment == .Right and
+           accounting.split and
+           accounting.split < text.count and
+           .drawAccounting(painter, content, text, accounting, format, under)
+        {
+            return
+        }
+
         if row and
            not visual.fill and
            not reserved and
@@ -1075,6 +1088,36 @@ impl Grid
         }
 
         painter.drawRichString(content, ref .scratch, format, forceCompute: true)
+    }
+
+    private mtd drawAccounting(painter: *Painter, bounds: Math.Rectangle, text: string, spacing: *const AccountingSpacing, format: RichStringFormat, under: UnderlineStyle)->bool
+    {
+        let prefix = text[until spacing.split]
+        let amount = text[spacing.split to]
+        let font   = unwrap format.font.regular
+        let scale  = .deviceScale()
+        let left   = Painter.measureStringSnapped(prefix, font, deviceScale: scale)
+        let right  = Painter.measureStringSnapped(amount, font, deviceScale: scale)
+        let room   = bounds.width - left - right
+        if room < 0
+        {
+            return false
+        }
+
+        let leading  = spacing.leading ? Painter.measureStringSnapped(Swag.makeString(ref spacing.leading, 1), font, deviceScale: scale) : 0
+        let trailing = spacing.trailing ? Painter.measureStringSnapped(Swag.makeString(ref spacing.trailing, 1), font, deviceScale: scale) : 0
+        let gap      = Painter.measureStringSnapped(" ", font, deviceScale: scale)
+
+        // Squeeze empty reserves before letting a tight cell lose the separation or its value.
+        let reserve = leading + trailing
+        let fit     = reserve > 0 ? Math.min(Math.max(room - gap, 0) / reserve, 1) : 0
+        let y       = format.vertAlignment == .Top ? bounds.y :
+                      format.vertAlignment == .Bottom ? bounds.bottom() - font.height : bounds.vertCenter() - font.height * 0.5
+        painter.pushClippingRect(bounds)
+        painter.drawString(bounds.x + leading * fit, y, prefix, font, format.palette[0], under)
+        painter.drawString(bounds.right() - trailing * fit - right, y, amount, font, format.palette[0], under)
+        painter.popClippingRect()
+        return true
     }
 
     private func rotatedCellBounds(rect: Math.Rectangle, degrees: s16)->Math.Rectangle

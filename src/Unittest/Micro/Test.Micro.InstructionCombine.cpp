@@ -1935,6 +1935,67 @@ SWC_TEST_BEGIN(InstCombine_DwordCopyReadByQwordConversion_Kept)
 }
 SWC_TEST_END()
 
+// A loop need not keep a register live for a mask the next sweep can eliminate.
+SWC_TEST_BEGIN(InstCombine_LoopDwordMaskForwardsWithDeadFlags)
+{
+    constexpr MicroReg base    = MicroReg::virtualIntReg(1);
+    constexpr MicroReg value   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg mask    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg counter = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flag    = MicroReg::virtualIntReg(5);
+    for (const bool flagsLive : {false, true})
+    {
+        MicroBuilder builder(ctx);
+        const auto   loop = builder.createLabel();
+        builder.emitLoadRegImm(mask, ApInt(uint64_t{UINT32_MAX}, 64), MicroOpBits::B64);
+        builder.emitLoadRegImm(counter, ApInt(uint64_t{0}, 64), MicroOpBits::B64);
+        builder.placeLabel(loop);
+        builder.emitLoadRegMem(value, base, 0, MicroOpBits::B64);
+        builder.emitOpBinaryRegReg(value, mask, MicroOp::And, MicroOpBits::B64);
+        const MicroInstrRef maskRef = builder.instructions().lastInstructionRef();
+        if (flagsLive)
+        {
+            builder.emitSetCondReg(flag, MicroCond::Equal);
+            builder.emitLoadMemReg(base, 8, flag, MicroOpBits::B8);
+        }
+        builder.emitLoadMemReg(base, 16, value, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(counter, ApInt(uint64_t{1}, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegImm(counter, ApInt(uint64_t{4}, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, loop);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        const MicroInstr* result = builder.instructions().ptr(maskRef);
+        if (!result)
+            return Result::Error;
+        if (flagsLive)
+        {
+            if (result->op != MicroInstrOpcode::OpBinaryRegReg)
+                return Result::Error;
+            continue;
+        }
+        if (result->op != MicroInstrOpcode::OpBinaryRegImm)
+            return Result::Error;
+        X64Encoder encoder(ctx);
+        MicroConformanceIssue issue;
+        if (!encoder.queryConformanceIssue(issue, *result, result->ops(builder.operands())) ||
+            issue.kind != MicroConformanceIssueKind::RewriteRegImmToRegReg)
+            return Result::Error;
+
+        SWC_RESULT(runInstCombinePass(builder));
+
+        result = builder.instructions().ptr(maskRef);
+        if (!result || result->op != MicroInstrOpcode::LoadZeroExtRegReg)
+            return Result::Error;
+        const MicroInstrOperand* ops = result->ops(builder.operands());
+        if (!ops || ops[0].reg != value || ops[1].reg != value || ops[2].opBits != MicroOpBits::B64 || ops[3].opBits != MicroOpBits::B32)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // The `(u64(a) + u64(b)) & 0xFFFFFFFF` idiom: both widenings become copies and
 // the masked 64-bit addition narrows to the 32-bit one it computes.
 SWC_TEST_BEGIN(InstCombine_MaskedAddOfZeroExtendedWords_NarrowsToDword)
@@ -2906,6 +2967,52 @@ SWC_TEST_BEGIN(InstCombine_SharedAndInputs_PreservesValuesAndFlags)
                 if (andCount != (test == Case::Fold ? 1u : 2u))
                     return Result::Error;
             }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+// A late data arm benefits from the independent ANDs. A late mask still
+// benefits from computing the XOR of the two arms before applying the mask.
+SWC_TEST_BEGIN(InstCombine_BitwiseSelectKeepsLateDataArmParallel)
+{
+    constexpr MicroReg a       = MicroReg::virtualIntReg(1);
+    constexpr MicroReg b       = MicroReg::virtualIntReg(2);
+    constexpr MicroReg mask    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg late    = MicroReg::virtualIntReg(4);
+    constexpr MicroReg inverse = MicroReg::virtualIntReg(5);
+    constexpr MicroReg left    = MicroReg::virtualIntReg(6);
+    constexpr MicroReg right   = MicroReg::virtualIntReg(7);
+    const CallConv&    conv    = CallConv::get(CallConvKind::Swag);
+    for (const MicroOpBits bits : {MicroOpBits::B32, MicroOpBits::B64})
+    {
+        for (const bool lateMask : {false, true})
+        {
+            MicroBuilder builder(ctx);
+            builder.emitLoadRegReg(a, conv.intArgRegs[0], bits);
+            builder.emitLoadRegReg(b, conv.intArgRegs[1], bits);
+            builder.emitLoadRegReg(mask, conv.intArgRegs[2], bits);
+            builder.emitLoadRegReg(late, lateMask ? a : b, bits);
+            builder.emitOpBinaryRegReg(late, lateMask ? b : mask, MicroOp::Add, bits);
+
+            const MicroReg chosenMask = lateMask ? late : mask;
+            builder.emitLoadRegReg(left, lateMask ? a : late, bits);
+            builder.emitOpBinaryRegReg(left, chosenMask, MicroOp::And, bits);
+            builder.emitLoadRegReg(inverse, chosenMask, bits);
+            builder.emitOpUnaryReg(inverse, MicroOp::BitwiseNot, bits);
+            builder.emitLoadRegReg(right, b, bits);
+            builder.emitOpBinaryRegReg(right, inverse, MicroOp::And, bits);
+            builder.emitOpBinaryRegReg(left, right, MicroOp::Or, bits);
+            const MicroInstrRef select = builder.instructions().lastInstructionRef();
+            builder.emitLoadRegReg(conv.intReturn, left, bits);
+            builder.emitRet();
+
+            SWC_RESULT(runInstCombinePass(builder));
+            const MicroInstr* result = builder.instructions().ptr(select);
+            if (!result || result->op != MicroInstrOpcode::OpBinaryRegReg ||
+                result->ops(builder.operands())[3].microOp != (lateMask ? MicroOp::Xor : MicroOp::Or))
+                return Result::Error;
+        }
+    }
     return Result::Continue;
 }
 SWC_TEST_END()
@@ -5211,6 +5318,81 @@ SWC_TEST_BEGIN(InstCombine_WideScaleIndexedLoad_NotFoldedIntoOp)
 }
 SWC_TEST_END()
 
+// The two LEAs in a vector loop's window check share the frame base and cancel it.
+SWC_TEST_BEGIN(InstCombine_SharedBaseAddressDifference)
+{
+    constexpr MicroReg root   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg first  = MicroReg::virtualIntReg(2);
+    constexpr MicroReg second = MicroReg::virtualIntReg(3);
+    constexpr MicroReg result = MicroReg::virtualIntReg(4);
+    constexpr MicroReg flags  = MicroReg::virtualIntReg(5);
+    constexpr MicroReg arg0   = MicroReg::intReg(2);
+    constexpr MicroReg arg1   = MicroReg::intReg(3);
+    enum class Input : uint8_t
+    {
+        SharedBase,
+        RedefinedBase,
+        LiveFlags,
+        Indexed,
+        MixedWidths,
+    };
+    struct Case
+    {
+        MicroOpBits bits;
+        uint64_t    firstOffset;
+        uint64_t    secondOffset;
+        Input       input = Input::SharedBase;
+    };
+    constexpr Case cases[] = {{MicroOpBits::B64, 16, 528},
+                              {MicroOpBits::B32, 0ull - 32, 16},
+                              {MicroOpBits::B64, 16, 0ull - 32},
+                              {MicroOpBits::B64, 16, 528, Input::RedefinedBase},
+                              {MicroOpBits::B64, 16, 528, Input::LiveFlags},
+                              {MicroOpBits::B64, 16, 528, Input::Indexed},
+                              {MicroOpBits::B64, 16, 528, Input::MixedWidths}};
+    for (const Case& test : cases)
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(root, arg0, MicroOpBits::B64);
+        builder.emitLoadAddressRegMem(first, root, test.firstOffset, test.bits);
+        if (test.input == Input::RedefinedBase)
+            builder.emitLoadRegReg(root, arg1, MicroOpBits::B64);
+        if (test.input == Input::Indexed)
+            builder.emitLoadAddressAmcRegMem(second, test.bits, root, arg0, 4, test.secondOffset, MicroOpBits::B64);
+        else
+            builder.emitLoadAddressRegMem(second, root, test.secondOffset, test.input == Input::MixedWidths ? MicroOpBits::B32 : test.bits);
+        builder.emitLoadRegReg(result, first, test.bits);
+        builder.emitOpBinaryRegReg(result, second, MicroOp::Subtract, test.bits);
+        const MicroInstrRef difference = builder.instructions().lastInstructionRef();
+        if (test.input == Input::LiveFlags)
+        {
+            builder.emitSetCondReg(flags, MicroCond::Below);
+            builder.emitLoadMemReg(arg1, 0, flags, MicroOpBits::B8);
+        }
+        builder.emitLoadMemReg(arg1, 8, result, test.bits);
+        builder.emitRet();
+
+        SWC_RESULT(runInstCombinePass(builder));
+        const MicroInstr* inst = builder.instructions().ptr(difference);
+        if (!inst)
+            return Result::Error;
+        if (test.input != Input::SharedBase)
+        {
+            if (inst->op != MicroInstrOpcode::OpBinaryRegReg)
+                return Result::Error;
+            continue;
+        }
+        if (inst->op != MicroInstrOpcode::LoadRegImm)
+            return Result::Error;
+        const auto*    ops      = inst->ops(builder.operands());
+        const uint64_t expected = (test.firstOffset - test.secondOffset) & getBitsMask(test.bits);
+        if (ops[0].reg != result || ops[1].opBits != test.bits || ops[2].valueU64 != expected)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A comparison through a single-use indexed address compares the indexed cell,
 // as `if flags[i]` over a byte array does. An address another instruction still
 // reads keeps its computation, and a compared cell is never addressed with a
@@ -7162,6 +7344,165 @@ SWC_TEST_BEGIN(InstCombine_ExtractsOnlyPrivateBoundedWideLanes)
         }
         const bool optimized = scenario == Scenario::Private;
         if (permutesLane != optimized || keepsStore == optimized || keepsLoad == optimized)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_UpdatesOnlyPrivateBoundedWideLanes)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg data    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg address = MicroReg::virtualIntReg(4);
+    constexpr MicroReg vector  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg updated = MicroReg::virtualFloatReg(2);
+
+    enum class Scenario
+    {
+        Private,
+        UnprovenLane,
+        PartialObject,
+        OverlappingRead,
+        EscapingAddress,
+        RedefinedVector,
+    };
+    for (const Scenario scenario : {Scenario::Private, Scenario::UnprovenLane, Scenario::PartialObject, Scenario::OverlappingRead, Scenario::EscapingAddress, Scenario::RedefinedVector})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, conv.stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegReg(data, conv.intArgRegs[1], MicroOpBits::B32);
+        builder.emitLoadRegReg(vector, conv.floatArgRegs[0], MicroOpBits::B256);
+        builder.emitStoreVecMemReg(frame, 0, vector, MicroOpBits::B256);
+        builder.emitLoadRegReg(index, conv.intArgRegs[0], MicroOpBits::B32);
+        const uint32_t mask = scenario == Scenario::UnprovenLane ? 15 : 7;
+        builder.emitOpBinaryRegImm(index, ApInt(mask, 32), MicroOp::And, MicroOpBits::B32);
+        if (scenario == Scenario::RedefinedVector)
+            builder.emitLoadRegReg(vector, conv.floatArgRegs[1], MicroOpBits::B256);
+        builder.emitLoadAmcMemReg(frame, index, 4, 0, MicroOpBits::B64, data, MicroOpBits::B32);
+        builder.emitLoadVecRegMem(updated, frame, 0, MicroOpBits::B256);
+        builder.emitLoadRegReg(conv.floatReturn, updated, MicroOpBits::B256);
+        if (scenario == Scenario::OverlappingRead)
+            builder.emitLoadRegMem(conv.intReturn, frame, 12, MicroOpBits::B32);
+        if (scenario == Scenario::EscapingAddress)
+        {
+            builder.emitLoadAddressRegMem(address, frame, 8, MicroOpBits::B64);
+            builder.emitLoadMemReg(conv.intArgRegs[2], 0, address, MicroOpBits::B64);
+        }
+        builder.emitRet();
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        const uint64_t objectBytes       = scenario == Scenario::PartialObject ? 64 : 32;
+        context.frameObjects.push_back({.offset = 0, .size = objectBytes});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        bool keepsStore   = false;
+        bool keepsUpdate  = false;
+        bool keepsLoad    = false;
+        bool blendsLane   = false;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            keepsStore |= inst.op == MicroInstrOpcode::StoreVecMemReg;
+            keepsUpdate |= inst.op == MicroInstrOpcode::LoadAmcMemReg;
+            keepsLoad |= inst.op == MicroInstrOpcode::LoadVecRegMem;
+            if (inst.op == MicroInstrOpcode::OpTernaryRegRegReg)
+                blendsLane |= inst.ops(builder.operands())[4].microOp == MicroOp::VecBlendVB;
+        }
+        const bool optimized = scenario == Scenario::Private;
+        if (blendsLane != optimized || keepsStore == optimized || keepsUpdate == optimized || keepsLoad == optimized)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(InstCombine_UpdatesWideLaneOnDominatingBoundedEdge)
+{
+    const CallConv& conv = CallConv::get(CallConvKind::Swag);
+    constexpr MicroReg frame   = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg data    = MicroReg::virtualIntReg(3);
+    constexpr MicroReg vector  = MicroReg::virtualFloatReg(1);
+    constexpr MicroReg updated = MicroReg::virtualFloatReg(2);
+
+    enum class Scenario
+    {
+        Taken,
+        Fallthrough,
+        Bypass,
+        InclusiveEight,
+        HighIndexBits,
+        SignedComparison,
+    };
+    for (const Scenario scenario : {Scenario::Taken, Scenario::Fallthrough, Scenario::Bypass, Scenario::InclusiveEight, Scenario::HighIndexBits, Scenario::SignedComparison})
+    {
+        MicroBuilder builder(ctx);
+        builder.emitLoadRegReg(frame, conv.stackPointer, MicroOpBits::B64);
+        builder.emitLoadRegReg(data, conv.intArgRegs[1], MicroOpBits::B32);
+        const MicroOpBits indexBits = scenario == Scenario::HighIndexBits ? MicroOpBits::B64 : MicroOpBits::B32;
+        builder.emitLoadRegReg(index, conv.intArgRegs[0], indexBits);
+        builder.emitLoadRegReg(vector, conv.floatArgRegs[0], MicroOpBits::B256);
+        const MicroLabelRef updateLabel = builder.createLabel();
+        const MicroLabelRef exitLabel   = builder.createLabel();
+        if (scenario == Scenario::Bypass)
+        {
+            builder.emitCmpRegImm(data, ApInt(0, 32), MicroOpBits::B32);
+            builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, updateLabel);
+        }
+        builder.emitCmpRegImm(index, ApInt(8, 32), MicroOpBits::B32);
+        MicroCond cond = MicroCond::Below;
+        if (scenario == Scenario::InclusiveEight)
+            cond = MicroCond::BelowOrEqual;
+        if (scenario == Scenario::SignedComparison)
+            cond = MicroCond::Less;
+        if (scenario == Scenario::Fallthrough)
+            builder.emitJumpToLabel(MicroCond::AboveOrEqual, MicroOpBits::B32, exitLabel);
+        else
+        {
+            builder.emitJumpToLabel(cond, MicroOpBits::B32, updateLabel);
+            builder.emitRet();
+        }
+        builder.placeLabel(updateLabel);
+        builder.emitStoreVecMemReg(frame, 0, vector, MicroOpBits::B256);
+        builder.emitLoadAmcMemReg(frame, index, 4, 0, MicroOpBits::B64, data, MicroOpBits::B32);
+        builder.emitLoadVecRegMem(updated, frame, 0, MicroOpBits::B256);
+        builder.emitLoadRegReg(conv.floatReturn, updated, MicroOpBits::B256);
+        builder.emitRet();
+        if (scenario == Scenario::Fallthrough)
+        {
+            builder.placeLabel(exitLabel);
+            builder.emitRet();
+        }
+
+        MicroInstructionCombinePass pass;
+        MicroPassManager            passManager;
+        passManager.addStartPass(pass);
+
+        MicroPassContext context;
+        context.callConvKind             = CallConvKind::Swag;
+        context.debugStackBaseVirtualReg = frame;
+        context.frameObjectsReady        = true;
+        context.frameObjects.push_back({.offset = 0, .size = 32});
+        SWC_RESULT(builder.runPasses(passManager, nullptr, context));
+
+        bool     keepsUpdate = false;
+        uint32_t branches    = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            keepsUpdate |= inst.op == MicroInstrOpcode::LoadAmcMemReg;
+            branches += inst.op == MicroInstrOpcode::JumpCond;
+        }
+        const bool optimized = scenario == Scenario::Taken || scenario == Scenario::Fallthrough;
+        if (keepsUpdate == optimized || branches != (scenario == Scenario::Bypass ? 2u : 1u))
             return Result::Error;
     }
     return Result::Continue;

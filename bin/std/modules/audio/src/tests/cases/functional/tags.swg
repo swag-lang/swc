@@ -585,3 +585,111 @@ func writeId3File(frames: [..] const u8)->String
     let tags = SoundTags.read(fileName, withPicture: true)
     Swag.require(tags.pictureExtension == ".png" and tags.picture.count == png.count and tags.picture[8] == 42)
 }
+
+// Writes a checked Ogg page for a header-only metadata fixture.
+private func appendTaggedOggPage(file: *Array!{u8}, serial, sequence: u32, flags: u8, segments, body: [..] const u8)
+{
+    let at = file.count
+    file.add(cast([..] const u8, "OggS"))
+    file.add([0_u8, flags])
+    for 8
+    {
+        file.add(0_u8)
+    }
+
+    appendLittle32(file, serial)
+    appendLittle32(file, sequence)
+    appendLittle32(file, 0)
+    file.add(cast(u8, segments.count))
+    file.add(segments)
+    file.add(body)
+    let checksum = Ogg.pageChecksum(file.toSlice()[at to])
+    for index in 4
+    {
+        file[at + 22 + index] = cast(u8, (checksum >> cast(u32, index * 8)) & 0xFF)
+    }
+}
+
+private func oggPictureComment(kind, marker: u8)->String
+{
+    // FLAC picture block with a JPEG signature. These tests read the encoded bytes only.
+    var block: Array!{u8}
+    block.add([0_u8, 0, 0, kind, 0, 0, 0, 10])
+    block.add(cast([..] const u8, "image/jpeg"))
+    for 20
+    {
+        block.add(0_u8)
+    }
+
+    block.add([0_u8, 0, 0, 4, 0xFF, 0xD8, 0xFF, marker])
+    return Format.toString("METADATA_BLOCK_PICTURE=%", Base64.encode(block.toSlice()))
+}
+
+private func taggedOgg(opus: bool, finalFlags = Ogg.LastPage | Ogg.ContinuedPacket, framing = 1_u8)->Array!{u8}
+{
+    var packet: Array!{u8}
+    packet.add(cast([..] const u8, opus ? "OpusTags" : "\x03vorbis"))
+    appendLittle32(ref packet, 0)
+    appendLittle32(ref packet, 6)
+    let back  = oggPictureComment(4, 42)
+    let front = oggPictureComment(3, 43)
+    for field in ["title=An Ogg recording", "ARTIST=An artist", "METADATA_BLOCK_PICTURE=!",
+                  back.toString(), front.toString(), "GENRE=Jazz"]
+    {
+        appendLittle32(ref packet, field.count)
+        packet.add(cast([..] const u8, field))
+    }
+
+    if opus
+    {
+        packet.add([0x81_u8, 17])     // Optional trailing Opus comment data.
+    }
+    else
+    {
+        packet.add(framing)
+    }
+
+    var result: #returntype
+    const VorbisHead: [30] u8 = [1, 'v', 'o', 'r', 'b', 'i', 's', 0, 0, 0, 0, 2, 0x44, 0xAC, 0, 0,
+                                 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xB8, 1]
+    const OpusHead: [19] u8 = ['O', 'p', 'u', 's', 'H', 'e', 'a', 'd', 1, 2, 0, 0, 0x80, 0xBB, 0, 0, 0, 0, 0]
+    let head = opus ? cast([..] const u8, OpusHead) : cast([..] const u8, VorbisHead)
+    appendTaggedOggPage(ref result, 17, 0, Ogg.FirstPage, [cast(u8, head.count)], head)
+    appendTaggedOggPage(ref result, 23, 0, Ogg.FirstPage, [3_u8], cast([..] const u8, "mux"))
+    appendTaggedOggPage(ref result, 17, 1, 0, [255_u8], packet.toSlice()[until 255])
+    appendTaggedOggPage(ref result, 23, 1, Ogg.LastPage, [3_u8], cast([..] const u8, "mux"))
+    appendTaggedOggPage(ref result, 17, 2, finalFlags, [cast(u8, packet.count - 255)], packet.toSlice()[255 to])
+    return result
+}
+
+// Ogg text and front covers survive multiplexed pages, continuation, and a bad picture comment.
+#test
+{
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_ogg_tags_%.ogg", Guid64.random()))
+    defer discard catch File.delete(path)
+    for opus in [false, true]
+    {
+        let file = taggedOgg(opus)
+        discard expect File.writeAllBytes(path, file.toSlice())
+        let text = SoundTags.read(path)
+        Swag.require(text.title == "An Ogg recording" and text.artist == "An artist" and text.genre == "Jazz")
+        Swag.require(text.picture.isEmpty())
+        let tags = SoundTags.read(path, withPicture: true)
+        Swag.require(tags.title == text.title and tags.artist == text.artist and tags.genre == text.genre)
+        Swag.require(tags.pictureExtension == ".jpg" and tags.picture.count == 4 and tags.picture[3] == 43)
+    }
+}
+
+// An invalid continuation or Vorbis framing bit never publishes a partial comment.
+#test
+{
+    let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swag_audio_ogg_tags_bad_%.ogg", Guid64.random()))
+    defer discard catch File.delete(path)
+    let missingContinuation = taggedOgg(false, finalFlags: Ogg.LastPage)
+    discard expect File.writeAllBytes(path, missingContinuation.toSlice())
+    Swag.require(SoundTags.read(path, withPicture: true).isEmpty())
+    let missingFraming = taggedOgg(false, framing: 0)
+    discard expect File.writeAllBytes(path, missingFraming.toSlice())
+    let tags = SoundTags.read(path, withPicture: true)
+    Swag.require(tags.isEmpty() and tags.picture.isEmpty())
+}

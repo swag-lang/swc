@@ -339,7 +339,7 @@ ships; history lives in Git, not here.
   policy alongside variation selectors and default-ignorable characters.
 - Done when: combining-mark, variation-selector, and ZWJ fixtures retain cluster identity
   across fallback, shaping, selection, and bitmap/MSDF rebuilding.
-- Related: std.truetype.008, std.truetype.009, std.truetype.016
+- Related: std.truetype.008, std.truetype.009
 
 ### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
 

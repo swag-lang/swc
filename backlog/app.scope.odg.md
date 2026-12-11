@@ -2,18 +2,18 @@
 
 Reading and inspecting OpenDocument Drawings.
 
-### app.scope.odg.001 — Preserve Draw group transforms and connector geometry
+### app.scope.odg.001 — Preserve Draw group transforms, curved paths and connectors
 
-- Evidence: unbounded groups with absolute child bounds and nested translations work. Supported
-  straight connectors retain placement, while bounded groups, rotated/scaled shapes and curved or
-  multi-segment connectors can fall back to simplified reading. [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
-  document the authored attachment semantics. The ODG Atlas map of France has 13 `draw:path`
-  regions. Draw renders their outlines and fills. Scope replaces all 13 with omission labels.
-  [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg).
-- Next: render the atlas paths with their view boxes, winding, fills and strokes in stacking
-  order. Compare grouped ODG and FODG drawings for transform order and connector endpoints.
-- Done when: valid nested and transformed geometry lands at its authored bounds, connectors use
-  their correct points and unsupported transforms preserve readable labels and localized notices.
+- Evidence: unbounded groups with absolute child bounds and nested translations work. The ODG
+  Atlas map of France uses absolute linear contours, solid fills and strokes. Bézier curves,
+  arcs and relative commands fall outside this path subset. Bounded groups, rotated or scaled
+  shapes and curved or multi-segment connectors can fall back to simplified reading.
+  [Published ODG Atlas map](https://github.com/gaborjager/odg-atlas/blob/89b185e49abed4d087ebf3884d12917c60bfcce5/output/regions-france.odg) · [LibreOffice Draw glue points](https://help.libreoffice.org/latest/en-US/text/simpress/guide/gluepoints.html)
+- Next: retain Bézier and arc geometry and compare grouped ODG and FODG drawings for transform
+  order and connector endpoints. Keep paint effects and layer inspection with their respective
+  entries.
+- Done when: nested and transformed geometry lands at its authored bounds, connectors use their
+  attachment points, and unsupported transforms preserve readable labels and localized notices.
 - Related: app.scope.odp.001, app.scope.viewers.009
 
 ### app.scope.odg.002 — Preserve per-page canvas, backgrounds and vector paint
@@ -38,15 +38,16 @@ Reading and inspecting OpenDocument Drawings.
   omission marker, and toggling a layer leaves stored visibility and document bytes intact.
 - Related: app.scope.viewers.006, app.scope.viewers.007
 
-### app.scope.odg.004 — Open Draw pages containing grouped vector picture alternatives
+### app.scope.odg.004 — Keep grouped vector picture alternatives in the fitted drawing
 
-- Evidence: the published tensor-network drawing opens as one diagram page in Draw. Scope
-  reports a damaged OpenDocument structure and leaves the Archive alternative. The package
-  contains nested groups, positioned labels and SVG/raster picture alternatives.
+- Evidence: Draw shows the published tensor-network labels and diagrams together on one canvas.
+  Its picture frames contain paired SVG and low-resolution PNG representations. Scope's image
+  reader selects the first usable raster alternative, and a simplified page switches to the
+  reading view when any shape lacks supported geometry or styling.
   [Editable tensor-network diagrams](https://github.com/Raul-rx7/Editable-Tensor-Networks-Figures/blob/22fc3b30a66289853295026eeb6860e652b59d41/EG_TN_Prototypes.odg).
-- Next: identify the first rejected drawing element or package part. Preserve the supported
-  groups and visible picture alternative and report a local omission if an individual
-  representation cannot be decoded.
-- Done when: the page opens with readable titles and supported diagrams, alternatives occupy
-  their authored slots once, and malformed test packages still have a precise failure.
+- Next: preserve passive SVG alternatives and their group placement, falling back to the
+  embedded raster when needed. Keep supported shapes on the canvas with a local omission
+  for a frame whose representations are unavailable.
+- Done when: each pictured diagram occupies its authored slot once alongside its label, and
+  the rest of the page stays fitted when one frame cannot be rendered.
 - Related: app.scope.odg.001, app.scope.viewers.009

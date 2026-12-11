@@ -163,8 +163,9 @@ impl Cursor
         return .position >= end or not .bytes[.position]
     }
 
-    // Reads an element header and bounds it by its parent.
-    mtd readElement(limit: u64)->Element fail
+    // Reads an element header and bounds it by its parent. A prefix can contain just the
+    // beginning of a Segment; all its inspected children still need to fit entirely.
+    mtd readElement(limit: u64, allowSegmentPrefix = false)->Element fail
     {
         if limit > (.bytes).count
         {
@@ -196,6 +197,11 @@ impl Cursor
 
         if size > limit - .position
         {
+            if allowSegmentPrefix and idVint.value == SegmentId
+            {
+                return Element{SegmentId, .position, limit, false}
+            }
+
             fail InvalidFormatError{"Matroska element size exceeds its parent"}
         }
 

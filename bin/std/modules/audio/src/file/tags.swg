@@ -1,6 +1,6 @@
 //! Format: Descriptive tags of sound files.
-//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames at the head of an MP3 file, and the Vorbis comment and picture blocks of a FLAC file.
-//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg and MP4 comments, linked pictures, and writing tags.
+//! Supported: ID3v2.2, v2.3, and v2.4 text and picture frames in MP3, native FLAC comments and pictures, and Ogg Vorbis and Opus comments with picture blocks.
+//! Not supported: ID3v1 trailers, unsynchronised ID3 tags, Ogg FLAC and MP4 comments, linked pictures, and writing tags.
 //! Role: This file owns reading the title, artist, album artist, album, year and embedded picture a sound file declares.
 //
 #global public
@@ -34,7 +34,14 @@ struct SoundTags
 }
 
 private const Id3HeaderSize = 10_u64
-private const TagSizeLimit  = 16 * 1024 * 1024_u64
+internal const TagSizeLimit = 16 * 1024 * 1024_u64
+
+internal enum VorbisCommentKind
+{
+    Flac
+    Vorbis
+    Opus
+}
 
 impl SoundTags
 {
@@ -48,12 +55,13 @@ impl SoundTags
                                  .disc.isEmpty() and
                                  .genre.isEmpty()
 
-    // Reads the tags of `fileName`: the ID3v2 tag that opens an MP3 file, or the Vorbis comment
-    // block of a FLAC file. With `withPicture`, the picture the file embeds is read too; a
-    // listing that only names recordings leaves it out, as it can weigh megabytes.
+    // Reads descriptive tags from MP3 ID3v2, native FLAC, Ogg Vorbis or Ogg Opus.
     //
-    // A file without tags, an unsupported format, a malformed tag, or a tag larger than 16 MiB
-    // returns empty tags rather than an error.
+    // With `withPicture`, reads the embedded picture too, favoring a declared front cover.
+    // The returned value owns all of its text and picture data.
+    //
+    // Returns empty tags for an unsupported format, missing or malformed tags, or a tag
+    // larger than 16 MiB. An unreadable Ogg picture comment leaves valid text available.
     func read(fileName: string, withPicture = false)->SoundTags
     {
         var result: #returntype
@@ -91,6 +99,11 @@ impl SoundTags
             }
 
             return result
+        }
+
+        if head[until 4] == cast([..] const u8, "OggS")
+        {
+            return catch Ogg.readTags(fileName, withPicture) { return result }
         }
 
         if head[0] == 'f' and head[1] == 'L' and head[2] == 'a' and head[3] == 'C'
@@ -522,8 +535,8 @@ internal impl SoundTags
         .pictureKind      = kind
     }
 
-    // Reads the title, artist, album artist, album, and date fields of a Vorbis comment block.
-    mtd decodeVorbisComment(block: [..] const u8)->bool
+    // Reads common fields and optional artwork from the codec's comment payload.
+    mtd decodeVorbisComment(block: [..] const u8, kind: VorbisCommentKind = .Flac, withPicture = false)->bool
     {
         var offset = 0_u64
         if offset + 4 > block.count
@@ -605,9 +618,24 @@ internal impl SoundTags
             {
                 .genre = String.from(value)
             }
+            else if withPicture and Utf8.compare(key, "METADATA_BLOCK_PICTURE", .Latin1NoCase) == 0
+            {
+                let picture = catch Base64.decode(value, TagSizeLimit) { continue; }
+                discard .decodeFlacPicture(picture.toSlice())
+            }
         }
 
-        return offset == block.count
+        switch #complete kind
+        {
+        case .Flac:
+            return offset == block.count
+
+        case .Vorbis:
+            return offset + 1 == block.count and (block[offset] & 1) != 0
+
+        case .Opus:
+            return true     // Trailing bytes are opaque under RFC 7845.
+        }
     }
 }
 

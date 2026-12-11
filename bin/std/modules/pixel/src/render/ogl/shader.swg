@@ -31,6 +31,7 @@ struct ShaderBase
         gradientSpread:    ShaderParamHandle     // Gradient spread uniform.
         gradientStart:     ShaderParamHandle     // Gradient start/center uniform.
         gradientEnd:       ShaderParamHandle     // Gradient end/secondary-center uniform.
+        radialTransform:   ShaderParamHandle     // Inverse linear transform of a radial gradient.
         gradientRadius:    ShaderParamHandle     // Radial radii uniform.
         gradientAngles:    ShaderParamHandle     // Sweep angle interval uniform.
         gradientCount:     ShaderParamHandle     // Active gradient-stop count uniform.

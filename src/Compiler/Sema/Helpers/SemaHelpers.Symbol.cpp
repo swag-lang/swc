@@ -556,11 +556,16 @@ Result SemaHelpers::checkBinaryOperandTypes(Sema& sema, AstNodeRef nodeRef, Toke
         switch (op)
         {
             case TokenId::SymPercent:
-                legal = false;
-                break;
             case TokenId::SymSlash:
-                legal = floatLanes;
+            {
+                if (floatLanes && op == TokenId::SymSlash)
+                    break;
+
+                legal = leftSimd && !rightSimd && laneType.isInt() && laneType.payloadIntBits() == 16 && rightAliasType.isIntLike();
+                if (legal && rightView.hasConstant() && rightView.cst()->getIntLike().isZero())
+                    return SemaError::raiseDivZero(sema, nodeRef, rightRef);
                 break;
+            }
             case TokenId::SymAsterisk:
                 legal = true;
                 break;

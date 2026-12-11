@@ -2017,8 +2017,10 @@ private impl RenderCpu
             }
 
         case .RadialGradient:
-            let dx     = paintPos.x - p.gradientStart.x
-            let dy     = paintPos.y - p.gradientStart.y
+            let offset = paintPos - p.gradientStart
+            let map    = p.radialTransform
+            let dx     = offset.x * map.x + offset.y * map.y
+            let dy     = offset.x * map.z + offset.y * map.w
             let radius = Math.max(p.gradientRadius1 - p.gradientRadius0, 0.000001)
             t = (Math.sqrt(dx * dx + dy * dy) - p.gradientRadius0) / radius
 
@@ -3426,6 +3428,8 @@ private impl RenderCpu
         let dx2     = vecDx * vecDx
         let len2    = (vecDy * vecDy + dx2)[0]
         let radius  = Math.max(paint.gradientRadius1 - paint.gradientRadius0, 0.000001)
+        let radial  = paint.radialTransform
+        let affine  = radial != Vector4{1, 0, 0, 1}
         const ExpandAlpha = cast(Math.Simd.U8x16, [3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15])
         for y in bounds.minY until bounds.maxY + 1
         {
@@ -3472,8 +3476,10 @@ private impl RenderCpu
                     }
                     else
                     {
-                        let yPart = py * py
-                        coordinates = (Math.sqrt(px * px + yPart) - paint.gradientRadius0) / radius
+                        let gx    = affine ? px * radial.x + py * radial.y : px
+                        let gy    = affine ? px * radial.z + py * radial.w : py
+                        let yPart = gy * gy
+                        coordinates = (Math.sqrt(gx * gx + yPart) - paint.gradientRadius0) / radius
                     }
                 }
 

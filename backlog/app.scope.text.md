@@ -31,15 +31,14 @@ and [std.gui.md](std.gui.md).
 
 ### app.scope.text.005 — Streamed text cannot select, copy, or export a range outside its resident window
 
-- Evidence: app.scope.viewers.001 records that select-all means only the resident window. The same limitation
-  prevents a reader from naming two whole-file positions and extracting the text between them.
+- Evidence: select-all in a streamed document now names the loaded text and its source byte range.
+  A reader still needs a way to name two whole-file positions and extract the text between them.
   [File Viewer Plus 7](https://fileviewerplus.com/support/file_inspection) documents searchable
   raw text inspection on large files. Compare navigation and selection on the same inputs.
 - Next: use the text lens's encoding-aware addresses to select a range across resident windows,
   then stream it to the clipboard or a new file with a size estimate.
 - Done when: a non-resident range can be selected by endpoints, copied within a documented
   clipboard bound, exported without that bound, and decoded consistently across chunk boundaries.
-- Related: app.scope.viewers.001
 
 ### app.scope.text.027 — Invalidate text bookmarks after replacements with identical metadata
 
@@ -91,14 +90,10 @@ and [std.gui.md](std.gui.md).
 ### app.scope.text.042 — Add wrap columns, rulers and spacing controls to text and code
 
 - Evidence: tab stops persist at widths 2, 4 and 8 but ignore file and `.editorconfig` settings.
-  Wrap follows the viewport and the reading options offer no font choice. In CPython's public
-  license, Scope's proportional type breaks the alignment of the plain-text release history
-  table. Mousepad preserves the columns in its monospaced view and exposes a font selector.
-  [Source](https://github.com/python/cpython/blob/main/LICENSE)
-- Next: add a monospaced reading mode, then define wrap-column, guide, spacing and ruler settings
-  shared with Code. Decide how file and editor settings interact with the reader's saved tab width.
-- Done when: a monospaced view preserves the release table's columns, fixed-column wrapping,
-  ruler and spacing persist, tab alignment is diagnosable,
+  Wrap cannot target a chosen column. There is no ruler or line-spacing control.
+- Next: define wrap-column, guide, spacing and ruler settings shared with Code. Decide how file
+  and editor settings interact with the reader's saved tab width.
+- Done when: fixed-column wrapping, ruler and spacing persist, tab alignment is diagnosable,
   horizontal scrolling stays stable with wrap off, and copied text and byte/line/column
   addressing are independent of presentation.
 - Related: app.scope.text.003, app.scope.text.028

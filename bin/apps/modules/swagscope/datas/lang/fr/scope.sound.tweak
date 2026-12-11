@@ -35,6 +35,11 @@ word_Track             Piste %
 word_Marker            Repère %
 ui_NoEngine      Lecture indisponible
 
+cmd_SeparateWaveforms Afficher les formes d’onde séparées
+cmd_CombineWaveform Afficher la forme d’onde combinée
+ui_LeftChannel Gauche
+ui_RightChannel Droite
+ui_NumberedChannel Canal %
 word_Channel     canal
 word_Channels    canaux
 ui_Details % Hz · % · % bits

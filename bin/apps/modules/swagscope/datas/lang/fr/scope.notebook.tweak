@@ -7,6 +7,9 @@ ui_OneCell "1 cellule"
 ui_Cells "% cellules"
 ui_Name Carnet
 ui_MarkdownCell Cellule Markdown %
+ui_InlineRun Exécuter
+ui_InlineStop Arrêter
+ui_InlineRestart Redémarrer
 ui_CodeCell Cellule de code %
 ui_In Entrée [%]
 ui_Output Sortie

@@ -12,6 +12,7 @@ struct SlidePage
     background:          String
     hidden:              bool
     simplified:          bool
+    inheritedOmissions:  bool
     omittedImages:       u64
     bodyParagraphStyles: SlideParagraphStyles
     showMasterShapes:    bool = true
@@ -410,6 +411,7 @@ impl SlidePage
             }
         }
 
+        let slideSimplified = result.simplified
         result.simplified = result.simplified or layout.simplified or (master.simplified and result.showMasterShapes)
 
         // Static master/layout shapes form the back of the slide; placeholder sample text does not.
@@ -442,8 +444,14 @@ impl SlidePage
             {
                 result.simplified = true
             }
+
+            if shape.unsupported and shape.html.isEmpty()
+            {
+                shape.positioned = false
+            }
         }
 
+        result.inheritedOmissions = result.simplified and not slideSimplified
         result.shapes.insertAt(0, inherited.toSlice())
         if result.shapes.count > 2048
         {
@@ -505,10 +513,13 @@ impl SlidePage
         return result
     }
 
+    // Missing decorations from a layout or master do not displace supported slide content.
+    mtd const usesFittedCanvas()->bool => not .simplified or .inheritedOmissions
+
     // Percent geometry and viewport-relative type scale together as the canvas is fitted.
     mtd const canvasHtml(width, height: f32)->String
     {
-        if .simplified
+        if not .usesFittedCanvas()
         {
             var result: String = "<html><body>"
             result += .readingHtml()
@@ -524,6 +535,14 @@ impl SlidePage
         for shape in .shapes where shape.positioned
         {
             var bounds = shape.bounds
+            if shape.pathPadding
+            {
+                bounds.x      -= shape.pathPadding
+                bounds.y      -= shape.pathPadding
+                bounds.width  += 2 * shape.pathPadding
+                bounds.height += 2 * shape.pathPadding
+            }
+
             let horizontalBrace = shape.rightBrace and
                                   (shape.rotation == 90 or
                                    shape.rotation == 270 or

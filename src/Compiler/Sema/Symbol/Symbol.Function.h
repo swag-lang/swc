@@ -168,6 +168,10 @@ public:
     // 'Swag.ReadOnly' on a function the compiler cannot inspect is trusted as the same promise.
     bool writesNothingVisible() const noexcept;
     bool writesNothingVisibleByAttributes() const noexcept;
+
+    // A scanned body with calls may have its entire effect proof in the
+    // callees' declarations, independent of other body analysis jobs.
+    bool writesNothingVisibleWithDeclaredCallees() const noexcept;
     bool candidateClosureIsReadOnly() const noexcept;
     bool isWriteSummaryCandidate() const noexcept { return writeSummary_.load(std::memory_order_acquire) == WriteSummary::Candidate; }
     void setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees);

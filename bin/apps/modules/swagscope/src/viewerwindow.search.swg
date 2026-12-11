@@ -129,7 +129,21 @@ impl ViewerWindow
             return .Valid
         }
 
-        if not .lineComparison() and .activeChoiceIndex < .instances.count
+        if .explorerActive and .explorer
+        {
+            // Explorer.fill compiles the pattern once per filter pass using its own limits.
+            let explorer = .explorer
+            return .searchRegexOption and
+                   explorer.filter.text() == edit.text() and
+                   explorer.nameFilterStatus == .InvalidPattern ? .InvalidVisible : .Valid
+        }
+
+        if .lineComparison()
+        {
+            return .searchRegexOption and .searchRegexInvalid and .searchQuery == edit.text() ? .InvalidVisible : .Valid
+        }
+
+        if .activeChoiceIndex < .instances.count
         {
             let instance = ref .instances[.activeChoiceIndex]
             if instance.view and instance.prepareSearch
@@ -140,7 +154,6 @@ impl ViewerWindow
 
             if .searchRegexOption and
                not .searchFilterMode and
-               not .isExploring() and
                not instance.collectMatches and
                not instance.collectFileMatches
             {
@@ -283,10 +296,17 @@ impl ViewerWindow
             .searchQuery            = .searchBox.text()
             .searchPendingDirection = direction
             .searchKeepPosition     = keepPosition
-            .searchError.clear()
-            if not .searchQuery.isEmpty() and .searchBox.isValid()
+            if not .searchQuery.isEmpty()
             {
-                comparison.collectMatches(.searchQuery, .searchOptions(), ref .searchMatches)
+                let status = comparison.collectMatches(.searchQuery, .searchOptions(), ref .searchMatches, ref .searchMatchesCapped)
+                .searchRegexInvalid = status == .InvalidPattern
+                .searchCancelled    = status == .Cancelled
+                if not .searchCancelled
+                {
+                    .searchError = viewerRegexSearchError(status) orelse ""
+                }
+
+                discard .searchBox.revalidate()
             }
 
             .finishSearch()
@@ -539,7 +559,7 @@ impl ViewerWindow
             .searchNext.enable(false)
             .searchCancelButton.show(false)
             .searchCancelButton.enable(false)
-            .searchBox.toolTip = .searchBox.isValid() ? .searchToolTip.toString() : appStrings().ui_SearchInvalidRegularExpression
+            .searchBox.toolTip = viewerRegexSearchError(.explorer!.nameFilterStatus) orelse .searchToolTip.toString()
             return
         }
 

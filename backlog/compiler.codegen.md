@@ -44,9 +44,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: HEVC's SIMD frame accesses in `interpolateLumaWindow` and
   `interpolateLumaBothCentered` are mainly tap staging around parity calls.
   `filterLumaEdgeVerticalQuad` also uses an explicit transposition buffer.
-- Next: compare moving immutable HEVC tap selection into the parity kernel against passing the
-  tap vectors. Attribute the integer staging costs in `H264.mcChroma` and
-  `Hevc.Decoder.filterLumaEdge`, then remeasure on the same streams.
+- Evidence: passing an immutable tap-row pointer in the signed parity path saves 1,686,364
+  instructions and 5,015,996 frame references in the 1080p Main stream. All 5,486,112 SIMD
+  frame references disappear and scalar frame references rise by 470,116. The byte path is
+  unchanged and six decoded planar digests match. The same change adds 1,248 instructions
+  in Main 4:2:2 10 bits and 126 in Main 12. The Main 8- and 10-bit callers share the zero-bias
+  specialization, and the extra tap loads outweigh the staging savings in some streams.
+- Next: look for a tap layout that is profitable across the shared signed path. Attribute the
+  integer staging costs in `H264.mcChroma` and `Hevc.Decoder.filterLumaEdge`, then remeasure on
+  the same streams.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -57,8 +63,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   The zstd sequence loop has call-bearing exits and its `ReverseBits` frame address escapes.
   Emulating promotion saved only 2.2% of decoded instructions there. Revisit that loop only
   with per-object escape extents and stronger gain.
-- Next: inspect other hot source-object slots and mixed-width spills. Prove reuse per call-delimited
-  path, including aliases, exits, seed and write-back.
+- Evidence: when Zstandard Huffman blocks contain fewer than 2,048 literals, keeping the first
+  `ReverseBits.remaining` dword in a local scalar removes about 1.1 million instructions on each
+  of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
+  the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
+  The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Next: prove disjointness for the carried dword through initialization and one inner loop,
+  then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.
@@ -72,10 +83,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Additional case: promoting whole-copied locals with scalar lane reads removes
   frame traffic in ChaCha and H.264. A promoted string's pointer and length can live
   across several integer multiplications and earn spills that its old aggregate copy avoided.
-- Next: inspect splitting and rematerialization around implicit multiply claims in an existing
-  consumer. Compare the two H.264 functions' interval choices.
-  Preserve the extra register and legal packed promotion while correcting these
-  local allocation costs. No elapsed-time regression is inferred.
+- Evidence: a current Linux A/B artificially reserves R15 only in the two residual walkers.
+  Keeping it reduces CABAC from 274.6 to 268.4 million executed instructions and direct frame
+  accesses from 47.6 to 42.2 million. In CAVLC it reduces direct frame accesses from 32.5 to
+  31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
+  run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly
+  pressure call-carried values and have no implicit RAX/RDX multiplication in the sampled code.
+- Next: repeat the residual comparison in the original Windows ABI and inspect call-carried
+  interval choices. Check the promoted string's implicit multiply separately. Preserve the full
+  register pool and packed promotion while correcting local allocation costs.
 - Done when: these local increases are removed or explained by a necessary tradeoff.
 
 ### compiler.codegen.008 — Defer Windows register saves past an early exit
@@ -110,23 +126,6 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   worsening the affected hot paths through additional transfers or spill traffic.
 - Related: compiler.codegen.006.
 
-### compiler.codegen.011 — Retain the probe mask without increasing spills
-
-- Evidence: a post-allocation rule (`PostRALoopHoist`) moves a folded bitwise memory operand
-  into an idle, already saved register when the base is stable, the loop has no memory
-  writes and only `ReadOnly` direct calls. A collision step can keep its mask across
-  `memcmp` when the entry and repeated reads have a common base. Establishing the base
-  equivalence across different address expressions remains open. On collision-free input,
-  keeping the mask in a register can add entry work with zero repeated reads saved.
-- Rejected: indiscriminately hoisting invariant fields across read-only calls and inlining
-  map initialization only to expose the mask constant. Both approaches added spills,
-  frame reloads or jumps.
-- Next: find a real map lookup where retaining the mask across a read-only comparison can
-  remove a repeated load. Inspect dependencies, register and frame traffic, and emitted
-  layout against a preserved compiler. Include collision-free queries as a control.
-- Done when: a general rule improves executed probe work in a representative map lookup
-  without increasing spill traffic, or evidence rules out the remaining opportunity.
-
 ### compiler.codegen.012 — Reuse one relocation base for indexed constant arrays
 
 - Evidence: MSVC can materialize `__ImageBase` once and read several immutable arrays
@@ -136,7 +135,17 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - A post-allocation rewrite that keeps the first array pointer and adds source-address differences to later loads is invalid for native artifacts: `NativeRDataCollector` emits only reachable allocations and may compact the gaps between them. JIT constants are resolved from shard and offset at patch time. Each indexed consumer therefore needs a relocation relative to a reusable segment or image base, or an equivalent layout contract that survives both backends. The existing emitter binds only RIP-relative scalar accesses, not indexed displacements.
 - The native linker already understands `IMAGE_REL_AMD64_ADDR32NB` as an image-relative `Rva32` relocation, but code emission has no base-relative indexed relocation form, and the internal linker does not expose `__ImageBase` as a code symbol. The JIT's 2 GiB proximity arena can host code and constant shards together; its exhaustion fallback needs an explicit range or copy strategy for any base-relative displacement. An intervening call can clobber a transient base register. Keeping the base across the call requires an allocation and callee-save decision.
 - Folding a scalar indexed load into each floating operation is not an independent instruction saving here. A load and three-register AVX operation take two instructions, as do a copy and a destructive memory-form SSE operation. The existing post-RA fold requires the destination to hold the left operand because the memory-form SSE instruction overwrites it. Adding a copy to force that fold would leave the instruction count unchanged and add a copy dependency.
-- Next: design and validate a relocation-aware indexed displacement against one reusable base in JIT and native output. Compare a current indexed-table consumer with MSVC. Include arrays in different allocations and shards, a library artifact, and an address that cannot share the base. Account for register lifetime across the intervening call and JIT arena exhaustion before selecting the base.
+- Evidence: a function-entry anchor was exercised with separate indexed allocations in static,
+  PIE and shared ELF, rebased PE and a W^X JIT model. The link relocation offsets are stable
+  within the function and the JIT model copies out-of-range constant tables locally.
+- Evidence: pooling the three H.264 threshold tables in one immutable allocation reduces
+  `deblockMb` from 14 to 3 address materializations, yet adds 75 stack reads and 84 stack
+  writes on the measured Linux CABAC and CAVLC inputs. Leaving the chroma QP table separate
+  still adds frame references. Both native platform controls reproduce the complete table
+  content and decode the fixture planes exactly.
+- Next: model the lifetime across the consumer's clamp call before keeping a base live for an
+  independent table. Compare with MSVC, include multiple shards and library artifacts, and
+  exercise signed displacement limits and JIT arena exhaustion in compiler output.
 - Done when: indexed reads of separate immutable arrays reuse one base without relying on source allocation spacing, pass JIT/native relocation checks, and eliminate repeated base materialization without extra spills.
 
 ### compiler.codegen.017 — Merge imported interface metadata and measure Windows descriptor unification
@@ -146,14 +155,18 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   its interface returns null after unification selects the declaring descriptor. Without
   unification the lookup succeeds through the importer's descriptor only. Choosing either
   complete header therefore cannot expose all interface implementations.
-- Evidence: Linux Release Capture measured a 5.0% image reduction from unification.
-  The equivalent PE costs remain unmeasured, and incremental PE relinks may reuse unsplit
-  executable objects.
-- Next: keep the declaring header and merge interface rows by strict interface identity before
-  pruning unreachable objects. Cover distinct owner and importer implementations, disjoint
-  importers and rebasing in split PE and ELF links. Check the same contract with unsplit
-  incremental PE objects. Compare clean and incremental Release Capture image size,
-  relocation count, link time and memory with unification enabled and disabled on Windows.
+- Evidence: unification reduced the Linux Release Capture image by 5.0%. The same comparison
+  with Windows Release under Wine reduced the PE from 14,476,800 to 13,884,416 bytes (4.1%)
+  and from 66,687 to 51,950 DIR64 relocations (22.1%). Refreshing an unchanged dependency's
+  manifest reused at least 4,681 of 4,714 functions per build across three pairs. This path
+  still ran semantic analysis and rebuilt the image. Relink-only timing remains open.
+- Evidence: split ELF and PE require the runtime interface count and array to come from the
+  same linked descriptor. A compile-time receiver can preserve a module-local count after
+  descriptor unification changes the runtime array.
+- Next: preserve compile-time reflection of the current module's view and keep runtime slice
+  reads consistent. Merge interface rows by strict identity into the declaring header before
+  pruning unreachable objects. Cover disjoint importers and rebasing in split PE and ELF, then
+  check unsplit incremental PE objects. Measure link time and memory on Windows.
 - Done when: PE and ELF unification have measured costs and preserve type identity, reflection,
   serialization, dispatch, lifecycle callbacks, rebased loading, and native/JIT behavior.
 - Related: compiler.build.120, compiler.codegen.030, compiler.optimization.119.
@@ -163,19 +176,39 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the x64 encoder uses fixed ZMM registers inside feature-gated carryless and
   weighted-byte kernels. Those intrinsics read and write memory buffers. Typed `#simd`
   values, Micro operands and register allocation still stop at 32 bytes.
-- Next: define the typed representation and feature boundary for a 64-byte vector and its
-  predicate mask. Extend Micro operand widths, register allocation and the calling convention
-  before exposing arithmetic or masked memory operations on those values.
+- Evidence: a two-object AVX-512 oracle passes on ELF and Windows PE under Wine with nine
+  vector arguments, all 65,536 dword masks and accesses at both guard-page edges. Foreign
+  conventions disagree on wide results. Swag can specify its own indirect value convention and
+  pass predicates as ordinary integers across calls.
+- Evidence: for CRC-32 inputs of 1,024–2,047 bytes, the existing resident fold now keeps the
+  four ZMM states across each run. Its loop goes from 37 to 15 instructions per 256-byte group.
+  The measured sizes take 8–18% less median CPU time and 1,088 paired checksums match.
+- Next: prototype a gated dword masked load and store across Swag modules. Start with indirect
+  64-byte storage using the current language alignment, and qualify loads, spills and masks
+  before exposing a typed feature or selecting a foreign convention.
 - Done when: arithmetic, comparison, masked load/store, calls, spills, constants, reflection,
   and cross-module use work behind feature gating, with the x86-64-v3 baseline selected on
   supported machines that lack the optional feature.
 - Related: platform.portability.103, std.core.043, std.core.044.
 
-### compiler.codegen.021 — Packed integer division and modulo have no portable lowering
+### compiler.codegen.021 — Extend portable packed integer division
 
-- Next: define integer lane division/remainder semantics and implement constant-divisor strength
-  reduction plus a profitable target-independent sequence or explicit fallback, instead of treating
-  the absence of one machine instruction as a permanent operator restriction.
+- Evidence: unsigned 16-bit SIMD lanes support division and remainder by a nonzero constant
+  scalar that fits `u16`, including compound assignment and constant folding. The portable
+  lowering uses shifts or unsigned multiply-high and corrective arithmetic. Tests sweep every
+  dividend for ten divisors on 128- and 256-bit vectors. Both execution modes also pass the
+  language reference and SIMD suites with Release and DevMode compilers.
+- Evidence: constant scalar divisors also work for signed 16-bit SIMD lanes. Quotients truncate
+  toward zero, nonzero remainders keep the dividend sign, and `Min / -1` wraps to `Min`.
+  The packed quotient for sixteen lanes divided by −7 uses 11 Micro instructions including
+  argument and result transfers. The scalar control uses 73, including sixteen divisions.
+- Evidence: a runtime scalar divisor for word lanes needs one scalar division, an unsigned
+  packed multiply-high and one quotient correction. The magnitude estimate is exact or one
+  below, including for a divisor of one. Math safety reports a zero divisor through the same
+  guard as scalar division. The pinned 16-lane signed control uses 51.5% of scalar CPU time
+  over 13 pairs, with identical aggregates.
+- Next: define wider-lane and per-lane divisor behavior with measured candidate sequences or
+  explicit fallbacks.
 - Done when: signed/unsigned lanes, zero divisors, `Min / -1`, constant and variable divisors,
   constant folding, and runtime execution have one documented contract and the cost model declines
   transformations that would lose to scalar code.
@@ -183,9 +216,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 
 ### compiler.codegen.022 — Dot products have no VNNI form
 
-- Next: select the VNNI dot-product instructions where the host has them. Unsigned and signed
-  byte SAD (`psadbw`), the 16-bit pairwise product (`pmaddwd`) and the unsigned/signed byte
-  product (`pmaddubsw`) are the baseline forms and are already selected.
+- Evidence: `Swag.vecDotAddPairs` implements 128- and 256-bit signed-word accumulation with
+  `vpdpwssd` and wrapping dword results. `PackedWordDot` checks VNNI, vector length support and
+  OS-enabled AVX-512 state. The reference fallback uses `vecMulAddPairs` and addition, and the
+  differential tests also pass with AVX-512 masked.
+- Evidence: an HEVC experiment runs the measured strips 11–20% faster and preserves the 90
+  decoded pictures. Whole-decoder measurements vary, and the fallback caller gains 48 bytes
+  of frame storage. The codec dispatch remains experimental.
+- Next: reduce the fallback caller pressure and identify another measured VNNI consumer.
+  Compare hardware dispatch with the existing packed pair and SAD baselines.
 - Done when: a VNNI accumulation is chosen on a host that reports the feature, the baseline
   sequence still runs everywhere else, and both answer the same on the differential tests.
 - Related: platform.portability.103, compiler.codegen.023, std.pixel.041, std.pixel.image.054, std.pixel.image.055.
@@ -195,8 +234,12 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: a bounded computed dword read from a 256-bit value now selects directly from the
   vector. The isolated read went from eight to seven instructions and removed its frame
   accesses. Reads from caller-owned storage keep their memory form.
-- Next: compare dynamic updates with the spill path and look for measured consumers of other
-  read widths. Preserve address-backed updates and separate rounding for explicit `Swag.mulAdd`.
+- Evidence: a computed dword update of a private 256-bit value now blends in registers when
+  the index is masked or dominated by an unsigned range check. The isolated native leaf is
+  about twice as fast as the store-and-reload path. The Core control is neutral. Escaped
+  storage and indexes without a range proof keep the memory path.
+- Next: look for a measured consumer of the update and for profitable reads and writes at
+  other widths. Preserve separate rounding for explicit `Swag.mulAdd`.
 - Done when: encoder regressions and `PrintMicro` confirm each retained idiom and end-to-end
   benchmarks show no fallback regression.
 - Related: compiler.codegen.022.
@@ -209,9 +252,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   full Pixel caller passes repeated Linux Release runs. The restored loop and explicit updates
   each pass both focused Windows Release tests under Wine. The restored code emits all nine
   updates and uses separate input and result storage at the call.
-- Next: replay the full Pixel fixture with the compiler and loop from `f837f59a14`, before
-  the explicit updates were introduced. If it fails, follow the first changed coefficient to
-  its defining instruction and reduce the caller pressure to a native compiler regression.
+- Evidence: the Windows Release compiler builds from `f837f59a14`. Its archived Pixel test
+  workspace stops at an `s32` to `u32` conversion diagnostic in the PNG unit before running
+  the original matrix fixture. The old compiler's matrix behavior remains unverified.
+- Next: narrow the historical fixture's dependencies enough to test the original caller.
+  Track the first differing coefficient if the original result recurs.
 - Done when: a minimal compiler test reproduces and a backend fix passes, or the original
   failure has a source-level or historical explanation and this entry is removed.
 
@@ -220,6 +265,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: the selected 32-byte struct field rows and sealed dynamic identity are in place.
   The experimental 24-byte form reduced image size further but slowed attribute and 256-field
   lookups. Relative references need stable rows and a wide fallback when they cannot reach.
+- Evidence: the grouped Windows Release Capture image contains 1,593 enum value rows and 296
+  function parameter rows at 64 bytes each. Of these, 290 enum values and 14 parameters have
+  attributes. Halving all those rows would save 60,448 bytes of row storage before any details,
+  alignment or relocation changes. A synthetic 256-entry scan of compact rows took about
+  1.33 times the baseline time. Measure typed runtime rows before selecting a layout.
 - Next: evaluate typed enum and function rows, keeping the attribute and name scan benchmarks.
   Include folded constant indexes and constexpr receivers borrowed by the JIT.
 - Done when: the chosen rows are implemented across compiler, runtime and consumers and their
@@ -238,9 +288,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   127–160 bytes, so it was rejected as a regression. The comparison reference is scalar and does
   not establish parity with multi-lane libraries such as ISA-L. Compiler/runtime feature support
   is therefore not currently justified by the single-chain path.
-- Next: only resume this lead with a concrete multi-accumulator design that can beat ISA-L on short
-  buffers or the existing CLMUL path on a defined profile. The rejected single-chain prototype
-  does not justify adding an instruction path on its own.
+- Evidence: a two-chain qword CRC32C prototype with a CLMUL tail merge passed a 5,125-input
+  CRC32C and IEEE oracle and 70 guard-page placements. The same binaries passed under QEMU
+  with SSE4.2 disabled, PCLMULQDQ disabled, and both disabled. Two pinned Linux Release runs
+  at fixed sizes of 65–95 bytes and offsets 0/1 reach 1.42–1.43× Core and 1.11× ISA-L v2.32.1
+  dispatched throughput. Mixed sizes in the same interval reach 0.90–0.92× ISA-L. Mixed sizes
+  of 65–256 bytes reach 1.00–1.03× Core. Adjacent 63- and 64-byte cases remain within 1.2%.
+- Next: find a production profile with fixed short lengths or improve the mixed-size path.
+  Keep the dedicated instruction path experimental until a relevant workload benefits.
 - Done when: a supported-host path and its fallback both pass compiler encoding and CPU-feature
   tests plus the CRC32C oracle, and paired Release measurements show a stable end-to-end win over
   both current Core and the relevant production library without regressing IEEE CRC32. Otherwise,
@@ -264,6 +319,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   `storeMotion`, `startPicture` and `memset`: sixteen-bit working planes, their conversion to the
   output planes, and whole-plane copies and clears. `inverseTransform` and `combinePrediction`
   hold the most mispredictions (1.9 and 1.6 million).
+- Evidence: in-place SAO now skips copying unchanged blocks back to the picture. On a
+  12-picture sample with four workers, `applySaoBlock` executes 1.78 million fewer instructions
+  over two passes. The one-worker whole-picture SAO kernels execute the same instructions.
+  The decoded planes match for both worker counts on 12- and 90-picture streams.
+- Evidence: motion storage snapshots the block's motion before filling its grid cells, and
+  picture setup resets the motion grid with typed initialization. On the 12-picture single-worker
+  control over two passes, `storeMotion` executes 5.44 million fewer instructions and
+  `startPicture` 6.27 million fewer. The whole process saves 11.71 million instructions.
+  The 12- and 90-picture plane digests match with one and four workers.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
@@ -283,9 +347,19 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   registers the body reuses for temporaries, so the merge after the cold arms restores them. A
   scan of `[a-z]+[0-9]+[a-z_0-9]*` over 470 KB runs about 20 instructions per byte, 8 of them
   frame traffic.
-- Next: dump the allocation of that loop with `--print-micro` and find why the invariants are not
-  given registers the hot path leaves alone, with the cold calls saving them instead. Prefer a
-  general split around cold call arms over a change to the DFA source.
+- Evidence: the backend now moves two of the five remaining latch reloads after the last
+  guarded call or possibly aliasing store, when register and frame values agree on all other
+  paths. On the matched Release DFA workload, the scan drops from 306.0 to 286.2 million
+  instructions and from 69.1 to 49.4 million direct frame accesses at the same code size.
+  With the current in-place SAO, the HEVC control adds 6,818 cold `applySaoBlock` frame loads
+  at both worker counts. Whole-process instruction changes are below 0.001%.
+- Evidence: a return-edge reload of `lastMatch` now runs only when the shared test exits the
+  scan. The matched workload drops further to 266.5 million instructions and 39.5 million direct
+  frame accesses, and its body shrinks by 17 bytes. All 80 regexp cases pass in each mode.
+  CABAC, CAVLC and HEVC match byte for byte with one and four workers, and the linked codec
+  controls retain their instruction sequences.
+- Next: inspect the three remaining latch reloads and the loop-carried position stores.
+  Renaming a short tag-arm temporary may leave the class pointer intact on the common path.
 - Done when: the hot back edge of the DFA scan has no frame loads, and the regexp kernel's time
   drops without regressing the codec consumers of compiler.codegen.007.
 - Related: compiler.codegen.007.

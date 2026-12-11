@@ -39,13 +39,42 @@ impl Capture
     // Returns whether the capture has a duration, rather than one picture.
     mtd const isTimed()->bool => .media != .Picture
 
+    mtd const isPrivate()->bool => .privateSource.privateMode
+
+    mtd const canUpdateLinkedMedia()->bool
+    {
+        switch #complete .media
+        {
+        case .Picture:   return .linkedImage.isEmpty() or CaptureImages.canSave(.linkedImage)
+        case .Animation: return Path.hasExtension(.linkedImage, ".gif") and not .mediaMissing
+        case .Video:     return isCaptureVideoFile(.linkedImage) and not .mediaMissing
+        }
+    }
+
+    mtd privateSourceAvailable()->bool
+    {
+        if .privateSourceLost
+        {
+            return false
+        }
+
+        let live = File.MountPrivacy.query(.linkedImage)
+        .privateSourceLost = live.channel != .privateSource.channel or
+                             live.instance != .privateSource.instance or
+                             not File.exists(.linkedImage)
+        return not .privateSourceLost
+    }
+
+    // Private videos are read from their mount. Library captures keep their original media beside the SCC.
+    mtd const mediaFile()->String => .isPrivate() ? .linkedImage : mediaPathOf(.file, .media)
+
     // Returns the file a capture is linked to, or empty for none.
     //
     // A picture is linked to the image it was saved as. A video is linked to the MP4 that stands
     // beside its document, as long as that file is there.
     mtd const linkedFile()->String
     {
-        if .media != .Video
+        if .media != .Video or not .linkedImage.isEmpty()
         {
             return .linkedImage
         }
@@ -133,7 +162,7 @@ impl Capture
 
     // Makes a new animation capture in the library from the animated picture at `path`, its frames
     // written to a frame file; null when the picture holds fewer than two frames of animation.
-    func importAnimation(path: string)->maybe *Capture fail
+    func importAnimation(path: string, privateSource: File.MountPrivacy = {})->maybe *Capture fail
     {
         var reader = try CaptureImages.openAnimation(path)
         let info   = ref reader.info
@@ -147,6 +176,19 @@ impl Capture
         if animated < 2 or info.canvasWidth <= 0 or info.canvasHeight <= 0
         {
             return null
+        }
+
+        if privateSource.privateMode
+        {
+            let result = Memory.new!{Capture}()
+            defer #fail Memory.delete(result)
+            result.privateSource = privateSource
+            result.linkedImage    = path
+            result.sourceKind     = .ImageFile
+            result.capturedAt     = Time.DateTime.now()
+            var frames = TimedReader.fromAnimation(#move reader)
+            try result.adoptFrames(ref frames, .Animation, path)
+            return result
         }
 
         // The frames are the composited canvas of each step, held for their encoded duration; an
@@ -190,14 +232,47 @@ impl Capture
     // Makes a newly completed MP4 the editable timed media of this capture.
     mtd adoptVideo() fail => try .adoptMedia(.Video)
 
+    // Imports a video with an independent library original unless it comes from a private mount.
+    func importVideo(path: string, privateSource: File.MountPrivacy)->*Capture fail
+    {
+        let result = Memory.new!{Capture}()
+        defer #fail Memory.delete(result)
+        result.privateSource = privateSource
+        result.linkedImage    = path
+        result.sourceKind     = .ImageFile
+        result.capturedAt     = Time.DateTime.now()
+        defer #fail
+        {
+            result.closeMedia()
+            if not result.file.isEmpty()
+            {
+                discard catch File.delete(mediaPathOf(result.file, .Video))
+            }
+        }
+
+        if not result.isPrivate()
+        {
+            result.file = Library.newFileName()
+            try File.duplicate(mediaPathOf(result.file, .Video), path)
+        }
+
+        try result.adoptVideo()
+        return result
+    }
+
     // Makes the `media` file beside the capture its timed media, sized after it, and shows the
     // first frame.
     private mtd adoptMedia(media: CaptureMedia) fail
     {
         .closeMedia()
 
-        let path   = mediaPathOf(.file, media)
+        let path   = .isPrivate() ? .linkedImage : mediaPathOf(.file, media)
         var frames = try TimedReader.open(path, media)
+        try .adoptFrames(ref frames, media, path)
+    }
+
+    private mtd adoptFrames(frames: *TimedReader, media: CaptureMedia, path: string) fail
+    {
         if not frames.frameCount()
         {
             fail Errors.InvalidFormatError{}
@@ -212,7 +287,7 @@ impl Capture
         .playhead            = 0
         .mediaMissing        = false
 
-        .takeFrames(ref frames)
+        .takeFrames(frames)
         try .showFrame(0)
     }
 
@@ -223,14 +298,25 @@ impl Capture
         .closeMedia()
         .mediaMissing = true
 
-        let path = mediaPathOf(.file, .media)
+        let path = .mediaFile()
         let info = catch File.info(path) { return; }
         if info.size != .timeline.mediaSize
         {
             return
         }
 
-        var frames = catch TimedReader.open(path, .media) { return; }
+        func openSource(path: string, media: CaptureMedia, privateMode: bool)->TimedReader fail
+        {
+            if privateMode and media == .Animation
+            {
+                var reader = try CaptureImages.openAnimation(path)
+                return TimedReader.fromAnimation(#move reader)
+            }
+
+            return try TimedReader.open(path, media)
+        }
+
+        var frames = catch openSource(path, .media, .isPrivate()) { return; }
         if frames.frameCount() != .timeline.frameCount or frames.frameCount() == 0
         {
             return

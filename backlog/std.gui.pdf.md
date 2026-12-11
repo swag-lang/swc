@@ -421,17 +421,3 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
   marks affect only their group, and nested groups and soft masks agree across tile and full-page
   raster output.
 - Related: std.gui.pdf.005, std.gui.pdf.007, std.gui.pdf.022
-
-### std.gui.pdf.052 — Preserve the shape of small embedded CFF glyphs
-
-- Evidence: at 71% page fit, the opening parenthesis in `Version 6.0 (December 2024)` on the
-  Gnuplot 6 manual cover has a dark spur in Scope. Poppler and MuPDF show a clean opening
-  parenthesis at the same 576 × 745 page footprint. The affected PDF `TJ` array uses embedded
-  FreeSerif through a Type0 CID-keyed CFF font. The spur is visible before any text selection
-  and disappears in Scope at 100% actual size.
-  [Gnuplot 6.0.2 documentation package](https://deb.debian.org/debian/pool/main/g/gnuplot/gnuplot-doc_6.0.2+dfsg1-1_all.deb).
-- Next: isolate the glyph mapping, position and antialias coverage in `drawEmbeddedRun` and its
-  font and paint paths. Compare page-fit tiles and the same glyph in a full-page raster.
-- Done when: the cover punctuation keeps its shape and spacing at page fit and adjacent zooms,
-  and a focused rendering regression preserves the glyph with an independently reviewed reference.
-- Related: std.gui.pdf.030, std.gui.pdf.045

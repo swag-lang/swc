@@ -64,7 +64,7 @@ namespace InstructionCombine
                 const MicroInstrFlags flags = MicroInstr::info(scan->op).flags;
                 if (flags.has(MicroInstrFlagsE::TerminatorInstruction) || flags.has(MicroInstrFlagsE::JumpInstruction) || flags.has(MicroInstrFlagsE::IsCallInstruction))
                     return MicroInstrRef::invalid();
-                if (flags.has(MicroInstrFlagsE::DefinesCpuFlags))
+                if (MicroPassHelpers::instructionMayDefineCpuFlags(*scan, *ctx.operands))
                     return scanRef;
                 scanRef = ctx.previousRef(scanRef);
             }

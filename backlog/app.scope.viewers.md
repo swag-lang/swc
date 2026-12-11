@@ -44,24 +44,14 @@ are separate product capabilities.
 
 ## Entries
 
-### app.scope.viewers.001 — Select-all in a streamed document silently means the resident window
-
-- Evidence: Basic Text and Code name a whole-window selection as loaded text, show its exact
-  inclusive source byte range, and repeat the range before copying. Manual selections and files
-  already loaded in full keep their ordinary commands. Markdown still selects materialized blocks
-  without an equivalent disclosure. Hexadecimal names its 1 MiB bounded-copy limit.
-- Next: extend the contract to Markdown. Evaluate whole-file logical selection without making a
-  multi-gigabyte clipboard copy resident.
-- Done when: select-all reaches the whole file or the copy command says exactly which bounded
-  part will leave, before the user pastes it.
-
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
-- Evidence: the common Print command paginates PDF, source text and hexadecimal documents. Office,
-  Markdown, and HTML still submit a raster of their visible viewport. Scrolling changes what is
-  printed, and a page range cannot reach offscreen content.
-- Next: use the application-defined page source to paginate those viewers with their own
-  layout rules and offer their page ranges in the shared dialog.
+- Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
+  worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
+  Workbook-authored print settings remain in app.scope.xlsx.028. Other Office, Markdown and HTML
+  still submit a raster of their visible viewport.
+- Next: use the application-defined page source for the remaining viewers and offer page ranges
+  with their own layout rules.
 - Done when: each of those viewers can preview and print a range spanning content beyond
   its current position, with the applicable actual-size and fit-to-page choices.
 - Related: std.gui.030, platform.portability.086
@@ -70,7 +60,9 @@ are separate product capabilities.
 
 - Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
   page and reading direction for the same archive revision, independently of viewport size.
-  Remaining readers still use scroll pixels or child-index paths where logical addresses are absent.
+  Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
+  and Resume when the opened revision still matches. Other readers still use scroll pixels or
+  child-index paths where logical addresses are absent.
 - Next: use stable logical positions where readers expose them. Keep per-viewer persisted fields
   explicit and preserve file identity and privacy checks.
 - Done when: viewers with logical addresses recover them across reflow, obsolete identity cannot
@@ -81,6 +73,8 @@ are separate product capabilities.
 - Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
   indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
   by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
+  Picture distinguishes the early RAW preview phase from full decoding. A preview from a retired
+  image request cannot publish into the replacement viewer.
 - Next: adopt progress for other long viewer operations and define shared cancellation actions,
   partial-publication rules and terminal statuses for parsing, analysis and rendering.
 - Done when: opening and analysis operations remain interruptible, replacement files retire old
@@ -89,11 +83,12 @@ are separate product capabilities.
 
 ### app.scope.viewers.005 — Add permission, append, and snapshot policies to automatic reload
 
-- Evidence: `ViewerFileWatch` uses native file identity to distinguish replacement when the
-  filesystem provides it. File metadata can remain readable after content access is lost, and
-  an increase in file size does not establish an append.
-- Next: distinguish loss of content access and verify that growth is an append. Let viewers
-  declare reload, append-following, or labelled snapshot behavior.
+- Evidence: `ViewerFileWatch` uses native identity to detect replacement. A background probe
+  distinguishes a regular file it cannot open for reading from a missing target. The current view
+  remains usable through temporary loss of access, and polling reloads when the source returns.
+  An increase in size alone remains growth and does not establish an append.
+- Next: verify append-only growth from the previous source revision. Let viewers declare reload,
+  append-following, or labelled snapshot behavior.
 - Done when: atomic replacement, append, truncation, deletion and permission loss are
   distinguished, reload preserves a valid logical position, and each reader states whether
   live following is supported.
@@ -101,10 +96,15 @@ are separate product capabilities.
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
-- Evidence: the information sheet can show how the active viewer was offered. Canonical path,
-  exact timestamps and size, file identity, hashes, and warnings lack a shared inspection contract.
-- Next: extend the existing information surface with host-owned facts, optional viewer
-  properties and warnings, cancellable hashing and links to the described content.
+- Evidence: the information sheet shows how the active viewer was offered. For a directly opened
+  file, classification on the worker also captures the size and available timestamps. The sheet
+  keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
+  length. The information sheet can calculate, cancel and copy SHA-256 for a directly opened
+  regular file. It checks the opened revision before publishing the digest. Copy File Properties
+  copies the exact byte size and available UTC timestamps for the opened file or the filesystem
+  item selected in Explorer's information sheet.
+- Next: make individual facts selectable in the sheet and link optional viewer properties and
+  warnings to the described content.
 - Done when: facts can be selected and copied with exact sizes and dates, detection explains its
   evidence separately from decoding, hashing can be cancelled, and viewer properties can link
   to source content.
@@ -140,8 +140,9 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
-  Some operations still live in compact menus, context menus, or raw key handlers with separate
-  applicability checks. Disabled actions do not consistently say why they are unavailable.
+  First and last destinations in presentations, drawings and comic books share availability with
+  their navigation keys. Sound exposes volume and restart, and HTML exposes Reader View for
+  rebinding. Remaining compact-menu and pointer actions still need common applicability.
 - Next: connect the remaining operations and their applicability to the named viewer actions.
 - Done when: every non-pointer-only action can be found and invoked by name, and the lens,
   compact controls, menus, and key handlers share its applicability and presentation.
@@ -150,11 +151,22 @@ immediately, and coalesce elapsed-time updates independently of painting.
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
 - Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
-  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF.
-  The FileSamples `.erf` contains raw RGB bytes. Use an authentic Epson R-D1 fixture for ERF.
+  journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF. On
+  Linux Release at `677526a0fe`, three native journeys timed the open request through the first
+  visible reader. The medians of 15 reopens per fixture were 74 ms for DOCX, 107 ms for XLSX,
+  75 ms for PPTX and 76 ms for PDF. First opens across the journeys took 82 to 506 ms. One XLSX
+  reopen took 1.26 seconds. This measures the window, classification and reader together under
+  ordinary filesystem caching.
+  The FileSamples `.erf` contains raw RGB bytes. An authentic Epson R-D1 sample from the
+  format_parser corpus opened in Scope at 640 × 424 in a Linux Release run and decoded a
+  12-bit 3040 × 2024 sensor mosaic. Its redistribution terms remain unverified. Raw.pixls.us
+  catalog item 2680 has a separately recorded CC0 licence and checksum.
   [FileSamples mirror](https://github.com/Shin-Aska/image-extension-dataset/tree/501d37367cceafbeaa0aff739ec29cc1d8c1dd2f/files)
-- Next: map fixtures to content assertions, resource ceilings, interaction, accessibility,
-  themes/DPI and visual states. Start with the weakest document readers, then archive and media
+  [R-D1 test source](https://github.com/WeTransfer/format_parser/blob/c8c8661041c9e0698d0d2acc6516d87707844fa7/spec/fixtures/ERF/RAW_EPSON_RD1.ERF)
+  [CC0 R-D1 manifest](https://github.com/ktnyt/Loupe/blob/b3ea98f53e691b2ed69101828942fe35662bdf46/docs/raw-sample-manifest.json)
+- Next: obtain the redistributable R-D1 fixture and bind it to the preview and sensor checks.
+  Map fixtures to content assertions, resource ceilings, interaction, accessibility, themes/DPI
+  and visual states. Start with the weakest document readers, then archive and media
   variants. For DOCX, include generated and Word-authored input, supported and disclosed-unsupported
   fields, safe and rejected links, malformed package parts, bounded loading and replacement.
   Compare DOCX, XLSX, PPTX and PDF with File Viewer Plus 7 on matched inputs and machine.
@@ -169,7 +181,12 @@ immediately, and coalesce elapsed-time updates independently of painting.
 - Evidence: every registered viewer is a direct function callback compiled into `swagscope.exe`.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
-  offline prevent intentional document actions, but they do not contain a parser defect.
+  offline prevent intentional document actions, but they do not contain a parser defect. A
+  disposable Linux x86-64 Release worker decoded a checked-in QOI fixture with `Pixel.Image.decode`
+  and verified exact pixels. A scratch C helper enforced syscall and resource limits before the
+  parser ran. The proof exercised bounded host reads, file and network denial, process creation
+  denial, CPU and address-space limits, rejected protocol messages, controlled exit, and
+  cancellation of one job while a sibling decoded. Scope has yet to use this worker path.
 - Next: implement the contract below for one raster decoder family in a disposable mode of the
   same executable. Reuse it for desktop previews when the isolation tests pass.
 - Done when: decoder crash, hang, resource exhaustion, and malformed output cannot terminate or
@@ -194,11 +211,13 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.013 — Recognize more media from a bounded file prefix
 
 - Evidence: raster, video and sound registries can all route distinctive signatures without a
-  claimed extension. Video covers AVI and Y4M by content. Generic ISO-BMFF and EBML signatures
-  do not identify which supported tracks the file carries. Large audio headers can leave the
-  first usable packet outside the bounded prefix.
-- Next: compare the remaining extension-only formats and add bounded track-aware probes for
-  supported ISO-BMFF and EBML variants. Keep ambiguous input available through manual selection.
+  claimed extension. Video covers AVI and Y4M by content. ISO-BMFF files qualify when their first
+  4,096 bytes contain a complete file type and movie box with a supported video track. Audio-only,
+  HEIF and AVIF files retain their existing routes. Matroska and WebM qualify with a complete
+  Tracks element in the same prefix and at least one enabled video track the reader supports.
+  Large audio headers can leave the first usable packet outside the prefix.
+- Next: compare the remaining extension-only variants, including metadata outside the prefix.
+  Keep ambiguous input available through extension or manual selection.
 - Done when: recognizable variants open through their offered viewer after renaming, and tests
   verify that still images, audio-only files, and unrelated text do not claim a video reader.
 - Related: app.scope.image.001, std.video.047
@@ -206,11 +225,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
-  libraries in an isolated offline run. The equivalent Windows import closure and clean offline
-  startup are unverified.
-- Next: inventory the release executable's non-OS imports and run it from an otherwise empty
-  directory on a clean offline Windows profile. Statically include or embed required Swag runtime,
-  codec, font, and viewer assets; keep any parser worker as a mode of the same executable.
+  libraries in an isolated offline run. The [Windows artifact audit](../tools/scope-release-audit.py)
+  checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
+  Synthetic PE fixtures verify its accepted and rejected manifests. A clean Windows run is pending.
+- Next: audit the built Windows Release artifact and run it on a clean offline Windows profile.
+  Statically include or embed required Swag runtime, codec, font and viewer assets. Keep any parser
+  worker as a mode of the same executable.
 - Done when: one `swagscope.exe` with no adjacent payload opens representative fixtures for all
   registered viewers offline, including after a clean reboot; a release gate checks its
   import closure and installed-file manifest, and no reader calls an external decoder or service.
@@ -220,12 +240,18 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 - Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
   Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
-  package limit and a 1 MiB main XML limit. These previews omit authored layout and images.
-  ODS, ODG and XLSX show neutral file facts. PDF offers only a single page.
+  package limit and a 1 MiB main XML limit. ODG and FODG show decoded text from the first
+  drawing page when it contains text. These previews omit authored layout and images.
+  ODS and XLSX draw up to five visible columns and six visible populated rows from the first
+  visible worksheet, using the workbook decoder for displayed values. Smaller occupied ranges
+  retain empty positions between cells. Subtitle thumbnails show the first cue the track decoder
+  can read from a bounded source prefix. Explorer can scroll through the first four pages of a
+  selected local PDF, up to 512 pixels per page and a 128 MiB source snapshot. Selection changes
+  cancel old work, and a damaged PDF retains its opening actions and diagnostic.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
-  neutral when no single page represents the file. Use the same page provider for a bounded
-  scrollable PDF/Office preview after first-page previews work.
+  model. Render the authored first Office page, slide or sheet and reuse its page provider
+  for a bounded scrollable preview. Keep archive and hexadecimal previews neutral when one
+  page cannot represent the file.
 - Done when: every registered viewer either supplies a representative content image through its
   own decoder or deliberately declares a neutral preview; first-visible-preview latency,
   cancellation, damaged-file fallback, and both themes have focused coverage. A multipage
@@ -237,7 +263,8 @@ and open one ordinary file through the real decoder before enabling it in the ap
 - Evidence: Text and Code offer a virtual Search Results pane for completed file searches. It
   lists byte offsets and short excerpts beginning at visible matches. It verifies the source
   revision before showing excerpts, reveals an occurrence on activation, and cancels excerpt
-  loading when the pane closes.
+  loading when the pane closes. The selected match can expand up to 24 Unicode code points on
+  each side from its source line. The context reports clipping and does not outlive the file revision.
   [ripgrep result context](https://github.com/BurntSushi/ripgrep/blob/master/GUIDE.md)
 - Next: add line numbers, bounded configurable context, a whole-file overview, and an optional
   matches-only projection over immutable source ranges.
@@ -249,8 +276,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
 - Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
-  engine work, and results. Viewer-owned searches over rendered pages, metadata, or comparison
-  rows, and Explorer's filename filter, still use separate evaluation paths.
+  engine work, and results. Explorer filename filtering uses a single bounded regex budget across
+  the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
+  Release test measured 1.0 to 1.4 ms from an edit to work exhaustion across twelve runs over
+  1,025 filenames, with painting excluded. Text comparison shares the bounded matcher across
+  the active side. It discards partial results at the work limit and maps accepted spans back
+  to their comparison row. Other viewer-owned searches still use separate paths.
 - Next: apply bounded evaluation to the viewer-owned paths and measure cancellation from the
   user's request through file I/O, engine shutdown, and status publication.
 - Done when: each search path declares its memory, work, stack, and result limits. Replacement
@@ -264,10 +295,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
   ancestors on each active route. The information sheet shows the member path, compression,
   exact sizes, stored range and checksum where available. ZIP, uncompressed TAR and standalone
   GZIP have source ranges. A member of TAR.GZ has no independent packed range or checksum.
-  Navigation history can still retain separate sibling files. RIFF, SCC and Binary report assets
+  A shared per-window pool covers archive siblings, nested previews and navigation history. It
+  reserves at most 32 temporary files, 512 MiB of scratch and 1 GiB of estimated in-flight decode
+  work. Abandoned history branches release their reservations. RIFF, SCC and Binary report assets
   use separate paths.
-- Next: give each retained preview a shared work and residency budget across siblings and history.
-  Expose the recorded provenance through a virtual child-file contract with a parent identity.
+- Next: expose the provenance through a virtual child-file contract with a parent identity.
+  Qualify the other container families and reuse TAR.GZ decoding across members.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.
@@ -275,11 +308,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
-- Evidence: the shared message distinguishes reported format errors, unsupported features and
-  limits. Viewers still hand the host a message, and PDF, Office, RTF and notebooks report partial
-  content through viewer-specific surfaces.
-- Next: carry typed diagnostic outcomes to the host and define which may publish partial content.
-  Let Open With show the claimed format, diagnostic and available fallback before retrying.
+- Evidence: the shared message distinguishes format errors, unsupported features and limits.
+  The PDF loading worker now gives the foreground or embedded host a structured failure with its
+  category and decoder detail. The hexadecimal fallback remains available. Partial content in
+  PDF, Office, RTF and notebooks still uses viewer-specific surfaces.
+- Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
+  with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,
   location where known, and remaining choices without hiding recoverable content or changing
   the file. Fixture cases cover incomplete, unsupported, damaged and cancelled reads.
@@ -366,7 +400,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 | Markdown | `.md` `.markdown` | rendered and raw text with filterable heading outline | current-section tracking, synchronized source, resource diagnostics | [app.scope.markdown.001](app.scope.markdown.md) |
 | HTML | `.html` `.htm` `.xhtml` | rendered, code, and raw text | DOM/source/resource inspection; advanced engine layout | [app.scope.html.002](app.scope.html.md), [HTML roadmap](std.gui.html.md) |
 | Archived HTML | `.mht` `.mhtml` | generic fallbacks | qualify a local page and embedded resources in the format matrix | [app.scope.viewers.009](app.scope.viewers.md), [app.scope.html.004](app.scope.html.md) |
-| JSON and JSON Lines | `.json` `.jsonl` | code and raw text | semantic tree, paths, schema facts | [app.scope.json.001](app.scope.json.md) |
+| JSON and JSON Lines | `.json` `.jsonl` | Code with a foldable outline, source jumps and copied JSON Pointers for bounded strict JSON | tree filtering, pointer jumps into the tree, large and malformed inputs, JSON Lines, schema facts | [app.scope.json.001](app.scope.json.md) |
 | XML | `.xml` `.xsd` `.xsl` `.xslt` | code and raw text | namespace-aware tree and paths | [app.scope.xml.001](app.scope.xml.md) |
 | YAML and TOML | `.yaml` `.yml` `.toml` | code and raw text | typed tree and paths | [app.scope.config.001](app.scope.config.md) |
 | Diff and patch | `.diff` `.patch` | text | parsed files/hunks, intraline and side-by-side views | [app.scope.diff.001](app.scope.diff.md) |

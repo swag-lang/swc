@@ -47,13 +47,17 @@ private
 // binary readers recognized in it.
 struct Loaded
 {
-    document:  Document
-    structure: Structure
+    document:    Document
+    structure:   Structure
+    fileVersion: File.Version
 }
 
 // Opens `fileName`, makes its first window resident and reads its structure, outside the GUI thread.
 private func loadDocument(fileName: string)->Loaded fail
 {
+    var before: File.Version
+    catch { before = try File.version(fileName) }
+
     var result: #returntype
     if not result.document.open(fileName)
     {
@@ -67,6 +71,17 @@ private func loadDocument(fileName: string)->Loaded fail
     }
 
     result.structure = Structure.read(fileName)
+
+    // The live reader reopens the path. Only retain a revision that brackets its initial reads.
+    catch
+    {
+        let after = try File.version(fileName)
+        if before.sameVersion(after)
+        {
+            result.fileVersion = after
+        }
+    }
+
     return result
 }
 
@@ -326,6 +341,7 @@ struct Panel
     analysis:          AnalysisOperation
     analysisTimer:     maybe *Timer     // Refreshes the progress of a running analysis.
     fileName:          String
+    fileVersion:       File.Version
     details:           String
     structure:         Structure     // What the binary readers recognized; the tabs and the inspector read it.
     load:              Viewer.BackgroundLoad!{Loaded}
@@ -371,6 +387,7 @@ private impl IWnd for Panel
             return
         }
 
+        .fileVersion = loaded.fileVersion
         .grid.exchangeDocument(ref loaded.document)
         .grid.doc.reportFailure = func|view = me|(reason) { view.services.failed(view, reason) }
 
@@ -882,10 +899,6 @@ impl Panel
         }
     }
 
-    // Returns the byte order a multi-byte value is read in: the format's when a reader recognized
-    // it, the one the options chose otherwise.
-    private mtd readingBigEndian()->bool => .structure.formatName.isEmpty() ? .grid.bigEndian : .structure.bigEndian
-
     // Places the page: the grid on the reading edge with the tabs over it, and the inspector
     // floating at the right when the window leaves the grid its sixteen bytes beside it.
     mtd layoutPage()
@@ -938,7 +951,7 @@ impl Panel
 
         let caret     = .grid.caret
         let bytes     = .grid.doc.read(caret, Math.min(16_u64, .grid.doc.fileSize - caret))
-        let bigEndian = .readingBigEndian()
+        let bigEndian = .grid.bigEndian
         if bytes.isEmpty()
         {
             .refreshDetails()
@@ -964,8 +977,9 @@ impl Panel
             let bytes = .grid.doc.read(row.offset, row.length)
             if bytes.count == row.length
             {
-                let kind = row.length == 1 ? String.from("u8") : Format.toString("u% %", row.length * 8, order)
-                view.headline = Viewer.groupThousands(readScalar(bytes.toSlice(), bigEndian))
+                let declaredOrder = .structure.bigEndian ? "BE" : "LE"
+                let kind = row.length == 1 ? String.from("u8") : Format.toString("u% %", row.length * 8, declaredOrder)
+                view.headline = Viewer.groupThousands(readScalar(bytes.toSlice(), .structure.bigEndian))
                 view.caption  = Format.toString(texts().ui_InspectorAt, kind, .offsetText(row.offset))
                 return
             }
@@ -989,17 +1003,17 @@ impl Panel
         view.caption = Format.toString(texts().ui_InspectorAt, kind, .offsetText(start))
     }
 
-    // Lists the bytes under the caret in the readings a reader reaches for most: a byte, a short,
-    // a signed and an unsigned word in both orders, and a float.
+    // Reads raw scalars in the active grid order. Domain encodings use their own byte order.
     private mtd describeReadings(bytes: [..] const u8, bigEndian: bool)
     {
-        let view = .inspectorView
+        let view  = .inspectorView
+        let order = bigEndian ? "BE" : "LE"
         view.readings.add({"u8", Viewer.groupThousands(cast(u64, bytes[0])), false})
         if bytes.count >= 2
         {
             let value = readScalar(bytes[until 2], bigEndian)
-            view.readings.add({"u16", Viewer.groupThousands(value), false})
-            view.readings.add({texts().ui_InspectorFloat16,
+            view.readings.add({Format.toString("u16 %", order), Viewer.groupThousands(value), false})
+            view.readings.add({Format.toString("% %", texts().ui_InspectorFloat16, order),
                                Format.toString("%{g4}", float16ToFloat(cast(u16, value))), false})
         }
 
@@ -1089,11 +1103,10 @@ impl Panel
             view.readings.add({texts().ui_InspectorFileTime, readFileTime(bytes), false})
         }
 
-        let word  = readScalar(bytes[until 4], bigEndian)
-        let other = readScalar(bytes[until 4], not bigEndian)
-        view.readings.add({"s32", Viewer.groupThousands(Format.toString("%", signedScalar(word, 4))), false})
-        view.readings.add({bigEndian ? "u32 LE" : "u32 BE", Viewer.groupThousands(other), false})
-        view.readings.add({"f32", Format.toString("%{g4}", cast #bit (f32, cast(u32, word))), false})
+        let word = readScalar(bytes[until 4], bigEndian)
+        view.readings.add({Format.toString("s32 %", order), Viewer.groupThousands(Format.toString("%", signedScalar(word, 4))), false})
+        view.readings.add({Format.toString("u32 %", order), Viewer.groupThousands(word), false})
+        view.readings.add({Format.toString("f32 %", order), Format.toString("%{g4}", cast #bit (f32, cast(u32, word))), false})
     }
 
     // Lists the fields of the structure that holds the caret, the one it stands on in strong ink.

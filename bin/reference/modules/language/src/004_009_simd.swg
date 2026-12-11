@@ -103,11 +103,13 @@ connect the two widths without going through memory.
 
 The arithmetic, bitwise and shift operators compute per lane, and a scalar
 operand broadcasts over the other side's lanes. Lane arithmetic always wraps:
-a vector is machine data, and no overflow guard applies. The operators follow
-what the hardware provides on every target: packed integer divide and modulo
-remain unavailable. Integer multiply and shifts without a direct packed
-instruction use register-only portable lowerings. Unary '+' is the identity
-for every vector shape.
+a vector is machine data, and no overflow guard applies. Signed and unsigned
+16-bit lanes support '/' and '%' with a nonzero integer scalar of the lane
+type. The scalar can be computed at runtime. Division truncates toward zero
+and a nonzero signed remainder has the dividend's sign. For 's16', 'Min / -1' wraps to 'Min' and
+'Min % -1' gives zero. The same divisor rule applies to '/=' and '%='. Integer multiply and shifts without
+a direct packed instruction use register-only portable lowerings. Unary '+' is
+the identity for every vector shape.
 */
 #test
 {
@@ -135,6 +137,16 @@ for every vector shape.
     let factors2 = cast(#simd [2] u64, [2, 0x1_0000_0001])
     let products = cast([2] u64, (factors1 * factors2))
     Swag.require(products[0] == 0xFFFF_FFFF_FFFF_FFFE and products[1] == 0x2_0000_0001)
+
+    let words       = Swag.vecSplat(511_u16)
+    let quotient    = cast([8] u16, words / 255_u16)
+    let remainder   = cast([8] u16, words % 255_u16)
+    Swag.require(quotient[0] == 2 and remainder[7] == 1)
+
+    let signedWords     = Swag.vecSplat(-511_s16)
+    let signedQuotient  = cast([8] s16, signedWords / -255_s16)
+    let signedRemainder = cast([8] s16, signedWords % -255_s16)
+    Swag.require(signedQuotient[0] == 2 and signedRemainder[7] == -1)
 
     // Lanes wrap by definition.
     let big  = Swag.vecSplat(2_147_483_647_s32)
@@ -290,6 +302,25 @@ accepts both eight and sixteen lanes.
     let scale   = cast(#simd [8] s16, [-32768, 8192, 2048, 2048, 2048, 2048, 2048, 2048])
     let rounded = cast([8] s16, Swag.vecMulRoundQ15(samples, scale))
     Swag.require(rounded == [-32768, 8192, -1, 0, 1, 2, 0, 1])
+}
+
+/**
+# Accumulating Signed Word Products
+
+'Swag.vecDotAddPairs' multiplies signed 16-bit lanes and adds each adjacent
+pair of products to one signed 32-bit accumulator lane. Each sum wraps modulo
+2^32. The 128-bit and 256-bit forms require 'Swag.hasCpuFeature(.PackedWordDot)'.
+Use 'accumulator + Swag.vecMulAddPairs(left, right)' on other CPUs.
+*/
+#test
+{
+    let accumulator = cast(#simd [4] s32, [10, 20, 30, 40])
+    let left        = cast(#simd [8] s16, [1, 2, 3, 4, 5, 6, 7, 8])
+    let right       = cast(#simd [8] s16, [-1, 1, -2, 2, -3, 3, -4, 4])
+    let result      = Swag.hasCpuFeature(.PackedWordDot) ?
+                      Swag.vecDotAddPairs(accumulator, left, right) :
+                      accumulator + Swag.vecMulAddPairs(left, right)
+    Swag.require(cast([4] s32, result) == [11, 22, 33, 44])
 }
 
 /**

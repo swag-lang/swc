@@ -69,7 +69,9 @@ struct ExplorerPreview
     mediaFile:       String     // First track for a folder that represents an album.
     archivePath:     String
     archiveBudget:   Viewers.Archive.PreviewBudget
+    archivePool:     maybe *Viewers.Archive.PreviewPool
     archiveRange:    Viewers.Archive.MemberRange
+    linkTarget:      String
     entry:           Viewers.Archive.ZipEntry
     service:         ThumbnailService
     image:           Image
@@ -93,8 +95,15 @@ impl ExplorerPreview
         .image        = {}
         .needsOnline  = false
         .archiveRange = {}
+        .linkTarget.clear()
         .error.clear()
-        .temporary.clear()
+        .clearTemporary()
+        .archivePool = null
+        if let window = maybeViewerWindowFor(owner) where not .archivePath.isEmpty()
+        {
+            .archivePool = ref window.archivePreviews
+        }
+
         let operation = me
         .submit(func|operation|()
         {
@@ -108,10 +117,35 @@ impl ExplorerPreview
                 executor: executor)
     }
 
+    mtd clearTemporary()
+    {
+        if .temporary.isEmpty()
+        {
+            return
+        }
+
+        if .archivePool
+        {
+            .archivePool.remove(.temporary)
+        }
+        else
+        {
+            discard catch File.delete(.temporary)
+        }
+
+        .temporary.clear()
+    }
+
     private mtd produce() fail
     {
         if Swag.isCancelled()
         {
+            return
+        }
+
+        if not .archivePath.isEmpty() and .entry.isSymbolicLink
+        {
+            .linkTarget = try Viewers.Archive.Zip.loadLinkTarget(.archivePath, ref .entry, ref .archiveRange)
             return
         }
 
@@ -184,17 +218,16 @@ impl ExplorerPreview
             }
 
             let temporary = Path.combine(Env.getSpecialDirectory(.Temp), name)
-            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange)
+            .archiveBudget = try .archiveBudget.extractEntry(.archivePath, ref .entry, temporary, ref .archiveRange, .archivePool)
             .temporary     = temporary
             file           = .temporary
         }
 
         defer
         {
-            if not .opening and not .temporary.isEmpty()
+            if not .opening
             {
-                catch File.delete(.temporary)
-                .temporary.clear()
+                .clearTemporary()
             }
         }
 

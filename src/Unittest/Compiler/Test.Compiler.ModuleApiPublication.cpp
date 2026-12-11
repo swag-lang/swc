@@ -304,32 +304,47 @@ SWC_TEST_END()
 SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_AnalyzesImportedFunctionBodiesOnDemand)
 {
     ApiPublicationTestDirectory directory("LazyBodies");
-    constexpr std::string_view  apiSource       = R"(#global public
+    constexpr std::string_view apiSource = R"(#global public
 struct ImportedValue
 {
     public value: s32
 }
 impl ImportedValue
 {
-    mtd read()->s32 => .value
+    mtd const read()->s32
+    {
+        #assert(#scopename == "ImportedValue")
+        return .value
+    }
+    mtd const unread()->s32 => .MissingImportedMethodSymbol
 }
 func importedValue()->s32 => 42
 func importedFailure()->s32 => MissingImportedBodySymbol
 )";
-    constexpr std::string_view  validConsumer   = R"(#main
+    constexpr std::string_view validConsumer = R"(struct ImporterProbe
 {
-    const value = importedValue()
-    Swag.assert(value == 42)
-    var imported: ImportedValue
-    imported.value = value
-    Swag.assert(imported.read() == 42)
+    value: s64
+}
+
+impl ImporterProbe
+{
+    mtd const check()->s32
+    {
+        let imported = ImportedValue{value: cast(s32, .value)}
+        return imported.read()
+    }
+}
+
+#run
+{
+    let consumer = ImporterProbe{value: importedValue()}
+    Swag.require(consumer.check() == 42)
 }
 )";
-    constexpr std::string_view  invalidConsumer = R"(#main
-{
-    discard importedFailure()
-}
-)";
+    constexpr std::string_view invalidConsumers[][2] = {
+        {"#main { discard importedFailure() }", "MissingImportedBodySymbol"},
+        {"#main { discard ImportedValue{value: 42}.unread() }", "MissingImportedMethodSymbol"},
+    };
 
     SWC_RESULT(CompilerTestFile::writeText(directory.apiDirectory() / "value.swg", apiSource));
     SWC_RESULT(CompilerTestFile::writeText(directory.path() / "consumer.swg", validConsumer));
@@ -337,15 +352,23 @@ func importedFailure()->s32 => MissingImportedBodySymbol
     ImportResult unusedInvalidBody;
     runPublicationImporter(ctx, unusedInvalidBody, directory);
     if (unusedInvalidBody.process != Os::ProcessRunResult::Ok || unusedInvalidBody.exitCode != 0)
+    {
+        std::println(stderr, "[unused imported body] {}", unusedInvalidBody.output);
         return Result::Error;
+    }
 
-    SWC_RESULT(CompilerTestFile::writeText(directory.path() / "consumer.swg", invalidConsumer));
-    ImportResult usedInvalidBody;
-    runPublicationImporter(ctx, usedInvalidBody, directory);
-    if (usedInvalidBody.process != Os::ProcessRunResult::Ok || usedInvalidBody.exitCode == 0)
-        return Result::Error;
-    if (usedInvalidBody.output.find("MissingImportedBodySymbol") == std::string::npos)
-        return Result::Error;
+    for (const auto& [consumer, missingSymbol] : invalidConsumers)
+    {
+        SWC_RESULT(CompilerTestFile::writeText(directory.path() / "consumer.swg", consumer));
+        ImportResult usedInvalidBody;
+        runPublicationImporter(ctx, usedInvalidBody, directory);
+        if (usedInvalidBody.process != Os::ProcessRunResult::Ok || usedInvalidBody.exitCode == 0 ||
+            usedInvalidBody.output.find(missingSymbol) == std::string::npos)
+        {
+            std::println(stderr, "[used imported body] {}", usedInvalidBody.output);
+            return Result::Error;
+        }
+    }
 }
 SWC_TEST_END()
 
@@ -1142,8 +1165,25 @@ SWC_FILESYSTEM_TEST_BEGIN(ModuleApi_ScriptCacheRepublishesDamagedEntry)
     if (fs::exists(firstPath) || !fs::exists(WorkspaceLayout::dependencyCacheUsedMarkerPath(entryDir)))
         return Result::Error;
 
-    fs::path     secondPath;
-    std::string  secondContent;
+    fs::path    secondPath;
+    std::string secondContent;
+    SWC_RESULT(loadScriptCachedApi(secondPath, secondContent, ctx, script));
+    if (secondPath != firstPath || secondContent != apiSource)
+        return Result::Error;
+
+    // A copy restored from an older generation may keep the same size and timestamp.
+    const auto writeTime = fs::last_write_time(secondPath, ec);
+    if (ec)
+        return Result::Error;
+
+    std::string staleSource = apiSource;
+    char&       lastDigit   = staleSource[staleSource.size() - 2];
+    lastDigit               = lastDigit == '0' ? '1' : '0';
+    SWC_RESULT(CompilerTestFile::writeText(secondPath, staleSource));
+    fs::last_write_time(secondPath, writeTime, ec);
+    if (ec)
+        return Result::Error;
+
     const Result reloaded = loadScriptCachedApi(secondPath, secondContent, ctx, script);
     fs::remove_all(entryDir, ec);
     SWC_RESULT(reloaded);

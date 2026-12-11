@@ -6,6 +6,11 @@ using Core, Gui
 // Hands a decoder error discovered after creation back to the host.
 alias ReportFailure = func(*Wnd, string)
 
+// Hands a decoder failure and its category back to the host.
+//
+// The host borrows the diagnostic for the call and copies it if it needs to keep it.
+alias ReportFailureDiagnostic = func(*Wnd, *const FailureDiagnostic)
+
 // Hands format statistics that changed after creation back to the host information band.
 //
 // A summary equal to the one the host already holds changes nothing, so pointer probes and
@@ -85,6 +90,7 @@ struct HostServices
         reportFinished:           maybe ReportFinished               // Reports the end of a file that has one, and learns what follows.
         reportShown:              maybe ReportShown                  // Reports content with no end of its own, for a slideshow to time.
         playback:                 PlaybackApi                        // Reads and changes the shared playback policy from viewer-owned controls.
+        reportFailureDiagnostic:  maybe ReportFailureDiagnostic      // Receives failures with their original detail and category.
     }
 }
 
@@ -96,6 +102,27 @@ impl HostServices
         if .reportFailure
         {
             .reportFailure(view, reason)
+        }
+    }
+
+    // Reports a failure after creation while preserving its category for a host that accepts it.
+    //
+    // Hosts that only provide [[Viewer.ReportFailure]] receive the usual localized message.
+    // Success diagnostics have no effect.
+    mtd failed(view: *Wnd, diagnostic: *const FailureDiagnostic)
+    {
+        if diagnostic.kind == .None
+        {
+            return
+        }
+
+        if .reportFailureDiagnostic
+        {
+            .reportFailureDiagnostic(view, diagnostic)
+        }
+        else if .reportFailure
+        {
+            .reportFailure(view, diagnostic.text())
         }
     }
 

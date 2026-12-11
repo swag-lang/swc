@@ -1171,6 +1171,17 @@ bool SymbolFunction::writesNothingVisibleByAttributes() const noexcept
     return attrs && attrs->hasRtFlag(RtAttributeFlagsE::ReadOnly) && (isForeign() || isEmpty());
 }
 
+bool SymbolFunction::writesNothingVisibleWithDeclaredCallees() const noexcept
+{
+    const WriteSummary state = writeSummary_.load(std::memory_order_acquire);
+    if ((state != WriteSummary::Candidate && state != WriteSummary::ReadOnly) || writeSummaryCallees_.empty())
+        return false;
+
+    return std::ranges::all_of(writeSummaryCallees_, [](const SymbolFunction* callee) {
+        return (callee->isForeign() || callee->isEmpty()) && callee->writesNothingVisibleByAttributes();
+    });
+}
+
 void SymbolFunction::setWriteSummaryCandidate(std::vector<const SymbolFunction*>&& callees)
 {
     writeSummaryCallees_ = std::move(callees);

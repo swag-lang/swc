@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Ods
 
-using Core, Gui
+using Core, Gui, Pixel
 
 func viewerPlugin()->Viewer.Plugin
 {
@@ -14,9 +14,21 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Ods)
         .create       = func(host) { Xlsx.createWorkbookViewer(host, ref load) }
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "viewer.ods"
         .addSelectors(".ods")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide
+    {
+        return {}
+    }
+
+    let sheet = catch loadPreviewSheet(fileName) { return {} }
+    return try Xlsx.renderThumbnail(ref sheet, maxSide)
 }

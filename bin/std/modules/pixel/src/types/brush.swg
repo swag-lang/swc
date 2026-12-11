@@ -45,6 +45,9 @@ struct GradientStop
 // ```
 struct Brush
 {
+    // Maps vectors relative to the radial center from path space to gradient space.
+    internal radialTransform: Math.Vector4 = {1, 0, 0, 1}
+
     public
     {
         color:   Color      = Color.fromArgb(Argb.White)     // Color or multiplicative tint.

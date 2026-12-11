@@ -20,3 +20,23 @@ using Core, Gui
     Swag.require(not identity.isEmpty() and identity == viewerFileIdentity(target))
     Swag.require(legacyViewerFileIdentity(link).isEmpty())
 }
+
+// The open-document sheet must not attach a link's time to its target's size.
+#[Swag.TestTag("integration.filesystem")]
+#test
+{
+    let target = Testing.tempFilePath("scope-info-target-", ".txt")
+    let link   = Testing.tempFilePath("scope-info-link-", ".txt")
+    defer discard catch File.delete(target)
+    defer discard catch File.delete(link)
+    const Sample = "Scope reports facts about the opened file."
+    discard expect File.writeAllText(target, Sample)
+    Swag.require(Linux.symlinkat(target.storage(), Linux.AT_FDCWD, link.storage()) == 0)
+    Swag.require((expect File.info(link)).attributes.has(.ReparsePoint))
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, link, false)
+    window.toggleInformation()
+    let info = ref window.information.entry
+    Swag.require(info.size == Sample.count and info.modified.isEmpty())
+}

@@ -623,6 +623,106 @@ func sumPointer(dst: [*] s64, view: *const View)->s64
 }
 SWC_TEST_END()
 
+SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroElidesImportedReadOnlyArraySnapshot)
+{
+    const fs::path workspace = (Os::getTemporaryPath() / "swc_unittest" / "print_micro_imported_array" / std::format("p{}", Os::currentProcessId())).lexically_normal();
+    const fs::path modules   = workspace / "modules";
+    std::error_code ec;
+    fs::remove_all(workspace, ec);
+
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "module.swg", R"(#run
+{
+    let cfg = unwrap Swag.compiler().getBuildCfg()
+    cfg.moduleNamespace = "Provider"
+    cfg.backendKind     = .SharedLibrary
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "provider" / "src" / "index.swg", R"(#global public
+
+#[Swag.NoInline]
+func readOnlyIndex(index: u64)->u64 => index & 3
+
+#[Swag.NoInline]
+func writeIndex(values: *[4] u64, index: u64)->u64
+{
+    let wrapped = index & 3
+    (deref values)[wrapped] = 100
+    return wrapped
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "module.swg", R"(#import("provider")
+
+#run
+{
+    let cfg = unwrap Swag.compiler().getBuildCfg()
+    cfg.moduleNamespace = "Consumer"
+    cfg.backendKind     = .Executable
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "src" / "bindings.swg", R"(#global internal
+
+#[Swag.Inline]
+func readAfterCall(values: [4] u64, index: u64)->u64
+{
+    let wrapped = Provider.readOnlyIndex(index)
+    return values[wrapped]
+}
+
+#[Swag.Inline]
+func readAfterWrite(values: [4] u64, target: *[4] u64, index: u64)->u64
+{
+    let wrapped = Provider.writeIndex(target, index)
+    return values[wrapped]
+}
+)"));
+    SWC_RESULT(CompilerTestFile::writeText(modules / "consumer" / "src" / "main.swg", R"(#global private
+
+#[Swag.NoInline]
+func measureImportedReadOnly(values: [4] u64, index: u64)->u64 => readAfterCall(values, index)
+
+#main
+{
+}
+
+#test
+{
+    var values: [4] u64 = [11, 12, 13, 14]
+    for index in 12_u64
+    {
+        Swag.require(measureImportedReadOnly(values, index) == values[index & 3])
+    }
+
+    let target = ref values
+    let beforeAliasWrite = readAfterWrite(values, target, 1)
+    Swag.require(beforeAliasWrite == 12)
+    Swag.require(values[1] == 100)
+
+    let beforeLaterArgument = readAfterCall(values, Provider.writeIndex(target, 2))
+    Swag.require(beforeLaterArgument == 13)
+    Swag.require(values[2] == 100)
+}
+)"));
+
+    PrintMicroRun            run;
+    const std::vector<Utf8>  args = {"test", "--workspace", Utf8(workspace), "--workspace-module", "consumer", "--os", K_HOST_OS_ARGUMENT,
+                                    "--num-cores", std::to_string(Unittest::compilerWorkerCount(ctx)), "-bc", "release", "--test-jit", "--test-native",
+                                    "--print-micro", "measureImportedReadOnly:pre-emit"};
+    const Os::ProcessRunOptions options{.capturedOutput = &run.output, .forwardOutput = false};
+    run.process = Os::runProcess(run.exitCode, Os::getExeFullName(), args, workspace, &options);
+    fs::remove_all(workspace, ec);
+
+    constexpr std::string_view function     = "measureImportedReadOnly";
+    const size_t               stores       = occurrencesInListing(run.output, function, "load_mem_reg ");
+    const size_t               indexedLoads = occurrencesInListing(run.output, function, "load_amc_reg_mem ");
+    const size_t               importedCall = occurrencesInListing(run.output, function, "call_extern ");
+    if (run.process != Os::ProcessRunResult::Ok || run.exitCode != 0 || stores != 0 || indexedLoads != 1 || importedCall != 1)
+    {
+        std::println(stderr, "expected imported indexed load without snapshot stores (stores {}, indexed loads {}, imported calls {})\n{}", stores, indexedLoads, importedCall, run.output);
+        return Result::Error;
+    }
+}
+SWC_TEST_END()
+
 // A function's own locals are not storage any value argument can borrow while the function writes
 // them, so a guarded build checks only the store that goes through a pointer.
 SWC_FILESYSTEM_TEST_BEGIN(Compiler_PrintMicroChecksOnlyBorrowableValueWrites)

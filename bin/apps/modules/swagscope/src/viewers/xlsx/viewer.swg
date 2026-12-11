@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Xlsx
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // Offers sheet values before the generic ZIP package structure.
 func viewerPlugin()->Viewer.Plugin
@@ -15,11 +15,23 @@ func viewerPlugin()->Viewer.Plugin
         .iconAtlas    = viewerIcons()
         .iconIndex    = cast(s32, ViewerIcons.Xlsx)
         .create       = ref createViewer
+        .thumbnail    = ref loadThumbnail
         .smokeFixture = "viewer.xlsx"
         .addSelectors(".xlsx")
     }
 
     return result
+}
+
+private func loadThumbnail(fileName: string, maxSide: u32)->Image fail
+{
+    if not maxSide
+    {
+        return {}
+    }
+
+    let sheet = catch loadPreviewSheet(fileName) { return {} }
+    return try renderThumbnail(ref sheet, maxSide)
 }
 
 struct Panel

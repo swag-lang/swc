@@ -451,6 +451,16 @@ impl TimelineBar
         }
     }
 
+    mtd forgetPrivateCapture()
+    {
+        .stop(materialize: false)
+        .disposeAudio()
+        .silentPath.clear()
+        .clearThumbnails()
+        .decoder.forgetPrivateFrames()
+        .viewCapture = null
+    }
+
     // Disposes the six visible thumbnails and their independent decoder.
     private mtd clearThumbnails()
     {
@@ -475,6 +485,11 @@ impl TimelineBar
     // disturb the canvas playhead, and cached textures survive paints until the range changes.
     private mtd prepareThumbnails(capture: *Capture)
     {
+        if capture.isPrivate()
+        {
+            return
+        }
+
         let span = .visibleDuration()
         if .thumbsReady and .thumbStart == .viewStart and .thumbSpan == span
         {
@@ -529,7 +544,7 @@ impl TimelineBar
             return
         }
 
-        let frame = .seekTimer ? .decoder.firstFrame : capture.playhead
+        let frame = .navigationFrame(capture)
         .playFrom = capture.frames.timeOf(frame)
         if capture.media == .Video and not Swag.jit()
         {
@@ -576,7 +591,7 @@ impl TimelineBar
             return
         }
 
-        let path = Capture.mediaPathOf(capture.file, .Video)
+        let path = capture.mediaFile()
         if .audioReader and not Path.equals(.audioPath, path)
         {
             .disposeAudio()
@@ -853,8 +868,45 @@ impl TimelineBar
             return
         }
 
+        .seekFrame(capture, capture.frames.frameAt(.timeAt(x)))
+    }
+
+    // Repeated keys accumulate from the last requested frame while the decoder catches up.
+    mtd const navigationFrame(capture: *const Capture)->u64 =>
+        capture == .viewCapture and (.seekTimer or (.playTimer and not .playStart)) ? .decoder.firstFrame : capture.playhead
+
+    mtd seekVideoBy(offset: s64)
+    {
+        let capture = .capture()
+        if not capture or capture.media != .Video or not capture.frames
+        {
+            return
+        }
+
         let frames = capture.frames
-        let frame  = frames.frameAt(.timeAt(x))
+        let time   = cast(s64, frames.timeOf(.navigationFrame(capture)))
+        let target = Math.clamp(time + offset, 0, cast(s64, frames.endTime))
+        .seekFrame(capture, frames.frameAt(cast(u64, target)))
+    }
+
+    mtd stepVideoFrame(step: s64)
+    {
+        let capture = .capture()
+        if not capture or capture.media != .Video or not capture.frames
+        {
+            return
+        }
+
+        let frame  = cast(s64, .navigationFrame(capture))
+        let last   = cast(s64, capture.frames.frameCount()) - 1
+        let target = cast(u64, Math.clamp(frame + step, 0, last))
+        .stop(materialize: false)
+        .seekFrame(capture, target)
+    }
+
+    private mtd seekFrame(capture: *Capture, frame: u64)
+    {
+        let frames = unwrap capture.frames
         if capture.media == .Video and not Swag.jit()
         {
             .decoder.request(capture, frame)

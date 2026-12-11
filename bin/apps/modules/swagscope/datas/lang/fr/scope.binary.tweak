@@ -105,6 +105,24 @@ sqlite_CatalogNoRoot % · sans page racine
 sqlite_CatalogEncoding L’inspection du catalogue prend en charge l’UTF-8.
 sqlite_CatalogPartial Catalogue partiel. Certaines pages ou entrées dépassent les limites d’inspection.
 
+cfb_Header En-tête du fichier composite
+cfb_Version Version majeure
+cfb_SectorSize Taille de secteur
+cfb_FatCount Secteurs de la FAT
+cfb_FirstDirectory Premier secteur du répertoire
+cfb_MiniCutoff Seuil de taille des mini-flux
+cfb_Directory Répertoire du fichier composite
+cfb_Storage Entrée de stockage
+cfb_Stream Entrée de flux · octets déclarés
+cfb_MiniStream Entrée de mini-flux · octets déclarés
+cfb_ShortHeader L’en-tête du fichier composite est incomplet.
+cfb_UnsupportedHeader L’en-tête du fichier composite utilise une disposition non prise en charge.
+cfb_InvalidAllocation L’allocation du répertoire est invalide ou cyclique.
+cfb_InvalidDirectory Le répertoire contient des entrées invalides ou répétées.
+cfb_OutsidePrefix Le répertoire nécessite des secteurs au-delà du préfixe chargé.
+cfb_ExtendedFat Le répertoire nécessite une DIFAT étendue, hors du périmètre de cette inspection.
+cfb_Limit Le répertoire dépasse la limite de l’inspection.
+
 dicom_FileMeta Informations du fichier
 dicom_ImageProperties Propriétés de l’image
 dicom_InvalidMeta Les métadonnées du fichier s’arrêtent sur un élément invalide.

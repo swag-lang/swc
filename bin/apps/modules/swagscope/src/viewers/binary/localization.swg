@@ -117,6 +117,24 @@ struct Texts
     sqlite_CatalogEncoding:  string = "Catalog inspection currently supports UTF-8."
     sqlite_CatalogPartial:   string = "Partial catalog. Some pages or records could not be read within the supported bounds."
 
+    cfb_Header:            string = "Compound file header"
+    cfb_Version:           string = "Major version"
+    cfb_SectorSize:        string = "Sector size"
+    cfb_FatCount:          string = "FAT sectors"
+    cfb_FirstDirectory:    string = "First directory sector"
+    cfb_MiniCutoff:        string = "Mini-stream size threshold"
+    cfb_Directory:         string = "Compound file directory"
+    cfb_Storage:           string = "Storage directory entry"
+    cfb_Stream:            string = "Stream directory entry · declared bytes"
+    cfb_MiniStream:        string = "Mini-stream directory entry · declared bytes"
+    cfb_ShortHeader:       string = "The compound file header is incomplete."
+    cfb_UnsupportedHeader: string = "The compound file header uses an unsupported layout."
+    cfb_InvalidAllocation: string = "The compound file directory allocation is invalid or cyclic."
+    cfb_InvalidDirectory:  string = "The compound file directory contains invalid or repeated entries."
+    cfb_OutsidePrefix:     string = "The compound file directory needs sectors outside the loaded file prefix."
+    cfb_ExtendedFat:       string = "The compound file directory needs an extended DIFAT, which is outside this inspection."
+    cfb_Limit:             string = "The compound file directory exceeds the inspection limit."
+
     dicom_FileMeta:             string = "File Meta Information"                                  // DICOM group preceding the data set.
     dicom_ImageProperties:      string = "Image properties"                                      // Group of DICOM pixel geometry and sample properties.
     dicom_InvalidMeta:          string = "The file metadata stops at an invalid element."         // Warning after a malformed group 0002 element.

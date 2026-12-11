@@ -110,7 +110,7 @@ struct Panel
     scaleHighlight:    bool = false
     load:              Viewer.BackgroundLoad!{Document}
     services:          Viewer.HostServices
-    failureReason:     String
+    failure:           Viewer.FailureDiagnostic
 }
 
 private impl Panel
@@ -194,7 +194,7 @@ private impl Panel
 
     // Reports whether the piano roll exists, which it does once the document has been read without
     // failure; until then everything that shows or zooms the score has nothing to act on.
-    mtd hasRoll()->bool => not .isLoading() and .failureReason.isEmpty()
+    mtd hasRoll()->bool => not .isLoading() and .failure.kind == .None
 
     // Requests teardown, and reports whether deferred GUI destruction may release this view.
     mtd retire()->bool
@@ -214,10 +214,10 @@ private impl IWnd for Panel
         }
 
         var document: Document
-        .failureReason = .load.finish(ref document)
-        if not .failureReason.isEmpty()
+        .failure = .load.finishDiagnostic(ref document)
+        if .failure.kind != .None
         {
-            .services.failed(me, .failureReason)
+            .services.failed(me, ref .failure)
             return
         }
 

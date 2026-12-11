@@ -269,7 +269,53 @@ struct WaveformDetail
     frames:     WaveformFrameRange
     sampleRate: u32
     channels:   u32
-    samples:    Array!{s16}
+    samples:    Array!{f32}     // Signed, interleaved amplitudes relative to full scale.
+}
+
+impl WaveformDetail
+{
+    func canRead(encoding: SoundFileEncoding)->bool => encoding == .Pcm16 or encoding == .Pcm24
+
+    // Reads a bounded fixed-width window at the source precision. Division by a power of two
+    // keeps every signed 16- or 24-bit integer amplitude exact in single precision.
+    func read(sound: *const SoundFile, frames: WaveformFrameRange)->WaveformDetail fail
+    {
+        var result = WaveformDetail{frames: frames, sampleRate: sound.sampleRateHz(), channels: sound.numChannels()}
+        let count  = frames.count * result.channels
+        result.samples.resize(count)
+        switch sound.sampleEncoding()
+        {
+        case .Pcm16:
+            var samples: Array!{s16}
+            samples.resize(count)
+            try sound.decodePcm16(frames.first, samples.toSlice())
+            for sample, index in samples
+            {
+                result.samples[index] = cast(f32, sample) / 32768
+            }
+
+        case .Pcm24:
+            const SampleBytes = 3_u64
+            let payload = try sound.readPayload(frames.first * result.channels * SampleBytes, count * SampleBytes)
+            if payload.count != count * SampleBytes
+            {
+                fail Core.Errors.InvalidFormatError{"truncated PCM24 waveform samples"}
+            }
+
+            for index in count
+            {
+                let at     = index * SampleBytes
+                let packed = Math.make32(0, payload[at + 2], payload[at + 1], payload[at])
+                let sample = cast #wrap(s32, packed << 8) >> 8
+                result.samples[index] = cast(f32, sample) / 8388608
+            }
+
+        default:
+            fail Core.Errors.UnsupportedFormatError{"unsupported waveform sample encoding"}
+        }
+
+        return result
+    }
 }
 
 // Plots peak bars or individual samples, with the played part apart from the rest.
@@ -556,7 +602,7 @@ private impl WaveformView
     {
         let colors   = .themeColors()
         let center   = lane.center().y
-        let gain     = lane.height * 0.5 / 32768
+        let gain     = lane.height * 0.5
         let markDots = lane.width >= cast(f32, .detail.frames.count) * 4
         painter.drawLine(lane.x, center, lane.right(), center, colors.line, 1)
 
@@ -564,10 +610,10 @@ private impl WaveformView
         for frame in .detail.frames.count
         {
             let first = frame * .detail.channels
-            var value = cast(f32, samples[first + channel])
+            var value = samples[first + channel]
             if not .separateChannels and .detail.channels == 2
             {
-                value = (value + cast(f32, samples[first + 1])) * 0.5
+                value = (value + samples[first + 1]) * 0.5
             }
 
             let time     = cast(f64, .detail.frames.first + frame) / cast(f64, .detail.sampleRate)
@@ -1271,12 +1317,12 @@ impl Panel
         .waveform.invalidate()
     }
 
-    // Snaps a small mono or stereo PCM16 inspection to decoded sample-frame boundaries.
+    // Snaps a supported mono or stereo inspection to decoded sample-frame boundaries.
     private mtd waveformDetailWindow()->WaveformFrameRange
     {
         let channels = .sound.numChannels()
         if not .waveform.showsInspection() or
-           .sound.sampleEncoding() != .Pcm16 or
+           not WaveformDetail.canRead(.sound.sampleEncoding()) or
            not channels or
            channels > 2
         {
@@ -1345,11 +1391,7 @@ impl Panel
                 return {}
             }
 
-            var detail = WaveformDetail{frames: wanted,
-                                        sampleRate: view.sound.sampleRateHz(),
-                                        channels: view.sound.numChannels()}
-            detail.samples.resize(wanted.count * detail.channels)
-            try view.sound.decodePcm16(wanted.first, detail.samples.toSlice())
+            let detail = try WaveformDetail.read(ref view.sound, wanted)
             if versioned and not version.sameVersion(try File.version(view.openFileName))
             {
                 return {}

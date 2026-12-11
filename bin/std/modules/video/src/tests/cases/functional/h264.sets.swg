@@ -22,6 +22,22 @@ using Core
     Swag.require(extended.sampleAspectWidth == 1024 and extended.sampleAspectHeight == 768)
 }
 
+// A colour description supplies three independent H.273 codes and a separate range flag.
+#test
+{
+    const ColorVui = [0x42_u8, 0xC0, 0x0A, 0xD9, 0x06, 0x27, 0xE4, 0xC0, 0x5A, 0x80, 0x85, 0x80,
+                      0xA0, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x06, 0x41, 0xE2, 0x44, 0xC9]
+    const WithoutSignal = [0x42_u8, 0xC0, 0x0A, 0xDC, 0x62, 0x7E, 0x48, 0x40, 0x00, 0x00,
+                           0x00, 0x40, 0x00, 0x00, 0x0C, 0x83, 0xC4, 0x89, 0xE0]
+    var sps: H264.Sps
+    expect sps.parse(ColorVui)
+    Swag.require(sps.hasVideoSignal and not sps.fullRange and sps.hasColorDescription)
+    Swag.require(sps.colorPrimaries == 1 and sps.transferCharacteristics == 11 and sps.matrixCoefficients == 1)
+
+    expect sps.parse(WithoutSignal)
+    Swag.require(not sps.hasVideoSignal and not sps.hasColorDescription)
+}
+
 private func assertInvalidFrameNumberSize(payload: [..] const u8)
 {
     var sps:      H264.Sps

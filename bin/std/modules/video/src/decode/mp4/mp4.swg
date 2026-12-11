@@ -2315,6 +2315,11 @@ impl IDecoder for Decoder
                 try .video.open(layout.track.isHevc, layout.track.videoConfig.toSlice(), #move samples)
                 .info.width  = .video.width()
                 .info.height = .video.height()
+                if layout.track.isAvc
+                {
+                    .info.avcColor = .video.avc.initialColor
+                }
+
                 let display = .video.displaySize(.info.width, .info.height, layout.track.pixelAspectWidth, layout.track.pixelAspectHeight)
                 .info.displayWidth  = display.width
                 .info.displayHeight = display.height

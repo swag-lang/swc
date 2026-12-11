@@ -296,12 +296,14 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 - Evidence: `PlanarFrame` stores 8-bit samples with a range and matrix. H.265 decodes higher
   precision internally and narrows it for the public frame. The HEIF path rejects PQ and HLG
-  transfer characteristics on color items. FFmpeg publishes pixel format, primaries, transfer,
-  matrix, range and coded side data in decoded frames.
+  transfer characteristics on color items. The ISO-BMFF AVC reader exposes the initially declared
+  range, primaries, transfer and matrix from the AVC sequence parameter set. FFmpeg publishes
+  pixel format, primaries, transfer, matrix, range and coded side data in decoded frames.
   [FFmpeg frame contract](https://github.com/FFmpeg/FFmpeg/blob/master/libavutil/frame.h)
-- Next: add a high-depth planar output alongside existing 8-bit decoded frames. Carry stream
-  and frame color declarations, chroma location, and mastering and content-light metadata through
-  MP4, Matroska and Annex B. Define the conversion boundary with Pixel.
+- Next: add a high-depth planar output alongside existing 8-bit decoded frames. Extend color
+  declarations to each decoded frame and other codec/configuration sources. Carry chroma location,
+  mastering and content-light metadata through MP4, Matroska and Annex B and define the conversion
+  boundary with Pixel.
 - Done when: 10-bit PQ and HLG clips retain reference samples and declared color metadata, and
   an SDR conversion matches a reference chart with documented defaults for unspecified values.
 - Related: std.video.009, std.pixel.001, std.pixel.003, app.scope.video.007

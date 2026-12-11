@@ -877,8 +877,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 
 - Evidence: the accumulate-recursion pass turns the last self-call of `x op self(...)` into a
   loop, and the post-RA rotation repeats the `n < 2` test on the back edge: `fib` has clang's
-  seven instructions and one taken branch per level. With `n` read from a mutable global
-  (sema folds `fib(42)`, compiler.frontend.014), `fib(42)` runs in 626-782 ms against clang -O2's
+  seven instructions and one taken branch per level. With `n` read from a mutable global,
+  `fib(42)` runs in 626-782 ms against clang -O2's
   703-742 ms and gcc -O2's 419-496 ms (4-vCPU host, `taskset -c 2`, benchmark harness,
   gcc 13.3, clang 18.1.3). Parity with clang is reached; only gcc is ahead, because it inlines
   one level of the recursion into the loop.
@@ -888,9 +888,13 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   then keeps the loop-carried values in caller-saved registers spilled around the call
   (frame 0x8 -> 0x18). `fib(36)` executes 489.2M -> 480.8M instructions (-1.7%); timings stay
   inside the noise of the host. Do not retry a call-site base-case guard.
-- Next: only a real one-level inlining of the self-call into the loop body (callee-saved
-  registers kept, one copy of the body) can reach gcc's shape; first count the instructions
-  per level of gcc's loop against ours.
+- Evidence: on Linux `fib(36)` returns 14,930,352 with 489.1M executed instructions. A scratch
+  Swag body that expands the first recursive call once takes 442.6M. GCC 14.2 `-O2` reports an
+  inline of the recursive call and takes 425.6M on the same input. The ordinary Release benchmark
+  also calls `fib` at run time when its entry passes a literal.
+- Next: try one bounded expansion of a proven recursive body before the existing accumulator
+  rewrite. Compare saved calls against callee-saved traffic and code growth on the real loop
+  and an independent recursive control before enabling the transformation.
 - Done when: `fib` is within 10% of gcc -O2 with the call made at run time, or its code is
   shown to need whole-body self-inlining that no ordinary function should pay for.
 

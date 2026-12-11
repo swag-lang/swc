@@ -519,6 +519,11 @@ private impl Panel
                     return
                 }
 
+                if let picture = shownPicture(me)
+                {
+                    picture.enableAreaFilteredFit()
+                }
+
                 .status.hide()
                 .services.loadingChanged(me)
                 return
@@ -530,7 +535,7 @@ private impl Panel
             return
         }
 
-        if not .embedded.retire()
+        if not .retirePage()
         {
             .awaitingRetirement = true
             return
@@ -562,10 +567,23 @@ private impl Panel
         }
     }
 
+    mtd retirePage()->bool
+    {
+        if let picture = shownPicture(me)
+        {
+            if not picture.retireFilteredFit()
+            {
+                return false
+            }
+        }
+
+        return .embedded.retire()
+    }
+
     mtd retire()->bool
     {
         .retiring = true
-        if not .load.retire() or not .extract.retire() or not .embedded.retire()
+        if not .load.retire() or not .extract.retire() or not .retirePage()
         {
             return false
         }

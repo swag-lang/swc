@@ -80,6 +80,51 @@ using Swag, Core, Pixel
     Swag.require(not view.uploadedTexture.isValid() and view.rotationQuarterTurns == 0 and not view.isMirrored)
 }
 
+// Fitting averages fine colour rules at display size and keeps the original samples for 100%.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(60, 40)
+    let view = ImageView.create(ref host.root, {0, 0, 30, 10})
+    var stripes = Image.create(90, 30, .RGB8)
+    for offset in stripes.byteCount
+    {
+        stripes.pixels[offset] = offset % 9 % 4 == 0 ? 255 : 0
+    }
+
+    view.setImage(stripes)
+    view.actualSize()
+    let atSourceSize = host.render()
+
+    view.enableAreaFilteredFit()
+    view.zoomToFit()
+    host.paint()
+    Swag.drainWork()
+    let fitted = host.render()
+    let preview = view.fitPreview.texture
+    Swag.require(preview.isValid() and preview.width == 30 and preview.height == 10)
+    Swag.require(fitted.pixelColor(15, 5) == Color.fromRgb(85, 85, 85))
+
+    view.actualSize()
+    let actual = host.render()
+    Swag.require(Memory.compare(actual.pixels.storage(), atSourceSize.pixels.storage(), actual.byteCount) == 0)
+    Swag.require(Memory.compare(view.image.pixels.storage(), stripes.pixels.storage(), stripes.byteCount) == 0)
+
+    view.zoomToFit()
+    host.paint()
+    Swag.require(view.fitPreview.texture.handle == preview.handle)
+
+    // Changing the view's size may have submitted another filter job. Retirement lets that
+    // job finish without allowing its pixels to replace the original or start a fresh job.
+    view.setPosition({0, 0, 24, 8})
+    host.paint()
+    discard view.retireFilteredFit()
+    Swag.drainWork()
+    Swag.require(view.retireFilteredFit())
+    host.paint()
+    Swag.require(not view.fitPreview.texture.isValid() and not view.fitPreview.task.isPending())
+}
+
 // Replacing a preview takes ownership and keeps the reader's view of the same subject.
 #test
 {

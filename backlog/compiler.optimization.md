@@ -545,7 +545,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: lowered callees containing a call still publish the full ABI clobber mask. A wider
   leaf rule reduced memory traffic but slowed a map probe through different register assignment.
   Joining all direct callees after lowering raised fresh Core peak RSS by 21.5%.
-- Next: explain the map probe regression before widening leaf eligibility. Extend published
+- Evidence: the private `memcmpDifferenceIndex` now expands as a macro, so its five calls
+  leave no dependency that hides `memcmp`'s leaf clobbers. The emitted `memcmp` is byte-identical.
+  The Wordfreq benchmark phase uses 5.6% less median CPU with all 5,000 results identical.
+- Next: explain the earlier map probe regression before widening leaf eligibility. Extend published
   masks to transitive callees with selective acyclic ordering and conservative recursion,
   preserving caller values only in proven registers.
 - Expansion: measure cluster-specific internal conventions and extend Linux sibling calls to

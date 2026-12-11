@@ -26,14 +26,22 @@ Reading and inspecting OpenDocument spreadsheets.
   cell style. Scope charges each repeated painted blank as a materialized cell and exceeds
   its reading budget. INFORMES and NOTAS have the same inherited fill on their own blank runs.
   [Published contribution organizer](https://github.com/getupmarca-wq/contribution-tracking-spreadsheet/blob/6ae6fe4d48c884328764f051c1b23905e793e2f1/planlha%20de%20contribi%C3%A7%C3%A3o.ods).
+- Evidence: merged A12 in the IARU message form stores six paragraphs with a leading
+  carriage return on paragraphs two through six. Calc displays all six within the saved
+  41.59 mm row. Scope inserts extra blank lines at the paragraph boundaries and clips the
+  final paragraph at the same row height.
+  [Published IARU message form](https://github.com/pedjas/iaru-emergency-message-form/blob/299e4e03d500b718d29843e14f6ae2b40166d3e1/IARU-EmergencyMessageForm.ods).
 - Next: resolve font sizes for cells without an explicit size, starting with the FY2015–2016
   deficit cells, and isolate locale-dependent formats, condition-dependent styles and missing
-  cached labels. Represent blank repeated ranges with inherited fill or borders sparsely.
+  cached labels. Treat a duplicate carriage return at a saved paragraph boundary as one
+  line break. Keep explicit empty paragraphs and line breaks. Represent blank repeated ranges
+  with inherited fill or borders sparsely.
   Extend the shared workbook view to saved blank-tail positions, freeze/split and zoom settings.
 - Done when: supported number formats and viewport settings agree with the producer, raw stored
   values and logical addresses stay reachable, and unhandled styles are named. The contribution
   organizer opens at its saved cell, and its blank range retains its inherited fill without a
   stored cell for each row. Populated repeats remain subject to the existing resource budget.
+  The message form displays all six paragraphs at the saved row height.
 - Related: app.scope.xlsx.001, app.scope.viewers.009
 
 ### app.scope.ods.002 — Inspect saved Calc ranges, filters and criteria

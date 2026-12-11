@@ -106,8 +106,13 @@ the professional listening and inspection surface; decoder and output-engine wor
 
 ### app.scope.audio.006 — Audio has no spectrogram or frequency probe
 
-- Evidence: the only signal view is a time-domain peak/body waveform. [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme)
-  offers a spectrogram with interactive display controls, exposing pitch, noise bands and harmonics.
+- Evidence: Scope shows time-domain envelopes and signed samples on supported narrow ranges.
+  The first four seconds of Versilian Studios' published sustained flute recording show a steady
+  envelope in Scope. Audacity's spectrogram on the same range separates persistent bands near
+  880, 1,760 and 2,640 Hz, confirmed by a Hann-windowed analysis of the original left channel.
+  [Published flute WAV](https://raw.githubusercontent.com/sgossner/VSCO-2-CE/440300901dfe9275fd84e0b7763af1f8443ae62e/Woodwinds/Flute/susNV/LDFlute_susNV_A4_v3_1.wav)
+  [Sonic Visualiser](https://github.com/sonic-visualiser/sonic-visualiser#readme) also offers
+  interactive spectrogram controls for pitch, noise bands and harmonics.
 - Next: add cancellable multiresolution STFT tiles for the visible range with documented window,
   overlap, FFT size, scale, and magnitude units.
 - Done when: linear/log frequency and amplitude scales are selectable, time/frequency probes

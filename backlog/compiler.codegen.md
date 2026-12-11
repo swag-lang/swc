@@ -359,6 +359,11 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   produce byte-identical planes to the control and FFmpeg 7.1.5. With the repository benchmark’s
   timing, Swag takes 1.31x FFmpeg on CABAC, 1.62x on CAVLC, and 1.59x and 1.47x on the
   two HEVC streams. The combined changes’ CPU-time intervals overlap the repeated control.
+- Evidence: 8-bit one-list luma blocks with identity weights and one fractional axis can
+  filter and write the picture directly in the padded window. About one third of the luma
+  blocks that previously reached `combinePrediction` take this path on the two 1080p
+  streams. On the 12-picture control, whole-decode instructions fall 0.27% and simulated
+  D1 write misses fall 0.76%. Both full streams remain byte-exact against FFmpeg.
 - Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse

@@ -631,7 +631,7 @@ impl Decoder
                 var compressedFormat: CompressedTextureFormat
                 switch #complete blocks
                 {
-                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC: unreachable
+                case .None, .BC6HUnsigned, .BC6HSigned, .UASTC, .ASTC4x4, .ETC2RGB, .ETC2RGBA: unreachable
                 case .BC1: compressedFormat = .BC1
                 case .BC2: compressedFormat = .BC2
                 case .BC3: compressedFormat = .BC3

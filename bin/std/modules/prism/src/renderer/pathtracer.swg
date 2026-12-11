@@ -167,6 +167,8 @@ impl Renderer
     // Draws `world` with the path tracer: the frame of `render` in [[Prism.RenderMode.PathTraced]].
     internal mtd renderPathTraced(world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, background: Vector4) fail
     {
+        let profiler = ref .frameProfiler
+        defer #fail profiler.abandonFrame()
         let targetDesc = try .device.targetDesc(target)
         let width      = targetDesc.width
         let height     = targetDesc.height
@@ -226,11 +228,16 @@ impl Renderer
 
         if passes and tracer.samples == 0
         {
+            let preparing = profiler.beginJob("trace scene")
             try .rayScene.prepareFrame(.device, world, frame, environment, .environmentSampling(), .clampSampler, headlight)
+            profiler.endJob(preparing)
         }
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
-        discard try .frames.begin(.device)
+        let waiting = profiler.beginWait("frame wait")
+        let slot    = try .frames.begin(.device)
+        profiler.endJob(waiting)
+        profiler.beginFrame(.device, slot)
 
         var outputPass = ToneMapPass{pipeline: .toneMapPipeline}
         outputPass.uniforms.background = background
@@ -297,10 +304,13 @@ impl Renderer
             recorders.add(ref outputPass)
         }
 
+        .graph.profiler = profiler
         try .graph.execute(.device, recorders.toSlice())
         for ticket in .graph.submissions()
         {
             .frames.track(ticket)
         }
+
+        profiler.endFrame(.device, .graph.submissions())
     }
 }

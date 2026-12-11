@@ -183,6 +183,14 @@ private func hasSignatureProbe(type: *const TypeInfoStruct)->bool
     return false
 }
 
+// Selects the block format that universal textures, such as KTX2 UASTC, transcode to.
+public enum CompressedTextureTarget
+{
+    BC7         // BC7 blocks, for desktop GPUs.
+    ASTC4x4     // ASTC 4x4 LDR blocks, for mobile GPUs; UASTC keeps its exact decoding.
+    ETC2        // ETC2 RGB blocks, or ETC2 RGBA blocks when the texture has alpha.
+}
+
 // Controls which parts of an encoded image are materialized.
 public struct DecodeOptions
 {
@@ -207,6 +215,10 @@ public struct DecodeOptions
         keepJpegRgbSamples  = false     // Read a three-component JPEG's stored samples as RGB, repeating subsampled values as needed. Adobe APP14 takes precedence.
         useExrDisplayWindow = false     // Project OpenEXR samples into their display window, filling missing pixels with zero. By default, return the data window.
         useFitsDisplayRange = false     // Map finite GrayF32 FITS samples linearly to [0, 1] for display. By default, return physical values.
+
+        // Block format that [[Pixel.ImageReader.readCompressedTexture]] transcodes UASTC textures to.
+        // BasisLZ (ETC1S) textures transcode only to BC7; other targets fail for them.
+        transcodeTarget = CompressedTextureTarget.BC7
     }
 }
 

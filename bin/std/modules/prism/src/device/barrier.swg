@@ -8,22 +8,31 @@ using Core
 // and, for an image, the memory layout they need. A [[Prism.Barrier]] moves a resource from one
 // state to another, waiting for the accesses of the first and making their writes visible to the
 // second. Resources start in a resting state: `ShaderRead` for a texture, `ColorTarget` and
-// `DepthWrite` for the images of a target, `AnyRead` for a buffer of device or upload memory and
-// `CopyDest` for one of readback memory.
+// `DepthWrite` for the images of a target, `AnyRead` for a buffer of device or upload memory,
+// `CopyDest` for one of readback memory, and `AccelerationRead` for an acceleration structure.
+//
+// A texture created with `storage` is loaded and stored by shaders in `ShaderWrite`, and only
+// loaded or sampled in `ShaderRead`; an explicit backend keeps such a texture in one layout for
+// both, so that moving between them only orders the accesses. Two dispatches that write the same
+// storage resource, such as the levels of a depth pyramid built one after the other, are ordered
+// by a barrier from `ShaderWrite` to `ShaderWrite`.
 enum ResourceState
 {
-    Undefined           // Content discarded; only as the state before a barrier.
-    VertexInput         // Read as vertex attributes or indices.
-    UniformRead         // Read as a uniform buffer by the stages of the barrier.
-    IndirectArgument    // Read as the arguments of indirect draws and dispatches.
-    ShaderRead          // Sampled or read as storage by the stages of the barrier.
-    ShaderWrite         // Read and written as storage by the stages of the barrier.
-    ColorTarget         // Drawn into as the color image of a pass.
-    DepthWrite          // Tested and written as the depth image of a pass.
-    DepthRead           // Tested as a depth image, or sampled, without writes.
-    CopySource          // Read by a copy.
-    CopyDest            // Written by a copy, or by building mip levels.
-    AnyRead             // Every read state at once, for every stage: the resting state of buffers.
+    Undefined             // Content discarded; only as the state before a barrier.
+    VertexInput           // Read as vertex attributes or indices.
+    UniformRead           // Read as a uniform buffer by the stages of the barrier.
+    IndirectArgument      // Read as the arguments of indirect draws and dispatches.
+    ShaderRead            // Sampled or read as storage by the stages of the barrier.
+    ShaderWrite           // Read and written as storage by the stages of the barrier.
+    ColorTarget           // Drawn into as the color image of a pass.
+    DepthWrite            // Tested and written as the depth image of a pass.
+    DepthRead             // Tested as a depth image, or sampled, without writes.
+    CopySource            // Read by a copy.
+    CopyDest              // Written by a copy, or by building mip levels.
+    AnyRead               // Every read state at once, for every stage: the resting state of buffers.
+    AccelerationInput     // A buffer read by the builds and updates of acceleration structures.
+    AccelerationWrite     // An acceleration structure written by a build or an update.
+    AccelerationRead      // An acceleration structure traced by ray queries of the stages of the barrier, or read by the build of a top level.
 }
 
 impl ResourceState
@@ -33,10 +42,8 @@ impl ResourceState
     {
         switch me
         {
-        case .ShaderWrite, .ColorTarget, .DepthWrite, .CopyDest:
-            return true
-        default:
-            return false
+        case .ShaderWrite, .ColorTarget, .DepthWrite, .CopyDest, .AccelerationWrite: return true
+        default: return false
         }
     }
 }
@@ -45,17 +52,17 @@ impl ResourceState
 #[Swag.EnumFlags]
 enum ShaderStages
 {
-    All = 0     // Every stage; the value of a barrier that names none.
-    Vertex      // The vertex stage.
-    Fragment    // The fragment stage.
-    Compute     // The compute stage.
+    All = 0      // Every stage; the value of a barrier that names none.
+    Vertex       // The vertex stage.
+    Fragment     // The fragment stage.
+    Compute      // The compute stage.
 }
 
 // Image of a target a barrier applies to.
 enum TargetAspect
 {
-    Color       // The color image, resolved when the target has several samples.
-    Depth       // The depth image.
+    Color     // Every color image, resolved when the target has several samples.
+    Depth     // The depth image.
 }
 
 // Kind of resource a [[Prism.Barrier]] names.
@@ -64,6 +71,7 @@ enum BarrierResource
     Buffer
     Texture
     Target
+    AccelerationStructure
 }
 
 // Moves one resource from one state to another, recorded with [[Prism.CommandList.barrier]].
@@ -74,7 +82,8 @@ enum BarrierResource
 // `before` of `Undefined` discards the content and waits for nothing: only for a resource no
 // earlier command used. `beforeStages` and `afterStages`
 // narrow a shader state to the stages that use it. A barrier on a texture covers `levelCount`
-// levels from `level` and `faceCount` faces from `face`; zero counts cover every remaining one.
+// levels from `level` and `faceCount` faces from `face`, which count the layers of a 2D array;
+// zero counts cover every remaining one, and a 3D texture has every slice in each level.
 //
 // A barrier whose `fromQueue` differs from its `toQueue` transfers the resource between queues:
 // it is recorded twice, at the end of the last list on `fromQueue` that uses the resource and at
@@ -86,21 +95,22 @@ struct Barrier
     public
     {
         resource:       BarrierResource
-        buffer:         BufferHandle             // Buffer of a `Buffer` barrier.
-        texture:        TextureHandle            // Texture of a `Texture` barrier.
-        target:         TargetHandle             // Target of a `Target` barrier.
-        aspect:         TargetAspect = .Color    // Image of the target.
-        before:         ResourceState            // State before the barrier.
-        after:          ResourceState            // State after the barrier.
-        beforeStages:   ShaderStages = .All      // Stages of a shader state before the barrier.
-        afterStages:    ShaderStages = .All      // Stages of a shader state after the barrier.
-        level:          u32                      // First mip level of a texture.
-        levelCount:     u32                      // Mip levels of a texture, zero for every remaining one.
-        face:           u32                      // First cube face of a texture.
-        faceCount:      u32                      // Cube faces of a texture, zero for every remaining one.
-        fromQueue:      QueueKind = .Graphics    // Queue that used the resource before.
-        toQueue:        QueueKind = .Graphics    // Queue that uses it after.
-        discardContent: bool                     // Whether the content before the barrier may be lost.
+        buffer:         BufferHandle                    // Buffer of a `Buffer` barrier.
+        texture:        TextureHandle                   // Texture of a `Texture` barrier.
+        target:         TargetHandle                    // Target of a `Target` barrier.
+        structure:      AccelerationStructureHandle     // Acceleration structure of an `AccelerationStructure` barrier.
+        aspect:         TargetAspect = .Color           // Image of the target.
+        before:         ResourceState                   // State before the barrier.
+        after:          ResourceState                   // State after the barrier.
+        beforeStages:   ShaderStages = .All             // Stages of a shader state before the barrier.
+        afterStages:    ShaderStages = .All             // Stages of a shader state after the barrier.
+        level:          u32                             // First mip level of a texture.
+        levelCount:     u32                             // Mip levels of a texture, zero for every remaining one.
+        face:           u32                             // First cube face, or array layer, of a texture.
+        faceCount:      u32                             // Cube faces or array layers of a texture, zero for every remaining one.
+        fromQueue:      QueueKind    = .Graphics        // Queue that used the resource before.
+        toQueue:        QueueKind    = .Graphics        // Queue that uses it after.
+        discardContent: bool                            // Whether the content before the barrier may be lost.
     }
 }
 
@@ -118,6 +128,12 @@ impl Barrier
     // Returns a barrier on the whole of `buffer`.
     func ofBuffer(buffer: BufferHandle, before, after: ResourceState)->Barrier => {resource: .Buffer, buffer: buffer, before: before, after: after}
 
+    // Returns a barrier on an acceleration structure.
+    func ofAccelerationStructure(structure: AccelerationStructureHandle, before, after: ResourceState)->Barrier
+    {
+        return {resource: .AccelerationStructure, structure: structure, before: before, after: after}
+    }
+
     // Reports whether the barrier transfers its resource between two queues.
     mtd const isQueueTransfer()->bool => .fromQueue != .toQueue
 
@@ -129,6 +145,7 @@ impl Barrier
         case .Buffer:  return .buffer.id
         case .Texture: return .texture.id
         case .Target:  return .target.id
+        case .AccelerationStructure: return .structure.id
         }
     }
 }

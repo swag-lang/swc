@@ -45,7 +45,19 @@ impl IDevice for VulkanDevice
             usage |= .VK_BUFFER_USAGE_INDIRECT_BUFFER_BIT
         }
 
-        if desc.deviceAddress
+        // Builds of acceleration structures read their inputs by address.
+        let structureInput = desc.usage.has(.AccelerationInput)
+        if structureInput
+        {
+            if not .rayQuery
+            {
+                fail Swag.SystemError{"the Vulkan device has no ray queries"}
+            }
+
+            usage |= .VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
+        }
+
+        if desc.deviceAddress or structureInput
         {
             if not .deviceAddress
             {
@@ -58,7 +70,7 @@ impl IDevice for VulkanDevice
         let raw        = try .createRawBuffer(desc.size, usage, desc.memory)
         let buffer     = raw.buffer
         let allocation = raw.allocation
-        let id = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
+        let id         = allocate(ref .buffers, func(b: *const VulkanBuffer)->bool => not b.live)
         with let owned = ref .buffers[id - 1]
         {
             .buffer     = buffer
@@ -70,7 +82,7 @@ impl IDevice for VulkanDevice
             .state      = me.restingState(owned)
         }
 
-        if desc.deviceAddress
+        if desc.deviceAddress or structureInput
         {
             var info = VkBufferDeviceAddressInfo{buffer: buffer}
             owned.address = .vkd.vkGetBufferDeviceAddress(.device, ref info)
@@ -105,9 +117,9 @@ impl IDevice for VulkanDevice
 
     mtd impl destroyBuffer(buffer: BufferHandle)
     {
-        let owned = catch .buffer(buffer) { return; }
+        let owned   = catch .buffer(buffer) { return; }
         var garbage = VulkanGarbage{buffer: owned.buffer}
-        garbage.allocations[0] = owned.allocation
+        garbage.allocations.add(owned.allocation)
         .discardLater(#move garbage)
         deref owned = {}
     }
@@ -178,45 +190,94 @@ impl IDevice for VulkanDevice
 
     mtd impl createTexture(desc: TextureDesc, pixels: [..] const u8)->TextureHandle fail
     {
-        let cube  = desc.dimension == .Cube
-        let faces = cube ? 6_u32 : 1_u32
-        if not desc.width or not desc.height or (cube and desc.width != desc.height)
+        let cube   = desc.dimension == .Cube
+        let volume = desc.dimension == .Texture3D
+        let array  = desc.dimension == .Array2D
+        let faces  = desc.imageCount()
+        let slices = volume ? desc.depth : 1_u32
+        if not desc.width or
+           not desc.height or
+           (cube and desc.width != desc.height) or
+           not slices or
+           not faces
         {
             fail Errors.BadParameterError{"texture dimensions must be positive, and equal for a cube"}
         }
 
-        let largest = cube ? .limits.maxImageDimensionCube : .limits.maxImageDimension2D
-        if desc.width > largest or desc.height > largest
+        var largest = .limits.maxImageDimension2D
+        if cube
+        {
+            largest = .limits.maxImageDimensionCube
+        }
+        else if volume
+        {
+            largest = .limits.maxImageDimension3D
+        }
+
+        if desc.width > largest or
+           desc.height > largest or
+           slices > largest or
+           (array and faces > .limits.maxImageArrayLayers)
         {
             fail Errors.BadParameterError{Errors.mkString(Format.toString("texture dimensions exceed the % texels the device allows", largest))}
         }
 
-        let faceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
+        let depth  = desc.format == .Depth32Float
+        let format = vulkanFormat(desc.format)
+        var properties: VkFormatProperties
+        .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
+        let features = properties.optimalTilingFeatures
+        if desc.storage and
+           (not .storageImages or
+            not desc.format.supportsStorage() or
+            not (features & .VK_FORMAT_FEATURE_STORAGE_IMAGE_BIT))
+        {
+            fail Swag.SystemError{"the Vulkan device has no storage textures of this format"}
+        }
+
+        if desc.renderable and not (features & (depth ? VkFormatFeatureFlagBits.VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT))
+        {
+            fail Swag.SystemError{"the Vulkan device does not draw into textures of this format"}
+        }
+
+        if desc.renderable and volume
+        {
+            fail Errors.BadParameterError{"a 3D texture cannot be renderable: passes draw into 2D images"}
+        }
+
+        let sliceBytes = cast(u64, desc.width) * desc.height * desc.format.bytesPerTexel()
+        let faceBytes  = sliceBytes * slices
         if pixels.count and pixels.count != faceBytes * faces
         {
             fail Errors.BadParameterError{"texture pixels do not match the texture size"}
         }
 
         var fullChain = 1_u32
-        while (Math.max(desc.width, desc.height) >> fullChain) != 0
+        while (Math.max(Math.max(desc.width, desc.height), slices) >> fullChain) != 0
         {
             fullChain += 1
         }
 
         let levels = desc.levels ? Math.min(desc.levels, fullChain) : (desc.mipmaps ? fullChain : 1)
-        let depth  = desc.format == .Depth32Float
-        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+        var usage  = VkImageUsageFlagBits.VK_IMAGE_USAGE_SAMPLED_BIT |
+                     .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                     .VK_IMAGE_USAGE_TRANSFER_DST_BIT
         if desc.renderable
         {
             usage |= depth ? .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
         }
 
+        if desc.storage
+        {
+            usage |= .VK_IMAGE_USAGE_STORAGE_BIT
+        }
+
         with var info: VkImageCreateInfo
         {
             .flags         = cube ? .VK_IMAGE_CREATE_CUBE_COMPATIBLE_BIT : cast(VkImageCreateFlags, 0)
-            .imageType     = .VK_IMAGE_TYPE_2D
-            .format        = vulkanFormat(desc.format)
-            .extent        = {desc.width, desc.height, 1}
+            .imageType     = volume ? .VK_IMAGE_TYPE_3D : .VK_IMAGE_TYPE_2D
+            .format        = format
+            .extent        = {desc.width, desc.height, slices}
             .mipLevels     = levels
             .arrayLayers   = faces
             .samples       = .VK_SAMPLE_COUNT_1_BIT
@@ -226,8 +287,17 @@ impl IDevice for VulkanDevice
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
+        var viewType = VkImageViewType.VK_IMAGE_VIEW_TYPE_2D
+        switch desc.dimension
+        {
+        case .Cube:      viewType = .VK_IMAGE_VIEW_TYPE_CUBE
+        case .Texture3D: viewType = .VK_IMAGE_VIEW_TYPE_3D
+        case .Array2D:   viewType = .VK_IMAGE_VIEW_TYPE_2D_ARRAY
+        default:         break
+        }
+
         let aspect = depth ? VkImageAspectFlagBits.VK_IMAGE_ASPECT_DEPTH_BIT : .VK_IMAGE_ASPECT_COLOR_BIT
-        var image  = try .createImage(info, cube ? .VK_IMAGE_VIEW_TYPE_CUBE : .VK_IMAGE_VIEW_TYPE_2D, aspect)
+        var image  = try .createImage(info, viewType, aspect)
         defer #fail .destroyImage(ref image)
 
         if pixels.count
@@ -235,7 +305,7 @@ impl IDevice for VulkanDevice
             try .settleImage(ref image, .CopyDest)
             for face in faces
             {
-                try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes])
+                try .stageImage(ref image, 0, face, pixels[face * faceBytes until (face + 1) * faceBytes], 0, slices)
             }
 
             // Blits do not filter depth: the levels of a depth texture stay as given.
@@ -251,10 +321,13 @@ impl IDevice for VulkanDevice
         {
             .image      = #move image
             .format     = desc.format
+            .dimension  = desc.dimension
             .renderable = desc.renderable
             .live       = true
             .passViews.clear()
             .passViews.resize(levels * faces)
+            .storageViews.clear()
+            .storageViews.resize(levels)
         }
 
         return {id}
@@ -264,10 +337,15 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .texture(texture) { return; }
         var garbage: VulkanGarbage
-        garbage.images[0]      = owned.image.image
-        garbage.allocations[0] = owned.image.allocation
+        garbage.images.add(owned.image.image)
+        garbage.allocations.add(owned.image.allocation)
         garbage.views.add(owned.image.view)
         for view in owned.passViews where view != cast(VkImageView, 0)
+        {
+            garbage.views.add(view)
+        }
+
+        for view in owned.storageViews where view != cast(VkImageView, 0)
         {
             garbage.views.add(view)
         }
@@ -285,7 +363,8 @@ impl IDevice for VulkanDevice
         }
 
         let commands = try .uploadCommands()
-        let slot     = view.level * texture.image.faces + view.face
+        let layer    = arrayLayer(texture.dimension, view)
+        let slot     = view.level * texture.image.faces + layer
         var state    = texture.image.states[slot]
         if state == .Undefined
         {
@@ -293,22 +372,23 @@ impl IDevice for VulkanDevice
         }
 
         var barriers: Array!{VkImageMemoryBarrier2}
-        .transitionImage(ref barriers, ref texture.image, view.level, 1, view.face, 1, .CopyDest, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, .CopyDest, .All, false, .Undefined)
         .emitBarriers(commands, barriers.toSlice(), [])
-        try .stageImage(ref texture.image, view.level, view.face, pixels)
+        try .stageImage(ref texture.image, view.level, layer, pixels, sliceOf(texture.dimension, view))
         barriers.clear()
-        .transitionImage(ref barriers, ref texture.image, view.level, 1, view.face, 1, state, .All, false, .Undefined)
+        .transitionImage(ref barriers, ref texture.image, view.level, 1, layer, 1, state, .All, false, .Undefined)
         .emitBarriers(commands, barriers.toSlice(), [])
     }
 
     mtd impl readTexture(view: TextureView)->Pixel.Image fail
     {
         let (texture, width, height) = try .textureView(view)
-        let bytes = cast(u64, width) * height * texture.format.bytesPerTexel()
-        let image = ref texture.image
-        let slot  = view.level * image.faces + view.face
-        let state = image.states[slot]
-        let mapped = try .readImage(image, view.level, view.face, width, height, bytes, state)
+        let bytes  = cast(u64, width) * height * texture.format.bytesPerTexel()
+        let image  = ref texture.image
+        let layer  = arrayLayer(texture.dimension, view)
+        let slot   = view.level * image.faces + layer
+        let state  = image.states[slot]
+        let mapped = try .readImage(image, view.level, layer, width, height, bytes, state, sliceOf(texture.dimension, view))
 
         // Rows come first row first; Pixel.Image stores the bottom row first.
         var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBAF32)
@@ -329,7 +409,7 @@ impl IDevice for VulkanDevice
     mtd impl createSampler(desc: SamplerDesc)->SamplerHandle fail
     {
         let sampler = try .createVkSampler(desc)
-        let id = allocate(ref .samplers, func(s: *const VkSampler)->bool => deref s == cast(VkSampler, 0))
+        let id      = allocate(ref .samplers, func(s: *const VkSampler)->bool => deref s == cast(VkSampler, 0))
         .samplers[id - 1] = sampler
         return {id}
     }
@@ -357,45 +437,84 @@ impl IDevice for VulkanDevice
             fail Errors.BadParameterError{Errors.mkString(Format.toString("target dimensions exceed the % by % pixels the device allows", .limits.maxFramebufferWidth, .limits.maxFramebufferHeight))}
         }
 
+        if not desc.colorCount or desc.colorCount > .caps.maxColorImages
+        {
+            fail Errors.BadParameterError{"a target has one color image, or several up to the most the device draws into at once"}
+        }
+
         var target: VulkanTarget
         target.desc         = desc
         target.desc.samples = .supportedSamples(Math.max(desc.samples, 1))
+        if desc.sampledDepth and target.desc.samples > 1
+        {
+            fail Errors.BadParameterError{"only a single-sample target has a sampled depth image"}
+        }
+
         defer #fail
         {
-            .destroyImage(ref target.color)
-            .destroyImage(ref target.msaa)
+            for index in MaxColorImages
+            {
+                .destroyImage(ref target.colors[index])
+                .destroyImage(ref target.msaa[index])
+            }
+
             .destroyImage(ref target.depth)
         }
 
-        with var info: VkImageCreateInfo
+        let samples = cast(VkSampleCountFlagBits, target.desc.samples)
+        for index in desc.colorCount
+        {
+            let format = vulkanFormat(desc.colorFormat(index))
+            var properties: VkFormatProperties
+            .vki.vkGetPhysicalDeviceFormatProperties(.physical, format, ref properties)
+            if not (properties.optimalTilingFeatures & .VK_FORMAT_FEATURE_COLOR_ATTACHMENT_BIT) or desc.colorFormat(index) == .Depth32Float
+            {
+                fail Swag.SystemError{"the Vulkan device does not draw into color images of this format"}
+            }
+
+            with var info: VkImageCreateInfo
+            {
+                .imageType   = .VK_IMAGE_TYPE_2D
+                .format      = format
+                .extent      = {desc.width, desc.height, 1}
+                .mipLevels   = 1
+                .arrayLayers = 1
+                .samples     = .VK_SAMPLE_COUNT_1_BIT
+                .tiling      = .VK_IMAGE_TILING_OPTIMAL
+                .usage       = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT |
+                               .VK_IMAGE_USAGE_SAMPLED_BIT |
+                               .VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                               .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+                .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
+                .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
+            }
+
+            target.colors[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+            try .settleImage(ref target.colors[index], .ColorTarget)
+            if target.desc.samples > 1
+            {
+                info.samples       = samples
+                info.usage         = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
+                target.msaa[index] = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
+                try .settleImage(ref target.msaa[index], .ColorTarget)
+            }
+        }
+
+        with var depthInfo: VkImageCreateInfo
         {
             .imageType     = .VK_IMAGE_TYPE_2D
-            .format        = vulkanFormat(desc.format)
+            .format        = .VK_FORMAT_D32_SFLOAT
             .extent        = {desc.width, desc.height, 1}
             .mipLevels     = 1
             .arrayLayers   = 1
-            .samples       = .VK_SAMPLE_COUNT_1_BIT
+            .samples       = samples
             .tiling        = .VK_IMAGE_TILING_OPTIMAL
-            .usage         = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT | .VK_IMAGE_USAGE_TRANSFER_SRC_BIT | .VK_IMAGE_USAGE_TRANSFER_DST_BIT
+            .usage         = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
             .sharingMode   = .VK_SHARING_MODE_EXCLUSIVE
             .initialLayout = .VK_IMAGE_LAYOUT_UNDEFINED
         }
 
-        target.color = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
-        try .settleImage(ref target.color, .ColorTarget)
-        let samples = cast(VkSampleCountFlagBits, target.desc.samples)
-        if target.desc.samples > 1
-        {
-            info.samples = samples
-            info.usage   = .VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT
-            target.msaa  = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_COLOR_BIT)
-            try .settleImage(ref target.msaa, .ColorTarget)
-        }
-
-        info.format  = .VK_FORMAT_D32_SFLOAT
-        info.samples = samples
-        info.usage   = .VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | .VK_IMAGE_USAGE_SAMPLED_BIT
-        target.depth = try .createImage(info, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_DEPTH_BIT)
+        target.depth = try .createImage(depthInfo, .VK_IMAGE_VIEW_TYPE_2D, .VK_IMAGE_ASPECT_DEPTH_BIT)
         try .settleImage(ref target.depth, .DepthWrite)
 
         target.live = true
@@ -408,16 +527,19 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .target(target) { return; }
         var garbage: VulkanGarbage
-        for image, index in [ref owned.color, ref owned.msaa, ref owned.depth]
+        for index in MaxColorImages
         {
-            garbage.images[index]      = image.image
-            garbage.allocations[index] = image.allocation
-            if image.view != cast(VkImageView, 0)
+            for image in [ref owned.colors[index], ref owned.msaa[index]] where image.image != cast(VkImage, 0)
             {
+                garbage.images.add(image.image)
+                garbage.allocations.add(image.allocation)
                 garbage.views.add(image.view)
             }
         }
 
+        garbage.images.add(owned.depth.image)
+        garbage.allocations.add(owned.depth.allocation)
+        garbage.views.add(owned.depth.view)
         .discardLater(#move garbage)
         deref owned = {}
     }
@@ -497,8 +619,23 @@ impl IDevice for VulkanDevice
         // Stated formats compile now, off the frame path.
         if desc.attachments.samples
         {
-            let color = desc.attachments.noColor ? VkFormat.VK_FORMAT_UNDEFINED : vulkanFormat(desc.attachments.color)
-            discard try .createVariant(ref pipeline, color, .supportedSamples(desc.attachments.samples), desc.attachments.depth)
+            var colors: VulkanPassFormats
+            if not desc.attachments.noColor
+            {
+                if not desc.attachments.colorCount or desc.attachments.colorCount > .caps.maxColorImages
+                {
+                    fail Errors.BadParameterError{"a pipeline draws into one color image, or several up to the most the device draws into at once"}
+                }
+
+                colors.count      = desc.attachments.colorCount
+                colors.formats[0] = vulkanFormat(desc.attachments.color)
+                for index in 1 until colors.count
+                {
+                    colors.formats[index] = vulkanFormat(desc.attachments.extraColors[index - 1])
+                }
+            }
+
+            discard try .createVariant(ref pipeline, colors, .supportedSamples(desc.attachments.samples), desc.attachments.depth)
         }
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)
@@ -544,7 +681,7 @@ impl IDevice for VulkanDevice
     {
         let owned = catch .pipeline(pipeline) { return; }
         var garbage: VulkanGarbage
-        garbage.modules = [owned.vertex, owned.fragment]
+        garbage.modules   = [owned.vertex, owned.fragment]
         garbage.setLayout = owned.legacyLayout
         if owned.layout != .bindless.layout
         {
@@ -569,7 +706,9 @@ impl IDevice for VulkanDevice
     {
         let owned = try .texture(texture)
         let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.image.view)
+
+        // A storage texture stays in GENERAL while shaders read it.
+        .writeTextureIn(index, owned.image.view, owned.image.storage ? .VK_IMAGE_LAYOUT_GENERAL : .VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL)
         return {.Texture, index}
     }
 
@@ -582,8 +721,97 @@ impl IDevice for VulkanDevice
         }
 
         let index = try .takeIndex(.Texture)
-        .writeTexture(index, owned.color.view)
+        .writeTexture(index, owned.colors[0].view)
         return {.Texture, index}
+    }
+
+    mtd impl createTargetColorDescriptor(target: TargetHandle, color: u32)->Descriptor fail
+    {
+        let owned = try .target(target)
+        if not owned.desc.sampled or color >= owned.desc.colorCount
+        {
+            fail Errors.BadParameterError{"a descriptor names a color image of a target that was not created sampled, or that it does not have"}
+        }
+
+        let index = try .takeIndex(.Texture)
+        .writeTexture(index, owned.colors[color].view)
+        return {.Texture, index}
+    }
+
+    mtd impl createTargetDepthDescriptor(target: TargetHandle)->Descriptor fail
+    {
+        let owned = try .target(target)
+        if not owned.desc.sampledDepth
+        {
+            fail Errors.BadParameterError{"a descriptor names the depth image of a target that was not created with sampledDepth"}
+        }
+
+        let index = try .takeIndex(.Texture)
+        .writeTextureIn(index, owned.depth.view, .VK_IMAGE_LAYOUT_DEPTH_READ_ONLY_OPTIMAL)
+        return {.Texture, index}
+    }
+
+    mtd impl createStorageTextureDescriptor(texture: TextureHandle, level: u32)->Descriptor fail
+    {
+        if not .storageImages
+        {
+            fail Swag.SystemError{"the Vulkan device has no storage textures"}
+        }
+
+        let owned = try .texture(texture)
+        if not owned.image.storage or level >= owned.image.levels
+        {
+            fail Errors.BadParameterError{"a storage descriptor names a texture not created with storage, or a level it does not have"}
+        }
+
+        // Faces of a cube and layers of an array are layers of one 2D array image.
+        if owned.storageViews[level] == cast(VkImageView, 0)
+        {
+            var viewType = VkImageViewType.VK_IMAGE_VIEW_TYPE_2D
+            if owned.dimension == .Texture3D
+            {
+                viewType = .VK_IMAGE_VIEW_TYPE_3D
+            }
+            else if owned.image.faces > 1 or owned.dimension == .Array2D
+            {
+                viewType = .VK_IMAGE_VIEW_TYPE_2D_ARRAY
+            }
+
+            owned.storageViews[level] = try .createView(owned.image, viewType, level, 1, 0, owned.image.faces)
+        }
+
+        let index = try .takeIndex(.StorageTexture)
+        .writeStorageImage(index, owned.storageViews[level])
+        return {.StorageTexture, index}
+    }
+
+    mtd impl createAccelerationStructureDescriptor(structure: AccelerationStructureHandle)->Descriptor fail
+    {
+        let owned = try .structure(structure)
+        if owned.level != .Top
+        {
+            fail Errors.BadParameterError{"rays trace top level acceleration structures only"}
+        }
+
+        let index = try .takeIndex(.AccelerationStructure)
+        .writeStructure(index, owned.structure)
+        return {.AccelerationStructure, index}
+    }
+
+    mtd impl createAccelerationStructure(desc: AccelerationStructureDesc)->AccelerationStructureHandle fail
+    {
+        return try .createStructure(desc)
+    }
+
+    mtd impl destroyAccelerationStructure(structure: AccelerationStructureHandle)
+    {
+        .destroyStructure(structure)
+    }
+
+    mtd impl accelerationStructureAddress(structure: AccelerationStructureHandle)->u64
+    {
+        let owned = catch .structure(structure) { return 0; }
+        return owned.address
     }
 
     mtd impl createSamplerDescriptor(sampler: SamplerHandle)->Descriptor fail
@@ -665,17 +893,19 @@ impl IDevice for VulkanDevice
             return
         }
 
+        // Bits above those the queue writes are undefined; a value wraps around past the mask.
         let flags = VkQueryResultFlagBits.VK_QUERY_RESULT_64_BIT | .VK_QUERY_RESULT_WAIT_BIT
         try check(.vkd.vkGetQueryPoolResults(.device, owned.pool, first, cast(u32, results.count), results.count * 8, results.buffer, 8, flags), "vkGetQueryPoolResults")
-        for index in results.count
+        let mask = .queues[0].timestampMask
+        for ref result in results
         {
-            results[index] = cast(u64, cast(f64, results[index]) * .timestampPeriod)
+            deref result = cast(u64, cast(f64, deref result & mask) * .timestampPeriod)
         }
     }
 
     mtd impl submit(commands: *const CommandList) fail
     {
-        let lists: [1] *const CommandList = [commands]
+        let lists:  [1] *const CommandList = [commands]
         let device: IDevice = me
         discard try device.submit({lists: lists})
     }
@@ -732,7 +962,7 @@ impl IDevice for VulkanDevice
         let width  = owned.desc.width
         let height = owned.desc.height
         let format = owned.desc.format
-        let mapped = try .readImage(ref owned.color, 0, 0, width, height, cast(u64, width) * height * format.bytesPerTexel(), owned.color.states[0])
+        let mapped = try .readImage(ref owned.colors[0], 0, 0, width, height, cast(u64, width) * height * format.bytesPerTexel(), owned.colors[0].states[0])
 
         // Row zero is the bottom row of clip space, as Pixel.Image stores it.
         var result = Pixel.Image.create(cast(s32, width), cast(s32, height), .RGBA8)
@@ -760,7 +990,7 @@ internal impl VulkanDevice
 {
     // Copies one level and face of `image` into the readback buffer and waits for it; the image
     // returns to `state`.
-    mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState)->[*] u8 fail
+    mtd readImage(image: *VulkanImage, level, face, width, height: u32, bytes: u64, state: ResourceState, z: u32 = 0)->[*] u8 fail
     {
         try .flushUploads()
         if .readback.size < bytes
@@ -777,6 +1007,7 @@ internal impl VulkanDevice
         with var region: VkBufferImageCopy
         {
             .imageSubresource = {aspectMask: image.aspect, mipLevel: level, baseArrayLayer: face, layerCount: 1}
+            .imageOffset      = {0, 0, cast(s32, z)}
             .imageExtent      = {width, height, 1}
         }
 

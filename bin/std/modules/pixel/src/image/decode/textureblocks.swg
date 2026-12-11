@@ -1,6 +1,8 @@
 //! Format: GPU block-compression reconstruction shared by texture containers.
-//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, BC7, and UASTC LDR blocks.
-//! Not supported: Signed BC4/BC5, ETC, ASTC, or encoder-side compression.
+//! Supported: BC1, BC2, BC3, BC4 unsigned, BC5 unsigned, BC6H, BC7, UASTC LDR, ASTC 4x4 LDR, ETC2 RGB8,
+//!            and ETC2 RGBA8 blocks.
+//! Not supported: Signed BC4/BC5, other ASTC footprints, ASTC HDR, ETC2 punch-through alpha, EAC R11/RG11,
+//!                or encoder-side compression.
 //! Role: This file turns independently stored 4x4 GPU blocks into packed raster samples.
 //
 #global namespace TextureBlocks
@@ -19,15 +21,18 @@ internal enum Format
     BC6HSigned
     BC7
     UASTC
+    ASTC4x4
+    ETC2RGB
+    ETC2RGBA
 }
 
 internal func blockBytes(format: Format)->u64
 {
     switch #complete format
     {
-    case .None:      unreachable
-    case .BC1, .BC4: return 8
-    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .UASTC: return 16
+    case .None:                unreachable
+    case .BC1, .BC4, .ETC2RGB: return 8
+    case .BC2, .BC3, .BC5, .BC6HUnsigned, .BC6HSigned, .BC7, .UASTC, .ASTC4x4, .ETC2RGBA: return 16
     }
 }
 
@@ -196,16 +201,30 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
             let countX = Math.min(4_u64, width - firstX)
             let block  = sourceRow + blockX * oneBlock
 
-            #static if FMT == .BC7 or FMT == .UASTC
+            #static if FMT == .BC7 or FMT == .UASTC or FMT == .ASTC4x4 or FMT == .ETC2RGB or FMT == .ETC2RGBA
             {
                 var rgba: [16] u32
                 #static if FMT == .BC7
                 {
                     decodeBc7Block(block, ref rgba)
                 }
-                else
+                else if FMT == .UASTC
                 {
                     Uastc.decodeBlock(block, ref rgba)
+                }
+                else if FMT == .ASTC4x4
+                {
+                    decodeAstcBlock(block, ref rgba)
+                }
+                else if FMT == .ETC2RGB
+                {
+                    decodeEtc2Block(block, ref rgba)
+                }
+                else
+                {
+                    // The EAC alpha block precedes the color block.
+                    decodeEtc2Block(block + 8, ref rgba)
+                    decodeEacAlpha(block, ref rgba)
                 }
 
                 for row in countY
@@ -521,5 +540,8 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
     case .BC6HSigned:   decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .BC7:          decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     case .UASTC:        decodeBlocks!{.UASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ASTC4x4:      decodeBlocks!{.ASTC4x4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGB:      decodeBlocks!{.ETC2RGB}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGBA:     decodeBlocks!{.ETC2RGBA}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
     }
 }

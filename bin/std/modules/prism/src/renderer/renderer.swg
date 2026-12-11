@@ -71,6 +71,10 @@ private struct CachedEnvironment
 // bloom and metered exposure when [[Prism.RenderSettings]] asks for them, and the output pass
 // that tone maps the linear, pre-exposed scene color with
 // [[Prism.RenderSettings.toneMapper]], encodes it as sRGB and composites it over the background.
+//
+// Every frame is measured by the renderer's [[Prism.FrameProfiler]]: each job above, the
+// recording of each pass and the submission on the CPU, each pass on the GPU, and
+// [[Prism.Renderer.frameStats]] reports the last frame whose GPU results came back.
 #[Swag.NoCopy]
 struct Renderer
 {
@@ -108,6 +112,7 @@ struct Renderer
     rayScene:           RayScene                 // The uploaded scene for the traced passes, on devices with compute.
     pathTracer:         PathTracer               // The path traced mode, created by its first frame.
     emissiveLighting:   EmissiveLighting         // Light of the emissive triangles in the raster frame, created by its first frame.
+    frameProfiler:      FrameProfiler            // Measures the jobs and passes of each frame.
 
     // Draw lists of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:       Array!{DrawItem}            // Draws the camera sees, then the casters of each shadow view.
@@ -155,7 +160,7 @@ impl Renderer
     // Creates a renderer on `device`: compiles its fixed passes and bakes the studio environment.
     func create(device: IDevice)->Renderer fail
     {
-        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2)}
+        var result = Renderer{device: device, baker: try EnvironmentBaker.create(device), frames: FrameRing.create(2), frameProfiler: FrameProfiler.create()}
         result.lighting = device.features().storageBuffers
 
         let output = PipelineDesc{shaders: {cast(string, FullScreenShader), cast(string, ToneMapShader)},
@@ -201,6 +206,7 @@ impl Renderer
         // Resources of frames still running on the GPU are destroyed only once they complete.
         catch .frames.waitIdle(.device)
         .release()
+        .frameProfiler.release(.device)
         .graph.release(.device)
         .pipelines.release(.device)
         .device.destroyPipeline(.toneMapPipeline)
@@ -442,6 +448,8 @@ impl Renderer
             try .renderPathTraced(world, camera, target, background)
             return
         }
+        let profiler = ref .frameProfiler
+        defer #fail profiler.abandonFrame()
 
         let targetDesc = try .device.targetDesc(target)
         let aspect     = cast(f32, targetDesc.width) / targetDesc.height
@@ -467,16 +475,26 @@ impl Renderer
         }
 
         // Keep what the camera may see, then order the draws of each pass.
-        .cull(world, CullPlanes.from(frame.viewProjection))
+        let culling = profiler.beginJob("cull")
+        .cull(world, CullPlanes.from(frame.viewProjection), culling)
+        profiler.endJob(culling)
+
+        let sorting = profiler.beginJob("sort")
         try .sortDraws(world, eye, forward)
+        profiler.endJob(sorting)
+
+        let deforming = profiler.beginJob("deformation upload")
         try .deformation.uploadFrame(.device, world)
+        profiler.endJob(deforming)
 
         // A world with punctual lights is lit by them alone; the headlight stands in for them in
         // a world without any.
         var shadowViews = 0_u64
         if .lighting
         {
-            shadowViews = try .prepareLights(world, camera, aspect, targetDesc.width, targetDesc.height)
+            let lights = profiler.beginJob("lights")
+            shadowViews = try .prepareLights(world, camera, aspect, targetDesc.width, targetDesc.height, lights)
+            profiler.endJob(lights)
             if world.lightCount()
             {
                 frame.lightColor = {}
@@ -484,7 +502,9 @@ impl Renderer
         }
 
         // The emissive triangles light the opaque surfaces through the traced scene.
+        let tracing  = profiler.beginJob("emissive lights")
         let emissive = try .prepareEmissiveLighting(world, frame, toLight, targetDesc.width, targetDesc.height)
+        profiler.endJob(tracing)
         if emissive
         {
             frame.emissiveLighting = [.emissiveLighting.entries[4].index, targetDesc.width, 0, 0]
@@ -510,7 +530,11 @@ impl Renderer
         frame.viewport = {cast(f32, targetDesc.width), cast(f32, targetDesc.height), transmits ? Math.log2(Math.max(.transmissionSize.x, .transmissionSize.y)) : 0, 0}
 
         // The frame takes the slot of the oldest frame in flight, once the GPU has finished it.
-        let slot = try .frames.begin(.device)
+        let waiting = profiler.beginWait("frame wait")
+        let slot    = try .frames.begin(.device)
+        profiler.endJob(waiting)
+        profiler.beginFrame(.device, slot)
+        let declaring = profiler.beginJob("declare passes")
 
         var depthPass       = DepthPrepass{renderer: me, world: world, frame: frame}
         var forwardPass     = ForwardPass{renderer: me, world: world, frame: frame}
@@ -688,12 +712,28 @@ impl Renderer
         }
 
         shadowRecorders.add(recorders.toSlice())
+        profiler.endJob(declaring)
+
+        .graph.profiler = profiler
         try .graph.execute(.device, shadowRecorders.toSlice())
         for ticket in .graph.submissions()
         {
             .frames.track(ticket)
         }
+
+        profiler.endFrame(.device, .graph.submissions())
     }
+
+    // Returns the profiler that measures the frames of the renderer.
+    //
+    // Mark the jobs the program runs for a frame before [[Prism.Renderer.render]], such as
+    // extraction or animation, with it: they count in the frame that `render` ends.
+    mtd profiler()->*FrameProfiler => ref .frameProfiler
+
+    // Returns the last frame measured whose GPU results came back, a few frames after it ran.
+    //
+    // See [[Prism.FrameProfiler.frameStats]].
+    mtd const frameStats()->*const FrameStats => .frameProfiler.frameStats()
 }
 
 private impl Renderer
@@ -856,7 +896,7 @@ private impl Renderer
     // Builds the light grid of the frame, then plans and culls its shadow views within the budget
     // of the settings, adds their casters to the draw lists, and uploads the light data. Returns
     // the number of shadow views to draw.
-    mtd prepareLights(world: *const RenderWorld, camera: OrbitCamera, aspect: f32, width, height: u32)->u64 fail
+    mtd prepareLights(world: *const RenderWorld, camera: OrbitCamera, aspect: f32, width, height: u32, job: ProfileJob)->u64 fail
     {
         let range = camera.depthRange()
         var view: LightView
@@ -867,14 +907,18 @@ private impl Renderer
         view.width      = width
         view.height     = height
         view.exposure   = .settings.exposure.scale
+        let gridding = .frameProfiler.beginJob("light grid", job)
         .lightGrid.build(world, view)
+        .frameProfiler.endJob(gridding)
 
         var views = 0_u64
         if .settings.shadows.enabled and world.lightCount()
         {
+            let shadowing = .frameProfiler.beginJob("shadow culling", job)
             try .shadows.prepare(.device, .settings.shadows)
             .shadows.plan(ref .lightGrid, .settings.shadows, world.bounds())
             .shadows.cull(world)
+            .frameProfiler.endJob(shadowing)
             views = .shadows.viewCount
             for index in views
             {
@@ -974,10 +1018,6 @@ private impl Renderer
         .transmissionSize = {cast(f32, width), cast(f32, height)}
     }
 
-    // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
-    //
-    // Slots are culled in batches by parallel jobs, each into its own list kept between frames;
-    // the lists are then joined in order, so the result does not depend on the scheduling.
     // Returns the texture of `slot` of material `material` and its sampler, invalid for none.
     internal mtd const materialTexture(material: u32, slot: TextureSlot)->(TextureHandle, SamplerHandle)
     {
@@ -996,7 +1036,13 @@ private impl Renderer
         return []
     }
 
-    internal mtd cull(world: *const RenderWorld, planes: CullPlanes)
+    // Fills `drawItems` with the draws of `world` that `planes` may see, in slot order.
+    //
+    // Slots are culled in batches by parallel jobs, each into its own list kept between frames;
+    // the lists are then joined in order, so the result does not depend on the scheduling.
+    //
+    // The culling jobs are measured as jobs of `job`.
+    internal mtd cull(world: *const RenderWorld, planes: CullPlanes, job: ProfileJob = {})
     {
         .drawItems.clear()
         let slots = world.slotCount()
@@ -1012,18 +1058,21 @@ private impl Renderer
             .cullBatches.resize(jobs)
         }
 
-        let batches = ref .cullBatches
-        let frustum = ref planes
-        parallel for |world, frustum, batches, slots| job in jobs
+        let batches  = ref .cullBatches
+        let frustum  = ref planes
+        let profiler = ref .frameProfiler
+        parallel for |world, frustum, batches, slots, profiler, job| index in jobs
         {
-            let batch = ref batches[job]
+            let mark  = profiler.beginJob("cull batch", job)
+            let batch = ref batches[index]
             batch.clear()
-            world.cull(deref frustum, job * CullBatch, Math.min(slots, (job + 1) * CullBatch), batch)
+            world.cull(deref frustum, index * CullBatch, Math.min(slots, (index + 1) * CullBatch), batch)
+            profiler.endJob(mark)
         }
 
-        for job in jobs
+        for index in jobs
         {
-            .drawItems.add(.cullBatches[job].toSlice())
+            .drawItems.add(.cullBatches[index].toSlice())
         }
     }
 

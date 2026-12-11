@@ -100,7 +100,9 @@ float traceNext(inout TraceRandom random)
 
 // ---- Geometry -----------------------------------------------------------------------------
 
-// Returns the entry distance of the ray into the box, or a value beyond `tMax` when it misses.
+// Returns the entry distance of the ray into the box, or -1 when it misses it before `tMax`.
+// A miss is never told by a distance beyond `tMax`: rays without end use a tMax of 1e30,
+// which adding anything leaves unchanged.
 float traceBox(vec3 origin, vec3 inverse, vec3 lo, vec3 hi, float tMax)
 {
     vec3 a     = (lo - origin) * inverse;
@@ -109,7 +111,7 @@ float traceBox(vec3 origin, vec3 inverse, vec3 lo, vec3 hi, float tMax)
     vec3 far   = max(a, b);
     float tIn  = max(max(near.x, near.y), max(near.z, 0.0));
     float tOut = min(min(far.x, far.y), min(far.z, tMax));
-    return tIn <= tOut ? tIn : tMax + 1.0;
+    return tIn <= tOut ? tIn : -1.0;
 }
 
 vec3 traceSafeInverse(vec3 direction)
@@ -185,7 +187,7 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
         uint node = stack[--top];
         vec4 lo   = traceBlasNode(node * 2u);
         vec4 hi   = traceBlasNode(node * 2u + 1u);
-        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) > hit.t)
+        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) < 0.0)
             continue;
 
         uint first = floatBitsToUint(lo.w);
@@ -265,7 +267,7 @@ TraceHit traceScene(vec3 origin, vec3 direction, float tMax, bool anyHit)
         uint node = stack[--top];
         vec4 lo   = traceTlasNode(node * 2u);
         vec4 hi   = traceTlasNode(node * 2u + 1u);
-        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) > hit.t)
+        if (traceBox(origin, inverse, lo.xyz, hi.xyz, hit.t) < 0.0)
             continue;
 
         uint first = floatBitsToUint(lo.w);

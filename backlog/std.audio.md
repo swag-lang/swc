@@ -206,8 +206,9 @@ owned by `bin/std/modules/audio` together. [README.md](README.md) has the whole 
   [Train](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Gigs/Train/Train.aiff)
   and [Geomelix](https://raw.githubusercontent.com/keijiro/music/98352836bf0fae121f05d013205793fe6427bd3e/Songs/Geomelix/Effects%20Project/Time%20Up.aiff).
   The door-opening sound from Rebecca Ann Heineman's published 3DO port of DOOM is a signed
-  8-bit AIFF. Scope falls back to the binary viewer. Audacity opens the mono waveform and FFmpeg
-  and libsndfile agree on all 13,816 frames at 11,025 Hz, including negative values.
+  8-bit AIFF. Scope reports an unsupported PCM sample width and offers the binary viewer as a
+  fallback. Audacity opens the mono waveform. FFmpeg and libsndfile agree on all 13,816 frames at
+  11,025 Hz, including negative values.
   [Published AIFF](https://raw.githubusercontent.com/Olde-Skuul/doom3do/8a5cdae476e09f2bedd2cc4dcd105dae4b35d4af/sounds/doropn.aiff)
   The published [SuperCollider recording](https://raw.githubusercontent.com/supercollider/supercollider/51f74f0ee0f5f52a3646fa3631d19b709de3252c/sounds/a11wlk01-44_1.aiff)
   already opens as 16-bit, 44.1 kHz mono. [libsndfile's format list](https://github.com/libsndfile/libsndfile/blob/master/docs/formats.md)

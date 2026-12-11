@@ -93,6 +93,20 @@ impl SavedRasterBudget
         return Format.toString("![%](data:%;base64,%)", alt, mediaType, Base64.encode(bytes.toSlice()))
     }
 
+    // Attachment bundles use the same decoder and limits as saved cell outputs.
+    mtd renderAttachment(source, alt: string)->String
+    {
+        if not .attempts or not .inputBytes or not .decodedBytes
+        {
+            return {}
+        }
+
+        var decoder: Serialization.Decoder!{Serialization.Read.Json}
+        let data = catch decoder.readAll!{MimeData}(cast([..] const u8, source)) { return {} }
+        defer Memory.delete(data)
+        return .render(data, alt)
+    }
+
     mtd render(data: *const MimeData, alt: string)->String
     {
         if not data.hasRasterRepresentation

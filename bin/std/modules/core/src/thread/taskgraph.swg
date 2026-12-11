@@ -8,7 +8,7 @@ A graph of jobs whose edges say which job must complete before another starts.
 
 A frame of an interactive program is such a graph: culling before recording, animation before
 skinning, physics before the transforms are read. Each job runs on the runtime pool as a
-[[Swag.Task]] once every job before it has completed, so no worker waits on an edge.
+[[Swag.Work]] once every job before it has completed, so no worker waits on an edge.
 
 The graph is dynamic. A running job can spawn new jobs through its [[Core.Threading.TaskJob]],
 choosing how many from the load it measures, and link them with
@@ -44,8 +44,7 @@ struct TaskGraph
     blocks:    Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
     used:      u32                         // Nodes taken from the blocks.
     roots:     u32                         // Nodes added to the graph rather than spawned by a job.
-    mutex:     Swag.Mutex                  // Guards node storage, the first failure and completion.
-    finished:  Swag.Condition              // Wakes the thread waiting for the graph.
+    mutex:     Swag.Mutex                  // Guards node storage and the first failure.
     remaining: AtomicValue!{u32}           // Added nodes that have not completed while the graph runs.
     started:   bool                        // Whether the graph was started and not reset since.
     cancelled: AtomicFlag                  // Raised by a failure or a cancellation request.
@@ -72,7 +71,7 @@ struct TaskJob
 #[Swag.NoCopy]
 struct TaskGraphNode
 {
-    task:         Swag.Task                     // Runs the job on the pool or on its executor.
+    work:         Swag.Work                     // Runs the job on the pool or on its executor.
     graph:        maybe *TaskGraph
     parent:       maybe *TaskGraphNode          // The job that spawned this one.
     body:         maybe func||(TaskJob) fail
@@ -234,8 +233,8 @@ impl TaskGraph
 
     // Waits until every job of a started graph has completed.
     //
-    // The waiting thread does not run jobs itself; call it from a thread that is not a worker of
-    // the pool, or the graph may lack a worker to progress.
+    // The waiting thread runs ready work of the pool meanwhile ([[Swag.helpUntil]]), so it must not
+    // hold a lock a job needs. A job may wait for another graph this way.
     mtd wait()
     {
         if not .started
@@ -243,20 +242,13 @@ impl TaskGraph
             return
         }
 
-        scope
-        {
-            .mutex.lock()
-            defer .mutex.unlock()
-            while .remaining.load() != 0
-            {
-                .finished.wait(ref .mutex)
-            }
-        }
+        let graph = me
+        Swag.helpUntil(func|graph|()->bool => graph.remaining.load() == 0)
 
-        // A job publishes its completion just before its task reads as done.
+        // A job publishes its completion just before its unit reads as done.
         for index in .used
         {
-            .nodeAt(index).task.wait()
+            .nodeAt(index).work.wait()
         }
     }
 
@@ -372,7 +364,7 @@ impl TaskGraph
         }
 
         let graph = me
-        node.task.submit(func|graph, node|() { graph.runNode(node) }, priority: node.priority, executor: node.executor)
+        node.work.submit(func|graph, node|() { graph.runNode(node) }, node.priority, node.executor)
     }
 
     private mtd runNode(node: *TaskGraphNode)
@@ -423,11 +415,9 @@ impl TaskGraph
         {
             .finishOne(parent)
         }
-        else if .remaining.sub(1) == 1
+        else
         {
-            .mutex.lock()
-            .finished.wakeAll()
-            .mutex.unlock()
+            discard .remaining.sub(1)
         }
     }
 

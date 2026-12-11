@@ -906,6 +906,42 @@ private func parkWorkObserver(node: *WorkNode, cancellable: bool)->bool
     }
 }
 
+// Runs ready work of the process until `done` answers true.
+//
+// The calling thread works instead of sleeping while it waits, which is how a thread waiting for a
+// graph of many small units helps the pool finish it. It takes any ready unit, not only the ones
+// `done` depends on, so it must not hold a lock such a unit may need. When nothing is ready it
+// parks until a unit finishes. `done` must only read state that finishing work publishes.
+public func helpUntil(done: func||()->bool)
+{
+    for
+    {
+        if done()
+        {
+            return
+        }
+
+        if runPendingWork()
+        {
+            continue
+        }
+
+        // Counting as an observer without a slot makes every completion wake this thread.
+        let sched = schedulerInstance()
+        discard sched.unslotted.add(1)
+        sched.mutex.lock()
+        sched.joining.add(1)
+        if not done() and not sched.head
+        {
+            discard sched.finished.waitFor(ref sched.mutex, 1)
+        }
+
+        sched.joining.sub(1)
+        sched.mutex.unlock()
+        discard sched.unslotted.sub(1)
+    }
+}
+
 // Runs ready work until every unit submitted to the process has finished.
 //
 // This is a shutdown and test convenience over the whole process, not a structured join: it

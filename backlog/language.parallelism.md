@@ -321,25 +321,26 @@ of simplicity when every useful helper needs an unchecked contract.
   with both acquisition sites, across direct calls.
 - Related: language.parallelism.001, language.design.071.
 
-### language.parallelism.017 — The runtime is too heavy for a frame of fine-grained jobs
+### language.parallelism.017 — A frame of fine-grained jobs stops scaling past one worker
 
-- Evidence: `Core.Threading.TaskGraph` (`bin/std/modules/core/src/thread/taskgraph.swg`) schedules
-  a dynamic dependency graph of jobs, the frame model of `std/prism` and of a later game engine,
-  using only the public runtime: each job is a `Swag.Task`, released by the predecessor that
-  completes last, and the waiting thread parks on a condition. On a 4-core Linux sandbox
-  (release, trivial bodies, best of ten) 1 000 independent jobs take 1.4 ms on one worker, 0.6 ms
-  on two and 2.0 ms on three; 4 000 take 5.1, 2.9 and 8.2 ms; a chain of 4 000 takes 2.6 to
-  4.1 ms. Adding workers makes a wide graph slower, which is the single locked ready stack of
-  language.parallelism.006. Each `Swag.Task` also carries an outcome, a notification, a
-  cancellation scope and an error owner that a graph job does not need, and a thread waiting for
-  a graph cannot run its jobs.
+- Evidence: `Core.Threading.TaskGraph` (`bin/std/modules/core/src/thread/taskgraph.swg`) now runs
+  each job as a `Swag.Work`, the light unit of `bin/runtime/work.swg` (a closure and a priority,
+  no outcome, notification, cancellation scope or error owner), and waits with
+  `Swag.helpUntil`, which runs ready pool work instead of sleeping. On a 4-core Linux sandbox
+  (release, trivial bodies, best of ten; before the change in parentheses, when jobs were
+  `Swag.Task` and the waiter slept) 1 000 independent jobs take 0.75 ms on one worker (1.4),
+  0.68 ms on two (0.6) and 1.06 ms on three (2.0); 4 000 take 3.7 (5.1), 4.4 (2.9) and 4.8 ms
+  (8.2); a chain of 4 000 takes 2.9 (2.6), 6.9 (3.4) and 7.7 ms (4.1). The light unit pays off
+  where one thread dominates, but every submission and claim still takes the one scheduler mutex
+  of language.parallelism.006, and while a helper is parked every completion broadcasts under that
+  mutex, which is why chains get slower with more workers.
 - Constraint: the graph stays in `std/core` above the runtime; `std/prism` and later engine
   modules build on it, and none keeps a scheduler of its own. The runtime gains only primitives.
-- Next: after language.parallelism.006, expose a light public work unit (a node with an entry and
-  a priority, submitted from the completion of another without an outcome or a notification) and a
-  way for a waiting thread to run the work of the graph it waits for, then move
-  `Core.Threading.TaskGraph` onto them and measure again with the same benchmark.
-- Done when: 4 000 trivial jobs run in less than 1 ms on four workers and get faster, not slower,
-  as workers are added, and a thread waiting for a graph helps run it.
+- Next: do language.parallelism.006 with this graph as its fine-grained workload: per-worker ready
+  lists with stealing, so a job released by a worker is pushed and popped by that worker without a
+  shared lock, and a parked helper that is woken by a submission like a worker instead of by every
+  completion. Measure again with the same benchmark (kept outside the repository).
+- Done when: 4 000 trivial jobs run in less than 1 ms on four workers, wide graphs and chains get
+  faster or stay level as workers are added, and a thread waiting for a graph helps run it.
 - Related: language.parallelism.001, language.parallelism.003, language.parallelism.006,
   std.core.064, std.prism.009

@@ -627,8 +627,8 @@ SWC_TEST_END()
 // A compare and the conditional move that keeps the smaller or larger of a loaded lane and a
 // carried register become a packed minimum or maximum folded into the register. Signed and
 // unsigned orders, either operand order and both comparison senses pick the matching packed
-// operation. Signed qwords use a compare and blend. Unsigned qwords and a compare separated
-// from its conditional move stay scalar.
+// operation. Qwords use a compare and blend, with sign bias for unsigned order.
+// A compare separated from its conditional move stays scalar.
 SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
 {
     constexpr MicroReg base  = MicroReg::virtualIntReg(1);
@@ -702,6 +702,7 @@ SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
             uint32_t wanted = 0;
             uint32_t packed = 0;
             uint32_t blends = 0;
+            uint32_t biasOps = 0;
             for (const MicroInstr& inst : builder.instructions().view())
             {
                 const auto* ops = inst.ops(builder.operands());
@@ -710,13 +711,17 @@ SWC_TEST_BEGIN(LoopUnroll_MinMaxSelectBecomesPackedReduction)
                     ++packed;
                     if (ops[4].microOp == expected)
                         ++wanted;
+                    if (ops[4].microOp == MicroOp::VecXor || ops[4].microOp == MicroOp::VecCmpEq64)
+                        ++biasOps;
                 }
                 if (ops && inst.op == MicroInstrOpcode::OpTernaryRegRegReg && ops[3].opBits == MicroOpBits::B256 && ops[4].microOp == MicroOp::VecBlendVB)
                     ++blends;
             }
 
-            const bool vectorized = control % 2 == 0 && (!wide || signedOrder);
-            if (vectorized ? (wanted < 2 || packed != wanted || blends != (wide ? wanted : 0)) : (packed != 0 || blends != 0))
+            const bool vectorized = control % 2 == 0;
+            if (vectorized ? (wanted < 2 || packed != wanted + biasOps || blends != (wide ? wanted : 0)) : (packed != 0 || blends != 0))
+                return Result::Error;
+            if ((biasOps != 0) != (vectorized && wide && !signedOrder))
                 return Result::Error;
             if (Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadCondRegReg) != 1)
                 return Result::Error;

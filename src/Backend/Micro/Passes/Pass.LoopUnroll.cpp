@@ -1,5 +1,6 @@
 #include "pch.h"
 #include "Backend/Micro/Passes/Pass.LoopUnroll.h"
+#include "Backend/ABI/CallConv.h"
 #include "Backend/Encoder/Immediate.X64.h"
 #include "Backend/Micro/MicroBuilder.h"
 #include "Backend/Micro/MicroInstr.h"
@@ -1945,8 +1946,10 @@ namespace
         };
         struct Lane
         {
-            uint32_t defined  = 0;
-            uint32_t lastUsed = 0;
+            uint32_t defined   = 0;
+            uint32_t lastUsed  = 0;
+            bool     usesRaw   = false;
+            bool     usesBias  = false;
         };
 
         // A loop-invariant integer computation inside the body is repeated, on fresh registers, ahead
@@ -2088,6 +2091,8 @@ namespace
             Native,
             Signed64Min,
             Signed64Max,
+            Unsigned64Min,
+            Unsigned64Max,
         };
         struct Reduction
         {
@@ -2097,6 +2102,10 @@ namespace
             bool            wide     = false;
             uint32_t        mentions = 0; // body instructions that name the register
             ReductionSelect select   = ReductionSelect::None;
+
+            bool usesMask() const { return select != ReductionSelect::None && select != ReductionSelect::Native; }
+            bool usesBias() const { return select == ReductionSelect::Unsigned64Min || select == ReductionSelect::Unsigned64Max; }
+            bool wantsMax() const { return select == ReductionSelect::Signed64Max || select == ReductionSelect::Unsigned64Max; }
         };
         std::vector<Reduction>       reductions;
         std::map<uint32_t, MicroReg> accAlias;       // temporary -> the register it was copied from
@@ -2444,8 +2453,6 @@ namespace
                         case MicroCond::AboveOrEqual: wantMin = !sourceFirst; break;
                         default: return false;
                     }
-                    if (wide && !isSigned)
-                        return false;
                     const MicroOp vectorOp = wide ? MicroOp::VecCmpGtS64 : wantMin ? (isSigned ? MicroOp::VecMinS32 : MicroOp::VecMinU32) : (isSigned ? MicroOp::VecMaxS32 : MicroOp::VecMaxU32);
                     FloatInfo     value;
                     if (!dataInfo(source, value))
@@ -2466,8 +2473,11 @@ namespace
                             return false;
                         if (accumulator != selected || (accumulatorMentions != 0 && selectedMentions != 0 && other != destination))
                             return false;
-                        const ReductionSelect select    = wide ? (wantMin ? ReductionSelect::Signed64Min : ReductionSelect::Signed64Max) : ReductionSelect::Native;
-                        uint32_t              reduction = 0;
+                        ReductionSelect select = ReductionSelect::Native;
+                        if (wide)
+                            select = isSigned ? (wantMin ? ReductionSelect::Signed64Min : ReductionSelect::Signed64Max)
+                                              : (wantMin ? ReductionSelect::Unsigned64Min : ReductionSelect::Unsigned64Max);
+                        uint32_t reduction = 0;
                         if (!reductionOf(accumulator, MicroOp::Move, vectorOp, wide, accumulatorMentions + selectedMentions, reduction, select) || !accumulate(reduction, value, position))
                             return false;
                     }
@@ -3369,13 +3379,41 @@ namespace
                     ++live;
             maxLive = std::max(maxLive, live);
         }
-        // Each signed qword compare consumes its mask immediately. All copies
-        // share one extra register alongside their independently live accumulators.
-        const bool usesReductionMask = std::ranges::any_of(reductions, [](const Reduction& reduction) {
-            return reduction.select == ReductionSelect::Signed64Min || reduction.select == ReductionSelect::Signed64Max;
-        });
-        const uint32_t budget = 15 - std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8) - usesReductionMask;
+        const bool usesReductionMask = std::ranges::any_of(reductions, &Reduction::usesMask);
+        const bool usesUnsignedBias   = std::ranges::any_of(reductions, &Reduction::usesBias);
+        // Keep lanes in biased form after their definition when every reader is an
+        // unsigned reduction. A store, arithmetic operation, or signed reduction
+        // requires the raw lane and a separate temporary for the biased copy.
+        if (usesUnsignedBias)
+        {
+            for (const Statement& statement : statements)
+            {
+                if (statement.kind == Statement::Kind::Load)
+                    continue;
+                if (statement.lhs.isLane)
+                {
+                    Lane& lane = lanes[statement.lhs.index];
+                    if (statement.kind == Statement::Kind::Accumulate && reductions[statement.lane].usesBias())
+                        lane.usesBias = true;
+                    else
+                        lane.usesRaw = true;
+                }
+                if (statement.kind == Statement::Kind::Binary && statement.rhs.isLane)
+                    lanes[statement.rhs.index].usesRaw = true;
+            }
+        }
+        const bool     needsBiasedCopy   = usesUnsignedBias && std::ranges::any_of(lanes, [](const Lane& lane) { return lane.usesBias && lane.usesRaw; });
+        const uint32_t reductionScratch  = usesReductionMask + usesUnsignedBias + needsBiasedCopy;
+        const uint32_t reserved           = std::min<uint32_t>(static_cast<uint32_t>(splats.size()), 8) + reductionScratch;
+        const uint32_t transientRegs      = usesUnsignedBias ? static_cast<uint32_t>(CallConv::get(context.callConvKind).floatTransientRegs.size()) : 15;
+        const bool     limitToTransient   = usesUnsignedBias && !immBound && transientRegs < 15;
+        const uint32_t registerLimit      = limitToTransient ? transientRegs : 15;
         maxLive += static_cast<uint32_t>(reductions.size());
+        // A runtime short path also pays for the Windows prologue. Keep its dynamic
+        // unsigned groups inside the calling convention's transient vector registers.
+        if (limitToTransient && registerLimit < reserved + maxLive)
+            return false;
+        const uint32_t budget = registerLimit - reserved;
         if (stride > 1 && (budget / maxLive < stride || (immBound && boundImm > 0x1FFFFF)))
             return false;
         const uint32_t groupRegs  = stride > 1 ? stride : (budget / maxLive >= 4 ? 4 : (budget / maxLive >= 2 ? 2 : 1));
@@ -3384,9 +3422,9 @@ namespace
         // What one pass of the main loop takes off the counter: a group of three registers holds
         // as many whole groups as a register holds elements.
         const uint64_t passUnits = stride > 1 ? singleLanes : groupLanes;
-        // The qword fold adds compares and blends. Require three groups to
-        // amortize setup and reduction on short arrays.
-        const uint64_t minimumVectorTrips = usesReductionMask ? 3 * passUnits : singleLanes;
+        // Require three groups to amortize the qword fold. Keep the 48-element
+        // threshold when the transient-register limit makes the groups smaller.
+        const uint64_t minimumVectorTrips = usesReductionMask ? 3 * (limitToTransient ? 4 * singleLanes : passUnits) : singleLanes;
         if (immBound && boundImm < std::max(2 * passUnits, minimumVectorTrips))
             return false;
 
@@ -3429,7 +3467,7 @@ namespace
         }
 
         const uint64_t intNeeded   = 6 + bases.size() * 3 + accesses.size() + 8 * pairs.size() + 4 * invLoads.size() * accesses.size() + 3 * splats.size() + 2 * reductions.size() + 2;
-        const uint64_t floatNeeded = splats.size() * 3 + lanes.size() * groupRegs + reductions.size() * (groupRegs + 6) + usesReductionMask + 2;
+        const uint64_t floatNeeded = splats.size() * 3 + lanes.size() * groupRegs + reductions.size() * (groupRegs + 6) + reductionScratch + 2;
         if (nextInt + intNeeded >= MicroReg::K_MAX_INDEX || nextFloat + floatNeeded >= MicroReg::K_MAX_INDEX)
             return false;
         const auto freshInt = [&] {
@@ -3766,6 +3804,43 @@ namespace
             for (uint32_t i = 0; i < groupRegs; ++i)
                 regs.push_back(freshFloat());
 
+        // Flipping a qword's sign bit maps unsigned order to signed order.
+        // Build the bias in SIMD registers to preserve the scalar fallback's
+        // GP register budget.
+        const MicroReg unsignedBias = usesUnsignedBias ? freshFloat() : MicroReg::invalid();
+        if (usesUnsignedBias)
+        {
+            MicroInstrOperand clear[2] = {};
+            clear[0].reg               = unsignedBias;
+            clear[1].opBits            = vectorBits;
+            emit(MicroInstrOpcode::ClearReg, clear);
+
+            MicroInstrOperand ones[5] = {};
+            ones[0].reg               = unsignedBias;
+            ones[1].reg               = unsignedBias;
+            ones[2].reg               = unsignedBias;
+            ones[3].opBits            = vectorBits;
+            ones[4].microOp           = MicroOp::VecCmpEq64;
+            emit(MicroInstrOpcode::OpBinaryRegRegReg, ones);
+
+            MicroInstrOperand shift[5] = {};
+            shift[0].reg               = unsignedBias;
+            shift[1].reg               = unsignedBias;
+            shift[2].opBits            = vectorBits;
+            shift[3].microOp           = MicroOp::VecShiftLeft64;
+            shift[4].setImmediateValue(ApInt(63, 8));
+            emit(MicroInstrOpcode::OpBinaryRegRegImm, shift);
+        }
+        const auto bias = [&](MicroReg dst, MicroReg src, MicroOpBits width) {
+            MicroInstrOperand args[5] = {};
+            args[0].reg               = dst;
+            args[1].reg               = src;
+            args[2].reg               = unsignedBias;
+            args[3].opBits            = width;
+            args[4].microOp           = MicroOp::VecXor;
+            emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
+        };
+
         // One accumulator register per reduction and copy, set to the identity of its operation.
         std::vector<std::vector<MicroReg>> accRegs(reductions.size());
         for (uint32_t r = 0; r < reductions.size(); ++r)
@@ -3792,6 +3867,8 @@ namespace
             broadcast[2].opBits            = vectorBits;
             broadcast[3].microOp           = bits == MicroOpBits::B64 ? MicroOp::VecBroadcast64 : MicroOp::VecBroadcast32;
             emit(MicroInstrOpcode::VecUnaryRegReg, broadcast);
+            if (reduction.usesBias())
+                bias(accRegs[r][0], accRegs[r][0], vectorBits);
             for (uint32_t i = 1; i < groupRegs; ++i)
             {
                 MicroInstrOperand copy[3] = {};
@@ -3803,6 +3880,7 @@ namespace
         }
 
         const MicroReg reductionMask = usesReductionMask ? freshFloat() : MicroReg::invalid();
+        const MicroReg biasedLane    = needsBiasedCopy ? freshFloat() : MicroReg::invalid();
         const auto combineReduction = [&](const Reduction& reduction, MicroReg dst, MicroReg src, MicroOpBits width) {
             MicroInstrOperand args[5] = {};
             args[0].reg               = dst;
@@ -3810,7 +3888,7 @@ namespace
             args[2].reg               = src;
             args[3].opBits            = width;
             args[4].microOp           = reduction.vecOp;
-            if (reduction.select != ReductionSelect::Signed64Min && reduction.select != ReductionSelect::Signed64Max)
+            if (!reduction.usesMask())
             {
                 emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
                 return;
@@ -3819,7 +3897,7 @@ namespace
             // AVX2 compares signed qwords but has no packed qword min or max.
             // Every byte of a selected qword receives the same mask bit.
             args[0].reg = reductionMask;
-            if (reduction.select == ReductionSelect::Signed64Max)
+            if (reduction.wantsMax())
                 std::swap(args[1].reg, args[2].reg);
             emit(MicroInstrOpcode::OpBinaryRegRegReg, args);
             args[0].reg     = dst;
@@ -3868,7 +3946,14 @@ namespace
                         }
                         case Statement::Kind::Accumulate:
                         {
-                            combineReduction(reductions[statement.lane], accRegs[statement.lane][i], operandReg(statement.lhs, i), vectorBits);
+                            const Reduction& reduction = reductions[statement.lane];
+                            MicroReg         input     = operandReg(statement.lhs, i);
+                            if (reduction.usesBias() && lanes[statement.lhs.index].usesRaw)
+                            {
+                                bias(biasedLane, input, vectorBits);
+                                input = biasedLane;
+                            }
+                            combineReduction(reduction, accRegs[statement.lane][i], input, vectorBits);
                             break;
                         }
                         case Statement::Kind::Shift:
@@ -3882,6 +3967,12 @@ namespace
                             emit(MicroInstrOpcode::OpBinaryRegRegImm, args);
                             break;
                         }
+                    }
+                    if (usesUnsignedBias && statement.kind != Statement::Kind::Store && statement.kind != Statement::Kind::Accumulate &&
+                        lanes[statement.lane].usesBias && !lanes[statement.lane].usesRaw)
+                    {
+                        const MicroReg lane = laneRegs[statement.lane][i];
+                        bias(lane, lane, vectorBits);
                     }
                 }
             }
@@ -3949,6 +4040,8 @@ namespace
                 emit(MicroInstrOpcode::VecShuffleRegRegImm, args);
                 combineReduction(reduction, total, swapped, MicroOpBits::B128);
             }
+            if (reduction.usesBias())
+                bias(total, total, MicroOpBits::B128);
             const MicroReg scalar = freshInt();
             {
                 MicroInstrOperand args[3] = {};

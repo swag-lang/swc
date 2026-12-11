@@ -843,10 +843,14 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   control is flat. The paired function grows from 50 to 549 bytes.
   The current Linux `bytes` kernel executes 99.1M instructions versus 144.4M for GCC 14.2
   `-O2 -march=x86-64-v3` on the same input. Timing did not resolve the remaining gap.
+- Evidence. AVX2 unsigned 64-bit min and max use sign-bit-biased comparisons, with the
+  original bits available to other reductions. At 16,387 elements the Linux min/max pair
+  is 2.89x faster and the single maximum 4.18x faster. The 31-element scalar timing is
+  flat. Under Wine the min/max pair is 1.47x faster and the one-element minimum rises
+  from 3.13 to 3.44 ns in the matched dynamic-call control.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
-  Extend unsigned min/max beyond 32-bit lanes where the target has a profitable
-  implementation and recognize legal mixed-width loads and conversions. Treat reassociated float sums under the
+  Extend legal mixed-width loads and conversions where measured gains justify them. Treat reassociated float sums under the
   separate arithmetic policy in compiler.optimization.145.
 - Done when: the byte kernel's remaining gap is measured or removed, and supported additional
   reduction widths and conversions vectorize with proven memory behavior and scalar-equivalent

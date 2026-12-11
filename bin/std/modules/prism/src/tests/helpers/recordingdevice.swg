@@ -19,8 +19,19 @@ struct RecordingDevice
 {
     kinds:       Array!{RecordedKind}        // Kind of the resource named by each id, at index id - 1.
     commands:    Array!{Prism.Command}       // Commands of the last submission.
+    uniforms:    Array!{u8}                  // Uniform data of the last submission.
     cullModes:   Array!{Prism.CullMode}      // Cull mode of each created pipeline, in creation order.
+    textures:    Array!{RecordedTexture}     // Every created texture, in creation order.
+    contents:    Array!{Array!{u8}}          // Bytes of each buffer, at index id - 1.
     submissions: u32                         // Number of submitted command lists.
+    bufferQuota: u32 = Swag.U32.Max          // Buffers created before creation starts to fail.
+}
+
+// One texture created by a [[RecordingDevice]].
+struct RecordedTexture
+{
+    id:   u32                   // Id of its handle.
+    desc: Prism.TextureDesc     // Description it was created with.
 }
 
 impl RecordingDevice
@@ -35,9 +46,15 @@ impl RecordingDevice
     // Reports whether `id` names a live resource of `kind`.
     mtd const owns(id: u32, kind: RecordedKind)->bool => id != 0 and id <= .kinds.count and .kinds[id - 1] == kind
 
-    // Forgets the live resource `id` of `kind`.
+    // Forgets the live resource `id` of `kind`. As the device contract allows, the invalid id
+    // zero is ignored.
     mtd remove(id: u32, kind: RecordedKind)
     {
+        if id == 0
+        {
+            return
+        }
+
         Swag.require(.owns(id, kind), "a resource the device does not own is destroyed")
         .kinds[id - 1] = .Free
     }
@@ -60,7 +77,16 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createBuffer(_: Prism.BufferUsage, data: [..] const u8)->Prism.BufferHandle fail
     {
         Swag.require(data.count > 0, "an empty buffer is created")
-        return {.add(.Buffer)}
+        if .bufferQuota == 0
+        {
+            fail Swag.SystemError{"the recording device is out of buffers"}
+        }
+
+        .bufferQuota -= 1
+        let id = .add(.Buffer)
+        .contents.resize(id)
+        .contents[id - 1].add(data)
+        return {id}
     }
 
     mtd impl destroyBuffer(buffer: Prism.BufferHandle)
@@ -71,7 +97,9 @@ impl Prism.IDevice for RecordingDevice
     mtd impl createTexture(desc: Prism.TextureDesc, pixels: [..] const u8)->Prism.TextureHandle fail
     {
         Swag.require(pixels.count == cast(u64, desc.width) * desc.height * 4, "texture pixels do not match the size")
-        return {.add(.Texture)}
+        let id = .add(.Texture)
+        .textures.add(RecordedTexture{id, desc})
+        return {id}
     }
 
     mtd impl destroyTexture(texture: Prism.TextureHandle)
@@ -105,6 +133,8 @@ impl Prism.IDevice for RecordingDevice
     mtd impl submit(list: *const Prism.CommandList) fail
     {
         .commands.clear()
+        .uniforms.clear()
+        .uniforms.add(list.data.toSlice())
         for command in list.commands
         {
             switch command.kind

@@ -51,12 +51,30 @@ impl Scene
         return result
     }
 
+    // Reports, for every node, whether a root reaches it. Only those nodes are drawn.
+    internal mtd const reachedNodes()->Array!{bool}
+    {
+        var result: #returntype
+        result.resize(.nodes.count)
+        var pending: Array!{u32}
+        pending.add(.roots.toSlice())
+        while not pending.isEmpty()
+        {
+            let index = pending.popBack()
+            result[index] = true
+            pending.add(.nodes[index].children.toSlice())
+        }
+
+        return result
+    }
+
     // Returns the world-space box of every mesh the hierarchy places.
     mtd const bounds()->Bounds
     {
         var result: #returntype
         let transforms = .worldTransforms()
-        for node, index in .nodes where node.mesh != NoMesh
+        let reached    = .reachedNodes()
+        for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
             result.add(.meshes[node.mesh].bounds().transformed(transforms[index]))
         }
@@ -68,7 +86,8 @@ impl Scene
     mtd const triangleCount()->u64
     {
         var result: u64
-        for node in .nodes where node.mesh != NoMesh
+        let reached = .reachedNodes()
+        for node, index in .nodes where node.mesh != NoMesh and reached[index]
         {
             for primitive in .meshes[node.mesh].primitives
             {

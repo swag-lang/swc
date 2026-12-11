@@ -3,6 +3,29 @@
 
 using Core, Core.Math
 
+// Returns a scene of `count` nodes that each place one triangle.
+func triangles(count: u32)->Scene
+{
+    let corners: [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
+    let indices: [3] u32     = [0, 1, 2]
+    var primitive: Primitive
+    primitive.positions.add(corners)
+    primitive.indices.add(indices)
+
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+
+    var result: #returntype
+    result.meshes.add(#move mesh)
+    for index in count
+    {
+        result.nodes.add(Node{mesh: 0})
+        result.roots.add(index)
+    }
+
+    return result
+}
+
 // A test format whose files start with `TRI!` and describe one triangle.
 struct TriangleImporter {}
 
@@ -12,26 +35,19 @@ impl ISceneImporter for TriangleImporter
 
     mtd impl matches(head: [..] const u8)->bool => Utf8.startsWith(head, "TRI!")
 
-    mtd impl load(_: [..] const u8, _: maybe string, _: ImportOptions)->Scene fail
-    {
-        let corners:   [3] Vector3 = [{0, 0, 0}, {1, 0, 0}, {0, 1, 0}]
-        let indices:   [3] u32     = [0, 1, 2]
-        var primitive: Primitive
-        primitive.positions.add(corners)
-        primitive.indices.add(indices)
+    mtd impl load(_: [..] const u8, _: maybe string, _: ImportOptions)->Scene fail => triangles(1)
+}
 
-        var mesh: Mesh
-        mesh.primitives.add(#move primitive)
+// A second test format with the same signature, whose files describe two triangles.
+struct TwinImporter {}
 
-        var node: Node
-        node.mesh = 0
+impl ISceneImporter for TwinImporter
+{
+    mtd impl format()->SceneFormat => {"Twin triangle test format", ".twin"}
 
-        var result: #returntype
-        result.meshes.add(#move mesh)
-        result.nodes.add(#move node)
-        result.roots.add(0)
-        return result
-    }
+    mtd impl matches(head: [..] const u8)->bool => Utf8.startsWith(head, "TRI!")
+
+    mtd impl load(_: [..] const u8, _: maybe string, _: ImportOptions)->Scene fail => triangles(2)
 }
 
 #test
@@ -59,4 +75,64 @@ impl ISceneImporter for TriangleImporter
     var error: Swag.Error
     discard catch Scene.decode("unknown content", "model.unknown") into error
     Swag.require(Errors.message(error.value()) == "no matching 3D scene importer")
+
+    // Content that no signature claims falls back to the importer of its extension.
+    let fallback = expect Scene.decode("no signature", "model.tri")
+    Swag.require(fallback.triangleCount() == 1)
+    Swag.require(Utf8.startsWith(decodeNamedFailure("no signature", "model.gltf"), "glTF JSON is malformed: "))
+
+    // A signature wins over the extension of another importer.
+    let glb  = expect File.readAllBytes(testDataPath("cube.glb"))
+    let cube = expect Scene.decode(glb.toSlice(), "cube.tri")
+    Swag.require(cube.triangleCount() == 12)
+
+    // When two signatures match, the extension chooses between them, and nothing else can.
+    Scene.registerImporter!{TwinImporter}()
+    Swag.require(formats.count == 2 and Scene.importableFormats().count == 3)
+    let twin = expect Scene.decode("TRI!", "model.twin")
+    Swag.require(twin.triangleCount() == 2)
+    let single = expect Scene.decode("TRI!", "model.tri")
+    Swag.require(single.triangleCount() == 1)
+    Swag.require(decodeNamedFailure("TRI!", "model.gltf") == "3D scene signature matches multiple registered importers")
+    Swag.require(decodeNamedFailure("TRI!", "") == "3D scene signature matches multiple registered importers")
+}
+
+// Returns the message of the failure that decoding `content` named `fileName` reports.
+func decodeNamedFailure(content: string, fileName: string)->String
+{
+    var error: Swag.Error
+    discard catch Scene.decode(content, fileName) into error
+    Swag.require(error.value() != null)
+    return Errors.message(error.value())
+}
+
+// Only an extension of a registered format, matched without case, claims a file name.
+#test
+{
+    Swag.require(Scene.canLoad("archive.tar.GLB"))
+    Swag.require(Scene.canLoad("models/robot.gltf"))
+    Swag.require(not Scene.canLoad("model.glb.bak"))
+    Swag.require(not Scene.canLoad("model."))
+    Swag.require(not Scene.canLoad("glb"))
+    Swag.require(not Scene.canLoad("models.glb/robot"))
+
+    let format = SceneFormat{"Test", ".gltf;.glb"}
+    Swag.require(format.matchesExtension(".gltf") and format.matchesExtension(".glb"))
+    Swag.require(not format.matchesExtension("glb"))
+    Swag.require(not format.matchesExtension(".gl"))
+    Swag.require(not format.matchesExtension(".gltf;"))
+    Swag.require(not format.matchesExtension(""))
+    Swag.require(not SceneFormat{"None", ""}.matchesExtension(".glb"))
+    Swag.require(format.matches("Robot.GLTF") and not format.matches(""))
+
+    let builtin = Scene.importableFormats()[0]
+    Swag.require(builtin.name == "glTF 2.0 - GL Transmission Format" and builtin.extensions == ".gltf;.glb")
+}
+
+// A file larger than the input limit is refused before it is read.
+#test
+{
+    var error: Swag.Error
+    discard catch Scene.load(testDataPath("cube.gltf"), {maxInputBytes: 64}) into error
+    Swag.require(error.value() is Errors.OverflowError)
 }

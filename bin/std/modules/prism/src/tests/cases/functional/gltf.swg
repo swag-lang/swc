@@ -3,27 +3,11 @@
 
 using Core, Core.Math
 
-const Tolerance = 0.0001
-
-func requireVector(actual, expected: Vector3)
-{
-    Swag.require(actual.isEqualEpsilon(expected, Tolerance))
-}
-
 // Returns the message of the failure that loading the fixture `fileName` reports.
 func loadFailure(fileName: string)->String
 {
     var error: Swag.Error
     discard catch Scene.load(testDataPath(fileName)) into error
-    Swag.require(error.value() != null)
-    return Errors.message(error.value())
-}
-
-// Returns the message of the failure that decoding `json` from memory reports.
-func decodeFailure(json: string)->String
-{
-    var error: Swag.Error
-    discard catch Scene.decode(json, "") into error
     Swag.require(error.value() != null)
     return Errors.message(error.value())
 }

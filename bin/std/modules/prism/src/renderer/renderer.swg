@@ -195,13 +195,12 @@ impl Renderer
             .meshFirst.add(cast(u32, .primitives.count))
             for primitive in mesh.primitives
             {
+                // Listed before its buffers exist, so that a failure releases the ones created.
+                .primitives.add(GpuPrimitive{material: primitive.material, indexCount: cast(u32, primitive.indices.count)})
+                let gpu      = .primitives.backPtr()
                 let vertices = buildVertices(primitive)
-                var gpu: GpuPrimitive
-                gpu.material   = primitive.material
-                gpu.indexCount = cast(u32, primitive.indices.count)
-                gpu.vertices   = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
-                gpu.indices    = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
-                .primitives.add(gpu)
+                gpu.vertices = try .device.createBuffer(.Vertex, Swag.makeSlice(cast([*] const u8, vertices.buffer), vertices.count * #sizeof(Vertex)))
+                gpu.indices  = try .device.createBuffer(.Index, Swag.makeSlice(cast([*] const u8, primitive.indices.buffer), primitive.indices.count * #sizeof(u32)))
             }
         }
 
@@ -217,6 +216,7 @@ impl Renderer
         let view       = camera.viewMatrix()
         let eye        = camera.position()
         let transforms = scene.worldTransforms()
+        let reached    = scene.reachedNodes()
 
         // The key light comes from above and to the left of the viewer, wherever it stands.
         let forward = (camera.target - eye).normalized()
@@ -236,7 +236,7 @@ impl Renderer
         .commands.beginPass(target, background)
         .commands.setUniforms(0, frame)
 
-        for node, index in scene.nodes where node.mesh != NoMesh and node.mesh + 1 < .meshFirst.count
+        for node, index in scene.nodes where node.mesh != NoMesh and node.mesh + 1 < .meshFirst.count and reached[index]
         {
             let model = transforms[index]
             for primitiveIndex in .meshFirst[node.mesh] until .meshFirst[node.mesh + 1]

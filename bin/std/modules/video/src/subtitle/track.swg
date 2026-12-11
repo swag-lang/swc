@@ -28,9 +28,11 @@ struct Cue
     firstVoice: u64
     voiceCount: u64
 
-    // The identifier and timing settings follow the cue text in the track's text storage.
+    // The identifier, timing settings and optional source block follow the cue text.
     identifierLength:     u64
     timingSettingsLength: u64
+    sourceLength:         u64
+    sourceLine:           u64
 }
 
 private struct VoiceAnnotation
@@ -424,7 +426,7 @@ private func decodeSubRip(track: *Track, source: string) fail
     }
 }
 
-private func decodeWebVtt(track: *Track, source: string) fail
+private func decodeWebVtt(track: *Track, source: string, withCueSource: bool) fail
 {
     let lines = Tokenize.splitLines(source)
     var index = 0_u64
@@ -491,8 +493,22 @@ private func decodeWebVtt(track: *Track, source: string) fail
         joinCueLines(ref text, lines.toSlice(), timeAt + 1, blockEnd, ref voices)
         if text.length
         {
-            let identifier = timeAt != blockFirst ? lines[blockFirst] : ""
-            track.appendCue(times.startSeconds, times.endSeconds, text.toString(), voices.toSlice(), identifier, times.settings)
+            let identifier  = timeAt != blockFirst ? lines[blockFirst] : ""
+            var sourceBlock = ""
+            var sourceLine  = 0_u64
+            if withCueSource
+            {
+                // The line views borrow `source`. Use their bounds so the separators between
+                // lines and all leading or trailing spaces in the cue remain intact.
+                let first  = lines[blockFirst]
+                let last   = lines[blockEnd - 1]
+                let offset = cast(u64, first.buffer - source.buffer)
+                let end    = cast(u64, last.buffer - source.buffer) + last.count
+                sourceBlock = source[offset until end]
+                sourceLine  = blockFirst + 1
+            }
+
+            track.appendCue(times.startSeconds, times.endSeconds, text.toString(), voices.toSlice(), identifier, times.settings, sourceBlock, sourceLine)
         }
         else
         {
@@ -855,6 +871,27 @@ impl Track
         return .textStorage.toString()[start until start + cue.timingSettingsLength]
     }
 
+    // Borrows the authored WebVTT cue block from a track opened with `withWebVttSource`.
+    //
+    // The block contains the optional identifier, timing line and marked-up payload as UTF-8.
+    // It preserves whitespace and internal line separators, excluding the final separator.
+    // The view remains valid until the track is modified or destroyed. Returns an empty view
+    // if the source block was not retained or the index is outside the track.
+    mtd const cueSourceBlock(index: u64)->string
+    {
+        if index >= .cues.count
+        {
+            return ""
+        }
+
+        let cue   = .cues[index]
+        let start = cue.textOffset + cue.textLength + cue.identifierLength + cue.timingSettingsLength
+        return .textStorage.toString()[start until start + cue.sourceLength]
+    }
+
+    // Returns the one-based line of the retained WebVTT cue block, or zero when unavailable.
+    mtd const cueSourceLine(index: u64)->u64 => index < .cues.count ? .cues[index].sourceLine : 0
+
     // Returns the number of WebVTT voice annotations on one cue, in source order.
     //
     // Each non-empty voice start tag contributes an entry, including repeated names. Returns
@@ -974,15 +1011,18 @@ impl Track
     // Decodes a subtitle document held in UTF-8 text.
     //
     // `fileName` selects the syntax by extension, with a content fallback for unnamed input.
-    func decode(fileName, source: string)->Track fail
+    // `withWebVttSource` retains the decoded WebVTT cue blocks and their source lines.
+    func decode(fileName, source: string, withWebVttSource = false)->Track fail
     {
         var result: #returntype
-        try Track.decodeInto(ref result, fileName, source)
+        try Track.decodeInto(ref result, fileName, source, withWebVttSource)
         return result
     }
 
     // Decodes into caller-owned storage, including across a shared-module boundary.
-    func decodeInto(result: *Track, fileName, source: string) fail
+    //
+    // Accepts the source retention option of [[Video.Subtitle.Track.decode]].
+    func decodeInto(result: *Track, fileName, source: string, withWebVttSource = false) fail
     {
         result.name.clear()
         result.language.clear()
@@ -998,7 +1038,7 @@ impl Track
             try decodeSubRip(result, source)
 
         case .WebVtt:
-            try decodeWebVtt(result, source)
+            try decodeWebVtt(result, source, withWebVttSource)
 
         case .SubStationAlpha:
             try decodeSubStationAlpha(result, source)
@@ -1024,15 +1064,18 @@ impl Track
     //
     // UTF-8, UTF-16, UTF-32, and Windows-1252 are detected from the file bytes. The returned
     // track owns every cue and remains independent of the source file.
-    func load(fileName: string)->Track fail
+    // Accepts the source retention option of [[Video.Subtitle.Track.decode]].
+    func load(fileName: string, withWebVttSource = false)->Track fail
     {
         var result: #returntype
-        try Track.loadInto(ref result, fileName)
+        try Track.loadInto(ref result, fileName, withWebVttSource)
         return result
     }
 
     // Loads into caller-owned storage, avoiding an owning aggregate return at module boundaries.
-    func loadInto(result: *Track, fileName: string) fail
+    //
+    // Accepts the source retention option of [[Video.Subtitle.Track.load]].
+    func loadInto(result: *Track, fileName: string, withWebVttSource = false) fail
     {
         let bytes    = try File.readAllBytes(fileName)
         let encoding = Text.detectEncoding(bytes.toSlice())
@@ -1043,7 +1086,7 @@ impl Track
         }
 
         let source = Text.decode(bytes.toSlice()[start to], encoding)
-        try Track.decodeInto(result, fileName, source.toString())
+        try Track.decodeInto(result, fileName, source.toString(), withWebVttSource)
         result.name.clear()
         result.name.reserve(17)
         result.name += Path.fileNameWithoutExtension(fileName) orelse ""
@@ -1052,9 +1095,9 @@ impl Track
     // Loads a track whose lifetime remains owned by the video module.
     //
     // A successful call returns a non-null pointer. Call [[Video.Subtitle.Track.destroy]] when the
-    // track is no longer needed.
+    // track is no longer needed. Accepts the source retention option of [[Video.Subtitle.Track.load]].
     #[Swag.NoInline]
-    func loadOwned(fileName: string)->*Track fail
+    func loadOwned(fileName: string, withWebVttSource = false)->*Track fail
     {
         let allocator   = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
         with let result = Memory.new!{Track}(allocator)
@@ -1068,7 +1111,7 @@ impl Track
         }
 
         defer #fail Memory.delete(result, allocator)
-        try Track.loadInto(result, fileName)
+        try Track.loadInto(result, fileName, withWebVttSource)
         return result
     }
 
@@ -1097,7 +1140,7 @@ impl Track
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
     }
 
-    private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String, identifier: string = "", timingSettings: string = "")
+    private mtd appendCue(startSeconds, endSeconds: f64, text: string, voices: [..] const String, identifier: string = "", timingSettings: string = "", sourceBlock: string = "", sourceLine = 0_u64)
     {
         if not text.count or
            not Math.isFinite(startSeconds) or
@@ -1116,11 +1159,14 @@ impl Track
         cue.textLength           = text.count
         cue.identifierLength     = identifier.count
         cue.timingSettingsLength = timingSettings.count
+        cue.sourceLength         = sourceBlock.count
+        cue.sourceLine           = sourceLine
         cue.firstVoice           = .voiceAnnotations.count
         cue.voiceCount           = voices.count
         .textStorage             += text
         .textStorage             += identifier
         .textStorage             += timingSettings
+        .textStorage             += sourceBlock
         for ref voice in voices
         {
             .voiceAnnotations.add(VoiceAnnotation{.textStorage.length, voice.length})

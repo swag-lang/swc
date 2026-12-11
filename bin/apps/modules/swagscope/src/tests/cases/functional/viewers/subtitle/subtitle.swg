@@ -231,9 +231,11 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
 {
     let fileName = Gui.Testing.tempFilePath("scope-cues-normalize-", ".vtt")
     defer discard catch File.delete(fileName)
+    const CueSource = "cue-west-bank\r\n00:00:01.000 --> 00:00:02.500 align:start\r\n<v Narrator><b>Café</b> &amp; report\r\nÇa va 👋?</v>"
     var source: String
     source += "WEBVTT\n\nbroken-id\n00:00:xx.000 --> 00:00:03.000\nBroken\n\n"
-    source += "cue-west-bank\n00:00:01.000 --> 00:00:02.500 align:start\n<v Narrator><b>Café</b> &amp; report\nÇa va 👋?</v>\n"
+    source += CueSource
+    source += "\r\n"
     discard expect File.writeAllText(fileName, source)
     let destination = Gui.Testing.tempFilePath("scope-cues-normalized-", ".srt")
     defer discard catch File.delete(destination)
@@ -245,11 +247,23 @@ func subtitleViewerFixturePath()->String => scopeTestDataPath("viewer.srt")
     let view       = assume cast(*Captions.Panel, result.view)
     let normalized = "1\n00:00:01,000 --> 00:00:02,500\nCafé & report\nÇa va 👋?\n\n"
     Swag.require(view.sheet.voiceText(0) == "Narrator")
+    Swag.require(view.revealCue(0) and
+                 view.track!.cueSourceLine(0) == 7 and
+                 view.track!.cueSourceBlock(0) == CueSource)
     let details = view.cueDetails(0)
     Swag.require(Utf8.contains(details, "Cue 1 · 00:00:01,000–00:00:02,500") and
                  Utf8.contains(details, "Reading speed · 14.00 characters/s\nUnicode code points · 21 in 1.500 s, excluding controls.") and
                  Utf8.contains(details, "Authored identifier\ncue-west-bank\n\nAuthored timing settings\nalign:start\n\nCafé & report\nÇa va 👋?"),
                  details)
+    if Clipboard.isFake()
+    {
+        host.clickModalButtonWhenShown(Dialog.BtnOk)
+        view.inspectCurrentCueSource()
+        Swag.require(host.autoHandled and Clipboard.getString() == CueSource, Clipboard.getString())
+        view.copyCurrentCue()
+        Swag.require(Clipboard.getString() == "Café & report\nÇa va 👋?")
+    }
+
     Swag.require((expect view.normalizedTranscript()) == normalized)
     let loss = view.normalizationLossSummary()
     Swag.require(Utf8.contains(loss, "WebVTT") and

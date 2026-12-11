@@ -218,11 +218,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.015 — Explorer thumbnails do not yet reflect every reader
 
-- Evidence: DOCX, ODT, ODS, ODG and XLSX show neutral file facts in Explorer. A coverless EPUB and
-  PPTX or ODP presentations can show decoded text from their first readable content. Their previews
-  omit the authored layout and images. PDF offers only a single page in the Explorer preview.
+- Evidence: coverless EPUB, DOCX, ODT, PPTX and ODP can show decoded opening text in Explorer.
+  Word and Writer stop after at most 24 paragraphs or 64 KiB of projected text, with a 16 MiB
+  package limit and a 1 MiB main XML limit. These previews omit authored layout and images.
+  ODS, ODG and XLSX show neutral file facts. PDF offers only a single page.
 - Next: give each remaining visual reader a bounded thumbnail callback using its own decoded
-  model. Start with the first Office page, slide or sheet. Keep archive and hexadecimal previews
+  model. Render the authored first Office page, slide or sheet. Keep archive and hexadecimal previews
   neutral when no single page represents the file. Use the same page provider for a bounded
   scrollable PDF/Office preview after first-page previews work.
 - Done when: every registered viewer either supplies a representative content image through its

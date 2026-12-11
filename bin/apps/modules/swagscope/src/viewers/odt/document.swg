@@ -61,6 +61,26 @@ private struct Reader
     listNames:    Array!{String}
     titleDepth:   u64    = Swag.U64.Max
     encodedBytes: u64
+    textPreview:  bool
+}
+
+// Projects a small part of Writer's main body with its usual inline reading rules, without
+// resolving styles, annotations or image assets.
+func loadPreviewHtml(fileName: string)->String fail
+{
+    if Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
+    {
+        return {}
+    }
+
+    let archive = try Odf.openPackage(fileName, "application/vnd.oasis.opendocument.text", texts().err_Invalid, texts().err_TooLarge, texts().err_Encrypted)
+    let parts   = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let content = try parts.text("content.xml", limit: RichThumbnailXmlLimit)
+    var reader: Reader
+    reader.archive     = ref archive
+    reader.textPreview = true
+    var result = try reader.read(content)
+    return #move result.html
 }
 
 impl Document
@@ -112,7 +132,8 @@ private impl Reader
 {
     mtd checkSize() fail
     {
-        if .document.html.count + .paragraph.count + .runText.count + .specialText.count > 32 * 1024 * 1024 or .document.paragraphs > 100_000
+        let htmlLimit = .textPreview ? RichThumbnailHtmlLimit : 32 * 1024 * 1024_u64
+        if .document.html.count + .paragraph.count + .runText.count + .specialText.count > htmlLimit or .document.paragraphs > 100_000
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
         }
@@ -315,6 +336,11 @@ private impl Reader
         var sawBody = false
         while scan.next(ref token)
         {
+            if .textPreview and Swag.isCancelled()
+            {
+                return {}
+            }
+
             if token.kind == .Start
             {
                 depth += 1
@@ -330,15 +356,20 @@ private impl Reader
                        token.isElement("event-listeners") or
                        token.isElement("tracked-changes") or
                        token.isElement("binary-data") or
+                       (.textPreview and token.isElement("image")) or
                        (token.isElement("section") and (token.attribute("display") == "none" or token.attribute("is-hidden") == "true"))
                     {
                         skip = depth
                     }
                     else if token.isElement("note") or token.isElement("annotation")
                     {
-                        .flushRun()
-                        .specialDepth = depth
-                        .specialLabel = token.isElement("note") ? String.from(texts().ui_Footnote) : String.from(texts().ui_Comment)
+                        if not .textPreview
+                        {
+                            .flushRun()
+                            .specialDepth = depth
+                            .specialLabel = token.isElement("note") ? String.from(texts().ui_Footnote) : String.from(texts().ui_Comment)
+                        }
+
                         skip = depth
                     }
                     else if token.isElement("object") or
@@ -346,9 +377,13 @@ private impl Reader
                             token.isElement("plugin") or
                             token.isElement("applet")
                     {
-                        .runText += texts().ui_ObjectOmitted
-                        .document.omitted += 1
-                        skip     = depth
+                        if not .textPreview
+                        {
+                            .runText += texts().ui_ObjectOmitted
+                            .document.omitted += 1
+                        }
+
+                        skip = depth
                     }
                     else if token.isElement("p") or token.isElement("h")
                     {
@@ -610,6 +645,10 @@ private impl Reader
             }
 
             try .checkSize()
+            if .textPreview and .document.paragraphs >= RichThumbnailParagraphLimit and .tag.isEmpty()
+            {
+                return #move .document
+            }
         }
 
         .finishParagraph()
@@ -622,6 +661,11 @@ private impl Reader
            not .lists.isEmpty()
         {
             fail Errors.InvalidFormatError{texts().err_Invalid}
+        }
+
+        if .textPreview
+        {
+            return #move .document
         }
 
         .document.readingWidth = .styles.page.pageWidthCssPixels()

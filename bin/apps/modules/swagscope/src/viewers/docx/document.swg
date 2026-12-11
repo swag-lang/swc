@@ -295,6 +295,49 @@ struct Document
     sectionElements:         Array!{SectionPageElements}
 }
 
+// Reads only the main part and projects its first completed paragraphs. Package relationships,
+// formatting catalogs and embedded resources are unnecessary for a text card.
+func loadPreviewHtml(fileName: string)->String fail
+{
+    if Swag.isCancelled() or (try File.info(fileName)).size > RichThumbnailPackageLimit
+    {
+        return {}
+    }
+
+    let archive = try Archive.Zip.load(fileName)
+    if archive.entries.count > 4096
+    {
+        return {}
+    }
+
+    let parts  = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge}
+    let source = try parts.text("word/document.xml", limit: RichThumbnailXmlLimit)
+    var scan   = Package.Scanner.create(source)
+    var token: Package.Token
+    var reader = Reader{theme: Package.OfficeTheme.defaults(), textPreview: true}
+    while scan.next(ref token)
+    {
+        if Swag.isCancelled()
+        {
+            return {}
+        }
+
+        reader.readBodyToken(ref token)
+        if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > RichThumbnailHtmlLimit
+        {
+            return {}
+        }
+
+        if reader.document.paragraphs >= RichThumbnailParagraphLimit and not reader.inParagraph
+        {
+            break
+        }
+    }
+
+    reader.document.html += reader.sectionHtml
+    return #move reader.document.html
+}
+
 impl Document
 {
     mtd const details()->String
@@ -450,30 +493,7 @@ impl Document
         reader.sectionLayout = firstLayout
         while scan.next(ref token)
         {
-            if token.kind == .Start
-            {
-                reader.start(ref token)
-            }
-            else if token.kind == .End
-            {
-                reader.end(ref token)
-            }
-            else if reader.inBody and reader.inText
-            {
-                if Latin1.trim(token.text).count != 0
-                {
-                    reader.paragraphHasText = true
-                }
-
-                if reader.inRun
-                {
-                    Package.appendHtmlEscaped(ref reader.run, token.text)
-                }
-                else
-                {
-                    Package.appendHtmlEscaped(ref reader.paragraph, token.text)
-                }
-            }
+            reader.readBodyToken(ref token)
 
             if reader.document.html.count + reader.sectionHtml.count + reader.paragraph.count + reader.run.count > 32 * 1024 * 1024
             {

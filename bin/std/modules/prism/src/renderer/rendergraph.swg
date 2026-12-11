@@ -110,6 +110,7 @@ struct GraphPassEntry
     live:        bool                 // Whether the pass contributes to an imported resource.
     firstBarrier: u32                 // First barrier recorded before the pass, in `barriers`.
     barrierCount: u32
+    query:        u32                 // One more than the first of the two queries timing the pass, zero when untimed.
 }
 
 // One resource a pass uses.
@@ -165,6 +166,10 @@ struct PooledTarget
 // waits for the accesses of the previous frame; a transient resource never reads the content a
 // previous one left, so that barrier discards it.
 //
+// With a profiler, the graph marks its compilation, recording and submission as jobs, and times
+// every live pass that does not run on the copy queue with two timestamps: one before the barriers
+// that precede the pass, one after those that follow it.
+//
 // The graph owns pooled targets of the device it executes on; release them with
 // [[RenderGraph.release]] before the device goes.
 #[Swag.NoCopy]
@@ -185,6 +190,8 @@ struct RenderGraph
     pool:        Array!{PooledTarget}
     frame:       u64
     badRead:     u32                           // One more than the first resource read before any write.
+    profiler:    maybe *FrameProfiler          // Measures the executions, when set.
+    queryPool:   QueryPoolHandle               // Pool of the timestamps of the execution, invalid when untimed.
 }
 
 impl RenderGraph
@@ -328,14 +335,19 @@ impl RenderGraph
     mtd execute(device: IDevice, recorders: [..] const IRenderPass) fail
     {
         Swag.assert(recorders.count == .passes.count, "give one recorder per declared pass")
+        let compiling = .beginJob("compile graph")
         try .cullPasses()
         try .compile(device)
+        try .reserveTimestamps(device)
+        .endJob(compiling)
 
         // Record every live pass into its own list, from parallel jobs when there are several.
         if .lists.count < .passes.count
         {
             .lists.resize(.passes.count)
         }
+
+        let recording = .beginJob("record")
 
         var liveCount = 0_u32
         for passEntry in .passes where passEntry.live
@@ -350,7 +362,7 @@ impl RenderGraph
             for passEntry, index in .passes where passEntry.live
             {
                 let recorder = recorders[index]
-                discard .jobs.add(func|graph, recorder, index|(_) { graph.recordPass(index, recorder) })
+                discard .jobs.add(func|graph, recorder, index, recording|(_) { graph.recordPass(index, recorder, recording) })
             }
 
             try .jobs.run()
@@ -359,11 +371,15 @@ impl RenderGraph
         {
             for passEntry, index in .passes where passEntry.live
             {
-                .recordPass(index, recorders[index])
+                .recordPass(index, recorders[index], recording)
             }
         }
 
+        .endJob(recording)
+
+        let submitting = .beginJob("submit")
         try .submit(device)
+        .endJob(submitting)
         .trimPool(device)
     }
 
@@ -669,18 +685,91 @@ private impl RenderGraph
         return wanted != .All and (cast(u32, seen) & cast(u32, wanted)) == cast(u32, wanted)
     }
 
-    // Records pass `index` into its list: the barriers before it, the pass, the barriers after it.
-    mtd recordPass(index: u64, recorder: IRenderPass)
+    // Records pass `index` into its list: the barriers before it, the pass, the barriers after it,
+    // between the timestamps of the pass. Marks the recording as a job of `parent`.
+    mtd recordPass(index: u64, recorder: IRenderPass, parent: ProfileJob)
     {
         let list  = ref .lists[index]
         let entry = .passes[index]
+        let job   = .beginJob(entry.name, parent)
         list.clear()
         list.declareExplicit()
+        if entry.query
+        {
+            list.resetQueries(.queryPool, entry.query - 1, 2)
+            list.writeTimestamp(.queryPool, entry.query - 1)
+        }
+
         list.barriers(.barriers.toSlice()[entry.firstBarrier until entry.firstBarrier + entry.barrierCount])
         recorder.record(me, list)
         for post in .post where post.pass == index
         {
             list.barrier(post.barrier)
+        }
+
+        if entry.query
+        {
+            list.writeTimestamp(.queryPool, entry.query)
+        }
+
+        .endJob(job)
+    }
+
+    // Gives two queries to each live pass the profiler times, in execution order, and names the
+    // passes to the profiler in that order. The copy queue cannot reset queries: its passes stay
+    // untimed.
+    mtd reserveTimestamps(device: IDevice) fail
+    {
+        .queryPool = {}
+        for ref passEntry in .passes
+        {
+            passEntry.query = 0
+        }
+
+        let profiler = .profiler
+        if not profiler
+        {
+            return
+        }
+
+        var timed = 0_u32
+        for passEntry in .passes where passEntry.live and passEntry.queue != .Transfer
+        {
+            timed += 1
+        }
+
+        .queryPool = try profiler.reserveQueries(device, timed)
+        if not .queryPool.isValid()
+        {
+            return
+        }
+
+        var query = 0_u32
+        for ref passEntry in .passes where passEntry.live and passEntry.queue != .Transfer
+        {
+            passEntry.query = query + 1
+            query += 2
+            profiler.notePass(passEntry.name, passEntry.queue)
+        }
+    }
+
+    // Starts measuring a job of the execution, when a profiler is set.
+    mtd beginJob(name: string, parent: ProfileJob = {})->ProfileJob
+    {
+        if let profiler = .profiler
+        {
+            return profiler.beginJob(name, parent)
+        }
+
+        return {}
+    }
+
+    // Ends a job begun by [[RenderGraph.beginJob]].
+    mtd endJob(job: ProfileJob)
+    {
+        if let profiler = .profiler
+        {
+            profiler.endJob(job)
         }
     }
 

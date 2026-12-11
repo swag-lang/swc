@@ -63,8 +63,13 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   The zstd sequence loop has call-bearing exits and its `ReverseBits` frame address escapes.
   Emulating promotion saved only 2.2% of decoded instructions there. Revisit that loop only
   with per-object escape extents and stronger gain.
-- Next: inspect other hot source-object slots and mixed-width spills. Prove reuse per call-delimited
-  path, including aliases, exits, seed and write-back.
+- Evidence: when Zstandard Huffman blocks contain fewer than 2,048 literals, keeping the first
+  `ReverseBits.remaining` dword in a local scalar removes about 1.1 million instructions on each
+  of two byte-exact 1 MiB short-block inputs. The default 128 KiB path is unchanged. Extending
+  the existing call-free loop promotion to exact frame dwords leaves `decodeFour` unchanged.
+  The indexed output and refill pointers lack disjoint provenance after reader initialization.
+- Next: prove disjointness for the carried dword through initialization and one inner loop,
+  then check overlapping widths and seed/write-back on each exit.
 - Done when: current codec dumps and measured workloads justify any extension and tests cover
   aliases, exit paths and frame references.
 - Related: std.video.005, compiler.codegen.005, compiler.optimization.020.

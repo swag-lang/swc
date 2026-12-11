@@ -79,10 +79,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   extension, `KHR_texture_transform` and `KHR_materials_variants`; textures with their samplers.
   Extensions the document uses and the importer does not read are listed in
   `Scene.ignoredExtensions`; a required one still fails the file. Both meshopt extensions are
-  decoded by `Prism.Meshopt` and `KHR_texture_basisu` by `Pixel.Image.decode` without a
-  registered decoder; Draco (`KHR_draco_mesh_compression`) and `EXT_texture_avif` plug in through
-  `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which also replaces a built-in
-  decoder, and have none yet (std.prism.024).
+  decoded by `Prism.Meshopt`, `KHR_draco_mesh_compression` by `Prism.Draco.GltfDecoder` and
+  `KHR_texture_basisu` by `Pixel.Image.decode` without a registered decoder; `EXT_texture_avif`
+  plugs in through `Prism.Gltf.registerDecoder` (`src/import/gltf/decoders.swg`), which also
+  replaces a built-in decoder, and has none yet.
   Published Khronos samples for each feature are fixtures of `gltf.khronos.swg`. Import cannot be
   cancelled, and animations, skins and morph targets are skipped (std.prism.025).
 - Next: accept a cancellation flag in `ImportOptions`, checked between buffers, images and meshes;
@@ -298,7 +298,10 @@ modern engine that the first slice must not prevent; they are not part of that s
   world places every `EXT_mesh_gpu_instancing` instance: SimpleInstancing goes from FLIP 0.144 and
   IoU 0.006 to 0.054 and 0.996. The meshopt and BasisU variants of BrainStem, FlightHelmet and
   ChronographWatch import and score within 0.001 FLIP of their uncompressed twins (FlightHelmet
-  imports in 1.0 s from KTX2 against 0.66 s from PNG); only the three Draco scenes still fail.
+  imports in 1.0 s from KTX2 against 0.66 s from PNG). With `Prism.Draco` built in, every scene
+  of the corpus imports: Avocado, ABeautifulGame and CarConcept in their Draco variants score
+  within 0.0015 FLIP of their plain variants, with the same triangle counts (import 175, 1055
+  and 341 ms against 118, 1481 and 79 ms, the latter two with KTX2 textures).
 - Next: give Prism the rest of the reference's lighting so that shading differences measure
   shading: a `Prism.RenderSettings` option to light from an HDR environment with an intensity and
   a rotation, one to turn the camera-following key light and the sky and ground ambient off, and
@@ -482,9 +485,9 @@ modern engine that the first slice must not prevent; they are not part of that s
   same triangles as their plain glTF variant within quantization, at about 2.8 Mtri/s or 29 MB/s
   of compressed input (134,483 faces in 47.6 ms, one thread, Linux release). `decode` takes
   `Limits` on faces, points and bytes, and `Draco.GltfDecoder` implements
-  `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`; the importer has yet to register
-  it. Missing: UASTC to GPU block formats, BC7 upload through the device contract, and the
-  Draco importer registration.
+  `Gltf.IPrimitiveDecoder` for `KHR_draco_mesh_compression`, which the glTF importer uses
+  unless another decoder is registered. Missing: UASTC to GPU block formats and BC7 upload
+  through the device contract.
 - Next: transcode UASTC directly to BC7 (mode-by-mode, as the reference transcoder does, with
   RGBA8 kept as the fallback) and to ASTC 4x4 and ETC2 for other devices, behind one
   `transcode(target block format)` entry next to `Uastc.decodeBlock`, which the ETC1S to BC7
@@ -494,8 +497,7 @@ modern engine that the first slice must not prevent; they are not part of that s
   stream texture mips from the smallest up and mesh levels of detail from the coarsest up,
   within a GPU memory budget that evicts what is least visible, and show the scene as soon as
   its coarsest data is resident.
-- Draco: register `Draco.GltfDecoder` in the glTF importer, then decode primitives on task-graph
-  jobs. In release-safe, a fixed local `[4] u64` indexed at run time in
+- Draco: decode primitives on task-graph jobs. In release-safe, a fixed local `[4] u64` indexed at run time in
   `Prediction.constrainedMultiParallelogram` read stale values, so it is an `Array` there until
   the compiler defect is fixed.
 - Done when: every streaming-tier scene loads, the first frame of every showcase scene appears

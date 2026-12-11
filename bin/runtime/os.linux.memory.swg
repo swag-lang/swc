@@ -165,21 +165,29 @@ func __hostProcessSingleton(key: u32, candidate: *void)->*void
     return previous == 0 ? candidate : cast(*void, previous)
 }
 
+// The record of one reservation, at the start of its hidden metadata page. Records form a treap
+// ordered by address: a lookup, an insertion and a removal visit O(log N) records whatever the
+// order in which reservations come and go, and the nodes need no memory beyond the page each
+// reservation already has.
 private struct LinuxPageReservation
 {
-    next: maybe *LinuxPageReservation
-    size: u64
+    left:               maybe *LinuxPageReservation
+    right:              maybe *LinuxPageReservation
+    size:               u64
+    priority:           u64
     firstPageCommitted: bool
 }
 
 private struct LinuxPageRegistry
 {
     lock:      maybe *void
-    first:     maybe *LinuxPageReservation
+    root:      maybe *LinuxPageReservation
     processId: s32
 }
 
-private const LinuxPageRegistryKey = 4_u32
+// The key names the registry layout. Key 4 named a list of records with another layout: a runtime
+// built before the treap keeps its own registry instead of misreading this one.
+private const LinuxPageRegistryKey = 7_u32
 private var linuxPageRegistryCache: u64
 
 #[Swag.Safety(.ValueBorrow, false)]
@@ -249,10 +257,10 @@ func __hostPageReserve(size: u64)->maybe [*] u8
     }
 
     let record = cast(*LinuxPageReservation, unwrap mapping)
-    record.size = size
+    record.size     = size
+    record.priority = __linuxReservationPriority(cast(u64, record))
     __linuxLockProcessWide(ref registry.lock)
-    record.next    = registry.first
-    registry.first = record
+    __linuxInsertReservation(ref registry.root, record)
     __linuxUnlockProcessWide(ref registry.lock)
     return cast([*] u8, cast(u64, mapping) + AllocatorHostCommitGranularity)
 }
@@ -266,19 +274,18 @@ private func __linuxSetPageCommitted(address: maybe *void, size: u64, committed:
         return
     }
 
+    if size < AllocatorHostCommitGranularity or cast(u64, address) < AllocatorHostCommitGranularity
+    {
+        return
+    }
+
     __linuxLockProcessWide(ref registry.lock)
     defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
-    var record = registry.first
-    while record
+    let link   = __linuxFindReservation(ref registry.root, cast(u64, address) - AllocatorHostCommitGranularity)
+    let record = deref link
+    if record
     {
-        let base = cast(u64, record) + AllocatorHostCommitGranularity
-        if cast(u64, address) == base and size >= AllocatorHostCommitGranularity
-        {
-            record.firstPageCommitted = committed
-            return
-        }
-
-        record = record.next
+        record.firstPageCommitted = committed
     }
 }
 
@@ -352,29 +359,26 @@ private func __linuxReleaseReservation(address: *void, size: u64)
         return
     }
 
+    if cast(u64, address) < AllocatorHostCommitGranularity
+    {
+        return
+    }
+
     __linuxLockProcessWide(ref registry.lock)
     defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
-    var link = ref registry.first
-    while deref link
+    let link   = __linuxFindReservation(ref registry.root, cast(u64, address) - AllocatorHostCommitGranularity)
+    let record = deref link
+    if not record or record.size != size
     {
-        let record = unwrap deref link
-        if cast(u64, record) + AllocatorHostCommitGranularity == cast(u64, address)
-        {
-            if record.size != size
-            {
-                return
-            }
+        return
+    }
 
-            let next = record.next
-            if __LinuxRT.munmap(record, size + AllocatorHostCommitGranularity) == 0
-            {
-                deref link = next
-            }
-
-            return
-        }
-
-        link = ref record.next
+    // Unlink before unmapping: the record lives in the page being returned. A refused unmap
+    // relinks it, so the reservation stays known exactly as it was.
+    __linuxRemoveReservation(link)
+    if __LinuxRT.munmap(record, size + AllocatorHostCommitGranularity) != 0
+    {
+        __linuxInsertReservation(ref registry.root, record)
     }
 }
 
@@ -389,17 +393,188 @@ func __hostPageAllocationBase(address: u64)->u64
 
     __linuxLockProcessWide(ref registry.lock)
     defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
-    var record = registry.first
-    while record
-    {
-        let base = cast(u64, record) + AllocatorHostCommitGranularity
-        if address >= base and address - base < record.size
-        {
-            return record.firstPageCommitted ? base : 0
-        }
 
-        record = record.next
+    // The candidate is the record with the highest address below 'address': records never
+    // overlap, so no other reservation can hold it.
+    var candidate: maybe *LinuxPageReservation
+    var node = registry.root
+    while node
+    {
+        if cast(u64, node) < address
+        {
+            candidate = node
+            node      = node.right
+        }
+        else
+        {
+            node = node.left
+        }
     }
 
-    return 0
+    if not candidate
+    {
+        return 0
+    }
+
+    let base = cast(u64, candidate) + AllocatorHostCommitGranularity
+    if address < base or address - base >= candidate.size
+    {
+        return 0
+    }
+
+    return candidate.firstPageCommitted ? base : 0
+}
+
+// A treap priority derived from the record address. Mixing the page number spreads the addresses
+// mmap hands out in sequence, so the expected depth stays logarithmic without a random source.
+#[Swag.Safety(.Overflow, false)]
+private func __linuxReservationPriority(record: u64)->u64
+{
+    var value = record >> 12
+    value = (value ^ (value >> 30)) * 0xBF58_476D_1CE4_E5B9_u64
+    value = (value ^ (value >> 27)) * 0x94D0_49BB_1331_11EB_u64
+    return value ^ (value >> 31)
+}
+
+// The link that holds the record at 'record', or the empty link where it would be.
+#[Swag.Safety(.ValueBorrow, false)]
+private func __linuxFindReservation(root: *maybe *LinuxPageReservation, record: u64)->*maybe *LinuxPageReservation
+{
+    var link = root
+    for
+    {
+        let node = deref link
+        if not node or cast(u64, node) == record
+        {
+            return link
+        }
+
+        if record < cast(u64, node)
+        {
+            link = ref node.left
+        }
+        else
+        {
+            link = ref node.right
+        }
+    }
+}
+
+// Descends to the first link whose record has a lower priority, then splits that subtree around
+// the new record, which takes its place.
+#[Swag.Safety(.ValueBorrow, false)]
+private func __linuxInsertReservation(root: *maybe *LinuxPageReservation, record: *LinuxPageReservation)
+{
+    let key  = cast(u64, record)
+    var link = root
+    for
+    {
+        let node = deref link
+        if not node or node.priority < record.priority
+        {
+            break
+        }
+
+        if key < cast(u64, node)
+        {
+            link = ref node.left
+        }
+        else
+        {
+            link = ref node.right
+        }
+    }
+
+    var below = ref record.left
+    var above = ref record.right
+    var node  = deref link
+    while node
+    {
+        if cast(u64, node) < key
+        {
+            deref below = node
+            below       = ref node.right
+            node        = node.right
+        }
+        else
+        {
+            deref above = node
+            above       = ref node.left
+            node        = node.left
+        }
+    }
+
+    deref below = null
+    deref above = null
+    deref link  = record
+}
+
+// Replaces the record held by 'link' with the merge of its two subtrees.
+#[Swag.Safety(.ValueBorrow, false)]
+private func __linuxRemoveReservation(link: *maybe *LinuxPageReservation)
+{
+    let record = unwrap deref link
+    var place  = link
+    var low    = record.left
+    var high   = record.right
+    for
+    {
+        if not low
+        {
+            deref place = high
+            return
+        }
+
+        if not high
+        {
+            deref place = low
+            return
+        }
+
+        if low.priority > high.priority
+        {
+            deref place = low
+            place       = ref low.right
+            low         = low.right
+        }
+        else
+        {
+            deref place = high
+            place       = ref high.left
+            high        = high.left
+        }
+    }
+}
+
+// Test seams: runtime tests cannot name the reserved host functions.
+#static if #command == Swag.CompilerCommand.Test
+{
+    // The height of the reservation treap, which bounds the records any registry operation visits.
+    #[Swag.Safety(.ValueBorrow, false)]
+    func allocatorHostRegistryHeight()->u32
+    {
+        let registry = __linuxPageRegistry()
+        if not registry
+        {
+            return 0
+        }
+
+        __linuxLockProcessWide(ref registry.lock)
+        defer __linuxUnlockProcessWide(ref (unwrap registry).lock)
+        return __linuxReservationHeight(registry.root)
+    }
+
+    #[Swag.Safety(.ValueBorrow, false)]
+    private func __linuxReservationHeight(node: maybe *LinuxPageReservation)->u32
+    {
+        if not node
+        {
+            return 0
+        }
+
+        return 1 + Swag.max(__linuxReservationHeight(node.left), __linuxReservationHeight(node.right))
+    }
+
+    // The base of the committed reservation holding 'address', as electric lookups see it.
+    func allocatorHostAllocationBase(address: u64)->u64 => __hostPageAllocationBase(address)
 }

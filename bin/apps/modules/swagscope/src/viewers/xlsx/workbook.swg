@@ -86,7 +86,7 @@ private struct SharedStrings
     rich:   HashTable!{u64, u32}
 }
 
-private func readSharedStrings(source: string, formats: *Array!{CellRichText})->SharedStrings fail
+private func readSharedStrings(source: string, formats: *Array!{CellRichText}, thumbnail = false)->SharedStrings fail
 {
     var scan   = Package.Scanner.create(source)
     var token:  Package.Token
@@ -114,7 +114,7 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText})->
             {
                 inText = not token.empty
             }
-            else if inItem and token.isElement("r") and not token.empty
+            else if not thumbnail and inItem and token.isElement("r") and not token.empty
             {
                 inRun = true
                 run   = {first: value.count}
@@ -162,7 +162,7 @@ private func readSharedStrings(source: string, formats: *Array!{CellRichText})->
     return result
 }
 
-private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, numeric = true, formula: string = "", inlineRich = Swag.U32.Max) fail
+private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: string, shared: *const SharedStrings, formats: *const CellFormats, style: u32, numeric = true, formula: string = "", inlineRich = Swag.U32.Max, thumbnail = false) fail
 {
     var display      = value
     var richIndex    = inlineRich
@@ -196,6 +196,13 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
         {
             result.omittedFormats += 1
         }
+    }
+
+    var label: String
+    if thumbnail
+    {
+        label   = thumbnailLabel(display)
+        display = label
     }
 
     if display.count > 1024 * 1024 or formula.count > 64 * 1024
@@ -234,7 +241,7 @@ private func appendCell(result: *Sheet, row: *Row, column: u32, value, kind: str
                        general: general, error: kind == "e"})
 }
 
-private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText})->String fail
+private func appendSheet(result: *Sheet, source: string, shared: *const SharedStrings, formats: *const CellFormats, modelBudget: u64, defaults: *const SheetStyleDefaults, richText: *Array!{CellRichText}, thumbnail = false)->String fail
 {
     var scan           = Package.Scanner.create(source)
     var token:       Package.Token
@@ -258,6 +265,11 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
     var drawingId:   String
     while scan.next(ref token)
     {
+        if thumbnail and Swag.isCancelled()
+        {
+            return ""
+        }
+
         if result.readingBytes > modelBudget
         {
             fail Errors.UnsupportedFormatError{texts().err_TooLarge}
@@ -265,7 +277,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
 
         if token.kind == .Start
         {
-            if token.isElement("drawing") and drawingId.isEmpty()
+            if not thumbnail and token.isElement("drawing") and drawingId.isEmpty()
             {
                 drawingId = token.attribute("id") orelse ""
             }
@@ -279,6 +291,11 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
 
+                if thumbnail and rowNumber > ThumbnailRows
+                {
+                    break
+                }
+
                 nextRow = rowNumber + 1
                 row.defaultStyle = Swag.U32.Max
                 if token.attribute("customFormat") == "1" or token.attribute("customFormat") == "true"
@@ -286,7 +303,19 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                     row.defaultStyle = catch StrConv.toU32(token.attribute("s") orelse "0") { fail Errors.InvalidFormatError{texts().err_Invalid} }
                 }
 
-                row.index           = cast(u32, rowNumber - 1)
+                row.index = cast(u32, rowNumber - 1)
+                if thumbnail
+                {
+                    let hidden     = token.attribute("hidden")
+                    var zeroHeight = defaults.previewZeroHeight
+                    if let height = token.attribute("ht")
+                    {
+                        zeroHeight = (catch StrConv.toF64(height) orelse 0) <= 0
+                    }
+
+                    row.hidden = hidden == "1" or hidden == "true" or zeroHeight
+                }
+
                 result.rowCount     = cast(u32, rowNumber)
                 result.readingBytes += 80
                 inRow               = true
@@ -299,7 +328,6 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
             }
             else if inRow and token.isElement("c")
             {
-                inCell = true
                 value.clear()
                 formula.clear()
                 hasFormula     = false
@@ -321,6 +349,14 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                 {
                     fail Errors.InvalidFormatError{texts().err_Invalid}
                 }
+
+                if thumbnail and (nextColumn >= ThumbnailColumns or row.hidden or defaults.previewHidden[nextColumn])
+                {
+                    nextColumn += 1
+                    continue
+                }
+
+                inCell = true
 
                 if let direct = token.attribute("s")
                 {
@@ -353,7 +389,11 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
             {
                 inInlineText = not token.empty
             }
-            else if inCell and kind == "inlineStr" and token.isElement("r") and not token.empty
+            else if not thumbnail and
+                    inCell and
+                    kind == "inlineStr" and
+                    token.isElement("r") and
+                    not token.empty
             {
                 inlineRun   = {first: value.count}
                 inInlineRun = true
@@ -382,12 +422,16 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                 inlineStyle.addRun(inlineRun, value.count)
                 inInlineRun = false
             }
-            else if token.isElement("c")
+            else if token.isElement("c") and (not thumbnail or inCell)
             {
                 if hasFormula and not hasCachedValue
                 {
                     kind.clear()
-                    if formula.isEmpty()
+                    if thumbnail
+                    {
+                        value.clear()
+                    }
+                    else if formula.isEmpty()
                     {
                         value = texts().ui_FormulaUnavailable
                     }
@@ -421,7 +465,8 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                                style,
                                numeric: not hasFormula or hasCachedValue,
                                formula: formula,
-                               inlineRich: inlineRich)
+                               inlineRich: inlineRich,
+                               thumbnail: thumbnail)
                 nextColumn += 1
                 inCell     = false
             }
@@ -433,7 +478,7 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
                 inRow = false
             }
         }
-        else if inCell and inFormula
+        else if inCell and inFormula and not thumbnail
         {
             formula += token.text
         }
@@ -449,6 +494,63 @@ private func appendSheet(result: *Sheet, source: string, shared: *const SharedSt
     }
 
     return drawingId
+}
+
+// Reads only the leading grid of the first visible worksheet in workbook order.
+func loadPreviewSheet(fileName: string)->Sheet fail
+{
+    if Swag.isCancelled() or (try File.info(fileName)).size > ThumbnailPackageLimit
+    {
+        return {}
+    }
+
+    let archive = try Archive.Zip.load(fileName)
+    if archive.entries.count > 4096
+    {
+        return {}
+    }
+
+    let parts     = Package.PartReader{fileName, ref archive, texts().err_Invalid, texts().err_TooLarge, opcNames: true}
+    let workbook  = try parts.text("xl/workbook.xml", limit: ThumbnailXmlLimit)
+    let relations = try parts.relationships("xl/workbook.xml")
+    let order     = try readSheets(workbook, relations.toSlice())
+    for ref sheet in order where not sheet.hidden and not sheet.chartSheet
+    {
+        let source    = try parts.text(sheet.path, limit: ThumbnailXmlLimit)
+        let defaults  = try SheetStyleDefaults.parse(source, thumbnail: true)
+        let stylePart = Package.relationshipPath(relations.toSlice(), "/styles")
+        let styleXml  = try parts.text(stylePart.isEmpty() ? "xl/styles.xml" : stylePart, required: false, limit: ThumbnailXmlLimit)
+        var date1904  = false
+        var scan      = Package.Scanner.create(workbook)
+        var token: Package.Token
+        while scan.next(ref token)
+        {
+            if token.kind == .Start and token.isElement("workbookPr")
+            {
+                let dateSystem = token.attribute("date1904")
+                date1904 = dateSystem == "1" or dateSystem == "true"
+                break
+            }
+        }
+
+        let formats    = try CellFormats.parse(styleXml, date1904)
+        let sharedPart = Package.relationshipPath(relations.toSlice(), "/sharedStrings")
+        let sharedXml  = try parts.text(sharedPart.isEmpty() ? "xl/sharedStrings.xml" : sharedPart, required: false, limit: ThumbnailXmlLimit)
+        var richText: Array!{CellRichText}
+        let shared     = try readSharedStrings(sharedXml, ref richText, thumbnail: true)
+        var result:   Sheet
+        result.name = thumbnailLabel(sheet.name)
+        result.columns.resize(ThumbnailColumns)
+        for ref column, index in result.columns
+        {
+            column.hidden = defaults.previewHidden[index]
+        }
+
+        discard try appendSheet(ref result, source, ref shared, ref formats, ThumbnailXmlLimit, ref defaults, ref richText, thumbnail: true)
+        return Swag.isCancelled() ? Sheet{} : #move result
+    }
+
+    return {}
 }
 
 impl Workbook

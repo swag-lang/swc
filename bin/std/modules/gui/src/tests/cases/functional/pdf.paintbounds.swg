@@ -3,7 +3,7 @@
 
 using Core, Pixel, Pdf
 
-func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, cacheBounds: bool)->{image: Image, vertices: u64}
+func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placement: Math.Transform2, density: f32, mode: TextBoundsMode)->{image: Image, vertices: u64}
 {
     cpu.begin(128, 96, Color.fromArgb(Argb.White))
     let renderer: IRenderer = cpu
@@ -15,7 +15,7 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     painter.pushClippingSurfaceRect({0, 0, 128 / density, 96 / density})
     let textures = func(_: *const Item, _: u64)->Texture { return {} }
     let scale    = placement.m11 * density
-    expect drawPageItems(ref painter, page, placement, scale, scale, fonts, "", textures, textBoundsMode: cacheBounds ? .Measure : .Uncached)
+    expect drawPageItems(ref painter, page, placement, scale, scale, fonts, "", textures, textBoundsMode: mode)
     painter.popClippingRect()
     painter.end()
     expect painter.render()
@@ -45,8 +45,8 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     uncached.prepare(0)
 
     let first         = Math.Transform2{2, 0, 0, 2, 0, 0}
-    let expectedFirst = paintTextTile(ref renderer, ref page, ref uncached, first, 1, false)
-    let paintedFirst  = paintTextTile(ref renderer, ref page, ref cached, first, 1, true)
+    let expectedFirst = paintTextTile(ref renderer, ref page, ref uncached, first, 1, .Uncached)
+    let paintedFirst  = paintTextTile(ref renderer, ref page, ref cached, first, 1, .Measure)
     Swag.require(Slice.equals(paintedFirst.image.pixels.toSlice(), expectedFirst.image.pixels.toSlice()))
     Swag.require(paintedFirst.vertices > 0 and paintedFirst.vertices < expectedFirst.vertices)
     Swag.require(cached.textBounds[0].known and cached.textBounds[1].known and cached.textBounds[2].known)
@@ -54,9 +54,9 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     for density in [1.0_f32, 1.5_f32]
     {
         let next     = Math.Transform2{2, 0, 0, 2, -128 / density, 0}
-        let expected = paintTextTile(ref renderer, ref page, ref uncached, next, density, false)
-        let painted  = paintTextTile(ref renderer, ref page, ref cached, next, density, true)
-        let warm     = paintTextTile(ref renderer, ref page, ref cached, next, density, true)
+        let expected = paintTextTile(ref renderer, ref page, ref uncached, next, density, .Uncached)
+        let painted  = paintTextTile(ref renderer, ref page, ref cached, next, density, .Measure)
+        let warm     = paintTextTile(ref renderer, ref page, ref cached, next, density, .Measure)
         Swag.require(Slice.equals(painted.image.pixels.toSlice(), expected.image.pixels.toSlice()))
         Swag.require(Slice.equals(warm.image.pixels.toSlice(), expected.image.pixels.toSlice()))
         Swag.require(painted.vertices < expected.vertices)
@@ -64,8 +64,8 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     }
 
     let zoomed   = Math.Transform2{2.4, 0, 0, 2.4, -111, 0}
-    let expected = paintTextTile(ref renderer, ref page, ref uncached, zoomed, 1.5, false)
-    let painted  = paintTextTile(ref renderer, ref page, ref cached, zoomed, 1.5, true)
+    let expected = paintTextTile(ref renderer, ref page, ref uncached, zoomed, 1.5, .Uncached)
+    let painted  = paintTextTile(ref renderer, ref page, ref cached, zoomed, 1.5, .Measure)
     Swag.require(Slice.equals(painted.image.pixels.toSlice(), expected.image.pixels.toSlice()))
     Swag.require(painted.vertices < expected.vertices)
 
@@ -73,9 +73,45 @@ func paintTextTile(cpu: *RenderCpu, page: *Page, fonts: *RenderFontCache, placem
     for origin in [-9.1_f32, -10.37_f32]
     {
         let placed         = Math.Transform2.createTranslation(origin, 0.375)
-        let expectedOrigin = paintTextTile(ref renderer, ref page, ref uncached, placed, 1.5, false)
-        let paintedOrigin  = paintTextTile(ref renderer, ref page, ref cached, placed, 1.5, true)
+        let expectedOrigin = paintTextTile(ref renderer, ref page, ref uncached, placed, 1.5, .Uncached)
+        let paintedOrigin  = paintTextTile(ref renderer, ref page, ref cached, placed, 1.5, .Measure)
         Swag.require(Slice.equals(paintedOrigin.image.pixels.toSlice(), expectedOrigin.image.pixels.toSlice()))
         Swag.require(paintedOrigin.vertices < expectedOrigin.vertices)
+    }
+}
+
+// A fitted page's uniformly scaled embedded text must follow the bitmap's phase as it moves.
+#test
+{
+    const FontBytes = #include("../../../theme/inter-regular.ttf")
+    var objects: Array!{u8}
+    addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /Inter /Encoding /WinAnsiEncoding /FirstChar 79 /LastChar 79 /Widths [1000] /FontDescriptor 6 0 R >>")
+    addObject(ref objects, 6, "<< /Type /FontDescriptor /FontName /Inter /FontFile2 7 0 R >>")
+    addStreamObject(ref objects, 7, "", FontBytes)
+
+    let text     = "BT /F0 12 Tf 1 0 0 1 61 49 Tm (OO) Tj ET"
+    let source   = singlePagePdf("/Font << /F0 5 0 R >>", cast([..] const u8, text), objects.toSlice(), "[0 0 128 96]")
+    let document = expect Document.decode(source.toSlice())
+    var page     = document.pages[0]
+
+    var renderer: RenderCpu
+    var uncached: RenderFontCache
+    uncached.prepare(page.fonts.count)
+    let fitScale = 576.0_f32 / 612
+    for mode in [TextBoundsMode.Record, .Measure]
+    {
+        var cached: RenderFontCache
+        cached.prepare(page.fonts.count)
+        for origin in [-9.1_f32, -10.37_f32]
+        {
+            let placement = Math.Transform2{fitScale, 0, 0, fitScale, origin, 0.375}
+            let expected  = paintTextTile(ref renderer, ref page, ref uncached, placement, 1, .Uncached)
+            let actual    = paintTextTile(ref renderer, ref page, ref cached, placement, 1, mode)
+            Swag.require(Slice.equals(actual.image.pixels.toSlice(), expected.image.pixels.toSlice()))
+            Swag.require(cached.textBounds[0].known and cached.textBounds[0].horizontalScale == 1)
+            var item = page.itemAt(0).transform
+            item.multiply(placement)
+            Swag.require(cached.textBounds[0].snapOrigin == Math.Point{item.tx, item.ty})
+        }
     }
 }

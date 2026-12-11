@@ -130,3 +130,22 @@ internal func openNative(fullName: string, mode: FileMode, access: FileAccess, s
 
     return cast(FileHandle, handle)
 }
+
+internal func openReadRegularNative(fullName: string)->FileHandle fail
+{
+    scope
+    {
+        let metadata = try openMetadataHandleNative(fullName)
+        defer discard CloseHandle(metadata)
+        discard try regularFileBasicNative(metadata)
+    }
+
+    let handle = try openNative(fullName, .Open, .Read, .ReadWrite | .Delete)
+    catch { discard try regularFileBasicNative(handle) } as error
+    {
+        discard CloseHandle(handle)
+        fail error
+    }
+
+    return handle
+}

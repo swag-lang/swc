@@ -536,6 +536,21 @@ func fixtureGuid(text: string)->Guid128 => expect Guid128.parse(text)
     Swag.require(findRow(ref doc.report, "PT_INTERP") != null)
     Swag.require(findRow(ref doc.report, "DT_NEEDED") != null)
     Swag.require(findRow(ref doc.report, ".text") != null)
+
+    let flags = unwrap findRow(ref doc.report, "DT_FLAGS_1")
+    let isa   = unwrap findRow(ref doc.report, Binary.texts().elf_X86IsaNeeded)
+    Swag.require(flags.detail == "PIE" and flags.length == 8 and doc.image.u64At(flags.offset) == 0x0800_0000)
+    Swag.require(isa.detail == "x86-64-baseline" and isa.length == 4 and doc.image.u32At(isa.offset) == 1)
+
+    // The GNU property cannot borrow bytes from the next ELF section.
+    var clipped = expect File.readAllBytes(binaryFixturePath("viewer.field-station.elf"))
+    poke(ref clipped, isa.offset - 20, 0xFFFF_FFFF, 4)
+    let fileName = writeFixture("elf_short_property", clipped.toSlice())
+    defer discard catch File.delete(fileName)
+    var malformed: Binary.Document
+    Swag.require(malformed.open(fileName) and malformed.kind == .Elf)
+    Swag.require(findRow(ref malformed.report, Binary.texts().elf_X86IsaNeeded) == null)
+    Swag.require(findRow(ref malformed.report, "DT_FLAGS_1") != null)
 }
 
 // A ZIP archive is read through the index it keeps of itself, without decompressing anything.

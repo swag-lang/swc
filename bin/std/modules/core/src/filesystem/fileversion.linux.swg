@@ -5,6 +5,17 @@
 func versionNative(fileName: string)->Version fail
 {
     let metadata = try nativeMetadataAt(Linux.AT_FDCWD, fileName, flags: 0)
+    return try versionFromMetadata(ref metadata)
+}
+
+func versionHandleNative(handle: FileHandle)->Version fail
+{
+    let metadata = try nativeMetadataForDescriptor(nativeFileDescriptor(handle))
+    return try versionFromMetadata(ref metadata)
+}
+
+private func versionFromMetadata(metadata: *const Linux.Structs.statx)->Version fail
+{
     if (metadata.stx_mode & Linux.S_IFMT) != Linux.S_IFREG
     {
         fail Errors.BadParameterError{}

@@ -1315,8 +1315,9 @@ private impl Panel
     // Gives the lens the transport, the frame steps, the sound and the options of the film.
     internal mtd describeLens(entries: *Viewer.LensEntries)
     {
-        let texts = appStrings()
-        let ready = .playButton.isEnabled()
+        let texts      = appStrings()
+        let ready      = .playButton.isEnabled()
+        let frameReady = .canGoToFrame()
 
         // `:` and an instant, or a displacement in seconds, go there.
         if entries.results.prefix == .Line
@@ -1341,6 +1342,7 @@ private impl Panel
 
             entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, bindId: "scope.video.subtitles")
             entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
+            entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
             if .audio and .video.audioTrackCount() > 1
             {
                 entries.add(strings.cmd_AudioTrack, .AudioTracks, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeAudioTracks(page) }) }, bindId: "scope.video.audioTrack")
@@ -1367,6 +1369,7 @@ private impl Panel
         entries.add(strings.cmd_Subtitles, .Wrap, func|view = me|() { view.showChoices(view.tracksButton, func|view|(page) { view.describeSubtitles(page) }) }, disabled: not ready, bindId: "scope.video.subtitles")
         entries.add(strings.cmd_LoadSubtitles, .OpenFile, func|view = me|() { view.promptSubtitle() }, disabled: not ready or .subtitleLoad.started, bindId: "scope.video.loadSubtitles")
         entries.add(strings.cmd_GoToTime, .GoTo, func|view = me|() { view.promptGoToTime() }, disabled: not ready, defaultKey: {modifiers: .Control, key: .G}, bindId: "scope.video.goToTime")
+        entries.add(strings.cmd_GoToFrame, .GoTo, func|view = me|() { view.promptGoToFrame() }, disabled: not frameReady, bindId: "scope.video.goToFrame")
         entries.add(Format.toString(texts.cmd_CopyTime, Viewer.timeText(.currentSeconds())), .Copy, func|view = me|() { Clipboard.setString(Viewer.timeText(view.currentSeconds())) }, disabled: not .hasFrame, bindId: "scope.video.copyTime")
         entries.add(strings.cmd_CopyFrame, .Copy, func|view = me|() { view.copyFrame() }, disabled: not .hasFrame or .frameExporting, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.video.copyFrame")
         entries.add(strings.cmd_SaveFrame, .SaveAs, func|view = me|() { view.promptSaveFrame() }, disabled: not .hasPausedFrame() or .frameExporting, bindId: "scope.video.saveFrame")

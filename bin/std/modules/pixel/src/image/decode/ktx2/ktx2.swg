@@ -185,16 +185,7 @@ impl Decoder
             fail InvalidFormatError{"KTX2 data format descriptor is invalid"}
         }
 
-<<<<<<< HEAD
         if compression > 3
-=======
-        if compression == 1
-        {
-            fail UnsupportedFormatError{"KTX2 BasisLZ (ETC1S) supercompression is not supported"}
-        }
-
-        if compression != 0 and compression != 2 and compression != 3
->>>>>>> origin/master
         {
             fail UnsupportedFormatError{"unsupported KTX2 supercompression scheme"}
         }

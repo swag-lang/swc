@@ -248,6 +248,8 @@ struct CommandLine
     // '--print-micro' requests, each '<function pattern>[:<stage>]'.
     std::vector<Utf8> printMicro;
     bool              optimizerStats = false;
+    // '--optimizer-remarks' requests, each '<function pattern>[:<pass>]'.
+    std::vector<Utf8> optimizerRemarks;
     // '--guard-report' totals the runtime guards left in generated code; '--guard-sites' also lists them.
     bool              guardReport = false;
     bool              guardSites  = false;

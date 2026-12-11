@@ -24,6 +24,7 @@
 #include "Main/FileSystem.h"
 #include "Main/Global.h"
 #include "Main/Stats.h"
+#include "Main/OptimizerRemarks.h"
 #include "Main/TaskContext.h"
 #include "Main/Version.h"
 #include "Main/WorkspaceLayout.h"
@@ -1765,7 +1766,7 @@ namespace
     bool shouldTryReuseWorkspaceArtifacts(const CommandLine& cmdLine, const Runtime::BuildCfgBackendKind backendKind)
     {
         // Reusing the module artifact would skip all its optimizer passes.
-        if (cmdLine.rebuild || cmdLine.dryRun || cmdLine.showConfig || cmdLine.optimizerStats)
+        if (cmdLine.rebuild || cmdLine.dryRun || cmdLine.showConfig || cmdLine.optimizerStats || !cmdLine.optimizerRemarks.empty())
             return false;
 
         if (cmdLine.command == CommandKind::Test)
@@ -2949,6 +2950,8 @@ Result CompilerInstance::prepareDependencyPlan(TaskContext& ctx, DependencyPlan&
         const ExitCode   stdExit = stdCompiler.runWorkspace();
         if (optimizerStats_ && stdCompiler.optimizerStats())
             optimizerStats_->merge(*stdCompiler.optimizerStats());
+        if (optimizerRemarks_ && stdCompiler.optimizerRemarks())
+            optimizerRemarks_->merge(*stdCompiler.optimizerRemarks());
         if (stdExit != ExitCode::Success)
             return Result::Error;
     }
@@ -3142,6 +3145,8 @@ ExitCode CompilerInstance::runWorkspacePublishPass(const DependencyPlan& depende
     const ExitCode   buildExit = buildCompiler.runWorkspace(&dependencies);
     if (optimizerStats_ && buildCompiler.optimizerStats())
         optimizerStats_->merge(*buildCompiler.optimizerStats());
+    if (optimizerRemarks_ && buildCompiler.optimizerRemarks())
+        optimizerRemarks_->merge(*buildCompiler.optimizerRemarks());
     return buildExit;
 }
 
@@ -3835,6 +3840,8 @@ Result CompilerInstance::runWorkspaceModule(const WorkspaceModuleRun& moduleRun,
         }
         if (optimizerStats_ && moduleCompiler->optimizerStats())
             optimizerStats_->merge(*moduleCompiler->optimizerStats());
+        if (optimizerRemarks_ && moduleCompiler->optimizerRemarks())
+            optimizerRemarks_->merge(*moduleCompiler->optimizerRemarks());
         if (guardReport_ && moduleCompiler->guardReport())
             guardReport_->merge(*moduleCompiler->guardReport());
         if (moduleCompiler->flushGeneratedSourceDumps(moduleCtx) != Result::Continue)

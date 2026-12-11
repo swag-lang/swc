@@ -62,7 +62,7 @@ compile-time, and memory budgets from those baselines before default rollout; in
 reductions alone do not establish a performance win. Measure a private helper edit, public signature
 edit, unrelated edit, and profile change separately.
 
-Report deterministic profitability and legality decisions through compiler.optimization.178.
+Record deterministic profitability and legality decisions with `--optimizer-remarks`.
 Preserve source and inline provenance, stack walking, diagnostics, cleanup, error propagation,
 evaluation order, and effective safety, sanity and floating-point contracts. Optimization level must
 not change which source programs are well-typed. Cheap proven transformations should become normal
@@ -699,8 +699,8 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: two earlier probes reached no pre-RA/post-RA stops and often changed code in the
   final pre-prologue sweeps. Reducing SLP depth from 512 to 32 doubles a supported deep chain's Micro
   instructions. Timing controls remain too noisy to select a replacement default or O3 multiplier.
-- Next: use the per-function and sweep details proposed in compiler.optimization.178 to measure
-  late useful rewrites and SLP rejection reasons. Count retained instructions and failed
+- Next: use `--optimizer-remarks` to identify SLP rejection reasons and record sweep details
+  to measure late useful rewrites. Count retained instructions and failed
   exploration separately. Measure selected policies on a quiet machine, keeping convergence
   guards, optional work, output growth and pressure independent.
 - Done when: representative paired campaigns identify repeatable Pareto improvements, the chosen
@@ -943,16 +943,3 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   loop before extending interval allocation to computed jumps with moves.
 - Done when: the interval walk allocates a function whose computed jump needs edge moves, and
   is no slower than the local allocator on such a loop.
-
-### compiler.optimization.178 — Report per-function optimization decisions at their source
-
-- Evidence: `--optimizer-stats` aggregates pass timings and work counts. `--print-micro` shows
-  selected function IR. Neither identifies why a particular source loop failed a legality check,
-  which budget stopped it, or which imported body made a call profitable. [LLVM optimization
-  remarks distinguish passed, missed and analysis results](https://llvm.org/docs/Remarks.html).
-- Next: emit source-linked remarks from existing inlining and vectorization decisions, filtered
-  by function or pass. Carry enough context to identify the relevant loop, dependency, proof
-  and budget. Keep output deterministic across worker counts and avoid collecting it by default.
-- Done when: one fixture shows an applied transformation and separate legality and profitability
-  rejections, with comparable remarks for a selected module in an ordinary workspace build.
-- Related: compiler.optimization.111, compiler.optimization.133, compiler.optimization.138.

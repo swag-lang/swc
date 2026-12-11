@@ -1275,7 +1275,7 @@ void NativeBackendBuilder::prepareFunctionCache(const bool preparesArtifact)
 bool NativeBackendBuilder::tryReuseFunction(SymbolFunction& function)
 {
     // Profiling needs to execute the passes even when an object is reusable.
-    if (ctx().cmdLine().optimizerStats)
+    if (ctx().cmdLine().optimizerStats || !ctx().cmdLine().optimizerRemarks.empty())
         return false;
     if (!functionCacheEnabled_)
         return false;

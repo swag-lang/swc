@@ -148,6 +148,7 @@
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Failure.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Messages.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.NodePayload.cpp"/>
+        <ClCompile Include="src\Unittest\Compiler\Test.Compiler.OptimizerRemarks.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.PrintMicro.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Tags.cpp"/>
         <ClCompile Include="src\Unittest\Compiler\Test.Compiler.Target.cpp"/>
@@ -492,6 +493,7 @@
         <ClCompile Include="src\Compiler\ModuleApi\ModuleApiExport.Roots.cpp"/>
         <ClCompile Include="src\Compiler\ModuleApi\ModuleApiExport.Supporting.cpp"/>
         <ClCompile Include="src\Compiler\ModuleApi\ModuleApiExport.Validate.cpp"/>
+        <ClCompile Include="src\Main\OptimizerRemarks.cpp"/>
         <ClCompile Include="src\Main\Stats.cpp"/>
         <ClCompile Include="src\Main\StructConfig.cpp"/>
         <ClCompile Include="src\Main\TakeContext.cpp"/>
@@ -849,6 +851,7 @@
         <ClInclude Include="src\Main\CompilerCli.h"/>
         <ClInclude Include="src\Main\Command\CommandPrint.h"/>
         <ClInclude Include="src\Main\Command\Command.h"/>
+        <ClInclude Include="src\Main\OptimizerRemarks.h"/>
         <ClInclude Include="src\Main\Stats.h"/>
         <ClInclude Include="src\Main\StructConfig.h"/>
         <ClInclude Include="src\Main\TaskContext.h"/>

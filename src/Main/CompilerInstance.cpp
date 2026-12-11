@@ -28,6 +28,7 @@
 #include "Main/FileSystem.h"
 #include "Main/Global.h"
 #include "Main/Stats.h"
+#include "Main/OptimizerRemarks.h"
 #include "Main/TaskContext.h"
 #include "Support/Core/LookupTable.h"
 #include "Support/Core/Utf8Helper.h"
@@ -370,6 +371,8 @@ CompilerInstance::CompilerInstance(const Global& global, const CommandLine& cmdL
         CompilerCacheStore::invalidateAll();
     if (cmdLine.optimizerStats)
         optimizerStats_ = std::make_unique<MicroOptimizerStats>();
+    if (!cmdLine.optimizerRemarks.empty())
+        optimizerRemarks_ = std::make_unique<OptimizerRemarks>(cmdLine.optimizerRemarks);
     if (cmdLine.guardReport || cmdLine.guardSites)
         guardReport_ = std::make_unique<MicroGuardReport>();
 

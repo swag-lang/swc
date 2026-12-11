@@ -104,8 +104,15 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   controls. Whole-decode instructions fall by 0.24% and 0.59%, respectively. Both chroma
   layouts decode to the same planes on four streams. The affected bodies grow by 496 bytes.
   In CAVLC B, simulated L1 instruction misses rise 0.51% and last-level misses are stable.
+- Evidence: a narrower `mcChromaList2` signature removes the fixed destination and stride
+  arguments from three internal sites. Five H.264 tests and five stream-plane digests match
+  in JIT and native. The callers and lists together shrink by 72 bytes and whole-decode
+  instructions fall 0.068% on CABAC and 0.158% on CAVLC B. Two independent 12-triplet
+  A/A/B runs show
+  no repeatable CPU gain on either stream; the CAVLC no-B control also adds stack references
+  in the caller, so keep the candidate unretained.
 - Next: attribute the remaining `filterFlaggedEdge` saves and spills around the crossing
-  check and the remaining H.264 argument transfers at the interpolation kernel.
+  check. Keep the H.264 transfer candidate out of the default path without a stable consumer gain.
 - Done when: each retained change reduces executed work with byte-exact decoder output,
   or the remaining frame references are attributed to required storage or register pressure.
 - Related: compiler.codegen.023, compiler.codegen.033.
@@ -480,9 +487,14 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
 - Evidence: `inverseTransform` reuses a 32×32 s16 buffer owned by each private WPP decoder.
   Release stack reservation drops from 2,928 to 96 bytes while each decoder grows by 2 KiB.
   One hundred seven HEVC tests pass in JIT and native, including all 8-, 10- and 12-bit
-  transform shapes. The 90-picture Main and noisy streams and the 48-picture 16-worker
-  Main10 WPP corpus remain byte-exact to FFmpeg and the stock decoder.
-- Next: measure with hardware counters on a machine that has them (cycles, store-forwarding
+  transform shapes. Main and noisy 90-picture streams and the 48-picture Main10 WPP corpus
+  match FFmpeg and stock at four actual workers. The scheduler records four worker registrations,
+  and the direct WPP conformance test records 22 `decodeWavefrontRows` and 88 row calls.
+- Evidence: a CTB seam guard removes 438,656 intra-CTB wrapper calls. Under four actual
+  workers, whole-decode instructions fall 0.474% on Main and 0.407% on the noisy stream.
+  The filter body grows 23 bytes and its frame grows 16; the D1 misses are nearly unchanged,
+  and six ordered native Main trials do not distinguish runtime.
+- Next: measure with hardware counters (cycles, store-forwarding
   blocks, fetch stalls) to size each cause. Then cut data movement first: write the output planes
   directly for 8-bit streams, drop the plane-wide copies and clears per picture, and fuse
   `combinePrediction` with the SAO pass where the blocks are still in cache. After that take the

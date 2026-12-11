@@ -115,7 +115,7 @@ This file owns lowering, ABI handling, the Micro backend, register allocation, i
   frame accesses to the output position over 400,000 rows. The timed CSV scan and the
   setup instruction count are stable within the measurements.
 - Evidence: a current Linux A/B artificially reserves R15 only in the two residual walkers.
-  The reserve reduces CABAC from 274.6 to 268.4 million executed instructions and direct frame
+  Keeping R15 available reduces CABAC from 274.6 to 268.4 million executed instructions and frame
   accesses from 47.6 to 42.2 million. In CAVLC it reduces direct frame accesses from 32.5 to
   31.1 million but raises instructions from 141.3 to 142.9 million. The extra save and restore
   run 399,448 times each in CAVLC. Both streams decode to identical planes. The walkers mainly

@@ -1,22 +1,47 @@
 #pragma once
 
+#include "Compiler/Lexer/SourceView.h"
 #include "Compiler/SourceFile.h"
 #include "Main/CompilerInstance.h"
 #include "Support/Core/Utf8.h"
+#include "Support/Math/Hash.h"
 #include "Support/Report/Assert.h"
 
 SWC_BEGIN_NAMESPACE();
 
 namespace SymbolSort
 {
+    // The file part of a location key, ending with the separator. A section that '#ast' or a
+    // compiled string generates is appended to the dump of whichever worker produced it, so its
+    // path and its place in that dump follow scheduling. Such a section is located by the code
+    // that generated it, then by a digest of its own text.
+    inline void appendViewLocation(Utf8& key, const CompilerInstance& compiler, const SourceView& view, const uint32_t depth = 0)
+    {
+        const SourceFile* file = view.file();
+        if (!file || !file->hasFlag(FileFlagsE::CustomSrc) || !file->mustSkipFormat())
+        {
+            if (file)
+                key += Utf8(file->publishedPath());
+            key += "|";
+            return;
+        }
+
+        const SourceCodeRef owner = view.debugSourceCodeRef();
+        if (owner.isValid() && depth < 64)
+        {
+            appendViewLocation(key, compiler, compiler.srcView(owner.srcViewRef), depth + 1);
+            key += std::format("{:010}", owner.tokRef.get());
+        }
+
+        const std::string_view text = view.stringView();
+        key += std::format("|gen:{:08x}:{}|", Math::hash(text), text.size());
+    }
+
     template<typename T>
     Utf8 locationKey(const CompilerInstance& compiler, const T& symbol)
     {
         Utf8 key;
-        if (const SourceFile* file = compiler.srcView(symbol.srcViewRef()).file())
-            key = Utf8(file->publishedPath());
-
-        key += "|";
+        appendViewLocation(key, compiler, compiler.srcView(symbol.srcViewRef()));
         key += std::format("{:010}", symbol.tokRef().get());
         return key;
     }
@@ -35,15 +60,13 @@ namespace SymbolSort
         template<typename T>
         const Utf8& prefix(const T& symbol)
         {
-            const SourceFile* file    = compiler_->srcView(symbol.srcViewRef()).file();
-            const auto [it, inserted] = filePrefixes_.try_emplace(file);
+            const SourceView& view    = compiler_->srcView(symbol.srcViewRef());
+            const auto [it, inserted] = filePrefixes_.try_emplace(view.file());
             if (inserted)
-            {
-                if (file)
-                    it->second = Utf8(file->publishedPath());
-                innerSeparator_ = innerSeparator_ || it->second.find('|') != Utf8::npos;
-                it->second += "|";
-            }
+                appendViewLocation(it->second, *compiler_, view);
+
+            // Every sort clears the flag, so a cached prefix reports its separator again.
+            innerSeparator_ = innerSeparator_ || it->second.find('|') + 1 != it->second.size();
 
             return it->second;
         }

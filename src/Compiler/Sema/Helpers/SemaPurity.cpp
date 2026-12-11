@@ -565,6 +565,7 @@ namespace
         }
 
         std::vector<const SymbolFunction*>& callees() { return callees_; }
+        std::vector<const SymbolFunction*>& unprovenCallees() { return unprovenCallees_; }
 
         // The by-value parameters whose every use comes before anything the body does that may write
         // memory a caller can see, and that the body never exposes by address. A use after such an
@@ -573,9 +574,14 @@ namespace
         // effect puts every read of the expression after it; a loop that holds an effect puts all
         // its reads after it; a deferred read runs last.
 
-        uint64_t runEarly(AstNodeRef bodyRef)
+        // A callee proven by attributes writes nothing in every schedule. Whether another one
+        // is proven yet depends on which bodies other workers have completed, so the scan takes
+        // it as writing ('optimistic' false) or as writing nothing ('optimistic' true), and
+        // records it for the module-wide drain to settle.
+        uint64_t runEarly(AstNodeRef bodyRef, bool optimistic)
         {
-            earlyMode_ = true;
+            earlyMode_       = true;
+            earlyOptimistic_ = optimistic;
             visit(bodyRef, false, 0);
             if (bail_ || unknownNode_)
                 return 0;
@@ -989,7 +995,13 @@ namespace
             if (!callee)
                 return false;
             if (earlyMode_)
-                return callee->writesNothingVisible();
+            {
+                if (callee->writesNothingVisibleByAttributes())
+                    return true;
+                if (std::ranges::find(unprovenCallees_, callee) == unprovenCallees_.end())
+                    unprovenCallees_.push_back(callee);
+                return earlyOptimistic_;
+            }
             if (callee != &fn_ && std::ranges::find(callees_, callee) == callees_.end())
                 callees_.push_back(callee);
             return true;
@@ -1511,7 +1523,9 @@ namespace
         std::vector<const SymbolFunction*> callees_;
 
         // State of 'runEarly'.
-        bool                               earlyMode_   = false;
+        bool                               earlyMode_       = false;
+        bool                               earlyOptimistic_ = false;
+        std::vector<const SymbolFunction*> unprovenCallees_;
         bool                               unknownNode_ = false;
         bool                               bail_        = false;
         bool                               written_     = false;
@@ -1579,9 +1593,29 @@ namespace SemaPurity
         if (bodyRef.isInvalid())
             return;
 
-        WriteScan      scan(sema, sym);
-        const uint64_t earlyMask = scan.runEarly(bodyRef);
-        sym.setEarlyReadParams(earlyMask);
+        // The mask must not depend on how far other bodies have progressed: it is the
+        // optimistic one when every unproven callee ends up writing nothing, and the
+        // pessimistic one otherwise.
+        WriteScan      optimisticScan(sema, sym);
+        const uint64_t optimisticMask = optimisticScan.runEarly(bodyRef, true);
+        auto&          callees        = optimisticScan.unprovenCallees();
+        if (callees.empty())
+        {
+            sym.setEarlyReadParams(optimisticMask);
+            return;
+        }
+
+        WriteScan      pessimisticScan(sema, sym);
+        const uint64_t pessimisticMask = pessimisticScan.runEarly(bodyRef, false);
+        // A proven summary never falls back, so callees proven now are proven at the drain.
+        if (optimisticMask == pessimisticMask || std::ranges::all_of(callees, [](const SymbolFunction* callee) { return callee->writesNothingVisible(); }))
+        {
+            sym.setEarlyReadParams(optimisticMask);
+            return;
+        }
+
+        sym.setEarlyReadParams(pessimisticMask);
+        sema.compiler().addPendingEarlyReadParams({.function = &sym, .mask = optimisticMask, .callees = std::move(callees)});
     }
 
     void finalizeWriteSummaries(TaskContext& ctx)
@@ -1607,6 +1641,12 @@ namespace SemaPurity
         {
             if (function->isWriteSummaryCandidate())
                 function->finalizeWriteSummaryReadOnly();
+        }
+
+        for (const CompilerInstance::PendingEarlyReadParams& early : ctx.compiler().takePendingEarlyReadParams())
+        {
+            if (std::ranges::all_of(early.callees, [](const SymbolFunction* callee) { return callee->writesNothingVisible(); }))
+                early.function->setEarlyReadParams(early.mask);
         }
     }
 

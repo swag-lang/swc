@@ -407,14 +407,29 @@ backends are the supported architecture. Refresh measurements before using them 
 
 ### compiler.build.124 — Parallel builds emit different artifacts for the same input
 
-- Evidence: on Linux, three 4-worker DevMode `gui` workspace rebuilds from unchanged sources gave
-  three different sets of artifact hashes, and the read-only allocation count of one module
-  changed between runs; single-worker builds are reproducible. Parallel `core` builds also
-  differed in borrow-summary attributes and in the order of `.swgsrc` files. Three 4-worker
-  Release `core` rebuilds produced one `core.so`. `Linker_ParallelBuildsProduceIdenticalArtifacts`
-  passes, so the variation enters before linking.
-- Next: diff two parallel `gui` artifacts section by section, then trace each difference to
-  the compiler state whose publication order it follows.
+- Evidence: with 4 workers, repeated `gui` workspace rebuilds no longer differ in most symbol
+  names, symbol order, `earlyReadParams` or folded functions: a function declared by an `#ast`
+  section is located by the code that generated it rather than by the per-worker dump that
+  received it, a tie key also carries the arguments of enclosing generic function instances,
+  and `earlyReadParams` no longer depends on how far other bodies had progressed.
+  `tools/parallel-determinism.py` (workspace stage) rebuilds a library and its consumer three
+  times and compares every artifact. With the DevMode compiler, three `gui` rebuilds then differ
+  only in `pixel`; the faster Release compiler still shows four classes. The eight instances of
+  `rotate!{Count}` nested in `blake2sRounds!{Packed}` (`core/src/crypto/blake2s.swg`) still swap
+  order: the enclosing-instance tie key does not reach `Packed`, probably because the walk from
+  `parentLexicalFunction` misses the outer instance. `writesFields` of `render_cpu.update_texture`
+  in `pixel.swg` changes between one field and the whole context, and `read_utf8_chunk` in `core`
+  changes size (2120 or 2136 bytes); both follow summaries read before they are final. And
+  `pixel.so` alternates between lowerings of `msdfCoverage4` (`pixel/src/render/cpu/rendercpu.swg`): the 32-byte argument temporary
+  before a call is addressed through a register or folded into `rsp` displacements (function
+  sizes 3509, 3515 and 3527 bytes seen); the cause is not traced. A runtime safety location
+  inside `#ast`-generated code, and with `--debug` its line table, names the dump of the worker
+  that received the section and its line there, so such code still differs where the checks are
+  on. Per-worker `.swgsrc` dumps and the manifest's read times differ by design.
+- Next: build `pixel` twice with `--print-micro` on `msdfCoverage4` and diff the first pass that
+  produces the two forms, then trace its input to the scheduling-dependent state. Give a
+  generated section a location independent of the worker, for instance its owner's location
+  and its index among that owner's sections.
 - Done when: repeated parallel `gui` rebuilds produce byte-identical artifacts under both
-  compiler executables, with a workspace check that compares two parallel builds.
+  compiler executables, and the workspace check also covers generated code with safety checks.
 - Related: compiler.build.003, compiler.build.030.

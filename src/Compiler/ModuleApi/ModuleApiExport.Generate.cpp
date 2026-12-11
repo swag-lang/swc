@@ -1031,7 +1031,9 @@ namespace
                 summary += std::format(", resetsGlobals: \"{}\"", resetGlobalKeys);
             if (writesNothing)
                 summary += ", writesNothing: true";
-            if (earlyReadMask != 0)
+            // A function that writes nothing reads every parameter early. Its own mask was
+            // computed only if its body completed before that was proven, so it adds no fact.
+            if (earlyReadMask != 0 && !writesNothing)
                 summary += std::format(", earlyReadParams: {}", earlyReadMask);
 
             summary += ")";

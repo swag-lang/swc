@@ -638,15 +638,32 @@ modern engine that the first slice must not prevent; they are not part of that s
   their arguments through the renderer, and the replacement of the shape buffer. A stress test
   writes a million shapes with 8 writers in 10 ms on 4 cores. Every debug shader now compiles to
   SPIR-V for Vulkan 1.2 with `glslangValidator`, and each vertex and fragment pair links.
+- Decision: static debug geometry is a retained batch. The caller writes a `DebugDraw.Frame` of
+  its own with any number of writers, and `Overlay.addBatch` copies its blocks, laid out as an
+  upload is. The device thread uploads a batch once to a storage buffer of its own (records then
+  block styles) and frees the copy in memory; each frame it writes only the indirect arguments of
+  the batches drawn, into the upload slot after the frame's, since the shape ranges they depend
+  on may change. A draw source (records and styles descriptors, groups, first argument) is the
+  frame or a batch; the draws go kind by kind and depth mode by depth mode, the frame then each
+  batch, so a batch adds one indirect draw a group it fills and no pipeline order. A removed
+  batch's buffer is destroyed once no frame in flight reads it; releasing the overlay forgets
+  its batches.
+- Progress: step 3, retained batches. `DebugDraw.Batch`, `Overlay.addBatch`, `removeBatch` and
+  `showBatch`; `Stats` counts the batches drawn with their records. Tests cover the layout of a
+  batch, its single upload, its draws and arguments after the frame's, hiding, removal and its
+  deferred destruction, and batches drawn with no frame. A stress test fills a batch of 4
+  million lines with 8 writers: the frame that uploads it takes 81 ms on the recording device,
+  the next ones 0.4 ms and 250 KB of indirect arguments.
 - Next: run the debug shaders on the Vulkan backend and add a pixel test (line coverage, depth
   test, front and x-ray modes, text); give pipelines the attachment layout of the scene color,
   which `OverlayContext` does not carry yet. The glyph shader samples the atlas without mipmaps,
   so text far below 9 pixels may shimmer; measure it on the GPU first. A registered mesh uploads
-  the whole shape buffer again; past a few large meshes, append them in place instead. Step 3:
-  retained batches in device memory for static debug geometry. Step 4: GPU
-  culling of blocks in a compute pass before the draws, and icons. Step 5: Swag Scope views
-  (bounds, normals, wireframe) and the stats on screen, in debug text. The per-record write cost and the single-threaded upload copy are
-  the first things to measure again at scale.
+  the whole shape buffer again; past a few large meshes, append them in place instead. A batch
+  has no transform of its own yet, so geometry that moves as one is written again. Step 4: GPU
+  culling of blocks in a compute pass before the draws, which would also replace the arguments
+  batches write each frame, and icons. Step 5: Swag Scope views (bounds, normals, wireframe) and
+  the stats on screen, in debug text. The per-record write cost and the single-threaded upload
+  copy are the first things to measure again at scale.
 - Done when: Swag Scope shows the grid and its debug views through Vulkan, a test renders debug
   lines over a model and checks coverage and depth, and the renderer has no debug-specific code.
 - Related: std.prism.009, std.prism.026, std.prism.029, std.prism.030, app.scope.model.008

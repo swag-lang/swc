@@ -1871,6 +1871,20 @@ impl PdfView
     // Returns the dimensions of the page the viewport shows, in PDF points.
     mtd const pageSize()->Math.Point => .hasDocument ? .pageSizes[.pageIndex] : {}
 
+    // Returns the geometry of the page in view.
+    //
+    // As with [[Gui.Pdf.Reader.pageGeometry]], this reads page attributes without decoding page
+    // contents. With no open document, the query reports [[Core.Errors.BadParameterError]].
+    mtd currentPageGeometry()->Pdf.PageGeometry fail
+    {
+        if not .hasDocument
+        {
+            fail Errors.BadParameterError{"PDF view has no open document"}
+        }
+
+        return try .reader.pageGeometry(.pageIndex)
+    }
+
     // Selects how the document's pages are laid out, keeping the page the viewport shows.
     mtd setPageLayout(value: PdfPageLayout)
     {

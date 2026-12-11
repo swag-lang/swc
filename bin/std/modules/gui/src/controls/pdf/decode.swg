@@ -3155,7 +3155,8 @@ internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCr
     }
 
     var result: #returntype
-    result.box = boxRectangle(parser, media)
+    result.mediaBox = boxRectangle(parser, media)
+    result.box      = result.mediaBox
 
     let cropId = parser.dict(pageId, "CropBox")
     let crop   = cropId != InvalidNode ? cropId : inheritedCropBox
@@ -3164,6 +3165,12 @@ internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCr
        parser.nodes[crop].values.count >= 4
     {
         var cropped = boxRectangle(parser, crop)
+        if cropped.width > 0 and cropped.height > 0 and Math.isFinite(cropped.right()) and Math.isFinite(cropped.bottom())
+        {
+            result.cropBox    = cropped
+            result.hasCropBox = true
+        }
+
         cropped.intersect(result.box)
         if cropped.width > 0 and
            cropped.height > 0 and
@@ -3189,21 +3196,6 @@ internal func pageBox(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCr
     }
 
     return result
-}
-
-// Returns the size a page is displayed at, in PDF points, without reading its content.
-//
-// A quarter turn shows the medium's height across, which is what a viewer lays a document out
-// with before any page is decoded.
-internal func pageBoxSize(parser: *PdfParser, pageId, inheritedMediaBox, inheritedCropBox: u32, rotate: s64)->Math.Point fail
-{
-    let resolved = try pageBox(parser, pageId, inheritedMediaBox, inheritedCropBox, rotate)
-    if resolved.rotate == 90 or resolved.rotate == 270
-    {
-        return Math.Point{resolved.box.height, resolved.box.width}
-    }
-
-    return Math.Point{resolved.box.width, resolved.box.height}
 }
 
 // Appends a bounded subset of normal annotation appearances after the page content.

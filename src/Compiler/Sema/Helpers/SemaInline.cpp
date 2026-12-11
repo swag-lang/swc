@@ -1265,6 +1265,7 @@ namespace
         bool    mutableUse   = false;
         bool    indexOrFor   = false;
         bool    pointerLevel = false;
+        bool    otherThanReturnedElement = false;
     };
 
     // Keyed by the binding's identifier. Every identifier of the inlined body is looked up here,
@@ -1277,6 +1278,7 @@ namespace
         bool           mutableUse = false;
         bool           foreachUse = false;
         bool           bufferUse  = false;
+        bool           returnedElement = false;
     };
 
     bool inlineMemberProjectsBuffer(Sema& sema, const Ast& sourceAst, const AstMemberAccessExpr& member)
@@ -1313,6 +1315,7 @@ namespace
                 use.mutableUse |= context.mutableUse;
                 use.indexOrFor |= context.foreachUse;
                 use.buffer |= context.bufferUse;
+                use.otherThanReturnedElement |= !context.returnedElement;
 
                 bool countOf = false;
                 if (context.parent)
@@ -1331,6 +1334,7 @@ namespace
 
         const auto* assignStmt      = node.safeCast<AstAssignStmt>();
         const auto* foreachStmt     = node.safeCast<AstForeachStmt>();
+        const auto* indexExpr       = node.safeCast<AstIndexExpr>();
         const auto* unary           = node.safeCast<AstUnaryExpr>();
         const bool  takesAddress    = unary && sema.token(node.codeRef()).id == TokenId::KwdRef;
         const auto* member          = node.safeCast<AstMemberAccessExpr>();
@@ -1349,6 +1353,7 @@ namespace
             childContext.mutableUse = context.mutableUse || (assignStmt && assignStmt->nodeLeftRef == childRef) || (takesAddress && unary->nodeExprRef == childRef);
             childContext.foreachUse = context.foreachUse || (foreachStmt && foreachStmt->nodeExprRef == childRef);
             childContext.bufferUse  = context.bufferUse || (memberBuffer && member->nodeLeftRef == childRef) || intrinsicBuffer;
+            childContext.returnedElement = indexExpr && indexExpr->nodeExprRef == childRef && context.parent && context.parent->is(AstNodeId::ReturnStmt);
             collectInlineBindingUses(sema, outUses, sourceAst, childRef, childContext);
         }
     }
@@ -1778,6 +1783,7 @@ namespace
         std::optional<InlineBindingUses> uses;
         bool                             isOrdinaryInline = false;
         std::optional<bool>              stableArrayArguments;
+        bool                             requiresReturnedArrayElement = false;
     };
 
     void insertIdentifiers(RefSet<IdentifierRef>& outSet, const SmallVector<IdentifierRef>& identifiers)
@@ -1827,14 +1833,20 @@ namespace
         return type.isScalarNumeric() || type.isBool() || type.isSimd() || type.isAnyPointer();
     }
 
-    bool canShareInlineArrayArguments(Sema& sema, const InlineBindingContext& context, std::span<const SemaClone::ParamBinding> bindings)
+    bool canShareInlineArrayArguments(Sema& sema, InlineBindingContext& context, std::span<const SemaClone::ParamBinding> bindings)
     {
-        // A completed leaf body has a published purity result. Do not wait for
-        // explicit/local inlines here: their owning sema job may be this job.
         const SymbolFunction& fn = *context.fn;
-        if (!context.isOrdinaryInline || !fn.isSemaCompleted() || !fn.isPure() ||
-            context.decl->hasFlag(AstFunctionFlagsE::AutoInlineHasCalls) || context.identifiers.hasGeneratedCode)
+        if (!context.isOrdinaryInline || !fn.isSemaCompleted() || context.identifiers.hasGeneratedCode)
             return false;
+        const bool pureLeaf = fn.isPure() && !context.decl->hasFlag(AstFunctionFlagsE::AutoInlineHasCalls);
+        if (!pureLeaf)
+        {
+            // This expansion already waited for the other AST's body. A
+            // declaration in this AST could still be under analysis in another job.
+            if (context.sourceAst == &sema.ast() || !fn.writesNothingVisibleWithDeclaredCallees())
+                return false;
+            context.requiresReturnedArrayElement = true;
+        }
         if (fn.returnTypeRef().isInvalid() ||
             (!sema.typeMgr().get(fn.returnTypeRef()).isVoid() && !isPlainInlineValue(sema, fn.returnTypeRef())))
             return false;
@@ -1985,9 +1997,18 @@ namespace
         // reads directly; other by-value uses retain their snapshot home.
         const bool canBindReferenceDirectly = mat.bindsByAddress && inlineBindingExprIsDirectStableLValue(sema, binding.exprRef);
 
-        const bool canShareArrayDirectly = paramType.isArray() && context.stableArrayArguments.value_or(false) &&
-                                           !use.mutableUse && !use.address && !use.buffer && !isCaptured &&
-                                           inlineBindingExprIsDirectStableLValue(sema, binding.exprRef);
+        bool canShareArrayDirectly = paramType.isArray() && context.stableArrayArguments.value_or(false) &&
+                                     !use.mutableUse && !use.address && !use.buffer && !isCaptured &&
+                                     inlineBindingExprIsDirectStableLValue(sema, binding.exprRef);
+        if (canShareArrayDirectly && context.requiresReturnedArrayElement)
+        {
+            // The body and its calls cannot change the storage. The new non-leaf
+            // case reads an element directly as a numeric result, so no call can
+            // observe the identity of the snapshot or take an element's address.
+            const TypeRef elementTypeRef = paramType.payloadArrayElemTypeRef();
+            canShareArrayDirectly        = !use.otherThanReturnedElement && elementTypeRef == context.fn->returnTypeRef() &&
+                                           sema.typeMgr().get(elementTypeRef).isScalarNumeric();
+        }
 
         // Generated source can read, repeat, or modify a parameter without naming it
         // in the template AST. Give ordinary inline parameters real local homes so

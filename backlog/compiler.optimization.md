@@ -127,6 +127,10 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
 - Evidence: read-only indexed and foreach access can still force a local snapshot outside the
   pure-leaf variable/constant boundary in `classifyInlineBinding`. The transpose test incurred
   40 instructions and a 0x1C8 frame with a value, compared with 28 and 0x80 through a pointer.
+- Evidence: a cross-file inlined lookup returning a numeric array element can share caller
+  storage when every scanned callee has a declared imported write-free effect. The measured
+  function uses seven instructions and no snapshot stores on Linux and Windows. Alias writes
+  and later argument mutation still require the snapshot. Aggregate returns remain open.
 - Next: prove caller storage stays stable for larger bodies, callees with calls and more argument
   expressions, accounting for writes, addresses, captures, evaluation order and copy/drop.
   Revisit `Core.Math.Simd.transpose4x4` using its actual caller.

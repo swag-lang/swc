@@ -1,5 +1,129 @@
+using Core, Core.Errors
+
 // Distance, in capture pixels, between a duplicated form and its original.
 const DuplicateOffset = 16_s32
+
+impl MainWnd
+{
+    mtd copyCaptureToClipboard(capture: *Capture)
+    {
+        catch
+        {
+            if capture.isPrivate()
+            {
+                if not capture.privateSourceAvailable()
+                {
+                    return
+                }
+
+                try .copyPrivateCapture(capture)
+            }
+            else
+            {
+                try capture.copyAll()
+            }
+        } as e
+        {
+            MessageDlg.error(unwrap .surface, appStrings().msg_FailedCopyCapture, e)
+            return
+        }
+
+        .confirm(appStrings().msg_Copied)
+    }
+
+    private mtd copyPrivateCapture(capture: *Capture) fail
+    {
+        Cursor.activateWait()
+        if not capture.isTimed()
+        {
+            if not Clipboard.addImage(capture.toImage(), remember: false)
+            {
+                fail InvalidFormatError{}
+            }
+
+            .checkPrivateClipboard()
+            return
+        }
+
+        let source = capture.mediaFile()
+        let temporary = not capture.canCopyOriginalVideo()
+        var path = String.from(source)
+        if temporary
+        {
+            // The file clipboard needs a path that survives until paste. Keep the payload on
+            // the same protected mount and retire it when the clipboard is replaced.
+            let ext = capture.media == .Video ? ".mp4" : ".gif"
+            let name = Format.toString(".swag-clipboard-%%", Guid128.random(), ext)
+            path = Path.combine(Path.directoryName(source), name)
+        }
+
+        defer #fail if temporary
+        {
+            discard catch File.delete(path)
+        }
+
+        if temporary
+        {
+            if capture.media == .Video
+            {
+                try capture.exportVideo(path)
+            }
+            else
+            {
+                try capture.exportAnimation(path)
+            }
+        }
+
+        if not capture.privateSourceAvailable() or not Clipboard.setFiles([path], remember: false)
+        {
+            fail InvalidFormatError{}
+        }
+
+        .checkPrivateClipboard()
+        .privateClipboardSource    = source
+        .privateClipboardPath      = path
+        .privateClipboardPolicy    = capture.privateSource
+        .privateClipboardVersion   = temporary ? (catch File.version(path) orelse File.Version{}) : {}
+        .privateClipboardTemporary = temporary
+    }
+
+    mtd checkPrivateClipboard(closing = false)
+    {
+        if .privateClipboardPath.isEmpty()
+        {
+            return
+        }
+
+        let paths = Clipboard.getFiles()
+        let current = paths.count == 1 and Path.equals(paths[0], .privateClipboardPath)
+        let policy = File.MountPrivacy.query(.privateClipboardSource)
+        let mounted = policy.channel == .privateClipboardPolicy.channel and policy.instance == .privateClipboardPolicy.instance
+        if current and mounted and not closing
+        {
+            return
+        }
+
+        if current
+        {
+            Clipboard.clear()
+        }
+
+        if .privateClipboardTemporary
+        {
+            let version = catch File.version(.privateClipboardPath) orelse File.Version{}
+            if mounted or version.sameFile(.privateClipboardVersion)
+            {
+                discard catch File.delete(.privateClipboardPath)
+            }
+        }
+
+        .privateClipboardPath.clear()
+        .privateClipboardSource.clear()
+        .privateClipboardPolicy = {}
+        .privateClipboardVersion = {}
+        .privateClipboardTemporary = false
+    }
+}
 
 impl Capture
 {

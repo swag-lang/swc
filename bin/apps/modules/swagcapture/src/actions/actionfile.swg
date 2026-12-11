@@ -15,6 +15,7 @@ impl ActionFile
     newCmdId("SaveAsLinkedImage")
     newCmdId("OpenImage")
     newCmdId("UpdateLinkedImage")
+    newCmdId("CancelCutExport")
     newCmdId("UnlinkImage")
     newCmdId("DupCapture")
     newCmdId("RenameCapture")
@@ -56,7 +57,7 @@ internal func saveCaptureImageFile(img: *Image, source: String, target: String) 
     }
 
     // The previous destination remains complete if encoding or writing fails.
-    let temporary = Format.toString("%.swag-export-%.tmp", target, Guid128.random())
+    let temporary = captureExportTemporaryPath(target)
     defer discard catch File.delete(temporary)
     var encoded = try CaptureImages.encode(img, target, optImg)
     try File.writeAllBytes(temporary, encoded)
@@ -101,11 +102,21 @@ impl IActionUI for ActionFile
 
         case .SaveAsImage:
             evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
-            evt.name          = capture and capture.media == .Video ? appStrings().act_SaveVideo : appStrings().act_SaveImage
-            evt.longName      = capture and capture.media == .Video ? appStrings().act_SaveAsVideo : appStrings().act_SaveAsImage
+            if capture and capture.media == .Video
+            {
+                evt.name     = capture.isTrimmed() ? appStrings().act_ExportCut : appStrings().act_SaveVideo
+                evt.longName = capture.isTrimmed() ? appStrings().act_ExportCut : appStrings().act_SaveAsVideo
+            }
+            else
+            {
+                evt.name     = appStrings().act_SaveImage
+                evt.longName = appStrings().act_SaveAsImage
+            }
+
             evt.disabled      = not capture or
-                                privateMode or
+                                (privateMode and capture.privateSourceLost) or
                                 (capture.media == .Video and capture.mediaMissing) or
+                                main.videoTrimJob != null or
                                 main.exportJob != null or
                                 not main.exportSource.isEmpty() or
                                 main.imageWriteJob != null
@@ -134,10 +145,24 @@ impl IActionUI for ActionFile
             evt.icon = main.theme().icon(.OpenFile)
 
         case .UpdateLinkedImage:
-            evt.updatedFields |= .Name | .Disabled | .Icon
-            evt.name          = capture and capture.media == .Video ? appStrings().act_UpdateLinkedVideo : appStrings().act_UpdateLinkedImage
-            evt.disabled      = not capture or not capture.canUpdateLinkedMedia()
+            evt.updatedFields |= .Name | .LongName | .Disabled | .Icon
+            evt.name          = appStrings().act_UpdateLinkedImage
+            evt.longName      = evt.name
+            if capture and capture.media == .Video
+            {
+                evt.name     = capture.isTrimmed() ? appStrings().act_ReplaceVideo : appStrings().act_UpdateLinkedVideo
+                evt.longName = capture.isTrimmed() ? appStrings().act_ReplaceLinkedVideo : evt.name
+            }
+
+            evt.disabled      = not capture or not capture.canUpdateLinkedMedia() or main.videoTrimJob != null
             evt.icon          = main.theme().icon(.Update)
+
+        case .CancelCutExport:
+            evt.updatedFields |= .Name | .Disabled | .Hidden | .Icon
+            evt.name          = appStrings().act_CancelCutExport
+            evt.disabled      = not main.videoTrimJob or main.videoTrimJob.task.isCancelled()
+            evt.hidden        = not main.videoTrimJob
+            evt.icon          = main.theme().icon(.WndClose)
 
         case .UnlinkImage:
             evt.updatedFields |= .Icon
@@ -189,7 +214,7 @@ impl IActionUI for ActionFile
                 evt.name = appStrings().act_CopyImageToClipboard
             }
 
-            evt.disabled = not capture or privateMode or (capture.media == .Video and capture.mediaMissing)
+            evt.disabled = not capture or (privateMode and capture.privateSourceLost) or (capture.isTimed() and capture.mediaMissing)
             evt.icon     = main.theme().icon(.Copy)
 
         case .CaptureFileLocation:
@@ -231,6 +256,15 @@ impl IActionUI for ActionFile
         case .OpenImage:
             main.openImage()
             return true
+
+        case .CancelCutExport:
+            if let job = main.videoTrimJob
+            {
+                job.task.cancel()
+                main.timeline?.layoutTrimControls()
+            }
+
+            return true
         }
 
         let capture = main.getCapture()
@@ -239,7 +273,9 @@ impl IActionUI for ActionFile
             return true
         }
 
-        if capture.isPrivate() and cxt.id != .UpdateLinkedImage and cxt.id != .LinkedFileLocation and cxt.id != .FileDetails
+        if capture.isPrivate() and (not capture.privateSourceAvailable() or
+           (cxt.id != .SaveAsImage and cxt.id != .CopyImage and cxt.id != .UpdateLinkedImage and
+            cxt.id != .LinkedFileLocation and cxt.id != .FileDetails))
         {
             return true
         }
@@ -319,13 +355,7 @@ impl IActionUI for ActionFile
             }
             else
             {
-                catch capture.copyAll() as e
-                {
-                    MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, e)
-                    return true
-                }
-
-                main.confirm(appStrings().msg_Copied)
+                main.copyCaptureToClipboard(capture)
             }
 
         case .CaptureFileLocation:
@@ -602,7 +632,7 @@ impl MainWnd
     // encoders, then offers to show the file, or reports why it could not be written.
     mtd doSaveImage(capture: *Capture, img: *Image, nameFile: String)
     {
-        if capture.isPrivate() and (not Path.equals(nameFile, capture.linkedImage) or not capture.privateSourceAvailable())
+        if capture.isPrivate() and not capture.privateSourceAvailable()
         {
             return
         }
@@ -706,17 +736,26 @@ impl MainWnd
     mtd getSaveAsImageName()->String
     {
         let capture     = unwrap .getCapture()
-        var initialName = String.from(Path.fileNameWithoutExtension(capture.file) orelse "")
+        let sourceName  = capture.isPrivate() ? capture.linkedImage : capture.file
+        var initialName = String.from(Path.fileNameWithoutExtension(sourceName) orelse "")
+        var title       = appStrings().dlg_TitleSaveAsImage
         if capture.media == .Video
         {
-            initialName += "-export"
+            let linkedName = Path.fileNameWithoutExtension(capture.linkedImage)
+            if linkedName
+            {
+                initialName = linkedName
+            }
+
+            initialName += capture.isTrimmed() ? "-trimmed" : "-export"
+            title = capture.isTrimmed() ? appStrings().dlg_TitleExportCut : appStrings().dlg_TitleSaveAsVideo
         }
 
         with var opt: FileDlgOptions
         {
-            .state = ref me.fileDlgState
+            .state = capture.isPrivate() ? null : ref me.fileDlgState
             .mode  = .CreateFile
-            .title = capture.media == .Video ? appStrings().dlg_TitleSaveAsVideo : appStrings().dlg_TitleSaveAsImage
+            .title = title
             .confirmButtonText = appStrings().dlg_BtnSave
             .shortcuts.add({type: Env.SpecialDirectory.Desktop, name: appStrings().ui_Desktop})
             .initialName = initialName
@@ -787,7 +826,7 @@ impl MainWnd
     mtd doSaveAsImage(fileName: String, linked = false)
     {
         let capture = unwrap .getCapture()
-        if capture.isPrivate()
+        if capture.isPrivate() and (linked or not capture.privateSourceAvailable())
         {
             return
         }
@@ -805,19 +844,25 @@ impl MainWnd
     // can use the editor renderer. Library documents reach this point after background decode.
     mtd saveLoadedAsImage(capture: *Capture, fileName: String, linked: bool)
     {
-        if capture.isTimed() and linked and Path.equals(fileName, capture.linkedImage)
-        {
-            .updateLinkedTimedMedia(capture, fileName)
-            return
-        }
-
-        if capture.media == .Video and Path.equals(fileName, capture.mediaFile())
+        if capture.media == .Video and not capture.isPrivate() and Path.equals(fileName, capture.mediaFile())
         {
             MessageDlg.error(unwrap .surface, appStrings().msg_VideoExportDifferentFile)
             return
         }
 
-        if capture.canCopyOriginalVideo()
+        if capture.isTimed() and (capture.isPrivate() or linked or (capture.media == .Video and capture.isTrimmed())) and Path.equals(fileName, capture.linkedImage)
+        {
+            .updateLinkedTimedMedia(capture, fileName)
+            return
+        }
+
+        if capture.canExportCutOnWorker()
+        {
+            .startVideoTrim(capture, fileName)
+            return
+        }
+
+        if not capture.isPrivate() and capture.canCopyOriginalVideo()
         {
             .startVideoCopy(capture.mediaFile(), fileName)
             return
@@ -832,7 +877,7 @@ impl MainWnd
                 return
             }
 
-            .confirmSaved(fileName)
+            .confirmMediaExport(capture, fileName)
             return
         }
 
@@ -844,14 +889,14 @@ impl MainWnd
                 return
             }
 
-            .confirmSaved(fileName)
+            .confirmMediaExport(capture, fileName)
             return
         }
 
         // An export to another file than the linked image changes nothing the capture records:
         // its picture is encoded and written on a worker. The in-place editor closes once it has
         // saved, and keeps the write with it.
-        if not linked and not .inPlaceEdit and not Path.equals(fileName, capture.linkedImage)
+        if not capture.isPrivate() and not linked and not .inPlaceEdit and not Path.equals(fileName, capture.linkedImage)
         {
             .saveCapture(capture)
             .startImageWrite(capture, fileName)
@@ -867,6 +912,18 @@ impl MainWnd
         .doSaveImage(capture, ref image, fileName)
     }
 
+    private mtd confirmMediaExport(capture: *const Capture, path: String)
+    {
+        if capture.isPrivate()
+        {
+            .confirm(appStrings().msg_Saved)
+        }
+        else
+        {
+            .confirmSaved(path)
+        }
+    }
+
     mtd updateLinkedTimedMedia(capture: *Capture, target: String)
     {
         if capture.isPrivate() and (not Path.equals(target, capture.linkedImage) or not capture.privateSourceAvailable())
@@ -874,8 +931,14 @@ impl MainWnd
             return
         }
 
+        if capture.canExportCutOnWorker()
+        {
+            .startVideoTrim(capture, target, replace: true)
+            return
+        }
+
         Cursor.activateWait()
-        let temporary = Format.toString("%.swag-export-%.tmp", target, Guid128.random())
+        let temporary = captureExportTemporaryPath(target)
         defer discard catch File.delete(temporary)
         catch
         {

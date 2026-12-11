@@ -52,8 +52,9 @@ private func appendWatchChange(changes: *Array!{Change}, kind: ChangeKind, path:
     changes.add(#move change)
 }
 
-private func watchFilterNative(filter: WatchFilter)->u32
+private func watchFilterNative(options: WatchOptions)->u32
 {
+    let filter = options.filter
     var mask = Linux.IN_DELETE_SELF | Linux.IN_MOVE_SELF | Linux.IN_EXCL_UNLINK | Linux.IN_ONLYDIR
 
     // Name events also maintain recursive subscriptions and pair moves independently of filtering.
@@ -61,6 +62,10 @@ private func watchFilterNative(filter: WatchFilter)->u32
     if filter.has(.Size) or filter.has(.LastWrite)
     {
         mask |= Linux.IN_MODIFY
+        if options.writeTransitions
+        {
+            mask |= Linux.IN_CLOSE_WRITE
+        }
     }
 
     if filter.has(.Attributes) or filter.has(.Security)
@@ -141,7 +146,7 @@ internal impl Watcher
         {
             var path       = paths.popBack()
             let native     = try Path.nativePath(path)
-            let mask       = watchFilterNative(.options.filter) | Linux.IN_DONT_FOLLOW
+            let mask       = watchFilterNative(.options) | Linux.IN_DONT_FOLLOW
             let descriptor = Linux.inotify_add_watch(state.descriptor, native.storage(), mask)
             if descriptor < 0
             {
@@ -427,9 +432,10 @@ internal impl Watcher
                     appendWatchChange(ref batch.changes, .Removed, path.toString())
                 }
             }
-            else if (event.mask & (Linux.IN_MODIFY | Linux.IN_ATTRIB | Linux.IN_ACCESS)) != 0
+            else if (event.mask & (Linux.IN_MODIFY | Linux.IN_CLOSE_WRITE | Linux.IN_ATTRIB | Linux.IN_ACCESS)) != 0
             {
-                appendWatchChange(ref batch.changes, .Modified, path.toString())
+                let kind = .options.writeTransitions and (event.mask & Linux.IN_MODIFY) != 0 ? ChangeKind.Writing : ChangeKind.Modified
+                appendWatchChange(ref batch.changes, kind, path.toString())
             }
         }
 

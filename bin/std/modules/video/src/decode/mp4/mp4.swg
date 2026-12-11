@@ -1963,7 +1963,7 @@ struct Decoder
 public func openReader(fileName: string, pictureOnly = false)->Reader fail
 {
     var result: Reader
-    result.source = try ByteSource.openFile(fileName, .ReadWrite)
+    result.source = try ByteSource.openFile(fileName, .ReadWrite | .Delete)
 
     let decoder = Memory.new!{Decoder}()
     result.decoder       = decoder

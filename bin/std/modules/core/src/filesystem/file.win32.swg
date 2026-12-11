@@ -16,7 +16,40 @@ internal func moveNative(newName, oldName: string) fail
 {
     let winOld = Utf16.toZeroTerminated(oldName)
     let winNew = Utf16.toZeroTerminated(newName)
-    catch MoveFileExW(winOld.buffer, winNew.buffer, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) as e { try Errors.transformWinErrors(e, oldName) }
+    catch MoveFileExW(winOld.buffer, winNew.buffer, MOVEFILE_REPLACE_EXISTING | MOVEFILE_COPY_ALLOWED) as e
+    {
+        // The legacy move cannot replace an open destination, even when its readers share deletion.
+        // Try the same-volume rename that leaves those readers attached to the previous file.
+        if not exists(newName) or not replaceSharedFile(newName, winOld.toSlice())
+        {
+            try Errors.transformWinErrors(e, oldName)
+        }
+    }
+}
+
+private func replaceSharedFile(destination: string, oldName: [..] const u16)->bool
+{
+    catch
+    {
+        let target = Utf16.toZeroTerminated(try Path.absolute(destination))
+        let bytes = (target.count - 1) * #sizeof(WCHAR)
+        let size = #sizeof(FILE_RENAME_INFO) + bytes
+        let buffer = Memory.alloc(size)
+        defer Memory.free(buffer, size)
+        let info = cast(*FILE_RENAME_INFO, buffer)
+        info.Flags = FILE_RENAME_FLAG_REPLACE_IF_EXISTS | FILE_RENAME_FLAG_POSIX_SEMANTICS
+        info.RootDirectory = null
+        info.FileNameLength = cast(u32, bytes)
+        Memory.copy(ref info.FileName[0], unwrap target.buffer, bytes + #sizeof(WCHAR))
+
+        let handle = try CreateFileW(oldName.buffer, DELETE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                    null, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, null)
+        defer CloseHandle(handle)
+        try SetFileInformationByHandle(handle, .FileRenameInfoEx, buffer, cast(u32, size))
+        return true
+    }
+
+    return false
 }
 
 // Opens an existing file exclusively and sets its modification time to the current UTC time.

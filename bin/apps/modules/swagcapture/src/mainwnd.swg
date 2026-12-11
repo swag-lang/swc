@@ -287,6 +287,11 @@ struct MainWnd
     timeline: maybe *TimelineBar
     privacyIndicator: maybe *CaptionButton
     privacyTimer:     maybe *Gui.Timer
+    privateClipboardSource: String
+    privateClipboardPath:   String
+    privateClipboardPolicy: File.MountPrivacy
+    privateClipboardVersion: File.Version
+    privateClipboardTemporary: bool
     dropHighlight:    maybe *FileDropHighlight
 
     // The workspace survives temporary capture overlays. Only the tray command enters Resident.
@@ -309,6 +314,7 @@ struct MainWnd
     exportLinked:        bool
     imageWriteJob:       maybe *CaptureImageWriteJob
     videoCopyJobs:       Array!{*CaptureVideoCopyJob}
+    videoTrimJob:        maybe *CaptureVideoTrimJob
     videoRecoveryJob:    maybe *CaptureVideoRecoveryJob
     videoRecoveryFolder: String
     videoRecoveryCount:  u64
@@ -410,6 +416,12 @@ impl IWnd for MainWnd
             return
         }
 
+        if let trim = .videoTrimJob where evt.task == ref trim.task
+        {
+            .finishVideoTrim(trim)
+            return
+        }
+
         let recovery = .videoRecoveryJob
         if recovery and evt.task == ref recovery.task
         {
@@ -424,7 +436,9 @@ impl IWnd for MainWnd
     {
         if evt.timer == .privacyTimer
         {
+            .checkPrivateClipboard()
             .checkPrivateCapture()
+            .refreshPrivacyIndicator(.editWnd.getCapture())
             return
         }
 
@@ -561,6 +575,14 @@ impl IWnd for MainWnd
         }
 
         .videoCopyJobs.clear()
+        if let trim = .videoTrimJob
+        {
+            .videoTrimJob = null
+            trim.task.cancel()
+            trim.task.wait()
+            discard catch File.delete(trim.temporary)
+            Memory.delete(trim)
+        }
         if .videoRecoveryJob
         {
             let job = .videoRecoveryJob
@@ -625,6 +647,7 @@ impl IWnd for MainWnd
         }
 
         .stopTimer(ref .metadataTimer)
+        .checkPrivateClipboard(closing: true)
         .stopTimer(ref .privacyTimer)
         discard g_CaptureSaves.flush()
         .saveAppState()
@@ -980,6 +1003,85 @@ impl MainWnd
         {
             .confirmSaved(destination)
         }
+    }
+
+    mtd startVideoTrim(capture: *Capture, target: String, replace = false)
+    {
+        if .videoTrimJob
+        {
+            return
+        }
+
+        for copy in .videoCopyJobs where Path.equals(copy.target, target)
+        {
+            .reportFailure(appStrings().msg_FailedSaveFile, target)
+            return
+        }
+
+        let job = Memory.new!{CaptureVideoTrimJob}()
+        job.document  = capture.file
+        job.target    = target
+        job.temporary = captureExportTemporaryPath(target)
+        job.timeline  = capture.timeline
+        job.width     = capture.width
+        job.height    = capture.height
+        job.replace   = replace
+        .videoTrimJob = job
+        job.task.submit(func|job|()
+        {
+            var snapshot: Capture
+            snapshot.file     = job.document
+            snapshot.media    = .Video
+            snapshot.timeline = job.timeline
+            snapshot.width, snapshot.widthOrg   = job.width
+            snapshot.height, snapshot.heightOrg = job.height
+            snapshot.openMedia()
+            catch snapshot.exportVideo(job.temporary) into job.error
+        }, .taskNotifier(ref job.task))
+
+        .updateCommandState()
+        .timeline?.layoutTrimControls()
+    }
+
+    private mtd finishVideoTrim(job: *CaptureVideoTrimJob)
+    {
+        .videoTrimJob = null
+        defer
+        {
+            discard catch File.delete(job.temporary)
+            Memory.delete(job)
+            .updateCommandState()
+            .timeline?.layoutTrimControls()
+        }
+
+        if job.task.isCancelled()
+        {
+            return
+        }
+
+        if not job.error.isEmpty()
+        {
+            .reportFailure(appStrings().msg_FailedSaveFile, job.target)
+            return
+        }
+
+        catch File.move(job.target, job.temporary)
+        {
+            .reportFailure(appStrings().msg_FailedSaveFile, job.target)
+            return
+        }
+
+        let editor = .editWnd.getCapture()
+        if job.replace and editor and editor.isStoredIn(job.document) and Path.equals(editor.linkedImage, job.target) and
+           editor.canExportCutOnWorker() and editor.timeline.inPoint == job.timeline.inPoint and editor.timeline.outPoint == job.timeline.outPoint
+        {
+            editor.linkedUpToDate = true
+            editor.changed = true
+            .saveCapture(editor)
+            .recentWnd.updateRecent()
+        }
+
+        .confirmSaved(job.target)
     }
 
     // Restores the saved state, once: the options, the placement of the window and the recent
@@ -1711,11 +1813,12 @@ impl MainWnd
             .privacyIndicator.show(privateMode and not .libraryMode)
         }
 
-        if privateMode and not .privacyTimer
+        let watching = privateMode or not .privateClipboardPath.isEmpty()
+        if watching and not .privacyTimer
         {
             .privacyTimer = .addTimer(500_ms)
         }
-        else if not privateMode
+        else if not watching
         {
             .stopTimer(ref .privacyTimer)
         }
@@ -2635,7 +2738,7 @@ impl MainWnd
         room.height -= stripInset + .themeMetrics().hintLine_Bottom + .themeMetrics().hintLine_Height
         if let timeline = .timeline where timeline.panel.isLocallyVisible()
         {
-            room.height -= TimelineHeight + TimelineGap
+            room.height -= timeline.panel.position.height + TimelineGap
         }
 
         // Across, it stands within the picture when the picture is wide enough for it, so that it
@@ -2763,8 +2866,10 @@ impl MainWnd
         let left    = insets.left + metrics.floating_Inset
         let width   = Math.max(room.width - left - insets.right - metrics.floating_Inset, 0)
         let bottom  = room.bottom() - metrics.hintLine_Bottom - metrics.hintLine_Height - TimelineGap
-        timeline.panel.setPosition({left, bottom - TimelineHeight, width, TimelineHeight})
+        let height = timeline.heightFor(capture)
+        timeline.panel.setPosition({left, bottom - height, width, height})
         timeline.panel.show()
+        timeline.layoutTrimControls()
         timeline.invalidate()
 
         // A confirmation stands above the timeline rather than over its track.
@@ -2982,6 +3087,7 @@ impl MainWnd
             .addCommands(func()->string => appStrings().ui_MenuCapture, CaptureOptionIds, menuGroup: func()->string => appStrings().ui_MenuCaptureSetup)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileStartIds)
             .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.SaveAsImage, func()->string => appStrings().search_Export, menuSection: 1)
+            .addCommand(func()->string => appStrings().ui_MenuFile, ActionFile.CancelCutExport, inMenu: false)
             .addCommands(func()->string => appStrings().ui_MenuFile, [ActionFile.SaveAsLinkedImage, ActionFile.Print], menuSection: 1)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileCaptureIds, menuGroup: func()->string => appStrings().ui_MenuCaptureFile)
             .addCommands(func()->string => appStrings().ui_MenuFile, FileLinkedIds, menuGroup: func()->string => appStrings().ui_MenuLinkedFile)

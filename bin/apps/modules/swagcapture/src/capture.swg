@@ -362,6 +362,20 @@ struct CaptureVideoCopyJob
     error:  Swag.Error
 }
 
+// Owns the range and unpublished result of a cut independently of the editor.
+struct CaptureVideoTrimJob
+{
+    task:      Swag.Task
+    document:  String
+    target:    String
+    temporary: String
+    timeline:  CaptureTimeline
+    width:     s32
+    height:    s32
+    replace:   bool
+    error:     Swag.Error
+}
+
 struct CaptureVideoRecoveryJob
 {
     task:      Swag.Task

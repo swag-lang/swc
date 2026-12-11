@@ -69,6 +69,7 @@ dlg_TitleDetails       Détails
 dlg_TitleLoadMedia     Ouvrir un média
 dlg_TitleSaveAsImage   Enregistrer comme image
 dlg_TitleSaveAsVideo   Enregistrer comme vidéo
+dlg_TitleExportCut     Exporter la coupe vidéo
 dlg_TitleChooseLibrary Choisir le dossier de la bibliothèque
 dlg_TitleBrowseFolder  Parcourir un dossier d'images
 dlg_TitleEditTags      Modifier les étiquettes
@@ -176,6 +177,14 @@ act_ShowUntilHere      Afficher jusqu'ici
 act_ShowAlways         Afficher tout le temps
 act_TrimStart          Définir le début de la vidéo ici
 act_TrimEnd            Définir la fin de la vidéo ici
+act_CutStart           Début ici
+act_CutEnd             Fin ici
+act_ExportCut          Exporter la coupe…
+act_ReplaceVideo       Remplacer…
+act_ReplaceLinkedVideo Remplacer la vidéo liée…
+act_CancelCutExport    Annuler l’export
+ui_KeptDuration        Garder %
+ui_ExportingCut        Export de la coupe…
 act_KeepAll            Garder tout l'enregistrement
 act_CaptureFullScreen  Capturer l'écran entier
 act_CaptureLastArea    Capturer la dernière zone
@@ -352,6 +361,8 @@ tip_PlayAnimation      Lire
 tip_PrivateMedia       Média privé provenant de Swag Vault
 tip_PauseAnimation     Pause
 tip_TimelineContext    Clic droit pour les actions de la timeline
+tip_MarkVideoCut        Marquer le début ou la fin de la coupe vidéo
+tip_VideoCutTimeline   Les parties hachurées seront retirées. Clic droit pour les actions de la timeline.
 tip_PauseRecording     Pause
 tip_ResumeRecording    Reprendre
 tip_StopRecording      Arrêter et garder

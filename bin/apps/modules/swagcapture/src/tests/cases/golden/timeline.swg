@@ -1,7 +1,86 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Swag, Core, Pixel
+using Swag, Core, Pixel, Video
+
+// Shows both removed passages and the output choices after marking a video cut in Encre.
+#[Swag.TestTag("golden")]
+#test
+{
+    let root = Gui.Testing.tempFilePath("capture-video-cut-", "")
+    expect Directory.create(root)
+    defer discard catch Directory.delete(root, recurse: true)
+    let source = Path.combine(root, "Recording.mp4")
+    var picture = Image.create(320, 180, .BGRA8)
+    let blue: Color = 0xFFB7CFE2
+    picture.fill(blue)
+    var writer = expect Mp4.SoftwareRecording.createVideoOnly(source, 320, 180, 1_000_000)
+    for frame in 9_u64
+    {
+        expect writer.addFrame(ref picture, FrameSlot{frame, frame * 1_000_000, 1_000_000, 0})
+    }
+
+    expect writer.end()
+    var host: Gui.Testing.HeadlessHost
+    let main = testSetupSurfaceMain(ref host, caption: true)
+    defer host.shutdown()
+    host.theme.setDark()
+    host.theme.metrics.surfaceWnd_ShadowSize = 0
+    host.theme.metrics.surfaceWnd_CornerRadius = 0
+    host.notify(.ThemeChanged)
+    main.loadExternalMedia(source)
+    let capture  = unwrap main.getCapture()
+    let timeline = unwrap main.timeline
+    let document = String.from(capture.file)
+    defer
+    {
+        main.releaseCaptureMedia(document)
+        discard catch Capture.deleteFiles(document)
+    }
+
+    Swag.require(timeline.cutButton.isVisible() and not timeline.trimMarks.isLocallyVisible())
+    Swag.require(timeline.panel.position.height == TimelineHeight)
+    expect capture.showFrame(2)
+    main.sendCommandEvent(ActionTimeline.TrimStart)
+    Swag.require(timeline.trimMarks.isVisible() and not timeline.cutButton.isLocallyVisible())
+    expect capture.showFrame(6)
+    timeline.layoutTrimControls()
+    host.clickWnd(timeline.trimEndButton)
+    Swag.require(capture.trimStart() == 2_000_000 and capture.trimEnd() == 6_000_000)
+    Swag.require(timeline.exportButton.isVisible() and timeline.replaceButton.isVisible())
+    main.applyLayout()
+    var image = host.renderSettled(ref host.surfaceWnd)
+    Pixel.Testing.assertImageGolden(ref image, "edit.timeline.video.cut.encre")
+
+    let rail = timeline.trackRect().vertCenter()
+    host.mouseDown(timeline.localToSurface(Math.Point{timeline.trackX(2_000_000), rail}))
+    let first = timeline.localToSurface(Math.Point{timeline.trackX(3_500_000), rail})
+    host.moveMouse(first)
+    for 100 where capture.playhead != 3
+    {
+        Threading.Thread.sleep(5_ms)
+        if timeline.seekTimer
+        {
+            host.tickTimer(timeline.seekTimer)
+        }
+    }
+
+    Swag.require(capture.playhead == 3 and capture.trimStart() == 2_000_000)
+    host.mouseUp(first)
+    Swag.require(capture.trimStart() == 3_000_000)
+    host.drag(timeline.localToSurface(Math.Point{timeline.trackX(6_000_000), rail}),
+              timeline.localToSurface(Math.Point{timeline.trackX(7_500_000), rail}))
+    Swag.require(capture.trimEnd() == 7_000_000)
+    capture.undo()
+    Swag.require(capture.trimStart() == 3_000_000 and capture.trimEnd() == 6_000_000)
+    capture.undo()
+    Swag.require(capture.trimStart() == 2_000_000)
+
+    capture.setTrim(8_000_000, 0)
+    host.drag(timeline.localToSurface(Math.Point{timeline.trackX(9_000_000) - 1, rail}),
+              timeline.localToSurface(Math.Point{timeline.trackX(8_300_000), rail}))
+    Swag.require(capture.trimStart() == 8_000_000 and capture.trimEnd() == 9_000_000)
+}
 
 // An animation in the editor: the timeline floats under the canvas on a panel of its own, clear of
 // the dock and of the inspector, above the hint line, and the recent strip marks its length.

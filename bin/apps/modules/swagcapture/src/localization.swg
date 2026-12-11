@@ -84,6 +84,7 @@ struct AppStrings
     dlg_TitleLoadMedia:           string = "Open Media"
     dlg_TitleSaveAsImage:         string = "Save as Image"
     dlg_TitleSaveAsVideo:         string = "Save as Video"
+    dlg_TitleExportCut:           string = "Export Video Cut"
     dlg_TitleChooseLibrary:       string = "Choose Library Folder"
     dlg_TitleBrowseFolder:        string = "Browse Image Folder"
     dlg_TitleEditTags:            string = "Edit Tags"
@@ -238,6 +239,8 @@ struct AppStrings
     tip_PrivateMedia:             string = "Private media from Swag Vault"
     tip_PauseAnimation:           string = "Pause"                                                         // Command of the timeline of an animation.
     tip_TimelineContext:          string = "Right-click for timeline actions"                              // Opens the timeline's context menu.
+    tip_MarkVideoCut:              string = "Mark the start or end of the video cut"
+    tip_VideoCutTimeline:         string = "Striped sections will be removed. Right-click for timeline actions."
     tip_PauseRecording:           string = "Pause"                                                         // Command of the recording pill.
     tip_ResumeRecording:          string = "Resume"                                                        // Command of the recording pill.
     tip_StopRecording:            string = "Stop and keep"                                                 // Command of the recording pill.
@@ -296,6 +299,14 @@ struct AppStrings
     act_ShowAlways:               string = "Show All the Time"            // The selected forms show for the whole animation.
     act_TrimStart:                string = "Set Video Start Here"         // The kept part of a recording starts at the playhead.
     act_TrimEnd:                  string = "Set Video End Here"           // The kept part of a recording ends at the playhead.
+    act_CutStart:                 string = "Start Here"
+    act_CutEnd:                   string = "End Here"
+    act_ExportCut:                string = "Export Cut…"
+    act_ReplaceVideo:             string = "Replace…"
+    act_ReplaceLinkedVideo:       string = "Replace Linked Video…"
+    act_CancelCutExport:          string = "Cancel Export"
+    ui_KeptDuration:              string = "Keep %"
+    ui_ExportingCut:              string = "Exporting the cut…"
     act_KeepAll:                  string = "Keep the Whole Recording"     // Undoes the trimming of an animation.
     act_CancelRecording:          string = "Cancel the Recording"         // Abandons the recording in progress.
     act_CaptureFullScreen:        string = "Capture Full Screen"

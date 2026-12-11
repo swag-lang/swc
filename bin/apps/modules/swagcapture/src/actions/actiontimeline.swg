@@ -31,6 +31,7 @@ impl IActionUI for ActionTimeline
         let frame        = video and main.timeline ? main.timeline.navigationFrame(unwrap capture) : (capture?.playhead orelse 0)
         let selected     = timed and capture!.selection.count
         let playhead     = timed ? capture!.playheadTime() : 0
+        let trimTime     = video ? capture!.frames!.timeOf(frame) : playhead
         var canShowFrom  = selected
         var canShowUntil = selected
         if selected
@@ -93,14 +94,14 @@ impl IActionUI for ActionTimeline
             evt.disabled = not selected
 
         case .TrimStart:
-            evt.name     = appStrings().act_TrimStart
+            evt.name     = video ? appStrings().act_CutStart : appStrings().act_TrimStart
             evt.icon     = main.icon(.TimelineStart)
-            evt.disabled = not timed or playhead >= capture!.trimEnd()
+            evt.disabled = not timed or trimTime >= capture!.trimEnd()
 
         case .TrimEnd:
-            evt.name     = appStrings().act_TrimEnd
+            evt.name     = video ? appStrings().act_CutEnd : appStrings().act_TrimEnd
             evt.icon     = main.icon(.TimelineEnd)
-            evt.disabled = not timed or playhead <= capture!.trimStart()
+            evt.disabled = not timed or trimTime <= capture!.trimStart()
 
         case .KeepAll:
             evt.name     = appStrings().act_KeepAll
@@ -153,15 +154,18 @@ impl IActionUI for ActionTimeline
             capture.clearSelectionSpan()
             main.timeline?.invalidate()
 
-        case .TrimStart:
-            let latestStart = capture.trimEnd() - 1
-            capture.setTrim(Math.min(capture.playheadTime(), latestStart), capture.timeline.outPoint)
-            main.timeline?.invalidate()
+        case .TrimStart, .TrimEnd:
+            let frame = main.timeline?.navigationFrame(capture) orelse capture.playhead
+            let time  = capture.frames?.timeOf(frame) orelse 0
+            if cxt.id == .TrimStart and time < capture.trimEnd()
+            {
+                capture.setTrim(time, capture.timeline.outPoint)
+            }
+            else if cxt.id == .TrimEnd and time > capture.trimStart()
+            {
+                capture.setTrim(capture.timeline.inPoint, time)
+            }
 
-        case .TrimEnd:
-            let earliestEnd = capture.trimStart() + 1
-            let finish      = Math.min(Math.max(capture.playheadTime(), earliestEnd), capture.timeline.duration)
-            capture.setTrim(capture.timeline.inPoint, finish)
             main.timeline?.invalidate()
 
         case .KeepAll:

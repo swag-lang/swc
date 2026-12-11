@@ -81,7 +81,7 @@ impl IActionUI for ActionCopyPaste
         case .CopyAsImage:
             evt.updatedFields |= .Disabled | .Name | .LongName | .Icon | .Hidden
             evt.hidden        = main.libraryMode
-            evt.disabled      = not capture or capture.isPrivate() or (capture.media == .Video and capture.mediaMissing)
+            evt.disabled      = not capture or (capture.isPrivate() and capture.privateSourceLost) or (capture.isTimed() and capture.mediaMissing)
             if capture and capture.media == .Video
             {
                 evt.name     = appStrings().act_CopyVideo
@@ -115,7 +115,7 @@ impl IActionUI for ActionCopyPaste
         let main    = mainWndOf(cxt)
         let capture = unwrap main.getCapture()
 
-        if capture.isPrivate() and (cxt.id == .Copy or cxt.id == .Cut or cxt.id == .CopyAsImage)
+        if capture.isPrivate() and (cxt.id == .Copy or cxt.id == .Cut)
         {
             return true
         }
@@ -139,13 +139,7 @@ impl IActionUI for ActionCopyPaste
             main.copyLibraryImage(capture.file)
 
         case .CopyAsImage:
-            catch capture.copyAll() as e
-            {
-                MessageDlg.error(unwrap main.surface, appStrings().msg_FailedCopyCapture, e)
-                return true
-            }
-
-            main.confirm(appStrings().msg_Copied)
+            main.copyCaptureToClipboard(capture)
 
         case .Duplicate:
             capture.duplicate()

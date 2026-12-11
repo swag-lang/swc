@@ -14,6 +14,7 @@ struct ExplorerListingLoad
     descending:      bool
     watcher:         Directory.Watcher
     restartWatch:    bool
+    openWrites:      Array!{String}
 }
 
 impl ExplorerListingLoad
@@ -34,9 +35,10 @@ impl ExplorerListingLoad
             if replaceWatch
             {
                 operation.watcher.close()
+                operation.openWrites.clear()
                 if Directory.exists(operation.path)
                 {
-                    operation.watcher = catch Directory.watch(operation.path) orelse {}
+                    operation.watcher = catch Directory.watch(operation.path, {writeTransitions: true}) orelse {}
                 }
             }
 
@@ -60,6 +62,11 @@ impl ExplorerListingLoad
     // Polled only while the listing worker is idle, so the stream has one owner at a time.
     mtd pollChanges()->bool
     {
+        if .restartWatch
+        {
+            return false
+        }
+
         let batch = catch .watcher.next(0)
         {
             .restartWatch = true
@@ -67,7 +74,84 @@ impl ExplorerListingLoad
         }
 
         .restartWatch = batch.status == .Overflow or batch.status == .Cancelled
-        return .restartWatch or not batch.changes.isEmpty()
+        var changed = .restartWatch
+        for ref change in batch.changes
+        {
+            if explorerTemporaryPeer(change.path) and (change.oldPath.isEmpty() or explorerTemporaryPeer(change.oldPath))
+            {
+                continue
+            }
+
+            #static if WINDOWS
+            {
+                if writeStillOpen(change.path)
+                {
+                    .trackOpenWrite(change.path)
+                    continue
+                }
+            }
+            else
+            {
+                if change.kind == .Writing
+                {
+                    .trackOpenWrite(change.path)
+                    continue
+                }
+
+                if change.kind == .Renamed and .releaseOpenWrite(change.oldPath)
+                {
+                    .trackOpenWrite(change.path)
+                    continue
+                }
+
+                if change.kind == .Modified or change.kind == .Removed
+                {
+                    discard .releaseOpenWrite(change.path)
+                }
+            }
+
+            changed = true
+        }
+
+        #static if WINDOWS
+        {
+            for index in reversed(.openWrites.count) where not writeStillOpen(.openWrites[index])
+            {
+                .openWrites.removeAtOrdered(index)
+                changed = true
+            }
+        }
+
+        return changed
+    }
+
+    mtd const hasOpenWrite(path: string)->bool
+    {
+        for tracked in .openWrites where Path.equals(tracked.toString(), path)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    mtd trackOpenWrite(path: string)
+    {
+        if not .hasOpenWrite(path)
+        {
+            .openWrites.add(path)
+        }
+    }
+
+    private mtd releaseOpenWrite(path: string)->bool
+    {
+        for tracked, index in .openWrites where Path.equals(tracked.toString(), path)
+        {
+            .openWrites.removeAtOrdered(index)
+            return true
+        }
+
+        return false
     }
 
     mtd sortEntries()
@@ -85,4 +169,32 @@ impl ExplorerListingLoad
     }
 
     mtd opDrop() { .wait() }
+}
+
+// The Windows watcher can signal size and timestamp changes while the producer still owns a
+// write handle. A read handle that denies shared writes can probe that state without reading the
+// file. Linux requests the native close-write event for modifications instead.
+func writeStillOpen(path: string)->bool
+{
+    #static if WINDOWS
+    {
+        catch
+        {
+            var probe = try File.open(path, .Open, .Read, .Read | .Delete)
+            probe.close()
+        } as error
+        {
+            if error is Swag.SystemError as native
+            {
+                const SharingViolation = 32
+                return native.errorID == SharingViolation
+            }
+        }
+    }
+    else
+    {
+        discard path
+    }
+
+    return false
 }

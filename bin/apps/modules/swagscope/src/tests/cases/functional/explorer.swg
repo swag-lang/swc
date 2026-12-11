@@ -194,6 +194,105 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(explorer.watchTimer == null and window.keyShortcut(.None, .F5) == ViewerCommands.Reload)
 }
 
+// Publishing an atomic save keeps the other file's decoded thumbnail and ignores the staging file.
+#test
+{
+    let folder = Testing.tempFilePath("scope-folder-save-", "")
+    expect Directory.create(folder)
+    defer discard catch Directory.delete(folder, recurse: true)
+    let saved = Path.combine(folder, "a.txt")
+    let neighbor = Path.combine(folder, "b.txt")
+    let staging = Path.combine(folder, ".swag-export-test.tmp")
+    expect File.writeAllText(saved, "old")
+    expect File.writeAllText(neighbor, "neighbor")
+
+    var host: Testing.HeadlessHost
+    host.setup(960, 640)
+    defer host.shutdown()
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    window.openExplorer(folder)
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Details)
+    completeExplorer(ref host, explorer)
+    Swag.require(explorer.entries.count == 2 and explorer.entries[1].name == "b.txt")
+
+    let texture = host.app.renderer.addImage(Testing.indexedImage(8, 8))
+    Swag.require(texture.isValid())
+    explorer.entries[1].texture    = texture
+    explorer.entries[1].attempted  = true
+    explorer.cached.add(1)
+
+    let originalRevision = explorer.listingRevision
+    expect File.writeAllText(staging, "finished replacement")
+    for 5
+    {
+        Threading.Thread.sleep(100_ms)
+        host.tickTimer(explorer.watchTimer)
+        Swag.require(not explorer.load.started and explorer.watchRefreshAt == 0)
+    }
+
+    expect File.move(saved, staging)
+    for 240 where explorer.listingRevision == originalRevision
+    {
+        Threading.Thread.sleep(5_ms)
+        host.tickTimer(explorer.watchTimer)
+        completeExplorer(ref host, explorer)
+    }
+
+    Swag.require(explorer.listingRevision == originalRevision + 1 and explorer.entries.count == 2)
+    Swag.require(explorer.entries[0].size == 20)
+    Swag.require(explorer.entries[1].texture.isValid() and explorer.entries[1].texture.handle == texture.handle)
+    Swag.require(explorer.cached.count == 1 and explorer.cached[0] == 1)
+
+    var writer = expect File.open(saved, .Append, .Write, .ReadWrite | .Delete)
+    expect writer.writeAll(" first block")
+    expect writer.flush()
+    for 6
+    {
+        Threading.Thread.sleep(100_ms)
+        host.tickTimer(explorer.watchTimer)
+        Swag.require(not explorer.load.started and explorer.listingRevision == originalRevision + 1)
+    }
+
+    // A second completed save can appear while the first writer still holds its handle.
+    expect File.writeAllText(Path.combine(folder, "c.txt"), "done")
+    for 240 where explorer.listingRevision == originalRevision + 1
+    {
+        Threading.Thread.sleep(5_ms)
+        host.tickTimer(explorer.watchTimer)
+        completeExplorer(ref host, explorer)
+    }
+
+    Swag.require(explorer.entries.count == 3 and explorer.entries[0].size == 20)
+    let beforeClose = explorer.listingRevision
+    expect writer.writeAll(" second block")
+    expect writer.flush()
+    for 6
+    {
+        Threading.Thread.sleep(100_ms)
+        host.tickTimer(explorer.watchTimer)
+        Swag.require(not explorer.load.started and explorer.listingRevision == beforeClose)
+    }
+
+    writer.close()
+    for 240 where explorer.listingRevision == beforeClose
+    {
+        Threading.Thread.sleep(5_ms)
+        host.tickTimer(explorer.watchTimer)
+        completeExplorer(ref host, explorer)
+    }
+
+    Swag.require(explorer.listingRevision == beforeClose + 1 and explorer.entries[0].size == 45)
+    Swag.require(explorer.entries[1].texture.handle == texture.handle)
+    for 6
+    {
+        Threading.Thread.sleep(100_ms)
+        host.tickTimer(explorer.watchTimer)
+        completeExplorer(ref host, explorer)
+        Swag.require(explorer.listingRevision == beforeClose + 1)
+    }
+}
+
 // A click on a packaged book or comic opens its reader rather than the archive explorer.
 #test
 {

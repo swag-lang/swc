@@ -307,7 +307,7 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
 {
     var device: RecordingDevice
     var renderer = expect Renderer.create(ref device)
-    Swag.require(device.liveCount() == 7)
+    Swag.require(device.liveCount() == 8)
     let fixed = device.liveCount() + 4
 
     var three: Scene
@@ -345,13 +345,13 @@ func render(device: *RecordingDevice, renderer: *Renderer, scene: *const Scene)
     place(ref scene, triangle(NoMaterial))
     place(ref scene, triangle(NoMaterial))
     expect renderer.upload(ref scene)
-    Swag.require(device.liveCount() == 11)
+    Swag.require(device.liveCount() == 12)
 
     device.bufferQuota = 3
     var error: Swag.Error
     discard catch renderer.upload(ref scene) into error
     Swag.require(Errors.message(error.value()) == "the recording device is out of buffers")
-    Swag.require(device.liveCount() == 7)
+    Swag.require(device.liveCount() == 8)
 
     // The scene the renderer no longer holds is not drawn, even though its world places meshes.
     // The frame still creates the light grid's buffer.

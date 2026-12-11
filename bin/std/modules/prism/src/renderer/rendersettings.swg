@@ -51,5 +51,6 @@ struct RenderSettings
         exposure:   Exposure                       // Camera exposure applied to scene radiance.
         toneMapper: ToneMapper = .PbrNeutral       // Curve from exposed radiance to display range.
         samples:    u32 = 4                        // Samples per pixel of the scene color, for anti-aliasing.
+        shadows:    ShadowSettings                 // Shadows of the scene's lights.
     }
 }

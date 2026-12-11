@@ -52,6 +52,9 @@ struct Renderer
     dataTextures:     Array!{TextureHandle}      // Linear copy of each scene image a material reads as data.
     graph:            RenderGraph
     lightGrid:        LightGrid                  // Lights of the current frame, by cluster.
+    shadows:          ShadowMaps                 // Shadow views of the current frame and their atlas.
+    shadowPipeline:   PipelineHandle             // Draws shadow casters, depth only.
+    shadowBias:       Math.Vector2               // Constant and slope bias `shadowPipeline` was built with.
 
     // Draw list of the current frame, kept between frames to allocate nothing in a steady state.
     drawItems:        Array!{DrawItem}
@@ -65,6 +68,8 @@ impl Renderer
     private const FragmentShader   = #include("shaders/forward.frag")
     private const FullScreenShader = #include("shaders/fullscreen.vert")
     private const ToneMapShader    = #include("shaders/tonemap.frag")
+    private const ShadowVertex     = #include("shaders/shadow.vert")
+    private const ShadowFragment   = #include("shaders/shadow.frag")
 
     // Layout of a draw sort key, from the most significant bit: the pipeline variant, the
     // material, then the index of the draw, which keeps the cull order within a material.
@@ -107,6 +112,7 @@ impl Renderer
                                   cullMode: .None,
                                   depthTest: false}
         result.toneMapPipeline = try device.createPipeline(output)
+        try result.createShadowPipeline(ShadowSettings{})
 
         // White leaves every factor as is, and the flat normal leaves the surface normal unchanged.
         let white: [4] u8 = [255, 255, 255, 255]
@@ -128,6 +134,8 @@ impl Renderer
         }
 
         .device.destroyPipeline(.toneMapPipeline)
+        .device.destroyPipeline(.shadowPipeline)
+        .shadows.release(.device)
         .device.destroyTexture(.whiteTexture)
         .device.destroyTexture(.flatTexture)
     }
@@ -286,6 +294,16 @@ impl Renderer
         lightView.exposure   = .settings.exposure.scale
         .lightGrid.build(world, lightView)
 
+        // Shadow views by importance within the budget, each culled against the world.
+        let shadowing = .settings.shadows.enabled and world.lightCount() != 0
+        if shadowing
+        {
+            try .shadows.prepare(.device, .settings.shadows)
+            try .createShadowPipeline(.settings.shadows)
+            .shadows.plan(ref .lightGrid, .settings.shadows, world.bounds())
+            .shadows.cull(world)
+        }
+
         try .lightGrid.upload(.device)
         if world.lightCount()
         {
@@ -325,18 +343,46 @@ impl Renderer
                                         samples: Math.max(.settings.samples, 1),
                                         format: .Rgba16Float,
                                         sampled: true}
-        // One recorder per declared pass, in order.
-        var recorders: [3] IRenderPass = [ref forwardPass, ref outputPass, ref outputPass]
-        var passCount = 0_u64
+        // One recorder per declared pass, in order: the shadow views first, as the forward pass
+        // reads the atlas they draw.
+        // The passes borrow this frame's locals, so their lists live in the frame.
+        var shadowPasses: Array!{ShadowPass}
+        var recorders:    Array!{IRenderPass}
+        if shadowing
+        {
+            for index in .shadows.viewCount
+            {
+                shadowPasses.add(ShadowPass{renderer: me, world: world, view: ref .shadows.views[index]})
+            }
+        }
+
         with let graph = ref .graph
         {
             .begin()
             let sceneColor = .createTarget("scene color", sceneColorDesc)
             let display    = .importTarget("display", target)
 
+            var atlas: GraphResource
+            if not shadowPasses.isEmpty()
+            {
+                atlas = .importTexture("shadow atlas", me.shadows.atlas)
+                for ref pass in shadowPasses
+                {
+                    pass.atlas = atlas
+                    .write(.addPass("shadow"), atlas)
+                    recorders.add(pass)
+                }
+            }
+
             forwardPass.color = sceneColor
-            .write(.addPass("forward"), sceneColor)
-            passCount += 1
+            let forward = .addPass("forward")
+            .write(forward, sceneColor)
+            if atlas.isValid()
+            {
+                .read(forward, atlas)
+            }
+
+            recorders.add(ref forwardPass)
 
             if overlays.count
             {
@@ -344,8 +390,7 @@ impl Renderer
                 let drawn = .addPass("overlays")
                 .read(drawn, sceneColor)
                 .write(drawn, sceneColor)
-                recorders[passCount] = ref overlayPass
-                passCount += 1
+                recorders.add(ref overlayPass)
             }
 
             outputPass.sceneColor = sceneColor
@@ -353,16 +398,38 @@ impl Renderer
             let output = .addPass("output")
             .read(output, sceneColor)
             .write(output, display)
-            recorders[passCount] = ref outputPass
-            passCount += 1
+            recorders.add(ref outputPass)
         }
 
-        try .graph.execute(.device, recorders[0 until passCount])
+        try .graph.execute(.device, recorders.toSlice())
     }
 }
 
 private impl Renderer
 {
+    // Compiles the shadow caster pipeline with the depth bias of `settings`, unless the current
+    // one already has it.
+    mtd createShadowPipeline(settings: ShadowSettings) fail
+    {
+        let bias = Math.Vector2{settings.depthBias, settings.slopeBias}
+        if .shadowPipeline.isValid() and bias.x == .shadowBias.x and bias.y == .shadowBias.y
+        {
+            return
+        }
+
+        let attributes: [1] VertexAttribute = [{location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))}]
+        let desc = PipelineDesc{shaders: {cast(string, ShadowVertex), cast(string, ShadowFragment)},
+                                attributes: attributes,
+                                uniformBlocks: ShadowPass.UniformBlocks,
+                                cullMode: .None,
+                                depthBias: bias.x,
+                                slopeBias: bias.y}
+        let pipeline = try .device.createPipeline(desc)
+        .device.destroyPipeline(.shadowPipeline)
+        .shadowPipeline = pipeline
+        .shadowBias     = bias
+    }
+
     // Returns what the forward pass binds for `material`.
     mtd const gpuMaterial(scene: maybe *const Scene, material: Material)->GpuMaterial
     {

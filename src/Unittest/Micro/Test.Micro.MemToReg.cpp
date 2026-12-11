@@ -1276,6 +1276,60 @@ SWC_TEST_BEGIN(MemToReg_VectorWriteNarrowsToTheBytesRead)
 }
 SWC_TEST_END()
 
+// Different low-lane widths can reuse the same vector on either branch.
+SWC_TEST_BEGIN(MemToReg_MixedLowLaneReadsPreserveVectorCarrier)
+{
+    const MicroReg     sp     = CallConv::get(CallConvKind::Swag).stackPointer;
+    constexpr MicroReg frame  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg flag   = MicroReg::virtualIntReg(2);
+    constexpr MicroReg dword  = MicroReg::virtualIntReg(3);
+    constexpr MicroReg qword  = MicroReg::virtualIntReg(4);
+    constexpr MicroReg output = MicroReg::virtualIntReg(5);
+    constexpr MicroReg vector = MicroReg::virtualFloatReg(1);
+    MicroBuilder       builder(ctx);
+    const auto         narrow = builder.createLabel();
+    const auto         done   = builder.createLabel();
+
+    builder.emitLoadAddressRegMem(frame, sp, 0, MicroOpBits::B64);
+    builder.emitLoadRegMem(vector, output, 0, MicroOpBits::B128);
+    builder.emitOpBinaryRegRegReg(vector, vector, vector, MicroOp::VecAdd8, MicroOpBits::B128);
+    builder.emitLoadMemReg(frame, 0x20, vector, MicroOpBits::B128);
+    const auto write = builder.instructions().lastInstructionRef();
+    builder.emitCmpRegImm(flag, ApInt(8, 32), MicroOpBits::B32);
+    builder.emitJumpToLabel(MicroCond::NotEqual, MicroOpBits::B32, narrow);
+    builder.emitLoadRegMem(qword, frame, 0x20, MicroOpBits::B64);
+    const auto readQword = builder.instructions().lastInstructionRef();
+    builder.emitLoadMemReg(output, 0, qword, MicroOpBits::B64);
+    builder.emitJumpToLabel(MicroCond::Unconditional, MicroOpBits::B32, done);
+    builder.placeLabel(narrow);
+    builder.emitLoadRegMem(dword, frame, 0x20, MicroOpBits::B32);
+    const auto readDword = builder.instructions().lastInstructionRef();
+    builder.emitLoadMemReg(output, 0, dword, MicroOpBits::B32);
+    builder.placeLabel(done);
+    builder.emitRet();
+
+    SWC_RESULT(runMemToRegPass(builder, nullptr, frame));
+
+    const MicroInstr* writeInst = builder.instructions().ptr(write);
+    if (!writeInst || writeInst->op != MicroInstrOpcode::LoadRegReg)
+        return Result::Error;
+    const MicroReg carrier = writeInst->ops(builder.operands())[0].reg;
+    if (!carrier.isVirtualFloat())
+        return Result::Error;
+
+    const MicroInstr* qwordInst = builder.instructions().ptr(readQword);
+    const MicroInstr* dwordInst = builder.instructions().ptr(readDword);
+    if (!qwordInst || !dwordInst || qwordInst->op != MicroInstrOpcode::LoadRegReg || dwordInst->op != MicroInstrOpcode::LoadRegReg)
+        return Result::Error;
+    const auto* qwordOps = qwordInst->ops(builder.operands());
+    const auto* dwordOps = dwordInst->ops(builder.operands());
+    if (qwordOps[1].reg != carrier || dwordOps[1].reg != carrier || qwordOps[2].opBits != MicroOpBits::B64 || dwordOps[2].opBits != MicroOpBits::B32)
+        return Result::Error;
+
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // A 16-byte store of a computed vector whose slot is read only as a 32-bit word stores the low
 // word through an integer register; the vector register stays the one the computation wrote.
 SWC_TEST_BEGIN(MemToReg_VectorWriteNarrowsComputedValue)

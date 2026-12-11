@@ -1786,7 +1786,9 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                 const uint64_t lo     = offset;
                 const uint64_t hi     = offset + getNumBytes(MicroOpBits::B128);
                 uint64_t       usedHi = lo;
-                bool           usable = true;
+                bool           usable      = true;
+                bool           lowDword    = false;
+                bool           laneCarrier = true;
                 visitOverlappingSlots(lo, hi, [&](const uint64_t other, const SlotInfo& otherSlot) {
                     if (otherSlot.stackPointerAccess)
                     {
@@ -1800,6 +1802,12 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
                             continue;
                         // A read-modify-write reads the bytes it writes.
                         const MicroInstr* innerInst = storage.ptr(inner.ref);
+                        if (laneCarrier && inner.ref != acc.ref)
+                        {
+                            laneCarrier = other == lo && !inner.isWrite && (inner.bits == MicroOpBits::B32 || inner.bits == MicroOpBits::B64) &&
+                                          innerInst && innerInst->op == MicroInstrOpcode::LoadRegMem && innerInst->ops(operands)[0].reg.isAnyInt();
+                            lowDword |= laneCarrier && inner.bits == MicroOpBits::B32;
+                        }
                         const bool        reads     = !inner.isWrite ||
                                            (innerInst && (innerInst->op == MicroInstrOpcode::OpBinaryMemReg ||
                                                           innerInst->op == MicroInstrOpcode::OpBinaryMemImm ||
@@ -1820,6 +1828,10 @@ Result MicroMemToRegPass::run(MicroPassContext& context)
 
                 const uint64_t used = usedHi - lo;
                 if (!usable || used > 8 || overlapsPoisonedVariable(lo, hi) || (unknownSpaceEscaped && !insideKnownVariable(lo, hi)))
+                    continue;
+                // Mixed low dword and qword reads can keep this vector in a register.
+                // Narrowing the write to B64 first would block that promotion.
+                if (laneCarrier && lowDword && used == 8)
                     continue;
                 VectorNarrowing narrowing;
                 narrowing.ref   = acc.ref;

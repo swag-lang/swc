@@ -370,8 +370,10 @@ and open one ordinary file through the real decoder before enabling it in the ap
   category and decoder detail. EPUB also reports structured failures, including its 512 MiB
   unpacked package limit. Presentation and Draw readers distinguish legacy formats, damaged
   content and explicit limits and retain the decoder detail. The failure surface keeps a direct
-  hexadecimal choice when several readers are available. Partial content in PDF, Office, RTF
-  and notebooks still uses viewer-specific surfaces.
+  hexadecimal choice when several readers are available. The video reader carries its open-error
+  category and decoder detail from the worker into the host; a malformed Y4M test checks the
+  `InvalidContent` category and original parser reason. Partial content in PDF, Office, RTF and
+  notebooks still uses viewer-specific surfaces.
 - Next: adopt structured diagnostics in other readers and define partial and cancelled outcomes
   with locations where available. Let Open With show the claimed format, diagnostic and fallback.
 - Done when: equivalent failures across documents, media and archives give consistent reason,

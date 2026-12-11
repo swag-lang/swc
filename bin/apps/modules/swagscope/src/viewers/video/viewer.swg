@@ -195,7 +195,7 @@ struct Panel
     openFileName:         String
     pendingVideo:         Reader
     fileVersion:          File.Version     // Handed to the GUI with the opened reader.
-    openFailure:          String
+    openFailure:          Viewer.FailureDiagnostic
     openState:            u32
     openFinished:         bool
     informationReady:     bool
@@ -1217,9 +1217,9 @@ private impl Panel
         }
 
         .openFinished = true
-        if not .openFailure.isEmpty()
+        if .openFailure.kind != .None
         {
-            .services.failed(me, .openFailure)
+            .services.failed(me, ref .openFailure)
             return
         }
 
@@ -1668,7 +1668,7 @@ private func openViewerReader(view: *Panel)->bool
 {
     var video = catch Reader.open(view.openFileName) as e
     {
-        view.openFailure = Viewer.failureText(e)
+        view.openFailure = Viewer.FailureDiagnostic.fromError(e)
         Atomic.exchange(ref view.openState, OpenFailed)
         return false
     }

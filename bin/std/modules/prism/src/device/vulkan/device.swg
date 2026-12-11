@@ -19,11 +19,11 @@ struct VulkanDeviceOptions
 {
     public
     {
-        validation:      bool                // Whether to run under the Khronos validation layer, which must be installed.
-        cacheDirectory:  string = ""         // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
-        shaderDirectory: string = ""         // Precompiled shaders; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
-        shaderSources:   string = ""         // Where to write the source of every shader the device compiles, for `tools/shaders.py`; empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else nowhere.
-        compileShaders:  bool = true         // Whether a shader missing from the precompiled set compiles with shaderc, when the library is installed.
+        validation:      bool              // Whether to run under the Khronos validation layer, which must be installed.
+        cacheDirectory:  string = ""       // Directory of compiled shaders and the pipeline cache; empty for a `swag-prism` directory under the temporary directory.
+        shaderDirectory: string = ""       // Precompiled shaders; empty for the `SWAG_PRISM_SHADERS` variable, else `prism-shaders` beside the executable.
+        shaderSources:   string = ""       // Where to write the source of every shader the device compiles, for `tools/shaders.py`; empty for the `SWAG_PRISM_SHADER_SOURCES` variable, else nowhere.
+        compileShaders:  bool   = true     // Whether a shader missing from the precompiled set compiles with shaderc, when the library is installed.
     }
 }
 
@@ -46,7 +46,9 @@ struct VulkanDeviceStats
 // synchronization2, timeline semaphores, descriptor indexing and depth clip control, and fails
 // without one. The device has no thread affinity, but it is used from one thread at a time.
 //
-// Shaders arrive as GLSL 4.50 written against the Prism prelude. The device looks their SPIR-V up
+// Where the device has them, it also enables storage images of the extended formats
+// (`storageTextures`), and acceleration structures with ray queries (`rayQuery`); [[Prism.IDevice.features]]
+// reports what it found. Shaders arrive as GLSL 4.50 written against the Prism prelude. The device looks their SPIR-V up
 // in the shader cache, which holds the precompiled shaders of Prism, and compiles a missing one
 // with shaderc when the library is installed; it then gives the uniform blocks and samplers of
 // [[Prism.PipelineDesc]] their bindings by name. Clip depth runs from -1 to 1, as the projections
@@ -59,65 +61,70 @@ struct VulkanDeviceStats
 // and leave every resource they touched in its resting state.
 struct VulkanDevice
 {
-    loader:          Loader
-    instance:        VkInstance
-    vki:             InstanceTable
-    messenger:       VkDebugUtilsMessengerEXT
-    physical:        VkPhysicalDevice
-    device:          VkDevice
-    vkd:             DeviceTable
-    limits:          VkPhysicalDeviceLimits
-    memory:          VulkanMemory
-    queues:          Array!{VulkanQueue}        // Distinct queues; the first is the graphics queue.
-    kindQueue:       [3] u32                    // Queue index of each queue kind.
-    caps:            DeviceFeatures
-    name:            String
-    counters:        VulkanDeviceStats
-    options:         VulkanDeviceOptions
-    cacheDirectory:  String
-    sampleCounts:    u32                         // Sample counts both color and depth targets support, one bit each.
-    maxAnisotropy:   f32
-    timestampPeriod: f64
-    deviceAddress:   bool
+    loader:           Loader
+    instance:         VkInstance
+    vki:              InstanceTable
+    messenger:        VkDebugUtilsMessengerEXT
+    physical:         VkPhysicalDevice
+    device:           VkDevice
+    vkd:              DeviceTable
+    limits:           VkPhysicalDeviceLimits
+    memory:           VulkanMemory
+    queues:           Array!{VulkanQueue}     // Distinct queues; the first is the graphics queue.
+    kindQueue:        [3] u32     // Queue index of each queue kind.
+    caps:             DeviceFeatures
+    name:             String
+    counters:         VulkanDeviceStats
+    options:          VulkanDeviceOptions
+    cacheDirectory:   String
+    sampleCounts:     u32     // Sample counts both color and depth targets support, one bit each.
+    maxAnisotropy:    f32
+    timestampPeriod:  f64
+    deviceAddress:    bool
+    storageImages:    bool       // Storage images in the tables: `storageTextures`.
+    rayQuery:         bool       // Acceleration structures and ray queries: `rayQuery`.
+    scratchAlignment: u64        // Alignment of the scratch memory of acceleration structure builds.
+    prelude:          String     // Version line and prelude inserted in every stage, for the features of the device.
 
-    buffers:         Array!{VulkanBuffer}
-    textures:        Array!{VulkanTexture}
-    targets:         Array!{VulkanTarget}
-    pipelines:       Array!{VulkanPipeline}
-    samplers:        Array!{VkSampler}
-    queryPools:      Array!{VulkanQueryPool}
+    buffers:    Array!{VulkanBuffer}
+    textures:   Array!{VulkanTexture}
+    targets:    Array!{VulkanTarget}
+    pipelines:  Array!{VulkanPipeline}
+    samplers:   Array!{VkSampler}
+    queryPools: Array!{VulkanQueryPool}
+    structures: Array!{VulkanStructure}
 
-    compiler:        Shader.Compiler
-    hasCompiler:     bool                        // Whether shaderc loaded.
-    shaderCache:     Shader.Cache
-    shaderSources:   String                      // Directory receiving compiled sources, or empty.
-    pipelineCache:   VkPipelineCache
+    compiler:      Shader.Compiler
+    hasCompiler:   bool     // Whether shaderc loaded.
+    shaderCache:   Shader.Cache
+    shaderSources: String     // Directory receiving compiled sources, or empty.
+    pipelineCache: VkPipelineCache
 
     // The bindless tables: one descriptor set bound by every command buffer.
-    bindless:        PipelineLayout              // Layout of set zero and the push constants, from the prelude.
-    bindlessPool:    VkDescriptorPool
-    bindlessSet:     VkDescriptorSet
-    tableSize:       u32
-    tableNext:       [3] u32                     // First never used index of each table.
-    tableFree:       [3] Array!{u32}             // Released indices of each table.
-    tableKinds:      Array!{u8}                  // Texture entries naming a cube, by index.
-    pushStages:      VkShaderStageFlags          // Stages of the push constant range of every layout.
+    bindless:     PipelineLayout     // Layout of set zero and the push constants, from the prelude.
+    bindlessPool: VkDescriptorPool
+    bindlessSet:  VkDescriptorSet
+    tableSize:    u32
+    tableNext:    [DescriptorTableCount] u32             // First never used index of each table.
+    tableFree:    [DescriptorTableCount] Array!{u32}     // Released indices of each table.
+    tableKinds:   Array!{u8}                             // Texture entries naming a cube, by index.
+    pushStages:   VkShaderStageFlags                     // Stages of the push constant range of every layout.
 
     // Resources behind the null entries and the default bindings of legacy draws.
-    null2D:          VulkanImage
-    nullCube:        VulkanImage
-    nullBuffer:      VkBuffer
-    nullAllocation:  VulkanAllocation
-    nullRange:       u64                         // Bytes of the null buffer a uniform block reads.
-    repeatSampler:   VkSampler                   // Default sampling of a 2D texture.
-    clampSampler:    VkSampler                   // Default sampling of a cube or a target.
+    null2D:         VulkanImage
+    nullCube:       VulkanImage
+    nullBuffer:     VkBuffer
+    nullAllocation: VulkanAllocation
+    nullRange:      u64           // Bytes of the null buffer a uniform block reads.
+    repeatSampler:  VkSampler     // Default sampling of a 2D texture.
+    clampSampler:   VkSampler     // Default sampling of a cube or a target.
 
     // Work recorded outside lists, such as initial uploads, submitted before the next submission.
     uploads:         VkCommandBuffer
     chunks:          Array!{VulkanChunk}
     descriptorPools: Array!{VulkanDescriptorPool}
     garbage:         Array!{VulkanGarbage}
-    readback:        VulkanChunk                 // Host buffer of readTarget and readTexture.
+    readback:        VulkanChunk     // Host buffer of readTarget and readTexture.
 }
 
 impl VulkanDevice
@@ -134,12 +141,13 @@ impl VulkanDevice
         let result = cast(*VulkanDevice, Memory.alloc(#sizeof(VulkanDevice), alignment: #alignof(VulkanDevice)))
         Memory.clear(result, #sizeof(VulkanDevice))
         defer #fail VulkanDevice.close(result)
-        result.options = options
+        result.options        = options
         result.cacheDirectory = options.cacheDirectory.count ? String.from(options.cacheDirectory) : Path.combine(Env.getSpecialDirectory(.Temp), "swag-prism")
         if options.compileShaders
         {
             catch result.loadCompiler()
         }
+
         try result.createInstance()
         try result.pickPhysicalDevice()
         try result.createDevice()
@@ -218,7 +226,7 @@ internal impl VulkanDevice
         if .options.validation
         {
             let layers = try enumerate!{VkLayerProperties}(func|globalTable|(count: *u32, items: maybe [*] VkLayerProperties)->VkResult => globalTable.vkEnumerateInstanceLayerProperties(count, items))
-            var found = false
+            var found  = false
             for layer in layers where toString(layer.layerName) == ValidationLayerName
             {
                 found = true
@@ -245,16 +253,16 @@ internal impl VulkanDevice
             .apiVersion       = VK_API_VERSION_1_3
         }
 
-        let layerNames: [1] maybe [*] const u8     = [ValidationLayerName.buffer]
+        let layerNames:     [1] maybe [*] const u8 = [ValidationLayerName.buffer]
         let extensionNames: [1] maybe [*] const u8 = [VK_EXT_DEBUG_UTILS_EXTENSION_NAME.buffer]
-        with var info: VkInstanceCreateInfo
+        with var info:      VkInstanceCreateInfo
         {
             .pApplicationInfo = ref application
         }
 
         if .options.validation
         {
-            info.pNext                   = ref messengerInfo
+            info.pNext = ref messengerInfo
             info.enabledLayerCount       = 1
             info.ppEnabledLayerNames     = layerNames.buffer
             info.enabledExtensionCount   = 1
@@ -272,9 +280,9 @@ internal impl VulkanDevice
     // Picks the first Vulkan 1.3 device with the features Prism needs, a discrete GPU first.
     mtd pickPhysicalDevice() fail
     {
-        let vki      = ref .vki
-        let instance = .instance
-        let devices  = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
+        let vki          = ref .vki
+        let instance     = .instance
+        let devices      = try enumerate!{VkPhysicalDevice}(func|enumerateDevices = vki.vkEnumeratePhysicalDevices, instance|(count: *u32, items: maybe [*] VkPhysicalDevice)->VkResult => enumerateDevices(instance, count, items))
         var best: VkPhysicalDevice
         var bestDiscrete = false
         for physical in devices where .isSuitable(physical)
@@ -312,14 +320,21 @@ internal impl VulkanDevice
         var features12 = VkPhysicalDeviceVulkan12Features{pNext: ref features13}
         var features   = VkPhysicalDeviceFeatures2{pNext: ref features12}
         .vki.vkGetPhysicalDeviceFeatures2(physical, ref features)
-        if not features13.dynamicRendering or not features13.synchronization2 or not features12.timelineSemaphore or not clipControl.depthClipControl
+        if not features13.dynamicRendering or
+           not features13.synchronization2 or
+           not features12.timelineSemaphore or
+           not clipControl.depthClipControl
         {
             return false
         }
 
-        if not features12.runtimeDescriptorArray or not features12.descriptorBindingPartiallyBound or not features12.descriptorBindingVariableDescriptorCount or
-           not features12.descriptorBindingSampledImageUpdateAfterBind or not features12.descriptorBindingStorageBufferUpdateAfterBind or
-           not features12.descriptorBindingUpdateUnusedWhilePending or not features12.shaderSampledImageArrayNonUniformIndexing or
+        if not features12.runtimeDescriptorArray or
+           not features12.descriptorBindingPartiallyBound or
+           not features12.descriptorBindingVariableDescriptorCount or
+           not features12.descriptorBindingSampledImageUpdateAfterBind or
+           not features12.descriptorBindingStorageBufferUpdateAfterBind or
+           not features12.descriptorBindingUpdateUnusedWhilePending or
+           not features12.shaderSampledImageArrayNonUniformIndexing or
            not features12.hostQueryReset
         {
             return false
@@ -330,7 +345,7 @@ internal impl VulkanDevice
         var families: Array!{VkQueueFamilyProperties}
         families.resize(familyCount)
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(physical, ref familyCount, families.buffer)
-        let wanted = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
+        let wanted   = VkQueueFlagBits.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT
         var graphics = false
         for family in families where (family.queueFlags & wanted) == wanted
         {
@@ -345,9 +360,9 @@ internal impl VulkanDevice
     {
         var properties: VkPhysicalDeviceProperties
         .vki.vkGetPhysicalDeviceProperties(.physical, ref properties)
-        .limits          = properties.limits
+        .limits = properties.limits
         .timestampPeriod = cast(f64, properties.limits.timestampPeriod)
-        .name            = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
+        .name   = Format.toString("Vulkan %.% (%)", apiVersionMajor(properties.apiVersion), apiVersionMinor(properties.apiVersion), toString(properties.deviceName))
 
         var familyCount: u32
         .vki.vkGetPhysicalDeviceQueueFamilyProperties(.physical, ref familyCount, null)
@@ -365,17 +380,21 @@ internal impl VulkanDevice
             {
                 graphics = cast(u32, index)
             }
-            else if compute == Swag.U32.Max and (flags & .VK_QUEUE_COMPUTE_BIT) and not (flags & .VK_QUEUE_GRAPHICS_BIT)
+            else if compute == Swag.U32.Max and
+                    (flags & .VK_QUEUE_COMPUTE_BIT) and
+                    not (flags & .VK_QUEUE_GRAPHICS_BIT)
             {
                 compute = cast(u32, index)
             }
-            else if transfer == Swag.U32.Max and (flags & .VK_QUEUE_TRANSFER_BIT) and not (flags & (.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT))
+            else if transfer == Swag.U32.Max and
+                    (flags & .VK_QUEUE_TRANSFER_BIT) and
+                    not (flags & (.VK_QUEUE_GRAPHICS_BIT | .VK_QUEUE_COMPUTE_BIT))
             {
                 transfer = cast(u32, index)
             }
         }
 
-        var priority = 1.0_f32
+        var priority   = 1.0_f32
         var queueInfos: [3] VkDeviceQueueCreateInfo
         var queueCount = 0_u32
         for family in [graphics, compute, transfer] where family != Swag.U32.Max
@@ -386,22 +405,45 @@ internal impl VulkanDevice
 
         var supported: VkPhysicalDeviceFeatures
         .vki.vkGetPhysicalDeviceFeatures(.physical, ref supported)
-        var probe12 = VkPhysicalDeviceVulkan12Features{}
-        var probe   = VkPhysicalDeviceFeatures2{pNext: ref probe12}
+
+        // The structures of an extension join the chain only when the device has the extension.
+        let extensions    = try .deviceExtensions()
+        let rayExtensions = hasExtension(extensions, VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME) and
+                            hasExtension(extensions, VK_KHR_RAY_QUERY_EXTENSION_NAME) and
+                            hasExtension(extensions, VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)
+        var probeQuery = VkPhysicalDeviceRayQueryFeaturesKHR{}
+        var probeAccel = VkPhysicalDeviceAccelerationStructureFeaturesKHR{pNext: ref probeQuery}
+        var probe12    = VkPhysicalDeviceVulkan12Features{pNext: rayExtensions ? ref probeAccel : null}
+        var probe      = VkPhysicalDeviceFeatures2{pNext: ref probe12}
         .vki.vkGetPhysicalDeviceFeatures2(.physical, ref probe)
         .deviceAddress = probe12.bufferDeviceAddress != 0
+        .storageImages = supported.shaderStorageImageExtendedFormats != 0 and
+                         probe12.descriptorBindingStorageImageUpdateAfterBind != 0 and
+                         probe12.shaderStorageImageArrayNonUniformIndexing != 0
+        .rayQuery = rayExtensions and
+                    .deviceAddress and
+                    probeAccel.accelerationStructure != 0 and
+                    probeAccel.descriptorBindingAccelerationStructureUpdateAfterBind != 0 and
+                    probeQuery.rayQuery != 0
+        if .rayQuery
+        {
+            var accelProperties = VkPhysicalDeviceAccelerationStructurePropertiesKHR{}
+            var properties2     = VkPhysicalDeviceProperties2{pNext: ref accelProperties}
+            .vki.vkGetPhysicalDeviceProperties2(.physical, ref properties2)
+            .scratchAlignment = Math.max(cast(u64, accelProperties.minAccelerationStructureScratchOffsetAlignment), 1)
+        }
 
         var clipControl = VkPhysicalDeviceDepthClipControlFeaturesEXT{depthClipControl: VK_TRUE}
         with var features13: VkPhysicalDeviceVulkan13Features
         {
-            .pNext            = ref clipControl
+            .pNext = ref clipControl
             .dynamicRendering = VK_TRUE
             .synchronization2 = VK_TRUE
         }
 
         with var features12: VkPhysicalDeviceVulkan12Features
         {
-            .pNext                                         = ref features13
+            .pNext = ref features13
             .timelineSemaphore                             = VK_TRUE
             .hostQueryReset                                = VK_TRUE
             .descriptorIndexing                            = probe12.descriptorIndexing
@@ -416,21 +458,44 @@ internal impl VulkanDevice
             .bufferDeviceAddress                           = probe12.bufferDeviceAddress
         }
 
+        if .storageImages
+        {
+            features12.descriptorBindingStorageImageUpdateAfterBind = VK_TRUE
+            features12.shaderStorageImageArrayNonUniformIndexing    = VK_TRUE
+        }
+
+        var rayQueryFeatures = VkPhysicalDeviceRayQueryFeaturesKHR{rayQuery: VK_TRUE}
+        with var accelFeatures: VkPhysicalDeviceAccelerationStructureFeaturesKHR
+        {
+            .pNext = ref rayQueryFeatures
+            .accelerationStructure = VK_TRUE
+            .descriptorBindingAccelerationStructureUpdateAfterBind = VK_TRUE
+        }
+
+        if .rayQuery
+        {
+            clipControl.pNext = ref accelFeatures
+        }
+
         var features = VkPhysicalDeviceFeatures2{pNext: ref features12}
-        features.features.samplerAnisotropy         = supported.samplerAnisotropy
-        features.features.multiDrawIndirect         = supported.multiDrawIndirect
-        features.features.fragmentStoresAndAtomics  = supported.fragmentStoresAndAtomics
-        features.features.vertexPipelineStoresAndAtomics = supported.vertexPipelineStoresAndAtomics
+        features.features.samplerAnisotropy                 = supported.samplerAnisotropy
+        features.features.multiDrawIndirect                 = supported.multiDrawIndirect
+        features.features.fragmentStoresAndAtomics          = supported.fragmentStoresAndAtomics
+        features.features.vertexPipelineStoresAndAtomics    = supported.vertexPipelineStoresAndAtomics
+        features.features.shaderStorageImageExtendedFormats = .storageImages ? VK_TRUE : VK_FALSE
         .maxAnisotropy = supported.samplerAnisotropy ? properties.limits.maxSamplerAnisotropy : 1
 
-        let extensions: [1] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer]
+        var enabled: [4] maybe [*] const u8 = [VK_EXT_DEPTH_CLIP_CONTROL_EXTENSION_NAME.buffer,
+                                               VK_KHR_ACCELERATION_STRUCTURE_EXTENSION_NAME.buffer,
+                                               VK_KHR_RAY_QUERY_EXTENSION_NAME.buffer,
+                                               VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME.buffer]
         with var info: VkDeviceCreateInfo
         {
-            .pNext                   = ref features
+            .pNext = ref features
             .queueCreateInfoCount    = queueCount
             .pQueueCreateInfos       = queueInfos.buffer
-            .enabledExtensionCount   = 1
-            .ppEnabledExtensionNames = extensions.buffer
+            .enabledExtensionCount   = me.rayQuery ? 4 : 1
+            .ppEnabledExtensionNames = enabled.buffer
         }
 
         try check(.vki.vkCreateDevice(.physical, ref info, null, ref .device), "vkCreateDevice")
@@ -444,13 +509,13 @@ internal impl VulkanDevice
         for index in queueCount
         {
             .queues.add(VulkanQueue{family: queueInfos[index].queueFamilyIndex})
-            let queue = .queues.backPtr()
+            let queue     = .queues.backPtr()
             let validBits = families[queue.family].timestampValidBits
             queue.graphics      = index == 0
             queue.timestampMask = validBits >= 64 ? Swag.U64.Max : (1_u64 << validBits) - 1
             .vkd.vkGetDeviceQueue(.device, queue.family, 0, ref queue.queue)
 
-            var timelineInfo = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
+            var timelineInfo  = VkSemaphoreTypeCreateInfo{semaphoreType: .VK_SEMAPHORE_TYPE_TIMELINE}
             var semaphoreInfo = VkSemaphoreCreateInfo{pNext: ref timelineInfo}
             try check(.vkd.vkCreateSemaphore(.device, ref semaphoreInfo, null, ref queue.timeline), "vkCreateSemaphore")
             var poolInfo = VkCommandPoolCreateInfo{flags: .VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT, queueFamilyIndex: queue.family}
@@ -549,19 +614,35 @@ internal impl VulkanDevice
     {
         with ref .caps
         {
-            .name                 = me.name
-            .compute              = true
-            .storageBuffers       = true
-            .indirect             = true
-            .timestamps           = me.queues[0].timestampMask != 0
-            .deviceAddress        = me.deviceAddress
-            .asyncCompute         = me.kindQueue[1] != 0
-            .transferQueue        = me.kindQueue[2] != 0
-            .maxPushConstantBytes = MaxPushConstantBytes
-            .maxBindlessTextures  = me.tableSize
-            .maxBindlessSamplers  = me.tableSize
-            .maxBindlessBuffers   = me.tableSize
+            .name                              = me.name
+            .compute                           = true
+            .storageBuffers                    = true
+            .indirect                          = true
+            .timestamps                        = me.queues[0].timestampMask != 0
+            .deviceAddress                     = me.deviceAddress
+            .asyncCompute                      = me.kindQueue[1] != 0
+            .transferQueue                     = me.kindQueue[2] != 0
+            .maxPushConstantBytes              = MaxPushConstantBytes
+            .maxBindlessTextures               = me.tableSize
+            .maxBindlessSamplers               = me.tableSize
+            .maxBindlessBuffers                = me.tableSize
+            .volumeTextures                    = true
+            .arrayTextures                     = true
+            .sampledDepth                      = true
+            .maxColorImages                    = Math.min(MaxColorImages, me.limits.maxColorAttachments)
+            .storageTextures                   = me.storageImages
+            .rayQuery                          = me.rayQuery
+            .maxBindlessStorageTextures        = me.storageImages ? me.tableSize : 0
+            .maxBindlessAccelerationStructures = me.rayQuery ? me.tableSize : 0
         }
+    }
+
+    // Returns the extensions the physical device offers.
+    mtd deviceExtensions()->Array!{VkExtensionProperties} fail
+    {
+        let vki      = ref .vki
+        let physical = .physical
+        return try enumerate!{VkExtensionProperties}(func|enumerateExtensions = vki.vkEnumerateDeviceExtensionProperties, physical|(count: *u32, items: maybe [*] VkExtensionProperties)->VkResult => enumerateExtensions(physical, null, count, items))
     }
 
     // Destroys every resource the device still owns, after the device went idle.
@@ -596,6 +677,11 @@ internal impl VulkanDevice
         for index in .queryPools.count
         {
             device.destroyQueryPool({cast(u32, index + 1)})
+        }
+
+        for index in .structures.count
+        {
+            device.destroyAccelerationStructure({cast(u32, index + 1)})
         }
 
         .collect(true)
@@ -634,4 +720,15 @@ internal impl VulkanDevice
 
         .memory.release()
     }
+}
+
+// Reports whether `extensions` holds the extension `name`.
+func hasExtension(extensions: Array!{VkExtensionProperties}, name: string)->bool
+{
+    for extension in extensions where toString(extension.extensionName) == name
+    {
+        return true
+    }
+
+    return false
 }

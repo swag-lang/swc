@@ -304,8 +304,11 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.067 — Read PSB and ZIP-compressed Photoshop data
 
-- Evidence: the PSD reader exposes version-1 RGB or grayscale composites and raster layers
-  using raw or PackBits channels. ImageMagick reads PSB and ZIP-compressed layer data.
+- Evidence: the PSD reader exposes version-1 RGB or grayscale composites in 8-, 16- and
+  32-bit samples with raw or PackBits channels. The published 32-bit road photograph
+  `psd_rgb_32.psd` matches psd-tools sample for sample. The 8- and 16-bit layer reader
+  also accepts ZIP channels, while PSB and ZIP composites remain unsupported.
+  [Published 32-bit Photoshop file](https://raw.githubusercontent.com/OpenImageIO/oiio-images/d13e98f92b4e75ae7cd949cc5aa1df219560fb93/psd/psd_rgb_32.psd)
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
 - Next: add PSB field sizes and ZIP/ZIP-prediction channel reconstruction, keeping the
   composite and layer payloads separately addressable.
@@ -315,9 +318,10 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.068 — Preserve Photoshop layer masks and color-model information
 
-- Evidence: the layer selector exposes independent rasters. PSD layer masks, Photoshop color
-  modes beyond RGB/gray, layer blend state and effects are outside the current decoder
-  contract. ImageMagick reads opacity masks and CMYK layers.
+- Evidence: the layer selector exposes independent 8- and 16-bit rasters. Floating-point
+  layers, PSD layer masks, Photoshop color modes beyond RGB/gray, layer blend state and
+  effects are outside the current decoder contract. ImageMagick reads opacity masks and
+  CMYK layers.
   [ImageMagick PSD reader](https://github.com/ImageMagick/ImageMagick/blob/main/coders/psd.c)
 - Next: expose layer visibility, masks and blend information as descriptors, then decode a
   masked RGB layer and an ICC-tagged CMYK composite.

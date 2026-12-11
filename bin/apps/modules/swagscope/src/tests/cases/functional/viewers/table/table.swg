@@ -591,3 +591,62 @@ using Core, Pixel, Gui, Viewers
 
     Swag.require(view.list.focusIndex == 2 and host.autoHandled)
 }
+
+// The first decoded record survives both interpretations, including quoting and ragged rows.
+#test
+{
+    var document = expect Table.parseDocument("\"first,row\",9\r\nother,20,extra", ',')
+    Swag.require(document.firstRecordIsHeader and document.rows.count == 1 and document.columns.count == 3)
+    Swag.require(document.columns[0] == "first,row" and document.generatedColumns.count == 1)
+
+    Swag.require(document.setFirstRecordAsHeader(false))
+    Swag.require(document.rows.count == 2 and document.generatedColumns.count == 3)
+    Swag.require(document.cell(document.rows[0], 0) == "first,row" and document.cell(document.rows[0], 2) == "")
+    Swag.require(document.cell(document.rows[1], 2) == "extra")
+    Swag.require(not document.setFirstRecordAsHeader(false))
+
+    Swag.require(document.setFirstRecordAsHeader(true))
+    Swag.require(document.rows.count == 1 and document.columns[0] == "first,row" and document.columns[1] == "9")
+    Swag.require(document.generatedColumns.count == 1 and document.generatedColumns[0] == 2)
+}
+
+// The lens switches the projection, refreshes inference and keeps focus on the same sorted record.
+#test
+{
+    Table.registerTexts(ref g_App)
+    var document = expect Table.parseDocument("10,unknown\n20,4\n5,2", ',')
+    var host: Testing.HeadlessHost
+    host.setup(760, 480)
+    let view = Table.Panel.createDocument(ref host.root, #move document)
+    view.sortBy(0)
+    view.sortBy(0)
+    view.list.setFocusedIndex(0)
+    view.profileColumns()
+    Swag.require(view.list.focusIndex == 0 and view.kinds[1] == .Integer and view.profiles.count == 2)
+
+    var results: Lens.Results
+    var entries = Viewer.LensEntries.create(ref results, "Table", host.theme)
+    view.describeLens(ref entries)
+    var invoked = false
+    for ref entry in results.sections[0]!.entries where entry.title == Table.texts().ui_FirstRecordAsData
+    {
+        Swag.require(not entry.disabled)
+        entry.run!()
+        invoked = true
+    }
+
+    Swag.require(invoked and not view.document.firstRecordIsHeader and view.document.rows.count == 3)
+    Swag.require(view.document.columns[0] == "Column 1" and view.kinds[1] == .Text and view.profiles.isEmpty())
+    Swag.require(view.descending and view.columnText(0) == "20\n10\n5")
+    Swag.require(view.selectionText() == "20\t4\n")
+
+    var matches: Array!{Viewer.SearchMatch}
+    view.collectMatches("unknown", {}, ref matches)
+    Swag.require(matches.count == 1)
+    view.setFirstRecordAsHeader(true)
+    Swag.require(view.document.firstRecordIsHeader and view.document.rows.count == 2 and view.kinds[1] == .Integer)
+    Swag.require(view.descending and view.columnText(0) == "20\n5" and view.selectionText() == "20\t4\n")
+    matches.clear()
+    view.collectMatches("unknown", {}, ref matches)
+    Swag.require(matches.isEmpty())
+}

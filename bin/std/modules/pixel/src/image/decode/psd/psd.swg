@@ -1,7 +1,7 @@
 //! Format: Adobe Photoshop document decoder.
-//! Supported: PSD version 1 composite images and raster layers in RGB or grayscale, at 8 or 16 bits,
-//!            with raw or PackBits channel data and an optional alpha channel.
-//! Not supported: PSB, indexed/CMYK/Lab color, layer effects, spot channels, or ZIP composites.
+//! Supported: PSD version 1 composites in RGB or grayscale at 8, 16, or 32 bits, with raw
+//!            or PackBits channel data and optional alpha. Raster layers support 8 and 16 bits.
+//! Not supported: PSB, indexed/CMYK/Lab color, floating-point layers, layer effects, spot channels, or ZIP composites.
 //! Role: This file imports the flattened composite that image viewers conventionally display.
 //
 #global namespace Psd
@@ -207,21 +207,51 @@ private func storeByteRow!{CHANNELS: u64}(destination: [*] u8, first, second, th
     }
 }
 
+// A 32-bit PSD channel stores IEEE float words in big-endian order.
+private func storeFloatRow!{CHANNELS: u64}(destination: [*] u8, first, second, third, fourth: [*] const u8, width: u64)
+{
+    let target = cast([*] u32, destination)
+    for x in width
+    {
+        let source = x * 4
+        let pixel  = target + x * CHANNELS
+        pixel[0] = readU32(first + source)
+        #static if CHANNELS >= 2
+        {
+            pixel[1] = readU32(second + source)
+        }
+
+        #static if CHANNELS >= 3
+        {
+            pixel[2] = readU32(third + source)
+        }
+
+        #static if CHANNELS == 4
+        {
+            pixel[3] = readU32(fourth + source)
+        }
+    }
+}
+
 private func storePlanarRow(image: *Image, y: s32, first, second, third, fourth: [*] const u8)
 {
     let target = image.pixels.storage() + cast(u64, (image.height - y - 1)) * cast(u64, image.rowStride)
     let width  = cast(u64, image.width)
     switch image.pixelFormat
     {
-    case .Gray8:       Memory.copy(target, first, width)
-    case .Gray16:      copyBigEndianWords(target, first, width)
-    case .GrayAlpha8:  storeByteRow!{2}(target, first, second, third, fourth, width)
-    case .GrayAlpha16: storeWordRow!{2}(target, first, second, third, fourth, width)
-    case .RGB8:        storeByteRow!{3}(target, first, second, third, fourth, width)
-    case .RGB16:       storeWordRow!{3}(target, first, second, third, fourth, width)
-    case .RGBA8:       storeByteRow!{4}(target, first, second, third, fourth, width)
-    case .RGBA16:      storeWordRow!{4}(target, first, second, third, fourth, width)
-    default:           unreachable
+    case .Gray8:        Memory.copy(target, first, width)
+    case .Gray16:       copyBigEndianWords(target, first, width)
+    case .GrayF32:      storeFloatRow!{1}(target, first, second, third, fourth, width)
+    case .GrayAlpha8:   storeByteRow!{2}(target, first, second, third, fourth, width)
+    case .GrayAlpha16:  storeWordRow!{2}(target, first, second, third, fourth, width)
+    case .GrayAlphaF32: storeFloatRow!{2}(target, first, second, third, fourth, width)
+    case .RGB8:         storeByteRow!{3}(target, first, second, third, fourth, width)
+    case .RGB16:        storeWordRow!{3}(target, first, second, third, fourth, width)
+    case .RGBF32:       storeFloatRow!{3}(target, first, second, third, fourth, width)
+    case .RGBA8:        storeByteRow!{4}(target, first, second, third, fourth, width)
+    case .RGBA16:       storeWordRow!{4}(target, first, second, third, fourth, width)
+    case .RGBAF32:      storeFloatRow!{4}(target, first, second, third, fourth, width)
+    default:            unreachable
     }
 }
 
@@ -335,9 +365,9 @@ internal impl IImageDecoder for Decoder
             fail UnsupportedFormatError{"PSD dimensions exceed the image limits"}
         }
 
-        if depth != 8 and depth != 16
+        if depth != 8 and depth != 16 and depth != 32
         {
-            fail UnsupportedFormatError{"PSD composite depth must be 8 or 16 bits"}
+            fail UnsupportedFormatError{"PSD composite depth must be 8, 16, or 32 bits"}
         }
 
         var format: PixelFormat
@@ -353,9 +383,13 @@ internal impl IImageDecoder for Decoder
             {
                 format = channels >= 2 ? .GrayAlpha8 : .Gray8
             }
-            else
+            else if depth == 16
             {
                 format = channels >= 2 ? .GrayAlpha16 : .Gray16
+            }
+            else
+            {
+                format = channels >= 2 ? .GrayAlphaF32 : .GrayF32
             }
 
         case 3:
@@ -368,9 +402,13 @@ internal impl IImageDecoder for Decoder
             {
                 format = channels >= 4 ? .RGBA8 : .RGB8
             }
-            else
+            else if depth == 16
             {
                 format = channels >= 4 ? .RGBA16 : .RGB16
+            }
+            else
+            {
+                format = channels >= 4 ? .RGBAF32 : .RGBF32
             }
 
         default:
@@ -759,6 +797,12 @@ impl IImageSetDecoder for Decoder
         .colorMode = readU16(buffer.buffer + 24)
         var result: #returntype
         result.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat, name: String.from("Composite")})
+        if .depth == 32
+        {
+            // Floating-point layer records and predictors are separate from the flattened image.
+            return result
+        }
+
         var offset = HeaderSize
         try skipSection(buffer, ref offset)
         try skipSection(buffer, ref offset)

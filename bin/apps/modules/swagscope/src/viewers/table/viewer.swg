@@ -123,15 +123,17 @@ private struct Cell
 // Owns the decoded bytes and indexes for all rows, with a separate set of editable headings.
 struct Document
 {
-    columns:          Array!{String}
-    rows:             Array!{Row}
-    delimiter:        u8
-    generatedColumns: Array!{u32}
+    columns:             Array!{String}
+    rows:                Array!{Row}
+    delimiter:           u8
+    generatedColumns:    Array!{u32}
+    firstRecordIsHeader: bool
 
     private
     {
-        cells: Array!{Cell}
-        bytes: Array!{u8}
+        firstRecord: Row
+        cells:       Array!{Cell}
+        bytes:       Array!{u8}
     }
 }
 
@@ -158,10 +160,7 @@ impl Document
             return true
         }
 
-        let header = .rows[0]
-        .rows.removeAtOrdered(0)
-
-        var count = header.count
+        var count = 0_u64
         for row in .rows
         {
             count = Math.max(count, row.count)
@@ -172,16 +171,43 @@ impl Document
             return false
         }
 
+        .firstRecord = .rows[0]
         .columns.resize(count)
-        for column in header.count
+        discard .setFirstRecordAsHeader(true)
+        return true
+    }
+
+    // Reuses the decoded first row as headings or as data without reparsing the source.
+    mtd setFirstRecordAsHeader(enabled: bool)->bool
+    {
+        if .columns.isEmpty() or enabled == .firstRecordIsHeader
         {
-            .columns[column] = .cell(header, column)
+            return false
         }
 
-        for column, index in .columns where column.isEmpty()
+        .firstRecordIsHeader = enabled
+        if enabled
         {
-            .columns[index] = Format.toString(texts().ui_Column, index + 1)
-            .generatedColumns.add(cast(u32, index))
+            .rows.removeAtOrdered(0)
+        }
+        else
+        {
+            .rows.insertAt(0, .firstRecord)
+        }
+
+        .generatedColumns.clear()
+        for index in .columns.count
+        {
+            let heading = enabled ? .cell(.firstRecord, index) : ""
+            if heading.count
+            {
+                .columns[index] = heading
+            }
+            else
+            {
+                .columns[index] = Format.toString(texts().ui_Column, index + 1)
+                .generatedColumns.add(cast(u32, index))
+            }
         }
 
         return true
@@ -937,6 +963,38 @@ private impl Panel
         .refreshDetails()
     }
 
+    // Rebuilds the projection and keeps the same focused source record when it is still data.
+    internal mtd setFirstRecordAsHeader(enabled: bool)
+    {
+        let focused = .list.focusIndex
+        let record  = focused < .document.rows.count ? .documentRow(focused) + cast(u64, .document.firstRecordIsHeader) : Swag.U64.Max
+        if not .document.setFirstRecordAsHeader(enabled)
+        {
+            return
+        }
+
+        .clearSearch()
+        .list.clear()
+        .list.header.clearColumns()
+        .numeric.clear()
+        .kinds.clear()
+        .profiles.clear()
+        .publishDocument()
+        if .sortColumn < .document.columns.count
+        {
+            .applySort(.sortColumn, .descending)
+        }
+
+        let first = cast(u64, enabled)
+        if record >= first and record - first < .document.rows.count
+        {
+            .revealLine(.lineOfRow(record - first))
+        }
+
+        .services.informationChanged(me)
+        .services.searchChanged(me)
+    }
+
     // Keeps the table as wide as its columns, its hairlines ending with its last column, and the
     // words of its first column on the page margin. The row ground extends by its own inset.
     mtd fitWidth()
@@ -1114,7 +1172,12 @@ private impl Panel
             return
         }
 
-        .descending = .sortColumn == column and not .descending
+        .applySort(column, .sortColumn == column and not .descending)
+    }
+
+    mtd applySort(column: u32, descending: bool)
+    {
+        .descending = descending
         .sortColumn = column
 
         // The keyboard stays on the row it was on, wherever the order moves it.
@@ -1124,7 +1187,6 @@ private impl Panel
         let isDateColumn = column < .kinds.count and .kinds[column] == .Date
         var keys:  Array!{SortKey}
         var empty: Array!{u32}
-        let descending   = .descending
         for row, index in .document.rows
         {
             let text = .document.cell(row, column)
@@ -1404,6 +1466,10 @@ impl Panel
         if entries.results.prefix != .Line
         {
             let empty = not .document.rows.count
+            let heading = not .document.firstRecordIsHeader
+            let command = heading ? texts().ui_FirstRecordAsHeader : texts().ui_FirstRecordAsData
+            entries.add(command, .Settings, func|view = me, heading|() { view.setFirstRecordAsHeader(heading) },
+                        disabled: .document.columns.isEmpty(), bindId: "scope.table.firstRecord")
             entries.add(texts().ui_ColumnFrequencies, .Information, func|view = me|() { view.showFrequencySheet() }, disabled: empty, bindId: "scope.table.columnFrequencies")
             entries.add(texts().ui_CopyRows, .Copy, func|view = me|() { Clipboard.setString(view.selectionText()) }, disabled: empty, defaultKey: {modifiers: .Control, key: .C}, bindId: "scope.table.copyRows")
             entries.add(texts().ui_CopyRowsNames, .Copy, func|view = me|() { Clipboard.setString(view.selectionText(withNames: true)) }, disabled: empty, bindId: "scope.table.copyRowsNames")

@@ -1,0 +1,248 @@
+//! Format: BasisLZ supercompression of KTX2 textures.
+//! Supported: ETC1S images of every level, layer and face, with or without an alpha slice.
+//! Not supported: 3D textures and video P-frames.
+//! Role: This file reads the BasisLZ global data of a KTX2 file and decodes one image of it.
+//
+// @LICENCE: Apache-2.0
+// @ORIGIN: KTX 2.0 specification, BasisLZ global data, https://registry.khronos.org/KTX/specs/2.0/ktxspec.v2.html
+// @NOTICE: /bin/THIRDPARTY.md#basis-universal
+
+#global namespace Basisu
+
+using Core, Core.Errors
+
+const GlobalHeaderSize = 20_u64
+const ImageDescSize    = 20_u64
+
+#[Swag.Inline]
+func readU16(source: [*] const u8)->u32 => cast(u32, source[0]) | (cast(u32, source[1]) << 8)
+
+#[Swag.Inline]
+func readU32(source: [*] const u8)->u32 => readU16(source) | (readU16(source + 2) << 16)
+
+#[Swag.Inline]
+func readU64(source: [*] const u8)->u64 => cast(u64, readU32(source)) | (cast(u64, readU32(source + 4)) << 32)
+
+// Where the compressed data of one ETC1S image lies inside its level.
+struct Etc1sImageDesc
+{
+    rgbOffset:   u32
+    rgbLength:   u32
+    alphaOffset: u32
+    alphaLength: u32
+}
+
+// The parsed global data of a BasisLZ texture.
+struct BasisLz
+{
+    codebook: Etc1sCodebook
+    images:   Array!{Etc1sImageDesc}
+    hasAlpha: bool
+}
+
+impl BasisLz
+{
+    // Parses the KTX2 supercompression global data. `imageCount` counts the images of every level.
+    func parse(file: [..] const u8, imageCount: u64, hasAlpha: bool)->BasisLz fail
+    {
+        let offset = readU64(file.buffer + 64)
+        let length = readU64(file.buffer + 72)
+        if offset > file.count or length > file.count - offset or length < GlobalHeaderSize
+        {
+            fail InvalidFormatError{"BasisLZ global data lies outside the file"}
+        }
+
+        let globalData      = file[offset until offset + length]
+        let endpointCount   = readU16(globalData.buffer)
+        let selectorCount   = readU16(globalData.buffer + 2)
+        let endpointsLength = cast(u64, readU32(globalData.buffer + 4))
+        let selectorsLength = cast(u64, readU32(globalData.buffer + 8))
+        let tablesLength    = cast(u64, readU32(globalData.buffer + 12))
+        let extendedLength  = cast(u64, readU32(globalData.buffer + 16))
+        if imageCount > (length - GlobalHeaderSize) / ImageDescSize
+        {
+            fail InvalidFormatError{"BasisLZ image descriptors are truncated"}
+        }
+
+        let descEnd = GlobalHeaderSize + imageCount * ImageDescSize
+        if endpointsLength + selectorsLength + tablesLength + extendedLength > length - descEnd
+        {
+            fail InvalidFormatError{"BasisLZ codebooks are truncated"}
+        }
+
+        if not endpointsLength or not selectorsLength or not tablesLength
+        {
+            fail InvalidFormatError{"BasisLZ codebooks are empty"}
+        }
+
+        var result: #returntype
+        result.hasAlpha = hasAlpha
+        result.images.resize(imageCount)
+        for ref image, index in result.images
+        {
+            // The first word holds the image flags; a P-frame only exists in video textures.
+            let desc = globalData.buffer + GlobalHeaderSize + index * ImageDescSize
+            if readU32(desc) & 2
+            {
+                fail UnsupportedFormatError{"BasisLZ video P-frames are not supported"}
+            }
+
+            image.rgbOffset   = readU32(desc + 4)
+            image.rgbLength   = readU32(desc + 8)
+            image.alphaOffset = readU32(desc + 12)
+            image.alphaLength = readU32(desc + 16)
+            if not image.rgbLength or (hasAlpha and not image.alphaLength)
+            {
+                fail InvalidFormatError{"BasisLZ image has no slice"}
+            }
+        }
+
+        let endpointsStart = descEnd
+        let selectorsStart = endpointsStart + endpointsLength
+        let tablesStart    = selectorsStart + selectorsLength
+        result.codebook = try Etc1sCodebook.decode(endpointCount,
+                                                   selectorCount,
+                                                   globalData[endpointsStart until selectorsStart],
+                                                   globalData[selectorsStart until tablesStart],
+                                                   globalData[tablesStart until tablesStart + tablesLength])
+        return result
+    }
+
+    // Decodes image `descIndex`, stored in `level`, into an allocated RGBA8 image.
+    mtd decodeImage(image: *Image, level: [..] const u8, descIndex: u64, sourceTopDown: bool) fail
+    {
+        let blocksX = cast(u32, (image.width + 3) / 4)
+        let blocksY = cast(u32, (image.height + 3) / 4)
+        let desc    = .images[descIndex]
+
+        let rgb = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
+        .codebook.writeColor(image, rgb.toSlice(), blocksX, sourceTopDown)
+        if .hasAlpha
+        {
+            let alpha = try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
+            .codebook.writeAlpha(image, alpha.toSlice(), blocksX, sourceTopDown)
+        }
+    }
+}
+
+impl BasisLz
+{
+    // Transcodes image `descIndex`, stored in `level`, to BC7 blocks in raster order.
+    mtd transcodeBc7(level: [..] const u8, descIndex: u64, width, height: u32)->Array!{u8} fail
+    {
+        let blocksX = (width + 3) / 4
+        let blocksY = (height + 3) / 4
+        let desc    = .images[descIndex]
+
+        let color = try .codebook.decodeSlice(try slice(level, desc.rgbOffset, desc.rgbLength), blocksX, blocksY)
+        var alpha: Array!{Etc1sBlock}
+        if .hasAlpha
+        {
+            alpha = #move try .codebook.decodeSlice(try slice(level, desc.alphaOffset, desc.alphaLength), blocksX, blocksY)
+        }
+
+        return .codebook.transcodeBc7(color.toSlice(), alpha.toSlice())
+    }
+}
+
+private func slice(level: [..] const u8, offset, length: u32)->[..] const u8 fail
+{
+    if cast(u64, offset) + length > level.count
+    {
+        fail InvalidFormatError{"BasisLZ slice lies outside its level"}
+    }
+
+    return level[offset until cast(u64, offset) + length]
+}
+
+// True when the data format descriptor of a BasisLZ texture declares a second, alpha, sample.
+func hasAlphaSample(file: [..] const u8, dfdOffset, dfdLength: u32)->bool fail
+{
+    // The descriptor starts with its total size, then the basic block header of 24 bytes.
+    if dfdLength < 28 + 16
+    {
+        fail InvalidFormatError{"BasisLZ data format descriptor has no sample"}
+    }
+
+    let block     = file.buffer + dfdOffset + 4
+    let blockSize = readU16(block + 6)
+    if blockSize < 24 + 16 or blockSize > dfdLength - 4 or (blockSize - 24) % 16
+    {
+        fail InvalidFormatError{"BasisLZ data format descriptor is invalid"}
+    }
+
+    let samples = (blockSize - 24) / 16
+    return samples >= 2 and (block[24 + 16 + 3] & 0x0F) == 15
+}
+
+// Decodes one image of a BasisLZ KTX2 texture. The KTX2 decoder has validated the header,
+// the descriptor and the key/value data; this reads the level index and the global data.
+// With a compressed target, the image is transcoded to BC7 blocks there instead.
+func decodeKtx2(file: [..] const u8,
+                options: DecodeOptions,
+                levelIndex: u32,
+                imageIndex: u64,
+                sourceTopDown: bool,
+                compressedTarget: maybe *CompressedTextureSource = null,
+                compressedFrame: maybe *const ImageFrameInfo = null)->Image fail
+{
+    let vkFormat   = readU32(file.buffer + 12)
+    let baseWidth  = readU32(file.buffer + 20)
+    let baseHeight = readU32(file.buffer + 24)
+    let depth      = readU32(file.buffer + 28)
+    let layers     = cast(u64, Math.max(readU32(file.buffer + 32), 1_u32))
+    let faces      = cast(u64, readU32(file.buffer + 36))
+    let levels     = cast(u64, Math.max(readU32(file.buffer + 40), 1_u32))
+    if vkFormat != 0
+    {
+        fail InvalidFormatError{"BasisLZ texture declares a Vulkan pixel format"}
+    }
+
+    if depth > 1
+    {
+        fail UnsupportedFormatError{"BasisLZ 3D textures are not supported"}
+    }
+
+    let width  = Math.max(baseWidth >> levelIndex, 1_u32)
+    let height = Math.max(Math.max(baseHeight, 1_u32) >> levelIndex, 1_u32)
+    let imagesPerLevel = layers * faces
+    try options.checkFrameCount(imagesPerLevel)
+    if imageIndex >= imagesPerLevel
+    {
+        fail InvalidFormatError{"KTX2 image index is out of range"}
+    }
+
+    let hasAlpha = try hasAlphaSample(file, readU32(file.buffer + 48), readU32(file.buffer + 52))
+    try options.checkImage(cast(s32, width), cast(s32, height), .RGBA8)
+
+    var result: #returntype
+    result.init(cast(s32, width), cast(s32, height), .RGBA8, .Straight)
+    if not options.decodePixels and not compressedTarget
+    {
+        return result
+    }
+
+    let levelEntry  = 80 + cast(u64, levelIndex) * 24
+    let levelOffset = readU64(file.buffer + levelEntry)
+    let levelLength = readU64(file.buffer + levelEntry + 8)
+    if levelOffset > file.count or levelLength > file.count - levelOffset
+    {
+        fail InvalidFormatError{"KTX2 level points outside the file"}
+    }
+
+    let basis     = try BasisLz.parse(file, levels * imagesPerLevel, hasAlpha)
+    let level     = file[levelOffset until levelOffset + levelLength]
+    let descIndex = levelIndex * imagesPerLevel + imageIndex
+    if compressedTarget
+    {
+        // The transfer function of the descriptor's basic block labels sRGB data.
+        let isSrgb = file[cast(u64, readU32(file.buffer + 48)) + 4 + 10] == 2
+        let blocks = try basis.transcodeBc7(level, descIndex, width, height)
+        try compressedTarget.initialize(.BC7, deref unwrap compressedFrame, isSrgb, hasAlpha, .Straight, sourceTopDown, blocks.toSlice())
+        return result
+    }
+
+    result.allocPixels()
+    try basis.decodeImage(ref result, level, descIndex, sourceTopDown)
+    return result
+}

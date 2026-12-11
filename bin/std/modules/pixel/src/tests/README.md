@@ -212,3 +212,19 @@ the source the UASTC texture was encoded from.
 | --- | --- |
 | `ktx2/uastc-leather-normal.ktx2` | `de1b0c28ee08d0e0ef6de3662f297d5b335ce4af394c926dfbd7fcb83108e3f2` |
 | `png/uastc-leather-normal-reference.png` | `1b4f5c7fb508f057c4335a1086410153fd7f25b6643338c177a81e6d323af7af` |
+
+### BasisLZ (ETC1S) KTX2 textures
+
+`ktx2/flighthelmet-<material>-basecolor.ktx2` keep the 64x64-and-smaller mip levels of the five
+ETC1S base color textures of the Khronos
+[FlightHelmet glTF-KTX-BasisU](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/FlightHelmet/glTF-KTX-BasisU)
+sample, for the materials `glassplastic`, `leatherparts`, `lenses`, `metalparts` and
+`rubberwood`. The level data and the BasisLZ codebooks are copied byte for byte; only the KTX2
+header, the level index and the image descriptors of the dropped levels were rewritten.
+`png/flighthelmet-<material>-basecolor.png` are the matching source PNGs of the sample's `glTF`
+folder, reduced to 64x64 with a box filter. FlightHelmet is CC0-1.0 (Gary Hsu, 2018).
+
+`ktx2/ktxsoftware-alpha-simple-basislz.ktx2` is `tests/resources/ktx2/alpha_simple_blze.ktx2` of
+[KTX-Software](https://github.com/KhronosGroup/KTX-Software), unmodified, and
+`png/ktxsoftware-alpha-simple.png` is its source `tests/resources/input/png/alpha_simple.png`.
+They are Apache-2.0, Copyright The Khronos Group Inc.

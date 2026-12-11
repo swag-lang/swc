@@ -107,6 +107,10 @@ private func reportEmbeddedLoadingChanged(view: *Wnd)
         let information = embedded.owner.information
         information.postRefresh()
     }
+    else if embedded.currentView == view
+    {
+        embedded.owner.updateLoadingIndicator()
+    }
 }
 
 // Returns the services a viewer embedded in a document reaches its host through.

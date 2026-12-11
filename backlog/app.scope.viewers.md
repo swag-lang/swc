@@ -343,8 +343,11 @@ and open one ordinary file through the real decoder before enabling it in the ap
   pending publication. Abandoned history branches release their reservations. Archive previews
   carry the immediate parent's open-file revision, logical path, member metadata and route
   budget into the information sheet and nested navigation. Preview extraction checks the listed
-  revision before using source ranges. RIFF, SCC and Binary report assets use separate paths.
-- Next: qualify the other container families and incremental TAR.GZ reads above the cache cap.
+  revision before using source ranges. Binary bounds RIFF and RIFX records by the declared
+  parent range. Its SCC records lead to the stored bytes, including when the preview decompresses
+  those bytes.
+- Next: qualify reconstructed Binary report assets and the remaining container families. Extend
+  incremental TAR.GZ reads above the cache cap.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.

@@ -15,19 +15,30 @@ func reportRiffContainer(image: *BinaryImage, report: *Report)
     // `RIFX` is the same container written the other way round; everything else about it is equal.
     image.bigEndian = image.matches(0, "RIFX")
 
-    let texts  = texts()
-    let size   = cast(u64, image.u32At(4))
-    let form   = image.fixedTextAt(8, 4)
-    let stored = StrConv.toDisplaySize(size)
+    let texts = texts()
+    let size  = cast(u64, image.u32At(4))
 
-    report.beginGroup(texts.riff_Container, form, stored, offset: 0, length: Math.min(size + 8, image.bytes.count), open: true)
+    // The size counts bytes after the eight-byte chunk header, starting with the form.
+    let end    = Math.min(size + 8, image.bytes.count)
+    let form   = end >= 12 ? image.fixedTextAt(8, 4) : String{}
+    let stored = StrConv.toDisplaySize(size)
+    image.truncated = image.truncated or image.bytes.count < 12
+
+    report.beginGroup(texts.riff_Container, form, stored, offset: 0, length: end, open: true)
     report.field(0, 4, texts.fld_Signature, image.fixedTextAt(0, 4))
-    report.sizeField(4, 4, "Size", size)
-    report.field(8, 4, texts.riff_Form, form)
+    if image.has(4, 4)
+    {
+        report.sizeField(4, 4, "Size", size)
+    }
+
+    if end >= 12
+    {
+        report.field(8, 4, texts.riff_Form, form)
+    }
+
     report.endGroup()
 
-    let end   = Math.min(12 + size, image.bytes.count)
-    let count = reportRiffChunks(image, report, 12, end, open: true)
+    let count = end >= 12 ? reportRiffChunks(image, report, 12, end, open: true) : 0_u64
 
     let counted = countText(count, texts.word_Chunk, texts.word_Chunks)
     report.formatName = Format.toString("RIFF %", form)

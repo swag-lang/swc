@@ -207,7 +207,7 @@ impl ViewerInformation
 
         for file in .retiredExtractions
         {
-            discard catch File.delete(deref file)
+            .window.archivePreviews.remove(deref file)
         }
 
         .retiredExtractions.clear()
@@ -914,11 +914,8 @@ impl IWnd for ViewerInformation
                 }
             }
 
-            if not .preview.temporary.isEmpty()
-            {
-                discard catch File.delete(.preview.temporary)
-                .preview.temporary.clear()
-            }
+            .preview.clearTemporary()
+            .window.explorer?.releasePreviews()
         }
         else
         {
@@ -952,15 +949,12 @@ impl IWnd for ViewerInformation
     {
         .preview.task.cancel()
         .preview.wait()
+        .preview.clearTemporary()
         .app().renderer.removeTexture(ref .picture)
-        if not .extracted.isEmpty()
-        {
-            discard catch File.delete(.extracted)
-        }
-
+        .window.archivePreviews.remove(.extracted)
         for file in .retiredExtractions
         {
-            discard catch File.delete(deref file)
+            .window.archivePreviews.remove(deref file)
         }
     }
 }

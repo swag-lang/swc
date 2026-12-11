@@ -9,6 +9,8 @@ ui_Previewing        Préparation de l'aperçu…
 ui_PreviewError      Impossible d'afficher l'aperçu de cette entrée.
 ui_PreviewDepth      Cette entrée est trop profondément imbriquée pour un aperçu.
 ui_PreviewBytes      Les entrées décompressées sont trop volumineuses pour un aperçu commun.
+ui_PreviewSharedStorage Cette fenêtre a atteint sa limite de stockage temporaire pour les aperçus d’archives.
+ui_PreviewSharedWork Trop d’aperçus d’archives sont en cours de préparation dans cette fenêtre.
 ui_OneEntry          1 entrée
 ui_Entries           % entrées
 ui_Details           % · % décompressés · % compressés

@@ -265,10 +265,12 @@ and open one ordinary file through the real decoder before enabling it in the ap
   ancestors on each active route. The information sheet shows the member path, compression,
   exact sizes, stored range and checksum where available. ZIP, uncompressed TAR and standalone
   GZIP have source ranges. A member of TAR.GZ has no independent packed range or checksum.
-  Navigation history can still retain separate sibling files. RIFF, SCC and Binary report assets
+  A shared per-window pool covers archive siblings, nested previews and navigation history. It
+  reserves at most 32 temporary files, 512 MiB of scratch and 1 GiB of estimated in-flight decode
+  work. Abandoned history branches release their reservations. RIFF, SCC and Binary report assets
   use separate paths.
-- Next: give each retained preview a shared work and residency budget across siblings and history.
-  Expose the recorded provenance through a virtual child-file contract with a parent identity.
+- Next: expose the provenance through a virtual child-file contract with a parent identity.
+  Qualify the other container families and reuse TAR.GZ decoding across members.
 - Done when: sibling previews and history stay within the declared shared scratch and work
   budgets. Users can inspect the member's compression, source range and checksum where available,
   and extraction remains an explicit action using safe destination names.

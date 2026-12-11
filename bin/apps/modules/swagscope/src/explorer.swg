@@ -2566,24 +2566,45 @@ impl Explorer
         return path
     }
 
-    // Called only after the foreground viewer has retired. Archive sources retained by navigation stay alive.
+    private mtd retainsPreview(file: string)->bool
+    {
+        let information = ref .window.information.preview
+        if file == .listing.path or file == .requested or
+           file == .window.currentFile or file == .window.pendingFile or
+           (.load.started and file == .load.path) or
+           (.window.choiceLoad.started and file == .window.choiceLoad.fileName) or
+           (.extraction.started and file == .extraction.archiveFile) or
+           (information.started and file == information.archivePath)
+        {
+            return true
+        }
+
+        for preview in .previews where preview.started and file == preview.archivePath
+        {
+            return true
+        }
+
+        for location in .history.entries where location.count > file.count and
+                                               location[file.count] == '\n' and Utf8.startsWith(deref location, file)
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Releases abandoned branches once no current reader, operation or history references them.
     mtd releasePreviews()
     {
         for index in reversed(.temporaryFiles.count)
         {
-            let file     = ref .temporaryFiles[index]
-            var retained = .listing.path == file.file
-            for location in .history.entries where Utf8.startsWith(deref location, file.file)
-            {
-                retained = true
-            }
-
-            if retained
+            let file = ref .temporaryFiles[index]
+            if .retainsPreview(file.file)
             {
                 continue
             }
 
-            catch File.delete(file.file)
+            .window.archivePreviews.remove(file.file)
             .temporaryFiles.removeAtOrdered(index)
         }
     }
@@ -3022,6 +3043,7 @@ impl IWnd for Explorer
         if .extraction.claim(evt)
         {
             .finishExtraction()
+            .releasePreviews()
             return
         }
 
@@ -3065,6 +3087,7 @@ impl IWnd for Explorer
             .listingRevision += 1
             .folder          = .requestedFolder
             .publish()
+            .releasePreviews()
         }
         else
         {
@@ -3073,13 +3096,14 @@ impl IWnd for Explorer
                 preview.wait()
                 .refreshPreviewSettings()
                 .grid.invalidate()
-                if preview.generation != .generation and not preview.temporary.isEmpty()
+                let current = preview.generation == .generation and not preview.task.isCancelled()
+                if not current
                 {
-                    catch File.delete(preview.temporary)
-                    preview.temporary.clear()
+                    preview.clearTemporary()
                 }
 
-                if not preview.temporary.isEmpty()
+                let extracted = not preview.temporary.isEmpty()
+                if extracted
                 {
                     let title   = Format.toString("% / %", .displayPath(preview.archivePath), preview.path)
                     let path    = Format.toString("%/%", .logicalPath(preview.archivePath), preview.path)
@@ -3095,7 +3119,7 @@ impl IWnd for Explorer
                         archiveRange: preview.archiveRange})
                 }
 
-                if preview.generation == .generation
+                if current
                 {
                     if not preview.opening and preview.durationHint
                     {
@@ -3114,7 +3138,7 @@ impl IWnd for Explorer
 
                     if preview.opening
                     {
-                        if preview.error.isEmpty() and not .temporaryFiles.isEmpty()
+                        if preview.error.isEmpty() and extracted
                         {
                             .window.queueFile(.temporaryFiles.back().file, remember: false)
                         }
@@ -3212,6 +3236,7 @@ impl IWnd for Explorer
                     }
                 }
 
+                .releasePreviews()
                 .requestPreview()
                 .startCacheClearWhenIdle()
                 return
@@ -3239,6 +3264,7 @@ impl IWnd for Explorer
         for preview in .previews
         {
             preview.wait()
+            preview.clearTemporary()
             Memory.delete(preview)
         }
 
@@ -3247,7 +3273,7 @@ impl IWnd for Explorer
         .clearTextures()
         for file in .temporaryFiles
         {
-            catch File.delete(file.file)
+            .window.archivePreviews.remove(file.file)
         }
     }
 

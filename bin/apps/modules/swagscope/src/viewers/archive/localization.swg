@@ -15,6 +15,8 @@ struct Texts
     ui_PreviewError:        string = "This entry cannot be previewed."
     ui_PreviewDepth:        string = "This archive entry is nested too deeply to preview."
     ui_PreviewBytes:        string = "The unpacked entries are too large to preview together."
+    ui_PreviewSharedStorage: string = "This window has reached its temporary archive preview limit."
+    ui_PreviewSharedWork:    string = "Too many archive previews are being prepared in this window."
     ui_OneEntry:            string = "1 entry"
     ui_Entries:             string = "% entries"
     ui_Details:             string = "% · % unpacked · % packed"

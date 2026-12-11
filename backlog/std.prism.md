@@ -353,6 +353,18 @@ modern engine that the first slice must not prevent; they are not part of that s
   its eight scenes (and BrainStem's Meshopt variant) cannot match without copying the defect.
   Either pin a Sample Viewer release that fixes it or render those scenes with the defect
   documented; do not change Prism to match.
+- Evidence: the Sample Viewer has image-based lighting only, so it cannot judge global
+  illumination. The manifest's `gi` entry adds fixtures that can: `sponza` reuses the pinned
+  Sponza files under rigs the manifest owns (`noon` and `afternoon`, a 100000 lux punctual sun at
+  two positions under a constant sky, and `lamp`, one 2000 cd point light at night) and five
+  pinned cameras. `gireference.py` renders the ground truth with the pinned Mitsuba 3.6.4
+  (`llvm_ad_rgb`, `volpath`, 12 vertices, a BSDF with the formulas of `shadeLight`), both the full
+  transport and the direct light of the punctual emitters, cached by manifest entry, settings and
+  source; `prismbench -sky` renders the same rig through `Prism.Renderer` and saves linear
+  brackets; `run.py gi-reference` and `run.py gi-run` score each view (README, "Global-illumination
+  fixtures"; baseline in std.prism.023). The direct light, which Prism computes as the reference
+  does, agrees within 0.3 to 7 % under the sun and 4 to 17 % under the point light, which validates
+  the conversion, the camera and the shadow maps.
 - Next: pin a Sample Viewer release without the skinned-normal defect, or mark the four affected
   scenes in the manifest so their scores read as such. Compare frames at several animation times,
   not only time zero, once the reference can be stepped the same way. Run the scenes with
@@ -598,13 +610,46 @@ modern engine that the first slice must not prevent; they are not part of that s
 
 ### std.prism.023 — Light scenes with real-time global illumination
 
-- Evidence: indirect light is a constant hemisphere term. Interiors such as Sponza need bounce
-  light, occlusion and reflections that follow the lights and geometry as they change.
+- Evidence: indirect light is the environment, unshadowed: Prism lights an arcade under the sky as
+  if it stood in the open. Interiors such as Sponza need bounce light, occlusion and reflections
+  that follow the lights and geometry as they change.
+- Evidence: baseline of the `sponza` GI fixture (std.prism.018), 2026-12-11, Linux sandbox without
+  a GPU, Prism through Vulkan on lavapipe, reference at 640x360 and 256 samples per pixel (the
+  pinned 1280x720 at 1024 takes about 1.5 h per view on four cores; this run took 3 to 9 min per
+  view on a loaded machine). Radiance errors are on 4x4 blocks of linear luminance: Rel. is the
+  mean absolute error over the mean reference, Energy the ratio of means, Indirect the full light
+  minus the light of the sun and point lights. Ref. noise is the path tracer's own relative error.
+
+  | Rig | Camera | FLIP | SSIM | PSNR dB | Rel. | Energy | Direct rel. | Indirect rel. | Indirect energy | Ref. noise | Frame ms |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | noon | arcade | 0.967 | 0.050 | 2.7 | 38.9 | 39.9 | 0.019 | 46.1 | 47.1 | 0.084 | 735 |
+  | noon | gallery | 0.961 | 0.051 | 3.4 | 48.6 | 49.6 | 0.003 | 48.6 | 49.6 | 0.108 | 784 |
+  | noon | atrium | 0.399 | 0.434 | 16.3 | 1.09 | 2.09 | 0.024 | 2.21 | 3.21 | 0.020 | 1017 |
+  | noon | floor | 0.417 | 0.398 | 16.0 | 0.49 | 1.49 | 0.030 | 6.50 | 7.50 | 0.015 | 944 |
+  | noon | court | 0.298 | 0.264 | 19.5 | 1.01 | 2.01 | 0.038 | 4.71 | 5.71 | 0.017 | 694 |
+  | afternoon | arcade | 0.970 | 0.010 | 2.3 | 270 | 271 | 0.043 | 333 | 334 | 0.152 | 807 |
+  | afternoon | gallery | 0.957 | 0.118 | 4.1 | 9.89 | 10.9 | 0.074 | 20.5 | 21.5 | 0.053 | 749 |
+  | afternoon | atrium | 0.481 | 0.166 | 14.7 | 3.30 | 4.30 | 0.038 | 4.32 | 5.32 | 0.017 | 886 |
+  | afternoon | floor | 0.494 | 0.222 | 14.9 | 5.38 | 6.38 | 0.036 | 10.2 | 11.2 | 0.036 | 724 |
+  | afternoon | court | 0.252 | 0.607 | 20.9 | 0.50 | 1.50 | 0.030 | 2.58 | 3.58 | 0.014 | 694 |
+  | lamp | arcade | 0.076 | 0.523 | 28.0 | 0.49 | 0.65 | 0.170 | 0.79 | 0.23 | 0.060 | 480 |
+  | lamp | gallery | 0.062 | 0.545 | 30.8 | 0.30 | 0.76 | 0.129 | 0.82 | 0.21 | 0.049 | 533 |
+  | lamp | atrium | 0.080 | 0.806 | 29.0 | 0.19 | 0.95 | 0.139 | 1.02 | 0.02 | 0.034 | 721 |
+  | lamp | floor | 0.092 | 0.766 | 30.4 | 0.09 | 0.93 | 0.042 | 1.01 | 0.01 | 0.017 | 674 |
+  | lamp | court | 0.052 | 0.877 | 36.1 | 0.13 | 0.92 | 0.066 | 0.99 | 0.03 | 0.018 | 720 |
+
+  Under the sun the indirect light is 3 to 334 times too bright: the unshadowed sky fills the
+  arcades and galleries, which see little of it. At night it is 2 to 23 % of the reference: the
+  point light does not bounce. The response error of the indirect light from `noon` to
+  `afternoon` is 1.000 in all five views: Prism's indirect light does not follow the sun at all.
 - Next: start with ground-truth ambient occlusion and screen-space reflections over the HDR
   pipeline, then add dynamic diffuse global illumination from a grid of irradiance probes updated
   each frame (by ray tracing where the device has it, signed distance fields otherwise), and
-  reflection probes with parallax correction. Keep a path-traced reference mode, accumulated over
-  frames, to judge the approximations.
+  reflection probes with parallax correction. Judge each step with
+  `run.py gi-run --fixture sponza` against the cached path-traced reference: sky occlusion first
+  brings the sun rigs' indirect energy toward one, bounce light then the lamp rig's, and the
+  response error below one shows the light following the sun. Render the pinned 1280x720,
+  1024-sample reference once on a workstation and keep its cache.
 - Done when: in Sponza, moving the sun changes the bounced light in the galleries within a few
   frames, at interactive frame times on a mid-range GPU, and the image stays close to the path-
   traced reference.

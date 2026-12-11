@@ -54,15 +54,18 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
   and the debug drawing statistics are drawn through `Prism.DebugDraw` (std.prism.027): the first
   three as retained batches written when the scene shows (`viewers/model/debugviews.swg`), the
   statistics by an emitter, in debug text at the bottom left. All the options of the viewer share
-  one model: the options sheet groups Light (environment background, exposure, environment
-  rotation), Inspection (grid with its cell and major cell, bounds, normals, wireframe, debug
-  statistics, frame rate) and Animation; every on-off option is a `ViewSwitch` with a toggle and
+  one model: the first page of the options sheet links to one page per group, each link showing
+  the state of its page (exposure, grid cell or Off, how many drawings are on): Light (environment
+  background, exposure, environment rotation), Grid (grid, cell, major cell), Overlays (bounds,
+  normals, wireframe), Performance (debug statistics, frame rate) and Animation when the scene
+  has clips. A new option joins the page `pageOf` names, so the first page keeps its length.
+  Every on-off option is a `ViewSwitch` with a toggle and
   a Show/Hide lens command (G, B, N and W for the grid, bounds, normals and wireframe), the
   exposure and the environment rotation are lens commands each way, and the settings persist
   with the main window. The view renders continuously, asking for the next frame as soon as one
   comes back, and the frame rate (frames per second and milliseconds a frame, measured on the
-  render thread) joins the statistics in the debug text. The drawings and the text are not
-  checked on a GPU yet: the Vulkan tests of the viewer need a Vulkan driver.
+  render thread) joins the statistics in the debug text. The Vulkan tests of the viewer run on
+  Linux under lavapipe.
 - Next: draw the views with the palette roles of the active theme instead of fixed colors, make
   the normals and wireframe follow a playing animation, build the batches on the import worker
   for very large scenes, and add unlit base color, normals as colors and a UV checker.

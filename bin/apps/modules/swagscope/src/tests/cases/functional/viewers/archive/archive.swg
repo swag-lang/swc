@@ -343,7 +343,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
                 foundReadme = true
                 Swag.require(cast(string, payload.toSlice()) == "Archive preview through the text viewer.\n")
             }
-            else if entry.path == "data/json/sample.json"
+            else if entry.path == "data/sample.json"
             {
                 foundJson = true
                 Swag.require(cast(string, payload.toSlice()) == "{\"answer\": 42}\n")

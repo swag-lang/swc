@@ -891,10 +891,12 @@ namespace
         const uint32_t     addIndex       = signedAddress ? length - 4 : scalarAddIndex;
         const uint32_t     loadIndex      = signedAddress ? addIndex - 1 : static_cast<uint32_t>(copiedQword);
         const bool         bytes          = op[loadIndex] == MicroInstrOpcode::LoadZeroExtAmcRegMem;
+        const bool         signedDwords   = op[loadIndex] == MicroInstrOpcode::LoadSignedExtAmcRegMem;
+        const bool         dwords         = op[loadIndex] == MicroInstrOpcode::LoadAmcRegMem || signedDwords;
         const auto*        load           = ops[loadIndex];
         const auto*        add            = ops[addIndex];
         constexpr uint64_t wideDwordLanes = 8;
-        const bool         groupedDwords  = !qwords && !filtered && !signedAddress && op[loadIndex] == MicroInstrOpcode::LoadAmcRegMem &&
+        const bool         groupedDwords  = !qwords && !filtered && !signedAddress && dwords &&
                                    !load[6].hasWideImmediateValue() && X64Immediate::canEncodeSigned32(load[6].valueU64) &&
                                    X64Immediate::canEncodeSigned32(load[6].valueU64 + (wideDwordLanes - 2) * sizeof(uint32_t));
         const uint64_t lanes = bytes ? 16 : qwords || groupedDwords ? 8
@@ -910,16 +912,17 @@ namespace
         }
         else
         {
-            if ((!bytes && (signedAddress || op[loadIndex] != MicroInstrOpcode::LoadAmcRegMem)) ||
+            if ((!bytes && (signedAddress || !dwords || (signedDwords && !groupedDwords))) ||
                 ((filtered || copied) && op[1] != MicroInstrOpcode::LoadRegReg) ||
                 (filtered && (bytes || op[3] != MicroInstrOpcode::CmpRegReg || op[4] != MicroInstrOpcode::LoadCondRegReg)) ||
                 op[addIndex] != MicroInstrOpcode::OpBinaryRegReg || add[3].microOp != MicroOp::Add)
                 return false;
-            const MicroOpBits bits = add[2].opBits;
+            const MicroOpBits bits         = add[2].opBits;
+            const MicroOpBits loadDstBits = bytes || signedDwords ? bits : MicroOpBits::B32;
+            const MicroOpBits loadSrcBits = bytes ? MicroOpBits::B8 : signedDwords ? MicroOpBits::B32 : MicroOpBits::B64;
+            const uint64_t    scale       = bytes ? 1 : sizeof(uint32_t);
             if ((bits != MicroOpBits::B64 && (!bytes || bits != MicroOpBits::B32)) ||
-                (bytes ? load[3].opBits != bits || load[4].opBits != MicroOpBits::B8 || load[5].valueU64 != 1
-                       : load[3].opBits != MicroOpBits::B32 || load[4].opBits != MicroOpBits::B64 || load[5].valueU64 != sizeof(uint32_t)) ||
-                load[6].hasWideImmediateValue())
+                load[3].opBits != loadDstBits || load[4].opBits != loadSrcBits || load[5].valueU64 != scale || load[6].hasWideImmediateValue())
                 return false;
         }
         const MicroOpBits sumBits = qwords ? MicroOpBits::B64 : add[2].opBits;
@@ -1101,7 +1104,8 @@ namespace
             }
         }
 
-        if (qwords && storage.ptr(order.back())->op != MicroInstrOpcode::Ret)
+        const bool outOfLine = qwords || signedDwords;
+        if (outOfLine && storage.ptr(order.back())->op != MicroInstrOpcode::Ret)
             return false;
         const MicroInstrRef headerRef = order[header];
         const MicroInstrRef afterRef  = order[jump + 1];
@@ -1179,12 +1183,12 @@ namespace
                                                        : MicroOptimizationLimits::LoopUnroll::K_MIN_UNFILTERED_DWORD_SUM_ELEMENTS;
         if (signedAddress)
             minElements = narrowLanes;
-        if (qwords)
+        if (outOfLine)
         {
-            // Put the wide loop after the original return so the zero-count
-            // branch and scalar fall-through still reach their nearby targets.
+            // Keep the scalar entry and zero-count branch near their targets.
+            // Signed widening needs three groups to amortize the vector fold.
             const uint64_t wideId = builder.createLabel().get();
-            emitLengthCheck(bound, lanes);
+            emitLengthCheck(bound, signedDwords ? 3 * lanes : lanes);
             emitJump(MicroCond::AboveOrEqual, wideId);
 
             builder.placeLabel(builder.createLabel());
@@ -1283,7 +1287,7 @@ namespace
             widen[3].opBits            = MicroOpBits::B128;
             widen[4].opBits            = MicroOpBits::B64;
             widen[5].valueU64          = sizeof(uint32_t);
-            widen[7].microOp           = MicroOp::VecWidenLoU32;
+            widen[7].microOp           = signedDwords ? MicroOp::VecWidenLoS32 : MicroOp::VecWidenLoU32;
             for (uint64_t lane = 0; lane < count; lane += 2)
             {
                 const MicroReg accumulator = lane % 4 == 0 ? sumLo : sumHi;
@@ -1408,7 +1412,7 @@ namespace
         emit(MicroInstrOpcode::OpBinaryRegReg, addSum);
         emit(MicroInstrOpcode::CmpRegReg, scalarLatch);
         emitJump(signedAddress ? MicroCond::GreaterOrEqual : MicroCond::AboveOrEqual, doneId);
-        if (shortId != scalarId || qwords)
+        if (shortId != scalarId || outOfLine)
             emitJump(MicroCond::Unconditional, scalarId);
 
         MicroInstrOperand doneLabel[1] = {};

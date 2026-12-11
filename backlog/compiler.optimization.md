@@ -852,6 +852,9 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   enables `backend.math.unsafe`. Release leaves it disabled. The opted-in 1,048,579-element
   f32 dot product gains 2.28x paired median speedup across 21 Release trials. A cancellation
   fixture observes 1 in strict order and 64 with the opt-in on both Linux and Wine.
+- Evidence. AVX2 sign-extends 32-bit loads directly into the 64-bit wrapping sum lanes.
+  At 16,387 elements the loop gains 2.85x on Linux and 3.08x under Wine. Dispatch stays
+  scalar below 24 elements. At one and three elements the Linux dispatch adds about 0.6 ns.
 - Next: compare the byte kernel's alignment, window checks, and executed memory operations
   with GCC and Clang. Use the same input and a scalar control before changing the cost model.
   Extend legal mixed-width loads and conversions where measured gains justify them.
@@ -1040,8 +1043,12 @@ SIMD work is owned by the compiler, platform, or consuming module according to t
   27,082 per 4,096 iterations. On a 31-case branch tree with 11 live values, local allocation
   lowers instruction count but increases stack traffic. All allocator pairs agree on their
   checksum. The computed-jump limit and spill placement need separate controls.
-- Next: trace why the interval walk places the carried `rcx` value at a spill home at
-  the 11-value dispatch. Compare a resident value or an edge reload on the same 46-case
-  loop before extending interval allocation to computed jumps with moves.
-- Done when: the interval walk allocates a function whose computed jump needs edge moves, and
-  is no slower than the local allocator on such a loop.
+- Evidence. A bounded retry agrees on a spill home between accesses for sparse conflicts
+  in dense computed jumps on the measured Linux register bank. At 46 cases and 12 live
+  values it reduces executed instructions by 23% and stack references by 65%. Held-out
+  mixed schedules improve in 236 of 240 System V pairs and 120 of 120 Linux Swag pairs.
+  The 11-value and Windows x64 controls retain their original code.
+- Next. Measure the Windows x64 register bank and denser conflict sets at fixed entry
+  addresses before widening the retry. Existing wider attempts were placement-sensitive.
+- Done when. A broader case can pass the same correctness, code-size and CPU controls,
+  or measurements identify where the local fallback should remain the default.

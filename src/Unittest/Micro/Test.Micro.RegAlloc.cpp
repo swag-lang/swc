@@ -317,6 +317,141 @@ namespace
         b.emitRet();
     }
 
+    // Keep many words live around a computed dispatch. The arms use different
+    // subsets, so a value in a spill home at the jump can want a register at
+    // some of its labels and retain the home at others.
+    Result verifyDenseSwitchAllocation(TaskContext& ctx, const CallConvKind kind, const uint32_t wordCount, const uint32_t caseCount, const bool usesIntervals)
+    {
+        MicroBuilder builder(ctx);
+        builder.setBackendBuildCfg({.optimLevel = Runtime::BuildCfgBackendOptimLevel::O2});
+        const CallConv& conv = CallConv::get(kind);
+        uint32_t nextIndex = 1;
+        const auto reg = [&] { return MicroReg::virtualIntReg(nextIndex++); };
+        constexpr auto word = MicroOpBits::B64;
+        constexpr auto dword = MicroOpBits::B32;
+        const auto immediate = [](const uint64_t value) { return ApInt(value, 64); };
+        const auto bin = [&](const MicroReg dst, const MicroReg src, const MicroOp op) { builder.emitOpBinaryRegReg(dst, src, op, word); };
+        const auto imm = [&](const MicroReg dst, const uint64_t src, const MicroOp op) { builder.emitOpBinaryRegImm(dst, immediate(src), op, word); };
+        const auto copy = [&](const MicroReg dst, const MicroReg src) { builder.emitLoadRegReg(dst, src, word); };
+        const auto jump = [&](const MicroCond cond, const MicroLabelRef target) { builder.emitJumpToLabel(cond, dword, target); };
+        const auto seed = reg(), code = reg(), scratch = reg(), turns = reg();
+        copy(seed, conv.intArgRegs[3]);
+        copy(code, conv.intArgRegs[0]);
+        copy(scratch, conv.intArgRegs[1]);
+        copy(turns, conv.intArgRegs[2]);
+        SmallVector<MicroReg, 16> words;
+        for (uint32_t i = 0; i < wordCount; ++i)
+        {
+            const auto tmp = reg();
+            copy(tmp, seed);
+            imm(tmp, i * 13 + 19, MicroOp::Xor);
+            words.push_back(reg());
+            copy(words.back(), tmp);
+        }
+        const auto counter = reg();
+        builder.emitLoadRegImm(counter, immediate(0), word);
+        const auto header = builder.createLabel(), done = builder.createLabel(), latch = builder.createLabel();
+        const auto otherwise = builder.createLabel(), table = builder.createLabel();
+        SmallVector<MicroLabelRef, 64> cases;
+        for (uint32_t i = 0; i < caseCount; ++i)
+            cases.push_back(builder.createLabel());
+        builder.placeLabel(header);
+        builder.emitCmpRegReg(counter, turns, word);
+        jump(MicroCond::AboveOrEqual, done);
+        const auto index = reg(), opcode = reg(), base = reg(), destination = reg();
+        copy(index, counter);
+        imm(index, 4095, MicroOp::And);
+        builder.emitLoadAmcRegMem(opcode, word, code, index, 1, 0, MicroOpBits::B8);
+        builder.emitCmpRegImm(opcode, immediate(caseCount - 1), word);
+        jump(MicroCond::Above, otherwise);
+        builder.emitLoadLabelAddress(base, table);
+        builder.emitLoadAmcRegMem(destination, dword, base, opcode, 4, 0, dword);
+        builder.emitLoadSignedExtendRegReg(destination, destination, word, dword);
+        bin(destination, base, MicroOp::Add);
+        builder.emitJumpReg(destination, cases);
+        builder.placeLabel(table);
+        builder.emitJumpTableData(cases);
+        for (uint32_t i = 0; i < caseCount; ++i)
+        {
+            builder.placeLabel(cases[i]);
+            const uint32_t a = i * 3 % wordCount;
+            const uint32_t b = (a + 1 + i / wordCount) % wordCount;
+            const uint32_t c = (a + 3 + i / wordCount) % wordCount;
+            if (i % 4 == 0)
+            {
+                const auto tmp = reg();
+                copy(tmp, words[b]);
+                imm(tmp, i * 7 + 11, MicroOp::Xor);
+                bin(words[a], tmp, MicroOp::Add);
+            }
+            else if (i % 4 == 1)
+            {
+                const auto tmp = reg();
+                copy(tmp, words[b]);
+                imm(tmp, i % 13 + 3, MicroOp::ShiftRight);
+                bin(tmp, words[c], MicroOp::Add);
+                bin(words[a], tmp, MicroOp::Xor);
+            }
+            else
+            {
+                const auto offset = reg(), tmp = reg();
+                copy(offset, counter);
+                bin(offset, words[b], MicroOp::Add);
+                imm(offset, 127, MicroOp::And);
+                if (i % 4 == 2)
+                {
+                    builder.emitLoadAmcRegMem(tmp, word, scratch, offset, 8, 0, word);
+                    bin(tmp, words[c], MicroOp::Add);
+                    bin(words[a], tmp, MicroOp::Xor);
+                }
+                else
+                {
+                    copy(tmp, words[a]);
+                    bin(tmp, words[c], MicroOp::Xor);
+                    builder.emitLoadAmcMemReg(scratch, offset, 8, 0, word, tmp, word);
+                    const auto delta = reg();
+                    copy(delta, words[c]);
+                    imm(delta, i % 11 + 5, MicroOp::ShiftRight);
+                    bin(words[a], delta, MicroOp::Add);
+                }
+            }
+            jump(MicroCond::Unconditional, latch);
+        }
+        builder.placeLabel(otherwise);
+        imm(words.front(), 0x9e37, MicroOp::Xor);
+        builder.placeLabel(latch);
+        imm(counter, 1, MicroOp::Add);
+        jump(MicroCond::Unconditional, header);
+        builder.placeLabel(done);
+        const auto checksum = reg();
+        builder.emitLoadRegImm(checksum, immediate(14695981039346656037ull), word);
+        const auto prime = reg();
+        builder.emitLoadRegImm(prime, immediate(1099511628211ull), word);
+        for (const MicroReg value : words)
+        {
+            bin(checksum, value, MicroOp::Xor);
+            bin(checksum, prime, MicroOp::MultiplySigned);
+        }
+        const auto extra = reg();
+        imm(seed, 127, MicroOp::And);
+        builder.emitLoadAmcRegMem(extra, word, scratch, seed, 8, 0, word);
+        bin(checksum, extra, MicroOp::Xor);
+        copy(conv.intReturn, checksum);
+        builder.emitRet();
+
+        MicroRegisterAllocationPass registerAllocation;
+        MicroPassManager            passes;
+        passes.addStartPass(registerAllocation);
+        MicroPassContext pass;
+        pass.callConvKind = kind;
+        SWC_RESULT(builder.runPasses(passes, nullptr, pass));
+        SWC_RESULT(Backend::Unittest::assertNoVirtualRegs(builder));
+        SWC_RESULT(verifyCallConvConformity(builder, conv));
+        if (pass.intervalAllocated != usesIntervals || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::JumpReg) != 1)
+            return Result::Error;
+        return Result::Continue;
+    }
+
     void buildLoadBaseAddressAcrossCall(MicroBuilder& b, CallConvKind callConvKind)
     {
         const CallConv& conv = CallConv::get(callConvKind);
@@ -1833,6 +1968,18 @@ SWC_TEST_END()
 SWC_TEST_BEGIN(RegAlloc_KnownComputedJumpKeepsIntervalAllocation)
 {
     SWC_RESULT(runCase(ctx, buildKnownComputedJump));
+}
+SWC_TEST_END()
+
+SWC_TEST_BEGIN(RegAlloc_DenseSwitchKeepsConflictingValuesInTheirHomes)
+{
+    constexpr auto systemV = CallConvKind::SystemVAMD64;
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 10, 46, true));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 11, 46, false));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 12, 46, true));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 13, 46, false));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, systemV, 11, 31, false));
+    SWC_RESULT(verifyDenseSwitchAllocation(ctx, CallConvKind::WindowsX64, 12, 46, false));
 }
 SWC_TEST_END()
 

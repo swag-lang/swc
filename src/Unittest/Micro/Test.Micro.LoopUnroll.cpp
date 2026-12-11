@@ -167,6 +167,82 @@ SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesFilteredSumAndPreservesScalarPath)
 }
 SWC_TEST_END()
 
+SWC_TEST_BEGIN(MicroLoopUnroll_VectorizesSignedWideningSum)
+{
+    constexpr MicroReg base  = MicroReg::virtualIntReg(1);
+    constexpr MicroReg index = MicroReg::virtualIntReg(2);
+    constexpr MicroReg count = MicroReg::virtualIntReg(3);
+    constexpr MicroReg input = MicroReg::virtualIntReg(4);
+    constexpr MicroReg sum   = MicroReg::virtualIntReg(5);
+
+    struct Shape
+    {
+        MicroOpBits sourceBits;
+        uint64_t    displacement;
+        bool        vectorize;
+        bool        inputLiveAfter;
+        bool        expected;
+    };
+    constexpr uint64_t maxOffset = 0x7FFFFFFF;
+    const Shape shapes[] = {
+        {MicroOpBits::B32, 0, true, false, true},
+        {MicroOpBits::B32, maxOffset - 24, true, false, true},
+        {MicroOpBits::B32, maxOffset - 23, true, false, false},
+        {MicroOpBits::B32, 0, false, false, false},
+        {MicroOpBits::B32, 0, true, true, false},
+        {MicroOpBits::B16, 0, true, false, false},
+    };
+
+    for (const Shape& shape : shapes)
+    {
+        MicroBuilder             builder(ctx);
+        Runtime::BuildCfgBackend config{};
+        config.vectorize = shape.vectorize;
+        builder.setBackendBuildCfg(config);
+
+        const auto& conv   = CallConv::get(CallConvKind::Swag);
+        const auto  header = builder.createLabel();
+        const auto  exit   = builder.createLabel();
+        builder.emitLoadRegReg(base, conv.intArgRegs[0], MicroOpBits::B64);
+        builder.emitLoadRegReg(count, conv.intArgRegs[1], MicroOpBits::B64);
+        builder.emitLoadRegReg(sum, conv.intArgRegs[2], MicroOpBits::B64);
+        builder.emitClearReg(index, MicroOpBits::B64);
+        builder.emitCmpRegImm(count, ApInt(0, 64), MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Equal, MicroOpBits::B32, exit);
+        builder.placeLabel(header);
+        builder.emitLoadAmcRegMem(input, MicroOpBits::B64, base, index, getNumBytes(shape.sourceBits), shape.displacement, MicroOpBits::B64);
+        MicroInstr* load = builder.instructions().ptr(builder.instructions().lastInstructionRef());
+        load->op = MicroInstrOpcode::LoadSignedExtAmcRegMem;
+        load->ops(builder.operands())[4].opBits = shape.sourceBits;
+        builder.emitOpBinaryRegReg(sum, input, MicroOp::Add, MicroOpBits::B64);
+        builder.emitOpBinaryRegImm(index, ApInt(1, 64), MicroOp::Add, MicroOpBits::B64);
+        builder.emitCmpRegReg(index, count, MicroOpBits::B64);
+        builder.emitJumpToLabel(MicroCond::Below, MicroOpBits::B32, header);
+        if (shape.inputLiveAfter)
+            builder.emitLoadRegReg(sum, input, MicroOpBits::B64);
+        builder.placeLabel(exit);
+        builder.emitLoadRegReg(conv.intReturn, sum, MicroOpBits::B64);
+        builder.emitRet();
+
+        SWC_RESULT(Backend::Unittest::runMicroPass<MicroLoopUnrollPass>(builder));
+
+        uint32_t widened = 0;
+        for (const MicroInstr& inst : builder.instructions().view())
+        {
+            if (inst.op != MicroInstrOpcode::VecUnaryAmcRegMem)
+                continue;
+            const auto* ops = inst.ops(builder.operands());
+            if (!ops || ops[3].opBits != MicroOpBits::B128 || ops[5].valueU64 != 4 || ops[7].microOp != MicroOp::VecWidenLoS32)
+                return Result::Error;
+            ++widened;
+        }
+        if (widened != (shape.expected ? 6 : 0) || Backend::Unittest::countOpcode(builder, MicroInstrOpcode::LoadSignedExtAmcRegMem) != 1)
+            return Result::Error;
+    }
+    return Result::Continue;
+}
+SWC_TEST_END()
+
 // `c[j] = c[j] + s * b[j]` over doubles or floats gains, in front of the
 // original loop, a vector loop over groups of four 256-bit registers and one
 // over single registers, both fed by a broadcast of the scalar and addressed

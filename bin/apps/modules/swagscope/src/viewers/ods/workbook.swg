@@ -604,5 +604,6 @@ func load(fileName: string)->Xlsx.Workbook fail
         }
     }
 
+    result.properties = Package.DocumentProperties.read(fileName, ref archive)
     return result
 }

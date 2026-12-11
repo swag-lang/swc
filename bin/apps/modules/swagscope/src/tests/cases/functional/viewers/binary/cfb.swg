@@ -22,6 +22,7 @@ func cfbEntry(bytes: [..] u8, offset: u64, name: string, kind: u8, child, right,
         cfbWrite(bytes, offset + index * 2, 2, unit)
     }
 
+    cfbWrite(bytes, offset + units.count * 2, 2, 0)
     cfbWrite(bytes, offset + 64, 2, (units.count + 1) * 2)
     bytes[offset + 66] = kind
     bytes[offset + 67] = 1
@@ -126,4 +127,43 @@ func cfbFixture(version: u16)->Array!{u8}
 
         Swag.require(warned)
     }
+}
+
+// The MSI root class makes packed stream names readable and keeps their exact source spelling.
+#test
+{
+    const Cabinet = "\u4573\u41F2\u41B8\u47B7\u4126\u4825"
+    const Table   = "\u4840\u3F3F\u4577\u446C\u3B6A\u45E4\u4824"
+    let file = Testing.tempFilePath("scope-cfb-msi-names-", ".msi")
+    defer discard catch File.delete(file)
+    var bytes = cfbFixture(3)
+    cfbEntry(bytes.toSlice(), 1024, Cabinet, 2, NoEntry, NoEntry, 5000)
+    cfbWrite(bytes.toSlice(), 1024 + 68, 4, 3)
+    cfbEntry(bytes.toSlice(), 2432, Table, 2, NoEntry, NoEntry, 42)
+    cfbEntry(bytes.toSlice(), 2304, Cabinet, 2, NoEntry, NoEntry, 37)
+    discard expect File.writeAllBytes(file, bytes.toSlice())
+
+    scope
+    {
+        var plain: Binary.Document
+        Swag.require(plain.open(file) and plain.kind == .Cfb)
+        Swag.require(plain.report.rows[plain.report.rowAt(1024)].label == Cabinet)
+        Swag.require(plain.report.rows[plain.report.rowAt(2432)].label == Table)
+    }
+
+    cfbWrite(bytes.toSlice(), 2048 + 80, 4, 0x000C1084)
+    bytes[2048 + 88] = 0xC0
+    bytes[2048 + 95] = 0x46
+    discard expect File.writeAllBytes(file, bytes.toSlice())
+    var doc: Binary.Document
+    Swag.require(doc.open(file) and doc.kind == .Cfb)
+    let cabinet = ref doc.report.rows[doc.report.rowAt(1024)]
+    let table = ref doc.report.rows[doc.report.rowAt(2432)]
+    let embedded = ref doc.report.rows[doc.report.rowAt(2304)]
+    Swag.require(cabinet.label == "product.cab" and cabinet.storedName == Cabinet and cabinet.value == "5000")
+    Swag.require(table.label == "_StringData" and table.storedName == Table)
+    Swag.require(Utf8.startsWith(table.detail, Binary.texts().cfb_MsiTable))
+    Swag.require(embedded.label == Cabinet and embedded.storedName.isEmpty())
+    let copied = doc.report.toText()
+    Swag.require(Utf8.contains(copied, Cabinet) and Utf8.contains(copied, Table))
 }

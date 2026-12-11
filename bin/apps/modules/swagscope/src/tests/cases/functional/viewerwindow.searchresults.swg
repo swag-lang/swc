@@ -1,7 +1,7 @@
 #global if #command == Swag.CompilerCommand.Test
 #global private
 
-using Core, Gui, Gui.Testing
+using Core, Gui, Gui.Testing, Viewers
 
 internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
 {
@@ -136,6 +136,135 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     Swag.require(overview.bars[0].count == 3 and overview.bars[127].firstRow == 3)
     Swag.require(overview.bars[127].count == 1)
     Swag.require(overview.range.offset == 3 and overview.range.length == size - 3)
+}
+
+// A projection reuses the result index while the original editor keeps its viewport. Ctrl Page
+// and Find navigate the projection, and Enter opens the exact source occurrence again.
+#test
+{
+    for extension in [".txt", ".swg"]
+    {
+        let path = tempFilePath("scope-search-results-projection-", extension)
+        defer discard catch File.delete(path)
+        var source = String.from("// needle at the start\n")
+        for index in 160
+        {
+            source += index < 20 ? "// needle between results\n" : "// a line between results\n"
+        }
+
+        let last = source.count + 3
+        source += "// needle at the end\n"
+        discard expect File.writeAllText(path, source)
+
+        var host:   HeadlessHost
+        let window = framedViewerWindow(ref host, path, false, width: 720, height: 1100)
+        let view   = unwrap window.currentView
+        var editor: *RichEditCtrl
+        if view is Code.Panel as code
+        {
+            editor = code.editor
+        }
+        else
+        {
+            editor = (assume cast(*PlainText.Panel, view)).editor
+        }
+
+        window.showSearch()
+        window.searchBox.setText("needle")
+        completeViewerSearch(ref host, window)
+        Swag.require(window.searchMatches.count == 22)
+        let duplicate = window.searchMatches[0]
+        window.searchMatches.insertAt(1, duplicate)
+
+        discard host.render(window)
+        editor.setScrollPosition({0, editor.lineHeight() * 60})
+        discard host.render(window)
+        let origin = editor.scrollPosition()
+        Swag.require(origin.y > 0)
+
+        window.sendCommandEvent(ViewerCommands.SearchProjection)
+        let pane = window.searchResults
+        discard host.render(window)
+        completeResultRows(ref host, pane)
+        Swag.require(pane.projected and pane.parent == window.documentPanel and not view.isLocallyVisible())
+        Swag.require(pane.list.listView.hasFocus() and pane.list.lineCount() == 23)
+        let first   = pane.list.firstVisibleLineIndex()
+        let visible = pane.list.lastVisibleLineIndex() + 1
+        Swag.require(visible > 16 and first == 0 and pane.snippets.count == visible,
+                     Format.toString("Projected rows start at %, end at %, and have % excerpts (result height %, list height %).",
+                                     first,
+                                     visible,
+                                     pane.snippets.count,
+                                     pane.position.height,
+                                     pane.list.position.height))
+        Swag.require(pane.lineNumbers[0] == 1 and pane.lineNumbers[1] == 1)
+        Swag.require(window.searchMatches[0].offset == window.searchMatches[1].offset)
+        window.findNext()
+        Swag.require(pane.list.focusIndex == 1 and
+                     window.searchIndex == 0 and
+                     window.searchCountLabel.text() == "2/23")
+        host.keyPress(.PageDown, .Control)
+        Swag.require(editor.scrollPosition() == origin)
+
+        host.keyPress(.Escape)
+        completeResultRows(ref host, pane)
+        Swag.require(not pane.projected and not pane.isLocallyVisible() and pane.parent == window.searchBar)
+        Swag.require(view.isLocallyVisible() and window.currentView == view and editor.scrollPosition() == origin)
+        Swag.require(window.searchBox.hasFocus() and pane.snippets.isEmpty())
+        Swag.require(window.searchCountLabel.text() == "1/23")
+
+        window.sendCommandEvent(ViewerCommands.SearchProjection)
+        window.resize(800, 550)
+        discard host.render(window)
+        Swag.require(pane.surfaceRect() == window.documentPanel.surfaceRect())
+        Swag.require(pane.list.surfaceRect().y >= window.searchBar.surfaceRect().bottom())
+        window.findPrevious()
+        completeResultRows(ref host, pane)
+        Swag.require(pane.list.focusIndex == 22 and window.searchIndex == 0 and pane.lineNumbers[22] == 162)
+        host.keyPress(.Return)
+        completeResultRows(ref host, pane)
+        Swag.require(not pane.projected and view.isLocallyVisible() and window.searchIndex == 22)
+        Swag.require(window.searchMatch == last)
+        Swag.require(window.viewerFocusTarget()?.hasFocus() orelse false)
+        Swag.require((expect File.readAllText(path)) == source)
+    }
+}
+
+// Query changes and source replacement remove the projection before it can expose a stale row.
+#test
+{
+    let path        = tempFilePath("scope-search-projection-old-", ".txt")
+    let replacement = tempFilePath("scope-search-projection-new-", ".txt")
+    defer discard catch File.delete(path)
+    defer discard catch File.delete(replacement)
+    discard expect File.writeAllText(path, "needle here\nother there\n")
+    discard expect File.writeAllText(replacement, "new source\n")
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true)
+    window.showSearch()
+    window.searchBox.setText("needle")
+    completeViewerSearch(ref host, window)
+    window.sendCommandEvent(ViewerCommands.SearchProjection)
+    let pane = window.searchResults
+    host.tickTimer(pane.timer)
+    Swag.require(pane.projected and pane.list.lineCount() == 1)
+
+    window.searchBox.setText("other")
+    completeViewerSearch(ref host, window)
+    completeResultRows(ref host, pane)
+    Swag.require(not pane.projected and not pane.isLocallyVisible() and pane.snippets.isEmpty())
+    Swag.require(window.currentView?.isLocallyVisible() orelse false)
+
+    window.sendCommandEvent(ViewerCommands.SearchProjection)
+    completeResultRows(ref host, pane)
+    Swag.require(pane.projected and pane.snippets.count == 1 and pane.snippets[0] == "other")
+    expect File.move(path, replacement)
+    window.findNext()
+    completeResultRows(ref host, pane)
+    Swag.require(pane.unavailable and not pane.projected and not pane.isLocallyVisible())
+    Swag.require(pane.list.lineCount() == 0 and pane.lineNumbers.isEmpty() and pane.snippets.isEmpty())
+    Swag.require(window.currentView?.isLocallyVisible() orelse false)
 }
 
 // Scrolling queues only the newly visible result rows. Replacing the document before reading the

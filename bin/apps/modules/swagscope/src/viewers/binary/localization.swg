@@ -84,6 +84,7 @@ struct Texts
     rep_EntropyMid:  string = "mixed code and data"                              // Middling-entropy reading.
     rep_EntropyLow:  string = "structured or textual"                            // Low-entropy reading.
     rep_NotListed:   string = "% more entries not listed"                        // Written where a long list was cut.
+    rep_StoredName:  string = "Stored name"                                      // Original spelling in the copied report.
     rep_Unknown:     string = "Unrecognized binary"                              // Format name of a file nothing claims.
     rep_UnknownDesc: string = "no reader recognized this file"                   // Summary of a file nothing claims.
 
@@ -127,6 +128,7 @@ struct Texts
     cfb_Storage:           string = "Storage directory entry"
     cfb_Stream:            string = "Stream directory entry · declared bytes"
     cfb_MiniStream:        string = "Mini-stream directory entry · declared bytes"
+    cfb_MsiTable:          string = "MSI table"
     cfb_ShortHeader:       string = "The compound file header is incomplete."
     cfb_UnsupportedHeader: string = "The compound file header uses an unsupported layout."
     cfb_InvalidAllocation: string = "The compound file directory allocation is invalid or cyclic."

@@ -28,11 +28,13 @@ struct ViewerSearchResults
 {
     using wnd: Wnd
 
-    version:     File.Version
-    snippets:    Array!{String}
-    first:       u32 = Swag.U32.Max
-    unavailable: bool
-    timer:       maybe *Timer
+    projected:     bool
+    projectedView: maybe *Wnd
+    version:       File.Version
+    snippets:      Array!{String}
+    first:         u32 = Swag.U32.Max
+    unavailable:   bool
+    timer:         maybe *Timer
 
     contextIndex  = Swag.U32.Max
     contextRadius = ViewerSearchResults.DefaultContextRadius
@@ -108,6 +110,16 @@ impl ViewerSearchResults
                     let results = unwrap list.ancestorByType!{ViewerSearchResults}()
                     results.fillRow(line, index)
                 }
+            }
+
+            .listView.hookOnEvent = func|pane|(_, evt)
+            {
+                if pane.projected and evt is ResizeEvent
+                {
+                    pane.schedule()
+                }
+
+                return false
             }
 
             .scrollWnd.sigScrollPositionChanged += func|pane|(_, _, _)
@@ -230,6 +242,61 @@ impl ViewerSearchResults
         .follow(.window.searchIndex)
     }
 
+    mtd openProjection()
+    {
+        if not .isLocallyVisible()
+        {
+            .open()
+        }
+
+        .projected       = true
+        .backgroundStyle = .View
+        .setParent(.window.documentPanel)
+        .bringToFront()
+        if not .verifySource()
+        {
+            return
+        }
+
+        if let view = .window.currentView
+        {
+            if view.isLocallyVisible()
+            {
+                .projectedView = view
+                view.hide()
+            }
+        }
+    }
+
+    mtd showInline()
+    {
+        .projected       = false
+        .backgroundStyle = .Transparent
+        .setParent(.window.searchBar)
+        .setPadding(0, 0, 0, 0)
+        if .projectedView == .window.currentView
+        {
+            .window.currentView?.show()
+        }
+
+        .projectedView = null
+    }
+
+    mtd arrangeProjection(searchBottom: f32)
+    {
+        let area  = .window.documentPanel.clientRect()
+        let below = .window.documentPanel.surfaceToLocal(Math.Point{0, searchBottom}).y
+        let space = .themeMetrics().floating_Inset
+        let top   = Math.max(0, below - area.y) + space
+        if .padding.x != space or .padding.y != top
+        {
+            .setPadding(space, top, space, space)
+            .applyLayout()
+        }
+
+        .arrange(area)
+    }
+
     mtd close()
     {
         if not .isLocallyVisible()
@@ -238,7 +305,27 @@ impl ViewerSearchResults
         }
 
         .hide()
+        if .projected
+        {
+            .showInline()
+        }
+
         .clearRows()
+    }
+
+    mtd navigateProjection(direction: s32)
+    {
+        let count = .list.lineCount()
+        if not count or not .verifySource()
+        {
+            return
+        }
+
+        let index = .list.focusIndex
+        let next  = direction < 0 ? (index > 0 and index < count ? index - 1 : count - 1) :
+                    (index < count - 1 ? index + 1 : 0)
+        .list.setFocusedIndex(next)
+        .list.selectLine(next)
     }
 
     mtd follow(index: u64)
@@ -315,6 +402,12 @@ impl ViewerSearchResults
 
     private mtd contextSelectionChanged()
     {
+        if .projected and .list.focusIndex < .list.lineCount()
+        {
+            .overview.select(.window.searchMatches[.list.focusIndex].offset)
+            .window.refreshSearchReadout()
+        }
+
         if .contextIndex != Swag.U32.Max and .contextIndex != .list.focusIndex
         {
             .clearContext()
@@ -385,15 +478,38 @@ impl ViewerSearchResults
             return
         }
 
-        let observed = catch File.version(.window.currentFile) orelse {}
-        if not .version.sameVersion(observed)
+        if not .verifySource()
         {
-            .invalidateSource()
             return
         }
 
+        let projected = .projected
+        if projected
+        {
+            .window.closeSearchResults()
+        }
+
         .window.revealSearchResult(index)
-        .list.setFocus()
+        if projected
+        {
+            .window.viewerFocusTarget()?.setFocus()
+        }
+        else
+        {
+            .list.setFocus()
+        }
+    }
+
+    private mtd verifySource()->bool
+    {
+        let observed = catch File.version(.window.currentFile) orelse {}
+        if .version.sameVersion(observed)
+        {
+            return true
+        }
+
+        .invalidateSource()
+        return false
     }
 
     private mtd fillRow(line: *ListLine, index: u32)
@@ -453,6 +569,12 @@ impl ViewerSearchResults
     private mtd invalidateSource()
     {
         .unavailable = true
+        if .projected
+        {
+            .window.closeSearchResults()
+            return
+        }
+
         .clearRows()
         .retranslate()
         .window.layoutSearchBar()
@@ -495,7 +617,8 @@ impl ViewerSearchResults
         if first != Swag.U32.Max
         {
             result.first = first
-            result.end   = Math.min(.list.lastVisibleLineIndex() + 1, first + BatchRows)
+            let end = .list.lastVisibleLineIndex() + 1
+            result.end = .projected ? end : Math.min(end, first + BatchRows)
         }
 
         return result

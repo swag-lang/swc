@@ -100,3 +100,28 @@ The survey continues tomorrow.
     host.app.sigFrame.clear()
     Swag.require(captured)
 }
+
+// The projection fills the document with source ranges while retaining Find and the overview.
+#[Swag.TestTag("golden")]
+#test
+{
+    let path = goldenTempFile("Observations.txt")
+    defer discard catch File.delete(path)
+    const Source = "Observation log\nBefore sunrise a heron crossed the marsh.\nThe water was still.\nTwo cranes landed by the far bank.\nClouds gathered offshore.\nThe heron returned after sunset.\n"
+    discard expect File.writeAllText(path, Source)
+
+    var host: HeadlessHost
+    let window = framedViewerWindow(ref host, path, true, width: 760, height: 500)
+    completeViewerStatistics(ref host, window)
+    window.showSearch()
+    window.setSearchOption(ViewerCommands.RegularExpression)
+    window.searchBox.setText("[a-z]+ (heron|cranes)")
+    completeViewerSearch(ref host, window)
+    window.sendCommandEvent(ViewerCommands.SearchProjection)
+    let pane = window.searchResults
+    completeResultRows(ref host, pane)
+    window.findNext()
+    Swag.require(pane.projected and pane.list.lineCount() == 3 and pane.list.focusIndex == 1)
+    var image = host.renderSettled(window)
+    assertScopeImageGolden(ref image, "search.results.projection.paper")
+}

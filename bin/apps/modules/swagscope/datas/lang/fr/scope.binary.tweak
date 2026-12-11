@@ -158,6 +158,21 @@ djvu_InvalidChunk L’inspection DjVu s’arrête à un bloc invalide.
 djvu_InvalidComponent Le répertoire pointe vers un composant invalide ou répété.
 djvu_InspectionLimit L’inspection DjVu a atteint sa limite de taille.
 djvu_DirectoryOutsideScope L’inspection des pages accepte les fichiers DjVu groupés de version 1.
+dxf_Version Version DXF
+dxf_SavedExtents Limites XY enregistrées
+dxf_InvalidExtents Impossible de lire les limites enregistrées du dessin.
+dxf_Layers Calques
+dxf_Layer Calque
+dxf_Entities Entités
+dxf_Text Texte
+dxf_EntityOmitted Cette entité figure dans le rapport sans aperçu.
+dxf_InvalidEntity Impossible de lire la géométrie de cette entité.
+dxf_SectionsOmitted Les autres sections du dessin ont été omises.
+dxf_Incomplete La lecture du fichier DXF s’arrête avant la fin du dessin.
+dxf_UnsupportedVersion L’aperçu prend en charge les dessins ASCII R12 simples.
+dxf_InspectionLimit L’inspection ou l’aperçu DXF a atteint sa limite de taille.
+dxf_Preview Aperçu du dessin
+dxf_PreviewUnavailable Aucun aperçu du dessin n’a pu être généré.
 xps_Pages Pages du document à mise en page fixe
 xps_PageNumber Page %
 xps_PageUnits unités à raison de 96 par pouce

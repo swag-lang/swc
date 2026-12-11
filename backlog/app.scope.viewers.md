@@ -446,11 +446,12 @@ predecessors and milestone fields with links to their source byte ranges. Inspec
 to 1 MiB of XML and 256 tasks. The `.mpp` schedule reader still needs a redistributable specimen.
 [Fixture attribution](../bin/apps/modules/swagscope/src/tests/datas/THIRDPARTY.md)
 
-For CAD, the generated ASCII R12 DXF exposes 120 x 80 model-space bounds, layers, `LINE`, `ARC`,
-`CIRCLE`, `TEXT` and `SOLID` in Text. GDAL independently reports the five features and bounds.
-The first useful graphical view would fit the plan and expose layer and entity records, with a
-named omission for unsupported geometry. Leave binary DXF, DWG, external references, 3D and
-editing outside the initial slice.
+For CAD, the generated ASCII R12 DXF opens as selectable Text. Its optional Binary report exposes
+the saved 120 x 80 model-space bounds, layers, `LINE`, `ARC`, `CIRCLE`, `TEXT` and `SOLID` with
+source ranges, and a fitted 320-pixel preview draws supported model-space geometry. Unsupported
+entities, including external `INSERT` references, remain in the report without drawing. GDAL
+independently reports the five source features and bounds. Keep binary DXF, DWG, external
+references, 3D and editing outside this first slice.
 
 Record each fixture's exact variant, licence, source or generation method and checksum. Keep
 product parsing offline in Swag, and carry the byte limits and cancellation contract from

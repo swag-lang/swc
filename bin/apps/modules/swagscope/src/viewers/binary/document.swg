@@ -86,7 +86,9 @@ impl Document
         case .Cfb:        reportCompoundFile(ref .image, ref .report)
         case .DjVu:       reportDjvu(ref .image, ref .report)
         case .Unknown:
-            if not reportEml(fileName, ref .image, ref .report) and not reportProjectXml(ref .image, ref .report)
+            if not reportEml(fileName, ref .image, ref .report) and
+               not reportProjectXml(ref .image, ref .report) and
+               not reportDxf(fileName, ref .image, ref .report, ref .previews)
             {
                 reportUnknown(ref .image, ref .report)
             }

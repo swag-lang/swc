@@ -173,6 +173,21 @@ struct Texts
     djvu_InvalidComponent:      string = "The directory points to an invalid or repeated component."
     djvu_InspectionLimit:       string = "The DjVu inspection reached its size limit."
     djvu_DirectoryOutsideScope: string = "Page inspection is available for version 1 bundled DjVu files."
+    dxf_Version:             string = "DXF version"
+    dxf_SavedExtents:        string = "Saved XY bounds"
+    dxf_InvalidExtents:      string = "The saved drawing bounds could not be read."
+    dxf_Layers:              string = "Layers"
+    dxf_Layer:               string = "Layer"
+    dxf_Entities:            string = "Entities"
+    dxf_Text:                string = "Text"
+    dxf_EntityOmitted:       string = "This entity is listed without a preview."
+    dxf_InvalidEntity:       string = "The geometry of this entity could not be read."
+    dxf_SectionsOmitted:     string = "Other drawing sections are omitted."
+    dxf_Incomplete:          string = "DXF inspection stopped before the end of the drawing."
+    dxf_UnsupportedVersion:  string = "The preview supports simple ASCII R12 drawings."
+    dxf_InspectionLimit:     string = "DXF inspection or preview reached its size limit."
+    dxf_Preview:             string = "Drawing preview"
+    dxf_PreviewUnavailable:  string = "No drawing preview could be produced."
 
     xps_Pages:                 string = "Fixed document pages"                                                // Group listing the declared page order.
     xps_PageNumber:            string = "Page %"     // One page's number in document order.
